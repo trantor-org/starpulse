@@ -366,8 +366,8 @@ def archived_ids(since: float | None = None) -> Select[Any]:
 
 
 def archived_since(since: float) -> Select[Any]:
-    """How many Tasks were archived at or after `since`: one range of the archive-time index."""
-    return select(func.count()).where(tasks.c.archived_on >= since)
+    """How many Tasks of the Archived lane were archived at or after `since`: one range of the archive-time index."""
+    return select(func.count()).where(tasks.c.archived_on >= since, _holds("final"))
 
 
 def settled_done(done: str, since: float, only: str | None = None) -> Select[Any]:

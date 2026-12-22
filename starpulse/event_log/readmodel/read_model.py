@@ -97,6 +97,62 @@ _AGENT = select(*_MACHINE_COLUMNS).where(
     or_(_mt.task_id == task_uuid.of(bindparam("task")), _mt.run == bindparam("task")),
 )
 
+#: One machine's steps of one task in one row, built once: each row fetched, and each build, waits for the GIL.
+_TASK_STEPS = select(
+    func.json_group_array(
+        func.json_array(
+            machine_events.c.occurred_on,
+            machine_events.c.seq,
+            func.coalesce(machine_refs.key_of(machine_events.c.state_id), ""),
+            machine_events.c.event,
+        )
+    )
+).where(
+    machine_events.c.task_id == task_uuid.of(bindparam("task")),
+    machine_events.c.machine_id == machine_refs.id_of(bindparam("machine")),
+)
+
+_events = machine_events.c
+#: Every event of one task or run in one row, built once, as `_TASK_STEPS` is.
+_TASK_EVENTS = select(
+    func.json_group_array(
+        func.json_array(
+            _events.occurred_on,
+            _events.seq,
+            machine_refs.name_of(_events.machine_id),
+            _events.event,
+            machine_refs.key_of(_events.state_id),
+            _events.event_id,
+            _events.actor,
+        )
+    )
+).where(
+    or_(
+        _events.task_id == task_uuid.of(bindparam("task")),
+        and_(
+            _events.run == bindparam("task"),
+            _events.task_id.is_(None),
+            _events.machine_id.in_([machine_refs.id_of(name) for name in sorted(RUN_TRAIL_MACHINES)]),
+        ),
+    )
+)
+
+
+def _grouped(shape: hot_sql.Shape, placed: Select | CompoundSelect) -> Select:
+    """`placed`'s rows as one JSON text and a count for each machine."""
+    rows_of = placed.subquery()
+    written = literal_column(hot_sql.machine_rows(shape))
+    return select(rows_of.c.machine, written.label("rows"), func.count().label("n")).group_by(rows_of.c.machine)
+
+
+@cache
+def _task_arrays(shape: hot_sql.Shape) -> Select:
+    """One task's `_grouped` rows on every machine, built once a shape and nested in one row, so no machine costs its own
+    wait for the GIL."""
+    named = or_(_mt.task_id == task_uuid.of(bindparam("task")), _mt.run == bindparam("task"))
+    one = _grouped(shape, select(*_MACHINE_COLUMNS).where(named)).subquery()
+    return select(func.json_group_array(func.json_array(one.c.machine, one.c.rows, one.c.n)))
+
 
 class ReadModel:
     def __init__(self, engine: Engine) -> None:
@@ -355,7 +411,7 @@ class ReadModel:
             return db.execute(queries.archived_count(milestone, label)).scalar_one()
 
     def archived_since(self, since: float) -> int:
-        """How many Tasks were archived at or after `since`."""
+        """How many Tasks of the Archived lane were archived at or after `since`."""
         with self._reading() as db:
             return db.execute(queries.archived_since(since)).scalar_one()
 
@@ -416,17 +472,10 @@ class ReadModel:
     def task_steps(self, machine: str, task: str) -> list[dict[str, str]]:
         """Every step `machine` recorded for the task of a key, oldest first, as `{state, event}`: the whole history, where
         a row's trail keeps only the latest steps. A step recorded before states were kept has state `""`."""
-        state = func.coalesce(machine_refs.key_of(machine_events.c.state_id), "").label("state")
-        statement = (
-            select(state, machine_events.c.event)
-            .where(
-                machine_events.c.task_id == task_uuid.of(task),
-                machine_events.c.machine_id == machine_refs.id_of(machine),
-            )
-            .order_by(machine_events.c.occurred_on, machine_events.c.seq)
-        )
         with self._reading() as db:
-            return [{"state": row.state, "event": row.event} for row in db.execute(statement)]
+            written = db.execute(_TASK_STEPS, {"machine": machine, "task": task}).scalar_one()
+        # stored times sort as text, and `seq` is unique
+        return [{"state": state, "event": event} for _, _, state, event in sorted(from_json(written))]
 
     def newest_activity(self, machine: str, before: float) -> float | None:
         """When `machine` last placed a task or run, before `before`: its newest agent's activity, None when it has none."""
@@ -468,26 +517,9 @@ class ReadModel:
     def task_events(self, task: str) -> dict[str, list[tuple[str, str | None, datetime, str, str | None]]]:
         """Every event the log holds of the task or run `task`, by machine and oldest first, as (event, state it left the task in,
         when, id, actor). A run no task holds has one only on `RUN_TRAIL_MACHINES`: any other keeps just its latest event."""
-        c = machine_events.c
-        kept_runs = [machine_refs.id_of(name) for name in sorted(RUN_TRAIL_MACHINES)]
-        fields = (
-            c.occurred_on,
-            c.seq,
-            machine_refs.name_of(c.machine_id),
-            c.event,
-            machine_refs.key_of(c.state_id),
-            c.event_id,
-            c.actor,
-        )
         # one row holds them all: each row fetched waits for the GIL again, past 50 ms in a busy process
-        statement = select(func.json_group_array(func.json_array(*fields))).where(
-            or_(
-                c.task_id == task_uuid.of(task),
-                and_(c.run == task, c.task_id.is_(None), c.machine_id.in_(kept_runs)),
-            )
-        )
         with self._reading() as db:
-            written = db.execute(statement).scalar_one()
+            written = db.execute(_TASK_EVENTS, {"task": task}).scalar_one()
         found: dict[str, list[tuple[str, str | None, datetime, str, str | None]]] = {}
         for at, _, machine, event, state, event_id, actor in sorted(from_json(written)):  # stored times sort as text
             found.setdefault(machine, []).append((event, state, cast(datetime, from_stored(at)), event_id, actor))
@@ -527,18 +559,12 @@ class ReadModel:
         `open_outside` names the done lane and keeps the rows of open Tasks alone (`queries.open_task`), with no window."""
         arrays: dict[str, tuple[str, int]] = {}
         if machine not in latest.MACHINES:
-            placed = self._placed(machine, since, keep_open, live_since, task, open_outside).subquery()
-            written = literal_column(hot_sql.machine_rows(shape))
-            grouped = select(placed.c.machine, written.label("rows"), func.count().label("n")).group_by(
-                placed.c.machine
-            )
             with self._reading() as db:
-                if task is None:
-                    found = db.execute(grouped).all()
-                else:  # one task's arrays are small: nested in one row, no machine costs its own wait for the GIL
-                    one = grouped.subquery()
-                    nested = func.json_group_array(func.json_array(one.c.machine, one.c.rows, one.c.n))
-                    found = from_json(db.execute(select(nested)).scalar_one())
+                if task is not None and (machine, since, open_outside) == (None, None, None):
+                    found = from_json(db.execute(_task_arrays(shape), {"task": task}).scalar_one())
+                else:
+                    placed = self._placed(machine, since, keep_open, live_since, task, open_outside)
+                    found = db.execute(_grouped(shape, placed)).all()
             arrays = {name: (joined, count) for name, joined, count in found}
         kept: dict[str, list[dict[str, Any]]] = {}
         rows = (

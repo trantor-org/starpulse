@@ -36,7 +36,8 @@ export async function starRead(ask: Ask, machines: Machines, since: string): Pro
       // the oldest of the reads: a change one of them lacks is replayed, and one it holds folds to nothing
       position: Math.min(open.position, completed.position, archived.position, rows.position),
       items: open.items.map(taskOfSummary), settled, milestoneDone: [],
-      archivedToday: archived.items.filter((t: TaskSummary) => (t.archiveTime ?? 0) >= today).length,
+      // Done Tasks take an archive time too when they leave the board: they are not the Archived lane's
+      archivedToday: archived.items.filter((t: TaskSummary) => t.state === board.roles.final && t.state !== board.roles.done && (t.archiveTime ?? 0) >= today).length,
       machineTasks: rows.items as unknown as GqlRow[],
     },
     board: { taskPrefix: board.taskPrefix, roles: board.roles, machines: machines.machines(), layout: geometry.levels ?? [], review: geometry.review ?? null },

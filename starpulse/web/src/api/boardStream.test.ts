@@ -67,7 +67,11 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   const [path, query = ""] = url.split("?");
   if (path === "/api/board") return Response.json({ taskPrefix: board.taskPrefix, roles: board.roles, views: {} });
   if (path === "/api/tasks" && /^completeTime=/.test(query)) return page((tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => ({ ...summary({ ...task(done.id, "done"), ...done, entered: at }), updatedAt: at, completeTime: at })));
-  if (path === "/api/tasks" && query.startsWith("archiveTime=")) return page(Array.from({ length: tasks.archivedToday }, (_, i) => ({ ...summary(task(`TASK-${900 + i}`, "ready")), archiveTime: Date.now() / 1000 })));
+  if (path === "/api/tasks" && query.startsWith("archiveTime=")) {
+    // as the server answers: the Archived Tasks and every Done one that left the board
+    const gone = [...Array.from({ length: tasks.archivedToday }, (_, i) => task(`TASK-${900 + i}`, board.roles.final)), ...(tasks.settled as { id: string }[]).map((done) => task(done.id, "done"))];
+    return page(gone.map((t) => ({ ...summary(t), archiveTime: Date.now() / 1000 })));
+  }
   if (path === "/api/tasks" && query === "limit=250") return page(tasks.items.map(summary));
   if (path === "/api/milestones") return Response.json({ items: [], total: 0 });
   if (url === "/api/sessions") return page([]);
@@ -825,7 +829,8 @@ describe("openStream", () => {
     it("lists the Tasks finished and archived in the last day, by completeTime and archiveTime", async () => {
       vi.setSystemTime(new Date("2026-12-19T12:00:00Z"));
       const gone = { id: "TASK-2", state: "done", at: Date.now() / 1000 - 60, created: null, title: "Shipped", model: "p", labels: [], milestone: "" };
-      const s = server({ ...FINISHING, tasks: { ...READ.tasks, settled: [gone] as never, archivedToday: 2 } });
+      const roles = { ...FINISHING.board.roles, final: "archived" };
+      const s = server({ board: { ...FINISHING.board, roles }, tasks: { ...READ.tasks, settled: [gone] as never, archivedToday: 2 } });
       const asked: string[] = [];
       const skies: Snapshot[] = [];
       const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, (url, init) => (asked.push(url), s.post(url, init)), undefined, "star-map");

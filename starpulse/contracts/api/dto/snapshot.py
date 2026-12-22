@@ -79,7 +79,8 @@ class Snapshot(_Api):
         "the page reads them from the task query.",
     )
     archived_today: int | None = Field(
-        default=None, description="How many tasks were archived since local midnight, the window of the Done count."
+        default=None,
+        description="How many tasks of the Archived lane, never Done ones, were archived since local midnight.",
     )
     error: str | None
     reading: bool | None = Field(

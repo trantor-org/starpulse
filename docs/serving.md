@@ -1473,7 +1473,8 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   indexing it (a sourced machine's step adds its `id` as a fourth member): `dt` is the whole milliseconds since the step
   before, the epoch for the first. A `move` delta carries `names` for its own agent's trail, which the page interns into
   the flow's. A step's `data` is not sent (`_interned` in `views/model/encoding.py`);
-- `archived_today` counts the tasks archived since local midnight by `archived_on`, the time of a task's last `Archived` event
+- `archived_today` counts the Archived lane's tasks (never a Done one that left the board) archived since local midnight by
+  `archived_on`, the time of a task's last `Archived` event
   (one range of `ix_tasks_archived_on`, `archived_since`), never `updated_on`, which any later write
   to an archived task moves; an archived
   `task` delta carries the new number;

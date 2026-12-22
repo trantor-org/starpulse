@@ -39,6 +39,8 @@ _RAISE = (
     "ON CONFLICT (prefix) DO UPDATE SET last_number = max(last_number, excluded.last_number)"
 )
 _ID = f'"{tasks.name}"."id"'
+#: Built once, as every Detail read asks for them.
+_HISTORY_FACTS = select(tasks.c.plan_revisions, tasks.c.state_times).where(tasks.c.id == bindparam("task"))
 #: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`). The frozen `comments` column is
 #: never read: a Task's comments come from their own table. A milestone is stored as an id and read as the key the Task
 #: model holds, empty when the Task names none; its dependencies as the JSON list of their keys, and their marks.
@@ -240,6 +242,12 @@ def facts(db: Connection, ids: Collection[str], *names: str) -> dict[str, dict[s
     their criteria or comments."""
     found = db.execute(select(tasks.c.id, *(tasks.c[name] for name in names)).where(tasks.c.id.in_(list(ids))))
     return {task: dict(zip(names, values, strict=True)) for task, *values in found}
+
+
+def history_facts(db: Connection, task: str) -> tuple[int, dict[str, Any]]:
+    """The `plan_revisions` and `state_times` of the Task keyed `task`; none of either when it has no row."""
+    found = db.execute(_HISTORY_FACTS, {"task": task}).first()
+    return (0, {}) if found is None else (found.plan_revisions, found.state_times)
 
 
 def filed(db: Connection, milestone: str, created_by: str) -> bool:

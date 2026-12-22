@@ -410,7 +410,7 @@ class ViewMethods:
         return self._read_model.milestone_done(self._roles.done, self.done_since())
 
     def archived_today(self) -> int:
-        """How many Tasks were archived since local midnight."""
+        """How many Tasks of the Archived lane were archived since local midnight."""
         return self._read_model.archived_since(local_midnight(self._clock()))
 
     def done_fields(self) -> dict[str, Any]:

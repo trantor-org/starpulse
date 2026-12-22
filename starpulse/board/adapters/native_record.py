@@ -522,7 +522,8 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
     comments = [
         {
             "created": item.get("created")
-            or (f"{item['at'].astimezone():%Y-%m-%d %H:%M}" if item["at"].timestamp() else ""),
+            # sliced from the ISO form, which costs half of `strftime` on each comment of every Detail read
+            or (item["at"].astimezone().isoformat(" ")[:16] if item["at"].timestamp() else ""),
             "text": item["text"],
             **({"author": item["actor"]} if item.get("actor") else {}),
         }

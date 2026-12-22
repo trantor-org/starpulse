@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pydantic import TypeAdapter
-from sqlalchemy import Connection, Engine, func, select, update
+from sqlalchemy import ColumnElement, Connection, Engine, bindparam, func, select, update
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -151,8 +151,16 @@ def ran(db: Connection, harness: str, session: str, model: str, effort: str | No
     )
 
 
-def _of(task: str) -> Any:
+def _of(task: str | ColumnElement) -> Any:
     return session_tasks.c.task_id == task_uuid.of(task)
+
+
+#: Built once, as the Detail runs it on every read: building a statement and its cache key costs more than running it.
+_LINKS = (
+    select(*(session_tasks.c[name] for name in ("session", "harness", "at", "replaces", "model", "effort", "reason")))
+    .where(_of(bindparam("task")))
+    .order_by(session_tasks.c.at, session_tasks.c.id)
+)
 
 
 def started(engine: Engine, task: str) -> bool:
@@ -166,12 +174,6 @@ def links(engine: Engine, task: str) -> list[dict[str, Any]]:
     """`{session, harness, boundAt, replaces, model, effort, reason}` of each session bound to `task`, oldest binding
     first; `replaces` is None for a holder with no session id, `model` and `effort` for a session whose telemetry gave
     none, `reason` for one the board drove no start of."""
-    c = session_tasks.c
-    found = (
-        select(c.session, c.harness, c.at, c.replaces, c.model, c.effort, c.reason)
-        .where(_of(task))
-        .order_by(c.at, c.id)
-    )
     with engine.connect() as db:
         return [
             {
@@ -183,7 +185,7 @@ def links(engine: Engine, task: str) -> list[dict[str, Any]]:
                 "effort": row.effort,
                 "reason": row.reason,
             }
-            for row in db.execute(found)
+            for row in db.execute(_LINKS, {"task": task})
         ]
 
 

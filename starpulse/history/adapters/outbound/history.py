@@ -673,8 +673,9 @@ class HistoryStore:
 
     def own_facts(self, task: str) -> dict[str, Any]:
         """The task's `planRevisions` and `stateTimes`, from one read of its row."""
-        found = self._facts([task], "plan_revisions", "state_times").get(task) or {}
-        return {"planRevisions": found.get("plan_revisions", 0), "stateTimes": found.get("state_times", {})}
+        with self.engine.connect() as db:
+            revisions, times = rows.history_facts(db, task)
+        return {"planRevisions": revisions, "stateTimes": times}
 
     def sessions(self, tasks: Iterable[str]) -> dict[str, list[dict]]:
         """Each task's `{session, pinned_at}` for each session a claim pinned to it, once, at its first pin, oldest first."""
