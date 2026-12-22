@@ -19,7 +19,8 @@ with no running process the lines are kept before the notifier resumes it, since
 this process and carries them in its start prompt; a resume that fails removes them again.
 
 A task's session event reaches a session only through a subscription naming that event: one a wildcard such as
-`task.<id>.>` covers is acked with no line, since its lines carry nothing to tell one from the next.
+`task.<id>.>` covers is acked with no line, since its lines carry nothing to tell one from the next. Any other event
+only a wildcard covers is acked with no line once the session heard one on its subject in the same words.
 
 A failing-checks line names the skill that answers it, `skill=starpulse:fix-checks`, so the woken session fixes its
 task's red check rather than waiting on the task actor's Review move, which only passing checks fire. A failing-checks
@@ -233,13 +234,17 @@ def _held(event: Event, frozen: Callable[[str], bool] | None) -> bool:
 
 def _seen_keys(event: Event) -> list[tuple[str, str]]:
     """What hearing `event` records, the first being what a repeat of it is known by. An incident carries no event id:
-    it is one per owner task (a board-down one, naming none, is keyed by its time)."""
+    it is one per owner task (a board-down one, naming none, is keyed by its time). An event only a wildcard covers is
+    known by a digest of its words, not its id."""
     if (body := _incident(event)) is not None:
         return [(event.subject, str(body.get("task") or body.get("at")))]
     try:
-        return [(event.subject, str(json.loads(event.body)["event_id"]))]
+        event_id = str(json.loads(event.body)["event_id"])
     except ValueError, KeyError, TypeError:
         return []
+    if event.named:
+        return [(event.subject, event_id)]
+    return [(event.subject, hashlib.sha256(line_for(event).payload.encode()).hexdigest()[:16])]
 
 
 def _repeat(event: Event, heard: Collection[tuple[str, str]]) -> bool:
@@ -257,11 +262,11 @@ def _repeat(event: Event, heard: Collection[tuple[str, str]]) -> bool:
 
 
 def _new(events: list[Event], received: Collection[tuple[str, str]]) -> Iterator[Event]:
-    """`events` less the repeats of what `received` holds, and an incident an earlier one of `events` already says."""
+    """`events` less the repeats of what `received` holds, and what an earlier one of `events` already says."""
     heard = set(received)
     for event in events:
         if not _repeat(event, heard):
-            if _incident(event) is not None:
+            if _incident(event) is not None or not event.named:
                 heard.update(_seen_keys(event))
             yield event
 
@@ -352,7 +357,8 @@ def route(
     already received is acked with no line, the last `_SEEN_MAX` of each registered session being remembered, in `state`
     across restarts: the
     server redelivers one whose ack was lost, and a session resumed under a new URL gets a new consumer that replays
-    the last of each subject. `lane_of` is a task's lane now: a `holder_resume` or
+    the last of each subject. An event only a wildcard covers counts as received when its words are (`_seen_keys`).
+    `lane_of` is a task's lane now: a `holder_resume` or
     `review_refused` for a task not In Progress (a restart redelivers a resume whose ack was lost after the task
     parked; a refusal queued behind a busy holder is moot once the repaired task moved to review) is acked with no
     line. `open_pull` is whether a task has an open pull request: a topic incident heard only through a kind's `topics` is acked with

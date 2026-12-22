@@ -5,7 +5,11 @@ The Rust extension builds with the `cargo` rustup installs in `~/.cargo/bin`, wh
 systemd unit or an agent's shell building this package finds it here.
 
 pyo3 builds against the base interpreter, not uv's throwaway build environment: a new interpreter path each time would
-rebuild it, and every crate on it, over a build another checkout already made."""
+rebuild it, and every crate on it, over a build another checkout already made.
+
+A wheel built in a repository checkout builds without LTO and incrementally, so a source change does not outlast the
+hook that syncs it. A release or CI build names `CARGO_TARGET_DIR`, a finished release holds `.rollout/ready` when its
+venvs are rebuilt, and an sdist or archive has no `.git`: those keep the release profile."""
 
 import os
 import shutil
@@ -23,5 +27,10 @@ os.environ.setdefault("SETUPTOOLS_RUST_PEP517_USE_BASE_PYTHON", "1")
 
 
 def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
+    release = "CARGO_TARGET_DIR" in os.environ or Path("../.rollout/ready").exists()
+    if not release and Path("../.git").exists():
+        os.environ.setdefault("CARGO_PROFILE_RELEASE_LTO", "off")
+        os.environ.setdefault("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "16")
+        os.environ.setdefault("CARGO_PROFILE_RELEASE_INCREMENTAL", "true")
     shutil.rmtree("build", ignore_errors=True)
     return build_meta.build_wheel(wheel_directory, config_settings, metadata_directory)

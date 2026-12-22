@@ -28,6 +28,7 @@ from starpulse.contracts.task_events import (
 )
 from starpulse.contracts.task_keys import native_keys
 from starpulse.contracts.tiers import Override
+from starpulse.contracts.tool_arguments import Checkpoint
 
 #: One `documentation` entry: a doc id (doc-N) or a file path, never a command's JSON reply.
 DocLink = Annotated[
@@ -82,6 +83,8 @@ class _Fields(TypedDict, total=False):
     startCriteria: StartCriteria
     #: What a park for the operator asks: what happened, the blocker, two to five options and the question.
     ask: OperatorAsk | None
+    #: Where a park's work stands and its next step.
+    checkpoint: Checkpoint | None
     milestone: str
     source: str
     adrNeeded: str

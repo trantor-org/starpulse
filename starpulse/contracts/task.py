@@ -15,6 +15,7 @@ from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.routing import Level
 from starpulse.contracts.task_events import FrozenEdit, StartCriteria
 from starpulse.contracts.tiers import Override
+from starpulse.contracts.tool_arguments import Checkpoint
 
 __all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task", "TaskDependency"]
 
@@ -46,6 +47,7 @@ class Task(BaseModel):
     final_summary: str
     needs_attention: str
     ask: OperatorAsk | None
+    checkpoint: Checkpoint | None
     status: str
     assignee: str
     model: Model | None

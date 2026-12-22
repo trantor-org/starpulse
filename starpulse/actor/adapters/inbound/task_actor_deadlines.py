@@ -141,6 +141,13 @@ class DeadlinesMixin:
             if deadline[0] > self._wall() or memory.get("overdue") != deadline[0]:
                 self._deadlines.arm(name, deadline[0])
 
+    def _arm_phase(self: TaskActor, name: str, agent: dict[str, Any]) -> None:
+        """Time the phase of a working task from when it entered it; a task out of the working lane has none."""
+        if agent["state"] != self._feed.roles.working or not self._feed.phase_machine or not derivation.entered(agent):
+            self._deadlines.cancel(_PHASE + name)  # a task with no entry time has no phase to time
+        else:
+            self._deadlines.arm(_PHASE + name, self._phase_entry(agent)[1] + shared.PHASE_IDLE_S)
+
     def _arm_silence(self: TaskActor, name: str, agent: dict[str, Any]) -> None:
         """Check a working task's session for silence one `SILENCE_S` after it entered the lane, unless a check after that
         is armed; a task out of the working lane has none."""
@@ -157,10 +164,7 @@ class DeadlinesMixin:
         from the wait otherwise. Every derivation re-arms, so a re-park, a new `expect_by` or a dependency's lane
         change moves the deadline."""
         self._deadlines.cancel(name)
-        if agent["state"] != self._feed.roles.working or not self._feed.phase_machine or not derivation.entered(agent):
-            self._deadlines.cancel(_PHASE + name)  # a task with no entry time has no phase to time
-        else:
-            self._deadlines.arm(_PHASE + name, self._phase_entry(agent)[1] + shared.PHASE_IDLE_S)
+        self._arm_phase(name, agent)
         self._arm_silence(name, agent)
         if agent["state"] != self._feed.roles.working:
             self._deadlines.cancel(_STARTED + name)  # a resume's start bound ends with its working visit

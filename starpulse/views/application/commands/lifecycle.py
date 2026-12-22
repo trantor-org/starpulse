@@ -38,6 +38,7 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.results import Parked
 from starpulse.contracts.operator_ask import OperatorAsk, render
 from starpulse.contracts.task_events import StartCriterion
+from starpulse.contracts.tool_arguments import Checkpoint
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
     Who,
@@ -354,6 +355,7 @@ def park_task(
     edit: Callable[..., Written],
     *,
     afresh: Callable[[str], AbstractContextManager[Any]] = nullcontext,
+    checkpoint: Checkpoint | None = None,
 ) -> Parked:
     """Request that the task actor park the In Progress `task` for `reason` (`untilTask`, `until` or `operator`), whose
     wait `value` names.
@@ -418,11 +420,14 @@ def park_task(
         "operator": lambda current: _operators_ask(current, value),
     }
 
+    def parked_edit(current: dict[str, Any]) -> dict[str, Any]:
+        return plans[reason](current) | ({"checkpoint": checkpoint} if checkpoint else {})
+
     def waits() -> Mapping[str, list[str]]:
         if reason == "untilTask":
             return dict(zip(("tasks", "needs"), _named_waits(value), strict=True))
         return {"events": [each["subject"] for each in value]} if reason == "until" else {}
 
     return _lifecycle_edit(
-        feed, task, column, who, asked, read, edit, plans[reason], request=request, afresh=afresh, waits=waits
+        feed, task, column, who, asked, read, edit, parked_edit, request=request, afresh=afresh, waits=waits
     )
