@@ -117,13 +117,14 @@ def rows_of_machine(
         only = None if machine == EVERY else machine
         return _page(at, feed.machine_array(_FIELDS, only, open_only=open_only)[0].encode())
     named = list(dict.fromkeys(tasks))
+    loose: set[str] = set()
     if open_only:
         opened = feed.open_keys()
         located = {task: feed.locate(task) for task in named}
-        # a name no Board task answers to stays, so the check below refuses it as it does without `open`
-        named = [
-            task for task, (key, board, archived, _) in located.items() if key in opened or not (board or archived)
-        ]
+        # a name no Board task answers to stays for the check below, which refuses it as it does without `open`, and
+        # gives no row: such a run is no open Task
+        loose = {task for task, (_, board, archived, _) in located.items() if not (board or archived)}
+        named = [task for task, (key, *_) in located.items() if key in opened or task in loose]
     placed = {name: feed.machine_rows(name, named) for name in (drawn if machine == EVERY else [machine])}
     held = set().union(*placed.values())
     unplaced = [task for task in named if any(task not in rows for rows in placed.values())]
@@ -134,7 +135,7 @@ def rows_of_machine(
     found: list[dict[str, object]] = []
     for name, rows in placed.items():
         initial = Table(feed.machines[name]).initial
-        for task in named:
+        for task in (task for task in named if task not in loose):
             if task in rows:
                 found.append(_row(name, task, rows[task]))
             elif (at_start := since[task]) is not None:

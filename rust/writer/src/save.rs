@@ -4,6 +4,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use rusqlite::types::Value as Sql;
 use rusqlite::{OptionalExtension, Transaction, params_from_iter};
@@ -15,7 +16,7 @@ use crate::create::{
     DOCUMENTS, NUMBERS, TEXTS, add_comment, child_rows, mark_done, newest, raise, state_of,
 };
 use crate::events;
-use crate::guard::{Config, Task};
+use crate::guard::{Config, Rules, Task};
 use crate::machines::Machines;
 use crate::refusal::Invalid;
 use crate::runs;
@@ -41,6 +42,9 @@ pub(crate) struct SaveTask {
     earlier: Option<Judged>,
     after: Option<Judged>,
     typed: Map<String, Value>,
+    /// Whether the write is judged under no rules, as a comment alone is; a freeze and the board's types still are.
+    #[serde(default)]
+    ruleless: bool,
     /// The row the write's events fold to.
     row: Map<String, Value>,
     milestone: String,
@@ -138,7 +142,11 @@ impl SaveTask {
         cache: &mut Cache,
         after: &Judged,
     ) -> Result<Vec<String>, Stop> {
-        let rules = loaded(db, cache)?.map_err(Stop::Malformed)?;
+        let rules = if self.ruleless {
+            Rc::new(Rules::load(&[]).map_err(Stop::Malformed)?)
+        } else {
+            loaded(db, cache)?.map_err(Stop::Malformed)?
+        };
         let conflicts = HashMap::new();
         let board = Stored {
             db,

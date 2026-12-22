@@ -7,7 +7,7 @@ import re
 from datetime import datetime
 from typing import Any, ClassVar
 
-from pydantic import BaseModel, ConfigDict, StrictBool, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_serializer
 from sqlalchemy import Connection, delete, insert, select
 from sqlalchemy.dialects import sqlite
 
@@ -254,9 +254,9 @@ class CreateTasks(Write):
 class SaveTask(Write):
     """Save the write that composed `row` over version `head` of the stored task `task`: the writer refuses it
     (`stale_version`) when the task moved past `head`, reads `waits` again over the store, judges `after` (None: an
-    archive's or restore's write, which no rule judges) against `earlier` under the board rules, then saves the row, its
-    children and `comments`, and queues what `events` raise. The answer is `{version, warnings}`, or `{refused, ...}`
-    for a wait the store refuses."""
+    archive's or restore's write, which no rule judges) against `earlier` under the board rules (none for a `ruleless`
+    write), then saves the row, its children and `comments`, and queues what `events` raise. The answer is
+    `{version, warnings}`, or `{refused, ...}` for a wait the store refuses."""
 
     name: ClassVar[str] = "save_task"
     board: dict[str, Any]
@@ -268,6 +268,8 @@ class SaveTask(Write):
     earlier: dict[str, Any] | None
     after: dict[str, Any] | None
     typed: dict[str, Any]
+    # sent only when set: the writer refuses a field it does not know
+    ruleless: bool = Field(default=False, exclude_if=lambda off: not off)
     row: dict[str, Any]
     milestone: str
     events: list[tuple[str, dict[str, Any]]]

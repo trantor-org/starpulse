@@ -161,11 +161,13 @@ def _land(
     actor: str,
     *,
     audit: bool = False,
+    ruleless: bool = False,
 ) -> Written:
     """Append `task`'s write to its History at `head`, the one `before` (the split text of the task as it was, None: a
     new task) was drawn at, unless `guard` refuses `actor`'s write or the History moved: the refusal (`_STALE` for a
     moved History), or once it landed an ok `Written` naming the lane rules it broke. The lane the write enters runs its
-    entry effects first, whoever writes. An `audit` appends nothing: it is the verdict of the rules on the write."""
+    entry effects first, whoever writes. An `audit` appends nothing: it is the verdict of the rules on the write. A
+    `ruleless` write is one `guard` holds no rules for, so the store's writer judges it with none either."""
     earlier = was = None
     if before is not None:
         was = _record_in(*before)
@@ -190,6 +192,7 @@ def _land(
         "earlier": None if earlier is None else {"front": dict(earlier.front), "body": earlier.body},
         "after": {"front": _plain(frontmatter), "body": text},
         "typed": _typed(record),
+        "ruleless": ruleless,
     }
     try:
         with judging(judged_over):
@@ -231,6 +234,7 @@ def _update(
     *,
     audit: bool = False,
     over: str = "",
+    ruleless: bool = False,
 ) -> Written:
     """Append to the History of `task` its front matter edited in place and its body as `edit` returns it, as `actor`;
     an `audit` only judges that write (`_land`) and names the task as it stood as `version`. With `over`, a task that is
@@ -248,7 +252,16 @@ def _update(
         frontmatter = _plain(was[0])
         body = edit(frontmatter, was[1])
         landed = _land(
-            shelf, str(row["id"]), was, row["version"], _stamped(frontmatter), body, guard, actor, audit=audit
+            shelf,
+            str(row["id"]),
+            was,
+            row["version"],
+            _stamped(frontmatter),
+            body,
+            guard,
+            actor,
+            audit=audit,
+            ruleless=ruleless,
         )
         if not audit:  # an audit wrote nothing, so the row it read still stands
             shelf.view.release()  # written or found moved: the next read is the History's
@@ -383,11 +396,12 @@ def _editor(
         # A comment changes no field a rule judges, and the comment that names a refusal must land;
         # an archive request is judged, as the archive it asks for is.
         asked = (request := lane_request()) is not None and request.kind == "archive"
-        judged = guard if changes or asked else replace(guard, rules=())
+        ruleless = not (changes or asked)
+        judged = replace(guard, rules=()) if ruleless else guard
         if audit:
             judged = replace(judged, types=())
         try:
-            written = _update(shelf, task, apply, judged, actor, audit=audit, over=over)
+            written = _update(shelf, task, apply, judged, actor, audit=audit, over=over, ruleless=ruleless)
         except ValueError as refusal:  # raised before the History is appended to, so a refusal writes nothing
             return Written(False, f"{task}: {refusal}")
         if audit:
