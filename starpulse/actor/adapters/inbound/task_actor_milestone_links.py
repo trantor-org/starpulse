@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import logger
+from starpulse.board.model import start_criteria
 from starpulse.event_log.incident_scope import dependency_closure
 
 if TYPE_CHECKING:  # annotation only
@@ -50,7 +51,9 @@ class MilestoneLinksMixin:
         dependencies = [each for other, each in held.items() if other not in gone] + joined
         changes: dict[str, Any] = {"dependencies": dependencies}
         if rules and dependencies:
-            changes["startCriteria"] = [each for each in criteria if each not in rules]
+            kept = changes["startCriteria"] = [each for each in criteria if each not in rules]
+            if not any(each["kind"] == start_criteria.MILESTONE for each in kept):  # no list names the kind to replace
+                changes[start_criteria.DROP_WAITS] = [start_criteria.MILESTONE]
         elif not rules and not dependencies:
             changes["startCriteria"] = [*criteria, {"id": "milestone", "kind": "milestone", "subject": milestone}]
         said = [f"Waits on {', '.join(joined)}, in {milestone}."] if joined else []
