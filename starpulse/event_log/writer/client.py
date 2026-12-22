@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 
-from starpulse.event_log import write_timing
+from starpulse.event_log import outbox, write_timing
 from starpulse.event_log.location import WRITER_WAIT_S, writer_socket_path
 from starpulse.event_log.pinned import writing
 from starpulse.event_log.writer.writes import Write
@@ -129,6 +129,7 @@ def send(database: str | None, change: Write) -> Any:
                 continue
             raise WriteOutcomeUnknown("the writer went before answering") from exc
         if "resend" not in reply:
+            _record(reply.get("timed"))
             if lock := reply.get("lock"):  # what the writer timed, recorded here since it serves no metrics
                 # its wait runs from its first send to the start of its work; a writer of the release before names none
                 waited = _clock() - sent - lock["worked"] if "worked" in lock else lock["waited"]
@@ -136,6 +137,16 @@ def send(database: str | None, change: Write) -> Any:
             answer = _answered(reply)
             return change.resent(answer) if taken else answer
     raise WriteOutcomeUnknown(f"the writer did not answer in {WAIT_S:.0f} s")
+
+
+def _record(timed: dict[str, list] | None) -> None:
+    """Record what the writer timed of its own publishes and deletes, which it hands one caller's answer."""
+    if timed is None:
+        return
+    for seconds in timed["published"]:
+        outbox.LATENCY.labels("writer").observe(seconds)
+    for waited, held in timed["writes"]:
+        write_timing.observe("writer", waited, held)
 
 
 def _exchange(path: Path, message: bytes, wait: float) -> dict[str, Any]:

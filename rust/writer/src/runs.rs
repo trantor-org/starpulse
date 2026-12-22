@@ -59,7 +59,7 @@ pub(crate) fn append(transaction: &Transaction, event_id: &str, entry: &Entry) -
     Ok(())
 }
 
-/// Append `entry` and queue its event for `runs:events`, unclaimed, for the drain to publish once committed; an event
+/// Append `entry` and queue its event for `runs:events`, for the relay to publish once committed; an event
 /// the outbox still holds is not queued again.
 pub(crate) fn publish(
     transaction: &Transaction,

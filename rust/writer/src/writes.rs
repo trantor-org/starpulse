@@ -111,7 +111,6 @@ impl Write {
             "declare_machines" => typed(record).map(Self::DeclareMachines),
             "drop_machine_rows" => typed(record).map(Self::DropMachineRows),
             "put_geometry" => typed(record).map(Self::PutGeometry),
-            "settle_outbox" => typed(record).map(Self::SettleOutbox),
             "prune" => typed(record).map(Self::Prune),
             _ => Err(format!("no write is called {write:?}")),
         }

@@ -54,11 +54,6 @@ class Stream(Protocol):
         `Unavailable`, or `Rejected` for a message it will never take."""
         ...
 
-    def publish_all(self, messages: Sequence[tuple[str, bytes, str]], acked: Callable[[int, bool], None]) -> None:
-        """`publish` each `(subject, body, msg_id)`, sent in order without waiting for the acks between them. Calls
-        `acked(index, what publish answers)` as each ack arrives, and raises for the first failed once all have ended."""
-        ...
-
     def subscribe(self, consumer: str, filters: Sequence[str], *, live: bool = False) -> Inbox:
         """Read `filters` as `consumer`. A durable consumer (the default) was declared with the stream, keeps its place
         across subscriptions and delivers again what it did not ack; a `live` one starts at the newest message and is gone with its inbox."""

@@ -28,7 +28,7 @@ const PINNED: [&str; 5] = [
     "DELIVER_FINISHED",
 ];
 
-/// Queue event `event_id` of `stream`, unclaimed, for the drain to publish once committed; false when the outbox holds it
+/// Queue event `event_id` of `stream` for the relay to publish once committed; false when the outbox holds it
 /// still, so it is not queued again.
 pub(crate) fn queue<T: Serialize>(
     transaction: &Transaction,

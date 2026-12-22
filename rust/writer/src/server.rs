@@ -5,19 +5,23 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Write as _};
 use std::os::fd::{FromRawFd, IntoRawFd, RawFd};
 use std::os::unix::net::{UnixListener as StdListener, UnixStream as StdStream};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use mio::event::Event;
 use mio::net::{UnixListener, UnixStream};
 use mio::unix::SourceFd;
-use mio::{Events, Interest, Poll, Token};
+use mio::{Events, Interest, Poll, Token, Waker};
 use serde::Serialize;
 
-use crate::store::{Answer, Queued, Reply, Store};
+use crate::relay::{self, Acked, Link, Note, Relay};
+use crate::store::{Answer, Queued, Reply, Store, Timed};
+use crate::upkeep::SettleOutbox;
 use crate::writes::Write;
 
 const STOP: Token = Token(0);
 const LISTENING: Token = Token(1);
+const RELAYED: Token = Token(2);
 /// The largest request read, well past the imported themes a page keeps.
 const LONGEST_REQUEST: usize = 16 * 1024 * 1024;
 /// How long a reply waits for its caller to take it, so one that stopped reading holds no other write.
@@ -74,19 +78,32 @@ impl Caller {
     }
 }
 
+/// Who a write of the queue is for.
+enum Origin {
+    Caller(Caller),
+    /// The relay, whose delete of these published rows it is.
+    Relay(Vec<String>),
+}
+
 /// The requests read and still to read.
 struct Requests {
     poll: Poll,
     events: Events,
     listening: UnixListener,
     callers: HashMap<Token, Caller>,
-    queue: VecDeque<Queued<Caller>>,
+    queue: VecDeque<Queued<Origin>>,
     next: usize,
     stopping: bool,
+    link: Option<Link>,
+    timed: Timed,
 }
 
 impl Requests {
-    fn new(listening: StdListener, stops: &[RawFd]) -> io::Result<Self> {
+    fn new(
+        listening: StdListener,
+        stops: &[RawFd],
+        relayed: Option<(Relay, &Path)>,
+    ) -> io::Result<Self> {
         listening.set_nonblocking(true)?;
         let mut listening = UnixListener::from_std(listening);
         let poll = Poll::new()?;
@@ -96,14 +113,23 @@ impl Requests {
         }
         poll.registry()
             .register(&mut listening, LISTENING, Interest::READABLE)?;
+        let link = match relayed {
+            Some((relay, store)) => {
+                let waker = Waker::new(poll.registry(), RELAYED)?;
+                Some(relay::start(relay, store, waker)?)
+            }
+            None => None,
+        };
         Ok(Self {
             poll,
             events: Events::with_capacity(128),
             listening,
             callers: HashMap::new(),
             queue: VecDeque::new(),
-            next: LISTENING.0 + 1,
+            next: RELAYED.0 + 1,
             stopping: false,
+            link,
+            timed: Timed::default(),
         })
     }
 
@@ -126,6 +152,7 @@ impl Requests {
                     break;
                 }
                 LISTENING => self.accept()?,
+                RELAYED => self.relayed(),
                 token => self.hear(token)?,
             }
         }
@@ -168,21 +195,64 @@ impl Requests {
         self.poll.registry().deregister(&mut caller.stream)?;
         if matches!(read, Received::Request) {
             match Write::parse(&caller.received) {
-                Ok(write) => self.queue.push_back(Queued {
-                    caller,
-                    write,
-                    arrived: Instant::now(),
-                    judgement: None,
-                    moves: 0,
-                }),
+                Ok(write) => self.enqueue(Origin::Caller(caller), write),
                 Err(reason) => caller.reply(&Answer::refused(reason)),
             }
         }
         Ok(())
     }
 
+    fn enqueue(&mut self, caller: Origin, write: Write) {
+        self.queue.push_back(Queued {
+            caller,
+            write,
+            arrived: Instant::now(),
+            judgement: None,
+            moves: 0,
+        });
+    }
+
+    /// Queue the delete of the rows the relay is done with, a write like any other.
+    fn relayed(&mut self) {
+        let Some(link) = &self.link else {
+            return;
+        };
+        let acked: Vec<Acked> = link.acked.try_iter().collect();
+        for Acked { ids, took } in acked {
+            self.timed.publishes(took);
+            let published = ids.clone();
+            let delete = Write::SettleOutbox(SettleOutbox { published });
+            self.enqueue(Origin::Relay(ids), delete);
+        }
+    }
+
+    /// Tell whoever a write of an ended batch was for how it went.
+    fn answer(&mut self, caller: Origin, mut answer: Answer) {
+        match caller {
+            Origin::Caller(caller) => {
+                answer.timed = self.timed.take();
+                caller.reply(&answer);
+            }
+            Origin::Relay(ids) => {
+                self.timed.write(&answer);
+                let note = if answer.committed() {
+                    Note::Deleted(ids)
+                } else {
+                    Note::Kept(ids)
+                };
+                self.note(note);
+            }
+        }
+    }
+
+    fn note(&self, note: Note) {
+        if let Some(link) = &self.link {
+            link.note(note);
+        }
+    }
+
     /// The write that has waited longest, after reading what has arrived when none does.
-    fn waiting(&mut self) -> io::Result<Option<Queued<Caller>>> {
+    fn waiting(&mut self) -> io::Result<Option<Queued<Origin>>> {
         if self.queue.is_empty() {
             self.receive(Some(Duration::ZERO))?;
         }
@@ -202,9 +272,14 @@ impl Requests {
 
 /// Answer the callers of `listening` until one of the `stops` descriptors turns readable. A stop commits and answers what
 /// has been read, tells each caller still sending to send again, and leaves the rest in the socket's backlog for the
-/// writer that comes next.
-pub fn serve(store: &mut Store, listening: StdListener, stops: &[RawFd]) -> io::Result<()> {
-    let mut requests = Requests::new(listening, stops)?;
+/// writer that comes next. With `relayed`, the relay publishes the outbox of the store at its path.
+pub fn serve(
+    store: &mut Store,
+    listening: StdListener,
+    stops: &[RawFd],
+    relayed: Option<(Relay, &Path)>,
+) -> io::Result<()> {
+    let mut requests = Requests::new(listening, stops, relayed)?;
     loop {
         // block for a request only while none waits
         requests.receive((!requests.queue.is_empty()).then_some(Duration::ZERO))?;
@@ -216,8 +291,9 @@ pub fn serve(store: &mut Store, listening: StdListener, stops: &[RawFd]) -> io::
             }
             for done in batch.done {
                 let (caller, answer) = done.answer();
-                caller.reply(&answer);
+                requests.answer(caller, answer);
             }
+            requests.note(Note::Committed);
         }
         if requests.stopping && requests.queue.is_empty() {
             for caller in requests.callers.into_values() {

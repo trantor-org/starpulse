@@ -17,7 +17,9 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+async-nats = { version = "0.53.0", default-features = false, features = ["ring"] }
 fancy-regex = "0.21.0"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 libyaml-safer = "0.3.0"
 mio = { version = "1.2.6", features = ["os-poll", "os-ext", "net"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
@@ -26,4 +28,5 @@ serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_ord
 signal-hook = "0.4.6"
 starpulse-board = { path = "../../starpulse/board/write_rules" }
 starpulse-engine = { path = "../../starpulse/event_log/writer/engine" }
+tokio = { version = "1.55.0", features = ["rt", "sync", "time"] }
 uuid = { version = "1.29.3", features = ["v5", "v7"] }
