@@ -158,7 +158,9 @@ def machine_rows(feed: BoardFeed, task: str) -> list[dict[str, Any]]:
 def rows(request: Request) -> Encoded:
     api = seams(request)
     creation = lambda task: api.history.creation(history_key(task, api.feed))  # noqa: E731
-    return Encoded(rows_of_task(request.path_params["id"], api.feed, partial(stream_position, api), creation), None)
+    with api.feed.pinned_rows():  # its reads check out one connection between them
+        page = rows_of_task(request.path_params["id"], api.feed, partial(stream_position, api), creation)
+    return Encoded(page, None)
 
 
 def _held(request: Request) -> tuple[Api, str]:

@@ -68,13 +68,13 @@ class SummaryMethods(ViewMethods):
         after: tuple[float, str] | None = None,
         also: tuple[str, ...] = (),
         worked: Worked | None = None,
-    ) -> tuple[str, tuple[float, str] | None]:
+    ) -> tuple[bytes, tuple[float, str] | None]:
         """Up to `limit` of the Tasks `selection` keeps past `after` in the Summary shape, as one JSON array, and the
         `after` of the following page, None when this is the last.
         `also` names `OTHER_FIELDS` to add, of which `worked` reads the closed stays of those in the
         working lane through `worked`."""
         items, following = self.summary_rows(selection, limit, after, also=also, worked=worked)
-        return f"[{','.join(items)}]", following
+        return b"[%s]" % b",".join(items), following
 
     def summary_rows(
         self,
@@ -84,7 +84,7 @@ class SummaryMethods(ViewMethods):
         phase: Phase = _unphased,
         also: tuple[str, ...] = (),
         worked: Worked | None = None,
-    ) -> tuple[list[str], tuple[float, str] | None]:
+    ) -> tuple[list[bytes], tuple[float, str] | None]:
         """`summaries`, each Task's object apart, for a caller that counts them; `phase` runs the page's SQL (`page`) and the
         fields only the feed holds (`held_fields`)."""
         fields = SUMMARY_FIELDS + tuple(field for field in OTHER_FIELDS if field[1] in also)
@@ -108,7 +108,7 @@ class SummaryMethods(ViewMethods):
             held = tuple(name for _, name, _ in fields if name in _HELD)
             # each row's object less its `}`, then the held fields' object less its `{`
             return [
-                row.card[:-1] + "," + self._held_fields(row, stays if worked else None, held) for row in rows
+                row.card[:-1] + b"," + self._held_fields(row, stays if worked else None, held) for row in rows
             ], following
 
     def assignees(self) -> list[str]:
@@ -124,7 +124,7 @@ class SummaryMethods(ViewMethods):
         minutes = self._time_budgets.get(kind or "", {}).get(str(size))
         return minutes and minutes * 60
 
-    def _held_fields(self, row: Any, stays: Mapping[str, Mapping[str, Any]] | None, names: tuple[str, ...]) -> str:
+    def _held_fields(self, row: Any, stays: Mapping[str, Mapping[str, Any]] | None, names: tuple[str, ...]) -> bytes:
         """The Summary fields only the feed holds, as the rest of a JSON object: `_card_field`'s, but model and effort
         drawn together, since a page holds hundreds of rows."""
         held = row.lane == self._roles.working and bool(row.assignee)
@@ -137,4 +137,4 @@ class SummaryMethods(ViewMethods):
             fields["worked"] = stays.get(row.id)
         for name in names:
             fields[name] = _project(self._card_field(name, row, held), _SHAPES[name])
-        return to_json(fields).decode()[1:]
+        return to_json(fields)[1:]

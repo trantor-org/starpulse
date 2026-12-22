@@ -38,7 +38,7 @@ def task_list(
     items, following = feed.summary_rows(selection, asked.limit, after, phase=phase)
     rows(len(items))
     with phase("encode"):
-        return b'{"items":[%s],"next":%s,"position":%d}' % (",".join(items).encode(), to_json(_cursor(following)), at)
+        return b'{"items":[%s],"next":%s,"position":%d}' % (b",".join(items), to_json(_cursor(following)), at)
 
 
 class TaskChanges:
@@ -70,7 +70,7 @@ class TaskChanges:
             if not self._feed.summary_count(one):
                 return None
             return _change(position, task, self._event(task, data), b"null")
-        card = self._feed.summaries(one, 1)[0][1:-1].encode()  # the one row of the array, empty when it holds none
+        card = self._feed.summaries(one, 1)[0][1:-1]  # the one row of the array, empty when it holds none
         if not card and self._narrowed and not (data["agent"] is None and self._left(one)):
             return None
         return _change(position, task, b"null", card or b"null")

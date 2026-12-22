@@ -247,7 +247,7 @@ class ReadModel:
         after: tuple[float, str] | None = None,
         attention: str = "",
     ) -> list[hot_sql.CardRow]:
-        """Up to `limit` of the Tasks `selection` keeps past `after`, in the list's order, each its card's JSON text of
+        """Up to `limit` of the Tasks `selection` keeps past `after`, in the list's order, each its card's UTF-8 JSON of
         `shape` and the row parts the feed draws the rest of its fields from."""
         sql, bound = hot_sql.page(shape, selection, after)
         with self._selecting(selection) as db:
@@ -261,7 +261,7 @@ class ReadModel:
             texts, held = db.exec_driver_sql(sql, params).one()
         if not texts:
             return []
-        found = zip(from_json(held), texts.split("\x1e"), strict=True)
+        found = zip(from_json(held), texts.split(b"\x1e"), strict=True)
         ordered = sorted(found, key=lambda row: row[0][0])
         if selection.newest_first:
             ordered.sort(key=lambda row: row[0][-1], reverse=True)  # a stable sort: a tie stays in id order
