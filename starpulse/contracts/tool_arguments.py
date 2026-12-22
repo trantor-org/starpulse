@@ -1,9 +1,10 @@
 """What a board tool takes and how a call with arguments it cannot take is refused: the constrained text, the arguments of
 the exit tools, and `InvalidArguments`, the refusal that carries Pydantic's own faults."""
 
+import re
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, computed_field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo, computed_field
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
 from pydantic_core import PydanticCustomError, core_schema
 
@@ -68,6 +69,19 @@ class InvalidArguments(BaseModel):
         return f"{self.tool}: {faults}. {OLD_LIST} {self.where} takes: {', '.join(self.takes) or 'no argument'}."
 
 
+_DEPLOY_APPLIED = re.compile(r"starpulse\.[^.\s]+\.deploy\.[^.\s]+\.applied")
+
+
+def _beside_a_deploy(commit: str | None, info: ValidationInfo) -> str | None:
+    until = info.data.get("until")
+    if commit is not None and until is not None and not _DEPLOY_APPLIED.fullmatch(until.strip()):
+        raise ValueError(
+            "only a deploy subject (`starpulse.<board>.deploy.<component>.applied`) as `until` reports which build "
+            "is live, so no other wait can be met by a commit"
+        )
+    return commit
+
+
 class ParkArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -79,6 +93,11 @@ class ParkArguments(BaseModel):
     checkpoint: Checkpoint = Field(
         description="where the work stands (`state`) and the next step (`next`), recorded on the task: the session that "
         "resumes it may start fresh and reads this first"
+    )
+    commit: Annotated[Text | None, AfterValidator(_beside_a_deploy)] = Field(
+        None,
+        description="beside a deploy `until`, the SHA, or TASK-<n> for its merge commit, that must be live: only a build "
+        "holding it releases the task",
     )
 
 
