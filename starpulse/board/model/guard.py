@@ -129,6 +129,12 @@ class Guard:
         The rules judge `frontmatter` and the `typed` fields of the record, never `body`."""
         if refusal := self.frozen_refusal(earlier, frontmatter, actor):
             return Written(False, refusal)
+        if (
+            earlier
+            and dict(frontmatter.get("actor_memory") or {}) != dict(earlier.front.get("actor_memory") or {})
+            and actor != TASK_ACTOR
+        ):
+            return Written(False, f"{frontmatter.get('id') or ''}: only the task actor writes `actorMemory`.")
         kind = str(frontmatter.get("type") or "")
         was = (
             str(earlier.front.get("type") or "") if earlier else ""

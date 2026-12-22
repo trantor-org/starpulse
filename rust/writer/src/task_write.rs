@@ -162,7 +162,8 @@ fn changed(
                 held.push(json!(text(field, value)?));
                 record.insert("comments".to_owned(), Value::from(held));
             }
-            "size" | "acceptanceCriteria" | "ask" | "checkpoint" | "frozen" | "startCriteria" => {
+            "size" | "acceptanceCriteria" | "actorMemory" | "ask" | "checkpoint" | "frozen"
+            | "startCriteria" => {
                 record.insert(field.clone(), value.clone());
             }
             _ if TEXTS.contains(&name) => {
