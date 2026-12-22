@@ -10,13 +10,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def owner_creator(board: NativeBoard, actor: str) -> Callable[[str, str, str], str | None]:
-    """The writer that files the owner of the incident `source` under `title`, stating the finder's `report`, and answers its id, or None when the board
-    refuses: the owner reads as the description template has it, on model `standard` at effort `high`, labelled `incident`."""
-
-    def create(title: str, source: str, report: str) -> str | None:
-        failure = f"\n\n{report}" if report else ""
-        description = f"""## Outcome
+def owner_details(source: str, report: str = "") -> dict[str, Any]:
+    """The create fields of the owner task of the incident `source`, its finder stating `report`."""
+    failure = f"\n\n{report}" if report else ""
+    description = f"""## Outcome
 
 What `{source}` broke is back to a working state.
 
@@ -47,21 +44,28 @@ reach 1 · data 0 · undo 0 · detect 0. Sessions the fault blocks stay waiting.
 ## Stop Conditions
 
 - The cause lies outside this network."""
-        details: dict[str, Any] = {
-            "description": description,
-            "kind": "execute",
-            "size": 2,
-            "model": "standard",
-            "effort": "high",
-            "labels": ["incident"],
-            "type": "bug",
-            "source": source,
-            "acceptanceCriteria": [
-                f"The fix for `{source}` is shown on its branch: a test or replay of the failure passes"
-            ],
-        }
+    return {
+        "description": description,
+        "kind": "execute",
+        "size": 2,
+        "model": "standard",
+        "effort": "high",
+        "labels": ["incident"],
+        "type": "bug",
+        "source": source,
+        "acceptanceCriteria": [
+            f"The fix for `{source}` is shown on its branch: a test or replay of the failure passes"
+        ],
+    }
+
+
+def owner_creator(board: NativeBoard, actor: str) -> Callable[[str, str, str], str | None]:
+    """The writer that files the owner of the incident `source` under `title`, stating the finder's `report`, and answers its id, or None when the board
+    refuses: the owner reads as the description template has it, on model `standard` at effort `high`, labelled `incident`."""
+
+    def create(title: str, source: str, report: str) -> str | None:
         try:
-            written = board.create(title, details, actor=actor)
+            written = board.create(title, owner_details(source, report), actor=actor)
         except Exception:  # a board that raises refuses like one that answers no
             logger.exception("the owner of the incident %s was not filed", source)
             return None
