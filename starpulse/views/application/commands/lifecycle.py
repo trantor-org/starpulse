@@ -42,6 +42,7 @@ from starpulse.contracts.tool_arguments import Checkpoint
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
     Who,
+    current_base,
     held_task,
     holder_refusal,
     is_holder,
@@ -303,6 +304,8 @@ def _withdraw_ask(
     read: Callable[[str], Mapping[str, Any] | None],
     edit: Callable[..., Written],
     afresh: Callable[[str], AbstractContextManager[Any]],
+    checkpoint: Checkpoint | None,
+    base: Mapping[str, Any],
 ) -> Parked:
     """Withdraw the open ask of the Needs attention `task` its holder `who` raised: one edit drops the ask and its
     unmet `operator_answer` criterion and requests that the task actor move the task back In Progress."""
@@ -312,12 +315,13 @@ def _withdraw_ask(
         raise AskNotWithdrawn(task=task, why=why).refused()
 
     def plan(current: dict[str, Any]) -> dict[str, Any]:
+        current_base(task, base, current, base)
         stored = current.get("ask")
         if not stored or criteria.answer_of(current.get("startCriteria") or [], stored):
             raise AskNotWithdrawn(
                 task=task, why="it holds no open ask: none is stored, or the operator answered it"
             ).refused()
-        return {"ask": None, criteria.WITHDRAW_ASK: True}
+        return {"ask": None, criteria.WITHDRAW_ASK: True} | ({"checkpoint": checkpoint} if checkpoint else {})
 
     said = f"Withdrew its ask: {comment.strip() or 'the question is moot'}"
     if (working := feed.roles.working) is None:
@@ -356,6 +360,7 @@ def park_task(
     *,
     afresh: Callable[[str], AbstractContextManager[Any]] = nullcontext,
     checkpoint: Checkpoint | None = None,
+    base: Mapping[str, Any] | None = None,
 ) -> Parked:
     """Request that the task actor park the In Progress `task` for `reason` (`untilTask`, `until` or `operator`), whose
     wait `value` names.
@@ -381,7 +386,7 @@ def park_task(
         raise refused
     roles, state = feed.roles, agent["state"]
     if reason == "operator" and value is None and state == roles.attention:
-        return _withdraw_ask(feed, task, agent, comment, who, read, edit, afresh)
+        return _withdraw_ask(feed, task, agent, comment, who, read, edit, afresh, checkpoint, base or {})
     settles = (roles.ready, roles.review, roles.waiting)
     parkable = {
         "untilTask": (roles.working, roles.attention, *settles),
@@ -421,6 +426,7 @@ def park_task(
     }
 
     def parked_edit(current: dict[str, Any]) -> dict[str, Any]:
+        current_base(task, base or {}, current, base or {})
         return plans[reason](current) | ({"checkpoint": checkpoint} if checkpoint else {})
 
     def waits() -> Mapping[str, list[str]]:

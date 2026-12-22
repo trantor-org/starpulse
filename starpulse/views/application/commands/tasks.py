@@ -1062,6 +1062,7 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
                 board.edit,
                 afresh=board.one_row,
                 checkpoint=changes.get("checkpoint"),
+                base={name: held for name, held in request.base.items() if name == "checkpoint"},
             )
         else:
             written = _edited(request, task, feed, board, started=onto.started, entrypoint=onto.entrypoint)
