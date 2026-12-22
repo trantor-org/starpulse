@@ -10,7 +10,9 @@ __all__ = ["store_tables"]
 
 def _columns(db: sqlite3.Connection, table: str) -> list[dict[str, Any]]:
     unique = set()
-    for index in db.execute("select name from pragma_index_list(?) where [unique]", (table,)).fetchall():
+    for index in db.execute(
+        "select name from pragma_index_list(?) where [unique] and not partial", (table,)
+    ).fetchall():
         indexed = db.execute("select name from pragma_index_info(?)", index).fetchall()
         if len(indexed) == 1:
             unique.add(indexed[0][0])

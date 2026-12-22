@@ -28,6 +28,7 @@ from starpulse.github.adapters.inbound.head_checks import MACHINE as CHECKS_MACH
 from starpulse.github.adapters.inbound.head_checks import HeadChecks
 from starpulse.github.adapters.inbound.redeliver import RedeliverOnArrival, app_client, redeliver_on_start
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
+from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 from starpulse.github.adapters.outbound.pull_reads import KeptReader, PullReads, kept_required
 from starpulse.github.adapters.outbound.pull_store import last_standing
@@ -110,7 +111,7 @@ def start(
         listening = None
 
     labelled = (
-        pull_labeller(config.merge_label, board, tasks_for)
+        pull_labeller(config.merge_label, board, tasks_for, _labels_on())
         if config.github and config.merge_label and board and tasks_for
         else None
     )
@@ -142,6 +143,14 @@ def start(
                 return
 
     threading.Thread(target=open_receiver, name="intake-receiver-open", daemon=True).start()
+
+
+def _labels_on() -> Callable[[str, int], list[str]] | None:
+    """A pull request's labels as GitHub holds them now; None with no token to read them with."""
+    if not (token := os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
+        return None
+    reader = GitHubReader(connect(token, caller="consumer"))
+    return lambda repository, number: [label["name"] for label in reader.pull(repository, number)["labels"]]
 
 
 def _retire(config: Any, stop: StopEvent) -> None:
