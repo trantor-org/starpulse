@@ -4,6 +4,7 @@ the Python rules and applies the row it leaves itself."""
 
 import json
 import re
+import uuid
 from datetime import datetime
 from typing import Any, ClassVar
 
@@ -51,7 +52,7 @@ __all__ = [
     "scheduler_row",
 ]
 
-#: The `id` of the one row `scheduler_settings` and `ui_preferences` hold.
+#: The `slot` of the one row `scheduler_settings` and `ui_preferences` hold.
 ONE_ROW = 1
 
 
@@ -87,7 +88,7 @@ class Write(BaseModel):
 
 def scheduler_row(db: Connection) -> SchedulerSettings:
     """The scheduler settings kept, the defaults while none is."""
-    row = db.execute(select(scheduler_settings).where(scheduler_settings.c.id == ONE_ROW)).mappings().first()
+    row = db.execute(select(scheduler_settings).where(scheduler_settings.c.slot == ONE_ROW)).mappings().first()
     if row is None:
         return SchedulerSettings()
     return SchedulerSettings.model_validate({name: row[name] for name in SchedulerSettings.model_fields})
@@ -108,8 +109,8 @@ class PutSchedulerSettings(Write):
     def apply(self, db: Connection) -> None:
         merged = SchedulerSettings.model_validate({**scheduler_row(db).model_dump(), **self.changes})
         values = {name: getattr(merged, name) for name in self.changes}
-        upsert = sqlite.insert(scheduler_settings).values(id=ONE_ROW, **values)
-        db.execute(upsert.on_conflict_do_update(index_elements=[scheduler_settings.c.id], set_=values))
+        upsert = sqlite.insert(scheduler_settings).values(slot=ONE_ROW, **values)
+        db.execute(upsert.on_conflict_do_update(index_elements=[scheduler_settings.c.slot], set_=values))
 
 
 class SetQuietHours(Write):
@@ -178,8 +179,8 @@ class PutUiPreferences(Write):
 
     def apply(self, db: Connection) -> None:
         values = self.preferences.model_dump(mode="json")
-        upsert = sqlite.insert(ui_preferences).values(id=ONE_ROW, **values)
-        db.execute(upsert.on_conflict_do_update(index_elements=[ui_preferences.c.id], set_=values))
+        upsert = sqlite.insert(ui_preferences).values(slot=ONE_ROW, **values)
+        db.execute(upsert.on_conflict_do_update(index_elements=[ui_preferences.c.slot], set_=values))
 
 
 class PutHarnessConfig(Write):
@@ -190,9 +191,14 @@ class PutHarnessConfig(Write):
     rows: list[HarnessConfig]
 
     def apply(self, db: Connection) -> None:
+        # the rows are made again, so they read back in the order given; a harness already kept keeps its id
+        held = dict(db.execute(select(harness_config.c.harness, harness_config.c.id)).tuples().all())
         db.execute(delete(harness_config))
         if self.rows:
-            db.execute(insert(harness_config), [row.model_dump(mode="json") for row in self.rows])
+            rows = [row.model_dump(mode="json") for row in self.rows]
+            for row in rows:
+                row["id"] = held.get(row["harness"]) or str(uuid.uuid7())
+            db.execute(insert(harness_config), rows)
 
 
 class PutAdapterConfig(Write):

@@ -192,7 +192,8 @@ event_outbox = Table(
 scheduler_settings = Table(
     "scheduler_settings",
     metadata,
-    Column("id", Integer, primary_key=True),
+    uuid_id(),
+    Column("slot", Integer, nullable=False, unique=True),
     Column("enabled", Boolean, nullable=False, server_default=text("0")),
     Column("enabled_on", UtcDateTime),
     Column("full_accounts", Boolean, nullable=False, server_default=text("0")),
@@ -204,7 +205,7 @@ scheduler_settings = Table(
     Column("quiet_timezone", String),
     Column("cpu_limit", Float),
     Column("memory_limit", Float),
-    CheckConstraint("id = 1", name="ck_scheduler_settings_one_row"),
+    CheckConstraint("slot = 1", name="ck_scheduler_settings_one_row"),
     one_of("scheduler_settings", "harness", _HARNESSES),
     CheckConstraint("session_cap_claude_code > 0 AND session_cap_cursor > 0", name="ck_scheduler_settings_caps"),
     CheckConstraint(
@@ -217,7 +218,8 @@ scheduler_settings = Table(
 ui_preferences = Table(
     "ui_preferences",
     metadata,
-    Column("id", Integer, primary_key=True),
+    uuid_id(),
+    Column("slot", Integer, nullable=False, unique=True),
     Column("scale", Integer, nullable=False, server_default=text("100")),
     Column("motion", Boolean, nullable=False, server_default=text("1")),
     Column("opens_on", String, nullable=False, server_default=text("'star-map'")),
@@ -230,7 +232,7 @@ ui_preferences = Table(
     Column("starmap_hours", Float, nullable=False, server_default=text("24")),
     Column("kanban_keep", String, nullable=False, server_default=text("'hours'")),
     Column("kanban_hours", Float, nullable=False, server_default=text("24")),
-    CheckConstraint("id = 1", name="ck_ui_preferences_one_row"),
+    CheckConstraint("slot = 1", name="ck_ui_preferences_one_row"),
     CheckConstraint("scale >= 85 AND scale <= 150 AND scale % 5 = 0", name="ck_ui_preferences_scale"),
     one_of("ui_preferences", "opens_on", _OPENS_ON),
     one_of("ui_preferences", "density", _DENSITY),
@@ -248,7 +250,8 @@ ui_preferences = Table(
 harness_config = Table(
     "harness_config",
     metadata,
-    Column("harness", String, primary_key=True),
+    uuid_id(),
+    Column("harness", String, nullable=False, unique=True),
     Column("label", String, nullable=False),
     Column("sessions", Boolean, nullable=False),
     Column("reason", String),
@@ -261,7 +264,8 @@ harness_config = Table(
 adapter_config = Table(
     "adapter_config",
     metadata,
-    Column("name", String, primary_key=True),
+    uuid_id(),
+    Column("name", String, nullable=False, unique=True),
     Column("enabled", Boolean, nullable=False),
     Column("settings", JSON, nullable=False),
     Column("updated_on", UtcDateTime, nullable=False),
@@ -290,7 +294,8 @@ pull_requests = Table(
 github_pulls = Table(
     "github_pulls",
     metadata,
-    Column("pull_request_id", String, ForeignKey("pull_requests.id", ondelete="CASCADE"), primary_key=True),
+    uuid_id(),
+    Column("pull_request_id", String, ForeignKey("pull_requests.id", ondelete="CASCADE"), nullable=False, unique=True),
     Column("fields", JSON, nullable=False),
     Column("detail", JSON),
 )
@@ -410,7 +415,8 @@ machine_active = Table(
 machine_geometry = Table(
     "machine_geometry",
     metadata,
-    Column("level", String, primary_key=True),
+    uuid_id(),
+    Column("level", String, nullable=False, unique=True),
     Column("version", String, nullable=False),
     Column("layout", JSON, nullable=False),
     Column("updated_on", UtcDateTime, nullable=False),

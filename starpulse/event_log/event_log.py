@@ -100,7 +100,7 @@ logger = logging.getLogger(__name__)
 #: Set once the process has logged that it has no file watch, so the line appears once however many logs it opens.
 _NO_WATCH_LOGGED = threading.Event()
 
-#: The `id` of the one row `scheduler_settings` and `ui_preferences` hold.
+#: The `slot` of the one row `scheduler_settings` and `ui_preferences` hold.
 _ONE_ROW = 1
 
 #: How long SQLite waits on another process's write lock before a write gives up, in seconds; `publish` then tries again. It
@@ -594,7 +594,8 @@ class EventLog:
         """The harness config an operator kept, one row per harness, none while the declared config holds. Raises on a
         database error."""
         with self.engine.connect() as db:
-            rows = db.execute(select(harness_config).order_by(text("rowid"))).mappings().all()
+            columns = [harness_config.c[name] for name in HarnessConfig.model_fields]
+            rows = db.execute(select(*columns).order_by(text("rowid"))).mappings().all()
         return [HarnessConfig.model_validate(dict(row)) for row in rows]
 
     def patch_harness_config(self, direct: Callable[[], list[HarnessConfig]], **patch: Any) -> None:
@@ -890,8 +891,9 @@ def _scheduler(direct: Callable[[], Mapping[str, Any]]) -> Callable[[], PutSched
 
 
 def _preferences_row(db: Connection) -> UiPreferences:
-    row = db.execute(select(ui_preferences).where(ui_preferences.c.id == _ONE_ROW)).mappings().first()
-    return UiPreferences() if row is None else UiPreferences.model_validate({k: v for k, v in row.items() if k != "id"})
+    columns = [ui_preferences.c[name] for name in UiPreferences.model_fields]
+    row = db.execute(select(*columns).where(ui_preferences.c.slot == _ONE_ROW)).mappings().first()
+    return UiPreferences() if row is None else UiPreferences.model_validate(dict(row))
 
 
 def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: str) -> tuple[int | None, bool]:

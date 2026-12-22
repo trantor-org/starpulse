@@ -34,7 +34,7 @@ fn column_of(harness: &str) -> &'static str {
 pub(crate) fn selected(transaction: &Transaction) -> rusqlite::Result<String> {
     let kept = transaction
         .query_row(
-            "SELECT harness FROM scheduler_settings WHERE id = 1",
+            "SELECT harness FROM scheduler_settings WHERE slot = 1",
             [],
             |row| row.get::<_, Option<String>>(0),
         )
@@ -56,7 +56,7 @@ pub(crate) fn put(transaction: &Transaction, changes: &Map<String, Value>) -> Re
     Ok(upsert(
         transaction,
         "scheduler_settings",
-        "id",
+        "slot",
         &1,
         &columns,
     )?)

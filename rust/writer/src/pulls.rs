@@ -405,10 +405,15 @@ fn write(transaction: &Transaction, pull: &Pull) -> Result<(), Stop> {
         .query_row(params![pull.repo, pull.number], |row| row.get(0))?;
     transaction
         .prepare_cached(
-            "INSERT INTO github_pulls (pull_request_id, fields, detail) VALUES (?1, ?2, ?3) \
+            "INSERT INTO github_pulls (id, pull_request_id, fields, detail) VALUES (?1, ?2, ?3, ?4) \
              ON CONFLICT (pull_request_id) DO UPDATE SET fields = excluded.fields, detail = excluded.detail",
         )?
-        .execute(params![id, to_text(&values(pull)), to_text(&pull.detail)])?;
+        .execute(params![
+            Uuid::now_v7().to_string(),
+            id,
+            to_text(&values(pull)),
+            to_text(&pull.detail)
+        ])?;
     Ok(())
 }
 
