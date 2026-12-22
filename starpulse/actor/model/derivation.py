@@ -945,9 +945,11 @@ def answer_session(agent: Agent) -> str:
 
 def answer_recorded(facts: TaskFacts, agent: Agent) -> Held:
     """The answer a Needs attention task carries (`answer_key`), which a follow-up ask replaces. An answer the task
-    already left the lane with moves nothing again, though a met criterion outlives the move."""
+    already left the lane with moves nothing again, though a met criterion outlives the move. A `wait` answer never
+    resumes: an open dependency parks the task (`deps_unresolved`), else it stays."""
     section = answer_key(agent)
-    if section is None or facts.memory(agent["id"]).get("spent_answer") == section:
+    waits = (start_criteria.answer_of(agent.get("start_criteria") or []) or {}).get("choice") == "wait"
+    if section is None or waits or facts.memory(agent["id"]).get("spent_answer") == section:
         return None
     return section, f"{ANSWERED_NOTE} the question carries an answer."
 

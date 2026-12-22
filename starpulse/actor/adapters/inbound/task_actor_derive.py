@@ -248,7 +248,7 @@ class DeriveMixin:
                 fact == "deps_unresolved"
                 and target
                 and self._feed.roles.outranks(agent["state"], target)
-                and derivation.question(agent)
+                and derivation.unanswered(agent)
                 and not idle
             ):
                 continue  # the lane outranks the one the dependency leads to and its question is pending: a park drops the question
@@ -283,9 +283,10 @@ class DeriveMixin:
                 continue
             self._try(name, sent)
             changes = derivation.stale(self._port, agent) if fact.startswith("deps_done") else {}
+            answered = fact == "deps_unresolved" and agent.get("ask") and not derivation.unanswered(agent)
             if (
-                idle
-            ):  # a wait, a finished task or a cleared merge replaces the actor's own question, so its stored ask goes
+                idle or answered
+            ):  # an answered question, or the actor's own that a wait, finish or cleared merge replaces, goes
                 changes = {"ask": None}
             if fact == "start_failed_board":
                 # one release gate: a dependency that still holds the task gates the park by itself, and one that no
