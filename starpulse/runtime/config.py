@@ -231,6 +231,8 @@ class Config:
     """`[board.actor] branches`, the glob a task's pushed branches match in `repo`, `{id}` its lower-case id (`claude/{id}-*`): the forge reports those holding commits not on the default branch as the task's unfinished work; none: it reports none."""
     gitmodules: Path | None = None
     """`[board.actor] gitmodules`, the parent's `.gitmodules` from beside the config: with `repo`, the actor answers the unfinished work of a task citing pull requests from its Modified Files and the store; none, or no `repo`: it reads only the forge's pushed branches (`branches`)."""
+    merge_label: str | None = None
+    """`[board.actor] merge_label`, the pull request label that gives merge intent: adding it to or removing it from a pull request a task links does the same to the task; none: no label is mirrored."""
     alert_rules: Path | None = None
     """`[board] alert_rules`, the Grafana alerting file from beside the config: a park on an alert subject none of its rules publishes is refused; none: any rule is accepted."""
     owner_source: str = ""
@@ -614,6 +616,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         release=_release(file),
         task_actor="actor" in file.board,
         board_repo=file.board.get("actor", {}).get("repo"),
+        merge_label=file.board.get("actor", {}).get("merge_label"),
         gitmodules=_beside(path, file.board.get("actor", {}).get("gitmodules")),
         alert_rules=_alert_rules(file, path),
         branches=file.board.get("actor", {}).get("branches"),

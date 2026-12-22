@@ -1,0 +1,46 @@
+"""The merge-intent label of a pull request, mirrored onto each task that links it through the Board's task edit."""
+
+from collections.abc import Callable, Sequence
+
+from starpulse.board.adapters.native import NativeBoard
+from starpulse.board.model.writes import TASK_ACTOR, Written
+from starpulse.intake.port import PermanentError
+
+__all__ = ["pull_labeller"]
+
+#: Edits of one task tried against other writers before the delivery fails.
+_ATTEMPTS = 5
+
+
+def pull_labeller(
+    merge_label: str, board: NativeBoard, tasks_for: Callable[[str, int], Sequence[str]]
+) -> Callable[[str, int, str, bool], None]:
+    """What adds (`added`) or removes `merge_label` on every task `tasks_for` names for a pull request; any other label
+    is left alone. A task edited meanwhile is read again here, since a redelivery would run behind a later label event
+    and undo it. A refused edit dead-letters the delivery once every other task has been written."""
+
+    def write(task: str, added: bool) -> Written | None:
+        judged = board.judge(task, {}, "", TASK_ACTOR)  # names the version the labels are read over
+        if (record := board.read(task)) is None or (merge_label in record["labels"]) == added:
+            return None
+        kept = [held for held in record["labels"] if held != merge_label]
+        changes = {"labels": [*kept, merge_label] if added else kept}
+        return board.edit(task, changes, "", actor=TASK_ACTOR, over=judged.version)
+
+    def labelled(repository: str, number: int, label: str, added: bool) -> None:
+        if label != merge_label:
+            return
+        refused = []
+        for task in tasks_for(repository, number):
+            for _ in range(_ATTEMPTS):
+                written = write(task, added)
+                if written is None or not written.transient:
+                    break
+            if written is not None and written.transient:
+                raise RuntimeError(written.output)
+            if written is not None and not written.ok:
+                refused.append(written.output)
+        if refused:
+            raise PermanentError("; ".join(refused))
+
+    return labelled
