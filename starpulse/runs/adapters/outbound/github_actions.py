@@ -18,16 +18,16 @@ from collections.abc import Callable, Collection
 from typing import Any, NamedTuple, get_args
 from urllib.parse import quote
 
-import yaml
+lazy import yaml
 
 from starpulse.contracts.adapters import RunEventsSink, RunStatus
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.wake import StopEvent
-from starpulse.github.adapters.outbound.rest import GitHubError, Transport, connect, get, repo_of
-from starpulse.runs.adapters.outbound import Emitted
-from starpulse.runs.adapters.outbound.resync import follow_resync
 from starpulse.runs.model import run_events
-from starpulse.yaml_load import load_yaml
+lazy from starpulse.event_log.event_log import EventLog
+lazy from starpulse.event_log.wake import StopEvent
+lazy from starpulse.github.adapters.outbound.rest import GitHubError, Transport, connect, get, repo_of
+lazy from starpulse.runs.adapters.outbound import Emitted
+lazy from starpulse.runs.adapters.outbound.resync import follow_resync
+lazy from starpulse.yaml_load import load_yaml
 
 #: Each status a run, job or step reports before it completes, and the status it becomes.
 #: A run held for a runner, an approval or a protection rule is `queued`; the label itself stays in `raw`.

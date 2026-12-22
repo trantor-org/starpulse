@@ -3,20 +3,23 @@ JetStream consumer."""
 
 import argparse
 from collections.abc import Mapping
-from contextlib import closing
+from contextlib import closing, suppress
 from pathlib import Path
 from typing import Any
 
-from starpulse.bridge.consumers import Consumers
 from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.bridge.requests import ask, ask_default
 from starpulse.bridge.subjects import stream_subjects, task_subject, token, wake_subject
 from starpulse.bridge.subscriptions import covers, explicit_subject
 from starpulse.cli import agent_wire
 from starpulse.cli.agent_wire import CliError
-from starpulse.runtime.config import ConfigError, discover, load
+from starpulse.runtime.config_file import bridge_settings, discover
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
 from starpulse.sessions.ports.notify import Registration
+
+# Only a caller that reads the whole config or a consumer pays for them; a registration does neither.
+lazy from starpulse.bridge.consumers import Consumers
+lazy from starpulse.runtime.config import ConfigError, load
 
 
 def bridge(args: argparse.Namespace) -> Any:
@@ -66,38 +69,36 @@ def _register(args: argparse.Namespace, environ: Mapping[str, str]) -> bool:
     session = args.session or own
     if session != own:
         return False
-    config = discover(args.config)
+    found = discover(args.config)
     try:
-        configured = load(config, adapters=False).bridge.sessions_dir if config else None
-    except (ConfigError, OSError, ValueError) as exc:
+        settings = bridge_settings(found)
+    except (OSError, ValueError) as exc:
         raise CliError("refused", f"config: {exc}") from exc
-    _registry(config, configured).put(token(session), Registration(session, socket, secret, str(Path.cwd())))
-    _subscribe_to_incidents(args, token(session))
-    _wake_delivery(args)
+    _registry(found, settings.sessions_dir if found else None).put(
+        token(session), Registration(session, socket, secret, str(Path.cwd()))
+    )
+    _subscribe_to_incidents(settings, token(session))
+    _wake_delivery(settings)
     return True
 
 
-def _subscribe_to_incidents(args: argparse.Namespace, session: str) -> None:
+def _subscribe_to_incidents(settings: Any, session: str) -> None:
     """Subscribe the session to incident topics before any opens, since an incident is published once and a consumer made
     later never receives it; a bridge that is off or not answering leaves the next registration to do it."""
-    try:
-        settings = bridge(args)
+    with suppress(Unavailable, ValueError):
         ask_default(f"nats://127.0.0.1:{settings.port}", settings.board, session)
-    except CliError, Unavailable, ValueError:
-        pass
 
 
-def _wake_delivery(args: argparse.Namespace) -> None:
+def _wake_delivery(settings: Any) -> None:
     """Tell the bridge's delivery a route now exists, so events waiting on the session's consumer are handed over; a
     bridge that is off or not answering is started later with its first pass, which finds them."""
     try:
-        settings = bridge(args)
         link = Publisher(
             f"nats://127.0.0.1:{settings.port}", f"starpulse-{settings.board}", stream_subjects(settings.board)
         )
         with closing(link):
             link.signal(wake_subject(settings.board))
-    except CliError, Unavailable, OSError:
+    except Unavailable, OSError:
         pass
 
 

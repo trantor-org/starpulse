@@ -26,11 +26,11 @@ from datetime import UTC, datetime
 
 from starpulse.contracts.adapters import RunEventsSink, RunStatus
 from starpulse.contracts.stamps import epoch_of
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.wake import StopEvent
-from starpulse.runs.adapters.outbound.resync import follow_resync
 from starpulse.runs.model import run_events
 from starpulse.runs.model.run_fold import UNSETTLED
+lazy from starpulse.event_log.event_log import EventLog
+lazy from starpulse.event_log.wake import StopEvent
+lazy from starpulse.runs.adapters.outbound.resync import follow_resync
 
 #: `systemctl`'s arguments (`--user` first for the user manager) to its standard output; a failing call raises `OSError`.
 Systemctl = Callable[[list[str]], str]

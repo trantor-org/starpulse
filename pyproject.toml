@@ -162,10 +162,11 @@ layers = [
     "starpulse.machine_engine",
     "starpulse.contracts",
 ]
-# The two composition roots share one root config loader, which sits in `runtime`. Runs' GitHub Actions reader shares
+# The two composition roots share one root config loader, and a client that reads one table of it, which sit in `runtime`. Runs' GitHub Actions reader shares
 # the forge adapter's REST transport.
 ignore_imports = [
     "starpulse.cli.** -> starpulse.runtime.config",
+    "starpulse.cli.** -> starpulse.runtime.config_file",
     "starpulse.runs.adapters.outbound.github_actions -> starpulse.github.adapters.outbound.rest",
 ]
 

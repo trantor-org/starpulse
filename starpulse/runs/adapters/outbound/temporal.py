@@ -23,12 +23,12 @@ from datetime import UTC, datetime, timedelta
 
 from starpulse.contracts.adapters import RunEventsSink, RunStatus
 from starpulse.contracts.task_keys import TaskKeys
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.wake import StopEvent
-from starpulse.runs.adapters.outbound import keys_of, node, run_history
-from starpulse.runs.adapters.outbound.resync import follow_resync
 from starpulse.runs.model import job_rows, run_events
 from starpulse.runs.model.run_fold import UNSETTLED
+lazy from starpulse.event_log.event_log import EventLog
+lazy from starpulse.event_log.wake import StopEvent
+lazy from starpulse.runs.adapters.outbound import keys_of, node, run_history
+lazy from starpulse.runs.adapters.outbound.resync import follow_resync
 
 #: How many closed runs, failed and of any status, each listing asks for; the server answers newest first.
 RECENT_LIMIT = 100

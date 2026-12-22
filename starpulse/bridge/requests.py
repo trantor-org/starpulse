@@ -11,9 +11,9 @@ reads per scrape (`metrics_of`), empty when nothing answers.
 """
 
 import asyncio
-from collections.abc import Callable
 import json
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import nats
@@ -21,9 +21,11 @@ from nats.errors import Error as NatsError
 from nats.js.errors import BadRequestError
 
 from starpulse.bridge.publisher import Unavailable, log_nats_error
-from starpulse.bridge.subscriber import Subscriber
 from starpulse.bridge.subscriptions import explicit_subject
-from starpulse.event_log.wake import StopEvent
+
+# Only the bridge serves: a client that asks it pays for no event log or database.
+lazy from starpulse.bridge.subscriber import Subscriber
+lazy from starpulse.event_log.wake import StopEvent
 
 logger = logging.getLogger(__name__)
 
