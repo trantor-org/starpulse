@@ -520,7 +520,9 @@ def holder_activity(transcripts: Path, sessions: Path, assignee: str, *, now: fl
     """`session_activity` of the session holding a task, whether its assignee is the local session id or the claude.ai
     URL of its bridge, with that local id as `session`; None when the holder is not a running session with a transcript."""
     session = local_id(sessions, assignee)
-    if session and (record := record_of(sessions, session)) is not None:
+    listed = (kept := _LISTINGS.get(transcripts)) is not None and session in kept[1]
+    # a listed transcript needs no placing, so its record's scan and process lookup are not paid
+    if session and not listed and (record := record_of(sessions, session)) is not None:
         _place(transcripts, session, record.get("cwd"))
         key = (transcripts, session)  # its transcript may have appeared since a read missed it: look again sooner
         if key in _MISSES:

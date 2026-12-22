@@ -79,13 +79,20 @@ _tracer = trace.get_tracer("starpulse")
 _DETAIL = tuple(name for _, name, _ in OTHER_FIELDS)
 
 
-def stored_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
-    """The task `name` as the board stores it, with the pull requests its links name attached, as a status and body."""
+def board_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
+    """The task `name` as the board stores it, as a status and body."""
     with api.feed.pinned_rows():
         try:
             answer = 200, task_record(api.feed, api.board.read, name, api.board.read_archived)
         except Refusal as refused:  # a read answers a refusal as its status and body
             answer = refused.status, refused.model.model_dump(by_alias=True, exclude_unset=True)
+    return answer
+
+
+def stored_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
+    """`board_record` with the pull requests the task's links name attached."""
+    with api.feed.pinned_rows():
+        answer = board_record(api, name)
         links = api.feed.cited(name) if answer[0] == 200 else []
     if pulls := cited_pulls(api.feed.changes, api.services.pulls, links):
         answer[1]["record"]["pulls"] = pulls
@@ -159,8 +166,9 @@ def _held(request: Request) -> tuple[Api, str]:
 
 @answers("task_moves")
 def moves(request: Request) -> TaskMoves:
-    api, key = _held(request)
-    return TaskMoves.model_validate({"items": move_rows(api.feed.moves_of(key))})
+    with seams(request).feed.pinned_rows():  # the task's row is read once, on one connection
+        api, key = _held(request)
+        return TaskMoves.model_validate({"items": move_rows(api.feed.moves_of(key))})
 
 
 @answers("task_spend")
@@ -176,7 +184,7 @@ def detail(request: Request) -> TaskDetail:
     """The Detail of the task a key, alias or UUID names; its record's refusal for one the board does not hold."""
     api = seams(request)
     with api.feed.pinned_rows():  # the task's row and links are read once for every member
-        status, stored = stored_record(api, request.path_params["id"])
+        status, stored = board_record(api, request.path_params["id"])  # `rel` reads the pulls itself
         if status != 200:
             raise reraised(status, stored)
         key, record, feed, history = stored["key"], stored["record"], api.feed, api.history

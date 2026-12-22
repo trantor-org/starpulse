@@ -22,6 +22,11 @@ from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.tables import documents, milestones, uuid_floor
 
 ARCHIVE = "archive/docs/"
+#: A task's docs, and a milestone's: built once, as a task's record reads them on every Detail read.
+_OF_TASK, _OF_MILESTONE = (
+    select(documents.c.key).where(owner == bindparam("owner")).order_by(documents.c.path)
+    for owner in (documents.c.task_id, documents.c.milestone_id)
+)
 #: How many ids one statement matches: each id's `names` match is a term of one OR, and SQLite parses at most 1000 deep.
 _MATCHED = 200
 
@@ -115,9 +120,8 @@ class DocIndex:
         """The ids of the docs the task or milestone with UUID `owner` owns, open and archived, by number then path."""
         if self.engine is None:
             return []
-        held = documents.c.milestone_id if milestone else documents.c.task_id
         with connected(self.engine) as db:
-            rows = db.execute(select(documents.c.key).where(held == owner).order_by(documents.c.path)).scalars()
+            rows = db.execute(_OF_MILESTONE if milestone else _OF_TASK, {"owner": owner}).scalars()
             return sorted(dict.fromkeys(rows), key=lambda doc: int(doc.removeprefix("doc-") or 0))
 
     def uuid_of(self, owner: str, *, milestone: bool = False) -> str | None:
