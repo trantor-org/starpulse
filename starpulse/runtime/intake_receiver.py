@@ -14,10 +14,11 @@ import os
 import socket
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from functools import cache, partial
 from typing import Any
 
+from starpulse.board.adapters.native import NativeBoard
 from starpulse.bridge.intake import Intake
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.stream import Unavailable
@@ -50,6 +51,7 @@ from starpulse.runs.adapters.inbound.producer_intake import (
 )
 from starpulse.runtime import buckets
 from starpulse.runtime.listen import bound_to
+from starpulse.runtime.pull_labels import pull_labeller
 from starpulse.views.adapters.outbound import worker_metrics
 
 __all__ = ["start"]
@@ -83,10 +85,13 @@ def start(
     checked: Callable[[], None],
     listening: socket.socket | None = None,
     machines: Mapping[str, dict] | None = None,
+    board: NativeBoard | None = None,
+    tasks_for: Callable[[str, int], Sequence[str]] | None = None,
 ) -> None:
     """Serve the receiver until `stop` is set, which closes it and ends the consumers; with no `github` table it deletes the
     adapter's consumers too, and with neither a `claude_code` nor a `job` or `deploy` table either it opens no receiver.
-    `machines` are the machines the `deploy` adapter's events are checked against. Raises `ValueError` without the
+    `machines` are the machines the `deploy` adapter's events are checked against; `board` and `tasks_for` mirror the
+    `merge_label` of a pull request onto its tasks. Raises `ValueError` without the
     `github` adapter's secret in the environment. The receiver opens on a thread of its own, which tries again every
     `RETRY_S` while the NATS server does not answer or the address is taken,
     so the worker's other loops run meanwhile and a server that starts after the worker costs a wait, not a restart."""
@@ -103,12 +108,31 @@ def start(
         listening.close()
         listening = None
 
+    labelled = (
+        pull_labeller(config.merge_label, board, tasks_for)
+        if config.github and config.merge_label and board and tasks_for
+        else None
+    )
+
     def open_receiver() -> None:
         publisher = cache(otel.publisher)  # one NATS client across the tries: a failed one is not kept
         while not stop.is_set():
             try:
                 held = listening.dup() if listening is not None else None  # a failed try closes the socket it was given
-                _serve(config, events, stop, store, ingest, links, merged, checked, publisher, held, machines or {})
+                _serve(
+                    config,
+                    events,
+                    stop,
+                    store,
+                    ingest,
+                    links,
+                    merged,
+                    checked,
+                    publisher,
+                    held,
+                    machines or {},
+                    labelled,
+                )
             except (Unavailable, OSError) as exc:
                 log.warning("intake start: the receiver is not open yet (%s); trying again in %.0f s", exc, RETRY_S)
                 stop.wait(RETRY_S)
@@ -148,6 +172,7 @@ def _serve(
     publisher: Callable[[str, str], tuple[Callable[[bytes], None], Callable[[str], None]]],
     listening: socket.socket | None = None,
     machines: Mapping[str, dict] | None = None,
+    labelled: Callable[[str, int, str, bool], None] | None = None,
 ) -> None:
     """Open the receiver and its consumers once. Raises `OSError` when the address is taken and `Unavailable` while the
     NATS server does not answer."""
@@ -162,7 +187,7 @@ def _serve(
     adapters: list[Adapter] = [*_producers(config, events, machines or {})]
     bucket = None
     if config.github:
-        adapter, bucket = _github(config, events, stop, store, ingest, links, merged, checked)
+        adapter, bucket = _github(config, events, stop, store, ingest, links, merged, checked, labelled)
         adapters.append(adapter)
     try:
         running = core.start(
@@ -207,6 +232,7 @@ def _github(
     links: Links,
     merged: Callable[[float], None],
     checked: Callable[[], None],
+    labelled: Callable[[str, int, str, bool], None] | None = None,
 ) -> tuple[GitHubAdapter, Any]:
     """The `github` adapter and the bucket its read cursors live in."""
     settings = config.github
@@ -255,6 +281,7 @@ def _github(
         checked=checked,
         kept=kept,
         arrived=RedeliverOnArrival(app_client(env)) if env else None,
+        labelled=labelled,
     )
     return adapter, bucket
 

@@ -1209,8 +1209,13 @@ re-derived each poll, so a restart onto the new build settles the dependents its
 
 With a `[board.actor]` table, `serve` runs the task actor: an in-process worker that moves a task out of a lane when a
 fact that lane's machine state waits on (`waits`, [Public surface](public-surface.md)) holds, through the board's task
-editor as actor `starpulse/task-actor`. The board must edit tasks, else `serve` refuses to start. The table's keys are `repo`, `owner_source`, `gitmodules` and `branches`. `repo` (`owner/name`) names the board's own repository: its pull
+editor as actor `starpulse/task-actor`. The board must edit tasks, else `serve` refuses to start. The table's keys are `repo`, `owner_source`, `gitmodules`, `branches` and `merge_label`. `repo` (`owner/name`) names the board's own repository: its pull
 requests read as `PR #N` in a closing comment, every other repository's as its URL. `owner_source` is the `source` prefix of the tasks that own a shared check failure; with it and `repo` set, the `owner_stale` fact (below) reads that repository's `main`. `gitmodules` (a path from beside the config) names the parent's `.gitmodules`: with `repo` set, the actor answers the unfinished work of a task citing pull requests itself, the repositories its Modified Files name (a file under a submodule's path belongs to that submodule, any other to `repo`) with no merged pull request in the store, so a merge spawns no process. `branches` (a glob, `{id}` the task's id in lower case, as `claude/{id}-*`) names a task's pushed branches in `repo`: a task citing no pull request has unfinished work for each such branch the forge reports with commits not on the default branch, read through the `GITHUB_TOKEN` or `GH_TOKEN` the server holds. Each of these reads sends the ETag of its last answer, which the server keeps until it restarts, so an unchanged branch list or comparison costs a 304 and no rate limit. With no token, no `repo` or no `branches` the actor reports none and nothing fails; it reads no local git state, so commits never pushed are invisible.
+
+`merge_label` names the pull request label that gives merge intent. With the `github` adapter enabled, adding it to a
+pull request adds a label of the same name to each task linking that pull request, and removing it removes the task's,
+each through the board's task editor as actor `starpulse/task-actor`. Every other label, and a pull request no task
+links, changes no task. Unset, no label is mirrored.
 
 The actor reads the `waits` of the Board machine and the transition each wait's event draws, so it moves only along a
 move the machine declares. For a task in a state with `waits`, the first fact that holds fires its event:

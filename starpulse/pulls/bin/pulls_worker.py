@@ -188,16 +188,19 @@ def start(
     announce_saves(store, saved, stop)  # `serve` holds records in memory and takes each save from the database again
     delivery = Delivery(config, board, feed, log, store, pins, start_delivery, state=state, forge_fields=forge_fields)
     if intake_receiver:  # a delivery writes the record of a pull request a task links and drops the rest; no `github` table retires its consumers
+        links = PullLinks(feed)
         intake_receiver(
             config,
             log,
             stop,
             store,
             LogIngest(log),
-            PullLinks(feed),
+            links,
             delivery.merge_received,
             lambda: log.publish(changes.CHECKS, {}),  # the actor's consumer holds it while no actor runs
             machines=feed.machines,
+            board=board,
+            tasks_for=links.tasks_for,
         )
     loops.append(delivery)
     delivery.start()

@@ -14,6 +14,7 @@ deferral.
 import json
 import time
 from collections.abc import Callable, Mapping, Sequence
+from typing import Any
 
 from sqlalchemy import Engine, Table
 
@@ -103,7 +104,8 @@ class GitHubAdapter(GitHubRoute):
     events (`checks` for a head's rollup), `pulls` for the pull request records (`merged` and `checked` tell the task actor
     of a merge and a finished main checks run, `kept` names a base's required checks), `arrived` is called as each signed
     delivery arrives and must not block, and `reads` for the reads of a pull request and a push, whose mergeability of an open pull request is posted as its
-    CONFLICTED or MERGEABLE; without `reads` there is no `pull-reads` consumer."""
+    CONFLICTED or MERGEABLE; without `reads` there is no `pull-reads` consumer. `labelled` is told each label added to
+    or removed from a pull request a task links."""
 
     tables: Sequence[Table] = ()
     keys: Mapping[str, Sequence[str]] = {}
@@ -123,14 +125,25 @@ class GitHubAdapter(GitHubRoute):
         checked: Callable[[], None] | None = None,
         kept: Kept = unkept,
         arrived: Callable[[], None] | None = None,
+        labelled: Callable[[str, int, str, bool], None] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         super().__init__(settings, secret, arrived)
         self._ingest, self._links, self._pulls, self._reads, self._checks = ingest, links, pulls, reads, checks
         self._merged, self._checked, self._kept, self._clock = merged, checked, kept, clock
+        self._labelled = labelled
         self._conflicts, self._threads = Conflicts(ingest, links), Threads(ingest, links, pulls)
         self.consumers: Mapping[str, Sequence[str]] = consumer_types(reads is not None)
         self.external: Mapping[str, Sequence[str]] = external_types(settings.external_consumers)
+
+    def _label(self, delivery: github.Delivery, event: Event) -> None:
+        if self._labelled is None or delivery.event != "pull_request":
+            return
+        if delivery.action not in ("labeled", "unlabeled"):
+            return
+        data: Any = event.data
+        number, name = data["pull_request"]["number"], data["label"]["name"]
+        self._labelled(delivery.repository, number, name, delivery.action == "labeled")
 
     def apply(self, consumer: str, event: Event, store: Engine) -> None:
         delivery = _delivery(event)
@@ -144,6 +157,7 @@ class GitHubAdapter(GitHubRoute):
         elif consumer == "pulls":
             handle(self._pulls, delivery, self._clock(), self._clock, self._merged, self._checked, self._kept)
             self._threads(delivery)
+            self._label(delivery, event)
         elif self._reads is not None and (delivery.event != "pull_request" or delivery.action in PULL_READS):
             read(
                 self._pulls,

@@ -63,6 +63,7 @@ KEEPS: dict[str, Kept] = {
     "pull_request": {
         **_REPOSITORY,
         "number": "the relay's pull request number",
+        "label.name": "the label a `labeled` or `unlabeled` delivery adds or removes, mirrored onto the linked tasks",
         "changes.body": "the pull request's body edit fact: only that `body` is named in `changes` is read",
         **_PULL,
     },
