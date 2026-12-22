@@ -39,5 +39,10 @@ def publish_machine_event(
 def retire(log: EventLog) -> None:
     """Close `log` at its test's end, for good. A closed log watches commits again on its next use, so a thread of that
     test still running and calling it late would start a watch the test running then is failed for."""
+    # Under the lock, so a caller already waiting in `_watch` reads the watch as running and starts none.
+    with log._lock:  # noqa: SLF001
+        if log._unwatch is not None:  # noqa: SLF001
+            log._unwatch()  # noqa: SLF001
+            log._unwatch = None  # noqa: SLF001
+        log._watching = True  # noqa: SLF001
     log.close()
-    log._watching = True  # noqa: SLF001 - a watch already "running" starts none

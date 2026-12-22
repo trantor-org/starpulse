@@ -285,7 +285,7 @@ class _Write:
 
 
 _write: ContextVar[_Write | None] = ContextVar("task_write", default=None)
-#: The guard's inputs of the write being committed (`earlier` and `after` as `{front, body}`, and `typed`), which the store's writer judges again over the store as it stands.
+#: The guard's inputs of the write being committed (`earlier` and `after` as `{front, body}`, `typed`, and `ruleless`), which the store's writer judges again over the store as it stands.
 _judging: ContextVar[dict[str, Any] | None] = ContextVar("judging", default=None)
 
 
@@ -605,10 +605,10 @@ class TaskHistory:
         store, engine = self._store, self._engine
         if store is None or engine is None:
             return
-        if created is None and self._by_writer(task, actor, events, head, comments):
-            return
-        recorder = lane_writes.recorder()
         try:
+            if created is None and self._by_writer(task, actor, events, head, comments):
+                return
+            recorder = lane_writes.recorder()
             with writing(engine) as db:  # the head, the row and the append are read and written under one lock
                 standing = rows.head(db, task)  # the store's write reads it no more
                 held = standing[1] if standing else 0
@@ -700,7 +700,7 @@ class TaskHistory:
         folded = folding[uuid][0]
         assert folded is not None
         archived = next((name == "Archived" for name, _ in batch if name in ("Archived", "Rehydrated")), None)
-        judged = _judging.get() or {"earlier": None, "after": None, "typed": {}}
+        judged = _judging.get() or {"earlier": None, "after": None, "typed": {}, "ruleless": False}
         stamp = datetime.fromtimestamp(at, UTC).replace(tzinfo=None).isoformat(" ", "microseconds")
         write = SaveTask(
             board=board(),
@@ -712,6 +712,7 @@ class TaskHistory:
             earlier=judged["earlier"],
             after=judged["after"],
             typed=judged["typed"],
+            ruleless=judged["ruleless"],
             row={name: value for name, value in folded.items() if name != "comments"},
             milestone=folded["milestone"] or "",
             events=[(event.type, event.payload) for event in appended],
