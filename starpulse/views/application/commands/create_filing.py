@@ -57,15 +57,13 @@ def _holding(feed: BoardFeed, session: str) -> list[str]:
 
 def _record(one: Filed, filing: Filing, feed: BoardFeed, holding: dict[str, list[str]]) -> dict[str, Any]:
     spec, who, details = one.spec, one.who, one.details
-    draft = filing.draft(spec.title, {**details, "created_by": one.by or who.writer}, who.actor)
-    status, session = draft.pop("status"), who.session
+    record = filing.record(spec.title, {**details, "created_by": one.by or who.writer}, who.actor)
+    session = who.session
     if spec.claim and session not in holding:
         holding[session] = _holding(feed, session)
     recorded, logged = feed.lane_records()
-    return draft | {
-        "title": spec.title,
-        "description": spec.description.replace("\r\n", "\n").strip(),  # as a create stores it
-        "actor": who.actor,
+    return record | {
+        "description": spec.description.replace("\r\n", "\n").strip(),
         "by": one.by,
         "created_by": who.created_by,
         "depth": str(one.depth) if one.depth else "",
@@ -76,11 +74,7 @@ def _record(one: Filed, filing: Filing, feed: BoardFeed, holding: dict[str, list
         "claim": spec.claim,
         "holding": holding.get(session, []) if spec.claim else [],
         "barred": one.barred is not None,
-        "milestone": str(details.get("milestone") or "").strip(),
-        "dependencies": details.get("dependencies", []),
         "blocks": spec.blocks or [],
-        "status": status,
-        "lane": filing.lane(status),
         "who": [who.actor, who.session, who.harness] if recorded else None,
         "logged": logged,
     }

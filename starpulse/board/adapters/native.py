@@ -608,6 +608,10 @@ class NativeBoard:
         (`description`, `priority`, `impact`, `urgency`, `tier`, `labels`, `milestone`, `assignee`, `dependencies`,
         `acceptanceCriteria`); a caller in the same process may pass any other field `edit` sets. `cohort` says the task is
         one of a batch of two or more. A successful `Written.output` is the new task's id."""
+        if (filing := self.filing()) is not None and (
+            written := filing.file(title, details, actor, cohort)
+        ) is not None:
+            return written
         return self._create(title, details, actor=actor, cohort=cohort)
 
     def filing(self) -> Filing | None:
