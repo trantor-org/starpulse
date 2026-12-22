@@ -10,7 +10,7 @@ this route runs no end. The registration of a session that ended is removed by `
 
 A move to any other lane whose writer `[bridge] quiet_moves` names for that lane is acked with no line too, and a batch
 left with no line notifies nothing; `self` names the receiving session, matched through the same running-session records
-as a holder URL.
+as a holder URL. Neither rule drops a move the session holds only through `board_subscribe`: it asked for each one.
 
 An event the session already received is acked with no line: the server redelivers one whose ack was lost, and a
 resume wake heard again would start a turn with nothing to do. What each session heard is kept in the `state` bucket, so a
@@ -49,6 +49,7 @@ store holds a different head for that pull request: a push already answered it, 
 replay would otherwise wake the session to re-check a resolved conflict. A head the store does not know sends the line.
 """
 
+import dataclasses
 import hashlib
 import json
 import logging
@@ -177,11 +178,16 @@ def _moved_fields(event: Event) -> dict | None:
     return fields if isinstance(fields, dict) else None
 
 
+def _subscribed(event: Event) -> bool:
+    """Whether the session holds `event`'s subject only through `board_subscribe`, so on no claim of its."""
+    return event.origins == {EXPLICIT}
+
+
 def _quieted(
     event: Event, quiet: Mapping[str, Collection[str]], own: str, harness: SessionHarness, roles: StateRoles
 ) -> bool:
     fields = _moved_fields(event)
-    if fields is None:
+    if fields is None or _subscribed(event):
         return False
     if roles.finished(fields.get("lane")):
         return True
@@ -480,7 +486,7 @@ def route(
             held = [event for event in sent if _held(event, frozen)]
             last = failed.setdefault(key, {})
             sent, marks = _unrepeated([event for event in sent if event not in held], last)
-            lines = [line_for(event) for event in sent]
+            lines = [dataclasses.replace(line_for(event), asked=_subscribed(event)) for event in sent]
             before = (dict(received), dict(last))
 
             def remember() -> None:
