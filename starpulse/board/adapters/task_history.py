@@ -526,7 +526,6 @@ class TaskHistory:
         if (sent := _comment_by_writer(engine, task, texts, actor)) is not None:
             if not sent:
                 return None
-            held_reads.drop(engine)
             return Written(True, f"Updated task {task}")
         try:
             with writing(engine) as db:  # joins the write of a batch on this thread, else a transaction of its own
@@ -735,7 +734,8 @@ class TaskHistory:
             return False
         if "refused" in sent:
             raise wait_refusal(sent)
-        held_reads.drop(engine)
+        if write.moved:  # only a move makes the writer declare a state the board machine's held table lacks
+            held_reads.drop(engine)
         return True
 
     @staticmethod
