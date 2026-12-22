@@ -21,6 +21,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import FACTS
 from starpulse.actor.model.effects import REQUEST_START, effects_of
+from starpulse.board.model import start_criteria
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.writes import FLAGGED, OPERATOR, settling
 from starpulse.event_log import start_requests
@@ -291,7 +292,10 @@ class DeriveMixin:
                 # longer does is dropped, or it would release the task at once into the same fault
                 event_ = {"id": self._deployed, "kind": "event", "subject": self._deployed}
                 held_by = derivation.unmet(self._port, agent)
-                changes = {"startCriteria": []} if held_by else {"startCriteria": [event_], "dependencies": []}
+                spent = start_criteria.spent(
+                    agent["start_criteria"]
+                )  # its start met these, or each releases it at once
+                changes = {"startCriteria": []} if held_by else {"startCriteria": [event_, *spent], "dependencies": []}
             dispatch = evidence if fact == "session_dispatched" else None  # (session, answered, at)
             if dispatch:
                 changes = {"assignee": dispatch[0]}

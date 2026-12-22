@@ -688,6 +688,10 @@ def _drafted(
     return _stamped(frontmatter, created=True), body
 
 
+def _uncohorted(title: str) -> Written:
+    return Written(False, f"{title}: a batch of two or more tasks is a cohort and needs a `milestone` on each spec")
+
+
 def _creator(
     shelf: _Shelf,
     config: BacklogConfig,
@@ -706,9 +710,7 @@ def _creator(
 
     def create(title: str, details: Mapping[str, Any], /, actor: str = OPERATOR, cohort: bool = False) -> Written:
         if cohort and cohort_milestone and not str(details.get("milestone") or "").strip():
-            return Written(
-                False, f"{title}: a batch of two or more tasks is a cohort and needs a `milestone` on each spec"
-            )
+            return _uncohorted(title)
         task = _next_id(shelf.view, config.prefix)
         write_steps.step("allocate")
         try:

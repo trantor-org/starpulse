@@ -109,7 +109,7 @@ def _wait_on_tasks(feed: BoardFeed, task: str, current: dict[str, Any], ids: Any
     for need in needs:
         _open_criterion(feed, need)
     held = current.get("startCriteria") or []
-    if milestone := next((each["subject"] for each in held if each["kind"] == criteria.MILESTONE), None):
+    if milestone := next((each["subject"] for each in held if each["kind"] == start_criteria.MILESTONE), None):
         raise WaitsOnMilestone(task=task, milestone=milestone).refused()
     return {
         "dependencies": list(dict.fromkeys([*current["dependencies"], *waits])),

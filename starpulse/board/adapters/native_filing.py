@@ -7,10 +7,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from starpulse.board.adapters.native_record import _plain, _record_in, _Spelled, _typed
-from starpulse.board.adapters.native_writes import _drafted, _Linker
+from starpulse.board.adapters.native_writes import _drafted, _Linker, _moved, _uncohorted
 from starpulse.board.adapters.task_history import WRITER, TaskHistory, seed
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model.judge import Judge
+from starpulse.board.model.writes import Written, chain_depth
+from starpulse.contracts.writer import writer
 from starpulse.event_log import held as held_reads
 from starpulse.event_log.readmodel.fold import apply
 from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StoredEvent
@@ -83,6 +85,46 @@ class Filing:
     def board(self) -> dict[str, Any]:
         """The board's lanes, statuses and rules as the writer's `Config` takes them."""
         return self._guard.config()
+
+    def record(self, title: str, details: Mapping[str, Any], actor: str) -> dict[str, Any]:
+        """The writer's `NewTask` of `title`, as a caller with no session, claim, block or lane record sends it."""
+        draft = self.draft(title, details, actor)
+        status = draft.pop("status")
+        return draft | {
+            "title": title,
+            "description": str(details.get("description") or "").replace("\r\n", "\n").strip(),  # as a create stores it
+            "actor": actor,
+            "by": writer() or actor,
+            "created_by": str(details.get("created_by") or ""),
+            "depth": str(chain_depth() or ""),
+            "session": "",
+            "filed": None,
+            "repeats": None,
+            "after": [],
+            "claim": False,
+            "holding": [],
+            "barred": False,
+            "milestone": str(details.get("milestone") or "").strip(),
+            "dependencies": details.get("dependencies", []),
+            "blocks": [],
+            "status": status,
+            "lane": self.lane(status),
+            "who": None,
+            "logged": False,
+        }
+
+    def file(self, title: str, details: Mapping[str, Any], actor: str, cohort: bool) -> Written | None:
+        """One create of a caller in this process. None when no writer holds the store."""
+        task = self.record(title, details, actor)
+        if cohort and self._cohort and not task["milestone"]:
+            return _uncohorted(title)
+        if (answers := self.send([task], time.time())) is None:
+            return None
+        [answer] = answers
+        if "refused" not in answer:
+            return _moved(Written(True, answer["task"]), task["status"])
+        said = str(answer.get("error") or f"{title}: the create was refused: {answer}")
+        return Written(False, said, skill=answer.get("skill", ""))
 
     def send(self, tasks: list[dict[str, Any]], since: float) -> list[dict[str, Any]] | None:
         """What the writer answered for each of `tasks`, None when no writer holds the store."""

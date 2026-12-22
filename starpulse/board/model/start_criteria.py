@@ -27,6 +27,7 @@ __all__ = [
     "commits",
     "expect_dates",
     "meet_answer",
+    "spent",
     "stop_conditions",
     "stop_entries",
     "subjects",
@@ -141,16 +142,21 @@ def cleared_stops(entries: _Entries) -> list[dict[str, Any]]:
 
 
 def waits(entries: _Entries) -> list[dict[str, Any]]:
-    """The entries the task actor reads: the `event` and `milestone` ones, which release a Waiting task."""
-    return [each for each in entries if each["kind"] in WAITS]
+    """The entries the task actor reads: the unmet `event` and `milestone` ones, which release a Waiting task."""
+    return [each for each in entries if each["kind"] in WAITS and not each.get("met")]
+
+
+def spent(entries: _Entries) -> list[dict[str, Any]]:
+    """The `milestone` entries marked met, which no park waits on again."""
+    return [each | {"met": True} for each in entries if each["kind"] == MILESTONE]
 
 
 def subjects(entries: _Entries) -> tuple[str, ...]:
     """The subjects the Start Criteria wait on, in the order written: an event's own, a milestone's `milestone_wait`."""
     return tuple(
         each["subject"] if each["kind"] == EVENT else milestone_wait(each["subject"])
-        for each in entries
-        if each["kind"] in WAITS and each["subject"]
+        for each in waits(entries)
+        if each["subject"]
     )
 
 
