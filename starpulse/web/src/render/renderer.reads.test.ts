@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The Star Map's first read holds only what the Board draws: a level on a machine asks the stream for its rows when it opens, and a task asks
-// for its whole trail when it is hovered or clicked, and its Detail when it is clicked.
+// for its whole trail when it is hovered or clicked, and its machine rows when it is clicked.
 import { held } from "../tests/ledgerOf";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RawTask, Snapshot } from "../api";
@@ -63,7 +63,7 @@ describe("the Star Map's later reads", () => {
     fetches.length = 0;
     vi.stubGlobal("fetch", (url: string) => {
       fetches.push(String(url));
-      return Promise.resolve(Response.json({ record: {}, planRevisions: 0, moves: [], machineTasks: [{ machine: "ci", state: "passing", steps: 2, active: 1 }], spend: null, incident: null }));
+      return Promise.resolve(Response.json({ position: 1, items: [{ machine: "ci", state: "passing", steps: 2, active: 1 }] }));
     });
     document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 200 });
@@ -183,17 +183,17 @@ describe("the Star Map's later reads", () => {
     r.stop();
   });
 
-  it("reads a clicked task's Detail and lists the machines it holds from it", async () => {
+  it("reads a clicked task's rows and lists the machines it holds from them", async () => {
     const r = await open();
     r.selectTask("TASK-1");
     await vi.advanceTimersByTimeAsync(100);
     expect(push.wantTrace).toHaveBeenCalledWith("TASK-1");
-    expect(fetches.filter((u) => u.includes("/api/tasks/"))).toEqual(["/api/tasks/TASK-1"]);
+    expect(fetches.filter((u) => u.includes("/api/tasks/"))).toEqual(["/api/tasks/TASK-1/rows"]);
     expect(document.getElementById("panel")!.textContent).toContain("ci · passing");
     r.stop();
   });
 
-  it("says the machines are being read until the Detail lands, and that they could not be read when it fails", async () => {
+  it("says the machines are being read until the rows land, and that they could not be read when it fails", async () => {
     let answer: (r: Response) => void = () => {};
     vi.stubGlobal("fetch", () => new Promise<Response>((go) => (answer = go)));
     const r = await open();

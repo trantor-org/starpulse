@@ -309,8 +309,7 @@ export interface TaskDetail {
   criteria: Item[];
   definitionOfDone: Item[];
   planRevisions: number;
-  machineTasks: MachineRow[];
-  incident: Incident | null;
+  rel: { incident: Incident | null };
 }
 
 /** A Start Criterion as the task stores it: `subject` is what it waits on, `met` how one with a state stands, and no `gate` means the start gate. */

@@ -585,7 +585,7 @@ export function TaskView(p: TaskViewProps) {
       {criteria.length > 0 && <RailSection name="Start Criteria" count={`${metCount(criteria)}/${criteria.length} met`}><StartCriteria criteria={criteria} now={p.now} /></RailSection>}
       <RailSection name="Pull requests" count={p.task.prs.length + unlistedPulls(p.task, ciHistory(p.task)).length}><PullRows task={p.task} /></RailSection>
       <RailSection name="Spend"><SpendRail key={p.task.id} task={p.task.id} spend={p.spend} /></RailSection>
-      {p.task.labels.includes(INCIDENT_LABEL) && p.detail?.incident && <IncidentSection incident={p.detail.incident} tasks={p.tasks} names={names} roles={roles} open={p.open} />}
+      {p.task.labels.includes(INCIDENT_LABEL) && p.detail?.rel.incident && <IncidentSection incident={p.detail.rel.incident} tasks={p.tasks} names={names} roles={roles} open={p.open} />}
       {listed > 0 && <RailSection name="Dependencies" count={listed + deps.more}>
         <div className="deps">
           {deps.parkedBy.map((park) => <Fragment key={park.id}>

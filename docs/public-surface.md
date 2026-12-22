@@ -154,7 +154,7 @@ meet the same rule and are refused with the same `reason` and `skill`, and nothi
 `to` or `from`) lands, and the answer carries `"ok": true` and `warnings`, the `reason` of each rule it broke. A `write`
 or `create` rule still refuses that actor. `GET /api/tasks/{id}/moves` carries the board's guarded verdict on every lane for one task, that
 actor's with the same rules as `warnings` (`reason`, `skill` each); the stream's snapshot leaves its `moves` unguarded
-(judging every card each cycle costs seconds), and the task's `record` carries none. The kanban calls the route when a
+(judging every card each cycle costs seconds), and the task's Detail carries none. The kanban calls the route when a
 card is dragged, dropped or opened, and lists the warnings in a confirm box before it posts the move; Cancel writes
 nothing.
 `[[board.entry]]` declares what entering a lane does to a task, for every writer: `{ lane, set }` fills the front matter

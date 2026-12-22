@@ -551,7 +551,7 @@ Board and read only by id; `task`, `held` and `is_done` are single-row reads, `i
 `open_tasks` and the write guards go through the same reads. `follow_read_model()` publishes the Tasks changed since it last
 ran as page deltas, to run after each commit. Without a read model the in-memory path serves unchanged. `serve` wakes the `read-model-follow` thread on each commit to the store, which runs `follow_read_model` so the page never waits on the index, and draws the board from the rows
 so the board reader opens no task file. The read model is the only read path; a config that still sets the old `read_model` key is refused as unknown. Run `starpulse import-board` first. In this mode entered and workable-since times are approximated, and the overlays for runs,
-pulls and acceptance criteria are empty on the board card; `GET /api/tasks/{id}` returns the full `record`, whose `createdBy` is who filed the task (`operator`, `<harness>:<session>`, an actor name or `anonymous`; empty when unknown); an archived task's read reaches the stored file too, `entered` being when the read model last changed its row; the record carries the stored pull requests it cites as `pulls`. The search index is its
+pulls and acceptance criteria are empty on the board card; `GET /api/tasks/{id}` returns the task's fields once each and no `record`; an archived task's read reaches the stored file too, `entered` being when the read model last changed its row; the Detail carries the stored pull requests it cites as `rel.pull_requests`. The search index is its
 own tables of task text and piece vectors, queried by meaning and never by loading Tasks; `put` still feeds it, so the cutover feeds it from the read model.
 `ci/test_read_model_surfaces.py` (nightly) serves 20,000 Tasks with 18,000 archived, reads every surface and holds the board
 to its soft memory limit.
@@ -1467,7 +1467,7 @@ A task is hot for 24 h after it enters `done`, then cold: the board feed holds o
 publishes nothing, so a page keeps a card until it reloads. The page's snapshot is slim:
 
 - `flows` carries open and hot done tasks, each without `description` and `criteria` (read them from
-  the Detail's `record`) except an In Progress task, which keeps both live; an active task keeps its `moves` inline; a Done task is a slim dot (`id`, `title`, `state`, `model`, `labels`, `milestone`, `created`, `entered`), here and in
+  the Detail) except an In Progress task, which keeps both live; an active task keeps its `moves` inline; a Done task is a slim dot (`id`, `title`, `state`, `model`, `labels`, `milestone`, `created`, `entered`), here and in
   the `task` delta that moves it, for the Star Map's black hole and the counts (`done_dot` in `board/model/feed/views.py`);
 - every other flow names its states and events once in `names`, and each task's `trail` is points `[state, event, dt]`
   indexing it (a sourced machine's step adds its `id` as a fourth member): `dt` is the whole milliseconds since the step
@@ -1480,7 +1480,7 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
 - `settled` keeps the tasks created or settled in the last 24 h, and `milestone_done` (`{milestone: count}`)
   counts every settled completed task by milestone;
 - the clients read `/api/jobs`, `/api/tasks` and the routes above, and a verb that needs a task's description or
-  criteria reads the Detail's `record`.
+  criteria reads the Detail.
 
 `GET /api/tasks?archived=true` pages the archived tasks
 newest first from one range of `ix_tasks_archived_on`, and `completeTime` keeps those completed at or after an instant. Task search by meaning is memory-search's (`POST /tasks/search`), not the task list's. A Done task is dated by its `entered` and `created`, never `updated_on`. A cold task has no

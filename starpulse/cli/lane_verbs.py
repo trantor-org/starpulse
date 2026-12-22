@@ -97,7 +97,7 @@ def _check(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
     """The edit of the criteria list over the list as the board holds it now, the evidence its comment."""
     task, n = arguments["task"], arguments["n"]
     found = agent_wire.get_task(base, task)
-    held = (found or {}).get("record", {}).get("acceptanceCriteria") or []
+    held = (found or {}).get("criteria") or []
     if not 1 <= n <= len(held):
         raise agent_wire.CliError("not_found", f"{task} has no acceptance criterion {n}: it has {len(held)}")
     checked = arguments.get("checked", True)

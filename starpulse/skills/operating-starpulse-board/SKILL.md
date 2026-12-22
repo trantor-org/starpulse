@@ -17,14 +17,15 @@ and a hand edit skips it.
    its `id`, `title` and `workable`. Take the state ids from `board_machine` of the board machine rather than assuming them.
 2. Choose a `workable` task in the column that holds ready work. A task that is not workable waits on a dependency that
    has not completed: read its `dependencies`.
-3. Read the task with `board_task` for its `record` (the `description`), `rel.pull_requests` and `moves` before starting.
+3. Read the task with `board_task` for its `description`, `criteria` and `rel.pull_requests` before starting.
 
 Done when you can name the task and why nothing it depends on is open.
 
 ## Explain why a task cannot move
 
-1. Call `board_task` of PROJ-45 and read its `moves`. Each column the task may move to
-   is `{to, allowed, reason, skill}` as the agent meets it.
+1. Read `GET /api/tasks/PROJ-45/moves` on the StarPulse server (`STARPULSE_URL`); `board_task` does not carry moves.
+   Each of its `items` is the verdict on a column the task may move to: `{to, allowed, reason, skill}`, with each
+   actor's own verdict in `actors`; take the `agent` one where there is one.
 2. For a column with `allowed: false`, report its `reason`. When `skill` is set, follow that skill: it names the step
    the guard wants done first.
 3. A reason that names the operator means only the operator may make that move. Say so and stop; do not route around
@@ -35,7 +36,7 @@ Done when you can state, for the column asked about, the reason and the one thin
 
 ## Move a task
 
-1. Read the task's `moves` and confirm the target column is `allowed`.
+1. Read the task's moves, as above, and confirm the target column is `allowed`.
 2. Call `board_edit` with `changes.status` set to the column. A column only an automated actor writes, such as review on a
    board whose task actor moves a delivered PR there, refuses you. A move only the task actor makes is refused naming the
    request to send instead (`move_to` with a `comment`, or `board_ask`): send that.

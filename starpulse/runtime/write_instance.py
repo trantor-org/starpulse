@@ -14,13 +14,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from starpulse.board.model.view import AGENT
 from starpulse.cli import agent_wire
 from starpulse.cli.lane_api import writer_of
-from starpulse.board.model.view import AGENT
 from starpulse.event_log.wake import StopEvent
-from starpulse.runtime.serve_kit import FOLDED_WITHIN_S, serve, url
 from starpulse.runtime.config import load
 from starpulse.runtime.placed import Placed, assembled
+from starpulse.runtime.serve_kit import FOLDED_WITHIN_S, serve, url
 
 #: How long a stopped instance waits for the feed's threads to end.
 PLACED_WITHIN_S = 5.0
@@ -60,8 +60,7 @@ class WriteInstance:
         if found is None:
             return None
         return {
-            **{field: found[field] for field in ("id", "key", "title", "state", "labels")},
-            "description": found["record"].get("description"),
+            **{field: found[field] for field in ("id", "key", "title", "state", "labels", "description")},
             "criteria": [{"text": item["text"], "checked": item["checked"]} for item in found["criteria"]],
         }
 

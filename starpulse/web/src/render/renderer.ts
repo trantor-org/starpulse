@@ -27,7 +27,7 @@ import { boardTies, type Ties } from "./dagTies";
 import { lastRunText, pivotTip, tieTip } from "./dagTieTips";
 import type { Machine, RawTask, Snapshot, Writer } from "../api";
 import { esc, machinesLine, taskPanel } from "./panels";
-import { fetchDetail } from "../features/kanban/taskViewModel";
+import { fetchRows } from "../features/kanban/taskViewModel";
 import { ADMIN_DEFAULTS, type AdminPrefs } from "../features/admin/adminPrefs";
 import { KEEPS_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
 import { clockHm } from "../shared/clock";
@@ -745,13 +745,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       if (agent) openLedgerTask({ flow: h.o.flow, agent });
     }
   }
-  /** Each click's turn: a Detail that lands after another click opened the panel on something else is dropped. */
+  /** Each click's turn: rows that land after another click opened the panel on something else is dropped. */
   let detailTurn = 0;
-  /** A clicked task's Detail, read for the click: the machines line takes every machine it holds from it. */
+  /** A clicked task's machine rows, read for the click: the machines line takes every machine it holds from them. */
   async function showDetail(id: string) {
-    const turn = ++detailTurn, detail = await fetchDetail(id);
+    const turn = ++detailTurn, rows = await fetchRows(id);
     const cell = panel.querySelector<HTMLElement>(".machines");
-    if (cell && turn === detailTurn) cell.innerHTML = detail ? machinesLine(detail.machineTasks) : "could not be read";
+    if (cell && turn === detailTurn) cell.innerHTML = rows ? machinesLine(rows) : "could not be read";
   }
   function click(fx: number, fy: number) {
     const h = hover, sky = S;

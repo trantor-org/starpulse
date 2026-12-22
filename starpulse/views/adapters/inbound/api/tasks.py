@@ -66,7 +66,7 @@ from starpulse.views.application.commands.tasks import (
 )
 from starpulse.views.application.queries.machine_rows import rows_of_task
 from starpulse.views.application.queries.responses import cited_pulls, spend_response, task_pulls
-from starpulse.views.application.queries.task_detail import finished_rounds, incident_row, move_rows, owned_fields
+from starpulse.views.application.queries.task_detail import incident_row, move_rows, owned_fields
 from starpulse.views.application.queries.task_list import TaskChanges, task_list
 
 if TYPE_CHECKING:  # annotation only
@@ -180,22 +180,18 @@ def detail(request: Request) -> TaskDetail:
         if status != 200:
             raise reraised(status, stored)
         key, record, feed, history = stored["key"], stored["record"], api.feed, api.history
-        past, rows = history_key(key, feed), machine_rows(feed, key)
+        past = history_key(key, feed)
+        own = history.own_facts(past)
         return TaskDetail.model_validate(
             from_json(feed.summaries(Selection(ids=[key]), 1, also=_DETAIL, worked=history.worked)[0])[0]
             | {
-                "record": record,
                 **owned_fields(record),
-                "moves": move_rows(feed.moves_of(key)),
-                "spend": _spend(api, key),
-                "lanePath": history.lane_paths([past])[past],
-                **history.own_facts(past),
-                "machineTasks": rows,
-                "finishedRounds": finished_rounds(feed.machines, history.trajectory(past), rows),
-                "incident": incident_row(record, feed.delivered(key)),
+                "planRevisions": own["planRevisions"],
+                "stateTimes": own["stateTimes"],
                 "rel": {
                     "pull_requests": task_pulls(feed.changes, api.services.pulls, feed.cited(key), feed.delivered(key)),
                     "sessions": session_tasks.links(history.engine, past),
+                    "incident": incident_row(record, feed.delivered(key)),
                 },
             }
         )

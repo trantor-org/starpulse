@@ -70,13 +70,6 @@ class LaneStep(_Api):
     )
 
 
-class Creation(_Api):
-    """Who created a task, and when."""
-
-    at: AwareDatetime = Field(..., description="When it happened.")
-    by: str = Field(..., description="The session `created_by` names, else the actor that made the task.")
-
-
 class ActorVerdict(_Api):
     """What a guard says to one actor about a move."""
 
