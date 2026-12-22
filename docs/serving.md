@@ -160,10 +160,12 @@ A subject is `starpulse.<board>.<entity>.<id>.<event>`, `<board>` being `[bridge
 | `machine:events` naming a pull request | `starpulse.<board>.pr.<number>.<event>` |
 | `machine:events` of a task, no pull request | `starpulse.<board>.task.<task>.<event>` |
 | `runs:pipelines` pipeline change | `starpulse.<board>.pipeline.<repository>-<number>.changed` |
+| `machine:events` of a board doc's archive | `starpulse.<board>.doc.<doc-N>.archived` |
 
 `<event>` is the machine event lowercased without a leading `PR_` (`PR_MERGED` and `MERGED` are both `merged`;
 `CHECKS_FAILED` is `checks_failed`). A pull request number is the event's `data.pr`, else the `/pull/<n>` in the `ci`
-machine's event id. A machine event of a run alone, and every other stream, is not published. A character of a token that
+machine's event id. A machine event of a run alone is published only for the run-keyed machines
+(`bridge/subjects.py` lists them), and every other stream is not published. A character of a token that
 NATS reads as structure (`.`, `*`, `>`, a space) becomes `_`. The body is JSON built through the `bridge-messages`
 contract (`BridgeMessage`): `event_id`, `stream`, `at` and the entry's `fields` as its stream's record (`LaneEvent`,
 `MachineEvent`, `PipelineEvent`). An entry the model refuses is logged at error and not published; it stays in the log.

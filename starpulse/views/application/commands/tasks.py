@@ -1,6 +1,7 @@
 """The task records: read, edit, archive, restore, retire and create them."""
 
 import logging
+import time
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -1010,6 +1011,8 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """Do what the fields `request` changes say: `TaskPatchRequest` lists each."""
     feed, board, changes = onto.feed, onto.board, request.changes
     who, comment = who_of(request), request.comment or ""
+    if checkpoint := changes.get("checkpoint"):
+        changes["checkpoint"] = {**checkpoint, "at": time.time()}
     if "frozen" in changes:
         with _read_once(task, feed, board):
             return _freeze_requested(task, changes["frozen"], who, feed, board.edit, onto.started, onto.live)

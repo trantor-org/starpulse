@@ -3,7 +3,7 @@
 An adapter is a producer of these records for StarPulse: a Backlog.md reader writes
 `BoardTask`s, a harness or git hook writes `MachineEvent`s, and a scheduler reader writes `Dag`s, each with its
 `ActiveRun`s, and the `Pool`s they run on.
-Each model is also published as a JSON Schema under `schemas/`, regenerated with
+Each model is also published as a JSON Schema at its `SCHEMA_PATHS` entry, regenerated with
 `python -m starpulse.contracts`; `starpulse.runtime.adapter_kit` runs an adapter's output against them.
 """
 
@@ -797,4 +797,8 @@ EVENT_STREAMS: dict[str, str] = {
 }
 #: Each contract's JSON Schema, by the same names.
 SCHEMAS: dict[str, dict] = {name: model.model_json_schema() for name, model in CONTRACTS.items()}
-SCHEMA_DIR = Path(__file__).parents[1] / "schemas"
+#: Where each schema is checked in: the folder of the context that owns it, else `schemas/`.
+_OWNERS = {"board": "board", "lane-events": "board"}
+SCHEMA_PATHS: dict[str, Path] = {
+    name: Path(__file__).parents[1] / _OWNERS.get(name, "schemas") / f"{name}.schema.json" for name in SCHEMAS
+}

@@ -16,7 +16,7 @@ const TASK_ACTOR: &str = "starpulse/task-actor";
 /// What the caller's board declares, which no table holds.
 #[derive(Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub(crate) struct Config {
+pub struct Config {
     /// The key of the state each name (label, alias or key, lower case) spells.
     pub(crate) names: HashMap<String, String>,
     /// The status each state key is spelled as.
@@ -180,12 +180,12 @@ fn rule(binding: &Value, number: usize) -> Result<Rule, String> {
 
 /// A write's verdict, as `Written` says it.
 #[derive(Debug, Default, Serialize)]
-pub(crate) struct Verdict {
-    pub(crate) ok: bool,
-    pub(crate) message: String,
-    pub(crate) skill: String,
+pub struct Verdict {
+    pub ok: bool,
+    pub message: String,
+    pub skill: String,
     pub(crate) rule: String,
-    pub(crate) warnings: Vec<String>,
+    pub warnings: Vec<String>,
 }
 
 impl Verdict {
@@ -198,9 +198,9 @@ impl Verdict {
 }
 
 /// The task a write replaces, or the one it leaves: its front matter with the typed fields, and its body.
-pub(crate) struct Task {
-    pub(crate) front: Map<String, Value>,
-    pub(crate) body: String,
+pub struct Task {
+    pub front: Map<String, Value>,
+    pub body: String,
 }
 
 impl Task {
@@ -272,10 +272,10 @@ impl Board for Unread<'_> {
 }
 
 /// The rules a write meets, in binding order.
-pub(crate) struct Rules(Vec<Rule>);
+pub struct Rules(Vec<Rule>);
 
 impl Rules {
-    pub(crate) fn load(bindings: &[Value]) -> Result<Self, String> {
+    pub fn load(bindings: &[Value]) -> Result<Self, String> {
         bindings
             .iter()
             .filter(|binding| {
@@ -448,7 +448,7 @@ impl Rules {
 
     /// The move update of the board rule that refuses moving `task` to `lane`, or None when none does: the verdict as an
     /// actor no rule exempts meets it, with that of each exempt or warned actor that differs.
-    pub(crate) fn standing(
+    pub fn standing(
         &self,
         config: &Config,
         board: &dyn Board,
@@ -500,7 +500,7 @@ impl Rules {
     }
 
     /// What the first `readable` rule finds broken in `task`'s description, or "" when each reads well.
-    pub(crate) fn readable(&self, task: &Task) -> Result<String, String> {
+    pub fn readable(&self, task: &Task) -> Result<String, String> {
         let record = task.record(None);
         for explain in self
             .0
@@ -517,7 +517,7 @@ impl Rules {
     }
 
     /// The write of `after` over `earlier` by `actor`, once the effects of the lane it enters have run, with the task they leave.
-    pub(crate) fn judge(
+    pub fn judge(
         &self,
         config: &Config,
         board: &dyn Board,

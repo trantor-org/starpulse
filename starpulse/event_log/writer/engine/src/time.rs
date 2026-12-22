@@ -1,0 +1,50 @@
+//! A time of the epoch, spelled as the store's columns and steps hold it.
+
+use rusqlite::{Transaction, params};
+
+use crate::Stop;
+
+/// 1000-01-01 and 10000-01-01: a time past either is stored as the nearest one a column holds.
+const EARLIEST: f64 = -30_610_224_000.0;
+const PAST_LATEST: f64 = 253_402_300_800.0;
+
+/// The whole seconds and microseconds of `at`, rounded as Python's `datetime.fromtimestamp` rounds them.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a time in range fits, and its microseconds are 0 to 999999"
+)]
+#[must_use]
+pub fn split(at: f64) -> (i64, u32) {
+    let mut seconds = at.trunc();
+    let mut micros = ((at - seconds) * 1e6).round_ties_even();
+    if micros >= 1e6 {
+        seconds += 1.0;
+        micros -= 1e6;
+    } else if micros < 0.0 {
+        seconds -= 1.0;
+        micros += 1e6;
+    }
+    (seconds as i64, micros as u32)
+}
+
+pub fn formatted(
+    transaction: &Transaction,
+    format: &str,
+    seconds: i64,
+) -> rusqlite::Result<Option<String>> {
+    transaction
+        .prepare_cached("SELECT strftime(?1, ?2, 'unixepoch')")?
+        .query_row(params![format, seconds], |row| row.get(0))
+}
+
+/// `at` as a time column holds it.
+pub fn stored(transaction: &Transaction, at: f64) -> Result<String, Stop> {
+    if at >= PAST_LATEST {
+        return Ok("9999-12-31 23:59:59.999999".to_owned());
+    }
+    let (seconds, micros) = split(at.max(EARLIEST));
+    let whole = formatted(transaction, "%Y-%m-%d %H:%M:%S", seconds)?
+        .ok_or_else(|| Stop::Malformed("a time is out of range".to_owned()))?;
+    Ok(format!("{whole}.{micros:06}"))
+}

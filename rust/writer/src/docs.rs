@@ -4,9 +4,10 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::events;
 use crate::writes::{Stop, to_text};
 
 #[derive(Deserialize)]
@@ -18,6 +19,8 @@ pub(crate) struct PutDocs {
     by: String,
     /// Set for the one new doc of a create.
     filed: Option<Filed>,
+    /// The `machine:events` entry of a doc these rows archive.
+    archived: Option<Map<String, Value>>,
 }
 
 #[derive(Deserialize)]
@@ -57,12 +60,19 @@ impl PutDocs {
                 return Ok(json!({ "taken": true }));
             }
         }
-        self.put(transaction)?;
+        // only the send that removes the doc's open row archives it: a repeated one queues nothing
+        if self.put(transaction)?
+            && let Some(fields) = &self.archived
+        {
+            let id = format!("machine:events:{}", Uuid::now_v7().simple());
+            events::queue(transaction, "machine:events", &id, fields)?;
+        }
         Ok(Value::Bool(true))
     }
 
-    /// Replace the rows of these paths. A row keeps the `created_by` and the UUID of the one it replaces.
-    fn put(&self, transaction: &Transaction) -> rusqlite::Result<()> {
+    /// Replace the rows of these paths, answering whether `replacing` had one. A row keeps the `created_by` and the UUID
+    /// of the one it replaces.
+    fn put(&self, transaction: &Transaction) -> rusqlite::Result<bool> {
         let gone = self
             .rows
             .iter()
@@ -139,7 +149,7 @@ impl PutDocs {
                 ],
             )?;
         }
-        Ok(())
+        Ok(former.is_some())
     }
 }
 

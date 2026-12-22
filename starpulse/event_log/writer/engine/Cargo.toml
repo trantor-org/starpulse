@@ -1,0 +1,17 @@
+[package]
+name = "starpulse-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# What the writer and every context's crate share. It stands below them, so a context's crate links without a cycle.
+[lib]
+name = "starpulse_engine"
+
+[lints]
+workspace = true
+
+[dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }

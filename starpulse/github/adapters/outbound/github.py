@@ -6,19 +6,16 @@ The adapter depends on nothing of a host project's: not its hooks, its `AGENTS.m
 
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from starpulse.contracts.adapters import ChangeRef
 from starpulse.contracts.stamps import epoch_of
-from starpulse.machine_engine.adapters.machine_loader import load_machine
+from starpulse.machine_engine.adapters.machine_loader import load_machine, packaged
 from starpulse.machine_engine.model.snapshot import describe
 
-#: The machine files beside the package: `adapters/runs/` is two levels below them.
-MACHINES = Path(__file__).parents[3] / "machines"
-PULL_REQUEST = load_machine(MACHINES / "pull-request.yaml")
-CI_JOB = load_machine(MACHINES / "ci-job.yaml")
-PR_CHECKS = load_machine(MACHINES / "pr-checks.yaml")
+PULL_REQUEST = load_machine(packaged("pull-request"))
+CI_JOB = load_machine(packaged("ci-job"))
+PR_CHECKS = load_machine(packaged("pr-checks"))
 GITHUB_MACHINES = {m.name: describe(m.machine) for m in (PULL_REQUEST, CI_JOB, PR_CHECKS)}
 
 

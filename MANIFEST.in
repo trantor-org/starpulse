@@ -1,9 +1,13 @@
 # The in-tree build backend pyproject.toml names, which a wheel built from the sdist needs.
 graft build_backend
-# The Rust crates, which a wheel built from the sdist compiles: the workspace root and the extension's crate.
+# The Rust crates, which a wheel built from the sdist compiles: the workspace root and each crate.
 include Cargo.toml Cargo.lock
 include starpulse/views/tile/Cargo.toml
 graft starpulse/views/tile/src
+include starpulse/board/write_rules/Cargo.toml
+graft starpulse/board/write_rules/src
+include starpulse/event_log/writer/engine/Cargo.toml
+graft starpulse/event_log/writer/engine/src
 include rust/writer/Cargo.toml rust/writer/build.rs
 graft rust/writer/src
 global-exclude __pycache__ *.pyc

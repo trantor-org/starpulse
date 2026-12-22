@@ -1,11 +1,9 @@
 """The machine a task actor's failure is drawn on: `machines/task-actor.yaml`, which says why, as the session machine is."""
 
-from pathlib import Path
-
-from starpulse.machine_engine.adapters.machine_loader import load_machine, read_document
+from starpulse.machine_engine.adapters.machine_loader import load_machine, packaged, read_document
 from starpulse.machine_engine.model.snapshot import describe
 
-_PATH = Path(__file__).parents[2] / "machines" / "task-actor.yaml"
+_PATH = packaged("task-actor")
 #: The table as a machine document, served beside the declared machines.
 DOCUMENT = read_document(_PATH)
 MACHINE = DOCUMENT["name"]

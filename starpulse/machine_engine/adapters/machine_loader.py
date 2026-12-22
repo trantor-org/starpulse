@@ -22,7 +22,7 @@ from starpulse.machine_engine.model.machine_definition import (
 from starpulse.machine_engine.model.machine_namespace import Definition, definition_of
 from starpulse.yaml_load import load_yaml
 
-__all__ = ["DEFAULT_SLE", "definition", "load_machine", "validate"]
+__all__ = ["DEFAULT_SLE", "definition", "load_machine", "packaged", "validate"]
 
 SCHEMA = json.loads((Path(__file__).parents[2] / "schemas" / "machine.schema.json").read_text())
 _VALIDATOR = Draft202012Validator(SCHEMA)
@@ -61,6 +61,12 @@ def _line_of(text: str, parts: Iterable[str | int]) -> int:
             break
         node = child
     return node.start_mark.line + 1
+
+
+def packaged(name: str) -> Path:
+    """The file of the machine `name` that StarPulse ships, in whichever folder of the package holds it."""
+    (path,) = Path(__file__).parents[2].glob(f"*/{name}.yaml")
+    return path
 
 
 def load_machine(path: Path) -> Compiled:

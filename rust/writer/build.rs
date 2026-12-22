@@ -10,7 +10,7 @@ fn main() {
         "machines/ci.yaml",
         "machines/task-actor.yaml",
         "machines/pull-request.yaml",
-        "machines/milestone.yaml",
+        "board/milestone.yaml",
     ] {
         let source = PathBuf::from("../../starpulse").join(file);
         println!("cargo::rerun-if-changed={}", source.display());
