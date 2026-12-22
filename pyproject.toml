@@ -83,17 +83,19 @@ py-limited-api = "cp315"
 where = ["."]
 include = ["starpulse*"]
 # A crate's folder inside a context is a Cargo crate, not a package: its compiled module is the extension above.
-exclude = ["starpulse.views.tile*"]
+exclude = ["starpulse.views.tile*", "starpulse.board.write_rules*", "starpulse.event_log.writer.engine*"]
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
-starpulse = ["static/**/*", "schemas/*.schema.json", "machines/*.yaml", "skills/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
+starpulse = ["static/**/*", "schemas/*.schema.json", "machines/*.yaml", "board/*.schema.json", "board/*.yaml", "skills/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
 
 [tool.setuptools.exclude-package-data]
 # the web build writes it beside the schemas, and include-package-data would ship it: `schemas` is a namespace package
 "starpulse.schemas" = ["openapi.json*"]
-# the crate's sources and stub sit in `views`, so include-package-data would ship them beside the compiled module
+# a crate's sources sit inside its context's package, so include-package-data would ship them beside the modules
 "starpulse.views" = ["tile/*", "tile/**/*"]
+"starpulse.board" = ["write_rules/*", "write_rules/**/*"]
+"starpulse.event_log.writer" = ["engine/*", "engine/**/*"]
 
 # A consumer installs this package from its directory, non-editable, at one version. uv rebuilds such an install only
 # when a cache key changes and defaults to pyproject.toml alone, so a bump to a newer source left an installed copy
@@ -107,11 +109,17 @@ cache-keys = [
     { file = "starpulse/static/**/*" },
     { file = "starpulse/schemas/*.schema.json" },
     { file = "starpulse/machines/*.yaml" },
+    { file = "starpulse/board/*.schema.json" },
+    { file = "starpulse/board/*.yaml" },
     { file = "starpulse/skills/**/*" },
     { file = "Cargo.toml" },
     { file = "Cargo.lock" },
     { file = "starpulse/views/tile/Cargo.toml" },
     { file = "starpulse/views/tile/src/**/*.rs" },
+    { file = "starpulse/board/write_rules/Cargo.toml" },
+    { file = "starpulse/board/write_rules/src/**/*.rs" },
+    { file = "starpulse/event_log/writer/engine/Cargo.toml" },
+    { file = "starpulse/event_log/writer/engine/src/**/*.rs" },
     { file = "rust/writer/Cargo.toml" },
     { file = "rust/writer/build.rs" },
     { file = "rust/writer/src/**/*.rs" },

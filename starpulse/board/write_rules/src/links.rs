@@ -6,12 +6,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::runs::stored;
-use crate::writes::Stop;
+use starpulse_engine::Stop;
+use starpulse_engine::time::stored;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Put {
+pub struct Put {
     task: String,
     role: String,
     #[serde(rename = "ref")]
@@ -22,7 +22,7 @@ pub(crate) struct Put {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Remove {
+pub struct Remove {
     task: String,
     role: String,
     #[serde(rename = "ref")]
@@ -57,7 +57,7 @@ fn named(reference: &str) -> Option<(&str, i64)> {
 
 /// Store `ref` as a `role` link of the task and answer `{written, requested_by, at}` of the link, or `{elsewhere}` with
 /// the task that delivers a pull request this one asks to deliver.
-pub(crate) fn put(transaction: &Transaction, link: &Put) -> Result<Value, Stop> {
+pub fn put(transaction: &Transaction, link: &Put) -> Result<Value, Stop> {
     if let Some((requested_by, at)) = held(transaction, &link.task, &link.role, &link.reference)? {
         return Ok(json!({ "written": false, "requested_by": requested_by, "at": at }));
     }
@@ -91,7 +91,7 @@ pub(crate) fn put(transaction: &Transaction, link: &Put) -> Result<Value, Stop> 
 }
 
 /// Remove the link and answer `{removed, requested_by, at}` of it as it was.
-pub(crate) fn remove(transaction: &Transaction, link: &Remove) -> Result<Value, Stop> {
+pub fn remove(transaction: &Transaction, link: &Remove) -> Result<Value, Stop> {
     let Some((requested_by, at)) = held(transaction, &link.task, &link.role, &link.reference)?
     else {
         return Ok(json!({ "removed": false }));

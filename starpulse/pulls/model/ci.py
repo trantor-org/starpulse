@@ -5,12 +5,11 @@ draws it apart from a machine StarPulse's own actors move. The config's `[ci]` t
 """
 
 from collections.abc import Collection, Mapping
-from pathlib import Path
 
-from starpulse.machine_engine.adapters.machine_loader import load_machine, read_shared
+from starpulse.machine_engine.adapters.machine_loader import load_machine, packaged, read_shared
 from starpulse.machine_engine.model.snapshot import describe
 
-PATH = Path(__file__).parents[2] / "machines" / "ci.yaml"
+PATH = packaged("ci")
 CI = load_machine(PATH)
 #: The machine as the page draws it, keyed by name like a board adapter's machines.
 CI_MACHINES = {CI.name: describe(CI.machine)}

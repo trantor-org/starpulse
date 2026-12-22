@@ -1,7 +1,7 @@
 """What a board tool takes and how a call with arguments it cannot take is refused: the constrained text, the arguments of
 the exit tools, and `InvalidArguments`, the refusal that carries Pydantic's own faults."""
 
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, computed_field
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
@@ -44,6 +44,7 @@ class Checkpoint(TypedDict):
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # ty: ignore[invalid-typed-dict-statement]
     state: Text
     next: Text
+    at: NotRequired[float]  # when the board stored it; a writer's own value is replaced
 
 
 class InvalidArguments(BaseModel):

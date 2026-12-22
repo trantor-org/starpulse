@@ -573,7 +573,8 @@ fn radius(template: &Template, found: &[Section]) -> Option<String> {
 }
 
 /// The paragraphs and list items under the `## ` section `name` of the description in `body`; none when it has none.
-pub(crate) fn section_items(body: &str, name: &str) -> Vec<String> {
+#[must_use]
+pub fn section_items(body: &str, name: &str) -> Vec<String> {
     let (_, found) = sections(description(body));
     found
         .iter()

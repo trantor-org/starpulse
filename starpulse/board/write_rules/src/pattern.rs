@@ -27,7 +27,7 @@ struct Flags {
     multiline: bool,
 }
 
-pub(crate) struct Pattern {
+pub struct Pattern {
     regex: Regex,
     /// The same pattern refusing an empty match, for the place where one was just found.
     consuming: Option<Regex>,
@@ -35,7 +35,7 @@ pub(crate) struct Pattern {
 }
 
 impl Pattern {
-    pub(crate) fn new(source: &str) -> Result<Self, String> {
+    pub fn new(source: &str) -> Result<Self, String> {
         let stand_ins = StandIns {
             literals: source.chars().filter(|letter| !letter.is_ascii()).collect(),
         };
@@ -58,14 +58,14 @@ impl Pattern {
         })
     }
 
-    pub(crate) fn is_match(&self, text: &str) -> Result<bool, String> {
+    pub fn is_match(&self, text: &str) -> Result<bool, String> {
         self.regex
             .is_match(self.shown(text).as_ref())
             .map_err(|error| error.to_string())
     }
 
     /// The text of each match, as `re.finditer` yields them.
-    pub(crate) fn found<'t>(&self, text: &'t str) -> Result<Vec<&'t str>, String> {
+    pub fn found<'t>(&self, text: &'t str) -> Result<Vec<&'t str>, String> {
         let shown = self.shown(text);
         // a stand-in is one character for one, so a match is found in `text` by counting characters
         let (mut at, mut own) = (0, 0);

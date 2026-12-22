@@ -15,7 +15,6 @@ use crate::machines::Machines;
 use crate::milestones::{CreateMilestone, UpdateMilestone};
 use crate::notes::{CommentTask, RememberTask};
 use crate::policies::{PutPolicy, RetirePolicy};
-use crate::refusal::Invalid;
 use crate::save::SaveTask;
 use crate::store::Cache;
 use crate::task_write::TaskWrite;
@@ -24,24 +23,7 @@ use crate::{
     sessions,
 };
 
-/// Why a write was not made.
-pub(crate) enum Stop {
-    Malformed(String),
-    Invalid(Invalid),
-    Store(rusqlite::Error),
-}
-
-impl From<Invalid> for Stop {
-    fn from(invalid: Invalid) -> Self {
-        Self::Invalid(invalid)
-    }
-}
-
-impl From<rusqlite::Error> for Stop {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Store(error)
-    }
-}
+pub(crate) use starpulse_engine::Stop;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

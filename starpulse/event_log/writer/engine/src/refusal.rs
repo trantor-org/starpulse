@@ -22,7 +22,7 @@ pub struct Invalid {
 }
 
 impl Invalid {
-    pub(crate) fn new(code: &'static str, error: impl Into<String>) -> Self {
+    pub fn new(code: &'static str, error: impl Into<String>) -> Self {
         Self {
             code,
             error: error.into(),
@@ -32,17 +32,18 @@ impl Invalid {
         }
     }
 
-    pub(crate) fn setting(error: impl Into<String>) -> Self {
+    pub fn setting(error: impl Into<String>) -> Self {
         Self::new("invalid_setting", error)
     }
 
-    pub(crate) fn adapter(error: impl Into<String>) -> Self {
+    pub fn adapter(error: impl Into<String>) -> Self {
         Self::new("invalid_adapter_settings", error)
     }
 }
 
 /// What Python takes `value` for in a condition.
-pub(crate) fn truthy(value: &Value) -> bool {
+#[must_use]
+pub fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(flag) => *flag,
@@ -54,7 +55,7 @@ pub(crate) fn truthy(value: &Value) -> bool {
 }
 
 /// `value` as Python's `repr` writes what JSON reads it into.
-pub(crate) fn repr(value: &Value) -> String {
+pub fn repr(value: &Value) -> String {
     match value {
         Value::Null => "None".to_owned(),
         Value::Bool(true) => "True".to_owned(),
@@ -78,7 +79,8 @@ pub(crate) fn repr(value: &Value) -> String {
     }
 }
 
-pub(crate) fn quoted(text: &str) -> String {
+#[must_use]
+pub fn quoted(text: &str) -> String {
     let quote = if text.contains('\'') && !text.contains('"') {
         '"'
     } else {

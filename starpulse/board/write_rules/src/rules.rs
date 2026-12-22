@@ -11,15 +11,15 @@ use crate::readable;
 use crate::refusal::{quoted, repr, truthy};
 
 /// A task as a write leaves it, and as it was before, none for a create.
-pub(crate) struct Record<'a> {
-    pub(crate) front: &'a Map<String, Value>,
+pub struct Record<'a> {
+    pub front: &'a Map<String, Value>,
     /// The Markdown body, which only `readable` reads.
-    pub(crate) body: &'a str,
-    pub(crate) earlier: Option<&'a Record<'a>>,
+    pub body: &'a str,
+    pub earlier: Option<&'a Record<'a>>,
 }
 
 /// What a primitive reads beyond the record.
-pub(crate) trait Board {
+pub trait Board {
     /// The key of the state of another task, none when the board has no such task.
     fn state_of(&self, task: &str) -> Option<String>;
     /// The key of the state a name spells.
@@ -87,7 +87,7 @@ const LABELLED: [(&str, &[&str]); 2] = [
 const RENDER_APPROVAL: &str = "operator approved the render:";
 
 /// What the task of each write rule of a policy's `bindings` must satisfy, in binding order.
-pub(crate) fn load(bindings: &[Value]) -> Result<Vec<Primitive>, String> {
+pub fn load(bindings: &[Value]) -> Result<Vec<Primitive>, String> {
     bindings
         .iter()
         .filter(|binding| binding["hook"]["point"] == "write" && binding.get("refuse").is_some())

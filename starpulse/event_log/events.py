@@ -26,6 +26,10 @@ ACTOR_FAULT_UNMOVED = "ACTOR_FAULT_UNMOVED"
 #: version's hash as `data.hash`: the NATS bridge publishes it as `<board>.machine-definition.<machine>.activated`.
 DEFINITIONS = "machine-definition"
 ACTIVATED = "ACTIVATED"
+#: The machine a board doc's archive is an event of, keyed by the doc's `doc-N` id as `run`: the NATS bridge publishes it
+#: as `<board>.doc.<doc-N>.archived`.
+DOCS = "doc"
+ARCHIVED = "ARCHIVED"
 #: One entry for each event that moved a machine, `{machine, event, from, to, task or run}`, written with the event.
 MOVES_STREAM = "machine:moves"
 #: Epoch seconds of 2023-01-01: an event timed before it is a fixture's `time=60.0`, not a run, so the step table refuses it.

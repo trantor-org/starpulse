@@ -14,6 +14,7 @@ if TYPE_CHECKING:
         parse,
         receiver,
     )
+    from starpulse.harness.model.activity import paths
     from starpulse.harness.model.harnesses import (
         Harness,
         HarnessError,
@@ -39,6 +40,7 @@ _EXPORTS = {
     "USER_PROMPT": ("starpulse.harness.adapters.inbound.otlp", "USER_PROMPT"),
     "LogEvent": ("starpulse.harness.adapters.inbound.otlp", "LogEvent"),
     "parse": ("starpulse.harness.adapters.inbound.otlp", "parse"),
+    "paths": ("starpulse.harness.model.activity", "paths"),
     "receiver": ("starpulse.harness.adapters.inbound.otlp", "receiver"),
 }
 
@@ -56,6 +58,7 @@ __all__ = [
     "load_harnesses",
     "parse",
     "parse_harnesses",
+    "paths",
     "receiver",
 ]
 

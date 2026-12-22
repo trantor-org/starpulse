@@ -16,13 +16,13 @@ use crate::board::{self, Stored};
 use crate::guard::{Config, Rules, Task, Verdict};
 use crate::refusal::truthy;
 use crate::rules::strip;
-use crate::writes::Stop;
 use crate::{ask_rules, criteria};
+use starpulse_engine::Stop;
 
 /// The named write's record. `changes` name record fields, `comment` adding one; a list or text replaces the held one.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct TaskWrite {
+pub struct TaskWrite {
     task: Option<String>,
     actor: String,
     changes: Map<String, Value>,
@@ -100,7 +100,8 @@ const FRONT_LISTS: [(&str, &str, bool); 6] = [
     ("modifiedFiles", "modified_files", true),
 ];
 
-pub(crate) fn now() -> f64 {
+#[must_use]
+pub fn now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |since| since.as_secs_f64())
@@ -306,20 +307,16 @@ fn task(record: &Map<String, Value>) -> Task {
 }
 
 /// What a write was judged to be.
-pub(crate) struct Judged {
-    pub(crate) verdict: Verdict,
-    pub(crate) earlier: Option<Task>,
-    pub(crate) after: Task,
+pub struct Judged {
+    pub verdict: Verdict,
+    pub earlier: Option<Task>,
+    pub after: Task,
 }
 
 impl TaskWrite {
     /// The write `actor` makes of the stored task `task`.
-    pub(crate) fn edit(
-        task: &str,
-        actor: &str,
-        changes: Map<String, Value>,
-        board: &Config,
-    ) -> Self {
+    #[must_use]
+    pub fn edit(task: &str, actor: &str, changes: Map<String, Value>, board: &Config) -> Self {
         Self {
             task: Some(task.to_owned()),
             actor: actor.to_owned(),
@@ -330,16 +327,18 @@ impl TaskWrite {
     }
 
     /// The name of the row the write is made over, which a create names by the id it files.
-    pub(crate) fn name(&self) -> &str {
+    #[must_use]
+    pub fn name(&self) -> &str {
         let filed = || self.changes.get("id").and_then(Value::as_str);
         self.task.as_deref().or_else(filed).unwrap_or_default()
     }
 
-    pub(crate) fn config(&self) -> &Config {
+    #[must_use]
+    pub fn config(&self) -> &Config {
         &self.board
     }
 
-    pub(crate) fn board<'a>(&'a self, db: &'a Connection) -> Stored<'a> {
+    pub fn board<'a>(&'a self, db: &'a Connection) -> Stored<'a> {
         Stored {
             db,
             config: &self.board,
@@ -349,7 +348,7 @@ impl TaskWrite {
     }
 
     /// The verdict of `rules` on the write as the store `db` reads stands.
-    pub(crate) fn judge(&self, db: &Connection, rules: &Rc<Rules>) -> Result<Judged, Stop> {
+    pub fn judge(&self, db: &Connection, rules: &Rc<Rules>) -> Result<Judged, Stop> {
         let malformed = Stop::Malformed;
         if let Some(task) = &self.task
             && board::archived(db, task)?

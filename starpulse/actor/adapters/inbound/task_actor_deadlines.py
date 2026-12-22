@@ -135,7 +135,6 @@ class DeadlinesMixin:
         if agent is None:
             return
         self._open.dates[name] = tuple(criteria.expect_dates(agent["start_criteria"]))
-        self._arm_silence(name, agent)
         if deadline := derivation.deadline(self._port, agent):
             memory = self._memory.of(name) if memory is None else memory
             if deadline[0] > self._wall() or memory.get("overdue") != deadline[0]:

@@ -24,15 +24,15 @@ static BOARD_DOC: LazyLock<Pattern> = LazyLock::new(|| {
 
 /// Whether a task row is archived: it holds a final state, or, on a Board that declares none, it has an archive time and
 /// is not Done.
-pub(crate) const ARCHIVED: &str = "(EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id AND s.role = 'final') OR \
+pub const ARCHIVED: &str = "(EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id AND s.role = 'final') OR \
     (t.archived_on IS NOT NULL AND NOT EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id AND s.role = 'done') \
     AND NOT EXISTS (SELECT 1 FROM machine_states s JOIN machines m ON m.id = s.machine_id \
     WHERE m.name = 'board' AND s.role = 'final')))";
-pub(crate) const DEPENDENCIES: &str = "(SELECT json_group_array(target.\"key\" ORDER BY d.n) FROM task_dependencies d \
+pub const DEPENDENCIES: &str = "(SELECT json_group_array(target.\"key\" ORDER BY d.n) FROM task_dependencies d \
     JOIN tasks target ON target.id = d.depends_on_task_id WHERE d.task_id = t.id)";
 
 /// The UUID of the row `task` names: by its key or UUID, then by an alias, then by its key in any case.
-pub(crate) fn found(db: &Connection, task: &str) -> rusqlite::Result<Option<String>> {
+pub fn found(db: &Connection, task: &str) -> rusqlite::Result<Option<String>> {
     for query in [
         "SELECT id FROM tasks WHERE \"key\" = ?1 OR id = ?1",
         "SELECT t.id FROM tasks t, json_each(t.aliases) a WHERE t.aliases != '[]' AND lower(a.value) = lower(?1)",
@@ -56,7 +56,7 @@ pub(crate) fn archived(db: &Connection, task: &str) -> rusqlite::Result<bool> {
 }
 
 /// The version of the row `task` names, none when there is no such row.
-pub(crate) fn version(db: &Connection, task: &str) -> rusqlite::Result<Option<i64>> {
+pub fn version(db: &Connection, task: &str) -> rusqlite::Result<Option<i64>> {
     let Some(id) = found(db, task)? else {
         return Ok(None);
     };
@@ -111,7 +111,7 @@ pub(crate) fn deduplicated<T: PartialEq>(items: impl Iterator<Item = T>) -> Vec<
 }
 
 /// The record of the row `task` names, by the field names a write changes it by; none when there is no such row.
-pub(crate) fn drawn(
+pub fn drawn(
     db: &Connection,
     config: &Config,
     task: &str,
@@ -223,12 +223,12 @@ pub(crate) fn drawn(
 
 /// What a rule reads beside its record. A read that fails answers as if it found nothing and keeps the error, which the
 /// judgement raises once it is done.
-pub(crate) struct Stored<'a> {
-    pub(crate) db: &'a Connection,
-    pub(crate) config: &'a Config,
+pub struct Stored<'a> {
+    pub db: &'a Connection,
+    pub config: &'a Config,
     /// The forge's conflict verdict of each `repo#number` the caller asked for, a read that leaves the store.
-    pub(crate) conflicts: &'a HashMap<String, String>,
-    pub(crate) failed: RefCell<Option<rusqlite::Error>>,
+    pub conflicts: &'a HashMap<String, String>,
+    pub failed: RefCell<Option<rusqlite::Error>>,
 }
 
 impl Stored<'_> {

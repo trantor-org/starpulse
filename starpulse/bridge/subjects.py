@@ -13,6 +13,7 @@ The `alert-notice` machine's `NOTICE_RECEIVED`, keyed by the digest of the notic
 The `deploy` machine's `APPLIED`, keyed by the component as its run, is `deploy.<component>.applied`.
 The `job` machine's `SUCCEEDED` and `FAILED`, keyed by the job as its run, are `job.<job>.succeeded` and `.failed`.
 The `machine-definition` machine's `ACTIVATED`, keyed by the activated machine as its run, is `machine-definition.<machine>.activated`.
+The `doc` machine's `ARCHIVED`, keyed by the archived board doc's `doc-N` as its run, is `doc.<doc-N>.archived`.
 """
 
 import re
@@ -78,7 +79,7 @@ def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -
     event = token(str(fields.get("event") or "").removeprefix("PR_").lower())
     if not event:
         return None
-    if (machine := fields.get("machine")) in ("deploy", "job", events.DEFINITIONS) and (
+    if (machine := fields.get("machine")) in ("deploy", "job", events.DEFINITIONS, events.DOCS) and (
         run := token(fields.get("run") or "")
     ):
         return f"starpulse.{board}.{machine}.{run}.{event}"

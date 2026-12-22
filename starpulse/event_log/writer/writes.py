@@ -477,7 +477,8 @@ class UpdateMilestone(Write):
 class PutDocs(Write):
     """Write the doc index `rows`, each replacing the row of its path, and drop the row of `replacing`. With `filed`
     (`since`, the least id to match, and `besides`), a create of one row: the answer is `{held}` for the doc its owner
-    already filed under the title, or `{taken}` when another doc holds its number. Else it is true."""
+    already filed under the title, or `{taken}` when another doc holds its number. Else it is true. `archived` is the
+    `machine:events` entry queued with rows that archive a doc."""
 
     name: ClassVar[str] = "put_docs"
     repeatable: ClassVar[bool] = True
@@ -485,6 +486,7 @@ class PutDocs(Write):
     replacing: str | None
     by: str
     filed: dict[str, Any] | None
+    archived: dict[str, Any] | None
 
 
 class ActivateMachine(Write):

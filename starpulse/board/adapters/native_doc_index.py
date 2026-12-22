@@ -16,6 +16,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import Engine, bindparam, case, column, delete, func, insert, or_, select, table, update
 
 from starpulse.contracts.writer import writer
+from starpulse.event_log import changes, events
 from starpulse.event_log.pinned import connected, writing
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.tables import documents, milestones, uuid_floor
@@ -171,11 +172,13 @@ class DocIndex:
         """Write the rows of `entries`, each replacing the row of its path; `replacing` names a path whose row goes in the
         same transaction, so a doc that moved or renamed has one row at every moment. A row keeps the `created_by` of
         the one it replaces and names the request's writer as `updated_by`. `filed` is a create's, which the store's
-        writer answers `{held}` or `{taken}` without writing (`PutDocs`); OSError for a write the writer did not keep."""
+        writer answers `{held}` or `{taken}` without writing (`PutDocs`); OSError for a write the writer did not keep.
+        A row moving from `docs/` to the archive raises the doc's `ARCHIVED` event in the same transaction."""
         if self.engine is None:
             raise OSError("the doc index is not open")
         rows = [{field: getattr(entry, field) for field in _STORED} for entry in entries]
-        if self.routed() and (answer := _put_by_writer(self.engine, rows, replacing, filed)) is not None:
+        archived = _archived(rows, replacing)
+        if self.routed() and (answer := _put_by_writer(self.engine, rows, replacing, filed, archived)) is not None:
             return answer if isinstance(answer, dict) else None
         gone = [row["path"] for row in rows] + ([replacing] if replacing is not None else [])
         with writing(self.engine) as db:
@@ -200,6 +203,15 @@ class DocIndex:
                     owners = {"created_by": before[1] if before else by, "updated_by": by}
                     inserted.append(row | owners | {"id": chosen})
                 db.execute(insert(documents), inserted)
+            if archived:
+                changes.raise_change(db, events.STREAM, archived)
+
+
+def _archived(rows: list[dict[str, Any]], replacing: str | None) -> dict[str, Any] | None:
+    """The fields of the archive event of a put that moves a doc from `docs/` into the archive, else None."""
+    if not (replacing and replacing.startswith("docs/") and rows and rows[0]["path"].startswith(ARCHIVE)):
+        return None
+    return events.fields_of(events.DOCS, events.ARCHIVED, actor="starpulse", run=rows[0]["key"])
 
 
 def _query(clauses: Collection, ordered: bool = False, offset: int = 0, limit: int | None = None):
@@ -212,13 +224,23 @@ def _query(clauses: Collection, ordered: bool = False, offset: int = 0, limit: i
 
 
 def _put_by_writer(
-    engine: Engine, rows: list[dict[str, Any]], replacing: str | None, filed: Mapping[str, Any] | None
+    engine: Engine,
+    rows: list[dict[str, Any]],
+    replacing: str | None,
+    filed: Mapping[str, Any] | None,
+    archived: dict[str, Any] | None,
 ) -> Any:
     """What the store's writer answered for the rows, None when no writer holds the store."""
     from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
     from starpulse.event_log.writer.writes import PutDocs  # noqa: PLC0415 -- same
 
-    write = PutDocs(rows=rows, replacing=replacing, by=writer(), filed=None if filed is None else dict(filed))
+    write = PutDocs(
+        rows=rows,
+        replacing=replacing,
+        by=writer(),
+        filed=None if filed is None else dict(filed),
+        archived=archived,
+    )
     try:
         return client.send(engine.url.database, write)
     except (client.WriteFailed, client.WriteInvalid) as refusal:

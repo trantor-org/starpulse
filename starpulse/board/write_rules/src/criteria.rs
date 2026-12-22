@@ -24,7 +24,7 @@ fn unmet_answer(entry: &Value) -> bool {
 
 /// What a write stores over `held`. `entries` replace the held ones of their own kind and gate, `[]` the event waits;
 /// an `ask` not already held unmet adds the unmet `operator_answer` criterion that replaces the earlier one.
-pub(crate) fn written(
+pub fn written(
     held: &[Value],
     entries: Option<&[Value]>,
     ask: Option<&Value>,
@@ -100,7 +100,8 @@ fn declared(held: &[Value], entries: &[Value], now: f64) -> Result<Vec<Value>, S
 }
 
 /// One unmet `stop` criterion per stop condition, a `check` an agent judges.
-pub(crate) fn stop_entries(conditions: &[String]) -> Vec<Value> {
+#[must_use]
+pub fn stop_entries(conditions: &[String]) -> Vec<Value> {
     conditions
         .iter()
         .enumerate()
@@ -112,7 +113,8 @@ pub(crate) fn stop_entries(conditions: &[String]) -> Vec<Value> {
 }
 
 /// `entries` without the `stop` criteria `stop_entries` makes.
-pub(crate) fn cleared_stops(entries: &[Value]) -> Vec<Value> {
+#[must_use]
+pub fn cleared_stops(entries: &[Value]) -> Vec<Value> {
     entries
         .iter()
         .filter(|each| scope(each) != ("check", "stop"))
@@ -121,7 +123,8 @@ pub(crate) fn cleared_stops(entries: &[Value]) -> Vec<Value> {
 }
 
 /// `entries` without the unmet `operator_answer` criterion: its ask was withdrawn, so no answer is owed.
-pub(crate) fn withdrawn(entries: &[Value]) -> Vec<Value> {
+#[must_use]
+pub fn withdrawn(entries: &[Value]) -> Vec<Value> {
     entries
         .iter()
         .filter(|each| !unmet_answer(each))
@@ -130,10 +133,7 @@ pub(crate) fn withdrawn(entries: &[Value]) -> Vec<Value> {
 }
 
 /// Mark the unmet `operator_answer` criterion met by `answer`, its words, choice and recording session kept as fields.
-pub(crate) fn meet_answer(
-    held: &[Value],
-    answer: &Map<String, Value>,
-) -> Result<Vec<Value>, String> {
+pub fn meet_answer(held: &[Value], answer: &Map<String, Value>) -> Result<Vec<Value>, String> {
     let field = |key: &str| {
         answer
             .get(key)

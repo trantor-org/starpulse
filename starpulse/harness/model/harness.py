@@ -3,12 +3,10 @@
 The machine is `machines/harness.yaml`, a file the Python engine and the store's writer both read.
 """
 
-from pathlib import Path
-
-from starpulse.machine_engine.adapters.machine_loader import load_machine, read_document
+from starpulse.machine_engine.adapters.machine_loader import load_machine, packaged, read_document
 from starpulse.machine_engine.model.snapshot import describe
 
-_PATH = Path(__file__).parents[2] / "machines" / "harness.yaml"
+_PATH = packaged("harness")
 #: The session table as a machine document, served beside the declared machines.
 DOCUMENT = read_document(_PATH)
 SESSION_EVENTS = tuple(DOCUMENT["events"])
