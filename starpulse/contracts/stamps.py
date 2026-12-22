@@ -4,12 +4,20 @@
 raises `ValueError` on text it cannot parse. A naive stamp is read in the local zone, as `datetime.timestamp` reads it.
 `utc` reads epoch seconds as the UTC datetime a stored or served time is; `.timestamp()` gives them back. `iso` writes a
 datetime or epoch seconds as the ISO 8601 text with its offset that a response carries. `epochs` reads a response's
-times back as epoch seconds, for a client that computes with them.
+times back as epoch seconds, for a client that computes with them. `Stamp` is a stamp's text that keeps its datetime.
 """
 
 import re
 from datetime import UTC, datetime
 from typing import Any
+
+
+class Stamp(str):
+    """The text of a time stamp, holding as `at` the aware datetime it was written from: a reader that wants the time
+    takes it, for parsing local text back costs more than the rest of a comment and loses a repeated hour's offset."""
+
+    __slots__ = ("at",)
+    at: datetime
 
 
 def iso_utc(at: float) -> str:
