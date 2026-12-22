@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
-from starpulse.board.model import criteria, readable, write_steps
+from starpulse.board.model import start_criteria, write_steps
 from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
@@ -286,7 +286,7 @@ def _field_refusal(
 def _answer_refusal(task: str, answer: Mapping[str, Any] | None, current: Mapping[str, Any]) -> Refusal | None:
     """The refusal of an answer that names an ask the task no longer stores: it must not meet the ask that replaced it."""
     stored = [
-        *criteria.asks(current.get("startCriteria") or []),
+        *start_criteria.asks(current.get("startCriteria") or []),
         *([current["ask"]] if current.get("ask") else []),
     ]
     if (named := (answer or {}).get("ask")) and named not in stored:
@@ -323,7 +323,7 @@ def _changed(
                 *(each for each in todo.get("startCriteria", []) if each["kind"] == "pushback"),
             ]
         else:  # an empty `startCriteria` replaces the event waits, never the stop criteria
-            todo[criteria.CLEAR_STOPS] = True
+            todo[start_criteria.CLEAR_STOPS] = True
     if _APPEND_NOTES in changes:
         todo[_APPEND_NOTES] = changes[_APPEND_NOTES]
     if _PLAN_REASON in changes and "plan" in todo:
@@ -366,7 +366,7 @@ def _edited_as(
 
 def _edit_reply(task: str, todo: Mapping[str, Any], written: Written) -> Edited:
     taken(written)
-    named = {_APPEND_NOTES: "notes", _ANSWER: "startCriteria", criteria.CLEAR_STOPS: "startCriteria"}
+    named = {_APPEND_NOTES: "notes", _ANSWER: "startCriteria", start_criteria.CLEAR_STOPS: "startCriteria"}
     changed = (named.get(field, field) for field in todo if field != _PLAN_REASON)
     return Edited(
         task=task,
@@ -624,7 +624,7 @@ def _retired(task: str, retire: Callable[..., Written]) -> Retired:
 
 def _stops(description: str) -> list[dict[str, Any]]:
     """The `stop` Start Criteria a description's `## Stop Conditions` items name."""
-    return criteria.stop_entries(readable.section_items(description, "Stop Conditions"))
+    return start_criteria.stop_conditions(description)
 
 
 def _create_details(request: CreateSpec) -> dict[str, Any]:

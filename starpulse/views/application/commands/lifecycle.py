@@ -5,9 +5,9 @@ from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any
 
-from starpulse.board.model import criteria
-from starpulse.board.model.ask_rules import refusal as ask_refusal
+from starpulse.board.model import start_criteria
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.board.model.judge import ask_refusal
 from starpulse.board.model.writes import LaneRequest, Written, awaiting, requesting
 from starpulse.bridge.alert_rules import unpublished
 from starpulse.bridge.last_event import never_fires, readable
@@ -247,7 +247,7 @@ def _awaits_board_fix(feed: BoardFeed, current: dict[str, Any], value: list[str]
     """Whether `current` holds an unanswered question that only the `blocker` tasks `value` names stand in the way of:
     each one fixes a board fault, so the question outlives the wait."""
     stored = current.get("ask")
-    if not stored or criteria.answer_of(current.get("startCriteria") or [], stored):
+    if not stored or start_criteria.answer_of(current.get("startCriteria") or [], stored):
         return False
     return all("blocker" in (feed.task(name) or {}).get("labels", ()) for name in value)
 
@@ -279,12 +279,13 @@ def _refused_ask(ask: OperatorAsk, current: dict[str, Any]) -> None:
     """Refuse `ask` when the task may not make it, or when it repeats the ask the task stores and the operator answered
     since, citing the newest answer. An unanswered ask is asked again: an In Progress task holding one left the lane
     unanswered (a redispatch), and the re-park returns it there."""
-    if (broken := ask_refusal(ask, current)) is not None:
-        raise InvalidAsk(field=f"operator.{broken.field}", message=broken.message).refused()
+    if (broken := ask_refusal(ask, {"title": current.get("title")})) is not None:
+        field, message = broken
+        raise InvalidAsk(field=f"operator.{field}", message=message).refused()
     stored = current.get("ask")
     if not stored or _ask_key(stored) != _ask_key(ask):
         return
-    if answered := criteria.answer_of(current.get("startCriteria") or [], stored):
+    if answered := start_criteria.answer_of(current.get("startCriteria") or [], stored):
         raise AskRepeated(evidence=answered["evidence"]).refused()
 
 
@@ -317,11 +318,11 @@ def _withdraw_ask(
     def plan(current: dict[str, Any]) -> dict[str, Any]:
         current_base(task, base, current, base)
         stored = current.get("ask")
-        if not stored or criteria.answer_of(current.get("startCriteria") or [], stored):
+        if not stored or start_criteria.answer_of(current.get("startCriteria") or [], stored):
             raise AskNotWithdrawn(
                 task=task, why="it holds no open ask: none is stored, or the operator answered it"
             ).refused()
-        return {"ask": None, criteria.WITHDRAW_ASK: True} | ({"checkpoint": checkpoint} if checkpoint else {})
+        return  {"ask": None, start_criteria.WITHDRAW_ASK: True} | ({"checkpoint": checkpoint} if checkpoint else {})
 
     said = f"Withdrew its ask: {comment.strip() or 'the question is moot'}"
     if (working := feed.roles.working) is None:

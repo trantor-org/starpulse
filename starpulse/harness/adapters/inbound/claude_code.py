@@ -138,15 +138,16 @@ def routes(
     publish: Callable[[dict], object],
     exports: Callable[[bytes], object] | None = None,
     limited: Callable[[dict[str, Any]], object] | None = None,
+    turn_end: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[tuple[str, str], Callable[[BaseHTTPRequestHandler], tuple[int, str, bytes]]]:
     """The receiver's routes that publish each event an export maps to, hand `exports` each decoded export (the intake
-    stream publishes it) and hand `limited` each usage-limit report."""
+    stream publishes it), hand `limited` each usage-limit report and answer each turn end with `turn_end`."""
 
     def ingest(logs: list[LogEvent]) -> None:
         for event in adapter.events(logs):
             publish(event)
 
-    return otlp_routes(ingest, exports, limited)
+    return otlp_routes(ingest, exports, limited, turn_end)
 
 
 def publisher(log: EventLog) -> Callable[[dict], int | None]:
@@ -208,10 +209,11 @@ def configured(
     exports: Callable[[bytes], object],
     end: Callable[[str], object],
     state: Bucket,
+    turn_end: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[tuple[str, str], Callable[[BaseHTTPRequestHandler], tuple[int, str, bytes]]]:
     """The routes of the `claude_code` adapter `config` enables: each event appended to `log`, each decoded logs export
     handed to `exports`, usage-limit reports kept in `state`, and each session a terminal halt ended to `end`, which
-    closes what its exports opened."""
+    closes what its exports opened. `turn_end` answers each turn end."""
     transcripts = Path(config.board.get("transcripts", claude_sessions.DEFAULT_TRANSCRIPTS)).expanduser()
     sessions = claude_sessions.sessions_dir(os.environ)
     adapter = ClaudeCodeAdapter(
@@ -225,4 +227,4 @@ def configured(
         if event["event"] == "SESSION_ENDED":
             end(event["session"])
 
-    return routes(adapter, publish_event, exports, limit_reporter(state))
+    return routes(adapter, publish_event, exports, limit_reporter(state), turn_end)

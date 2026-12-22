@@ -33,7 +33,7 @@ from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
-    from starpulse.board.model.entry import Budgets
+    from starpulse.board.model.cells import Budgets
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 lazy from starpulse.board.adapters import native, policy_store, project_machines
 lazy from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES
@@ -117,7 +117,7 @@ def declared(
     domains and the stored policy: all a reader of the declarations, with no feed, needs. Raises ValueError as
     `assemble` does."""
     rows = policy_store.held(database_url(config.database_url, base))
-    board = native.NativeBoard({**config.board, "policy_rows": rows}, base, GitHubAdapter())
+    board = native.NativeBoard({**config.board, "policy_rows": rows}, base)
     domains = domains_of(config)
     qualify = qualifier(domains)
     # `[board.actor]` makes the task actor a writer the machine may name beside the adapters' workflows; the scheduler is always one.

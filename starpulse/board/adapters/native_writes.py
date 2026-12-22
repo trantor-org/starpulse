@@ -11,7 +11,6 @@ import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
-from dataclasses import replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -50,8 +49,8 @@ from starpulse.board.adapters.native_scan import (
 )
 from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, TaskHistory, appended, judging, revises_plan
 from starpulse.board.adapters.task_view import TaskView
-from starpulse.board.model import criteria, rules, write_steps
-from starpulse.board.model.guard import Guard
+from starpulse.board.model import start_criteria, write_steps
+from starpulse.board.model.judge import Judge
 from starpulse.board.model.writes import (
     COMMENT_CAP,
     FLAGGED,
@@ -157,10 +156,11 @@ def _land(
     head: int | None,
     frontmatter: dict,
     body: str,
-    guard: Guard,
+    guard: Judge,
     actor: str,
     *,
     audit: bool = False,
+    leaving: bool = False,
     ruleless: bool = False,
 ) -> Written:
     """Append `task`'s write to its History at `head`, the one `before` (the split text of the task as it was, None: a
@@ -171,10 +171,10 @@ def _land(
     earlier = was = None
     if before is not None:
         was = _record_in(*before)
-        earlier = rules.Record(before[0] | _typed(was), before[1], key_of=guard.key_of)
+        earlier = (before[0] | _typed(was), before[1])
     text = body.replace("\r\n", "\n")
     criteria = [item["text"] for item in _items(_CRITERIA, text)]
-    frontmatter = dict(guard.entered(frontmatter, None if earlier is None else earlier.front, criteria))
+    frontmatter = dict(guard.entered(frontmatter, None if earlier is None else earlier[0], criteria))
     record = _record_in(_plain(frontmatter), text)
     with _scanned():
         judged = guard.verdict(
@@ -183,13 +183,15 @@ def _land(
             body,
             actor,
             audit=audit,
+            leaving=leaving,
+            ruleless=ruleless,
             typed=_typed(record),
         )
     write_steps.step("guard")
     if audit or not judged.ok:
         return judged
     judged_over = {
-        "earlier": None if earlier is None else {"front": dict(earlier.front), "body": earlier.body},
+        "earlier": None if earlier is None else {"front": dict(earlier[0]), "body": earlier[1]},
         "after": {"front": _plain(frontmatter), "body": text},
         "typed": _typed(record),
         "ruleless": ruleless,
@@ -229,11 +231,12 @@ def _update(
     shelf: _Shelf,
     task: str,
     edit: Callable[[dict, str], str],
-    guard: Guard = Guard(),
+    guard: Judge = Judge(),
     actor: str = OPERATOR,
     *,
     audit: bool = False,
     over: str = "",
+    leaving: bool = False,
     ruleless: bool = False,
 ) -> Written:
     """Append to the History of `task` its front matter edited in place and its body as `edit` returns it, as `actor`;
@@ -261,6 +264,7 @@ def _update(
             guard,
             actor,
             audit=audit,
+            leaving=leaving,
             ruleless=ruleless,
         )
         if not audit:  # an audit wrote nothing, so the row it read still stands
@@ -299,7 +303,7 @@ def _unstarted(roles: StateRoles) -> frozenset[str]:
 
 def _editor(
     shelf: _Shelf,
-    guard: Guard = Guard(),
+    guard: Judge = Judge(),
     link: _Linker = _unlinked,
     attention: str | None = None,
     unstarted: frozenset[str] = frozenset(),
@@ -333,12 +337,12 @@ def _editor(
 
         plan_reason = str(changes.get("planReason") or "").strip()
         answer = changes.get("answer")
-        withdraws = bool(changes.get(criteria.WITHDRAW_ASK))
-        clears_stops = bool(changes.get(criteria.CLEAR_STOPS))
+        withdraws = bool(changes.get(start_criteria.WITHDRAW_ASK))
+        clears_stops = bool(changes.get(start_criteria.CLEAR_STOPS))
         changes = {
             field: value
             for field, value in changes.items()
-            if field not in ("planReason", "answer", criteria.WITHDRAW_ASK, criteria.CLEAR_STOPS)
+            if field not in ("planReason", "answer", start_criteria.WITHDRAW_ASK, start_criteria.CLEAR_STOPS)
         }
 
         def apply(frontmatter: dict, body: str) -> str:
@@ -346,11 +350,11 @@ def _editor(
                 started = key_of(frontmatter.get("status")) or ""
                 if revises_plan(started, _section(_PLAN, body), str(changes["plan"] or "").strip(), unstarted):
                     raise ValueError("the plan needs a reason once work has started: pass --reason")
-            gated = {item["id"] for item in criteria.waits(frontmatter.get("start_criteria") or [])}
+            gated = {item["id"] for item in start_criteria.waits(frontmatter.get("start_criteria") or [])}
             now, target = key_of(frontmatter.get("status")), (key_of(status) or status) if status else ""
             held = guard.has_waiting(now) and target in {"", guard.waiting}
             leaving = guard.has_waiting(now) and target not in {"", guard.waiting, attention or ""}
-            held_asks = criteria.asks(frontmatter.get("start_criteria") or [])
+            held_asks = start_criteria.asks(frontmatter.get("start_criteria") or [])
             listed, declared = _items(_CRITERIA, body), _pushbacks(frontmatter)
             body = _apply(task, frontmatter, body, link(_storing(frontmatter, changes)), spelled)
             if now == review and actor != OPERATOR and not actor.startswith("starpulse/"):
@@ -368,18 +372,18 @@ def _editor(
             # An edit may re-gate a Waiting task onto other subjects or onto tasks, never leave it with no gate, except
             # the operator's answer, which releases the task.
             answered = answer is not None
-            ungated = not criteria.waits(frontmatter.get("start_criteria") or []) and not _strings(
+            ungated = not start_criteria.waits(frontmatter.get("start_criteria") or []) and not _strings(
                 frontmatter.get("dependencies")
             )
             if held and "startCriteria" in changes and gated and ungated and not answered:
                 raise ValueError(f"a Waiting task keeps its Start Criteria; the edit drops {', '.join(sorted(gated))}")
             # A follow-up ask replaced the paragraph this edit's answer answers, so the new one stays unmet.
-            if answer is not None and criteria.asks(frontmatter.get("start_criteria") or []) == held_asks:
-                criteria.meet_answer(frontmatter.get("start_criteria") or [], answer)
+            if answer is not None and start_criteria.asks(frontmatter.get("start_criteria") or []) == held_asks:
+                start_criteria.meet_answer(frontmatter.get("start_criteria") or [], answer)
             if withdraws or clears_stops:
                 kept = frontmatter.get("start_criteria") or []
-                kept = criteria.withdrawn(kept) if withdraws else kept
-                kept = criteria.cleared_stops(kept) if clears_stops else kept
+                kept = start_criteria.withdrawn(kept) if withdraws else kept
+                kept = start_criteria.cleared_stops(kept) if clears_stops else kept
                 if kept:
                     frontmatter["start_criteria"] = kept
                 else:
@@ -397,11 +401,8 @@ def _editor(
         # an archive request is judged, as the archive it asks for is.
         asked = (request := lane_request()) is not None and request.kind == "archive"
         ruleless = not (changes or asked)
-        judged = replace(guard, rules=()) if ruleless else guard
-        if audit:
-            judged = replace(judged, types=())
         try:
-            written = _update(shelf, task, apply, judged, actor, audit=audit, over=over, ruleless=ruleless)
+            written = _update(shelf, task, apply, guard, actor, audit=audit, over=over, ruleless=ruleless)
         except ValueError as refusal:  # raised before the History is appended to, so a refusal writes nothing
             return Written(False, f"{task}: {refusal}")
         if audit:
@@ -429,7 +430,7 @@ def _commenter(shelf: _Shelf, history: TaskHistory) -> Callable[[str, str, str],
     return comment
 
 
-def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> Callable[..., Written]:
+def _archiver(shelf: _Shelf, guard: Judge = Judge()) -> Callable[..., Written]:
     """A board writer that archives a task's History, from any lane, after recording a non-blank reason as a comment.
 
     A dependent keeps its link to the archived task, which counts as finished: the task actor releases one that waits on
@@ -442,15 +443,20 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> Callable[..., Written]:
             if row["archived"]:
                 return Written(False, f"{task} is already archived")
             front = shelf.front(row)
-            if refusal := guard.frozen_refusal(rules.Record(front, ""), front | {"status": shelf.final}, actor):
+            if refusal := guard.frozen_refusal(front, front | {"status": shelf.final}, actor):
                 return Written(False, refusal)
             noted = Written(True, "")
             if reason.strip() or actor != TASK_ACTOR:  # judged as its comment would be; the task actor meets no rule
                 comment = f"{ARCHIVED_PREFIX} {reason.strip()}"
-                leaving = replace(
-                    guard, rules=tuple(rule for rule in guard.rules if not rule.staying)
-                )  # it leaves its lane
-                noted = _update(shelf, task, lambda _, body: _comment(body, comment, actor), leaving, actor, audit=True)
+                noted = _update(  # `leaving`: the task leaves its lane
+                    shelf,
+                    task,
+                    lambda _, body: _comment(body, comment, actor),
+                    guard,
+                    actor,
+                    audit=True,
+                    leaving=True,
+                )
             if not noted.ok:
                 return noted
             shelf.view.release()  # the head the append is judged against is the History's now, after the comment's audit
@@ -485,7 +491,7 @@ def _retirer(shelf: _Shelf, roles: StateRoles) -> Callable[..., Written]:
     return retire
 
 
-def _restorer(shelf: _Shelf, migrations: Mapping[str, str], guard: Guard) -> Callable[..., Written]:
+def _restorer(shelf: _Shelf, migrations: Mapping[str, str], guard: Judge) -> Callable[..., Written]:
     """A board writer that returns an archived task to the board, in the State it was archived in.
 
     When the active definition lacks that State, the task lands in the State its `migrations` entry names, and a State
@@ -534,7 +540,7 @@ def _moved(written: Written, lane: str) -> Written:
     return written._replace(lane=lane, at=time.time()) if written.ok else written
 
 
-def _writer(shelf: _Shelf, roles: StateRoles, guard: Guard = Guard()) -> Callable[[str, str, str], Written]:
+def _writer(shelf: _Shelf, roles: StateRoles, guard: Judge = Judge()) -> Callable[[str, str, str], Written]:
     """A board writer that sets a task's status. A lane's status is the board's own spelling of it.
     A move to `archived` is an archive, so `restore` finds it; a move out of Done returns a completed task to the board.
     """
@@ -559,7 +565,7 @@ class _Unheld(Exception):
     """The task file no longer holds the State a write judged."""
 
 
-def _reopener(shelf: _Shelf, roles: StateRoles, guard: Guard = Guard()) -> Callable[..., Written]:
+def _reopener(shelf: _Shelf, roles: StateRoles, guard: Judge = Judge()) -> Callable[..., Written]:
     """A board writer that returns a Done task to the working State, or to Ready when `ready`, in one write, `reason`
     as the comment the Board machine's REOPEN requires, and a completed task off the archive; a task that is not
     Done is refused untouched."""
@@ -589,7 +595,7 @@ def _keeps(kept: re.Pattern[str], frontmatter: dict) -> bool:
     return any(kept.fullmatch(label) for label in _strings(frontmatter.get("labels")))
 
 
-def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Guard = Guard()) -> Callable[..., Written]:
+def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Judge = Judge()) -> Callable[..., Written]:
     """A board writer that archives a Done task's History, where the reader and the projection still find it.
 
     The move enters the `completed` lane where the board has one; a board without it keeps the task in Done. A task
@@ -606,9 +612,7 @@ def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Gua
         status = str(frontmatter.get("status") or "")
         if not roles.has("done", shelf.spelled.key_of(status)):
             return Written(False, f"{task} is {status or 'without a status'}, not Done")
-        if swept and (
-            refusal := guard.frozen_refusal(rules.Record(frontmatter, ""), frontmatter | {"status": swept}, OPERATOR)
-        ):
+        if swept and (refusal := guard.frozen_refusal(frontmatter, frontmatter | {"status": swept}, OPERATOR)):
             return Written(False, refusal)
         if kept is not None and _keeps(kept, frontmatter):
             return Written(False, f"{task} carries a label that keeps it on the board")
@@ -687,7 +691,7 @@ def _drafted(
 def _creator(
     shelf: _Shelf,
     config: BacklogConfig,
-    guard: Guard = Guard(),
+    guard: Judge = Judge(),
     link: _Linker = _unlinked,
     cohort_milestone: bool = False,
 ) -> Callable[..., Written]:

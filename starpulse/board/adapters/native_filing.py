@@ -10,7 +10,7 @@ from starpulse.board.adapters.native_record import _plain, _record_in, _Spelled,
 from starpulse.board.adapters.native_writes import _drafted, _Linker
 from starpulse.board.adapters.task_history import WRITER, TaskHistory, seed
 from starpulse.board.adapters.task_view import TaskView
-from starpulse.board.model.guard import Guard
+from starpulse.board.model.judge import Judge
 from starpulse.event_log import held as held_reads
 from starpulse.event_log.readmodel.fold import apply
 from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StoredEvent
@@ -33,7 +33,7 @@ class Filing:
         config: Any,
         spelled: _Spelled,
         link: _Linker,
-        guard: Guard,
+        guard: Judge,
         roles: StateRoles,
         cohort_milestone: bool,
     ) -> None:
@@ -82,18 +82,7 @@ class Filing:
 
     def board(self) -> dict[str, Any]:
         """The board's lanes, statuses and rules as the writer's `Config` takes them."""
-        guard, roles = self._guard, self._roles
-        return {
-            "names": roles.names(),
-            "statuses": dict(self._spelled),
-            "done": roles.done,
-            "types": list(guard.types),
-            "waiting": roles.waiting,
-            "ready": guard.ready,
-            "entry": [{"lane": effect.lane, "field": effect.field} for effect in guard.effects],
-            "matrix": guard.matrix,
-            "warn_actors": sorted(guard.warn_actors),
-        }
+        return self._guard.config()
 
     def send(self, tasks: list[dict[str, Any]], since: float) -> list[dict[str, Any]] | None:
         """What the writer answered for each of `tasks`, None when no writer holds the store."""

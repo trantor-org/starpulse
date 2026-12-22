@@ -66,6 +66,7 @@ from starpulse.actor.adapters.inbound.task_actor_index import Index, Watching
 from starpulse.actor.adapters.inbound.task_actor_memos import MemosMixin
 from starpulse.actor.adapters.inbound.task_actor_metrics import MetricsMixin
 from starpulse.actor.adapters.inbound.task_actor_notices import NoticesMixin
+from starpulse.actor.adapters.inbound.task_actor_owner import OwnerStartMixin
 from starpulse.actor.adapters.inbound.task_actor_phases import PhasesMixin
 from starpulse.actor.adapters.inbound.task_actor_pull_reads import PullReadsMixin
 from starpulse.actor.adapters.inbound.task_actor_queries import QueriesMixin
@@ -172,6 +173,7 @@ class TaskActor(
     RestartMixin,
     HolderIdleMixin,
     StartMixin,
+    OwnerStartMixin,
     DispatchMixin,
     IncidentMixin,
     WriteMixin,
@@ -190,6 +192,7 @@ class TaskActor(
     board's task reader (`Board.read`).
     `unfinished` is the work a task whose pull requests merged still has (`Board.unfinished`). `main_green` is the SHA of main's latest passed Validate (None: none passed, or no source),
     and `owner_source` the `source` prefix of the tasks that pass closes while nothing waits on them (empty: none).
+    `alert_prefix` is the label prefix of the alert owner tasks whose sessions the actor starts itself (None: none).
     """
 
     def __init__(
@@ -252,6 +255,7 @@ class TaskActor(
         deployed: str = "",
         guards: Mapping[tuple[str, str], Mapping[str, Any]] = MappingProxyType({}),
         archive_milestone: Callable[[str], Written] | None = None,
+        alert_prefix: str | None = None,
     ) -> None:
         #: Archives a milestone the move of its last open task to Done closed.
         self._archive_milestone = archive_milestone
@@ -290,6 +294,7 @@ class TaskActor(
         self._init_derive(started, deployed)
         self._init_holder_idle(resume, background_at, log, requests)
         self._init_start(alive)
+        self._init_owner(alert_prefix)
         self._init_dispatch(answer_link, answer_start, answered)
         self._init_incident(cite, publish, create)
         attention = (

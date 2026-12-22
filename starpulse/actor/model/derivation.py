@@ -10,12 +10,19 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, NamedTuple, Protocol
 
-from starpulse.board.model import criteria
+from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import RENDER_APPROVAL, resolved
 from starpulse.board.model.acceptance import open_criteria as unresolved
 from starpulse.board.model.markdown import attention_ask, close_comment
 from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
-from starpulse.contracts.operator_ask import NO_PROGRESS, SPENT_NUDGE, SPENT_RESUME, OperatorAsk, render
+from starpulse.contracts.operator_ask import (
+    NO_PROGRESS,
+    SPENT_NUDGE,
+    SPENT_REFUSAL,
+    SPENT_RESUME,
+    OperatorAsk,
+    render,
+)
 
 #: The question that ends the `## Needs attention` reason of a task the actor moves there on a pull request fact.
 ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
@@ -483,7 +490,7 @@ def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk
 
 def answer_to(agent: Agent, ask: OperatorAsk) -> dict[str, Any] | None:
     """The operator's answer to `ask`, else None."""
-    return criteria.answer_of(agent["start_criteria"], ask)
+    return start_criteria.answer_of(agent["start_criteria"], ask)
 
 
 def asked_as(agent: Agent, reason: str) -> list[dict[str, Any]]:
@@ -493,7 +500,7 @@ def asked_as(agent: Agent, reason: str) -> list[dict[str, Any]]:
     return [
         each
         for each in agent["start_criteria"]
-        if each["kind"] == criteria.OPERATOR_ANSWER
+        if each["kind"] == start_criteria.OPERATOR_ANSWER
         and " ".join((render(ask) if isinstance(ask := each.get("ask"), dict) else ask or "").split()) == words
     ]
 
@@ -859,7 +866,7 @@ def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
         return None if "MERGED" in states else held
     if facts.mid_turn(agent["id"]):
         return None  # the holder's turn may still redeliver: its settle derives the task again
-    answer = criteria.answer_of(agent["start_criteria"])
+    answer = start_criteria.answer_of(agent["start_criteria"])
     return (f"archive:{answer['evidence']}", answer["evidence"]) if answer and answer["choice"] == "archive" else None
 
 
@@ -887,7 +894,7 @@ def deps_done(facts: TaskFacts, agent: Agent) -> Held:
     Criteria gate it."""
     dependencies = tuple(agent["dependencies"])
     facts.pin_held(agent["id"], False)
-    if unmet(facts, agent) or criteria.waits(agent["start_criteria"]):
+    if unmet(facts, agent) or start_criteria.waits(agent["start_criteria"]):
         return None
     if waiting := facts.waiting_on(agent):
         facts.pin_held(agent["id"], True)
@@ -912,13 +919,13 @@ def deps_done_with_pr(facts: TaskFacts, agent: Agent) -> Held:
 def answer_key(agent: Agent) -> str | None:
     """What identifies the answer a Needs attention task carries: the evidence of its met `operator_answer` criterion;
     None with no answer, as for a Done task the feed publishes as a dot, which carries no criteria."""
-    answer = criteria.answer_of(agent.get("start_criteria") or [])
+    answer = start_criteria.answer_of(agent.get("start_criteria") or [])
     return None if answer is None else answer.get("evidence") or ""
 
 
 def answer_session(agent: Agent) -> str:
     """The session whose turn the task's answer cites, empty with no answer or one recorded before sessions were kept."""
-    answer = criteria.answer_of(agent["start_criteria"])
+    answer = start_criteria.answer_of(agent["start_criteria"])
     return "" if answer is None else answer.get("session") or ""
 
 
@@ -954,9 +961,9 @@ def deadline(facts: TaskFacts, agent: Agent) -> tuple[float, str] | None:
     The SLE is the latest `expect_by` plus the lane's grace days, else its days from entering the lane."""
     if not (since := entered(agent)):
         return None
-    if not criteria.waits(agent["start_criteria"]) and moving(facts, agent):
+    if not start_criteria.waits(agent["start_criteria"]) and moving(facts, agent):
         return None
-    dates = [stamp for stamp in map(epoch, criteria.expect_dates(agent["start_criteria"])) if stamp]
+    dates = [stamp for stamp in map(epoch, start_criteria.expect_dates(agent["start_criteria"])) if stamp]
     sle = facts.sle(agent["state"])
     if dates:
         return max(dates) + sle["grace_days"] * DAY_S, f"expect_by {stamp(max(dates))} plus {sle['grace_days']} days"
@@ -979,7 +986,7 @@ def overdue(facts: TaskFacts, agent: Agent) -> Held:
     now = facts.now()
     if not due or due[0] > now:
         return None
-    gate = [*unmet(facts, agent), *(each["id"] for each in criteria.waits(agent["start_criteria"]))]
+    gate = [*unmet(facts, agent), *(each["id"] for each in start_criteria.waits(agent["start_criteria"]))]
     if not gate:
         if not (pinned := facts.waiting_on(agent)):
             return None
@@ -996,7 +1003,7 @@ def overdue(facts: TaskFacts, agent: Agent) -> Held:
 def criteria_met(facts: TaskFacts, agent: Agent) -> Held:
     """The subjects heard that the task still waits on, when no dependency is open, which would hold it back. An event can
     be heard for a wait an edit has just dropped, before the actor indexes the edit."""
-    heard = sorted(set(facts.heard(agent["id"])) & set(criteria.subjects(agent["start_criteria"])))
+    heard = sorted(set(facts.heard(agent["id"])) & set(start_criteria.subjects(agent["start_criteria"])))
     if not heard or unmet(facts, agent):
         return None
     return tuple(heard), f"Event {', '.join(heard)} arrived."
@@ -1137,7 +1144,7 @@ def dispatch_of(facts: TaskFacts, agent: Agent) -> Dispatch | None:
     if state == roles.attention and not rebound:
         key = answer_key(agent)
         answered = key is not None and not facts.same(session, answer_session(agent))
-        if key is None and (holder or criteria.unanswered(agent.get("start_criteria") or [])):
+        if key is None and (holder or start_criteria.unanswered(agent.get("start_criteria") or [])):
             facts.journal(name, f"{name} stays parked on its unanswered ask, dispatched again to {session}")
             return Dispatch(session, "hold" if holder else "pin", False, seen.at)  # an unanswered ask stays parked
     moving = state != roles.working and not rebound
@@ -1207,6 +1214,33 @@ class Settle(NamedTuple):
     wait_ended: bool
 
 
+def _decided(agent: Agent, opened: list[tuple[int, str]]) -> bool:
+    answered = agent.get("kind") == "decide" and answer_key(agent) is not None and not opened
+    return answered and bool((agent.get("final_summary") or "").strip())
+
+
+def declared_exit(facts: TaskFacts, agent: Agent) -> bool:
+    """Whether a turn that ends on the working task `agent` leaves it with somewhere to go: a request the actor has not
+    applied yet, a delivery or another awaited event, a dependency, a lifecycle rule that takes it, or a board that
+    judges no idle holder of it."""
+    return (
+        bool(agent.get("frozen"))
+        or not facts.idle_hooked()
+        or facts.request(agent) is not None
+        or facts.awaiting(agent) is not None
+        or bool(unmet(facts, agent))
+        or pr_ready(facts, agent) is not None
+        or facts.ended_unproved(agent) is False
+        or _decided(agent, unresolved(agent.get("criteria", ())))
+    )
+
+
+def refusal_spent(refused_at: float) -> StartFailure:
+    """The failure of a holder that ended its turn again with no progress after its stop was refused at `refused_at`."""
+    at = f"{datetime.fromtimestamp(refused_at, PHOENIX):%Y-%m-%d %H:%M %Z}"
+    return StartFailure(f"{SPENT_REFUSAL}: its stop was refused {at}", "made no progress after a refused stop")
+
+
 def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
     """The settle of a working task's holder that is idle (ADR The Task Actor Is the One Owner of an Idle Task Holder): its
     session settled with no event awaited and no answer sent since, and no lifecycle rule takes the task. A settle an
@@ -1242,12 +1276,7 @@ def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
         facts.hold_await(name, awaited)
         return None
     opened = unresolved(agent.get("criteria", ()))
-    if (
-        agent.get("kind") == "decide"
-        and answer_key(agent) is not None
-        and not opened
-        and (agent.get("final_summary") or "").strip()
-    ):
+    if _decided(agent, opened):
         return None  # the answer and the final summary end a decide task whose criteria are all met
     if facts.ended_unproved(agent) is False:
         return None  # a lifecycle rule takes it, or a merge GitHub has not timed settles on its next read

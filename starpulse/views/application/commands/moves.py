@@ -4,7 +4,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from starpulse.board.model import criteria
+from starpulse.board.model import start_criteria
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import AGENT, OPERATOR, Written
 from starpulse.contracts.adapters import Move
@@ -76,7 +76,7 @@ def move_refusal(agent: dict, task: str, column: str, who: Who) -> Refusal | Non
 def asked_refusal(feed: BoardFeed, agent: dict, task: str, column: str, who: Who) -> Refusal | None:
     """The 409 for a move out of the attention lane that every edge `who` writes to `column` refuses with its
     `ask_unanswered` guard, while the parked question's `operator_answer` criterion is unmet, else None."""
-    if agent["state"] != feed.roles.attention or not criteria.unanswered(agent.get("start_criteria") or []):
+    if agent["state"] != feed.roles.attention or not start_criteria.unanswered(agent.get("start_criteria") or []):
         return None
     machine = feed.machines["board"]
     facts = {"ask_unanswered": True}
@@ -246,7 +246,7 @@ def _start_refusal(feed: BoardFeed, task: str, agent: dict[str, Any], live: Live
     if open_dependencies:
         returns_to = None if waiting else feed.roles.waiting
         return StartBlocked(task=task, state=agent["state"], open=open_dependencies, returns_to=returns_to).refused()
-    waits = criteria.subjects(agent.get("start_criteria") or []) if waiting else ()
+    waits = start_criteria.subjects(agent.get("start_criteria") or []) if waiting else ()
     if not waits:
         return None
     return StartAwaitsEvent(task=task, state=agent["state"], waits=list(waits)).refused()

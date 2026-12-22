@@ -1,6 +1,6 @@
 """An idle holder: its nudges, wakes, failed starts and the answers it follows."""
 
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -17,7 +17,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import DEFAULT_ASK, DEFAULT_OPTIONS, StartFailure
-from starpulse.board.adapters.holder_idle import HolderUnreachable
+from starpulse.board.adapters.holder_idle import HolderUnreachable, waiting
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.acceptance import open_criteria, resolved
 from starpulse.board.model.writes import LaneRequest
@@ -27,6 +27,7 @@ from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.incident_scope import finders as finders_of
 from starpulse.history.model.liveness import SILENCE_S, Waits, held
 from starpulse.machine_engine.model.phase import phase_machine
+from starpulse.pulls.adapters.inbound.task_memory import digest
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -188,6 +189,45 @@ class HolderIdleMixin:
             )  # silent past every wait: its turn never ends, so the park waits for none
             failure = derivation.nudge_spent(self._port, agent, open_criteria(agent.get("criteria", ())))
             self._fail_start(name, failure.reason, failure.what, failure.ask)
+
+    def turn_end(self: TaskActor, stop: Mapping[str, Any]) -> dict[str, Any]:
+        """The answer to a session ending its turn, from its `Stop` hook input: `declared`, else what is `missing` of the
+        working tasks it holds. A task is refused once at its progress: the next such stop parks it in Needs attention
+        and reads declared."""
+        session = str(stop.get("session_id") or "")
+        background = waiting(dict(stop))
+        with self._lock:
+            missing = [
+                card["id"]
+                for card in self._feed.open_tasks(("assignee",))
+                if card["state"] == self._feed.roles.working
+                and same_session(card["assignee"], session)
+                and self._refuse_stop(card["id"], session, background)
+            ]
+        if not missing:
+            return {"declared": True}
+        lacking = "no park, operator ask, delivery or background work of this session"
+        return {"declared": False, "missing": "; ".join(f"{name} has {lacking}." for name in missing)}
+
+    def _refuse_stop(self: TaskActor, name: str, session: str, background: bool) -> bool:
+        """Whether the stop of `session` is refused for `name`; one refused already at this progress parks the task, and a
+        declared one forgets the refusal."""
+        agent = self._feed.task(name, lean=True)
+        if agent is None:
+            return False
+        refused = self._memory.of(name).get("stop_refused")
+        if background or derivation.declared_exit(self._port, agent):
+            if refused:
+                self._memory.keep(name, stop_refused=None)
+            return False
+        mark = digest((session, derivation.entered(agent), self._nudge_key(agent)))
+        if not refused or refused[0] != mark:
+            self._memory.keep(name, stop_refused=[mark, self._wall()])
+            return True
+        self._memory.keep(name, stuck=True)  # the turn is ending, and no second settle of it is heard
+        failure = derivation.refusal_spent(refused[1])
+        self._fail_start(name, failure.reason, failure.what)
+        return False
 
     def _nudge_key(self: TaskActor, agent: dict[str, Any]) -> tuple[Any, ...]:
         """What a nudge is counted at: the task's progress. A settle at another key follows progress, so it is nudged anew.

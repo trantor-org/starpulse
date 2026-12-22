@@ -13,7 +13,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
     logger,
     note_unsettled,
 )
-from starpulse.board.model import criteria
+from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.writes import AGENT, COMMENT_CAP, HELD, Written, locked, moved_by
 from starpulse.event_log import incident_requests
@@ -178,7 +178,7 @@ class WriteMixin:
         if not guard:
             return False
         agent = self._feed.task(name, lean=True)
-        facts = {"ask_unanswered": agent is not None and criteria.unanswered(agent.get("start_criteria") or [])}
+        facts = {"ask_unanswered": agent is not None and start_criteria.unanswered(agent.get("start_criteria") or [])}
         # only this fact's `unless` clause is judged here: an `if` on `reviewable` is the board rules' own
         barred = {key: match for key, match in (guard["unless"] or {}).items() if key in facts}
         return bool(barred) and field_matches(barred, facts)

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
-from starpulse.board.model import criteria
+from starpulse.board.model import start_criteria
 from starpulse.event_log.incident_scope import wait_key
 from starpulse.pulls.adapters.outbound.pull_requests import pull_record
 from starpulse.pulls.model.pins import Pins
@@ -31,9 +31,9 @@ class UntilEventMixin:
 
     def _waited_on(self: TaskActor, agent: dict[str, Any]) -> tuple[tuple[str, ...], dict[str, Any], frozenset[str]]:
         """The event subjects, commit waits and accepting subjects `agent` waits on in a gated lane."""
-        gate = criteria.subjects(agent["start_criteria"]) if agent["state"] in self._gated_lanes else ()
-        commits = criteria.commits(agent["start_criteria"]) if gate else {}
-        accepted = criteria.accepting_met(agent["start_criteria"]) if gate else frozenset()
+        gate = start_criteria.subjects(agent["start_criteria"]) if agent["state"] in self._gated_lanes else ()
+        commits = start_criteria.commits(agent["start_criteria"]) if gate else {}
+        accepted = start_criteria.accepting_met(agent["start_criteria"]) if gate else frozenset()
         return gate, commits, accepted
 
     def _watched(self: TaskActor, name: str, gate: Any, commits: Any, accepted: Any) -> bool:
@@ -67,7 +67,7 @@ class UntilEventMixin:
                 for subject in gate
                 if (
                     self._milestone_met(milestone, name)
-                    if (milestone := criteria.milestone_of(subject))
+                    if (milestone := start_criteria.milestone_of(subject))
                     else self._happened(subject, commits.get(subject), 0.0 if subject in accepted else entered)
                 )
             }
@@ -160,7 +160,7 @@ class UntilEventMixin:
         """Derive again the Waiting task on `milestone` that the move of `moved` to Done or Archived left the one open
         task in it: `moved` is the other task the wait needs. A `moved` that `left` the milestone is not, so the wait
         must be met without it."""
-        subject = criteria.milestone_wait(milestone)
+        subject = start_criteria.milestone_wait(milestone)
         if not (waiting := self._watching.until.get(wait_key(subject))):
             return
         with self._lock:

@@ -171,6 +171,8 @@ class DeriveMixin:
                     self._memory.batched()
                 ):  # the facts' holds merge: one that undoes another's leaves nothing to write
                     moved = self._derive_waits(name, agent, observed, digest)
+                    if not moved:
+                        self._owner_ready(agent)
             except Exception as error:
                 moved = self._fault(agent, "derive", error)
             finally:

@@ -8,13 +8,13 @@ import dataclasses
 import re
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
-from typing import Any, cast
+from typing import Any
 from unittest import mock
 
 from starpulse.board.adapters import native_record, native_writes
-from starpulse.board.model import entry, rules
+from starpulse.board.model import cells, rules
 from starpulse.board.model.bindings import Policy, guards_of, policy_of
-from starpulse.board.model.guard import Guard
+from starpulse.board.model.judge import Judge, compiled
 from starpulse.board.model.markdown import attention_ask
 from starpulse.contracts.operator_ask import SPENT_NUDGE, SPENT_RESUME, render
 from starpulse.contracts.pull_urls import pull_at
@@ -96,8 +96,8 @@ def created_refusal(
 
 def filled(board: Mapping[str, Any], front: Mapping[str, Any]) -> Mapping[str, Any]:
     """`front` of a task created, with the fields the `[board]` table's entry effects of its lane fill."""
-    effects = entry.load(board["entry"], board.get("default_profiles", {})) if "entry" in board else ()
-    return entry.entered(effects, front, None)
+    effects = cells.load(board["entry"]) if "entry" in board else ()
+    return Judge(effects=effects, matrix=board.get("default_profiles", {})).entered(front, None)
 
 
 def _within(body: str, marker: str) -> str:
@@ -184,7 +184,8 @@ def standing(
     bindings: Sequence[Mapping[str, Any]], front: Mapping[str, Any], body: str, lane: str
 ) -> dict[str, Any] | None:
     """The move update of the declared rule that refuses moving a task with `front` and `body` to `lane`, or None."""
-    return Guard(rules=rules.load(guards_of(policy_of(bindings)))).standing(front, body, lane)
+    held = compiled(policy_of(bindings))
+    return Judge(rules=lambda: held).standing(front, body, lane)
 
 
 def standing_without_markdown(
@@ -195,10 +196,11 @@ def standing_without_markdown(
     def raises(*_args: object, **_kwargs: object) -> object:
         raise AssertionError("a stored rule's move rendered Markdown")
 
-    guard = Guard(rules=rules.load(guards_of(policy_of(bindings))))
+    held = compiled(policy_of(bindings))
+    judge = Judge(rules=lambda: held)
     with ExitStack() as stack:
         stack.enter_context(mock.patch.object(native_writes, "_file_of", raises))  # its caller
         for name in ("_set_text", "_marked", "_appended_comments"):
             stack.enter_context(mock.patch.object(native_record, name, raises))
         for lane in lanes:
-            guard.standing(front, cast(Any, None), lane)  # a body read would fail on None
+            judge.standing(front, "", lane)

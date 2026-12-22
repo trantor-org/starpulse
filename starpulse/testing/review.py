@@ -109,7 +109,7 @@ def review_after_push(
         )
     engine.dispose()
     log = EventLog(database_url(None, base))
-    board = native.NativeBoard(settings, base, FORGE_CHANGES)
+    board = native.NativeBoard(settings, base)
     assert board is not None
     # one synchronous scan: a watch thread would race the move's History append
     with (

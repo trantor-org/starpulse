@@ -7,9 +7,12 @@ entry's `subject` is a milestone key: the task actor waits on it as `milestone:<
 another task and every other task in it is Done or Archived.
 """
 
+import json
 import time
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
+
+import _starpulse_board
 
 if TYPE_CHECKING:  # annotation only: a native board loads no pydantic model
     from starpulse.contracts.operator_ask import OperatorAnswer, OperatorAsk
@@ -24,6 +27,7 @@ __all__ = [
     "commits",
     "expect_dates",
     "meet_answer",
+    "stop_conditions",
     "stop_entries",
     "subjects",
     "waits",
@@ -64,38 +68,15 @@ def authored(entries: _Entries) -> list[dict[str, Any]]:
 def written(held: _Entries, entries: _Entries | None, ask: OperatorAsk | None) -> list[dict[str, Any]]:
     """What a write stores over `held`. `entries` replace the held ones of their own kind and gate, `[]` the event
     waits; an `ask` not already held unmet adds the unmet `operator_answer` criterion that replaces the earlier one."""
-    replaced = set() if entries is None else {_scope(each) for each in entries} or {(EVENT, "start")}
-    replaced = {scope for scope in replaced if scope[0] != PUSHBACK}
-    added = [each for each in entries or [] if each["kind"] != PUSHBACK]
-    added += _declared(held, entries or [])
-    if ask and not any(_unmet_answer(each) and each.get("ask") == ask for each in held):
-        entry = {
-            "id": "operator-answer",
-            "kind": OPERATOR_ANSWER,
-            "gate": "start",
-            "subject": ask["question"],
-            "ask": ask,
-            "met": False,
-        }
-        added = [*(each for each in added if each["kind"] != OPERATOR_ANSWER), entry]
-        replaced.add(_scope(entry))
-    return [*(each for each in held if _scope(each) not in replaced), *added]
+    return json.loads(
+        _starpulse_board.written(
+            _sent(held), None if entries is None else _sent(entries), _sent(ask) if ask else None, time.time()
+        )
+    )
 
 
-def _declared(held: _Entries, entries: _Entries) -> list[dict[str, Any]]:
-    """The pushbacks of `entries` not yet held, stamped now. A declaration is written once: none is changed or dropped."""
-    stored = {each["id"]: each for each in held if each["kind"] == PUSHBACK}
-    new = []
-    for each in (each for each in entries if each["kind"] == PUSHBACK):
-        if (was := stored.get(each["id"])) is None:
-            new.append({**each, "gate": "stop", "at": time.time()})
-        elif any(each.get(key) != was.get(key) for key in ("subject", "needsCommit")):
-            raise ValueError(f"the declaration of {each['id']} cannot change once written")
-    return new
-
-
-def _scope(entry: dict[str, Any]) -> tuple[str, str]:
-    return entry["kind"], entry.get("gate", "start")
+def _sent(document: object) -> str:
+    return json.dumps(document, default=str)
 
 
 def asks(entries: _Entries) -> list[OperatorAsk | str | None]:
@@ -107,17 +88,10 @@ def asks(entries: _Entries) -> list[OperatorAsk | str | None]:
 def meet_answer(held: _Entries, answer: OperatorAnswer) -> None:
     """Mark the unmet `operator_answer` criterion met by `answer`: its line is the evidence, its words, choice and the
     session that recorded it (else the one a `harness:session#turn` citation names) are kept as fields."""
-    session = dict(answer).get("writer") or answer["citation"].partition(":")[2].partition("#")[0]
-    line = f"Operator answer ({answer['citation']}): {answer['words']}"
-    for each in held:
-        if _unmet_answer(each):
-            each |= {
-                "met": True,
-                "evidence": line,
-                "session": session,
-                "words": answer["words"],
-                "choice": answer["choice"],
-            }
+    for entry, met in zip(
+        held, json.loads(_starpulse_board.meet_answer(_sent(held), _sent(dict(answer)))), strict=True
+    ):
+        entry.update(met)
 
 
 def answer_of(entries: _Entries, ask: OperatorAsk | None = None) -> dict[str, Any] | None:
@@ -144,7 +118,7 @@ def unanswered(entries: _Entries) -> bool:
 
 def withdrawn(entries: _Entries) -> list[dict[str, Any]]:
     """`entries` without the unmet `operator_answer` criterion: its ask was withdrawn, so no answer is owed."""
-    return [each for each in entries if not _unmet_answer(each)]
+    return json.loads(_starpulse_board.withdrawn(_sent(entries)))
 
 
 def _unmet_answer(entry: dict[str, Any]) -> bool:
@@ -153,15 +127,17 @@ def _unmet_answer(entry: dict[str, Any]) -> bool:
 
 def stop_entries(conditions: Sequence[str]) -> list[dict[str, Any]]:
     """One unmet `stop` criterion per stop condition, a `check` an agent judges."""
-    return [
-        {"id": f"stop-{n}", "kind": "check", "gate": "stop", "subject": text, "met": False}
-        for n, text in enumerate(conditions, 1)
-    ]
+    return json.loads(_starpulse_board.stop_entries(list(conditions)))
+
+
+def stop_conditions(description: str) -> list[dict[str, Any]]:
+    """The `stop` criteria of the description's Stop Conditions section."""
+    return stop_entries(_starpulse_board.section_items(description, "Stop Conditions"))
 
 
 def cleared_stops(entries: _Entries) -> list[dict[str, Any]]:
     """`entries` without the `stop` criteria `stop_entries` makes."""
-    return [each for each in entries if _scope(each) != ("check", "stop")]
+    return json.loads(_starpulse_board.cleared_stops(_sent(entries)))
 
 
 def waits(entries: _Entries) -> list[dict[str, Any]]:

@@ -1,4 +1,4 @@
-//! `starpulse.board.model.entry`: what entering a lane does to a task, whichever writer moves it.
+//! What entering a lane does to a task, whichever writer moves it.
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -29,6 +29,13 @@ fn approves_render(task: &Map<String, Value>) -> bool {
 
 /// The `field` of the board's default cell for the task's `kind` and `size`, lifted by a render approval.
 fn filled(task: &Map<String, Value>, matrix: &Value, field: &str) -> Option<Value> {
+    default_cell(task, matrix).get(field).cloned()
+}
+
+/// The board's default `model` and `effort` for the task's `kind` and `size`, lifted by a render approval; null when
+/// the task or the matrix lacks them.
+#[must_use]
+pub fn default_cell(task: &Map<String, Value>, matrix: &Value) -> Value {
     let named = |key: &str| {
         let value = task.get(key).filter(|value| truthy(value))?;
         Some(
@@ -37,12 +44,14 @@ fn filled(task: &Map<String, Value>, matrix: &Value, field: &str) -> Option<Valu
                 .map_or_else(|| value.to_string(), str::to_owned),
         )
     };
-    let cell = &matrix[named("kind")?][named("size")?];
+    let (Some(kind), Some(size)) = (named("kind"), named("size")) else {
+        return Value::Null;
+    };
+    let cell = &matrix[kind][size];
     if cell["model"] == "standard" && approves_render(task) {
-        let lifted = if field == "model" { "deep" } else { "high" };
-        return Some(Value::from(lifted));
+        return serde_json::json!({ "model": "deep", "effort": "high" });
     }
-    cell.get(field).cloned()
+    cell.clone()
 }
 
 /// `front` once the effects of the lane it enters from `earlier` (none for a create), or of a render approval added in

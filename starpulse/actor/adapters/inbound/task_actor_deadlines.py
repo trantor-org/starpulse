@@ -17,7 +17,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE
-from starpulse.board.model import criteria
+from starpulse.board.model import start_criteria
 from starpulse.event_log import session_activity
 from starpulse.history.model.liveness import SILENCE_S
 from starpulse.pulls.adapters.inbound.pull_reader import AWAITS
@@ -134,7 +134,7 @@ class DeadlinesMixin:
         agent = self._feed.task(name, lean=True)
         if agent is None:
             return
-        self._open.dates[name] = tuple(criteria.expect_dates(agent["start_criteria"]))
+        self._open.dates[name] = tuple(start_criteria.expect_dates(agent["start_criteria"]))
         if deadline := derivation.deadline(self._port, agent):
             memory = self._memory.of(name) if memory is None else memory
             if deadline[0] > self._wall() or memory.get("overdue") != deadline[0]:
@@ -170,7 +170,7 @@ class DeadlinesMixin:
         if agent["state"] not in self._timed_lanes:
             self._open.dates.pop(name, None)
             return
-        self._open.dates[name] = tuple(criteria.expect_dates(agent["start_criteria"]))
+        self._open.dates[name] = tuple(start_criteria.expect_dates(agent["start_criteria"]))
         deadline = derivation.deadline(self._port, agent)
         if deadline and deadline[0] > self._wall():
             self._deadlines.arm(name, deadline[0])

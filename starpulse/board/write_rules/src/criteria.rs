@@ -1,4 +1,4 @@
-//! `starpulse.board.model.criteria`: a task's Start Criteria, `{id, kind, subject}` entries with an optional `gate`
+//! A task's Start Criteria, `{id, kind, subject}` entries with an optional `gate`
 //! (`start`, the default, or `stop`), as a write stores them.
 
 use serde_json::{Map, Value, json};

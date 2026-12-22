@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic_core import from_json
 
-from starpulse.board.model.entry import Cells, default_cell
+from starpulse.board.model.cells import Cells, default_cell
 from starpulse.board.model.feed.keep import local_midnight
 from starpulse.board.model.feed.shared import (
     DELIVERS,

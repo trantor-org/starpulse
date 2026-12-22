@@ -1,4 +1,4 @@
-//! `starpulse.board.model.ask_rules`: the rules a park's ask meets beyond its shape, judged on the task that asks.
+//! The rules a park's ask meets beyond its shape, judged on the task that asks.
 
 use std::sync::LazyLock;
 
@@ -31,15 +31,15 @@ fn found(pattern: &Pattern, value: &Value) -> Result<bool, String> {
     pattern.is_match(value.as_str().unwrap_or_default())
 }
 
-/// Why the first rule `ask` breaks for `task` (its `title`) refuses it, else None.
-pub(crate) fn refusal(
+/// The field of the ask and why, for the first rule `ask` breaks for `task` (its `title`), else None.
+pub fn refusal(
     ask: &Value,
     task: &Map<String, Value>,
-) -> Result<Option<&'static str>, String> {
+) -> Result<Option<(&'static str, &'static str)>, String> {
     let text = |key: &str| task.get(key).and_then(Value::as_str).unwrap_or_default();
     let options = ask["options"].as_array().map_or(&[][..], Vec::as_slice);
     if found(&REVIEW_MOVE, &ask["question"])? && !found(&OR, &ask["question"])? {
-        return Ok(Some(REVIEW_REASON));
+        return Ok(Some(("question", REVIEW_REASON)));
     }
     if found(&FIRING, &json!(text("title")))? {
         for option in options {
@@ -47,7 +47,7 @@ pub(crate) fn refusal(
                 return Ok(None);
             }
         }
-        return Ok(Some(FIRING_REASON));
+        return Ok(Some(("options", FIRING_REASON)));
     }
     Ok(None)
 }

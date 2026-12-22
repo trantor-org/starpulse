@@ -51,7 +51,7 @@ dev = [
 
 # deptry reads `starpulse` imports as the project's own.
 [tool.deptry]
-known_first_party = ["starpulse", "_starpulse_layout"]
+known_first_party = ["starpulse", "_starpulse_board", "_starpulse_layout"]
 
 [build-system]
 requires = ["setuptools>=75", "setuptools-rust>=1.14"]
@@ -70,6 +70,14 @@ py-limited-api = "auto"
 # An editable install builds in debug by default, about five times slower, and its module shadows a release build.
 debug = false
 
+# The Board's write rules (starpulse/board/verdicts over board/write_rules), for Python's lane verdicts.
+[[tool.setuptools-rust.ext-modules]]
+target = "_starpulse_board"
+path = "starpulse/board/verdicts/Cargo.toml"
+binding = "PyO3"
+py-limited-api = "auto"
+debug = false
+
 # The store's writer (rust/writer), a program installed beside the interpreter: `starpulse worker writer` becomes it.
 [[tool.setuptools-rust.bins]]
 target = "starpulse-writer"
@@ -83,7 +91,7 @@ py-limited-api = "cp315"
 where = ["."]
 include = ["starpulse*"]
 # A crate's folder inside a context is a Cargo crate, not a package: its compiled module is the extension above.
-exclude = ["starpulse.views.tile*", "starpulse.board.write_rules*", "starpulse.event_log.writer.engine*"]
+exclude = ["starpulse.views.tile*", "starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.event_log.writer.engine*"]
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
@@ -94,7 +102,7 @@ starpulse = ["static/**/*", "schemas/*.schema.json", "machines/*.yaml", "board/*
 "starpulse.schemas" = ["openapi.json*"]
 # a crate's sources sit inside its context's package, so include-package-data would ship them beside the modules
 "starpulse.views" = ["tile/*", "tile/**/*"]
-"starpulse.board" = ["write_rules/*", "write_rules/**/*"]
+"starpulse.board" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
 "starpulse.event_log.writer" = ["engine/*", "engine/**/*"]
 
 # A consumer installs this package from its directory, non-editable, at one version. uv rebuilds such an install only
@@ -116,6 +124,8 @@ cache-keys = [
     { file = "Cargo.lock" },
     { file = "starpulse/views/tile/Cargo.toml" },
     { file = "starpulse/views/tile/src/**/*.rs" },
+    { file = "starpulse/board/verdicts/Cargo.toml" },
+    { file = "starpulse/board/verdicts/src/**/*.rs" },
     { file = "starpulse/board/write_rules/Cargo.toml" },
     { file = "starpulse/board/write_rules/src/**/*.rs" },
     { file = "starpulse/event_log/writer/engine/Cargo.toml" },
