@@ -47,6 +47,7 @@ from starpulse.harness.model.harnesses import Harnesses, load_harnesses
 from starpulse.intake.rows import enabled as enabled_adapters
 from starpulse.pulls.model.pins import Repo
 from starpulse.runs.model.config import Producer, RunsInstance
+from starpulse.runtime.config_file import discover
 from starpulse.runtime.config_model import (
     WORKER_MEMORY_MB,
     ConfigFile,
@@ -69,6 +70,7 @@ __all__ = [
     "Config",
     "ConfigError",
     "MemoryLimit",
+    "discover",
     "load",
     "runs_adapter",
 ]
@@ -361,14 +363,6 @@ def _release(file: ConfigFile) -> Release | None:
     if file.release is None:
         return None
     return Release(file.release.settle, file.release.repo)
-
-
-def discover(path: Path | None) -> Path | None:
-    """`path`, else `starpulse.toml` in the working directory when it exists, else None (the defaults). A linked
-    `starpulse.toml` resolves to its target, so the files the config names are read from beside the target."""
-    if path is None and Path("starpulse.toml").is_file():
-        return Path("starpulse.toml").resolve()
-    return path
 
 
 def _beside(path: Path | None, name: str | None) -> Path | None:

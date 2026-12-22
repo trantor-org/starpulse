@@ -19,18 +19,18 @@ from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-import httpx2
-import yaml
+lazy import httpx2
+lazy import yaml
 
 from starpulse.contracts.adapters import RunEventsSink, RunStatus
 from starpulse.contracts.task_keys import TaskKeys
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.wake import StopEvent
-from starpulse.runs.adapters.outbound import Emitted, keys_of, node
-from starpulse.runs.adapters.outbound.resync import follow_resync
-from starpulse.runs.adapters.outbound.run_history import unsettled
 from starpulse.runs.model.run_events import PIPELINES
-from starpulse.yaml_load import load_yaml
+lazy from starpulse.event_log.event_log import EventLog
+lazy from starpulse.event_log.wake import StopEvent
+lazy from starpulse.runs.adapters.outbound import Emitted, keys_of, node
+lazy from starpulse.runs.adapters.outbound.resync import follow_resync
+lazy from starpulse.runs.adapters.outbound.run_history import unsettled
+lazy from starpulse.yaml_load import load_yaml
 
 logger = logging.getLogger(__name__)
 
