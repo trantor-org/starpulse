@@ -432,7 +432,8 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
 def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) -> tuple[str, dict[str, Any]]:
     """The first `:limit` Tasks `selection` keeps past `after` (the last page's final `updated_on` and id) as one row, since
     the driver drops Python's lock around every row it steps: their cards' JSON texts joined by U+001E, which JSON text
-    holds only escaped, and a JSON array of each one's row parts with its `updated_on` last, both in one unspecified order.
+    holds only escaped, as UTF-8 bytes no caller has to decode and encode again, and a JSON array of each one's row parts
+    with its `updated_on` last, both in one unspecified order.
     Returns the SQL and the parameters it binds besides `since`, `attention`, `limit` and `done_params`."""
     where, params = _selected(selection)
     order = _column("id")
@@ -450,7 +451,8 @@ def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) ->
     keys = f"SELECT {_column('id')} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order} LIMIT :limit"
     row = f"json_array({', '.join(columns)}, {_float(epoch_sql(_column('updated_on')))})"  # whole: the order and the cursor
     return (
-        f"SELECT group_concat({card}, char(30)), json_group_array({row}) FROM {_T} WHERE {_column('id')} IN ({keys})",
+        f"SELECT CAST(group_concat({card}, char(30)) AS BLOB), json_group_array({row}) "
+        f"FROM {_T} WHERE {_column('id')} IN ({keys})",
         params,
     )
 

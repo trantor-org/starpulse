@@ -669,7 +669,8 @@ class HistoryStore:
 
     def creation(self, task: str) -> dict | None:
         """`{at, by}` of the task's creation, `by` the session its `created_by` names; None for a task with no row."""
-        return _creation(self._facts([task], "created_on", "created_by").get(task))
+        with self.engine.connect() as db:
+            return _creation(rows.creation_facts(db, task))
 
     def own_facts(self, task: str) -> dict[str, Any]:
         """The task's `planRevisions` and `stateTimes`, from one read of its row."""
