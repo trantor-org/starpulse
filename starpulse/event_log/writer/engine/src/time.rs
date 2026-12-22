@@ -40,11 +40,21 @@ pub fn formatted(
 
 /// `at` as a time column holds it.
 pub fn stored(transaction: &Transaction, at: f64) -> Result<String, Stop> {
+    stored_with(at, |seconds| {
+        Ok(formatted(transaction, "%Y-%m-%d %H:%M:%S", seconds)?)
+    })
+}
+
+/// `stored`, for a caller that formats the whole seconds on a connection of its own.
+pub fn stored_with(
+    at: f64,
+    whole: impl FnOnce(i64) -> Result<Option<String>, Stop>,
+) -> Result<String, Stop> {
     if at >= PAST_LATEST {
         return Ok("9999-12-31 23:59:59.999999".to_owned());
     }
     let (seconds, micros) = split(at.max(EARLIEST));
-    let whole = formatted(transaction, "%Y-%m-%d %H:%M:%S", seconds)?
-        .ok_or_else(|| Stop::Malformed("a time is out of range".to_owned()))?;
+    let whole =
+        whole(seconds)?.ok_or_else(|| Stop::Malformed("a time is out of range".to_owned()))?;
     Ok(format!("{whole}.{micros:06}"))
 }

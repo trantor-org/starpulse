@@ -6,6 +6,7 @@ use std::rc::Rc;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use starpulse_engine::{NAMED, seconds};
 use uuid::Uuid;
 
 use crate::history;
@@ -233,9 +234,6 @@ fn cut(mut trail: Vec<Step>, cap: usize) -> Vec<Step> {
     older
 }
 
-/// The UUID of the row whose key is `?1`, else `?1` itself, the name of a task no row holds.
-pub(crate) const NAMED: &str = "coalesce((SELECT id FROM tasks WHERE \"key\" = ?1), ?1)";
-
 fn load(db: &Connection, machine: &str, task: &str) -> Result<Agent, Stop> {
     let query = format!(
         "SELECT s.key, t.steps, t.trail, t.step_data FROM machine_tasks t \
@@ -260,14 +258,6 @@ fn load(db: &Connection, machine: &str, task: &str) -> Result<Agent, Stop> {
         })
         .optional()?;
     Ok(held.unwrap_or_default())
-}
-
-/// An entry's `time`, a number or its text, in epoch seconds.
-pub(crate) fn seconds(time: &Value) -> Option<f64> {
-    match time {
-        Value::String(text) => text.trim().parse().ok(),
-        time => time.as_f64(),
-    }
 }
 
 /// Whether a Task row holds the UUID `key` names.

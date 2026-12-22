@@ -9,35 +9,30 @@ log (`write_machine`), and a board adapter that reads a stream may record each l
 The task's reads take the paths back from here.
 """
 
+import json
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from functools import partial
 from typing import Any
-from uuid import uuid7
 
+import _starpulse_history
 from sqlalchemy import (
     Alias,
     ColumnElement,
     Connection,
     Engine,
-    String,
     Table,
     bindparam,
-    delete,
-    exists,
     func,
-    or_,
     select,
     tuple_,
-    union_all,
 )
 from sqlalchemy import event as sa_event
-from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import held as held_reads
-from starpulse.event_log import lane_events, machine_refs
+from starpulse.event_log import machine_refs
 from starpulse.event_log.event_log import WAL_SIZE_LIMIT, queue_event, store_engine
 from starpulse.event_log.lane_import import Change
 from starpulse.event_log.migrate import require_migrated
@@ -47,7 +42,6 @@ from starpulse.event_log.store.machine_registry import TASK_MACHINE
 from starpulse.event_log.store.state_rows import state_index
 from starpulse.event_log.tables import (
     BOARD_MACHINE,
-    RUN_TRAIL_MACHINES,
     STATE_ONLY_MACHINES,
     epoch,
 )
@@ -76,38 +70,6 @@ _TASKS_PER_QUERY = 500
 #: A path's order: by time, and the earlier insert first when two rows share one.
 _STEP_ORDER = (_machine_events.c.occurred_on, _machine_events.c.seq)
 _LANE = _machine_events.c.machine_id == machine_refs.id_of(BOARD_MACHINE)
-#: The UUID of the task a written row names, built once for the same reason.
-_TASK_UUID = task_uuid.of(bindparam("task_key"))
-#: A key's newest row on a machine, the later of its newest by task and by run: each read in index order, and built
-#: once, since building the `task_uuid.of` lookup per call cost more than running it.
-_NEWER = union_all(
-    *(
-        select(*_STEP_ORDER, machine_refs.key_of(_machine_events.c.state_id).label("state"))
-        .where(match == value, _machine_events.c.machine_id == machine_refs.id_of(bindparam("machine")))
-        .order_by(*(o.desc() for o in _STEP_ORDER))
-        .limit(1)
-        .subquery()
-        .select()
-        for match, value in (
-            (_machine_events.c.task_id, task_uuid.of(bindparam("key"))),
-            (_machine_events.c.run, bindparam("key")),
-        )
-    )
-).subquery()
-_NEWEST = select(_NEWER).order_by(_NEWER.c.occurred_on.desc(), _NEWER.c.seq.desc()).limit(1)
-#: The rows a run holds on a machine but the last recorded: an event with no task keeps only its latest state.
-_OLDER_RUN_ROWS = delete(_machine_events).where(
-    _machine_events.c.task_id.is_(None),
-    _machine_events.c.run == bindparam("run"),
-    _machine_events.c.machine_id == machine_refs.id_of(bindparam("machine")),
-    _machine_events.c.seq
-    < select(func.max(_machine_events.c.seq))
-    .where(
-        _machine_events.c.run == bindparam("run"),
-        _machine_events.c.machine_id == machine_refs.id_of(bindparam("machine")),
-    )
-    .scalar_subquery(),
-)
 
 
 def _source(event_id: ColumnElement) -> ColumnElement:
@@ -156,65 +118,6 @@ _LANE_POINTS = (
     .order_by(*_STEP_ORDER)
 )
 
-#: The `<source>/` a lane change's event id starts with, None for any: built once, with the statements below, since
-#: building a statement per call cost more than running it.
-_SOURCE = bindparam("source", type_=String())
-_AT = bindparam("occurred_on", type_=_machine_events.c.occurred_on.type)
-_STATE = bindparam("state_id", type_=String())
-
-
-def _sent_by_source(c: Any) -> ColumnElement[bool]:
-    return or_(_SOURCE.is_(None), func.substr(c.c.event_id, 1, func.length(_SOURCE)) == _SOURCE)
-
-
-#: A task's last lane: its latest observation, the later insert on a tie; with a `source`, the change that source sent.
-_LAST_LANE = (
-    select(machine_refs.key_of(_machine_events.c.state_id), epoch(_machine_events.c.occurred_on))
-    .where(_LANE, _machine_events.c.task_id == _TASK_UUID, _sent_by_source(_machine_events))
-    .order_by(_machine_events.c.occurred_on.desc(), _machine_events.c.seq.desc())
-    .limit(1)
-)
-_MOVE_COLUMNS = ("id", "event_id", "machine_id", "event", "actor", "occurred_on", "state_id", "machine_version_id")
-_HELD_MOVE = _machine_events.alias("held_move")
-#: A lane row of a task a row holds, unless the history holds its move (task, lane, time) already: a second writer of
-#: the move adds nothing.
-_LANE_MOVE = (
-    sqlite.insert(_machine_events)
-    .from_select(
-        [*_MOVE_COLUMNS, "task_id"],
-        select(
-            *(
-                _AT if name == "occurred_on" else _STATE if name == "state_id" else bindparam(name)
-                for name in _MOVE_COLUMNS
-            ),
-            _TASK_UUID,
-        ).where(
-            task_uuid.holds(bindparam("task_key")),
-            ~exists().where(
-                _HELD_MOVE.c.machine_id == machine_refs.id_of(BOARD_MACHINE),
-                _HELD_MOVE.c.task_id == _TASK_UUID,
-                _HELD_MOVE.c.state_id == _STATE,
-                _HELD_MOVE.c.occurred_on == _AT,
-                _sent_by_source(_HELD_MOVE),
-            ),
-        ),
-    )
-    .on_conflict_do_nothing()
-)
-
-
-def _holds_move(db: Connection, task: str, source_name: str | None, status: str, at: float) -> bool:
-    """Whether the history holds the task's move into `status` at `at`: a second writer of the move adds nothing."""
-    c = _machine_events.c
-    query = (
-        select(c.id)
-        .where(_LANE, c.task_id == task_uuid.of(task), machine_refs.key_of(c.state_id) == status, c.occurred_on == at)
-        .limit(1)
-    )
-    if source_name is not None:
-        query = query.where(c.event_id.startswith(f"{source_name}/", autoescape=True))
-    return db.execute(query).first() is not None
-
 
 def _held_ids(db: Connection, event_ids: list[str]) -> set[str]:
     """The `event_ids` the lane history holds."""
@@ -227,27 +130,6 @@ def _held_ids(db: Connection, event_ids: list[str]) -> set[str]:
             ).scalars()
         )
     return held
-
-
-def _lane_row(db: Connection, event_id: str, status: str, at: float, actor: str | None) -> dict[str, Any] | None:
-    """The `board` machine event of a task entering lane `status` at `at`: it is the lane, and the event names it. None
-    for a lane the Board machine has never declared, which is the lane of no row."""
-    try:
-        refs = machine_refs.ids(db, BOARD_MACHINE, status)
-    except machine_refs.UndeclaredState:
-        logger.warning(
-            "history: lane %s of %s is no state of the %s machine, not recorded", status, event_id, BOARD_MACHINE
-        )
-        return None
-    return {
-        "event_id": event_id,
-        "machine_id": refs.machine_id,
-        "event": f"to_{status}",
-        "actor": actor,
-        "occurred_on": at,
-        "state_id": refs.state_id,
-        "machine_version_id": refs.machine_version_id,
-    }
 
 
 def _creation(made: Mapping[str, Any] | None) -> dict | None:
@@ -299,9 +181,35 @@ def machine_row(entry_id: str, fields: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _depth(fields: Mapping[str, Any]) -> int:
-    """How many policy actions led to the machine event whose stream entry holds `fields`: 0 when none did."""
-    return int((fields.get("data") or {}).get("depth") or 0)
+class _Caller:
+    """What the History crate (`history/extension`) asks of one connection: its statements run here, in the caller's
+    transaction."""
+
+    def __init__(self, db: Connection, machines: Mapping[str, dict]) -> None:
+        self._db = db
+        self._machines = machines
+
+    def rows(self, sql: str, params: tuple[str | None, ...]) -> list[tuple]:
+        return [tuple(row) for row in self._db.exec_driver_sql(sql, params)]
+
+    def execute(self, sql: str, params: tuple[str | None, ...]) -> int:
+        return self._db.exec_driver_sql(sql, params).rowcount
+
+    def machine_id(self, name: str) -> str:
+        return machine_refs.machine_id(self._db, name)
+
+    def declare(self, machine: str, state: str) -> None:
+        machine_refs.declare(self._db, machine, [state])
+
+    def queue(self, stream: str, event_id: str, fields: str) -> None:
+        queue_event(self._db, stream, json.loads(fields), event_id)
+
+    def drawn(self, name: str) -> Transitions | None:
+        machine = self._machines.get(name)
+        return None if machine is None else Transitions(machine)
+
+    def warn(self, message: str) -> None:
+        logger.warning("history: %s", message)
 
 
 def _sqlite_tune(dbapi_connection: Any, _record: Any) -> None:
@@ -341,78 +249,21 @@ class HistoryStore:
         held_reads.drop(self.engine)
         self._board = ReadModel(self.engine)
 
-    def _insert(self, table: Table):
-        return sqlite.insert(table)
-
     def record_machine(self, entry_id: str, fields: Mapping[str, Any]) -> None:
         """Write one machine event in its own transaction."""
         with self.engine.begin() as db:
             self.write_machine(db, entry_id, dict(fields))
 
     def write_machine(self, db: Connection, entry_id: str, fields: dict) -> None:
-        task = fields.get("task")
-        row = machine_row(entry_id, fields)
-        if task and not task_uuid.held(db, task):  # an event of a task no row holds names it as a run, not as a task
-            row["run"] = row["run"] or task
-            task = None
-        if row["occurred_on"] < machine_events.EARLIEST_TIME:
-            logger.warning(
-                "history: machine event %s timed %s is before %s, not recorded",
-                row["event_id"],
-                row["occurred_on"],
-                machine_events.EARLIEST_TIME,
-            )
-        elif row["machine"] in STATE_ONLY_MACHINES:
-            self._count_move(db, task, row, fields)
-        else:
-            state, before = self._entered(db, task, row)
-            refs = machine_refs.ids(db, row["machine"], state)
-            named = {name: value for name, value in row.items() if name != "machine"}
-            stamp = {
-                "task_id": _TASK_UUID,
-                "machine_id": refs.machine_id,
-                "state_id": refs.state_id,
-                "machine_version_id": refs.machine_version_id,
-            }
-            insert = self._insert(_machine_events).values(named | stamp).on_conflict_do_nothing()
-            written = db.execute(insert, {"task_key": task})
-            if written.rowcount:
-                if (edge := self._edge(row, before and before[1])) is not None:
-                    self._queue_move(db, task, row, edge, _depth(fields))
-                if not task and row["run"] is not None and row["machine"] not in RUN_TRAIL_MACHINES:
-                    # an event with no task keeps only its latest state
-                    db.execute(_OLDER_RUN_ROWS, {"run": row["run"], "machine": row["machine"]})
-
-    def _count_move(self, db: Connection, task: str | None, row: dict, fields: Mapping[str, Any]) -> None:
-        """Count the move the event takes, from the state its machine's row holds for the task or run (or its pull
-        request): no row of the event is kept. The move's length runs from the row's last move."""
-        if (key := task or row["run"]) is None:
-            return
-        edge, count = self._taken(key, row, fields)
-        if edge is not None:
-            self._queue_move(db, task, row, edge, _depth(fields))
+        """Keep the event's history, through the History crate. A state-only machine's edge and move count are read
+        here, since the crate asks the store for neither."""
+        edge, count = self.state_only(fields)
+        _starpulse_history.record(_Caller(db, self._machines), entry_id, json.dumps(fields), edge)
         count()
 
-    def _taken(
-        self, key: str, row: Mapping[str, Any], fields: Mapping[str, Any]
-    ) -> tuple[tuple[str, str] | None, Callable[[], None]]:
-        """A state-only event's edge from where `key` stands now, and what counts its move."""
-        before, since = self._standing(row["machine"], key, fields.get("data"))
-        drawn = self._machines.get(row["machine"])
-        table = None if drawn is None else Transitions(drawn)
-        state = None if table is None else _after(table, before or table.initial, row["event"], None)
-        count = partial(
-            machine_moves.add,
-            row["machine"],
-            before or "",
-            state or "",
-            0.0 if since is None else row["occurred_on"] - since,
-        )
-        return self._edge(row, before), count
-
     def state_only(self, fields: Mapping[str, Any]) -> tuple[tuple[str, str] | None, Callable[[], None]]:
-        """What the store's writer cannot read of a state-only machine's event: the edge it takes, and what counts its
-        move once the writer has queued it. No edge, and nothing to count, for any other event."""
+        """What the History crate cannot read of a state-only machine's event: the edge it takes, and what counts its
+        move once it is queued. No edge, and nothing to count, for any other event."""
         row = machine_row("", fields)
         key = fields.get("task") or row["run"]
         if (
@@ -421,7 +272,22 @@ class HistoryStore:
             or row["occurred_on"] < machine_events.EARLIEST_TIME
         ):
             return None, lambda: None
-        return self._taken(key, row, fields)
+        before, since = self._standing(row["machine"], key, fields.get("data"))
+        edge, state = None, ""
+        if (drawn := self._machines.get(row["machine"])) is not None:
+            table = Transitions(drawn)
+            source = before or table.initial
+            target = table.target(source, row["event"])
+            edge = None if target is None else (source, target)
+            state = target or source
+        count = partial(
+            machine_moves.add,
+            row["machine"],
+            before or "",
+            state,
+            0.0 if since is None else row["occurred_on"] - since,
+        )
+        return edge, count
 
     def _standing(self, machine: str, key: str, data: Mapping[str, Any] | None) -> tuple[str | None, float | None]:
         """The state `key` stands in on a state-only `machine` and since when: a harness task's or session's row in
@@ -432,54 +298,6 @@ class HistoryStore:
             return next(iter(standing.values()), (None, None))
         agent = self._board.machine_task(machine, key)
         return (None, None) if agent is None else (agent["state"], agent["active"])
-
-    def _edge(self, row: Mapping[str, Any], before: str | None) -> tuple[str, str] | None:
-        """The edge the event takes from `before` on a machine history draws."""
-        if (drawn := self._machines.get(row["machine"])) is None:
-            return None
-        table = Transitions(drawn)
-        source = before or table.initial
-        target = table.target(source, row["event"])
-        return None if target is None else (source, target)
-
-    def _queue_move(self, db: Connection, task: str | None, row: dict, edge: tuple[str, str], depth: int) -> None:
-        """Put the edge on the log's moves stream, with the `depth` of policy actions that led to it."""
-        move = {"machine": row["machine"], "event": row["event"], "from": edge[0], "to": edge[1]}
-        named = {name: value for name, value in (("task", task), ("run", row["run"])) if value}
-        led = {"depth": depth} if depth else {}
-        queue_event(db, machine_events.MOVES_STREAM, move | named | led, f"move:{row['event_id']}")
-
-    def _entered(self, db: Connection, task: str | None, row: dict) -> tuple[str | None, tuple[float, str] | None]:
-        """The state the event leaves its task or run in on a machine history draws, placed from the state
-        its last stored row left it in (a row recorded before states were kept is placed on the machine), None for a
-        machine it does not draw; and that last row's time and state, None when it has none."""
-        machine = self._machines.get(row["machine"])
-        key = task or row["run"]
-        if key is None:
-            return None, None
-        c = _machine_events.c
-        params = {"key": key, "machine": row["machine"]}
-        newest = db.execute(_NEWEST, params).first()
-        newest = (newest[0].timestamp(), newest[2]) if newest else None
-        if machine is None:
-            return None, (newest[0], newest[1] or "") if newest else None
-        if newest is None:
-            return _after(Transitions(machine), Transitions(machine).initial, row["event"], None), None
-        if newest[1] is None:  # a row recorded before states were kept: place the path from its start
-            mine = (
-                or_(c.task_id == task_uuid.of(key), c.run == key),
-                c.machine_id == machine_refs.id_of(row["machine"]),
-            )
-            rows = db.execute(
-                select(epoch(c.occurred_on), c.event, machine_refs.key_of(c.state_id))
-                .where(*mine)
-                .order_by(*_STEP_ORDER)
-            ).all()
-            path, _ = machine_steps(machine, [tuple(r) for r in rows])
-            before, last = path[-1]["state"], (path[-1]["at"], path[-1]["state"])
-        else:
-            before, last = newest[1], (newest[0], newest[1])
-        return _after(Transitions(machine), before, row["event"], None), last
 
     def record_lane(
         self,
@@ -517,27 +335,16 @@ class HistoryStore:
                 held_reads.drop(self.engine)
                 return written
         with nullcontext(connection) if connection is not None else self.engine.begin() as db:
-            written = self._fold_lane(db, event_id, task, status, at, actor or (event or {}).get("actor"))
-            if written and event is not None:
-                queue_event(db, lane_events.STREAM, event, event_id)
-        return written
-
-    def _fold_lane(
-        self, db: Connection, event_id: str, task: str, status: str, at: float, actor: str | None = None
-    ) -> bool:
-        states = state_index(db, TASK_MACHINE)
-        status = states.key_of(status) or status
-        name, slash, _ = event_id.partition("/")
-        source = f"{name}/" if slash and name else None
-        previous = db.execute(_LAST_LANE, {"task_key": task, "source": source}).first()
-        last = None if previous is None else previous[0]
-        left = None if last is None else states.key_of(last) or last
-        if left == status:
-            return False
-        if (lane := _lane_row(db, event_id, status, at, actor)) is None:
-            return False
-        move = {**lane, "id": str(uuid7()), "task_key": task, "source": source}
-        return bool(db.execute(_LANE_MOVE, move).rowcount)  # a lane no row holds is the lane of no task
+            states = state_index(db, TASK_MACHINE)
+            return _starpulse_history.lane(
+                _Caller(db, self._machines),
+                event_id,
+                task,
+                states.key_of(status) or status,
+                at,
+                actor or (event or {}).get("actor"),
+                None if event is None else json.dumps(dict(event)),
+            )
 
     def import_lanes(self, changes: Iterable[Change]) -> int:
         """Add the lane changes of an earlier history, each once: how many of them the store holds that it did not.
@@ -563,13 +370,7 @@ class HistoryStore:
                 ):  # a task no row holds has no lane
                     continue
                 last[source, task] = status
-                if _holds_move(db, task, name if slash and name else None, status, at):
-                    continue
-                if (lane := _lane_row(db, event_id, status, at, None)) is None:
-                    continue
-                row = lane | {"task_id": _TASK_UUID}
-                insert = self._insert(_machine_events).values(row).on_conflict_do_nothing()
-                if db.execute(insert, {"task_key": task}).rowcount:
+                if _starpulse_history.add_lane(_Caller(db, self._machines), event_id, task, status, at, None):
                     gained.add(task)
             keep_state_times(db, gained, BOARD_MACHINE)
         with self.engine.connect() as db:

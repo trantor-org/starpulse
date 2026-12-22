@@ -12,7 +12,6 @@ from sqlalchemy import (
     bindparam,
     column,
     delete,
-    exists,
     func,
     select,
     table,
@@ -60,11 +59,6 @@ def stored_sql(key: str) -> str:
     """The SQL of the name `tokens` groups the key the SQL `key` names under, to resolve a key inside a read of many."""
     uuid = f"SELECT {tasks.name}.id FROM {tasks.name} WHERE {tasks.name}.key = {key}"  # `tasks` stores its key as `key` and its UUID as `id`
     return f"coalesce(({uuid}), {key})"
-
-
-def holds(key: str | ColumnElement) -> ColumnElement[bool]:
-    """Whether a row holds the task `key` names, for a statement to test in its own query."""
-    return exists().where(tasks.c.uuid == of(key))
 
 
 def held(db: Connection, key: str) -> bool:
