@@ -322,7 +322,7 @@ run_history = Table(
     Column("payload", JSON, nullable=False),
 )
 
-#: The Run read model: one row per run, folded from `run_history` in the transaction that appends it (`runs.model.run_fold`).
+#: The Run read model: one row per run, folded from `run_history` in the transaction that appends it (`runs/write_rules`).
 #: A run's id is its key's UUID, so a refold rebuilds the same row.
 runs = Table(
     "runs",
@@ -351,7 +351,7 @@ runs = Table(
     #: The jobs read seeks each workflow's newest, failed and closed runs by this index, which holds what it tests, so it
     #: ranks no run of the table and reads no table row it leaves out.
     Index("ix_runs_history", "instance", "workflow", "started_on", "status", "finished_on"),
-    #: Each workflow's unsettled runs; `run_fold.UNSETTLED` spelled out, which the planner needs to match a read to it.
+    #: Each workflow's unsettled runs; `runs.model.rows.UNSETTLED` spelled out, which the planner needs to match a read to it.
     Index(
         "ix_runs_unsettled",
         "instance",

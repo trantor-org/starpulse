@@ -1,6 +1,7 @@
 //! An appended event's outbox row, and a `machine:events` entry placed on its task's `machine_tasks` row and card: the
 //! twin of `event_log/readmodel/machine_place.py`, `machine_fold.py` and `card_fields.restate_phase`.
 
+use starpulse_engine::time::stored;
 use std::rc::Rc;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -13,7 +14,6 @@ pub(crate) use starpulse_engine::outbox::queue;
 
 use crate::history;
 use crate::machines::{Drawn, Machines};
-use crate::runs;
 use crate::writes::{Stop, from_text, to_text};
 
 const STREAM: &str = "machine:events";
@@ -309,7 +309,7 @@ fn save(
             agent.steps,
             to_text(&agent.trail),
             data,
-            runs::stored(transaction, at)?,
+            stored(transaction, at)?,
         ])?;
     Ok(())
 }

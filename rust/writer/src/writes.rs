@@ -180,7 +180,13 @@ impl Write {
             Self::SaveTask(record) => return record.apply(transaction, machines, rules),
             Self::CommentTask(record) => return record.apply(transaction),
             Self::RememberTask(record) => return record.apply(transaction),
-            Self::AppendRun(record) => runs::publish(transaction, &record.event_id, &record.entry),
+            Self::AppendRun(record) => {
+                // queued for the relay to publish once committed; one the outbox still holds is not queued again
+                runs::append(transaction, &record.event_id, &record.entry).and_then(|()| {
+                    events::queue(transaction, "runs:events", &record.event_id, &record.entry)?;
+                    Ok(())
+                })
+            }
             Self::ImportRuns(record) => {
                 runs::import(transaction, &record.instance, &record.entries)
             }
@@ -365,14 +371,14 @@ pub(crate) struct AdapterConfig {
 #[serde(deny_unknown_fields)]
 pub(crate) struct AppendRun {
     event_id: String,
-    entry: runs::Entry,
+    entry: starpulse_runs::fold::Entry,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ImportRuns {
     instance: String,
-    entries: Vec<runs::Entry>,
+    entries: Vec<starpulse_runs::fold::Entry>,
 }
 
 #[derive(Deserialize)]

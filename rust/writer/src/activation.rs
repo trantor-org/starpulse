@@ -1,6 +1,7 @@
 //! The machine registry's writes. An activation compiles the definition, checks it against the version it was read
 //! over and the tasks standing on the machine, then moves them, its state rows and its active version together.
 
+use starpulse_engine::time::stored;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -12,7 +13,6 @@ use crate::create::{mark_done, raise, touched};
 use crate::events;
 use crate::machine::Machine;
 use crate::refusal::{Invalid, repr};
-use crate::runs;
 use crate::task_write::now;
 use crate::writes::{Stop, from_text, to_text};
 
@@ -153,7 +153,7 @@ impl ActivateMachine {
             [&machine],
             |row| row.get(0),
         )?;
-        let at = runs::stored(transaction, now())?;
+        let at = stored(transaction, now())?;
         let found: Option<(String, String)> = transaction
             .query_row(
                 "SELECT id, machine_id FROM machine_versions WHERE hash = ?1",
@@ -201,7 +201,7 @@ impl ActivateMachine {
     ) -> Result<(), Stop> {
         let label = states[to]["label"].as_str().unwrap_or(to);
         let role = role_of(machine, to);
-        let at = runs::stored(transaction, now())?;
+        let at = stored(transaction, now())?;
         let version = touched(transaction, &task.uuid, 1, &at, &self.by)?;
         transaction.execute(
             "UPDATE tasks SET state_id = (SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \

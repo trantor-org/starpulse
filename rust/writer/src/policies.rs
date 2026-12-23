@@ -3,12 +3,12 @@
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use starpulse_engine::time::stored;
 use uuid::Uuid;
 
 use crate::events;
 use crate::guard::Rules;
 use crate::refusal::Invalid;
-use crate::runs;
 use crate::task_write::now;
 use crate::writes::{Stop, to_text};
 
@@ -60,7 +60,7 @@ impl PutPolicy {
                 held,
                 self.digest,
                 to_text(&self.document),
-                runs::stored(transaction, now())?
+                stored(transaction, now())?
             ],
         )?;
         transaction.execute("DELETE FROM policy_states WHERE policy_id = ?1", [&held])?;

@@ -18,10 +18,10 @@ use crate::guard::{Config, Rules, Task, Verdict};
 use crate::history;
 use crate::machines::Machines;
 use crate::refusal::{Invalid, truthy};
-use crate::runs;
 use crate::store::{Cache, loaded};
 use crate::task_write::{TaskWrite, now};
 use crate::writes::{Stop, to_text};
+use starpulse_engine::time::stored;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -511,7 +511,7 @@ impl Filing<'_> {
              AND t.title = ?4 AND NOT {} ORDER BY t.id",
             board::ARCHIVED
         );
-        let since = runs::stored(db, self.write.since)?;
+        let since = stored(db, self.write.since)?;
         let mut found = db.prepare_cached(&query)?;
         let found = found
             .query_map(params![floor, since, item.created_by, item.title], |row| {
@@ -778,7 +778,7 @@ fn insert(
     row: &Map<String, Value>,
     now: f64,
 ) -> Result<(), Stop> {
-    let at = runs::stored(db, now)?;
+    let at = stored(db, now)?;
     let done: bool = db.query_row(
         "SELECT EXISTS (SELECT 1 FROM machine_states WHERE id = ?1 AND role = 'done')",
         [state],
@@ -886,7 +886,7 @@ fn edited(
     after: &Task,
 ) -> Result<(), Stop> {
     let now = now();
-    let at = runs::stored(db, now)?;
+    let at = stored(db, now)?;
     let mut fields = Map::new();
     fields.insert("dependencies".to_owned(), json!(dependencies));
     if changes.contains_key("startCriteria") {
