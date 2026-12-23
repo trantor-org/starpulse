@@ -220,6 +220,7 @@ class SessionRowsMixin:
             prev = kept.get("session_event")
             if prev and again:
                 heard = SessionEvent(*prev)
+                heard = heard._replace(boot=boot or heard.boot)  # a boot since its first delivery ended it
             else:
                 heard = SessionEvent(event, session, at, rebind, (prev[4] if prev else 0) + 1, waiting, boot)
             self._memory.keep(name, session_event=list(heard), **({"booted": None} if boot else {}))

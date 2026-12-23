@@ -13,8 +13,10 @@ __all__ = ["restarts_serve"]
 
 #: The keys `serve` alone reads: each child's memory limit and its refresh token,
 #: and the certificate it wraps the shared listening socket in, which a hot swap behind that socket cannot change.
+#: `database_url` too: `reload` finds the running serve by a state file beside the store, so a new store hides it.
 _SERVE_KEYS = frozenset(
     {
+        "database_url",
         "host",
         "port",
         "tls_cert",
