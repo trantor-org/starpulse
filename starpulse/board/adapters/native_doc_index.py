@@ -31,6 +31,11 @@ _OF_TASK, _OF_MILESTONE = (
 _MATCHED = 200
 
 
+def _numbered(docs: Iterable[str]) -> list[str]:
+    """Each of `docs` once, by number then the order given."""
+    return sorted(dict.fromkeys(docs), key=lambda doc: int(doc.removeprefix("doc-") or 0))
+
+
 class Entry(NamedTuple):
     path: str
     #: The doc's id as its front matter and its paths name it, `doc-N`; the row's own `id` is a UUID.
@@ -122,7 +127,19 @@ class DocIndex:
             return []
         with connected(self.engine) as db:
             rows = db.execute(_OF_MILESTONE if milestone else _OF_TASK, {"owner": owner}).scalars()
-            return sorted(dict.fromkeys(rows), key=lambda doc: int(doc.removeprefix("doc-") or 0))
+            return _numbered(rows)
+
+    def owned_by(self, tasks: Collection[str]) -> dict[str, list[str]]:
+        """`owned` of each Task UUID in `tasks` that owns a doc, read in one statement."""
+        if self.engine is None:
+            return {}
+        c = documents.c
+        found = select(c.task_id, c.key).where(c.task_id.in_(list(tasks))).order_by(c.path)
+        held: dict[str, list[str]] = {}
+        with connected(self.engine) as db:
+            for task, doc in db.execute(found):
+                held.setdefault(task, []).append(doc)
+        return {task: _numbered(docs) for task, docs in held.items()}
 
     def uuid_of(self, owner: str, *, milestone: bool = False) -> str | None:
         """The UUID of the task `TASK-N` or the milestone `m-N` that `owner` names, None when there is none."""

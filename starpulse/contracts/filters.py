@@ -49,9 +49,12 @@ def _term(field: str, op: str, value: str, fields: Mapping[str, type]) -> Term:
         return Term(field, op, value)
     if op == ":":
         raise ValueError(f"{field} is a time, which `:` does not compare")
-    at = datetime.fromisoformat(value)
-    if at.tzinfo is None:
-        raise ValueError(f"{field} takes a time with its offset, such as 2026-01-02T03:04:05Z")
+    try:
+        at = datetime.fromisoformat(value)
+    except ValueError:
+        at = None
+    if at is None or at.tzinfo is None:
+        raise ValueError(f"{field} takes a time with its offset, such as 2026-01-02T03:04:05Z, not {value!r}")
     return Term(field, op, at)
 
 

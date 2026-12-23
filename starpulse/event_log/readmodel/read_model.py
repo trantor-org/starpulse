@@ -276,7 +276,8 @@ class ReadModel:
     @contextmanager
     def _selecting(self, selection: hot_sql.Selection) -> Generator[Connection]:
         with self._reading() as db:
-            if selection.q is not None and not selection.q.isascii():
+            needles = [selection.q] + [term.value for group in selection.terms for term in group if term.field == "q"]
+            if any(needle is not None and not needle.isascii() for needle in needles):
                 driver = cast(sqlite3.Connection, db.connection.driver_connection)
                 driver.create_function("py_lower", 1, str.lower, deterministic=True)
             yield db
@@ -350,6 +351,12 @@ class ReadModel:
         with self._selecting(selection) as db:
             found = db.exec_driver_sql(sql, {**bound, "since": stored(since), **hot_sql.done_params(done)})
             return list(found.scalars())
+
+    def uuids(self, ids: Collection[str]) -> dict[str, str]:
+        """The UUID of each of the Tasks `ids` keys, by key, archived Tasks included; a key that names none is absent."""
+        found = select(tasks.c.id, tasks.c.uuid).where(tasks.c.id.in_(list(ids)))
+        with self._reading() as db:
+            return {key: uuid for key, uuid in db.execute(found)}
 
     def stored_prs(self, ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         """The pull requests each of `ids` holds (`store_prs`), by task id; a task with no row is left out."""

@@ -24,7 +24,14 @@ from sqlalchemy.engine import Engine
 from starpulse.board.adapters import native_docs, stored_milestones
 from starpulse.board.adapters.native_doc_index import index_of
 from starpulse.board.adapters.native_filing import Filing
-from starpulse.board.adapters.native_reads import _archived_from, _served, _standing, _state_from, _statuses
+from starpulse.board.adapters.native_reads import (
+    _archived_from,
+    _served,
+    _served_many,
+    _standing,
+    _state_from,
+    _statuses,
+)
 from starpulse.board.adapters.native_record import (
     _set_front,
     _Spelled,
@@ -431,6 +438,7 @@ class NativeBoard:
         self._standing = _standing(replace(guard, names=roles.names()), view)
         self._read = _served(view, docs_index, spelled, roles.done, archived=False, waiting=roles.waiting)
         self._read_archived = _served(view, docs_index, spelled, roles.done, archived=True)
+        self._read_many = _served_many(view, docs_index, spelled)
         self._writer = reopening(completing(history.recorded(_writer(shelf, roles, gate), moves=True)))
         self._assign = history.recorded(assign)
         self._filed_task = history.filed_again
@@ -523,6 +531,10 @@ class NativeBoard:
         """A task's full record, an archived one's included, which `read` never finds: a live task answers too, so a found
         record does not show the task is archived. Its `start_criteria` are always empty."""
         return self._read_archived(task)
+
+    def read_many(self, tasks: Collection[str], /) -> Mapping[str, Mapping[str, Any]]:
+        """The record of each of `tasks` the board holds, by id, read together."""
+        return self._read_many(tasks)
 
     def edit(
         self,

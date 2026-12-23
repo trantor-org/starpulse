@@ -385,8 +385,8 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 ### Version 1
 
 `/api/v1` is served beside the unversioned routes and listed in the same document. It holds `GET /api/v1/board`, `/doctor`, `/health`,
-`/harnesses`, `/sessions` and `/scheduler`, `PATCH /api/v1/harnesses`, and `POST /api/v1/tasks/{id}:start` and `:restart`; the
-other resources are under `/api` only. It follows
+`/harnesses`, `/sessions`, `/scheduler`, `/tasks` and `/tasks/{id}`, `PATCH /api/v1/harnesses`, and `POST /api/v1/tasks/{id}:start`
+and `:restart`; the other resources are under `/api` only. It follows
 [Google's AIPs](https://google.aip.dev/), with named exceptions. Where it differs from the unversioned route:
 
 - `board` answers `{taskPrefix, roles}`, with no `views`.
@@ -397,6 +397,20 @@ other resources are under `/api` only. It follows
   `!=` or `:` (the same as `=`), joined by `AND` and `OR`, `OR` binding tighter. Sessions of an archived task are read only when the
   filter names it. `stream=true` takes the same filter, and also sends the change that takes a session it sent out of the filter.
 - `scheduler` names `sampledOn`.
+- A task's `id` is its UUID, beside its `key`; a link is that record's UUID (`milestoneId`, `followsId`, a dependency's
+  `taskId`, an incident's `parkedIds`), and times end in `On` (`createdOn`, `updatedOn`, `completedOn`).
+- `tasks/{id}` takes a UUID or key, an archived task's too, and `view`: `FULL` (default) or `BASIC`. `BASIC` is the list
+  shape; `FULL` adds the text, checklists, comments, links, `stateTimes`, `planRevisions`, sessions and incident.
+- `tasks` answers `{tasks, nextPageToken, totalSize, position}`. It takes `view` (default `BASIC`), `pageSize` (default
+  50; at most 250, or 25 in `FULL`), `pageToken` (of the same `filter`) and `filter`, and none of the unversioned
+  parameters. Tasks are in key order, `archived=true` ones newest archived first.
+- Its `filter` compares `state`, `assignee`, `source` and `milestoneId` (UUID or key) with `=` and `!=`, `id` (UUID or
+  key) with those or `:`, `labels` and `q` (text in a key, title or label) with `:`, `pull` with `=`, `archived` with
+  `=` or `!=` of `true` or `false`, and `completedOn` and `archivedOn` with `<`, `<=`, `>` or `>=`. `id`, `archived` and
+  the two times reach past the open and recently done tasks, so each joins by `OR` only with itself. `id` adds the
+  archived ones; a task done long ago and not archived is read by name.
+- `tasks` with `Accept: text/event-stream` and `from` takes the same `filter` and sends each change as
+  `{position, id, event, card}`: `id` the task's UUID, `card` its `BASIC` view.
 - A server that is not ready refuses `health` with reason `NOT_READY`, its `components` in the `metadata`.
 - `tasks/{id}:start` and `:restart` take the unversioned bodies and answer 202 `{id, key}` (the task's UUID and key) once the task
   actor has been handed the request. `:restart` refuses as `/restart` does, then the actor posts the checkpoint comment, stops the

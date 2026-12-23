@@ -1,0 +1,148 @@
+"""`GET /api/v1/tasks` and `/api/v1/tasks/{id}`: a page of Tasks a filter keeps, one Task, and one change to the list,
+each Task in the `BASIC` view or in `FULL`, which adds what the Task owns in as many reads for a page as for one."""
+
+from collections.abc import Callable, Sequence
+from dataclasses import replace
+from typing import Any
+
+from pydantic import TypeAdapter
+from pydantic_core import from_json, to_json
+from sqlalchemy import Engine
+
+from starpulse.board.model.board_feed import BoardFeed
+from starpulse.board.model.feed.summaries import V1_FIELDS, Phase
+from starpulse.contracts.api.dto.errors import NotHere
+from starpulse.contracts.api.dto.v1_tasks import TaskListRequestV1, TaskOwnedV1, TaskStreamRequestV1, View
+from starpulse.event_log import session_tasks
+from starpulse.event_log.readmodel.hot_sql import Selection
+from starpulse.views.application.queries.page_tokens import page_place, page_token
+from starpulse.views.application.queries.task_detail import incident_row, owned_fields
+from starpulse.views.application.queries.task_filter import filtered, holding
+from starpulse.views.application.queries.task_list import TaskChanges
+
+#: The most Tasks a page holds in each view, the largest that stays inside the 50 ms budget, and how many when
+#: `pageSize` names none.
+MAX_PAGE = {"BASIC": 250, "FULL": 25}
+_PAGE = 50
+#: A `pageToken`'s parts: the time and key the page ended on, and its filter.
+_TOKEN = TypeAdapter(tuple[float, str, str])
+#: The filter fields a Task that left the Board no longer meets, having moved lanes and dropped its links.
+_LEFT = ("state", "pull", "archived")
+
+#: The records of the Tasks keyed, each with its `planRevisions` and `stateTimes`.
+Records = Callable[[Sequence[str]], Any]
+
+
+class TaskViews:
+    """The Task reads of `/api/v1` over one server's feed, record reader and history."""
+
+    def __init__(self, feed: BoardFeed, records: Records, history: Engine) -> None:
+        self._feed, self._records, self._history = feed, records, history
+
+    def page(
+        self,
+        asked: TaskListRequestV1,
+        position: Callable[[], int],
+        rows: Callable[[int], None],
+        phase: Phase,
+    ) -> bytes:
+        """The page `asked` for as its JSON bytes; `rows` is told how many Tasks it holds and `phase` runs each step of
+        the read by name."""
+        with phase("selection"):
+            selection = filtered(asked.filter, self._feed)
+            after = None
+            if asked.pageToken:
+                after = page_place(asked.pageToken, asked.filter, _TOKEN)[:2]
+            at = position()  # before the holders and rows are read: a change after it is replayed, none is missed
+            selection = holding(selection, self._feed)
+        size = min(asked.pageSize or _PAGE, MAX_PAGE[asked.view])
+        cards, following = self._feed.summary_rows(selection, size, after, phase=phase, shape=V1_FIELDS)
+        rows(len(cards))
+        if asked.view == "FULL":
+            with phase("owned_fields"):
+                cards = self._full(cards)
+        with phase("encode"):
+            token = to_json(page_token(following, asked.filter) if following else "")
+            return b'{"tasks":[%s],"nextPageToken":%s,"totalSize":%d,"position":%d}' % (
+                b",".join(cards),
+                token,
+                self._feed.summary_count(selection),
+                at,
+            )
+
+    def one(self, key: str, view: View) -> bytes:
+        """The Task keyed `key` as its JSON bytes, archived or long done; a 404 for one with no row."""
+        cards, _ = self._feed.summary_rows(Selection(ids=[key], every=True), 1, shape=V1_FIELDS)
+        if not cards:
+            raise NotHere(noun="task", ref=key).refused()
+        return self._full(cards)[0] if view == "FULL" else cards[0]
+
+    def _full(self, cards: list[bytes]) -> list[bytes]:
+        """Each `BASIC` card with what its Task owns."""
+        found = [from_json(card) for card in cards]
+        keys = {card["key"]: card["id"] for card in found}
+        records = self._records(list(keys))
+        sessions = session_tasks.links_of(self._history, list(keys.values()))
+        incidents = {key: held for key, record in records.items() if (held := incident_row(record, []))}
+        fixes = self._feed.delivered_of({key: keys[key] for key in incidents}) if incidents else {}
+        parked = [each["key"] for held in incidents.values() for each in held["parked"]]
+        uuids = self._feed.uuids(parked) if parked else {}
+        full = []
+        for card in found:
+            key, record = card["key"], records[card["key"]]
+            incident = None
+            if held := incidents.get(key):
+                incident = {name: held[name] for name in ("source", "finders", "topic", "failingPull")} | {
+                    "openedOn": held["openedAt"],
+                    "fixPulls": fixes.get(key, []),
+                    "parkedIds": [uuids[each["key"]] for each in held["parked"] if each["key"] in uuids],
+                }
+            fields = owned_fields(record)
+            owned = TaskOwnedV1.model_validate(
+                {name: fields[name] for name in TaskOwnedV1.model_fields if name in fields}
+                | {name: record.get(name) or "" for name in ("impact", "urgency")}
+                | {name: record[name] for name in ("planRevisions", "stateTimes")}
+                | {
+                    "kind": record.get("kind"),
+                    "comments": [
+                        {name: each[name] for name in ("n", "at", "actor", "text")} for each in fields["comments"]
+                    ],
+                    "rel": {"sessions": sessions.get(card["id"], []), "incident": incident},
+                }
+            ).model_dump(mode="json", by_alias=True)
+            full.append(to_json(card | owned | {"rel": card["rel"] | owned["rel"]}))
+        return full
+
+
+class TaskChangesV1(TaskChanges):
+    """What a stream of the Tasks `asked.filter` keeps sends for each change of the Board: a `TaskChangeV1`."""
+
+    def __init__(self, asked: TaskStreamRequestV1, feed: BoardFeed) -> None:
+        self._feed, self._filter, self._narrowed = feed, asked.filter, bool(asked.filter)
+        self._selection()  # a filter the list refuses is refused before the stream opens
+
+    def _selection(self) -> Selection:
+        return filtered(self._filter, self._feed)
+
+    def _matched(self, selection: Selection) -> Selection:
+        return holding(selection, self._feed)
+
+    def _card(self, held: Selection) -> bytes:
+        cards, _ = self._feed.summary_rows(held, 1, shape=V1_FIELDS)
+        return cards[0] if cards else b""
+
+    def _gone(self, one: Selection) -> Selection:
+        kept = [group for group in one.terms if all(term.field not in _LEFT for term in group)]
+        return replace(one, archived=True, terms=kept)
+
+    def change(self, position: int, kind: str, data: dict) -> bytes | None:
+        if kind not in ("task", "move") or not (uuid := self._feed.uuids([data["id"]]).get(data["id"])):
+            return None  # a Task with no row has no UUID to name it by
+        self._named = uuid
+        return super().change(position, kind, data)
+
+    def _change(self, position: int, task: str, event: bytes, card: bytes) -> bytes:
+        return b'{"position":%d,"id":%s,"event":%s,"card":%s}' % (position, to_json(self._named), event, card)
+
+    def _event(self, task: str, data: dict) -> bytes:
+        return to_json({"taskId": self._named} | self._moved(data))

@@ -5,13 +5,14 @@ The tests run each beside the SQLAlchemy statement it replaced, on a seeded stor
 """
 
 from collections import namedtuple
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from pydantic_core import to_json
 from sqlalchemy import JSON, Boolean, ColumnElement
 
+from starpulse.contracts.filters import Term
 from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.event_log.readmodel.queries import (
     CARD,
@@ -226,6 +227,7 @@ def _card_dependencies(shape: Shape) -> str:
         ),
         "question": "NULL",
         "source": "dependency.source",
+        "taskId": "dependency.uuid",
         "done": """json(CASE WHEN dependency."done" THEN 'true' ELSE 'false' END)""",
     }
 
@@ -234,7 +236,8 @@ def _card_dependencies(shape: Shape) -> str:
 
     item = "json_object(" + ", ".join(f"{_q(key)}, {part(name, sub)}" for key, name, sub in shape) + ")"
     rows = (
-        f'SELECT target."key" AS "value", d."n" AS "n", d."kind" AS "kind", d."source" AS "source", d."done" AS "done" '
+        f'SELECT target."key" AS "value", {_column("uuid", "target")} AS "uuid", d."n" AS "n", d."kind" AS "kind", '
+        f'd."source" AS "source", d."done" AS "done" '
         f'FROM "{dependencies.name}" AS d JOIN {_T} AS target ON target."id" = d."depends_on_task_id" '
         f'WHERE d."task_id" = {_column("uuid")}'
     )
@@ -284,6 +287,9 @@ _PLAIN: dict[str, str] = {
     "milestone": _milestone_key(),
     "finishedDependencies": f"CASE WHEN {_DEPENDS} THEN json(({_FINISHED})) ELSE json_array() END",
     "rel": f"json_object('pull_requests', json({_column('prs')}))",
+    "relV1": f"json_object('pullRequests', json({_column('prs')}))",
+    "milestoneId": _column("milestone_id"),
+    "followsId": f"(SELECT {_column('uuid', 'f')} FROM {_T} AS f WHERE {_column('id', 'f')} = {_column('follows')})",
     "completeTime": iso_sql(_column("completed_on")),
     "archiveTime": iso_sql(_column("archived_on")),
     # the closed stays in the lane the Task is in now, which the stay it is in is not among
@@ -346,6 +352,14 @@ class Selection:
     archived: bool | None = None
     completed: float | None = None
     shelved: float | None = None
+    #: Comparisons that must all hold, each group by any one of its terms (`_term`).
+    terms: Sequence[Sequence[Term]] = ()
+    #: With no `archived`, archived Tasks are kept too, as `ids` keeps them.
+    reaches_archived: bool = False
+    #: Every Task is in scope, however long ago it was done: a read of one Task by name.
+    every: bool = False
+    #: The archived alone are listed by when they were archived, which no later change moves.
+    by_archival: bool = False
 
     @property
     def newest_first(self) -> bool:
@@ -382,12 +396,14 @@ def _timed_sides(selection: Selection) -> list[str]:
 
 
 def _scope(selection: Selection) -> str:
+    if selection.every:
+        return "1"
     if _timed(selection):
         return _union(_timed_sides(selection))
     archived = f"{_column('archived_on')} IS NOT NULL"
     if selection.archived:
         return archived
-    if selection.archived is None and selection.ids is not None:
+    if selection.archived is None and (selection.ids is not None or selection.reaches_archived):
         return f"(({_LIVE}) OR ({archived}))"
     return _LIVE
 
@@ -399,10 +415,7 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
         where.append(f"{_column('id')} IN (SELECT value FROM json_each(:ids))")
         params["ids"] = to_json(list(selection.ids)).decode()
     if selection.states is not None:
-        where.append(
-            f'{_column("state_id")} IN (SELECT s."id" FROM {_STATES} AS s JOIN "{machines.name}" AS m '
-            'ON m."id" = s."machine_id" WHERE m."name" = :machine AND s."key" IN (SELECT value FROM json_each(:states)))'
-        )
+        where.append(_HELD_IN["state"].format("(SELECT value FROM json_each(:states))"))
         params["states"] = to_json(list(selection.states)).decode()
     if selection.completed is not None:
         where.append(f"{_column('completed_on')} >= :completed")
@@ -410,31 +423,79 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
     if selection.shelved is not None:
         params["shelved"] = stored(selection.shelved)
     if selection.label is not None:
-        where.append(f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE value = :label)")
+        where.append(_HELD_IN["labels"].format("(:label)"))
         params["label"] = selection.label
     if selection.milestone is not None:
         where.append(f'{_column("milestone_id")} = (SELECT "id" FROM "milestones" WHERE "key" = :milestone)')
         params["milestone"] = selection.milestone
     if selection.holders is not None:
-        where.append(f"{_column('assignee')} IN (SELECT value FROM json_each(:holders))")
+        where.append(_HELD_IN["assignee"].format("(SELECT value FROM json_each(:holders))"))
         params["holders"] = to_json(list(selection.holders)).decode()
     if selection.source is not None:
-        where.append(f"{_text('source')} = :source")
+        where.append(_HELD_IN["source"].format("(:source)"))
         params["source"] = selection.source
     if (q := selection.q) is not None:
-        held = f"instr({_lowered('{}', q)}, :q) > 0"
-        labelled = f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE {held.format('value')})"
-        if q.isascii() and not {'"', "\\"} & set(q):  # the list's text holds such a needle as it is: parse only a hit
-            labelled = f"{held.format(_column('labels'))} AND {labelled}"
-        where.append(f"({held.format(_column('id'))} OR {held.format(_column('title'))} OR {labelled})")
+        where.append(_holds_text(q, "q"))
         params["q"] = q.lower()
-    if selection.pull is not None:  # someone typed it, so it matches in either case; only unarchived Tasks cite
-        where.append(
-            f'{_column("archived_on")} IS NULL AND {_column("uuid")} IN (SELECT "task_id" FROM "{task_links.name}" '
-            "WHERE lower(\"ref\") = :pull AND \"role\" IN ('delivers', 'cites'))"
-        )
+    if selection.pull is not None:
+        where.append(_links_to("pull"))
         params["pull"] = selection.pull.lower()
+    for n, group in enumerate(selection.terms):
+        any_of = " OR ".join(_term(term, f"term{n}_{m}", params) for m, term in enumerate(group))
+        where.append(f"({any_of})")
     return where, params
+
+
+def _holds_text(q: str, name: str) -> str:
+    """Whether the Task's key, title or a label holds `q`, lower-cased and bound as `name`."""
+    held = f"instr({_lowered('{}', q)}, :{name}) > 0"
+    labelled = f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE {held.format('value')})"
+    if q.isascii() and not {'"', "\\"} & set(q):  # the list's text holds such a needle as it is: parse only a hit
+        labelled = f"{held.format(_column('labels'))} AND {labelled}"
+    return f"({held.format(_column('id'))} OR {held.format(_column('title'))} OR {labelled})"
+
+
+def _links_to(name: str) -> str:
+    """Whether the Task links to the pull request bound as `name`: typed, so it matches in either case; only
+    unarchived Tasks cite."""
+    return (
+        f'({_column("archived_on")} IS NULL AND {_column("uuid")} IN (SELECT "task_id" FROM "{task_links.name}" '
+        f"WHERE lower(\"ref\") = lower(:{name}) AND \"role\" IN ('delivers', 'cites')))"
+    )
+
+
+#: Whether the Task holds one of the values of the list `{0}`, by the filter field that names it.
+_HELD_IN = {
+    "id": f"({_column('id')} IN {{0}} OR {_column('uuid')} IN {{0}})",
+    "state": (
+        f'{_column("state_id")} IN (SELECT s."id" FROM {_STATES} AS s JOIN "{machines.name}" AS m '
+        'ON m."id" = s."machine_id" WHERE m."name" = :machine AND s."key" IN {0})'
+    ),
+    "assignee": f"{_column('assignee')} IN {{0}}",
+    "source": f"{_text('source')} IN {{0}}",
+    "labels": f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE value IN {{0}})",
+    "milestoneId": (
+        f"({_column('milestone_id')} IN {{0}} OR {_column('milestone_id')} IN "
+        '(SELECT "id" FROM "milestones" WHERE "key" IN {0}))'
+    ),
+}
+_TIME_COLUMNS = {"completedOn": "completed_on", "archivedOn": "archived_on"}
+
+
+def _term(term: Term, name: str, params: dict[str, Any]) -> str:
+    """The condition of one filter term, its value bound into `params` as `name`."""
+    field, op, value = term
+    if field == "archived":
+        return f"{_column('archived_on')} IS {'NOT NULL' if value else 'NULL'}"
+    if column := _TIME_COLUMNS.get(field):
+        params[name] = stored(value)
+        return f"{_column(column)} {op} :{name}"
+    if field in ("q", "pull"):
+        params[name] = value
+        return _holds_text(value, name) if field == "q" else _links_to(name)
+    params[name] = to_json(list(value)).decode()
+    held = _HELD_IN[field].format(f"(SELECT value FROM json_each(:{name}))")
+    return f"({held}) IS NOT TRUE" if op == "!=" else held  # a Task holding none of the field meets `!=`
 
 
 def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) -> tuple[str, dict[str, Any]]:
@@ -445,19 +506,19 @@ def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) ->
     Returns the SQL and the parameters it binds besides `since`, `attention`, `limit` and `done_params`."""
     where, params = _selected(selection)
     order = _column("id")
+    at = _column("archived_on" if selection.by_archival else "updated_on")
     if selection.newest_first:
-        order = f"{_column('updated_on')} DESC, {order}"
+        order = f"{at} DESC, {order}"
     if after is not None:
         past = f"{_column('id')} > :after"
         if selection.newest_first:
-            at = _column("updated_on")
             past = f"{at} <= :after_at AND ({at} < :after_at OR {past})"  # the first term is the index's seek
             params["after_at"] = stored(after[0])
         where.append(past)
         params["after"] = after[1]
     card, columns = _card_row(shape)
     keys = f"SELECT {_column('id')} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order} LIMIT :limit"
-    row = f"json_array({', '.join(columns)}, {_float(epoch_sql(_column('updated_on')))})"  # whole: the order and the cursor
+    row = f"json_array({', '.join(columns)}, {_float(epoch_sql(at))})"  # whole: the order and the cursor
     return (
         f"SELECT CAST(group_concat({card}, char(30)) AS BLOB), json_group_array({row}) "
         f"FROM {_T} WHERE {_column('id')} IN ({keys})",

@@ -1,18 +1,21 @@
 """The board and runtime resources of `/api/v1`: the same seams as the unversioned routes, under AIP names.
 
 - `GET /api/v1/board`, `/doctor`, `/health` and `/harnesses`; `PATCH /api/v1/harnesses` changes what it names.
+- `GET /api/v1/tasks`: a page of the tasks (`view`, `pageSize`, `pageToken`, `filter`); with `Accept: text/event-stream`
+  and `from`, each change past that position to a task the filter keeps.
+- `GET /api/v1/tasks/{id}`: one task by UUID or key (`view`).
 - `POST /api/v1/tasks/{id}:start` and `:restart` hand the request to the task actor and answer 202.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
 """
 
-import base64
 import hashlib
 from datetime import datetime
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
+from opentelemetry import trace
 from pydantic import TypeAdapter
 from starlette.requests import Request
 from starlette.responses import Response
@@ -26,34 +29,88 @@ from starpulse.contracts.api.dto.v1 import (
     HarnessesRequestV1,
     HarnessesV1,
     InvalidFilter,
-    InvalidPageToken,
+    InvalidView,
     NotReady,
     SchedulerReadV1,
     SessionListRequestV1,
     SessionsV1,
     TaskHandedV1,
 )
+from starpulse.contracts.api.dto.v1_tasks import (
+    TaskChangeV1,
+    TaskListRequestV1,
+    TaskReadRequestV1,
+    TaskStreamRequestV1,
+    View,
+)
 from starpulse.contracts.filters import Term, holds, parse_filter
 from starpulse.views.adapters.inbound.api import board, scheduler, sessions
 from starpulse.views.adapters.inbound.api.answering import answers, client, on_worker, query, seams
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.tasks import history_key
+from starpulse.views.adapters.inbound.api.tasks import history_key, stream_position
 from starpulse.views.adapters.inbound.api.writing import returned, whole
+from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.guard import checked_query, held_task
 from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.restarts import ask_restart
 from starpulse.views.application.commands.settings import put_harnesses
+from starpulse.views.application.commands.tasks import located
+from starpulse.views.application.queries.page_tokens import page_place, page_token
+from starpulse.views.application.queries.task_list_v1 import TaskChangesV1, TaskViews
 from starpulse.views.model.encoding import encode
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
 
+_tracer = trace.get_tracer("starpulse")
 #: A `pageToken`'s parts: the session and harness the page ended on, and its filter.
 _TOKEN = TypeAdapter(tuple[str, str, str])
 #: The most sessions a page holds, and how many when `pageSize` names none.
 _MAX_PAGE, _PAGE = 250, 50
 _SESSION_FIELDS = {"session": str, "harness": str, "taskId": str, "state": str, "lastTurnOn": datetime}
+
+
+def _viewed(request: Request) -> dict[str, list[str]]:
+    """The request's query; raises a 400 for a `view` that is none, where a query's other faults are 422s."""
+    asked = query(request)
+    if (view := asked.get("view", ["BASIC"])[-1]) not in get_args(View):
+        raise InvalidView(view=view).refused()
+    return asked
+
+
+def _views(api: Api) -> TaskViews:
+    return TaskViews(api.feed, api.board.read_many, api.history.engine)
+
+
+@answers("v1_tasks")
+def task_page(request: Request) -> Encoded:
+    api = seams(request)
+    asked = checked_query(TaskListRequestV1, _viewed(request))
+    span = trace.get_current_span()
+    span.set_attribute("starpulse.query_shape", ",".join(sorted(asked.model_fields_set)) or "none")
+    page = _views(api).page(
+        asked,
+        partial(stream_position, api),
+        lambda rows: span.set_attribute("starpulse.rows", rows),
+        _tracer.start_as_current_span,
+    )
+    return Encoded(page, None)
+
+
+def task_changes(request: Request) -> Response:
+    api = seams(request)
+    asked = checked_query(TaskStreamRequestV1, query(request))
+    return api.streams.summary_changes(request, asked.from_, TaskChangesV1(asked, api.feed).change)
+
+
+@answers("v1_task")
+def task_read(request: Request) -> Encoded:
+    api = seams(request)
+    asked = checked_query(TaskReadRequestV1, _viewed(request))
+    with api.feed.pinned_rows():
+        key = located(api.feed, request.path_params["id"])[0]
+        return Encoded(_views(api).one(key, asked.view), None)
 
 
 @answers("v1_board")
@@ -96,12 +153,12 @@ def session_page(request: Request) -> SessionsV1:
     api = seams(request)
     asked = checked_query(SessionListRequestV1, query(request))
     groups = _filtered(api, asked.filter)
-    after = _after(asked.pageToken, asked.filter) if asked.pageToken else None
+    after = list(page_place(asked.pageToken, asked.filter, _TOKEN)[:2]) if asked.pageToken else None
     position = api.snapshots.position()  # before the rows, so no change made after the read is older than it
     rows = sorted(_rows(api, groups), key=_order)
     rest = [row for row in rows if after is None or _order(row) > after]
     page = rest[: min(asked.pageSize or _PAGE, _MAX_PAGE)]
-    token = _token(_order(page[-1]), asked.filter) if len(rest) > len(page) else ""
+    token = page_token(tuple(_order(page[-1])), asked.filter) if len(rest) > len(page) else ""
     return SessionsV1.model_validate(
         {"sessions": page, "nextPageToken": token, "totalSize": len(rows), "position": position}
     )
@@ -193,21 +250,6 @@ def _order(row: dict[str, Any]) -> list[str]:
     return [row["session"], row["harness"]]
 
 
-def _token(last: list[str], text: str) -> str:
-    return base64.urlsafe_b64encode(_TOKEN.dump_json((last[0], last[1], text))).decode()
-
-
-def _after(token: str, text: str) -> list[str]:
-    """The session the page before `token` ended on; raises its 400 for a token of another filter or of no page."""
-    try:
-        session, harness, of = _TOKEN.validate_json(base64.urlsafe_b64decode(token))
-    except ValueError:
-        raise InvalidPageToken().refused() from None
-    if of != text:
-        raise InvalidPageToken().refused()
-    return [session, harness]
-
-
 def routes(api: Api) -> list[ApiRoute]:
     settings = api.services.harness_settings
     feed, services, assign = api.feed, api.services, api.board.assign
@@ -254,6 +296,30 @@ def routes(api: Api) -> list[ApiRoute]:
                 TaskRestartRequest,
                 status=("202",),
             ),
+        ),
+        ReadRoute(
+            "/v1/tasks",
+            or_events(task_page, task_changes),
+            frozenset(TaskListRequestV1.model_fields) | {"from"},
+            op=Op(
+                "A page of the tasks a filter keeps, in the BASIC or FULL view",
+                BODIES["v1_tasks"],
+                extra=(
+                    (
+                        *event_stream,
+                        "The page as JSON; with `Accept: text/event-stream` and `from`: one `next` event holding a "
+                        "`TaskChangeV1` for each change past that position to a task the filter keeps. `pageSize`, `pageToken` "
+                        "and `view` are not read, and a task an edit takes out of the filter is sent no change",
+                        TaskChangeV1,
+                    ),
+                ),
+            ),
+        ),
+        ReadRoute(
+            "/v1/tasks/{id}",
+            task_read,
+            frozenset(TaskReadRequestV1.model_fields),
+            op=Op("A task by its UUID or key, an archived one's too, in the BASIC or FULL view", BODIES["v1_task"]),
         ),
         ReadRoute("/v1/board", board_read, op=Op("The board's task prefix and state roles", BODIES["v1_board"])),
         ReadRoute("/v1/doctor", board.doctor, op=Op("The contract report", BODIES["doctor"])),

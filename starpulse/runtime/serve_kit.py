@@ -53,6 +53,7 @@ _NULL = {
     ),
     **dict.fromkeys(("create_doc", "edit_doc", "archive_doc", "restore_doc", "move_doc"), _refused),
     **dict.fromkeys(("read", "read_archived", "read_milestone", "read_doc", "comment", "read_pulls_with"), _nothing),
+    "read_many": lambda tasks: {},
     "filed_task": _nothing,
     "open_twin": _nothing,
     "machines": lambda qualify, workflows: {},

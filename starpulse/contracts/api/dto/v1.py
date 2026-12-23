@@ -78,6 +78,16 @@ class InvalidPageToken(BadRequest):
         return "pageToken is not a nextPageToken of this list and filter: read the first page again"
 
 
+class InvalidView(BadRequest):
+    """A `view` that is neither `BASIC` nor `FULL`."""
+
+    code: Literal["invalid_view"] = "invalid_view"
+    view: str
+
+    def _message(self) -> str:
+        return f"view takes BASIC or FULL, not {self.view!r}"
+
+
 _CAUSES = (
     *(cause for causes in REFUSED.values() for cause in causes),
     Gone,
@@ -86,6 +96,7 @@ _CAUSES = (
     Internal,
     InvalidFilter,
     InvalidPageToken,
+    InvalidView,
 )
 #: Every `reason` a refusal can carry.
 REASONS = sorted({code.upper() for cause in _CAUSES for code in get_args(cause.model_fields["code"].annotation)})
