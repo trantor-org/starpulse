@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::board::{self, Stored};
+use crate::criterion_rows;
 use crate::events::{self, declare_state, machine_id};
 use crate::guard::{Config, Rules, Task, Verdict};
 use crate::history;
@@ -113,12 +114,11 @@ pub(crate) const TEXTS: [&str; 21] = [
     "final_summary",
 ];
 pub(crate) const NUMBERS: [&str; 2] = ["size", "plan_revisions"];
-pub(crate) const DOCUMENTS: [&str; 15] = [
+pub(crate) const DOCUMENTS: [&str; 14] = [
     "start_criteria",
     "ask",
     "checkpoint",
     "frozen",
-    "dependency_needs",
     "actor_memory",
     "aliases",
     "state_times",
@@ -854,7 +854,7 @@ fn children(
         db,
         uuid,
         criteria.map_or(&[], Vec::as_slice),
-        dependencies,
+        (dependencies, &texts(row, "dependency_needs")),
         &Map::new(),
     )?;
     mark_done(db, uuid)?;
@@ -1048,38 +1048,26 @@ pub(crate) fn add_comment(
     Ok(())
 }
 
-/// Make the criteria and dependency rows of the task `uuid` the ones `criteria` and `dependencies` list, `marks` naming
-/// the kind and source of a dependency by its lowercased key.
+/// The texts the row's `name` list holds.
+pub(crate) fn texts(row: &Map<String, Value>, name: &str) -> Vec<String> {
+    row.get(name)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.as_str().map(str::to_owned))
+        .collect()
+}
+
+/// Make the criteria, dependency and criterion wait rows of the task `uuid` the ones `criteria`, `dependencies` and
+/// `needs` list, `marks` naming the kind and source of a dependency by its lowercased key.
 pub(crate) fn child_rows(
     db: &Connection,
     uuid: &str,
     criteria: &[Value],
-    dependencies: &[String],
+    (dependencies, needs): (&[String], &[String]),
     marks: &Map<String, Value>,
 ) -> rusqlite::Result<()> {
-    let mut kept = Vec::new();
-    for item in criteria {
-        db.prepare_cached(
-            "INSERT INTO task_criteria (task_id, kind, n, text, checked, evidence, id) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (task_id, kind, n) DO UPDATE SET \
-             text = excluded.text, checked = excluded.checked, evidence = excluded.evidence",
-        )?
-        .execute(params![
-            uuid,
-            item["kind"].as_str(),
-            item["n"].as_i64(),
-            item["text"].as_str(),
-            truthy(&item["checked"]),
-            item["evidence"].as_str().unwrap_or_default(),
-            Uuid::now_v7().to_string(),
-        ])?;
-        kept.push(json!([item["kind"], item["n"]]));
-    }
-    db.execute(
-        "DELETE FROM task_criteria WHERE task_id = ?1 AND (kind, n) NOT IN \
-         (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?2))",
-        params![uuid, to_text(&kept)],
-    )?;
+    criterion_rows::save_criteria(db, uuid, criteria)?;
     let mut targets: Vec<(String, Option<&Value>)> = Vec::new();
     for name in dependencies {
         if let Some(target) = board::found(db, name)?
@@ -1114,5 +1102,6 @@ pub(crate) fn child_rows(
          (SELECT value FROM json_each(?2))",
         params![uuid, to_text(&kept)],
     )?;
+    criterion_rows::save_waits(db, uuid, needs)?;
     Ok(())
 }

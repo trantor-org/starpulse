@@ -23,7 +23,7 @@ from sqlalchemy import (
     type_coerce,
 )
 
-from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, dependencies, tasks
+from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, criterion_waits, dependencies, tasks
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.tables import milestones, task_links
 
@@ -42,6 +42,21 @@ def dependency_keys(task: str) -> str:
 
 #: A Task's dependencies as a list of keys, read in the statement that reads the Task.
 DEPENDENCIES = type_coerce(literal_column(dependency_keys(f'"{tasks.name}"."id"')), JSON).label("dependencies")
+
+
+def dependency_needs(task: str) -> str:
+    """The SQL of the JSON array of the `KEY#K` criteria the Task stored under the id `task` waits for, each `K` the
+    number its criterion has now."""
+    return (
+        f'(SELECT json_group_array(target."key" || \'#\' || c."n" ORDER BY d."n", c."n") '
+        f'FROM "{dependencies.name}" AS d JOIN "{tasks.name}" AS target ON target."id" = d."depends_on_task_id" '
+        f'JOIN "{criterion_waits.name}" AS w ON w."task_dependency_id" = d."id" '
+        f'JOIN "{criteria.name}" AS c ON c."id" = w."task_criterion_id" WHERE d."task_id" = {task})'
+    )
+
+
+#: A Task's criterion waits, read in the statement that reads the Task.
+DEPENDENCY_NEEDS = type_coerce(literal_column(dependency_needs(f'"{tasks.name}"."id"')), JSON).label("dependency_needs")
 
 
 def dependency_marks(task: str) -> str:
@@ -136,7 +151,7 @@ SUMMARY = (
     tasks.c.aliases,
     tasks.c.actor_memory,
     type_coerce(literal_column(dependency_marks(f'"{tasks.name}"."id"')), JSON).label("dependency_kinds"),
-    tasks.c.dependency_needs,
+    DEPENDENCY_NEEDS,
     tasks.c.model,
     tasks.c.effort,
     tasks.c.impact,

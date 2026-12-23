@@ -4,7 +4,9 @@ Pure text and data, no I/O and no board state: `native` composes it with the His
 """
 
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from functools import cache
 from typing import TYPE_CHECKING, Any
@@ -326,6 +328,25 @@ def _set_text(body: str, field: str, value: Any) -> str:
     return _marked(body, f"SECTION:{name}", heading, f"\n{text}\n", after="\n")
 
 
+#: The checklist numbers the write in hand gave items sent without one, by field: such an item is new unless its text
+#: says which it was.
+_NUMBERED: ContextVar[dict[str, set[int]] | None] = ContextVar("checklist_numbers", default=None)
+
+
+@contextmanager
+def numbering() -> Generator[None]:
+    """Keep the numbers the block's edits give, for `numbered` to answer."""
+    token = _NUMBERED.set({})
+    try:
+        yield
+    finally:
+        _NUMBERED.reset(token)
+
+
+def numbered(field: str) -> set[int]:
+    return (_NUMBERED.get() or {}).get(field, set())
+
+
 def _set_items(task: str, body: str, field: str, value: Any) -> str:
     """`body` with the checklist `field` set to `value`: an item with a number keeps it and one without takes the next
     after the highest number given, so a list given without numbers is numbered from 1."""
@@ -343,10 +364,14 @@ def _set_items(task: str, body: str, field: str, value: Any) -> str:
         raise ValueError(f"{task} has no {heading} item #{unknown[0]}")
     following = max((item["n"] for item in value if "n" in item), default=0)
     lines = []
+    given = set()
     for item in value:
         if "n" not in item:
             following += 1
+            given.add(following)
         lines.append(f"- [{'x' if item['checked'] else ' '}] #{item.get('n', following)} {item['text'].strip()}\n")
+    if (held := _NUMBERED.get()) is not None:
+        held[field] = given
     return _marked(body, marker, heading, "\n" + "".join(lines), after="")
 
 

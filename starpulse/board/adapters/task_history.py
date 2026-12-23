@@ -20,6 +20,7 @@ from uuid import uuid4
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
+from starpulse.board.adapters.native_record import numbered
 from starpulse.board.model import lane_writes
 from starpulse.board.model.cells import keyed
 from starpulse.board.model.markdown import ARCHIVED_PREFIX
@@ -180,16 +181,42 @@ def _freeze_events(before: Record, after: Record) -> list[Event]:
     return ([("TaskUnfrozen", was)] if was else []) + ([("TaskFrozen", now)] if now else [])
 
 
+def _continued(old: list[dict[str, Any]], new: list[dict[str, Any]], given: set[int]) -> list[int | None]:
+    """The number each criterion of `new` had in `old`, None for a new one: the one of its number and text, else of its
+    text, else of its number when the writer sent that number (one of `given` it did not)."""
+    free = {held["n"]: held["text"] for held in old}
+    was: list[int | None] = [None] * len(new)
+    for same in (
+        lambda entry, n: n == entry["n"] and free[n] == entry["text"],
+        lambda entry, n: free[n] == entry["text"],
+        lambda entry, n: n == entry["n"] and n not in given,
+    ):
+        for at, entry in enumerate(new):
+            if was[at] is None and (found := next((n for n in free if same(entry, n)), None)) is not None:
+                was[at] = found
+                del free[found]
+    return was
+
+
+def _relisted(before: Record, after: Record) -> list[dict[str, Any]]:
+    """`after`'s criteria as the fold keeps them, each naming the number it had in `before`."""
+    old, new = _criteria(before), _criteria(after)
+    was = [n for kind, key in _KINDS.items() for n in _continued(old[kind], new[kind], numbered(key))]
+    return [item | {"was": n} for item, n in zip(_fold_criteria(after), was, strict=True)]
+
+
 def _criteria_events(before: Record, after: Record) -> list[Event]:
     """The criterion Events from `before` to `after`; a criterion changed any other way is one whole-list field edit."""
     events: list[Event] = []
     old, new = _criteria(before), _criteria(after)
     for kind in _KINDS:
         kept, items = old[kind], new[kind]
-        grown = len(items) >= len(kept) and all(a["text"] == b["text"] for a, b in zip(kept, items, strict=False))
-        numbered = all(item["n"] == index for index, item in enumerate(items, start=1))
-        if not (grown and numbered):
-            return [("FieldsEdited", {"changes": {"criteria": _fold_criteria(after)}})]
+        grown = len(items) >= len(kept) and all(
+            (a["n"], a["text"]) == (b["n"], b["text"]) for a, b in zip(kept, items, strict=False)
+        )
+        contiguous = all(item["n"] == index for index, item in enumerate(items, start=1))
+        if not (grown and contiguous):
+            return [("FieldsEdited", {"changes": {"criteria": _relisted(before, after)}})]
         for old_item, item in zip(kept, items, strict=False):
             if bool(old_item.get("checked")) != bool(item.get("checked")):
                 events.append(
@@ -706,7 +733,8 @@ class TaskHistory:
                 )
                 for n, event in enumerate(new, 1)
             ]
-            children = deepcopy((row["criteria"], row["dependencies"], row["dependency_kinds"]))
+            child_fields = ("criteria", "dependencies", "dependency_kinds", "dependency_needs")
+            children = deepcopy([row[name] for name in child_fields])
             folding: dict[str, tuple[Row | None, int]] = {uuid: ({**row, "comments": []}, seq)}
             fold_into(appended, folding, lambda _: (None, 0), states=state_index(db, TASK_MACHINE))
         folded = folding[uuid][0]
@@ -730,7 +758,7 @@ class TaskHistory:
             events=[(event.type, event.payload) for event in appended],
             fields=_fields(appended),
             comments=[{**note(event), "at": stamp} for event in appended if event.type == "CommentAdded"],
-            children=(folded["criteria"], folded["dependencies"], folded["dependency_kinds"]) != children,
+            children=[folded[name] for name in child_fields] != children,
             moved=None if folded["state"] == row["state"] else {"lane": folded["state_key"], "status": folded["state"]},
             phase=self._writer.restates(row, folded),
             archived=archived,

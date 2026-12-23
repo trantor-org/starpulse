@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 
 use crate::board::{self, Stored};
 use crate::create::{
-    DOCUMENTS, NUMBERS, TEXTS, add_comment, child_rows, mark_done, newest, raise, state_of,
+    DOCUMENTS, NUMBERS, TEXTS, add_comment, child_rows, mark_done, newest, raise, state_of, texts,
 };
 use crate::events;
 use crate::guard::{Config, Rules, Task};
@@ -254,17 +254,15 @@ impl SaveTask {
     /// Make the task's criteria and dependency rows the ones its row lists.
     fn save_children(&self, db: &Transaction, uuid: &str) -> Result<(), Stop> {
         let listed = |name: &str| self.row.get(name).and_then(Value::as_array);
-        let dependencies: Vec<String> = listed("dependencies")
-            .into_iter()
-            .flatten()
-            .filter_map(|name| name.as_str().map(str::to_owned))
-            .collect();
         let marks = self.row.get("dependency_kinds").and_then(Value::as_object);
         child_rows(
             db,
             uuid,
             listed("criteria").map_or(&[], Vec::as_slice),
-            &dependencies,
+            (
+                &texts(&self.row, "dependencies"),
+                &texts(&self.row, "dependency_needs"),
+            ),
             marks.unwrap_or(&Map::new()),
         )?;
         Ok(())

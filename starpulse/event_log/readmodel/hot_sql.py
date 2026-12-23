@@ -18,9 +18,10 @@ from starpulse.event_log.readmodel.queries import (
     CARD,
     dependency_keys,
     dependency_marks,
+    dependency_needs,
 )
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
-from starpulse.event_log.readmodel.tables import criteria, dependencies, tasks
+from starpulse.event_log.readmodel.tables import criteria, criterion_waits, dependencies, tasks
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.tables import UtcDateTime, epoch_sql, iso_epoch_sql, iso_sql, stored, task_links
 
@@ -85,6 +86,8 @@ def _named(field: str) -> str:
         return f'{dependency_keys(_column("uuid"))} AS "dependencies"'
     if field == "dependency_kinds":
         return f'{dependency_marks(_column("uuid"))} AS "dependency_kinds"'
+    if field == "dependency_needs":
+        return f'{dependency_needs(_column("uuid"))} AS "dependency_needs"'
     return f'{_column(field)} AS "{field}"'
 
 
@@ -220,10 +223,9 @@ def _card_dependencies(shape: Shape) -> str:
     fixed = {
         "kind": "upper(dependency.kind)",
         "criterion": (
-            f"(SELECT CAST(substr(need.value, instr(need.value, '#') + 1) AS INTEGER) "
-            f"FROM json_each({_column('dependency_needs')}) AS need "
-            f"WHERE lower(substr(need.value, 1, instr(need.value, '#'))) = lower(dependency.value) || '#' "
-            f"ORDER BY need.key LIMIT 1)"
+            f'(SELECT min(c."n") FROM "{criterion_waits.name}" AS w '
+            f'JOIN "{criteria.name}" AS c ON c."id" = w."task_criterion_id" '
+            f'WHERE w."task_dependency_id" = dependency."link")'
         ),
         "question": "NULL",
         "source": "dependency.source",
@@ -237,7 +239,7 @@ def _card_dependencies(shape: Shape) -> str:
     item = "json_object(" + ", ".join(f"{_q(key)}, {part(name, sub)}" for key, name, sub in shape) + ")"
     rows = (
         f'SELECT target."key" AS "value", {_column("uuid", "target")} AS "uuid", d."n" AS "n", d."kind" AS "kind", '
-        f'd."source" AS "source", d."done" AS "done" '
+        f'd."source" AS "source", d."done" AS "done", d."id" AS "link" '
         f'FROM "{dependencies.name}" AS d JOIN {_T} AS target ON target."id" = d."depends_on_task_id" '
         f'WHERE d."task_id" = {_column("uuid")}'
     )

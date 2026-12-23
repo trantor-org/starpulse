@@ -135,6 +135,8 @@ class Criterion(TypedDict):
     text: str
     checked: StrictBool
     evidence: str
+    #: The number this item had before the edit that lists it, None for a new one; absent: its number is unchanged.
+    was: NotRequired[int | None]
 
 
 class Comment(TypedDict):

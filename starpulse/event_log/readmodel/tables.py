@@ -83,11 +83,10 @@ tasks = Table(
     Column("updated_by", String, nullable=False, server_default=""),
     Column("caused_by", String, nullable=True),
     Column("frozen", JSON, nullable=True),
-    #: A Task's creation answers, the dependency needs it holds, its actor's memory and its aliases.
+    #: A Task's creation answers, its actor's memory and its aliases.
     Column("adr_needed", Text, nullable=False, server_default=""),
     Column("duplicate_search", Text, nullable=False, server_default=""),
     Column("duplicate_resolution", Text, nullable=False, server_default=""),
-    Column("dependency_needs", JSON, nullable=False, server_default="[]"),
     Column("actor_memory", JSON, nullable=False, server_default="{}"),
     Column("aliases", JSON, nullable=False, server_default="[]"),
     #: How many times a plan was rewritten after work began: each `PlanRevised` takes the next number.
@@ -274,6 +273,19 @@ dependencies = Table(
     Column("source", String, nullable=True),
     UniqueConstraint("task_id", "depends_on_task_id"),
     Index("ix_task_dependencies_depends_on", "depends_on_task_id"),
+)
+
+#: One row per acceptance criterion a Task waits for, beside the dependency it narrows. The criterion is named by its
+#: `id`, so the wait follows it whatever number it takes. A criterion that goes takes every row of its dependency with
+#: it, so that dependency waits on the whole task again.
+criterion_waits = Table(
+    "task_criterion_waits",
+    metadata,
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column("task_dependency_id", String, ForeignKey(dependencies.c.id, ondelete="CASCADE"), nullable=False),
+    Column("task_criterion_id", String, ForeignKey(criteria.c.id, ondelete="CASCADE"), nullable=False),
+    UniqueConstraint("task_dependency_id", "task_criterion_id"),
+    Index("ix_task_criterion_waits_criterion", "task_criterion_id"),
 )
 
 #: The highest number each task key prefix has issued, the prefix in lower case: a new task takes the next, so a number a
