@@ -127,6 +127,8 @@ class PostEventAction(_Request):
     kind: Literal["post_event"]
     machine: Text
     event: Text
+    wake_holder: bool = True
+    """False for a board move out of Review that neither messages, resumes nor starts the task's holder."""
 
 
 class SetTaskFieldAction(_Request):

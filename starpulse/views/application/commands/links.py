@@ -14,7 +14,7 @@ from starpulse.contracts.api.dto.errors import InvalidBody
 from starpulse.contracts.api.dto.requests import LinkAsk
 from starpulse.event_log import link_events
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.pulls.ports.forge import Changes, ForgeReads, PullMissing
+from starpulse.pulls.ports.forge import Changes, PullMissing, StandingReads
 from starpulse.views.application.commands.guard import EDIT_LOCK, held_task, not_held
 lazy from starpulse.sessions.identity import same_session
 
@@ -64,7 +64,7 @@ def _target(request: LinkAsk, forges: Forges) -> ChangeRef:
     raise LinkRefused("unrecognised-url", {"error": "; ".join(reasons), "url": request.url, "adapters": list(forges)})
 
 
-def _require_open(named: ChangeRef, ref: str, pulls: PullStore, reads: ForgeReads) -> None:
+def _require_open(named: ChangeRef, ref: str, pulls: PullStore, reads: StandingReads) -> None:
     """Raise `LinkRefused` for a pull request that is missing or merged. The store (webhook deliveries of a linked pull
     request) answers, and the forge is read once only for one the store lacks, as every pull request is before a task
     links it."""
@@ -73,7 +73,7 @@ def _require_open(named: ChangeRef, ref: str, pulls: PullStore, reads: ForgeRead
         merged = records[0]["state"] == "MERGED"
     else:
         try:
-            merged = reads.verdicts(repo, int(number)).state == "merged"
+            merged = reads.standing(repo, int(number)).state == "merged"
         except PullMissing:
             raise LinkRefused(
                 "pull-missing", {"error": f"{ref} is a pull request GitHub does not know", "ref": ref}
@@ -88,13 +88,13 @@ def _require_open(named: ChangeRef, ref: str, pulls: PullStore, reads: ForgeRead
         )
 
 
-def _head_branch(named: ChangeRef, pulls: PullStore, reads: ForgeReads) -> str:
+def _head_branch(named: ChangeRef, pulls: PullStore, reads: StandingReads) -> str:
     """The head branch of the pull request `named`, from the store, else read from the forge; empty when neither says."""
     repo, _, number = named.id.rpartition(":")
     if (records := pulls.find(repo=repo, number=int(number))) and (branch := records[0]["verdict"]["branch"]):
         return str(branch)
     try:
-        return reads.verdicts(repo, int(number)).head_branch
+        return reads.standing(repo, int(number)).head_branch
     except OSError:
         return ""
 
@@ -164,7 +164,7 @@ def _release(
     tasks: ReadModel,
     links: TaskLinks,
     pulls: PullStore,
-    reads: ForgeReads,
+    reads: StandingReads,
     live: Live,
 ) -> bool:
     """Whether the `delivers` link of `named` was taken off the task of UUID `owner` for the task `asker`: only when the
@@ -191,7 +191,7 @@ def write_link(
     links: TaskLinks,
     pulls: PullStore,
     forges: Forges,
-    reads: ForgeReads,
+    reads: StandingReads,
     live: Live,
 ) -> dict[str, Any]:
     """The link `request` asks for the task `token` names, written now or already stored; raises `LinkRefused`."""
@@ -249,7 +249,7 @@ def answer_link(
     links: TaskLinks,
     pulls: PullStore,
     forges: Forges,
-    reads: ForgeReads,
+    reads: StandingReads,
     live: Live,
 ) -> tuple[str, str, dict[str, Any]]:
     """The answer to the link ask `ask` (a `link-requested` entry's fields): the event it is published as, the task key it

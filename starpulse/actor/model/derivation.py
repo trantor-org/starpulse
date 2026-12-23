@@ -986,18 +986,18 @@ def deps_done_asked(facts: TaskFacts, agent: Agent) -> Held:
 
 
 def deadline(facts: TaskFacts, agent: Agent) -> tuple[float, str] | None:
-    """When the task's service level expectation ends, in epoch seconds, and what it is counted from; None while the
-    task is exempt (gated only on dependencies, each still In Progress or Review) or has no entry time.
-    The SLE is the latest `expect_by` plus the lane's grace days, else its days from entering the lane."""
-    if not (since := entered(agent)):
+    """When the task's service level expectation ends, in epoch seconds, and what it is counted from: the latest
+    `expect_by` plus the lane's grace days. None when the task declares no date, is exempt (gated only on dependencies,
+    each still In Progress or Review) or has no entry time."""
+    if not entered(agent):
         return None
     if not start_criteria.waits(agent["start_criteria"]) and moving(facts, agent):
         return None
     dates = [stamp for stamp in map(epoch, start_criteria.expect_dates(agent["start_criteria"])) if stamp]
     sle = facts.sle(agent["state"])
-    if dates:
-        return max(dates) + sle["grace_days"] * DAY_S, f"expect_by {stamp(max(dates))} plus {sle['grace_days']} days"
-    return since + sle["days"] * DAY_S, f"{sle['days']} days from entering Waiting"
+    if not dates:
+        return None
+    return max(dates) + sle["grace_days"] * DAY_S, f"expect_by {stamp(max(dates))} plus {sle['grace_days']} days"
 
 
 def moving(facts: TaskFacts, agent: Agent) -> bool:

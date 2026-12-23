@@ -8,7 +8,7 @@ from starpulse.github.adapters.outbound.rest import GitHubError, Transport
 from starpulse.github.model.checks import rollup
 from starpulse.github.model.events import Fact, cloudevent
 from starpulse.github.ports.events import Ingest, Links
-from starpulse.pulls.model.verdicts import ReviewThread, Verdicts
+from starpulse.pulls.model.verdicts import ReviewThread, Standing, Verdicts
 from starpulse.pulls.ports.forge import PullMissing
 
 __all__ = ["GitHubReads"]
@@ -32,6 +32,12 @@ def _thread(comment: dict[str, Any]) -> ReviewThread:
     return ReviewThread(str(comment["fullDatabaseId"]), author["login"] + bot if author else None)
 
 
+def _state(pull: dict[str, Any]) -> Literal["open", "merged", "closed"]:
+    if pull.get("merged"):
+        return "merged"
+    return "open" if pull["state"] == "open" else "closed"
+
+
 class GitHubReads:
     """Reads over `transport`, signed in with a token that can read rules, check runs, statuses and pull requests. A
     refused or unreachable read, or an ingest that refuses the end, raises, so the caller asks again."""
@@ -40,19 +46,19 @@ class GitHubReads:
         self._transport, self._ingest, self._links = transport, ingest, links
         self._reader = reader or GitHubReader(transport)
 
+    def standing(self, repo: str, number: int) -> Standing:
+        pull = self._pull(repo, number)
+        self._post_end(repo, number, pull)
+        return Standing(_state(pull), pull["head"].get("ref", ""))
+
     def verdicts(self, repo: str, number: int) -> Verdicts:
-        try:
-            pull = self._reader.pull(repo, number)
-        except GitHubError as error:
-            if error.status == 404:
-                raise PullMissing(f"{repo}#{number}") from error
-            raise
+        pull = self._pull(repo, number)
         sha = pull["head"]["sha"]
         required = self._reader.required(repo, pull["base"]["ref"])
         results = self._reader.results(repo, sha, required)
-        merged = bool(pull.get("merged"))
+        state = _state(pull)
         found = Verdicts(
-            state="merged" if merged else "open" if pull["state"] == "open" else "closed",
+            state=state,
             draft=bool(pull.get("draft")),
             head_sha=sha,
             head_branch=pull["head"].get("ref", ""),
@@ -60,12 +66,20 @@ class GitHubReads:
             settled="pending" not in {results.get(name, "pending") for name in required},
             conflict=_CONFLICT[pull.get("mergeable")],
             threads=self._threads(repo, number),
-            merge_commit=pull.get("merge_commit_sha") if merged else None,
+            merge_commit=pull.get("merge_commit_sha") if state == "merged" else None,
             merged_at=pull.get("merged_at"),
             base_branch=pull["base"]["ref"],
         )
-        self._post_end(repo, number, pull, found)
+        self._post_end(repo, number, pull)
         return found
+
+    def _pull(self, repo: str, number: int) -> dict[str, Any]:
+        try:
+            return self._reader.pull(repo, number)
+        except GitHubError as error:
+            if error.status == 404:
+                raise PullMissing(f"{repo}#{number}") from error
+            raise
 
     def _threads(self, repo: str, number: int) -> tuple[ReviewThread, ...]:
         owner, name = repo.split("/")
@@ -82,13 +96,14 @@ class GitHubReads:
                 return tuple(unresolved)
             after = page["pageInfo"]["endCursor"]
 
-    def _post_end(self, repo: str, number: int, pull: dict[str, Any], found: Verdicts) -> None:
+    def _post_end(self, repo: str, number: int, pull: dict[str, Any]) -> None:
         """Post the merge or the close a pull request linked to a task has, keyed as `events.facts_of` keys the delivery."""
-        if found.state == "merged" and found.merge_commit:
-            fact = Fact("PR_MERGED", repo, number, found.merge_commit)
-        elif found.state == "closed":
-            stamp = pull.get("closed_at")
-            fact = Fact("PR_CLOSED", repo, number, f"{found.head_sha}@{stamp}" if stamp else found.head_sha)
+        state = _state(pull)
+        if state == "merged" and (merge_commit := pull.get("merge_commit_sha")):
+            fact = Fact("PR_MERGED", repo, number, merge_commit)
+        elif state == "closed":
+            sha, stamp = pull["head"]["sha"], pull.get("closed_at")
+            fact = Fact("PR_CLOSED", repo, number, f"{sha}@{stamp}" if stamp else sha)
         else:
             return
         if (task := self._links.task_for(repo, number)) is None:

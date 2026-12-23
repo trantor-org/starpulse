@@ -3,7 +3,15 @@
 from dataclasses import dataclass
 from typing import Literal
 
-__all__ = ["ReviewThread", "Verdicts"]
+__all__ = ["ReviewThread", "Standing", "Verdicts"]
+
+
+@dataclass(frozen=True)
+class Standing:
+    """Where one pull request stands, without its verdicts."""
+
+    state: Literal["open", "merged", "closed"]
+    head_branch: str
 
 
 @dataclass(frozen=True)

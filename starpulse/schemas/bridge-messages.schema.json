@@ -78,6 +78,12 @@
           "description": "The task's type (`bug`, `story`); empty when it has none.",
           "title": "Type",
           "type": "string"
+        },
+        "quiet": {
+          "default": false,
+          "description": "Whether the sessions holding the task are not told of the move.",
+          "title": "Quiet",
+          "type": "boolean"
         }
       },
       "required": [

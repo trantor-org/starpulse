@@ -8,9 +8,10 @@ A move of the session's task to a finished lane never reaches the session: posti
 ending session busy, and resuming an exited one would revive it. The task actor ends the session (`[bridge] end`);
 this route runs no end. The registration of a session that ended is removed by `forget_ended`, which the subscriber runs after each lane move.
 
-A move to any other lane whose writer `[bridge] quiet_moves` names for that lane is acked with no line too, and a batch
-left with no line notifies nothing; `self` names the receiving session, matched through the same running-session records
-as a holder URL. Neither rule drops a move the session holds only through `board_subscribe`: it asked for each one.
+A move to any other lane whose writer `[bridge] quiet_moves` names for that lane, or one its entry marks `quiet` (a
+policy's `post_event` with `wake_holder` false), is acked with no line too, and a batch left with no line notifies
+nothing; `self` names the receiving session, matched through the same running-session records as a holder URL. None of
+these rules drops a move the session holds only through `board_subscribe`: it asked for each one.
 
 An event the session already received is acked with no line: the server redelivers one whose ack was lost, and a
 resume wake heard again would start a turn with nothing to do. What each session heard is kept in the `state` bucket, so a
@@ -191,7 +192,7 @@ def _quieted(
     fields = _moved_fields(event)
     if fields is None or _subscribed(event):
         return False
-    if roles.finished(fields.get("lane")):
+    if fields.get("quiet") or roles.finished(fields.get("lane")):
         return True
     writers = quiet.get(str(fields.get("lane")), ())
     if fields.get("actor") in writers:

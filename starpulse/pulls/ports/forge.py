@@ -7,7 +7,7 @@ from typing import Any, Protocol
 
 from starpulse.contracts.pull_urls import Changes
 from starpulse.pulls.model.pins import Commits
-from starpulse.pulls.model.verdicts import Verdicts
+from starpulse.pulls.model.verdicts import Standing, Verdicts
 
 __all__ = [
     "Branches",
@@ -20,6 +20,7 @@ __all__ = [
     "Patch",
     "PullMissing",
     "Record",
+    "StandingReads",
     "Version",
 ]
 
@@ -160,10 +161,18 @@ class ForgeState(Protocol):
 
 
 class ForgeReads(Protocol):
-    """What a settle or a link write asks of a forge: one pull request as it stands now."""
+    """What a settle asks of a forge: one pull request as it stands now."""
 
     def verdicts(self, repo: str, number: int) -> Verdicts:
         """The pull request's verdicts read from the forge now; raises `PullMissing` for one the forge does not know. An end the forge reports (a merge or a close) is also
         posted as its `pull-request` event under the id the forge's own delivery would have had, so a late delivery
         appends nothing."""
+        ...
+
+
+class StandingReads(Protocol):
+    """What a link write asks of a forge, which judges no check or thread."""
+
+    def standing(self, repo: str, number: int) -> Standing:
+        """The pull request's state and head branch alone; raises and posts an end as `ForgeReads.verdicts` does."""
         ...

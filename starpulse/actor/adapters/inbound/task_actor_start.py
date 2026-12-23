@@ -1,6 +1,7 @@
 """Room and launches: admission, policy starts, usage limits and the queue of tasks waiting for room."""
 
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -12,7 +13,7 @@ from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model.writes import locked
-from starpulse.event_log import start_requests, usage_limits
+from starpulse.event_log import lane_events, start_requests, usage_limits
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.stream import Unavailable
 
@@ -229,12 +230,13 @@ class StartMixin:
 
         self.queued(moment[0]["id"], act)
 
-    def policy_move(self: TaskActor, name: str, source: str, target: str, event: str) -> bool:
+    def policy_move(self: TaskActor, name: str, source: str, target: str, event: str, wake: bool) -> bool:
         """A policy's board `event` moving `name` from `source` to `target`, made by the one write as any move of the
-        actor's is; of these, only a send-back out of Review tells the holder. Say whether the task moved."""
+        actor's is; of these, only a send-back out of Review tells the holder, and with `wake` False no session is told
+        of the move. Say whether the task moved."""
 
-        with self._lock:
-            sent_back = self._feed.roles.has("review", source)
+        with self._lock, nullcontext() if wake else lane_events.quieted():
+            sent_back = wake and self._feed.roles.has("review", source)
             return self._write(
                 name,
                 target,

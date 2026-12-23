@@ -14,7 +14,9 @@ description or a holder.
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 from starpulse.event_log.wake import StopEvent
@@ -28,6 +30,17 @@ if TYPE_CHECKING:
 STREAM = "board:lanes"
 #: The actor of a change no write of the server recorded: the feed placed a lane nobody wrote through it.
 EXTERNAL_ACTOR = "external"
+_QUIET: ContextVar[bool] = ContextVar("quiet_lane_change", default=False)
+
+
+@contextmanager
+def quieted() -> Generator[None]:
+    """Mark each entry `change` makes inside as a move no session holding the task is notified of."""
+    token = _QUIET.set(True)
+    try:
+        yield
+    finally:
+        _QUIET.reset(token)
 
 
 def entry(task: BoardTask, at: float, actor: str = "", session: str = "", harness: str = "") -> dict[str, Any]:
@@ -50,8 +63,8 @@ def change(
     task: str, lane: str, at: float, actor: str = "", session: str = "", harness: str = "", kind: str = ""
 ) -> dict[str, Any]:
     """The fields of a lane entry of only the task, the lane, the time and the `actor`, `session`, `harness` and task
-    type (`kind`) where given."""
-    named = {"actor": actor, "session": session, "harness": harness, "type": kind}
+    type (`kind`) where given, and `quiet` inside `quieted`."""
+    named = {"actor": actor, "session": session, "harness": harness, "type": kind, "quiet": _QUIET.get()}
     return {"task": task, "lane": lane, "time": at, **{name: value for name, value in named.items() if value}}
 
 

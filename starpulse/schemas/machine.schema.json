@@ -158,15 +158,19 @@
         "initial": {"type": "boolean"},
         "final": {"type": "boolean"},
         "sle": {
-          "description": "The service level expectation of a lane that waits on `overdue`, in days: a task in it is overdue `days` after it entered the lane, or `grace_days` after its latest Start Criteria `expect_by`. A state without it takes the default.",
+          "description": "The service level expectation of a lane that waits on `overdue`, in days: a task in it is overdue `grace_days` after its latest Start Criteria `expect_by`, and one that declares no date never is. A state without it takes the default.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["days", "grace_days"],
+          "required": ["grace_days"],
           "properties": {
-            "days": {"type": "integer", "minimum": 1},
+            "days": {
+              "description": "Ignored. Accepted so a stored definition version that names it still compiles.",
+              "type": "integer",
+              "minimum": 1
+            },
             "grace_days": {"type": "integer", "minimum": 1}
           },
-          "default": {"days": 7, "grace_days": 2}
+          "default": {"grace_days": 2}
         },
         "hidden": {
           "description": "Whether no lane, count or scheduler sees the state: its tasks are in no column and hold no session slot, and a hidden state need not be initial or final. It may still declare a role, which the engine does not look for there.",

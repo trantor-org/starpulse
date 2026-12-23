@@ -306,7 +306,7 @@ notifies the session's harness (`starpulse/sessions/ports/notify.py`). Claude Co
 Before it notifies, the bridge drops the lane moves `[bridge] quiet_moves` names, by destination lane and writer (the
 move's `actor`, or `self` for a move the receiving session wrote, its URL and local ids read as one), and acknowledges a
 batch left empty without notifying or resuming anyone. The subjects stay published, so a consumer's newest-per-subject
-start still reads the latest move. With no table every move is delivered. A move the session holds only through `board_subscribe`, on a task it has no claim
+start still reads the latest move. With no table every move is delivered. A move made by a policy's `post_event` with `wake_holder` false is quiet whatever the table says: its entry carries `quiet`. A move the session holds only through `board_subscribe`, on a task it has no claim
 on, is delivered whatever its lane or writer. A deployment quiets the moves its holders take
 no action on (a move it wrote itself, a merge's Done, a green PR's Review) and keeps the ones that take work from a
 holder or hand it back, such as an operator's close or a red PR's return to the working lane.
@@ -1307,8 +1307,8 @@ move the machine declares. For a task in a state with `waits`, the first fact th
 - `owner_stale`: the task's `source` starts with `[board.actor] owner_source`, no open task lists it in `dependencies`, and `repo`'s `main` passes every required check (`MainGreen`: the head commit's required checks roll up to passed; a pass is cached per commit, any other read is retried after 60 seconds, and a failed read reads as not green). A red or pending `main` closes nothing, because the check logs do not say which failure signature `main` still hits. A Ready state maps it to `CLOSE`, and the closing note names the green commit.
 - `criteria_met`: an event the task is parked on arrived (below) and no dependency is open. The move marks every `event` Start Criteria met, the unheard ones too, so no later answered `wait` parks on them.
 - `overdue`: a Waiting task is past its service level expectation, which the lane's state declares as
-  `sle: {days, grace_days}` (default 7 and 2): `days` from the lane's `entered` time, or `grace_days` past the latest
-  `expect_by` its Start Criteria declare (an ISO date or timestamp; one with no zone is UTC).
+  `sle: {grace_days}` (default 2): `grace_days` past the latest `expect_by` its Start Criteria declare (an ISO date or
+  timestamp; one with no zone is UTC). A task that declares no date is never overdue, however long it waits.
   A task gated only on dependencies is exempt while every open dependency is in the working or review lane. A state
   lists it last, so a gate that holds wins, and maps it to a move into the attention lane; the actor sets the task's
   ask to the age, the SLE and the gate, the blocker, the options and the question the operator answers. The gate names the open
