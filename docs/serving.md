@@ -388,8 +388,8 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 ### Version 1
 
 `/api/v1` is served beside the unversioned routes and listed in the same document. It holds `GET /api/v1/board`, `/doctor`, `/health`,
-`/harnesses`, `/sessions`, `/scheduler`, `/tasks` and `/tasks/{id}`, `PATCH /api/v1/harnesses`, and `POST /api/v1/tasks/{id}:start`
-and `:restart`; the other resources are under `/api` only. It follows
+`/harnesses`, `/sessions`, `/scheduler`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves` and `/spend`, `PATCH /api/v1/harnesses`,
+and `POST /api/v1/tasks/{id}:start` and `:restart`; the other resources are under `/api` only. It follows
 [Google's AIPs](https://google.aip.dev/), with named exceptions. Where it differs from the unversioned route:
 
 - `board` answers `{taskPrefix, roles}`, with no `views`.
@@ -414,6 +414,11 @@ and `:restart`; the other resources are under `/api` only. It follows
   archived ones; a task done long ago and not archived is read by name.
 - `tasks` with `Accept: text/event-stream` and `from` takes the same `filter` and sends each change as
   `{position, id, event, card}`: `id` the task's UUID, `card` its `BASIC` view.
+- `tasks/{id}/rows` answers `{position, rows, nextPageToken, totalSize}`, the board's row first, then by machine. It takes
+  `pageSize` (default 50, at most 250), `pageToken` (of the same `filter`) and `filter`, which compares `machine`, `id`,
+  `title`, `model`, `task`, `state` or `active` as the `sessions` filter does.
+- `tasks/{id}/moves` answers as the unversioned route does. `tasks/{id}/spend` answers `{items}` with each phase's names in
+  camelCase (`cacheRead`, `backgroundModels`, `taskWte`).
 - A server that is not ready refuses `health` with reason `NOT_READY`, its `components` in the `metadata`.
 - `tasks/{id}:start` and `:restart` take the unversioned bodies and answer 202 `{id, key}` (the task's UUID and key) once the task
   actor has been handed the request. `:restart` refuses as `/restart` does, then the actor posts the checkpoint comment, stops the
