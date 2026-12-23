@@ -36,7 +36,6 @@ from starpulse.event_log import machine_refs
 from starpulse.event_log.event_log import WAL_SIZE_LIMIT, queue_event, store_engine
 from starpulse.event_log.lane_import import Change
 from starpulse.event_log.migrate import require_migrated
-from starpulse.event_log.pinned import connected
 from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store.machine_registry import TASK_MACHINE
@@ -467,12 +466,6 @@ class HistoryStore:
         """`{at, by}` of the task's creation, `by` the session its `created_by` names; None for a task with no row."""
         with self.engine.connect() as db:
             return _creation(rows.creation_facts(db, task))
-
-    def own_facts(self, task: str) -> dict[str, Any]:
-        """The task's `planRevisions` and `stateTimes`, from one read of its row."""
-        with connected(self.engine) as db:
-            revisions, times = rows.history_facts(db, task)
-        return {"planRevisions": revisions, "stateTimes": times}
 
     def sessions(self, tasks: Iterable[str]) -> dict[str, list[dict]]:
         """Each task's `{session, pinned_at}` for each session a claim pinned to it, once, at its first pin, oldest first."""

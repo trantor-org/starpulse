@@ -74,11 +74,12 @@ def _argv(template: tuple[str, ...], values: _Values, extra: Sequence[str]) -> l
 
 
 def _load_project(path: Path | None) -> Project:
-    """The `[project]` table alone, so a key elsewhere that only a newer release knows never refuses a step."""
+    """The `[project]` table alone, without its own keys this release does not know, so a key that only a newer
+    release knows, there or in another table, never refuses a step."""
     if path is None:
         return Project()
     raw = tomllib.loads(path.read_text()).get("project")
-    return Project() if raw is None else parse_project(raw)
+    return Project() if raw is None else parse_project(raw, ignore_unknown=True)
 
 
 def _superproject(directory: Path, name: str) -> Path | None:

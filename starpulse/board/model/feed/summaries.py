@@ -53,7 +53,8 @@ V1_FIELDS = _fields(
 )
 #: Those past them a caller names in `also`, as the Detail does: what other contexts write of a Task.
 OTHER_FIELDS = _fields(
-    "phase substate skill kind impact urgency finishedDependencies waitingForRoom worked sessionActivity",
+    "phase substate skill kind impact urgency finishedDependencies waitingForRoom worked sessionActivity planRevisions "
+    "stateTimes",
     skill=_fields("name states current next", next=_fields("kind name")),
     sessionActivity=_fields("state last_turn_at"),
 )

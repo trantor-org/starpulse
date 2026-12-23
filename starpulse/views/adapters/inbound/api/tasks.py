@@ -214,13 +214,10 @@ def _detail(api: Api, name: str) -> TaskDetail:
             raise reraised(status, stored)
         key, record, feed = stored["key"], stored["record"], api.feed
         past = history_key(key, feed)
-        own = history.own_facts(past)
         return TaskDetail.model_validate(
             from_json(feed.summaries(Selection(ids=[key]), 1, also=_DETAIL, worked=history.worked)[0])[0]
             | {
                 **owned_fields(record),
-                "planRevisions": own["planRevisions"],
-                "stateTimes": own["stateTimes"],
                 "rel": {
                     "pull_requests": task_pulls(feed.changes, api.services.pulls, feed.cited(key), feed.delivered(key)),
                     "sessions": session_tasks.links(history.engine, past),

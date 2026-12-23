@@ -102,11 +102,12 @@ def _tool(name: str, raw: object) -> DeclaredTool:
     return DeclaredTool(raw["description"], raw["schema"], argv)
 
 
-def parse_project(raw: object) -> Project:
-    """The `[project]` table a config has; the caller passes none for a config without one."""
+def parse_project(raw: object, *, ignore_unknown: bool = False) -> Project:
+    """The `[project]` table a config has; the caller passes none for a config without one. `ignore_unknown` skips
+    a key of the table itself that this release does not know; a tool's own entry stays strict."""
     if not isinstance(raw, dict):
         raise ProjectError("project: must be a table")
-    if unknown := sorted(raw.keys() - _KEYS):
+    if not ignore_unknown and (unknown := sorted(raw.keys() - _KEYS)):
         raise ProjectError(f"project: unknown key(s) {', '.join(unknown)}; known: {', '.join(sorted(_KEYS))}")
     table = raw.get("commands", {})
     if not isinstance(table, dict):
