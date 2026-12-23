@@ -63,6 +63,9 @@ MISS_TTL_S = 30.0
 """How long a session with no transcript stays unlooked-for."""
 RUNNING_MISS_TTL_S = 2.0
 """The same for a running session, whose transcript is about to appear."""
+ABSENT_MISS_TTL_S = 3600.0
+"""How long a miss stands for a session that runs no more: a transcript that never was would otherwise have every
+project listed again on the next read."""
 SNAPSHOT_TTL_S = 1.0
 """How long the session records read for one lookup serve the next: one wake's holder lookups share one read."""
 _MISSES: dict[tuple[Path, str], float] = {}
@@ -157,7 +160,8 @@ def _list_transcripts(
         return kept
 
 
-def transcript_path(root: Path, session: str) -> Path | None:
+def transcript_path(root: Path, session: str, *, miss_ttl: float = MISS_TTL_S) -> Path | None:
+    """`session`'s transcript under `root`, or None; a miss stands for `miss_ttl` seconds before it is looked for again."""
     if not SESSION_ID.fullmatch(session):
         return None
     key = (root, session)
@@ -165,12 +169,12 @@ def transcript_path(root: Path, session: str) -> Path | None:
     known = next(iter(kept[1].get(session, ())), None) if kept else None
     if known is not None and known.exists():
         return known
-    if known is None and _clock() < _MISSES.get(key, 0.0):
+    if known is None and (missed := _MISSES.get(key)) is not None and _clock() < missed + miss_ttl:
         return None
     listed, paths = _list_transcripts(root, session, known)
     path = next(iter(paths.get(session, ())), None)
     if path is None:
-        _MISSES[key] = listed + MISS_TTL_S
+        _MISSES[key] = listed
     return path
 
 
@@ -268,11 +272,13 @@ def _read_activity(root: Path, session: str, tail: int, mtime_ns: int, size: int
     return {"state": state, "last_turn_at": entry["timestamp"], **report}
 
 
-def session_activity(root: Path, session: str, *, now: float, tail: int = TAIL_BYTES) -> dict[str, Any] | None:
+def session_activity(
+    root: Path, session: str, *, now: float, tail: int = TAIL_BYTES, miss_ttl: float = MISS_TTL_S
+) -> dict[str, Any] | None:
     """`{"state": "idle", "last_turn_at", "idle_s"}` after a finished turn, `{"state": "working", "last_turn_at"}`
     mid-turn, each with the session's `last_report` when it has one; None when `session` names no transcript under
     `root` or none of its last `tail` bytes is a turn. The transcript is read once for each change of its mtime or size."""
-    path = transcript_path(root, session)
+    path = transcript_path(root, session, miss_ttl=miss_ttl)
     try:
         stat = path.stat() if path is not None else None
     except OSError:
@@ -521,13 +527,15 @@ def holder_activity(transcripts: Path, sessions: Path, assignee: str, *, now: fl
     URL of its bridge, with that local id as `session`; None when the holder is not a running session with a transcript."""
     session = local_id(sessions, assignee)
     listed = (kept := _LISTINGS.get(transcripts)) is not None and session in kept[1]
+    miss_ttl = MISS_TTL_S
     # a listed transcript needs no placing, so its record's scan and process lookup are not paid
-    if session and not listed and (record := record_of(sessions, session)) is not None:
-        _place(transcripts, session, record.get("cwd"))
-        key = (transcripts, session)  # its transcript may have appeared since a read missed it: look again sooner
-        if key in _MISSES:
-            _MISSES[key] = min(_MISSES[key], _MISSES[key] - MISS_TTL_S + RUNNING_MISS_TTL_S)
-    activity = session_activity(transcripts, session, now=now)
+    if session and not listed:
+        if (record := record_of(sessions, session)) is None:
+            miss_ttl = ABSENT_MISS_TTL_S
+        else:
+            _place(transcripts, session, record.get("cwd"))
+            miss_ttl = RUNNING_MISS_TTL_S  # its transcript may have appeared since a read missed it
+    activity = session_activity(transcripts, session, now=now, miss_ttl=miss_ttl)
     return activity and {**activity, "session": session}
 
 

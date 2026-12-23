@@ -1,7 +1,6 @@
 //! The named writes, each a typed record. A record of another shape is refused before the store is touched; each write
 //! judges its rules in its own transaction, so a refusal keeps nothing.
 
-use rusqlite::types::Type;
 use rusqlite::{ToSql, Transaction, params_from_iter};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
@@ -20,11 +19,11 @@ use crate::store::Cache;
 use crate::task_write::TaskWrite;
 use crate::upkeep::{DeclareMachines, DropMachineRows, Prune, PutGeometry, SettleOutbox};
 use crate::{
-    adapters, create, events, harness, history, links, preferences, pulls, runs, scheduler,
-    sessions,
+    adapters, create, events, harness, history, links, preferences, runs, scheduler, sessions,
 };
 
-pub(crate) use starpulse_engine::Stop;
+pub(crate) use starpulse_engine::{Stop, from_text, to_text};
+use starpulse_pulls::pulls;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -243,18 +242,6 @@ impl Write {
 
 fn typed<T: DeserializeOwned>(record: Value) -> Result<T, String> {
     serde_json::from_value(record).map_err(|error| error.to_string())
-}
-
-/// The value the JSON column `column` keeps; one that does not read fails the write, so nothing is written over it.
-pub(crate) fn from_text<T: DeserializeOwned>(column: usize, text: &str) -> rusqlite::Result<T> {
-    serde_json::from_str(text).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(column, Type::Text, Box::new(error))
-    })
-}
-
-/// The text a JSON column keeps; serializing a parsed value cannot fail.
-pub(crate) fn to_text<T: serde::Serialize>(value: &T) -> String {
-    serde_json::to_string(value).expect("a parsed value serializes")
 }
 
 /// Insert the row `key` names with `columns` under a new id, or set only those columns of the row already there.

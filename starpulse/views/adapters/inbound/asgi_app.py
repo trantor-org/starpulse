@@ -468,7 +468,7 @@ class PageApp:
         self._app.state.pump = self.pump  # and a stream writes its frames through this
 
     def prime(self) -> None:
-        """Answer the Star Map's opening reads once, so the first viewer of a server just started waits for no set-up."""
+        """Answer the page's opening reads once, so the first viewer of a server just started waits for no set-up."""
         prime(self._app.state.api)
 
     @contextlib.asynccontextmanager

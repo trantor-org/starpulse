@@ -21,7 +21,6 @@ mod milestones;
 mod notes;
 mod policies;
 mod preferences;
-mod pulls;
 mod relay;
 mod runner;
 mod runs;

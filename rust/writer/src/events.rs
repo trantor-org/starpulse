@@ -9,6 +9,8 @@ use serde_json::{Map, Value, json};
 use starpulse_engine::{NAMED, seconds};
 use uuid::Uuid;
 
+pub(crate) use starpulse_engine::outbox::queue;
+
 use crate::history;
 use crate::machines::{Drawn, Machines};
 use crate::runs;
@@ -28,29 +30,6 @@ const PINNED: [&str; 5] = [
     "DELIVER_STARTED",
     "DELIVER_FINISHED",
 ];
-
-/// Queue event `event_id` of `stream` for the relay to publish once committed; false when the outbox holds it
-/// still, so it is not queued again.
-pub(crate) fn queue<T: Serialize>(
-    transaction: &Transaction,
-    stream: &str,
-    event_id: &str,
-    fields: &T,
-) -> rusqlite::Result<bool> {
-    let queued = transaction
-        .prepare_cached(
-            "INSERT INTO event_outbox (id, seq, stream, event_id, fields, at) \
-             VALUES (?1, (SELECT coalesce(max(seq), 0) + 1 FROM event_outbox), ?2, ?3, ?4, \
-             strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') ON CONFLICT DO NOTHING",
-        )?
-        .execute(params![
-            Uuid::now_v7().to_string(),
-            stream,
-            event_id,
-            to_text(fields)
-        ])?;
-    Ok(queued == 1)
-}
 
 /// Queue the event and, when it is new, keep its history and place it: `[cursor, new]`. A history or placement that
 /// fails keeps none of its own rows and leaves the event queued, as the Python append does.

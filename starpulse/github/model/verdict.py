@@ -3,12 +3,15 @@
 A record of the adapter holds GitHub's fields and, under `said`, the verdict the machine events projected (None until one
 says something)."""
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from typing import Any
 
+import _starpulse_pulls
+
 from starpulse.contracts.stamps import iso_utc
-from starpulse.pulls.model.verdict import Verdict, verdict_said
+from starpulse.pulls.model.verdict import verdict_said
 from starpulse.pulls.model.verdicts import Verdicts
 
 __all__ = [
@@ -18,25 +21,16 @@ __all__ = [
     "bare_detail",
     "checks_verdict",
     "current",
-    "held_verdict",
     "judgeable",
     "opened",
     "told",
     "translated",
 ]
 
-_STATES = {"OPEN": "open", "CLOSED": "closed", "MERGED": "merged"}
 #: GitHub's `mergeable` answer as the verdict's `conflict`.
 CONFLICTS = {"MERGEABLE": "mergeable", "CONFLICTING": "conflicted"}
-_CHECKS = {"pass": "passed", "failing": "failed"}
 #: GitHub's answer about a head's required checks (its rollup state) as the verdict's `checks`.
 READ_CHECKS = {"passed": "passed", "failing": "failed", "pending": "pending"}
-
-
-def held_verdict(verdict: Mapping[str, Any], state: str, draft: bool) -> dict[str, Any]:
-    """`verdict` with the state and draft flag its record holds. A webhook or a read writes those on the record with no
-    machine event, so the events' verdict can trail them. A merge is final."""
-    return dict(verdict) if verdict["state"] == "merged" else {**verdict, "state": state.lower(), "draft": draft}
 
 
 def checks_verdict(
@@ -49,62 +43,17 @@ def checks_verdict(
     A record no result ever reached (`posted` None) is `failing` if a stored `required` check failed, else `pending`:
     the stored checks never name the base's required set, so only a result says `pass`; a result, even of another head,
     outvotes them."""
-    if state != "OPEN":
-        return checks
-    if not head:
-        return "pending"
-    if posted is None:
-        return "failing" if any(check["result"] == "failing" for check in required) else "pending"
-    if posted.get("sha") != head:
-        return "pending"
-    return {"passed": "pass", "failing": "failing"}.get(str(posted.get("state")), "pending")
+    return json.loads(_starpulse_pulls.checks_verdict(state, json.dumps([checks, head, posted, required])))
 
 
 def translated(record: Mapping[str, Any]) -> dict[str, Any]:
     """The verdict record of GitHub's record: the one its events projected, else the one GitHub's fields seed.
-    A merge is final. Short of one, the state and draft flag are GitHub's fields' (`held_verdict`): a delivery that saves
-    a merge, close or reopen ahead of its event leaves that event no pull request to apply to, and one that marks it ready
-    publishes no event, so the projected verdict never hears of it. No event names a base branch, and one can name a
-    head before a `PUSHED` names its branch, so those come from GitHub's fields too."""
-    if not (said := record.get("said")):
-        return _seeded(record)
-    branches = {"base": record["baseRefName"], "branch": said["branch"] or record.get("headRefName") or ""}
-    if said["state"] == "merged":
-        return said | branches
-    ended = {"merged_at": record["mergedAt"], "merge_commit": record["mergeSha"] or ""}
-    return held_verdict(said, record["state"], record["isDraft"]) | ended | branches
-
-
-def _seeded(record: Mapping[str, Any]) -> dict[str, Any]:
-    """The verdict of a record no event has judged yet: its checks are its head's rollup, and a failure is settled once
-    no required check is pending."""
-    checks = _CHECKS.get(
-        checks_verdict(
-            record["state"],
-            record["checks"],
-            record["headRefOid"],
-            record.get("rollup"),
-            record["requiredChecks"],
-        ),
-        "pending",
-    )
-    return Verdict.model_validate(
-        {
-            "state": _STATES[record["state"]],
-            "draft": record["isDraft"],
-            "head": record["headRefOid"],
-            "branch": record.get("headRefName") or "",
-            "base": record["baseRefName"],
-            "checks": checks,
-            "settled": checks == "passed"
-            or checks == "failed"
-            and not any(check["result"] == "pending" for check in record["requiredChecks"]),
-            "conflict": CONFLICTS.get(record["mergeable"], "unknown"),
-            "unresolved": record["threads"],
-            "merge_commit": record["mergeSha"] or "",
-            "merged_at": record["mergedAt"],
-        }
-    ).model_dump()
+    A merge is final. Short of one, the state and draft flag are GitHub's fields': a delivery that saves a merge, close
+    or reopen ahead of its event leaves that event no pull request to apply to, and one that marks it ready publishes no
+    event, so the projected verdict never hears of it. No event names a base branch, and one can name a head before a
+    `PUSHED` names its branch, so those come from GitHub's fields too."""
+    fields = {name: value for name, value in record.items() if name not in ("detail", "verdict")}
+    return json.loads(_starpulse_pulls.verdict(record["state"], json.dumps(fields)))
 
 
 def current(record: Mapping[str, Any]) -> dict[str, Any]:
