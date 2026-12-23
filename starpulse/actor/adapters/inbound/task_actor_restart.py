@@ -67,7 +67,8 @@ class RestartMixin:
             self._not_restarted(name, holder, f"session {holder} is not idle: {running.busy}")
             return True
         pulls = [found for url in self._feed.cited(name) if (found := pull_record(self._store, url))]
-        checkpoint, text = checkpoint_comment(agent["state"], {**(self._read(name) or {}), "pulls": pulls})
+        kept = {"actorMemory": self._memory.of(name), "pulls": pulls}  # the memory kept may not be on the record yet
+        checkpoint, text = checkpoint_comment(agent["state"], {**(self._read(name) or {}), **kept})
         start_requests.keep_checkpoint(state, name, checkpoint)
         written = self._apply(
             name, {}, text, again=lambda: self.queued(name, partial(self._restart_asked, name, holder)), session=holder

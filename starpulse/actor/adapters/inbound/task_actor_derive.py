@@ -172,6 +172,9 @@ class DeriveMixin:
                     self._memory.batched()
                 ):  # the facts' holds merge: one that undoes another's leaves nothing to write
                     moved = self._derive_waits(name, agent, observed, digest)
+                    # a frozen task's holds are not read, so the one it was frozen under stands
+                    if not (this.held or agent.get("frozen")) and self._memory.has(name, "hold"):
+                        self._memory.keep(name, refused=None, hold=None)
                     if not moved:
                         self._owner_ready(agent)
             except Exception as error:

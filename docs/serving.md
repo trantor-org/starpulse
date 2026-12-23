@@ -1410,7 +1410,10 @@ Definition of Done item of a task (`definition_of_done` in its record) is such a
 for an unchecked item is tried again. A refused move to Done with a live holder is also commented on the task as
 `Held from Done: <reason>` and publishes `DONE_REFUSED` once per reason (`task.<id>.done_refused`, reason in its data): a retry whose
 `Held from Done` comment the task already holds writes and wakes nothing. The first wake keeps the task from sitting in its lane unread. A refused move into any other lane
-is commented `Move refused: <reason>` and woken on `REVIEW_REFUSED` the same way. A task with no live holder whose move a rule or guard refuses
+is commented `Move refused: <reason>` and woken on `REVIEW_REFUSED` the same way. The actor also keeps the comment's text of a refusal, hold or flag
+on the task as its saved reason: `refused` in its memory, with `hold` set beside it for a hold or flag. The Task reads answer it as `blockedReason`, and
+the restart handover and the idle nudge read a refusal from it, not from the comments. A refusal clears when the move lands, the task changes lane or its
+record is repaired, a hold or flag on the first pass that finds none. A task with no live holder whose move a rule or guard refuses
 (a release to Ready that a declared guard refuses, a Review move a merged Ready task is kept out of) goes to Needs attention with the refusal,
 through the same `ACTOR_FAULT` event as the faults below. A step that raises (a fact read, a comment read), a move with no route or into a closed
 lane, and a write the board refuses for any other reason (a locked database is not a fault, and a rule's refusal is told to a live holder first)

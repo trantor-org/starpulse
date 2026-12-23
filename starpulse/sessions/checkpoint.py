@@ -7,7 +7,11 @@ from typing import Any
 
 from starpulse.contracts.operator_ask import AUTOMATED_NOTICE, RESTART_CHECKPOINT
 
-_REVIEW_REFUSED = "Review refused:"
+
+def refusal_of(memory: Mapping[str, Any]) -> str:
+    """Why a rule refused the task's move, from the memory the task actor keeps on it; empty when none stands. A hold or
+    flag is saved under the same `refused`, marked `hold`, and is no refusal."""
+    return "" if memory.get("hold") else str(memory.get("refused") or "")
 
 
 def checkpoint_comment(state: str, record: Mapping[str, Any]) -> tuple[str, str]:
@@ -16,9 +20,7 @@ def checkpoint_comment(state: str, record: Mapping[str, Any]) -> tuple[str, str]
     criteria = record.get("acceptanceCriteria") or []
     done = [f"#{c['n']} {c['text']}" for c in criteria if c.get("checked")]
     left = [f"#{c['n']} {c['text']}" for c in criteria if not c.get("checked")]
-    comments = [comment["text"] for comment in record.get("comments") or []]
-    # A refusal that is still the latest comment is the word the resumed session has yet to act on.
-    refusal = comments[-1] if comments and comments[-1].startswith(_REVIEW_REFUSED) else ""
+    refusal = refusal_of(record.get("actorMemory") or {})  # what the resumed session has yet to act on
     steps = ["rework per the refusal above", *left] if refusal else left or ["all criteria checked"]
     pulls = "; ".join(f"#{pull['number']} {pull['state']}" for pull in record.get("pulls") or [])
     text = "\n".join(

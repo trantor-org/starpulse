@@ -36,8 +36,8 @@ def _fields(names: str, **nested: Shape) -> Shape:
 #: The fields of a Task in the Summary shape (`contracts.api.dto.task_list.TaskSummary`), the same for every list.
 SUMMARY_FIELDS = _fields(
     "id uuid key title state previousLane assignee milestone tier type size source model effort labels dependencies "
-    "created entered updatedAt workable awaiting frozen startCriteria pauseReason rel stateTime completeTime "
-    "archiveTime timeBudget",
+    "created entered updatedAt workable awaiting blockedReason frozen startCriteria pauseReason rel stateTime "
+    "completeTime archiveTime timeBudget",
     dependencies=_fields("kind task criterion question source done", task=_fields("id key")),
     frozen=_fields("by at reason"),
     awaiting=_fields("event pr"),
@@ -58,7 +58,7 @@ OTHER_FIELDS = _fields(
     sessionActivity=_fields("state last_turn_at"),
 )
 #: The fields only the feed holds, of those `_card_field` draws; SQL writes the rest of a selection.
-_HELD = frozenset({"skill", "awaiting", "waitingForRoom", "pauseReason", "sessionActivity"})
+_HELD = frozenset({"skill", "awaiting", "blockedReason", "waitingForRoom", "pauseReason", "sessionActivity"})
 #: The fields the feed draws from a Task's kind, size and holder.
 _DRAWN = frozenset({"model", "effort", "timeBudget"})
 _SHAPES = {name: shape for _, name, shape in SUMMARY_FIELDS + OTHER_FIELDS}

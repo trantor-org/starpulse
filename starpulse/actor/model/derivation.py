@@ -1233,23 +1233,21 @@ def failed_start_board(facts: TaskFacts, agent: Agent) -> Held:
 
 
 class Settle(NamedTuple):
-    """An idle settle of a holder: its event, the criteria still open, the key a wake is counted at, whether an awaited
-    event ended since, and whether an answer or a move brought the task back."""
+    """An idle settle of a holder: its event, the key a wake is counted at, whether an awaited event ended since, and
+    whether an answer or a move brought the task back."""
 
     seen: SessionEvent
-    opened: list[tuple[int, str]]
     key: tuple[Any, ...]
     wait_ended: bool
     returned: bool
 
 
 class IdleAnswer(NamedTuple):
-    """What answering an idle settle needs: the settle (`seq`, `at`), the key a wake is counted at, what is open, and
-    whether it wakes the holder at all."""
+    """What answering an idle settle needs: the settle (`seq`, `at`), the key a wake is counted at, and whether it wakes
+    the holder at all."""
 
     seq: int
     key: tuple[Any, ...]
-    opened: bool
     wait_ended: bool
     at: float
     wake: bool
@@ -1316,12 +1314,11 @@ def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
     if awaited := facts.awaiting(agent, lenses=False):  # a lens in flight is the holder's busy, not a hold
         facts.hold_await(name, awaited)
         return None
-    opened = unresolved(agent.get("criteria", ()))
-    if _decided(agent, opened):
+    if _decided(agent, unresolved(agent.get("criteria", ()))):
         return None  # the answer and the final summary end a decide task whose criteria are all met
     if facts.ended_unproved(agent) is False:
         return None  # a lifecycle rule takes it, or a merge GitHub has not timed settles on its next read
-    return Settle(seen, opened, facts.nudge_key(agent), facts.wait_ended(name), returned)
+    return Settle(seen, facts.nudge_key(agent), facts.wait_ended(name), returned)
 
 
 class Lost(NamedTuple):
@@ -1481,7 +1478,7 @@ def settled_idle(facts: TaskFacts, agent: Agent) -> Held:
     if settle is None:
         return None
     seen, wake = settle.seen, settle.wait_ended or settle.returned
-    return IdleAnswer(seen.seq, settle.key, bool(settle.opened), settle.wait_ended, seen.at, wake), ""
+    return IdleAnswer(seen.seq, settle.key, settle.wait_ended, seen.at, wake), ""
 
 
 def stalled(facts: TaskFacts, name: str, since: str) -> str:

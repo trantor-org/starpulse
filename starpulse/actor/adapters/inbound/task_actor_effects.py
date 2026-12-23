@@ -127,7 +127,7 @@ class EffectsMixin:
         if not told and self._port.alive(name) is False:
             return False
         self._memory.keep(
-            name, lint_held=digest(_lint_record(agent)), refused=note
+            name, lint_held=digest(_lint_record(agent)), refused=note, hold=None
         )  # an edit that repairs it is a change
         if told:
             return True

@@ -304,13 +304,13 @@ class SessionRowsMixin:
         self._stop_unpicked(name)
         self._end_closed(name)
 
-    def _answer_settle(self: TaskActor, name: str, evidence: tuple[Any, ...], visit: tuple[str, float]) -> None:
+    def _answer_settle(self: TaskActor, name: str, evidence: derivation.IdleAnswer, visit: tuple[str, float]) -> None:
         with self._lock:
             agent = self._feed.task(name, lean=True)
             if agent is None or (agent["state"], derivation.entered(agent)) != visit:
                 self._unsend_row(name, "settled_idle")
                 return  # queued behind a hook of an earlier visit: that visit's settle is not this one's
-            if self.answered_since(name, evidence[4]):
+            if self.answered_since(name, evidence.at):
                 return  # the nudge this settle queued behind came back after it: the Stop hook's second turn is answered
             if (held := derivation.settled_idle(self._port, agent)) is None:
                 self._unsend_row(name, "settled_idle")
