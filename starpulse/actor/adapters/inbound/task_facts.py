@@ -11,6 +11,7 @@ from starpulse.board.model.writes import HELD, LaneRequest
 from starpulse.machine_engine.adapters.machine_files import DEFAULT_SLE
 from starpulse.pulls.adapters.outbound.pull_requests import landed, pull_record
 from starpulse.pulls.adapters.outbound.unfinished import work_left
+from starpulse.sessions.checkpoint import refusal_of
 from starpulse.sessions.identity import same_session
 
 if TYPE_CHECKING:
@@ -265,7 +266,7 @@ class ActorFacts:
         return self._actor._deadlines.due(_STARTED + name) is not None
 
     def refusal(self, name: str) -> str:
-        return self._actor._memory.of(name).get("refused") or ""
+        return refusal_of(self._actor._memory.of(name))
 
     def nudged_at(self, name: str) -> float | None:
         return self._actor._memory.of(name).get("nudged")

@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, PASS, logger
 from starpulse.actor.model.derivation import FAULT, FAULT_NEXT
 from starpulse.board.model.writes import moved_by
 from starpulse.event_log import events as machine_events
@@ -32,6 +32,8 @@ class FaultsMixin:
         A fault is written once: not again on another trigger, and a board write of it that fails is logged and counted
         only. A bus gone under a stopping actor is the stop's, not the task's: the next start derives it."""
         name, lane = agent["id"], agent["state"]
+        if (this := PASS.get()) is not None:
+            this.held = True  # the pass is cut short: a hold it did not reach still stands
         if self._cut_by_stop(error):
             logger.warning("task actor: %s at %s is left for the next start: %s", name, step, error)
             return False

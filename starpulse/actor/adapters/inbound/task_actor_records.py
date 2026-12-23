@@ -71,7 +71,8 @@ class RecordsMixin:
                 kept["work_floor"] = kept["floor_summary"] = None
             if left == roles.waiting:  # a task filed into the milestone from now on is not one it waits on
                 kept[LINKED] = None
-            self._memory.keep(name, restart=None, **kept)  # a restart wanted in one stay In Progress is not the next's
+            # a restart wanted in one stay In Progress is not the next's, nor is what held the task in the lane it left
+            self._memory.keep(name, restart=None, refused=None, hold=None, **kept)
         self._watch(name, agent)
         for url in agent.get("prs", ()):
             self._open.by_pr.setdefault(url, set()).add(name)
@@ -120,7 +121,7 @@ class RecordsMixin:
             held = self._memory.of(name).get("lint_held")
             repaired = held is not None and held != digest(_lint_record(agent))
             if repaired:
-                self._memory.keep(name, lint_held=None, refused=None)
+                self._memory.keep(name, lint_held=None, refused=None, hold=None)
             rearmed = agent["state"] in self._timed_lanes and tuple(
                 start_criteria.expect_dates(agent["start_criteria"])
             ) != self._open.dates.get(name, ())

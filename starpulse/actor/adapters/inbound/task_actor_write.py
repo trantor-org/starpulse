@@ -103,7 +103,7 @@ class WriteMixin:
         if written.ok:
             heard_at = self._memory.of(name).get("heard_at")
             self._memory.keep(
-                name, move_refused=None, refused=None, heard_at=None
+                name, move_refused=None, refused=None, hold=None, heard_at=None
             )  # the refusal is repaired: a send-back must not resume on it
             logger.info("task actor: %s moved to %s on %s", name, target, judged_on or "no pull request")
             self._landed(self._clock() - observed)
@@ -255,14 +255,18 @@ class WriteMixin:
         return written._replace(transient=True)
 
     def _note_hold(self: TaskActor, agent: dict[str, Any], reasons: tuple[str, ...], prefix: str = HELD) -> None:
-        """Comment the hold's reasons on the task under `prefix`, once until they change: a lane change or a restart
+        """Save the hold's reasons on the task under `prefix`, as a refused move's is saved, marked `hold`: the first pass
+        that finds no hold drops them (`_derive`). Comment them too, once until they change: a lane change or a restart
         clears `tries`, so a comment that is already the task's newest is not written again."""
         name, sent = agent["id"], (agent["state"], "hold", reasons)
+        comment = _hold_comment(prefix, reasons)
+        if (this := shared.PASS.get()) is not None:
+            this.held = True
+        self._memory.keep(name, refused=comment, hold=True)
         if self._was_tried(name, sent):
             return
         self._try(name, sent)
         logger.info("task actor: %s is held: %s", name, "; ".join(reasons))
-        comment = _hold_comment(prefix, reasons)
         if (texts := self._comments(agent)) and texts[-1].strip() == comment:
             return
         try:

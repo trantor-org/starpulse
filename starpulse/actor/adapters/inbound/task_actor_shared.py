@@ -23,13 +23,13 @@ HOLDER_RESUME = "HOLDER_RESUME"
 
 class Pass:
     """What the derivation running now did: whether it called a board hook, and whether it could not settle (a transient
-    write failure, a hold it could not read), which keeps its digest from being kept as settled; and each task record it
-    read, which it reads once (`read_in_pass`)."""
+    write failure, a hold it could not read), which keeps its digest from being kept as settled; whether it found the task
+    `held`; and each task record it read, which it reads once (`read_in_pass`)."""
 
-    __slots__ = ("hooked", "records", "unsettled")
+    __slots__ = ("held", "hooked", "records", "unsettled")
 
     def __init__(self) -> None:
-        self.hooked = self.unsettled = False
+        self.held = self.hooked = self.unsettled = False
         self.records: dict[str, tuple[int, Mapping[str, Any] | None]] = {}
 
 

@@ -29,6 +29,7 @@ from starpulse.event_log.incident_scope import finders as finders_of
 from starpulse.history.model.liveness import SILENCE_S, Waits, held
 from starpulse.machine_engine.model.phase import phase_machine
 from starpulse.pulls.adapters.inbound.task_memory import digest
+from starpulse.sessions.checkpoint import refusal_of
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -156,10 +157,6 @@ class HolderIdleMixin:
         self._memory.keep(name, awaited=None, resume_held=None, unreachable=None)
         if idle.wait_ended:
             self._memory.keep(name, resumes=self._memory.tally(idle.key, 0))
-        if refusal := self._memory.of(name).get("refused"):
-            latest = (self._comments({"id": name}) or [""])[-1].strip()
-            if not idle.opened and latest != refusal:
-                self._apply(name, {}, refusal)  # the nudge reads the latest comment: make the refusal the latest
         self._send_nudge(name, lambda: self._count_nudge(name, idle.key))
         return True
 
@@ -183,7 +180,7 @@ class HolderIdleMixin:
             key = self._nudge_key(agent)
             spent = self._memory.resumes(name, key)[1] >= _ONE_TRY
             # a resume no session has reported yet is its start bound's to answer
-            if spent and not (nudged and self._memory.has(name, "refused") and not self._memory.has(name, "resumed")):
+            if spent and not (nudged and refusal_of(self._memory.of(name)) and not self._memory.has(name, "resumed")):
                 return
             checks = self._feed.machine_task(_CHECKS, name) or {}
             pipeline = checks.get("active") if checks.get("state") == _PENDING else None
@@ -330,9 +327,7 @@ class HolderIdleMixin:
         new session the resumer pins in place of a dead holder, leaving the task in its lane."""
         if self._resumer is None:
             raise ValueError("no session-start service is configured")
-        refusal = self._memory.of(name).get(
-            "refused"
-        )  # an unheld task's resume is told why its Review move was refused
+        refusal = refusal_of(self._memory.of(name))  # an unheld task's resume is told why its Review move was refused
         handed = None if self._state is None else start_requests.handed_of(self._state, name)
         lines = handed["lines"] if handed else {}
         text = " ".join([*([_refusal_step(refusal)] if refusal else []), *lines.values()])
@@ -376,8 +371,7 @@ class HolderIdleMixin:
         """What a holder is woken with: the recorded Review refusal, else a conflicting pull request and its rebase, else a
         mergeability no event will deliver and its open phase, else its open phase and state, then each open criterion by
         number and text."""
-        refusal = self._memory.of(name).get("refused")
-        if refusal:
+        if refusal := refusal_of(self._memory.of(name)):
             step = _refusal_step(refusal)
         elif conflicting := derivation.pr_conflicting(self._port, agent):
             step = f"{conflicting[1]} Rebase it on {derivation.rebase_target(self._port, agent)} and push (review-fix)"

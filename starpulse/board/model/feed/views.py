@@ -191,6 +191,7 @@ def summary_agent(
         "criteria": [],
         "pause_reason": None,
         "awaiting": awaited if isinstance(awaited := summary["actor_memory"].get("awaited"), dict) else None,
+        "blocked_reason": summary["actor_memory"].get("refused"),
         "moves": dict(moves),
         "created": _seconds(summary["created_on"]),
         "entered": _seconds(summary["entered_on"]),
@@ -343,6 +344,8 @@ class ViewMethods:
             return pause_reason(from_json(row.ask)) if row.ask else ""
         if name == "waitingForRoom":
             return True if row.resume_held or row.slot_wanted else None  # any lane: a held resume waits for room too
+        if name == "blockedReason":
+            return from_json(row.refused) if row.lane and row.refused else None  # an archived task moves nowhere
         awaited = from_json(row.awaited) if held and row.awaited else None
         return awaited if isinstance(awaited, dict) else None
 

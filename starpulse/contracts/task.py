@@ -155,6 +155,7 @@ EXTRA: dict[str, frozenset[str]] = {
             "workable_since",
             "stored",
             "awaiting",
+            "blocked_reason",
             "resume_held",
             "slot_wanted",
             "waiting_for_room",

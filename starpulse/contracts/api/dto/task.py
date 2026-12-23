@@ -116,6 +116,10 @@ class RawTask(_Api):
         default=None,
         description="The event the task actor awaits for a held In Progress task; null when it awaits none.",
     )
+    blocked_reason: str | None = Field(
+        default=None,
+        description="Why a Board task's move is refused, held or flagged, saved by the task actor; null when nothing is.",
+    )
     resume_held: bool | None = Field(
         default=None,
         description="The task actor holds an In Progress task's resume, for the scheduler's admission or an awaited event; "

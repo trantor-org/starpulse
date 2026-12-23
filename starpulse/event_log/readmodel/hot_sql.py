@@ -309,8 +309,10 @@ CARD_JSON = frozenset({*_PLAIN, *_OBJECTS})
 
 #: A row of `page`: the card and its row parts.
 CardRow = namedtuple(
-    "CardRow", "card id lane ask assignee kind size model effort awaited resume_held slot_wanted skill substate"
+    "CardRow", "card id lane ask assignee kind size model effort awaited resume_held slot_wanted refused skill substate"
 )
+#: The members of the task actor's memory a row part answers.
+_REMEMBERED = ("awaited", "resume_held", "slot_wanted", "refused")
 
 
 def _card_row(shape: Shape) -> tuple[str, list[str]]:
@@ -330,7 +332,7 @@ def _card_row(shape: Shape) -> tuple[str, list[str]]:
         _column("model"),
         _column("effort"),
         # `|| ''` keeps a JSON value the text it is: json_array would else embed it
-        *(f"({_at(_column('actor_memory'), f'$.{name}')}) || ''" for name in ("awaited", "resume_held", "slot_wanted")),
+        *(f"({_at(_column('actor_memory'), f'$.{name}')}) || ''" for name in _REMEMBERED),
         f"CASE WHEN {live} THEN {_skill_of(_column('skill_id'))} END",
         _key_of(_column("substate_id")),
     ]

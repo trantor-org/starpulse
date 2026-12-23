@@ -45,6 +45,9 @@ class TaskFields(_Api):
     updatedAt: AwareDatetime
     workable: bool
     awaiting: Awaiting | None
+    blockedReason: str | None = Field(
+        ..., description="Why the Task's move is refused, held or flagged; null when nothing is."
+    )
     frozen: Frozen | None
     startCriteria: list[JsonValue]
     pauseReason: str
