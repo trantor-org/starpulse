@@ -1,6 +1,7 @@
 """Claude Code's answer to which ids name one session: its registry of running sessions, then its transcripts."""
 
 import functools
+import json
 import re
 import time
 from collections.abc import Callable
@@ -23,6 +24,7 @@ _NAME_FIELD = re.compile(r'"agentName"\s*:\s*"([^"]+)"')
 _CONTINUED_FIELD = re.compile(r'"continuedInSessionId"\s*:\s*"([^"]+)"')
 _TASK_NAME = re.compile(r"task-\d+", re.IGNORECASE)
 _HEAD_BYTES = 16 * 1024
+_RUN_UNDER_FIELD = '"session_id"'
 
 
 def _head(path: Path) -> str:
@@ -42,25 +44,45 @@ def _task_name(name: str) -> str:
     return name.lower() if _TASK_NAME.fullmatch(name) else ""
 
 
+def _run_under(lines: list[str], session: str) -> frozenset[str]:
+    """The other ids `session`'s own rows were written under: `/branch` moves the transcript to a new id while the
+    process keeps exporting the old one as `session_id`. Rows copied from the original (`forkedFrom`) declare nothing."""
+    found = set()
+    for line in lines:
+        if _RUN_UNDER_FIELD not in line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if row.get("sessionId") == session and "forkedFrom" not in row and row.get("session_id"):
+            found.add(str(row["session_id"]))
+    return frozenset(found)
+
+
 @functools.lru_cache(maxsize=8192)
-def _declared(path: Path, mtime_ns: int, size: int) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    """The bridge ids, task names and continuing session ids a transcript declares (a `/model` switch writes
-    `continued-in` into the old transcript), read once per version of the file."""
+def _declared(
+    path: Path, mtime_ns: int, size: int
+) -> tuple[frozenset[str], frozenset[str], frozenset[str], frozenset[str]]:
+    """The bridge ids, task names, continuing session ids (a `/model` switch writes `continued-in` into the old
+    transcript) and run-under ids a transcript declares, read once per version of the file."""
     text = _ends(path)
     matches = map(BRIDGE_ID.fullmatch, _BRIDGE_FIELD.findall(text))
     return (
         frozenset(match[1] for match in matches if match),
         frozenset(filter(None, map(_task_name, _NAME_FIELD.findall(text)))),
         frozenset(_CONTINUED_FIELD.findall(text)),
+        _run_under(text.split("\n"), path.stem),
     )
 
 
-def _declared_in(path: Path | None) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+def _declared_in(path: Path | None) -> tuple[frozenset[str], frozenset[str], frozenset[str], frozenset[str]]:
     try:
         stat = path.stat() if path else None
     except FileNotFoundError:
         stat = None
-    return _declared(path, stat.st_mtime_ns, stat.st_size) if path and stat else (frozenset(), frozenset(), frozenset())
+    nothing = (frozenset(), frozenset(), frozenset(), frozenset())
+    return _declared(path, stat.st_mtime_ns, stat.st_size) if path and stat else nothing
 
 
 class ClaudeCodeIdentity:
@@ -73,7 +95,7 @@ class ClaudeCodeIdentity:
 
     def __init__(self, transcripts: Path, sessions: Path, clock: Callable[[], float] = time.monotonic) -> None:
         self._transcripts, self._sessions, self._clock = transcripts, sessions, clock
-        self._kept: dict[str, tuple[float, frozenset[str]]] = {}
+        self._kept: dict[str, tuple[float, frozenset[str], frozenset[str]]] = {}
 
     def aliases(self, session: str) -> frozenset[str]:
         """Every id a claim of `session` may name: for a bridge id or Remote Control URL, that bridge id; else the id,
@@ -113,13 +135,10 @@ class ClaudeCodeIdentity:
 
     def _from_transcripts(self, session: str) -> frozenset[str]:
         kept = self._kept.get(session)
-        if kept is not None and self._clock() < kept[0]:
-            return kept[1]
-        found = frozenset(
-            declared
-            for path in transcript_paths(self._transcripts, session)
-            for each in _declared_in(path)
-            for declared in each
-        )
-        self._kept[session] = (self._clock() + MISS_TTL_S, found)
-        return found
+        if kept is None or self._clock() >= kept[0]:
+            declared = [_declared_in(path) for path in transcript_paths(self._transcripts, session)]
+            found = frozenset(each for sets in declared for ids in sets[:3] for each in ids)
+            run_under = frozenset(each for sets in declared for each in sets[3])
+            kept = self._kept[session] = (self._clock() + MISS_TTL_S, found, run_under)
+        # An original resumed in a process of its own is a second session, not the branch that left it.
+        return kept[1] | {each for each in kept[2] if record_of(self._sessions, each) is None}
