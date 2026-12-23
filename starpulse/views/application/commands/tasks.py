@@ -120,6 +120,18 @@ __all__ = ["Onto", "create_task", "patch_task"]
 logger = logging.getLogger(__name__)
 
 
+def located(feed: BoardFeed, name: str) -> tuple[str, bool, float | None]:
+    """The key of the task `name` finds, whether it is archived, and when it entered its lane, waiting for a start's
+    replay to place it; raises the refusal for a task the board does not hold."""
+    task, held, archived, entered = feed.locate(name)
+    if not (held or archived) and not feed.wait_replayed(0) and feed.wait_replayed(REPLAY_WAIT_S):
+        feed.repin()
+        task, held, archived, entered = feed.locate(name)
+    if not held and not archived:
+        raise not_held(feed, task)
+    return task, not held, entered
+
+
 def task_record(
     feed: BoardFeed,
     read: Callable[[str], Mapping[str, Any] | None],
@@ -133,13 +145,7 @@ def task_record(
     archived task is read through `read_archived`, its body `archived`, so a closed task stays readable. An alias
     answers with the task that carries it, never an archived ghost bearing the alias as its id.
     """
-    task, held, archived, entered = feed.locate(task)
-    if not (held or archived) and not feed.wait_replayed(0) and feed.wait_replayed(REPLAY_WAIT_S):
-        feed.repin()
-        task, held, archived, entered = feed.locate(task)
-    archived = not held and archived
-    if not held and not archived:
-        raise not_held(feed, task)
+    task, archived, entered = located(feed, task)
     reader = read_archived if archived else read
     if (record := reader(task)) is None:
         raise NoRecord(task=task).refused()

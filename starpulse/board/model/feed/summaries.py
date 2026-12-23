@@ -1,13 +1,14 @@
 """The Tasks in the Summary shape, the fixed one a list answers: SQL writes each row's JSON and the feed adds the fields
 it alone holds."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from pydantic_core import from_json, to_json
 
+from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.feed.views import ViewMethods, _project, assigned
 from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Selection, Shape
 
@@ -27,8 +28,9 @@ def _unphased(name: str) -> AbstractContextManager[object]:
 
 
 def _fields(names: str, **nested: Shape) -> Shape:
-    """A selection of `names`, each under its own, a nested object's as `nested` gives it."""
-    return tuple((name, name, nested.get(name)) for name in names.split())
+    """A selection of `names`, each under its own or, as `key=name`, under `key`; a nested object's as `nested` gives it."""
+    split = (each.partition("=") for each in names.split())
+    return tuple((key, name or key, nested.get(key)) for key, _, name in split)
 
 
 #: The fields of a Task in the Summary shape (`contracts.api.dto.task_list.TaskSummary`), the same for every list.
@@ -40,6 +42,15 @@ SUMMARY_FIELDS = _fields(
     frozen=_fields("by at reason"),
     awaiting=_fields("event pr"),
 ) + (("follows", "followsKey", None),)  # null when unset: the Task's `follows` card field answers an empty string
+#: A Task's `BASIC` view under `/api/v1` (`contracts.api.dto.v1_tasks.TaskSummaryV1`).
+V1_FIELDS = _fields(
+    "id=uuid key title state previousLane assignee milestoneId tier type size followsId source model effort labels "
+    "dependencies createdOn=created enteredOn=entered updatedOn=updatedAt workable awaiting frozen startCriteria "
+    "pauseReason rel=relV1 stateTime completedOn=completeTime archivedOn=archiveTime",
+    dependencies=_fields("kind taskId criterion question source done"),
+    frozen=_fields("by at reason"),
+    awaiting=_fields("event pr"),
+)
 #: Those past them a caller names in `also`, as the Detail does: what other contexts write of a Task.
 OTHER_FIELDS = _fields(
     "phase substate skill kind impact urgency finishedDependencies waitingForRoom worked sessionActivity",
@@ -48,6 +59,8 @@ OTHER_FIELDS = _fields(
 )
 #: The fields only the feed holds, of those `_card_field` draws; SQL writes the rest of a selection.
 _HELD = frozenset({"skill", "awaiting", "waitingForRoom", "pauseReason", "sessionActivity"})
+#: The fields the feed draws from a Task's kind, size and holder.
+_DRAWN = frozenset({"model", "effort", "timeBudget"})
 _SHAPES = {name: shape for _, name, shape in SUMMARY_FIELDS + OTHER_FIELDS}
 
 
@@ -84,10 +97,11 @@ class SummaryMethods(ViewMethods):
         phase: Phase = _unphased,
         also: tuple[str, ...] = (),
         worked: Worked | None = None,
+        shape: Shape = SUMMARY_FIELDS,
     ) -> tuple[list[bytes], tuple[float, str] | None]:
         """`summaries`, each Task's object apart, for a caller that counts them; `phase` runs the page's SQL (`page`) and the
-        fields only the feed holds (`held_fields`)."""
-        fields = SUMMARY_FIELDS + tuple(field for field in OTHER_FIELDS if field[1] in also)
+        fields only the feed holds (`held_fields`); `shape` is each Task's."""
+        fields = shape + tuple(field for field in OTHER_FIELDS if field[1] in also)
         with phase("page"):
             rows = self._read_model.page(
                 self._roles.done or "",
@@ -101,11 +115,13 @@ class SummaryMethods(ViewMethods):
         following = None
         if len(rows) > limit:
             rows = rows[:limit]
-            following = (datetime.fromisoformat(from_json(rows[-1].card)["updatedAt"]).timestamp(), rows[-1].id)
+            ordered = "archiveTime" if selection.by_archival and selection.newest_first else "updatedAt"
+            at = next(key for key, name, _ in fields if name == ordered)
+            following = (datetime.fromisoformat(from_json(rows[-1].card)[at]).timestamp(), rows[-1].id)
         with phase("held_fields"):
             working = [row.id for row in rows if row.lane == self._roles.working]
             stays = worked(working, self._roles.working) if worked and working else {}
-            held = tuple(name for _, name, _ in fields if name in _HELD)
+            held = tuple(name for _, name, _ in fields if name in _HELD | _DRAWN)
             # each row's object less its `}`, then the held fields' object less its `{`
             return [
                 row.card[:-1] + b"," + self._held_fields(row, stays if worked else None, held) for row in rows
@@ -118,6 +134,15 @@ class SummaryMethods(ViewMethods):
     def summary_count(self, selection: Selection) -> int:
         """How many Tasks `selection` keeps."""
         return self._read_model.count(self._roles.done or "", self.done_since(), selection)
+
+    def uuids(self, keys: Collection[str]) -> dict[str, str]:
+        """The UUID of each of the Tasks `keys` names, by key."""
+        return self._read_model.uuids(keys)
+
+    def delivered_of(self, keys: Mapping[str, str]) -> dict[str, list[str]]:
+        """`delivered` of each Task in `keys` (by UUID) that delivers any, by key, read in one statement."""
+        linked = self._pull_links([{"id": key, "uuid": uuid} for key, uuid in keys.items()])
+        return {key: [url for role, url in links if role in DELIVERS] for key, links in linked.items()}
 
     def time_budget(self, kind: str | None, size: object) -> float | None:
         """The seconds a task of `kind` and `size` is meant to take in the working lane, None for a cell with none."""
@@ -132,9 +157,10 @@ class SummaryMethods(ViewMethods):
             {"model": row.model, "effort": row.effort, "kind": row.kind, "size": row.size}, self._default_profiles
         )
         budget = self.time_budget(row.kind, row.size)
-        fields = {"model": model, "effort": effort, "timeBudget": budget}
+        drawn = {"model": model, "effort": effort, "timeBudget": budget}
+        fields: dict[str, Any] = {}
         if stays is not None:
             fields["worked"] = stays.get(row.id)
         for name in names:
-            fields[name] = _project(self._card_field(name, row, held), _SHAPES[name])
+            fields[name] = drawn[name] if name in drawn else _project(self._card_field(name, row, held), _SHAPES[name])
         return to_json(fields)[1:]

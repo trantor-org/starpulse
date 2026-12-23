@@ -192,6 +192,24 @@ def links(engine: Engine, task: str) -> list[dict[str, Any]]:
         ]
 
 
+def links_of(engine: Engine, tasks: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+    """`{session, harness, boundOn, replaces}` of each session bound to each Task UUID in `tasks`, oldest binding first,
+    read in one statement; a Task with none is absent."""
+    c = session_tasks.c
+    found = select(c.task_id, c.session, c.harness, c.at, c.replaces).where(c.task_id.in_(list(tasks)))
+    held: dict[str, list[dict[str, Any]]] = {}
+    with connected(engine) as db:
+        for row in db.execute(found.order_by(c.at, c.id)):
+            link = {
+                "session": row.session,
+                "harness": row.harness,
+                "boundOn": row.at,
+                "replaces": holder_id(row.replaces),
+            }
+            held.setdefault(row.task_id, []).append(link)
+    return held
+
+
 def listed(engine: Engine, task: str | None) -> Sequence[Any]:
     """The `harness`, `session` and task (`uuid`, `key`) of each session bound to `task`, or with none to any task not
     archived, oldest binding first."""

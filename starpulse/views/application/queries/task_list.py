@@ -44,7 +44,8 @@ def task_list(
 
 
 class TaskChanges:
-    """What a stream of `asked`'s Tasks sends for each change of the Board."""
+    """What a stream of `asked`'s Tasks sends for each change of the Board. A subclass that reads another filter or draws
+    another card overrides the steps that differ."""
 
     def __init__(
         self,
@@ -54,44 +55,63 @@ class TaskChanges:
     ) -> None:
         self._asked, self._feed, self._clock = asked, feed, clock
         self._narrowed = bool(asked.model_dump(exclude={"from_", "limit", "cursor"}, exclude_none=True))
-        selection_of(asked, feed, clock())  # a filter the list refuses is refused before the stream opens
+        self._selection()  # a filter the list refuses is refused before the stream opens
 
     def change(self, position: int, kind: str, data: dict) -> bytes | None:
         """The `TaskChange` at `position` as JSON, or None when the change is none of a Task the list holds."""
         if kind not in ("task", "move"):
             return None
         task = data["id"]
-        selection = selection_of(self._asked, self._feed, self._clock())
+        selection = self._selection()
         if selection.ids is not None and task not in selection.ids:
             return None
         # naming ids reaches archived Tasks too, which the list asked for holds only when it names them itself
         narrowed = (selection.archived, selection.completed, selection.shelved, selection.ids)
-        live = all(each is None for each in narrowed)
+        live = all(each is None for each in narrowed) and not selection.reaches_archived
         one = replace(selection, ids=[task], archived=False if live else selection.archived)
-        held = _held(one, self._asked, self._feed)
+        held = self._matched(one)
         if kind == "move":
             if not self._feed.summary_count(held):
                 return None
-            return _change(position, task, self._event(task, data), b"null")
-        card = self._feed.summaries(held, 1)[0][1:-1]  # the one row of the array, empty when it holds none
+            return self._change(position, task, self._event(task, data), b"null")
+        card = self._card(held)
         if not card and self._narrowed and not (data["agent"] is None and self._left(one)):
             return None
-        return _change(position, task, b"null", card or b"null")
+        return self._change(position, task, b"null", card or b"null")
+
+    def _selection(self) -> Selection:
+        return selection_of(self._asked, self._feed, self._clock())
+
+    def _matched(self, selection: Selection) -> Selection:
+        return _held(selection, self._asked, self._feed)
+
+    def _card(self, held: Selection) -> bytes:
+        return self._feed.summaries(held, 1)[0][1:-1]  # the one row of the array, empty when it holds none
+
+    def _gone(self, one: Selection) -> Selection:
+        """`one` as it finds a Task that left the Board: without the state and pull request filters, as archiving moves
+        the Task's state and drops its link from them."""
+        return replace(one, archived=True, states=None, pull=None)
 
     def _left(self, one: Selection) -> bool:
-        """Whether the filtered list held the Task that left the Board: judged without the state and pull request
-        filters, as archiving moves the Task's state and drops its link from them."""
-        gone = replace(one, archived=True, states=None, pull=None)
-        return bool(self._feed.summary_count(_held(gone, self._asked, self._feed)))
+        """Whether the filtered list held the Task that left the Board."""
+        return bool(self._feed.summary_count(self._matched(self._gone(one))))
+
+    def _change(self, position: int, task: str, event: bytes, card: bytes) -> bytes:
+        return _change(position, task, event, card)
 
     def _event(self, task: str, data: dict) -> bytes:
+        return to_json({"task": task} | self._moved(data))
+
+    def _moved(self, data: dict) -> dict:
+        """The move a `move` change holds, but the task it names."""
         machine, trail = data["machine"], data["agent"]["trail"]
         step = trail[-1]
         before = trail[-2]["state"] if len(trail) > 1 else Table(self._feed.machines[machine]).initial
-        moved = {"task": task, "machine": machine, "event": step["event"], "from": before}
+        moved = {"machine": machine, "event": step["event"], "from": before}
         if named := step.get("id"):
             moved["id"] = named  # a ci step's names the pull request it moved
-        return to_json(moved | {"to": step["state"], "at": iso(step["at"])})
+        return moved | {"to": step["state"], "at": iso(step["at"])}
 
 
 def _change(position: int, task: str, event: bytes, card: bytes) -> bytes:
@@ -106,13 +126,17 @@ def _held(selection: Selection, asked: TaskListRequest, feed: BoardFeed) -> Sele
     return replace(selection, holders=assignees_naming(feed.assignees(selection), asked.assignee))
 
 
+def pull_ref(feed: BoardFeed, named: str) -> str | None:
+    """The link reference of the pull request `named` names, None when it names none."""
+    found = cited_pull(feed.changes, named)
+    return f"change:github:{found.repo}:{found.number}" if found else None
+
+
 def selection_of(asked: TaskListRequest, feed: BoardFeed, now: float) -> Selection:
     """Every filter of `asked` but `assignee`, which `_held` adds once the rest of the selection is settled."""
     pull = None
-    if asked.pull is not None:
-        if not (named := cited_pull(feed.changes, asked.pull)):
-            raise BadPull(pull=asked.pull).refused()
-        pull = f"change:github:{named.repo}:{named.number}"
+    if asked.pull is not None and not (pull := pull_ref(feed, asked.pull)):
+        raise BadPull(pull=asked.pull).refused()
     return Selection(
         ids=None if asked.ids is None else asked.ids.split(","),
         states=None if asked.state is None else [feed.roles.keyed(state) for state in asked.state.split(",")],

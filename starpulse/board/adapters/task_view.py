@@ -86,6 +86,10 @@ class TaskView:
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
         return self._model.dependencies_of(ids) if self._model is not None else {}
 
+    def rows(self, tasks: Collection[str]) -> dict[str, Row]:
+        """The row of each of `tasks`, ids as stored, read together."""
+        return self._model.tasks(tasks) if self._model is not None else {}
+
     def row(self, task: str) -> Row | None:
         """`task`'s row at its current version, found by its id, then an alias, then its id in any case; None for a task
         with no row. The row is shared: a reader copies what it keeps."""

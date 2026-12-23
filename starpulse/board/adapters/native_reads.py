@@ -110,10 +110,31 @@ def _served(
         if not archived and row["archived"]:
             return None
         record = _record_from(row, spelled)
-        record["documentation"] = [
-            *docs.owned(row["uuid"]),
-            *(link for link in record["documentation"] if not doc_id(link)),
-        ]
+        record["documentation"] = _documentation(docs.owned(row["uuid"]), record)
         return {**record, "start_criteria": [] if archived else _live_criteria(record, lane, done, waiting)}
+
+    return read
+
+
+def _documentation(owned: list[str], record: Mapping[str, Any]) -> list[str]:
+    """The docs a task owns, then its links that name none."""
+    return [*owned, *(link for link in record["documentation"] if not doc_id(link))]
+
+
+def _served_many(
+    view: TaskView, docs: DocIndex, spelled: Mapping[str, str]
+) -> Callable[[Collection[str]], dict[str, dict[str, Any]]]:
+    """The records of many tasks, archived ones included, in as many statements for many as for one: each
+    `_served`'s without `start_criteria`, with the `planRevisions` and `stateTimes` its row keeps."""
+
+    def read(tasks: Collection[str], /) -> dict[str, dict[str, Any]]:
+        rows = view.rows(tasks)
+        owned = docs.owned_by([row["uuid"] for row in rows.values()])
+        found = {}
+        for task, row in rows.items():
+            record = _record_from(row, spelled)
+            record["documentation"] = _documentation(owned.get(row["uuid"], []), record)
+            found[task] = record | {"planRevisions": row["plan_revisions"], "stateTimes": row["state_times"]}
+        return found
 
     return read
