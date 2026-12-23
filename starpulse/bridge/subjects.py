@@ -4,7 +4,7 @@ A lane move of the board (`board:lanes`) is `task.<task>.moved`; a CI pipeline's
 `pipeline.<repository>-<number>.changed`. A machine event (`machine:events`) is `pr.<number>.<event>` when it names a
 pull request, else `task.<task>.<event>`; a machine event of a run alone, and every stream not named here, has no
 subject. The pull request number comes from the event's `data.pr`, else from the `/pull/<n>` the `ci` machine puts in
-its event id, else, for a checks verdict, from `data.pull_request`. `<event>` is the event lowercased without a leading `PR_`, so the `pull-request`
+its event id, else, for a checks verdict, `CONFLICTED` and `THREADS_CHANGED`, from `data.pull_request`. `<event>` is the event lowercased without a leading `PR_`, so the `pull-request`
 machine's `PR_MERGED` and the `ci` machine's `MERGED` are both `merged`. Two machines are the exception: the `pr-checks`
 machine's `CHECK_REPORTED` is `pr.<number>.check.<data.name>`, and the `pull-request` machine's checks verdict
 (`CHECKS_PENDING`, `CHECKS_PASSED` and `CHECKS_FAILED`) is `pr.<number>.checks.<pending|passed|failing>`.
@@ -66,6 +66,8 @@ def pull_of(text: str) -> str | None:
 
 #: The checks state each `pull-request` checks event publishes as.
 _VERDICTS = {"checks_pending": "pending", "checks_passed": "passed", "checks_failed": "failing"}
+#: The `pull-request` events whose producers name the pull request only as `data.pull_request`.
+_NAMED_BY_PULL_REQUEST = frozenset({*_VERDICTS, "conflicted", "threads_changed"})
 
 
 def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -> str | None:
@@ -97,10 +99,10 @@ def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -
         if not number:
             return None
         return f"starpulse.{board}.pr.{number}.check.{named}" if event == "check_reported" and named else None
-    verdict = fields.get("machine") == "pull-request" and event in _VERDICTS
-    # a head rollup's verdict says `pull_request`
-    if verdict and (named_by := number or token((fields.get("data") or {}).get("pull_request") or "")):
-        return f"starpulse.{board}.pr.{named_by}.checks.{_VERDICTS[event]}"
+    if fields.get("machine") == "pull-request" and event in _NAMED_BY_PULL_REQUEST:
+        number = number or token((fields.get("data") or {}).get("pull_request") or "")
+        if number and event in _VERDICTS:
+            return f"starpulse.{board}.pr.{number}.checks.{_VERDICTS[event]}"
     if number:
         return f"starpulse.{board}.pr.{number}.{event}"
     return task_subject(board, uuid_of(str(fields.get("task") or "")), event)

@@ -310,6 +310,9 @@ on, is delivered whatever its lane or writer. A deployment quiets the moves its 
 no action on (a move it wrote itself, a merge's Done, a green PR's Review) and keeps the ones that take work from a
 holder or hand it back, such as an operator's close or a red PR's return to the working lane.
 
+A `pr.<n>.conflicted` event reaches a task's holder only while the task is in the working lane: otherwise it is acked
+with no line, unless the session subscribed to it with `board_subscribe`.
+
 A dependency edit that parks held work reaches its holder another way. When `PATCH /api/tasks/{id}` makes a working-lane
 task wait on an unfinished task, and the writer is not the session holding it, the Page API publishes `FEEDBACK` on the
 task, telling a running holder to stop work and end its turn. The holder's own park or edit publishes nothing.

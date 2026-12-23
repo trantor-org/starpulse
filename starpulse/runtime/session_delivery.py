@@ -43,6 +43,9 @@ session subscribed to with `board_subscribe` reach it in every lane but Waiting.
 No incident reaches a session whose open tasks are all Waiting, so none resumes or starts one for it: it is acked with no
 line. The task actor records a `global` incident's owner as a blocker of each Waiting task instead.
 
+A `pr.<n>.conflicted` event reaches a holder only while its task is In Progress: otherwise it is acked with no line,
+unless the session subscribed to it with `board_subscribe`.
+
 A pull request event judged at one head (`data.head`, the `ci` machine's CONFLICTED) is acked with no line once the
 store holds a different head for that pull request: a push already answered it, and the bridge's lag or a consumer's
 replay would otherwise wake the session to re-check a resolved conflict. A head the store does not know sends the line.
@@ -233,6 +236,15 @@ def _unblocking(
     if event.subject.startswith(GLOBAL_INCIDENTS.removesuffix(">")) or not event.origins or EXPLICIT in event.origins:
         return False
     return not any(lane_of(task) in (working, "unknown") and open_pull(task) for task in event.origins)
+
+
+def _idle_conflict(event: Event, lane_of: Callable[[str], str | None] | None, working: str | None) -> bool:
+    if lane_of is None or working is None or not event.origins or EXPLICIT in event.origins:
+        return False
+    parts = event.subject.split(".")
+    if parts[2:3] != ["pr"] or parts[-1] != "conflicted":
+        return False
+    return not any(lane_of(task) in (working, "unknown") for task in event.origins)
 
 
 def _unasked(event: Event) -> bool:
@@ -456,6 +468,7 @@ def route(
                 and not _closed(event, closed)
                 and not _passed(event, head)
                 and not _parked(event, lane_of, stated.working)
+                and not _idle_conflict(event, lane_of, stated.working)
                 and not _unblocking(event, lane_of, stated.working, open_pull)
                 and not _quieted(event, quiet or {}, own, harness, stated)
             ]
