@@ -8,7 +8,7 @@ fn main() {
     for file in [
         "schemas/machine.schema.json",
         "machines/ci.yaml",
-        "machines/task-actor.yaml",
+        "actor/task-actor.yaml",
         "machines/pull-request.yaml",
         "board/milestone.yaml",
     ] {

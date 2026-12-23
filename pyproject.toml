@@ -103,7 +103,7 @@ exclude = ["starpulse.views.tile*", "starpulse.board.verdicts*", "starpulse.boar
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
-starpulse = ["static/**/*", "schemas/*.schema.json", "machines/*.yaml", "board/*.schema.json", "board/*.yaml", "skills/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
+starpulse = ["static/**/*", "schemas/*.schema.json", "machines/*.yaml", "board/*.schema.json", "board/*.yaml", "actor/*.yaml", "skills/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
 
 [tool.setuptools.exclude-package-data]
 # the web build writes it beside the schemas, and include-package-data would ship it: `schemas` is a namespace package
@@ -128,6 +128,7 @@ cache-keys = [
     { file = "starpulse/machines/*.yaml" },
     { file = "starpulse/board/*.schema.json" },
     { file = "starpulse/board/*.yaml" },
+    { file = "starpulse/actor/*.yaml" },
     { file = "starpulse/skills/**/*" },
     { file = "Cargo.toml" },
     { file = "Cargo.lock" },
