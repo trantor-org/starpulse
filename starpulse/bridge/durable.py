@@ -75,7 +75,7 @@ async def lag(js, stream: str, name: str) -> Lag:
         return Lag(0, 0.0)
     first = info.ack_floor.stream_seq + 1
     oldest = time.time()
-    for subject in info.config.filter_subjects or [">"]:
+    for subject in info.config.filter_subjects or [info.config.filter_subject or ">"]:
         try:
             raw = await js.get_msg(stream, seq=first, subject=subject, next=True)
         except NotFoundError:

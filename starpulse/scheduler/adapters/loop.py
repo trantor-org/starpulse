@@ -492,7 +492,7 @@ class Loop:
                     except queue.Empty:
                         break
                     woken = self.wants(kind, data) or woken
-                if woken:
+                if woken and not stop.is_set():  # `stop` wakes the loop to end it, not to pass again
                     self._safely(self._sampler.sample)
                     # its own sample's status is no news: it would wake it again
                     self._sampled_at = self._sampler.readings()[1]

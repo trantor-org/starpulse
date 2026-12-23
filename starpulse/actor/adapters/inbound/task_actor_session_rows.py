@@ -73,7 +73,7 @@ class SessionRowsMixin:
                     self._queue(name, lambda: self._stop_looped(name, turn))
             if event == STARTED:  # a session began or took a prompt: the harness event a resume waits for
                 changes.update(resumed=None, release_due=None, revive=None, restarting=None, stuck=None)
-                changes.update(lost=None, unreachable=None)  # a session at work answers a loss held for its start
+                changes.update(lost=None, unreachable=None, resume_held=None)  # a session at work answers a held loss
                 self._stop_waiting(name)  # its process runs: no start waits
                 if self._state is not None:
                     usage_limits.settle(self._state, name, at)

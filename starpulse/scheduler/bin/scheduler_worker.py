@@ -126,11 +126,14 @@ def start(
     state: Bucket,
 ) -> Callable[[], None]:
     """Start the sampler and the dispatch loop over `log` and return their reload once the loop has ticked once, so
-    nothing started after this competes with that pass; the threads are daemons that end with the process.
+    nothing started after this competes with that pass; the threads end when `stop` is set.
     Raises `ValueError` as `worker_board` does."""
     _, feed = worker_board(config, base, log, stop)
     scheduler = Scheduler(config, feed, log, state=state, delivered=delivered, rooms=rooms)
+    stop.listen(scheduler.stop)  # before `start`, so a start that raises after its threads began ends them too
     scheduler.start()
+    if stop.is_set():  # set during `start`, which makes the scheduler's own stop afresh
+        scheduler.stop()
     if scheduler.runtime is not None and scheduler.runtime.loop is not None:
         _await_first_pass(scheduler.runtime.loop.first_pass, stop)
     return lambda: scheduler.reload(path, load)
