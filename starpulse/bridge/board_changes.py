@@ -15,6 +15,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, TypeVar
 
+from nats.errors import Error as NatsError
 from nats.errors import MaxPayloadError
 from nats.js.api import ConsumerConfig, DeliverPolicy, RetentionPolicy, StorageType, StreamConfig
 
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 PREFIX = "changes."
 SUBJECTS = f"{PREFIX}>"
-_PUBLISH_S = 5.0
+_ANSWER_S = 5.0
 _ATTACH_S = 10.0
 #: What a stopping process gives the server for the stream position, so the read ends within 50 ms: a full stop sends the
 #: server `SIGTERM` with the process, and it then takes calls it never answers.
@@ -86,7 +87,7 @@ class BoardChanges:
             head = 0
             for msg_id, subject, body in batch:
                 try:
-                    head = (await js.publish(subject, body, headers={"Nats-Msg-Id": msg_id}, timeout=_PUBLISH_S)).seq
+                    head = (await js.publish(subject, body, headers={"Nats-Msg-Id": msg_id}, timeout=_ANSWER_S)).seq
                 except MaxPayloadError:
                     logger.error(
                         "StarPulse: the Board change %s is over the server's size limit and is not published", subject
@@ -193,8 +194,9 @@ class BoardChanges:
             with self._lock:
                 if live in self._open:
                     self._open.remove(live)
-            with contextlib.suppress(Unavailable):  # the connection is gone, and its consumer with it
-                self._run(lambda _js: subscription.unsubscribe())
+            # Not `_run`: the subscription may sit on a connection already dropped, and that failure must not drop this one.
+            with contextlib.suppress(NatsError, OSError, TimeoutError):
+                self._link.spawn(subscription.unsubscribe()).result(_ANSWER_S)
 
         with self._lock:
             kept = self._dropped == dropped
