@@ -105,6 +105,14 @@ def _main_green(config: Config, pins: GitHub, cursors: Cursors | None) -> MainGr
     return MainGreen(config.board_repo, pins.head, _reader(cursors, token))
 
 
+def github_pulls(log: EventLog) -> PullStore:
+    """The store of the pull requests `log` holds, read as GitHub reports them, for a caller that may not import the
+    adapter."""
+    from starpulse.github.adapters.outbound.pull_store import GitHubPulls  # it opens the database stack
+
+    return GitHubPulls(log.engine)
+
+
 def _forge() -> GitHubForge | None:
     """The forge the policies write to: GitHub as the token the install holds signs in, a merge as the App; none without
     a token."""
