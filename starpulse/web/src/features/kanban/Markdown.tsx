@@ -88,6 +88,14 @@ const converter = (base: string | null) => new Marked({
   },
 });
 
+const SAMPLE = "# h\n\nText with **b**, *i*, `c` and [l](https://x.test).\n\n- a\n- b\n\n> q\n\n| a | b |\n|---|--:|\n| 1 | 2 |\n\n```\ncode\n```\n";
+
+/** Parses and sanitizes a sample holding every block a task's text draws, so the first open finds the parser compiled instead of compiling it inside its click. */
+export function warmMarkdown(): void {
+  const marked = converter(null);
+  DOMPurify.sanitize(marked.parser(marked.lexer(SAMPLE)), { ADD_ATTR: ["target"] });
+}
+
 const textOf = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
 
 /** A section's description, plan or notes as Markdown; with `folds`, each `##` heading is a collapsible section in a capped pane; with `drawn`, the `start_criteria` block is a pointer to the rail. */
