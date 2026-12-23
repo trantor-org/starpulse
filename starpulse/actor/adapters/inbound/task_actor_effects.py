@@ -57,7 +57,7 @@ class EffectsMixin:
                     self._returned,
                     name,
                     "was sent back but its holder was not told",
-                    on_failure=lambda: self._lose(name, unreachable=True),
+                    on_failure=lambda _error: self._lose(name, unreachable=True),
                 )
         roles = self._feed.roles
         settled = roles.has("done", target) or roles.has("final", target)
@@ -91,7 +91,7 @@ class EffectsMixin:
             hook,
             name,
             "was released but its holder was not told",
-            on_failure=None if visit is None else lambda: self._attend_unstarted(name, visit),
+            on_failure=None if visit is None else lambda error: self._attend_unstarted(name, visit, error),
         )
 
     def _close_milestone(self: TaskActor, name: str, milestone: str) -> None:
@@ -195,13 +195,13 @@ class EffectsMixin:
                 and self._memory.of(name).get("released_visit") == visit
             )
 
-    def _attend_unstarted(self: TaskActor, name: str, visit: str) -> None:
+    def _attend_unstarted(self: TaskActor, name: str, visit: str, error: Exception) -> None:
         with self._lock:
             if not self._still_released(name, visit):
                 return
             self._fail_start(
                 name,
-                "no session could be started for it",
+                f"no session could be started for it: {error}",
                 "left Waiting but no session started",
                 "Start a session on it?",
                 ("start it by hand", "rescope the task"),

@@ -20,19 +20,19 @@ class NoticesMixin:
         hook: Callable[[str], None],
         name: str,
         missed: str,
-        on_failure: Callable[[], None] | None = None,
+        on_failure: Callable[[Exception], None] | None = None,
     ) -> None:
         """Queue the in-process wake of a task the actor just moved, to run after the move releases the actor's lock; a
-        failure is logged, then `on_failure` runs."""
+        failure is logged, then `on_failure` is given it."""
         note_hooked()
 
         def run() -> None:
             try:
                 hook(name)
-            except Exception:  # the move stands; a wake is not part of the write
+            except Exception as error:  # the move stands; a wake is not part of the write
                 logger.exception("task actor: %s %s", name, missed)
                 if on_failure is not None:
-                    on_failure()
+                    on_failure(error)
 
         self._queue(name, run)
 
