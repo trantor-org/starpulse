@@ -90,7 +90,7 @@ GATE_HISTORY_SERVED = 20
 GATE_HISTORY_EVERY = 300.0
 #: The gate a full session-start service limit shows as, beside the capacity dimensions.
 START_LIMIT = "start-limit"
-#: What `next_pick` says of a merged Ready task no session will start.
+#: What `outlook`'s next pick says of a merged Ready task no session will start.
 DELIVERED = "delivered, awaiting criteria"
 #: The dimensions a host reading measures, so a run's peak is how far they rose while it ran.
 _HOST = ("cpu", "memory")
@@ -777,22 +777,19 @@ class Loop:
             gate_tally.update(gates)
             self._keep_state(GATE_TALLY_KEY, dict(gate_tally))
 
-    def next_pick(self) -> dict[str, Any] | None:
-        """The task the next pass would start, or, when none fits, the top-ranked one and the dimension it waits on.
-
-        Read for the `scheduler` query through `outlook`, so it decides over the sampler's last reading without sampling and logs nothing;
-        None before the first sample or with no workable task in the eligible lane. It does not depend on the switch; inside
-        quiet hours the top task waits for them, whatever room the host has, and with no account that has room it waits for one.
-        """
-        return self.outlook()[0]
-
     def blocks(self) -> list[dict[str, Any]]:
         """Every gate holding admission back now, each with its use and limit: every dimension the top task overfits, and
         `start-limit` with its refusal count while the session-start service's limit is full. Empty before the first sample."""
         return self.outlook()[1]
 
     def outlook(self) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-        """`next_pick` and `blocks` from one admission decision, as a status reads both."""
+        """The next pick and `blocks` from one admission decision, as the `scheduler` query reads both.
+
+        The next pick is the task the next pass would start, or, when none fits, the top-ranked one and the dimension it
+        waits on. It decides over the sampler's last reading without sampling and logs nothing; None before the first
+        sample or with no workable task in the eligible lane. It does not depend on the switch; inside quiet hours the
+        top task waits for them, whatever room the host has, and with no account that has room it waits for one.
+        """
         if not self._sampler.readings()[0]:
             return None, self._block_rows([], (), self._clock())
         readings = self.readings()
