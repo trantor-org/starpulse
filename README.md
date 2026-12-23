@@ -67,6 +67,20 @@ Hosted tools such as Linear have polished planning features (cycles, projects, t
 
 StarPulse requires Python 3.15 or later.
 
+### Platforms and systemd
+
+The server targets Linux and macOS. Native Windows cannot run the server today.
+
+systemd is not required: `starpulse serve` starts and supervises its own processes. It is used only where you opt in or
+where it is already in charge:
+
+- A `[[runs]]` instance with `type = "systemd"` reads systemd timers and their services.
+- Under socket activation, `serve` adopts the listening socket by the `sd_listen_fds` protocol
+  ([details](docs/serving.md#serve-on-a-socket-the-service-manager-passes-in)).
+- Under a systemd unit, the `serve.ready` and `serve.crashed` events carry the unit's `INVOCATION_ID` as `unit`.
+
+A project that embeds StarPulse may also call systemd from its own `[bridge]` commands.
+
 ### Install from a GitHub Release
 
 New versions are published as GitHub Releases. Each
