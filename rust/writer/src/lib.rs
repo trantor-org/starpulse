@@ -10,6 +10,7 @@ use starpulse_runs::runs;
 mod activation;
 mod adapters;
 mod create;
+mod criterion_rows;
 mod described;
 mod docs;
 mod events;

@@ -41,6 +41,7 @@ from starpulse.board.adapters.native_record import (
     _tier,
     _typed,
     _unasked,
+    numbering,
 )
 from starpulse.board.adapters.native_scan import (
     _CRITERIA,
@@ -254,20 +255,21 @@ def _update(
         if over and version != over:
             return _CHANGED
         frontmatter = _plain(was[0])
-        body = edit(frontmatter, was[1])
-        landed = _land(
-            shelf,
-            str(row["id"]),
-            was,
-            row["version"],
-            _stamped(frontmatter),
-            body,
-            guard,
-            actor,
-            audit=audit,
-            leaving=leaving,
-            ruleless=ruleless,
-        )
+        with numbering():
+            body = edit(frontmatter, was[1])
+            landed = _land(
+                shelf,
+                str(row["id"]),
+                was,
+                row["version"],
+                _stamped(frontmatter),
+                body,
+                guard,
+                actor,
+                audit=audit,
+                leaving=leaving,
+                ruleless=ruleless,
+            )
         if not audit:  # an audit wrote nothing, so the row it read still stands
             shelf.view.release()  # written or found moved: the next read is the History's
         if landed.ok:

@@ -1362,7 +1362,10 @@ write, a dependency change, a store save, a merged pin bump, or a machine event 
 <reason>`, a task waiting on a dependency nothing will finish, a task the board does not hold. A flag is not repeated while it is the task's latest flag, across restarts too. A task in
 any other lane, Needs attention included, is not read.
 
-A park that names `TASK-X#K` records the criterion the dependent needs (`dependency_needs`). A dependee's state change or
+A park that names `TASK-X#K` records the criterion the dependent needs as a `task_criterion_waits` row beside the
+dependency, naming the criterion by its `id`: the wait follows that criterion through edits, and a read shows it with the
+number it has now (`dependencyNeeds`). A removed criterion takes its dependency's waits with it, so the dependency waits
+on the whole task again. A dependee's state change or
 a criterion it checks re-derives its dependents. Once every criterion a dependent needs of an open dependency is checked,
 that dependency counts as met: `deps_done` fires, and the release is one write that drops the dependency and its needs and
 comments `Stale dependency TASK-X`. A lint refusal of the release is commented once on the task (a comment-only edit skips

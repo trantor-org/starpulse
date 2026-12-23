@@ -30,6 +30,11 @@ pub const ARCHIVED: &str = "(EXISTS (SELECT 1 FROM machine_states s WHERE s.id =
     WHERE m.name = 'board' AND s.role = 'final')))";
 pub const DEPENDENCIES: &str = "(SELECT json_group_array(target.\"key\" ORDER BY d.n) FROM task_dependencies d \
     JOIN tasks target ON target.id = d.depends_on_task_id WHERE d.task_id = t.id)";
+/// The `TASK-N#K` criteria a task row waits for, each `K` the number its criterion has now.
+const DEPENDENCY_NEEDS: &str = "(SELECT json_group_array(target.\"key\" || '#' || c.n ORDER BY d.n, c.n) \
+    FROM task_dependencies d JOIN tasks target ON target.id = d.depends_on_task_id \
+    JOIN task_criterion_waits w ON w.task_dependency_id = d.id JOIN task_criteria c ON c.id = w.task_criterion_id \
+    WHERE d.task_id = t.id)";
 
 /// The UUID of the row `task` names: by its key or UUID, then by an alias, then by its key in any case.
 pub fn found(db: &Connection, task: &str) -> rusqlite::Result<Option<String>> {
@@ -120,7 +125,7 @@ pub fn drawn(
         return Ok(None);
     };
     let query = format!(
-        "SELECT t.*, {DEPENDENCIES} AS dependency_keys, \
+        "SELECT t.*, {DEPENDENCIES} AS dependency_keys, {DEPENDENCY_NEEDS} AS dependency_needs, \
          (SELECT s.key FROM machine_states s WHERE s.id = t.state_id) AS state_key, \
          (SELECT s.label FROM machine_states s WHERE s.id = t.state_id) AS state_label, \
          (SELECT m.key FROM milestones m WHERE m.id = t.milestone_id) AS milestone \
