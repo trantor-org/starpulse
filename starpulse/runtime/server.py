@@ -188,7 +188,7 @@ def main(argv: list[str] | None = None) -> None:
         keeps=keeps,
         # none reads the store: a session never reopens a stream `mcp-listen` drops, and GitHub waits 10 s for the listener
         holds_through={CHILD, mcp_listen.CHILD, github_listen.CHILD},
-        warm=180.0,  # the ceiling for the contexts worker (the pulls worker is quicker), which prepares about a minute beside the old one
+        warm=180.0,  # the ceiling for the contexts worker (the pulls worker is quicker), which prepares in a few seconds beside the old one
         # a rehearsal must not take the live state file, which `starpulse reload` finds serve by
         control=None if rehearsing() else state_file(store),
         limits=config.worker_memory,
