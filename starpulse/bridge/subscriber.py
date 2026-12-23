@@ -3,7 +3,7 @@
 Any move of a task, and any claim that lands (which writes no lane entry when the task is already in the working lane,
 such as a new session adopting it, and names that session as the holder; a refused claim changes nothing), re-reads its holder from the board: every session that took subjects from the task and no longer holds
 it drops them, and the holder gets the subjects its task kind's `claim` rule names, with the `pr_opened` subjects of
-each pull request the task already cites. A pull request opening adds its `pr_opened` subjects to the holder, and a session dispatched to a task no other session holds, or replacing the one that does, gets the `claim` subjects, since a dispatch to a task already in the working lane writes no lane entry (a lane move drops them if the dispatch is refused). A holder also holds `incident.<topic>.>` for each topic its kind's rules name, dropped with the task's other subjects; every registered session holds `incident.global.>`. A kind with no rules, or a rule with no subject, subscribes the session to nothing.
+each pull request the task already cites. A pull request opening adds its `pr_opened` subjects to the holder, and a session dispatched to a task no other session holds, or replacing the one that does, gets the `claim` subjects, since a dispatch to a task already in the working lane writes no lane entry (a lane move drops them if the dispatch is refused). A holder also holds `incident.global.>`, and `incident.<topic>.>` for each topic its kind's rules name, dropped with the task's other subjects. A kind with no rules, or a rule with no subject, subscribes the session to nothing else.
 Both are idempotent, so the bridge replaying an entry after a restart changes nothing. A task in a finished lane has no
 holder though its file keeps the assignee, so its move to one drops the session's subjects; `reconcile` does the same for
 every task a session's subscription holds and the session no longer does, such as those an older release left (a task
@@ -24,7 +24,7 @@ from typing import Any, Protocol
 
 from starpulse.bridge.delivery import session_event
 from starpulse.bridge.subjects import CLAIMS, GLOBAL_INCIDENTS, INCIDENT, LANES, MACHINE, pull_number, pull_of, token
-from starpulse.bridge.subscriptions import DEFAULT, EXPLICIT, Rules, Subscription, covers, expand
+from starpulse.bridge.subscriptions import EXPLICIT, Rules, Subscription, covers, expand
 from starpulse.event_log.event_log import Entry
 
 #: Takes the sessions with a consumer; answers those whose registration it just removed and those no registration
@@ -38,6 +38,9 @@ OPENED = "PR_OPENED"
 DISPATCHED = "SESSION_DISPATCHED"
 
 ENDED = "SESSION_ENDED"
+
+#: The origin an older bridge stored every registered session's `global` subscription under.
+_STORED_DEFAULT = "default"
 
 
 class Store(Protocol):
@@ -133,25 +136,11 @@ class Subscriber:
                 self._put(session, subscription)
             return changed, subscription.filters
 
-    def register(self, session: str) -> bool:
-        """Subscribe `session` to every `global` incident (`incident.global.>`) whatever task it holds, so one started
-        before a board-wide incident opens receives it; whether that changed. It lasts until the session ends or a reconcile finds it not running."""
-        with self._lock:
-            subscription = self._store.get(session := token(session))
-            changed = bool(session) and subscription.add(DEFAULT, [GLOBAL_INCIDENTS])
-            if changed:
-                self._put(session, subscription)
-            return changed
-
     def _end(self, session: str) -> None:
-        """Drop the incident subscription `register` gave `session`, so an ended session's consumer, which a notifier
-        would resume for the next incident, goes with it unless a task keeps it, and its explicit subscriptions when the
-        task it held is finished."""
+        """Drop the explicit subscriptions of the ended `session` when the task it held is finished."""
         subscription = self._store.get(session)
-        changed = subscription.drop(DEFAULT)
         if EXPLICIT in subscription.origins and self._outlived(session, subscription):
-            changed |= subscription.drop(EXPLICIT)
-        if changed:
+            subscription.drop(EXPLICIT)
             self._put(session, subscription)
 
     def _outlived(self, session: str, subscription: Subscription, finished: str = "") -> bool:
@@ -172,11 +161,13 @@ class Subscriber:
 
     def _holder(self, agent: dict[str, Any] | None) -> tuple[str, Rules, list[str]]:
         """The session holding the task the read model's row `agent` shows (empty when there is no open row or it has no
-        holder), its kind's rules (else the `default` table's), and the subjects of the incident topics those rules name."""
+        holder), its kind's rules (else the `default` table's), and the subjects of the `global` incident topic and of
+        those the rules name."""
         if not agent or self._feed().roles.finished(agent.get("state")):
             return "", Rules(), []
         rules = self._rules.get(agent.get("kind") or "", self._rules.get("default", Rules()))
-        return token(agent.get("assignee") or ""), rules, [f"{INCIDENT}{topic}.>" for topic in rules.topics]
+        topics = [GLOBAL_INCIDENTS, *(f"{INCIDENT}{topic}.>" for topic in rules.topics)]
+        return token(agent.get("assignee") or ""), rules, topics
 
     def reconcile(self) -> None:
         """Drop each task's subjects from every session that does not hold the task now (an open task showing no holder is left, as the claim may not be folded), and give each holder the
@@ -195,9 +186,8 @@ class Subscriber:
                 changed = by_uuid != explicit
                 if changed:
                     subscription.origins[EXPLICIT] = by_uuid
-                if DEFAULT in subscription.origins and self._running and not self._running(session):
-                    changed |= subscription.drop(DEFAULT)
-                for origin in [origin for origin in subscription.origins if origin not in (EXPLICIT, DEFAULT)]:
+                changed |= subscription.drop(_STORED_DEFAULT)
+                for origin in [origin for origin in subscription.origins if origin != EXPLICIT]:
                     if (row := self._feed().task(origin, lean=True)) is None:
                         continue
                     holder, rules, incidents = self._holder(row)
@@ -242,7 +232,7 @@ class Subscriber:
                 self._put(session, subscription)
 
     def _holds_open(self, subscription: Subscription) -> bool:
-        rows = (self._feed().task(o, lean=True) for o in subscription.origins if o not in (EXPLICIT, DEFAULT))
+        rows = (self._feed().task(o, lean=True) for o in subscription.origins if o != EXPLICIT)
         return any(row and not self._feed().roles.finished(row.get("state")) for row in rows)
 
     def _moved(self, task: str, lane: str, claimant: str) -> None:
@@ -274,8 +264,8 @@ class Subscriber:
         the read model may still show it, with no entry following a rebind."""
         holder, rules, incidents = self._holder(self._feed().task(task, lean=True))
         if session and holder in ("", session, replaces):
-            # A lagging row computes none: only a move drops what the session holds.
-            self._grant(session, task, self._held(task, rules), incidents or None)
+            # A lagging row names no topic: only a move drops what the session holds.
+            self._grant(session, task, self._held(task, rules) + incidents, incidents if rules.topics else None)
 
     def _held(self, task: str, rules: Rules) -> list[str]:
         """The `claim` subjects, with the `pr_opened` subjects of each pull request the task already cites: a session

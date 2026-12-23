@@ -10,7 +10,7 @@ from time import monotonic
 from typing import Any
 
 from starpulse.bridge.publisher import Publisher, Unavailable
-from starpulse.bridge.requests import ask, ask_default
+from starpulse.bridge.requests import ask
 from starpulse.bridge.subjects import stream_subjects, task_subject, token, wake_subject
 from starpulse.bridge.subscriptions import covers, explicit_subject
 from starpulse.cli import agent_wire
@@ -131,16 +131,8 @@ def _register(args: argparse.Namespace, environ: Mapping[str, str]) -> bool:
     _registry(found, settings.sessions_dir if found else None).put(
         token(session), Registration(session, socket, secret, str(Path.cwd()))
     )
-    _subscribe_to_incidents(settings, token(session))
     _wake_delivery(settings)
     return True
-
-
-def _subscribe_to_incidents(settings: Any, session: str) -> None:
-    """Subscribe the session to incident topics before any opens, since an incident is published once and a consumer made
-    later never receives it; a bridge that is off or not answering leaves the next registration to do it."""
-    with suppress(Unavailable, ValueError):
-        ask_default(f"nats://127.0.0.1:{settings.port}", settings.board, session)
 
 
 def _wake_delivery(settings: Any) -> None:

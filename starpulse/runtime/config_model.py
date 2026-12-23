@@ -228,7 +228,7 @@ class SubscriptionRulesFile(_Table):
         default_factory=list,
         description=(
             "Incident topics the session holding a task of this kind subscribes to, `incident.<topic>.>` for each, "
-            "beside `incident.global.>` every session holds: `ci`. Each is a `[bridge.topics.<topic>]` table."
+            "beside `incident.global.>` every holder has: `ci`. Each is a `[bridge.topics.<topic>]` table."
         ),
     )
 
