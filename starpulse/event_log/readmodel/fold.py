@@ -45,7 +45,7 @@ IDENTITY_FIELDS: dict[str, Any] = dict.fromkeys(IDENTITY_KEYS.values(), "") | {
 #: The keys an older Event's `meta` bag held that are fields now, each with its field.
 _LEGACY_META = IDENTITY_KEYS | routing.ROUTED | {"frozen": "frozen"}
 #: The columns a create or an edit sets whole, beside the Task fields.
-_COPIED = ("assignee", "start_criteria", "ask", "checkpoint", "criteria", "comments")
+_COPIED = ("assignee", "start_criteria", "ask", "criteria", "comments")
 _HELD = frozenset((*OWN_FIELDS, *VALUE_FIELDS, *_COPIED, *IDENTITY_FIELDS, "archived"))
 
 
@@ -93,7 +93,6 @@ def _blank(event: StoredEvent) -> Row:
         "archived_on": None,
         "start_criteria": [],
         "ask": None,
-        "checkpoint": None,
         "criteria": [],
         "comments": [],
     }
@@ -129,7 +128,7 @@ def _upcast(fields: Mapping[str, Any], meta: Mapping[str, Any]) -> dict[str, Any
     stored Event is as it was written. A key set to None clears its field, and a routing value its field refuses is none. A
     `profile` an older Event set, in its payload or its `meta`, is the `model` and `effort` it names."""
     held, routed = (
-        {name: value for name, value in fields.items() if name not in ("meta", "members")},
+        {name: value for name, value in fields.items() if name not in ("meta", "members", "checkpoint")},
         routing.held(meta),
     )
     for key, name in _LEGACY_META.items():

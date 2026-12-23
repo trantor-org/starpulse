@@ -1,7 +1,7 @@
 """The effects a landed move carries out, in the order its row names them, and what a refused move tells its holder."""
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING
 
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, _lint_record, logger
@@ -80,11 +80,18 @@ class EffectsMixin:
         visit = uuid.uuid4().hex  # told apart from a later release of the task by its failure hook
         if working:
             self._memory.keep(name, released_visit=visit, **({"release_due": True} if self._log is not None else {}))
-        self._notice(  # the hook is handed the lane it was released to, so it need not read a loaded board
+        self._tell_released(  # the hook is handed the lane it was released to, so it need not read a loaded board
             self._release if working else lambda task: self._released(task, target),
             name,
+            visit if working else None,
+        )
+
+    def _tell_released(self: TaskActor, hook: Callable[[str], None], name: str, visit: str | None) -> None:
+        self._notice(
+            hook,
+            name,
             "was released but its holder was not told",
-            on_failure=(lambda: self._attend_unstarted(name, visit)) if working else None,
+            on_failure=None if visit is None else lambda: self._attend_unstarted(name, visit),
         )
 
     def _close_milestone(self: TaskActor, name: str, milestone: str) -> None:
@@ -143,7 +150,10 @@ class EffectsMixin:
         except Unavailable as error:  # the latest rows are in the message server: the release waits for it, not fails
             logger.warning("task actor: the session of %s is unread, so its release is tried again: %s", name, error)
             visit = self._memory.of(name).get("released_visit")
-            self._retry_later(name, lambda: self._release(name) if self._still_released(name, visit) else None)
+            self._retry_later(
+                name,
+                lambda: self._tell_released(self._release, name, visit) if self._still_released(name, visit) else None,
+            )
             return
         with self._lock:  # a notifier thread, and a memory write replaces the task's whole record
             admitted = self._memory.has(name, "admitted")

@@ -114,10 +114,9 @@ pub(crate) const TEXTS: [&str; 21] = [
     "final_summary",
 ];
 pub(crate) const NUMBERS: [&str; 2] = ["size", "plan_revisions"];
-pub(crate) const DOCUMENTS: [&str; 14] = [
+pub(crate) const DOCUMENTS: [&str; 13] = [
     "start_criteria",
     "ask",
-    "checkpoint",
     "frozen",
     "actor_memory",
     "aliases",

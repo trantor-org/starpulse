@@ -80,7 +80,7 @@ const SCALARS: [(&str, &str); 14] = [
     ("follows", "follows"),
     ("causedBy", "caused_by"),
 ];
-const WHOLE: [(&str, &str); 9] = [
+const WHOLE: [(&str, &str); 8] = [
     ("kind", "kind"),
     ("size", "size"),
     ("model", "model"),
@@ -89,7 +89,6 @@ const WHOLE: [(&str, &str); 9] = [
     ("dependencyKinds", "dependency_kinds"),
     ("startCriteria", "start_criteria"),
     ("ask", "ask"),
-    ("checkpoint", "checkpoint"),
 ];
 const FRONT_LISTS: [(&str, &str, bool); 6] = [
     ("labels", "labels", false),
@@ -163,8 +162,7 @@ fn changed(
                 held.push(json!(text(field, value)?));
                 record.insert("comments".to_owned(), Value::from(held));
             }
-            "size" | "acceptanceCriteria" | "actorMemory" | "ask" | "checkpoint" | "frozen"
-            | "startCriteria" => {
+            "size" | "acceptanceCriteria" | "actorMemory" | "ask" | "frozen" | "startCriteria" => {
                 record.insert(field.clone(), value.clone());
             }
             _ if TEXTS.contains(&name) => {

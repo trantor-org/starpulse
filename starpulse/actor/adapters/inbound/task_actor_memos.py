@@ -11,14 +11,18 @@ if TYPE_CHECKING:  # annotation only
 
 class MemosMixin:
     def _was_tried(self: TaskActor, name: str, sent: Any) -> bool:
-        """Whether the move last sent for the task was `sent`: the same facts are not tried twice."""
-        return self._memory.of(name).get("tried") == digest(sent)
+        """Whether `sent` is what was last tried of its move or hold: the same facts are not tried twice."""
+        return [digest(sent[:2]), digest(sent)] in self._memory.of(name).get("tries", ())
 
     def _try(self: TaskActor, name: str, sent: Any) -> None:
-        self._memory.keep(name, tried=digest(sent))
+        """Keep `sent` beside what was tried of the task's other moves, in place of the last try of its own."""
+        slot = digest(sent[:2])  # the lane and the move, or "hold", "dead" or an answer's text
+        others = [each for each in self._memory.of(name).get("tries", ()) if each[0] != slot]
+        self._memory.keep(name, tries=[*others, [slot, digest(sent)]])
 
     def _untry(self: TaskActor, name: str) -> None:
-        self._memory.keep(name, tried=None)
+        """Forget the latest try, so it is made again."""
+        self._memory.keep(name, tries=self._memory.of(name).get("tries", [])[:-1] or None)
 
     def _newly(self: TaskActor, name: str, key: str, value: Any) -> bool:
         """Keep `value` under `key` of the task's memory, and say whether it is not the one already kept."""

@@ -157,7 +157,7 @@ class RecordsMixin:
                     self._stop_waiting(name, verb)  # a start kept since that read is its sender's
                 if before is not None and before[0] == working:
                     self.capacity_changed()  # the task left In Progress: its slot is free
-                kept: dict[str, Any] = {"tried": None, "unready": None}
+                kept: dict[str, Any] = {"tries": None, "unready": None}
                 if now[0] != working:
                     kept.update(busy=None, resumes=None, revive=None, released_visit=None)
                 roles = self._feed.roles
@@ -340,7 +340,9 @@ class RecordsMixin:
 
     def _rederive(self: TaskActor, names: Collection[str]) -> None:
         for name in names:
-            self._untry(name)  # a move is not sent twice on the same facts, and only the policy changed
+            self._memory.keep(
+                name, tries=None
+            )  # a move is not sent twice on the same facts, and only the policy changed
         self.touch(TaskTouched(name, Trigger.ON_POLICY_REVISED, "policy written") for name in names)
 
     @staticmethod
