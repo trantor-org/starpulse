@@ -14,6 +14,7 @@ from urllib.parse import parse_qs
 from starlette.requests import Request
 
 from starpulse.contracts.api.declared import BODIES, Op
+from starpulse.contracts.api.dto.errors import NoDocSelector
 from starpulse.contracts.api.dto.milestones import DocRecord, Docs
 from starpulse.contracts.api.dto.requests import DocBatchRequest, DocCreateRequest, DocPatchRequest
 from starpulse.views.adapters.inbound.api.answering import answers, seams
@@ -68,7 +69,7 @@ def routes(api: Api) -> list[ApiRoute]:
             "/docs",
             listed,
             frozenset({"ids", "type", "offset", "limit"}),
-            op=Op("A page of the docs named or of a type, without bodies", BODIES["docs"]),
+            op=Op("A page of the docs named or of a type, without bodies", BODIES["docs"], bare=NoDocSelector),
         ),
         ReadRoute("/docs/{id:path}", record, op=Op("One doc, archived or open", BODIES["doc"])),
         WriteRoute(

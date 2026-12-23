@@ -18,6 +18,8 @@ from starpulse.event_log.wake import StopEvent
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import Entry, EventLog
 
+__all__ = ["REFUSED"]
+
 STREAM = "task:link-requests"
 #: The CloudEvents `type` of a link ask, which carries `task`, `role`, one of `ref` and `url`, `session` and `harness` in `data`.
 EVENT = "link-requested"

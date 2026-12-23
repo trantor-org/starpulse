@@ -26,6 +26,8 @@ from starpulse.bridge.incident_publish import MSG_ID
 from starpulse.runtime.config import rehearsing
 from starpulse.runtime.hold import RESTARTED_ENV
 
+__all__ = ["CRASHED", "READY", "await_event"]
+
 logger = logging.getLogger(__name__)
 
 READY, CRASHED = "ready", "crashed"

@@ -28,6 +28,8 @@ from starpulse.event_log.readers import BRIDGE_STREAMS
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import Entry
 
+__all__ = ["subject_for"]
+
 STREAMS = BRIDGE_STREAMS
 LANES, MACHINE, CLAIMS, PIPELINES = STREAMS
 KEY_HEADER = "Starpulse-Key"  # the message header that names the task by its key on a subject that carries its UUID

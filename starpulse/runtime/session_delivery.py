@@ -82,6 +82,8 @@ from starpulse.sessions.ports.notify import Line, Notifier, Registration
 if TYPE_CHECKING:  # annotation only
     from starpulse.board.model.board_feed import BoardFeed
 
+__all__ = ["line_for"]
+
 logger = logging.getLogger(__name__)
 
 _FIELDS = ("event", "lane", "task")

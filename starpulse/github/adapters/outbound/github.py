@@ -13,6 +13,8 @@ from starpulse.contracts.stamps import epoch_of
 from starpulse.machine_engine.adapters.machine_loader import load_machine, packaged
 from starpulse.machine_engine.model.snapshot import describe
 
+__all__ = ["GitHubAdapter"]
+
 PULL_REQUEST = load_machine(packaged("pull-request"))
 CI_JOB = load_machine(packaged("ci-job"))
 PR_CHECKS = load_machine(packaged("pr-checks"))

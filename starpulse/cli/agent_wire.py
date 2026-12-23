@@ -17,6 +17,8 @@ from starpulse.contracts.writer import HEADER, writer_name
 from starpulse.sessions.ports.harness import SessionHarness
 lazy from starpulse.runtime.config import ConfigError, discover, load
 
+__all__ = ["CliError", "auth", "delete", "get", "get_pages", "patch", "post", "put_keyed", "server_url"]
+
 #: serve's default `--port`, where a server runs unless the caller says otherwise.
 DEFAULT_SERVER = "http://localhost:8766"
 #: A read the server refuses with a 503 and `Retry-After` is sent again after that wait, at most this many sends in all,

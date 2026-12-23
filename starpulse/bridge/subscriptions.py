@@ -9,6 +9,8 @@ from typing import Any
 
 from starpulse.bridge.subjects import INCIDENT, token
 
+__all__ = ["expand", "parse_rules"]
+
 EXPLICIT = "explicit"
 DEFAULT = "default"
 

@@ -47,6 +47,8 @@ lazy from starpulse.github.adapters.outbound.pull_store import check_standings
 lazy from starpulse.history.adapters.outbound.history import HistoryStore
 lazy from starpulse.intake.consume import dead_letter_metrics
 
+__all__ = ["declared", "documents", "history_store"]
+
 logger = logging.getLogger(__name__)
 
 

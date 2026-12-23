@@ -16,6 +16,8 @@ from starpulse.bridge.durable import consumer_config
 from starpulse.bridge.publisher import Publisher
 from starpulse.bridge.subscriptions import Subscription
 
+__all__ = ["Consumers"]
+
 logger = logging.getLogger(__name__)
 _KEY = "starpulse.subscription"
 

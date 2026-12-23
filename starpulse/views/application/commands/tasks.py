@@ -115,6 +115,8 @@ from starpulse.views.application.commands.replays import Replays, again_since
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
 
+__all__ = ["Onto", "create_task", "patch_task"]
+
 logger = logging.getLogger(__name__)
 
 

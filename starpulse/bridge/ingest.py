@@ -30,6 +30,8 @@ from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.event_log.incident_scope import token
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
+__all__ = ["Producer"]
+
 logger = logging.getLogger(__name__)
 
 CONTENT_TYPE = "application/cloudevents+json"

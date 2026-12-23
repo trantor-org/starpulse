@@ -9,6 +9,8 @@ from collections.abc import Mapping
 
 from starpulse.runtime.config import _KEYS
 
+__all__ = ["restarts_serve"]
+
 #: The keys `serve` alone reads: each child's memory limit and its refresh token,
 #: and the certificate it wraps the shared listening socket in, which a hot swap behind that socket cannot change.
 _SERVE_KEYS = frozenset(

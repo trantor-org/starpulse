@@ -22,6 +22,8 @@ from starpulse.runtime.config import load
 from starpulse.runtime.placed import Placed, assembled
 from starpulse.runtime.serve_kit import FOLDED_WITHIN_S, serve, url
 
+__all__ = ["WriteInstance", "write_instance"]
+
 #: How long a stopped instance waits for the feed's threads to end.
 PLACED_WITHIN_S = 5.0
 

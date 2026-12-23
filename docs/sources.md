@@ -513,6 +513,9 @@ url = "http://ci.internal:8004/acme/app"
 - **Recent runs.** The newest 60 pipelines of the repository, closed ones of any status. A failed one carries the step it
   failed on and its exit code, read once, since a closed pipeline never changes. A pipeline the server never ran (status
   `error`, no `workflows`) is a failed run with no steps and no failure line.
+- **Held runs.** Each listing also reads any run held as not over that the newest listed no longer names, and files it
+  as the server reports it. A run whose pipeline the server answers 404 for, or whose number it reports under another
+  event, ends as aborted at its own start time, since the server gives no end.
 - **Graph.** Each event's workflow draws the steps of its oldest running pipeline, else of its newest closed one. The
   mapping is below. A detail or config the adapter cannot read or draw leaves the workflow with no graph, and the page
   lists its pipelines as before.

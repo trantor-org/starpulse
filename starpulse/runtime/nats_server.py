@@ -33,6 +33,8 @@ lazy import httpx2
 
 lazy from starpulse.runtime import launch
 
+__all__ = ["BridgeError", "DEFAULT_PORT", "ensure_binary", "server_command"]
+
 #: Names a `nats-server` config file the server also reads (`-c`), for a listener or user an install adds beside the loopback
 #: client port, such as a scoped WebSocket listener for a container; the port, address, JetStream and store override it.
 CONFIG_ENV = "STARPULSE_NATS_CONFIG"

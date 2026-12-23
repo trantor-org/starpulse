@@ -8,6 +8,8 @@ the code under test is broken, so it is generous and one constant for every test
 import time
 from collections.abc import Callable
 
+__all__ = ["HANG_GUARD_S", "until"]
+
 HANG_GUARD_S = 30.0
 POLL_S = 0.005
 
