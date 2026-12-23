@@ -574,4 +574,4 @@ deliveries](#redeliver-failed-deliveries)).
 - **Deliveries** are verified with the App's webhook secret (`secret_env`). A redelivery appends nothing already in
   the log.
 
-The two machine definitions ship in the package under `starpulse/machines/`.
+The pull request machine definitions ship in the package under `starpulse/pulls/`.
