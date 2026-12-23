@@ -33,7 +33,7 @@ one, time it on a throwaway `VACUUM INTO` copy of the live store (`starpulse bac
 migrates the copy in place, prints the copy time and the predicted live hold (seven times the copy time: revision
 `9431fca65254` took 13.1 s on a copy and at least 90 s live), and exits 1 over 60 s: stop and ask. Exit 2 means nothing
 was measured: no revision pending, or a store in use.
-The ratchet, `ci/python_checks.py`, runs ruff format, ruff check (`E,F,W,I,UP,B,SIM`) and ty over the pull request's
+The ratchet, `ci/python_checks.py`, runs ruff format, ruff check (`E,F,W,I,UP,B,SIM,PLC0415`) and ty over the pull request's
 Python and its base's, and fails when the head holds more findings of a rule than the base, naming each file whose count
 grew (a format finding by one line a file); the tree predates these checks, so it ratchets rather than requiring zero.
 Run with no pull request base, it passes and says so; a pull request whose target branch the mirror lacks fails, as

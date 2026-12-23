@@ -1,6 +1,6 @@
 """The shared session events: one agent session's start, the skills and tools it uses, and its stop.
 
-The machine is `machines/harness.yaml`, a file the Python engine and the store's writer both read.
+The machine is `harness/harness.yaml`, a file the Python engine and the store's writer both read.
 """
 
 from starpulse.machine_engine.adapters.machine_loader import load_machine, packaged, read_document

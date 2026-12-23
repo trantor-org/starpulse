@@ -42,6 +42,7 @@ const draw = (t: KanbanTask, over: Partial<ArchiveConfirmProps> = {}) =>
       lane="Ready"
       roles={LIFECYCLE_ROLES}
       reason=""
+      ready
       busy={false}
       refused={null}
       onReason={() => {}}

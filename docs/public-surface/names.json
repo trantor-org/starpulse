@@ -13,7 +13,6 @@
     "history",
     "intake",
     "machine_engine",
-    "machines",
     "pulls",
     "runs",
     "runtime",
@@ -219,7 +218,6 @@
       "USER_PROMPT",
       "load_harnesses",
       "parse",
-      "parse_harnesses",
       "paths",
       "receiver"
     ],

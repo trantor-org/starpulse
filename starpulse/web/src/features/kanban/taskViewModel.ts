@@ -357,6 +357,8 @@ export const FIELD_VALUES: { [F in "kind" | "size" | "model" | "effort"]: NonNul
   kind: ["mechanical", "execute", "diagnose", "decide", "spike", "one-off", "docs"],
   size: [1, 2, 3, 5, 8],
 };
+/** The label that asks for a Review task's merge once its pull request is ready. */
+export const MERGE_LABEL = "automerge";
 /** The label rule as the Add label control states it before anything is typed (doc-993 D11). */
 export const LABEL_RULE = "kebab-case · 3 words · 24 chars · no dates or ids";
 
@@ -755,7 +757,7 @@ export interface MenuStep {
   handled: boolean;
 }
 
-/** What a key does to the Move to menu whose items are enabled as `enabled` says. */
+/** What a key does to a menu whose items are enabled as `enabled` says. */
 export function menuKey(state: MenuState, key: string, enabled: boolean[]): MenuStep {
   const n = enabled.length;
   const shut: MenuState = { open: false, on: -1 };

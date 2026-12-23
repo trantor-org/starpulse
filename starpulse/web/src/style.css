@@ -355,18 +355,20 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 /* The task view (approved mockup): fixed chrome around one set of field frames. Read is 3% tint/10% outline; edit unlocks
    those same boxes at 6%/22%, so switching modes never moves a field. */
 #kbm .modal.tv { display: flex; flex-direction: column; padding: 0; overflow: hidden; width: clamp(860px, 65vw, 1500px); max-width: calc(100vw - 32px); height: min(84vh, 980px); max-height: none; }
-/* Header: one meta row (id, Copy, lane, Open in Star Map, then the actions), the title on its own row beneath. */
+/* Header: one meta row (id, Open in Star Map, then the lane's action, ⋯ and close), the title on its own row beneath; a phone draws the action under the title. */
 #kbm .tvhead { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 14px 20px 12px 26px; border-bottom: 1px solid color-mix(in srgb, var(--slate) 12%, transparent); }
 #kbm .tvmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-height: 30px; }
+#kbm .tvmeta:has(> .ident) { flex-wrap: nowrap; align-items: flex-start; }
 #kbm .tvmeta .tid { all: unset; display: inline-block; cursor: pointer; white-space: nowrap; font: calc(12px * var(--fs)) "JetBrains Mono", ui-monospace, monospace; color: var(--ink-3); letter-spacing: .02em; }
 #kbm .tvmeta .tid:hover, #kbm .tvmeta .tid:focus-visible { color: var(--ink); text-decoration: underline; }
 #kbm .tvmeta .tid.ok { color: var(--ok); text-decoration: none; }
-#kbm .tvlane { --c: var(--slate); display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px; border-radius: 999px; background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); font-size: calc(11px * var(--fs)); white-space: nowrap; }
+#kbm .tvlane { --c: var(--slate); display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 999px; background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); font-size: calc(11px * var(--fs)); white-space: nowrap; }
 #kbm .tvlane i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c); }
-#kbm .tvlane[data-role=ready] { --c: var(--ready); } #kbm .tvlane[data-role=waiting] { --c: var(--slate); } #kbm .tvlane[data-role=working] { --c: var(--run); }
-#kbm .tvlane[data-role=review] { --c: var(--agent); } #kbm .tvlane[data-role=attention] { --c: var(--fail); } #kbm .tvlane[data-role=done] { --c: var(--ok); }
-#kbm .tvmeta > :is(a, .off) { font-size: calc(11px * var(--fs)); white-space: nowrap; }
-#kbm .tvmeta > .off { opacity: .4; cursor: not-allowed; }
+#kbm :is(.tvlane, .lanebtn)[data-role=ready] { --c: var(--ready); } #kbm :is(.tvlane, .lanebtn)[data-role=waiting] { --c: var(--slate); } #kbm :is(.tvlane, .lanebtn)[data-role=working] { --c: var(--run); }
+#kbm :is(.tvlane, .lanebtn)[data-role=review] { --c: var(--agent); } #kbm :is(.tvlane, .lanebtn)[data-role=attention] { --c: var(--fail); } #kbm :is(.tvlane, .lanebtn)[data-role=done] { --c: var(--ok); }
+#kbm .tvmeta .ident { flex: 1 1 auto; min-width: 0; min-height: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+#kbm .tvmeta .ident > a { font-size: calc(11px * var(--fs)); white-space: nowrap; }
+#kbm .tvmeta .ident + .acts { flex: none; flex-wrap: nowrap; }
 #kbm .tv .acts { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
 #kbm .tv .acts button { flex: none; white-space: nowrap; }
 #kbm .tv .acts .tvx { all: unset; color: var(--muted); font-size: calc(14px * var(--fs)); padding: 2px 6px; margin-left: 4px; }
@@ -428,8 +430,6 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #kbm .tvrail .spend-row .bar i { display: block; height: 100%; background: var(--slate); }
 #kbm .tvrail .spend-row .sub { grid-area: sub; font-size: calc(11px * var(--fs)); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #kbm .tvrail .rs .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-#kbm .tvlane.sm { padding: 0 8px; }
-#kbm .tvrail .rs .row .tvlane { font-size: calc(12px * var(--fs)); padding: 2px 10px; }
 #kbm .tvrail .prs { display: flex; flex-direction: column; gap: 2px; }
 #kbm .tvrail .pull { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 2px 0; }
 #kbm .chk { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11px * var(--fs)); color: var(--ink-3); }
@@ -588,14 +588,7 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #kbm .tv .ritem { display: grid; grid-template-columns: 16px 26px minmax(0, 1fr); gap: 6px; align-items: start; color: var(--ink-3); }
 #kbm .tv .ritem input[type=checkbox] { accent-color: var(--agent); margin: 4px 0 0; } #kbm .tv .ritem .nn { color: var(--dim); font-size: calc(11px * var(--fs)); padding-top: 1px; }
 #kbm .tv .ritem.done .tx { color: var(--slate-4); } #kbm .tv .none { color: var(--faint); }
-#kbm .tv .archbtn { all: unset; padding: 4px 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); color: var(--danger); font-size: calc(11.5px * var(--fs)); }
-#kbm .tv .frzbtn { all: unset; padding: 4px 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--ice) 50%, transparent); color: var(--ice); font-size: calc(11.5px * var(--fs)); cursor: pointer; }
-#kbm .tv .frzbtn:hover, #kbm .tv .frzbtn:focus-visible { background: color-mix(in srgb, var(--ice) 12%, transparent); }
-#kbm .tv .frzbtn:disabled { opacity: .45; cursor: default; }
-#kbm .tv .frzform { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%; }
-#kbm .tv .frzform input { min-width: 0; width: 16em; max-width: 100%; padding: 3px 8px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--ice) 40%, transparent); background: transparent; color: inherit; font-size: calc(11.5px * var(--fs)); }
-#kbm .tv .frozenote { color: var(--ice); font-size: calc(11.5px * var(--fs)); }
-#kbm .tv .archbtn:hover, #kbm .tv .archbtn:focus-visible { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+#kbm .tv .frozenote { color: var(--ice); font-size: calc(11.5px * var(--fs)); overflow-wrap: anywhere; }
 #kbm .tv .changed { color: var(--agent); font-size: calc(10.5px * var(--fs)); }
 #kbm .tv .cancelbtn, #kbm .tv .savebtn, #kbm .ask .afoot .manual, #kbm .ask .afoot .cancel { all: unset; padding: 4px 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--slate) 28%, transparent); color: var(--ink-2); font-size: calc(11.5px * var(--fs)); }
 #kbm .tv .savebtn { border-color: color-mix(in srgb, var(--ok) 55%, transparent); background: color-mix(in srgb, var(--ok) 13%, transparent); color: var(--ok-text); }
@@ -623,26 +616,33 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #kbm .mini { all: unset; cursor: pointer; margin-left: 6px; font-size: calc(10.5px * var(--fs)); color: var(--muted); }
 #kbm .mini:hover, #kbm .mini:focus-visible { color: var(--ink); }
 #kbm .tvrail .why { font-size: calc(11px * var(--fs)); color: var(--slate); margin-bottom: 6px; }
-/* Move to opens downward, right-aligned under its button in the header. */
-#kbm .tvhead .mv { position: relative; }
 #kbm .tvhead .startbtn, #kbm .ask .startbtn { all: unset; padding: 4px 12px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--ok) 55%, transparent); background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok-text); font-size: calc(11.5px * var(--fs)); white-space: nowrap; }
 #kbm .tvhead .startbtn:hover, #kbm .tvhead .startbtn:focus-visible, #kbm .ask .startbtn:hover:not(:disabled), #kbm .ask .startbtn:focus-visible { background: color-mix(in srgb, var(--ok) 22%, transparent); }
-#kbm .tvhead .startbtn:disabled { opacity: .4; background: color-mix(in srgb, var(--ok) 12%, transparent); }
-#kbm .tvhead .mvbtn { all: unset; display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 12px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--slate) 30%, transparent); color: var(--ink-2); font-size: calc(11.5px * var(--fs)); }
-#kbm .tvhead .mvbtn::after { content: ""; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(1px) rotate(225deg); }
-#kbm .tvhead .mvbtn[aria-expanded=false]::after { transform: translateY(-2px) rotate(45deg); }
-#kbm .tvhead .mvbtn:hover, #kbm .tvhead .mvbtn:focus-visible, #kbm .tvhead .mvbtn[aria-expanded=true] { border-color: var(--agent); background: color-mix(in srgb, var(--agent) 10%, transparent); }
-#kbm .tvhead .mvbtn:disabled { opacity: .4; background: none; border-color: color-mix(in srgb, var(--slate) 30%, transparent); }
-#kbm .tvhead .mvmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; min-width: 200px; padding: 4px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--slate) 30%, transparent); border-radius: 8px; box-shadow: 0 10px 30px color-mix(in srgb, var(--shadow) 50%, transparent); }
-#kbm .tvhead .mvmenu[hidden] { display: none; }
-#kbm .tvhead .mvmenu div { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 5px; font-size: calc(12px * var(--fs)); color: var(--ink-2); white-space: nowrap; }
-#kbm .tvhead .mvmenu div.guard { color: var(--run); }
-#kbm .tvhead .mvmenu div.on { background: color-mix(in srgb, var(--agent) 16%, transparent); color: var(--agent-hi); }
-#kbm .tvhead .mvmenu div[aria-disabled=true] { opacity: .4; }
-#kbm .tvhead .mvmenu .g { width: 14px; text-align: center; color: var(--muted); }
+#kbm .tvhead .startbtn:is(:disabled, [aria-disabled=true]) { opacity: .4; background: color-mix(in srgb, var(--ok) 12%, transparent); }
+/* Merge when ready, once asked for: the same green, filled. */
+#kbm .tvhead .startbtn[aria-pressed=true] { background: color-mix(in srgb, var(--ok) 34%, transparent); border-color: var(--ok); }
+/* A button and the menu under it: the Status pill's Move to hangs from its left edge, the header's ⋯ from its right. */
+#kbm .tv .mv { position: relative; display: inline-flex; }
+#kbm .tv .dots { all: unset; box-sizing: border-box; min-width: calc(30px * var(--fs)); padding: 4px 8px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--slate) 25%, transparent); color: var(--slate); text-align: center; font-size: calc(11.5px * var(--fs)); }
+#kbm .tv .dots:hover, #kbm .tv .dots[aria-expanded=true] { color: var(--ink); border-color: color-mix(in srgb, var(--slate) 50%, transparent); }
+#kbm .tv .lanebtn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--c, var(--slate)) 14%, transparent); border: 1px solid color-mix(in srgb, var(--c, var(--slate)) 45%, transparent); color: var(--c, var(--slate)); font-size: calc(12px * var(--fs)); white-space: nowrap; }
+#kbm .tv .lanebtn i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+#kbm .tv .lanebtn::after { content: ""; flex: none; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+#kbm .tv .lanebtn:is(:hover, [aria-expanded=true]):not(:disabled) { background: color-mix(in srgb, var(--c, var(--slate)) 26%, transparent); }
+#kbm .tv .lanebtn:disabled::after { opacity: .4; }
+#kbm .tv :is(.dots, .lanebtn, .startbtn):focus-visible { outline: 1px solid var(--agent); outline-offset: 2px; }
+#kbm .tv :is(.mvmenu, .moremenu) { position: absolute; top: calc(100% + 5px); z-index: 12; box-sizing: border-box; min-width: calc(170px * var(--fs)); padding: 5px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--slate) 30%, transparent); border-radius: 8px; box-shadow: 0 14px 34px color-mix(in srgb, var(--shadow) 60%, transparent); }
+#kbm .tv .mvmenu { left: 0; } #kbm .tv .moremenu { right: 0; }
+#kbm .tv :is(.mvmenu, .moremenu)[hidden] { display: none; }
+#kbm .tv :is(.mvmenu, .moremenu) .lb { padding: 3px 10px; font-size: calc(10.5px * var(--fs)); color: var(--muted); }
+#kbm .tv [role=menuitem] { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 5px; font-size: calc(12px * var(--fs)); color: var(--ink-2); white-space: nowrap; cursor: pointer; }
+#kbm .tv [role=menuitem].guard { color: var(--run); } #kbm .tv [role=menuitem].ice { color: var(--ice); } #kbm .tv [role=menuitem].danger { color: var(--danger); }
+#kbm .tv [role=menuitem].on { background: color-mix(in srgb, var(--agent) 16%, transparent); color: var(--agent-hi); }
+#kbm .tv [role=menuitem][aria-disabled=true] { opacity: .4; }
+#kbm .tv [role=menuitem] .g { width: 14px; text-align: center; color: var(--muted); }
 /* A move that breaks a lane's rules stays on offer to the operator in the ok rows' ink, unlike the amber ⊘ guard rows: an amber ⚠ and the count of rules it breaks, then the warn-and-confirm box */
-#kbm .tvhead .mvmenu div.warn .g { color: var(--run); }
-#kbm .tvhead .mvmenu .n { color: var(--muted); margin-left: 4px; }
+#kbm .tv [role=menuitem].warn .g { color: var(--run); }
+#kbm .tv [role=menuitem] .n { color: var(--muted); margin-left: 4px; }
 @keyframes kb-scrim { from { background: transparent; } } @keyframes kb-modal { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 @media (prefers-reduced-motion: reduce) { #kbm, #kbm .modal { animation: none; } }
 /* Narrow windows: one column, the rail first so the task's live state stays on top. */
@@ -865,6 +865,10 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
 #efa button.danger { border-color: color-mix(in srgb, var(--danger) 60%, transparent); background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger-hi); }
 #efa button.danger:hover, #efa button.danger:focus-visible { background: color-mix(in srgb, var(--danger) 26%, transparent); }
 #efa button:disabled { opacity: .45; }
+#efa .box.freeze { border-color: color-mix(in srgb, var(--ice) 35%, transparent); }
+#efa .box.freeze textarea:focus { border-color: var(--ice); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ice) 15%, transparent); }
+#efa button.ice { border-color: color-mix(in srgb, var(--ice) 60%, transparent); background: color-mix(in srgb, var(--ice) 14%, transparent); color: var(--ice); }
+#efa button.ice:is(:hover, :focus-visible):not(:disabled) { background: color-mix(in srgb, var(--ice) 24%, transparent); }
 #efa .refused { padding: 7px 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger-text); font-size: calc(12px * var(--fs)); }
 /* The warn-and-confirm box: one .warn row per broken rule, its skill under it; a long list scrolls inside the box, which keeps its buttons on screen */
 #efa .box:has(.rules) { max-height: 86dvh; overflow: hidden; }
@@ -1138,10 +1142,16 @@ svg.dstrip.big text.hot { fill: var(--run-text); }
   /* the task view fills the phone and covers the bar */
   #kbm .modal.tv:not(.dgm) { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; border-inline: 0; }
   #kbm .modal.tv:not(.dgm) :is(.tvhead, .tvnote, .tvcol) { padding-inline: 14px; }
-  /* the Move to menu is how a card changes lane here: it hangs from the whole header, so it stays inside the viewport wherever the actions wrap to */
-  #kbm .modal.tv:not(.dgm) .tvhead { position: relative; }
-  #kbm .modal.tv:not(.dgm) .tvhead .mv { position: static; }
-  #kbm .modal.tv:not(.dgm) .tvhead .mvmenu { left: 14px; right: 14px; min-width: 0; }
+  /* the lane's action takes the width under the title, and every header control and menu row a thumb's height; the Move to menu, how a card changes lane here, wraps its rows inside the screen */
+  #kbm .tv .mainrow { display: flex; }
+  #kbm .tv .mainrow > .startbtn { flex: 1; }
+  #kbm .tv :is(.mainrow > .startbtn, .dots, .ident + .acts > .tvx,.ident > .tid, .titlerow > .pen) { box-sizing: border-box; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+  #kbm .tv .ident > .tid { justify-content: flex-start; }
+  #kbm .tv .titlerow > .pen { margin-block: -5px; }
+  #kbm .tv .dots { min-width: 40px; }
+  #kbm .tv .lanebtn { min-height: 40px; }
+  #kbm .tv [role=menuitem] { box-sizing: border-box; min-height: 40px; white-space: normal; }
+  #kbm .tv .mvmenu { width: max-content; max-width: calc(100vw - 28px); }
 
   /* The Start session dialog keeps the page's side margins and may take the screen's height; its padding, grid gap and choice buttons tighten so the Tier choices fit beside their label at the largest text size, and its three answers wrap onto more rows instead of running past the screen. */
   #kbm .modal.ask { width: calc(100vw - 2 * var(--pm)); max-height: calc(100dvh - 2 * var(--pm)); padding: 16px 14px; }
@@ -1149,6 +1159,8 @@ svg.dstrip.big text.hot { fill: var(--run-text); }
   #kbm .ask .seg { max-width: 100%; }
   #kbm .ask .seg button { padding: 2px 9px; }
   #kbm .ask .afoot { flex-wrap: wrap; }
+
+  #efa .acts button { box-sizing: border-box; min-height: 40px; display: inline-flex; align-items: center; }
 
   /* The warn-and-confirm box's Cancel and Confirm split its width at a thumb's height; the keyboard hint is dropped */
   #efa .rules ~ .row { display: grid; grid-template-columns: 1fr 1fr; }

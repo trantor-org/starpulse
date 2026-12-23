@@ -29,6 +29,7 @@ signal-hook = "0.4.6"
 starpulse-board = { path = "../../starpulse/board/write_rules" }
 starpulse-contracts = { path = "../../starpulse/contracts/write_rules" }
 starpulse-engine = { path = "../../starpulse/event_log/writer/engine" }
+starpulse-harness = { path = "../../starpulse/harness/write_rules" }
 starpulse-history = { path = "../../starpulse/history/write_rules" }
 starpulse-intake = { path = "../../starpulse/intake/write_rules" }
 starpulse-pulls = { path = "../../starpulse/pulls/write_rules" }

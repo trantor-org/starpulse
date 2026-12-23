@@ -15,6 +15,7 @@ export { pageBuild } from "../api/pageBuild";
 export { ArchiveDialog } from "../features/kanban/ArchiveConfirm";
 export { archiveDialogKey } from "../features/kanban/archive";
 export { postFreeze } from "../features/kanban/freeze";
+export { FreezeDialog } from "../features/kanban/FreezeConfirm";
 export {
   CLOSED,
   actorFault,

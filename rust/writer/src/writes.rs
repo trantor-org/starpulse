@@ -155,16 +155,22 @@ impl Write {
             Self::UiPreferences(record) => {
                 preferences::patch(transaction, &record.patch, record.judge_only)
             }
-            Self::HarnessConfig(record) => harness::patch(
-                transaction,
-                &harness::Patch {
-                    tiers: record.tiers.as_ref(),
-                    harnesses: &record.harnesses,
-                    selected: record.selected.as_deref(),
-                    judge_selected: record.judge_selected,
-                    declared: &record.declared,
-                },
-            ),
+            Self::HarnessConfig(record) => {
+                let selected = match (record.judge_selected, &record.selected) {
+                    (false, _) => None,
+                    (true, Some(selected)) => Some(selected.clone()),
+                    (true, None) => Some(scheduler::selected(transaction)?),
+                };
+                harness::patch(
+                    transaction,
+                    &harness::Patch {
+                        tiers: record.tiers.as_ref(),
+                        harnesses: &record.harnesses,
+                        selected: selected.as_deref(),
+                        declared: &record.declared,
+                    },
+                )
+            }
             Self::AdapterConfig(record) => adapters::put(
                 transaction,
                 &record.adapter,

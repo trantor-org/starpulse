@@ -5,6 +5,7 @@
 
 use starpulse_board::{board, guard, links, pattern, task_write};
 use starpulse_engine::refusal;
+use starpulse_harness::harness;
 use starpulse_runs::runs;
 
 mod activation;
@@ -14,7 +15,6 @@ mod criterion_rows;
 mod described;
 mod docs;
 mod events;
-mod harness;
 mod history;
 mod judge;
 mod machine;
