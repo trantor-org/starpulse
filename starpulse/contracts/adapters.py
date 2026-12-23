@@ -600,6 +600,7 @@ class LaneEvent(_Contract):
         description="The harness (`claude-code`, or `claude` on an entry an older instance wrote) of that session; empty when the write named none.",
     )
     type: str = Field(default="", description="The task's type (`bug`, `story`); empty when it has none.")
+    quiet: bool = Field(default=False, description="Whether the sessions holding the task are not told of the move.")
 
 
 class VerdictEvent(_Contract):

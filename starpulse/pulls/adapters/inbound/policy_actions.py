@@ -120,10 +120,10 @@ class PolicyActions:
         entry: Entry,
         moment: Moment,
         starts: Callable[[str, str, str], None],
-        moves: Callable[[str, str, str, str], bool],
+        moves: Callable[[str, str, str, str, bool], bool],
     ) -> None:
         """Carry out the actions of the bindings the moment `entry`, resolved to `moment`, matches; `starts` is how a
-        start is handed on, and `moves` how a board event moves a task: (task, from state, to state, event)."""
+        start is handed on, and `moves` how a board event moves a task: (task, from state, to state, event, wake)."""
         if not (policies := self._policies_on()):
             return
         task, raised, pull = moment
@@ -185,7 +185,7 @@ class PolicyActions:
         policies: Sequence[PolicyVersion],
         pull: tuple[str, int] | None,
         starts: Callable[[str, str, str], None],
-        moves: Callable[[str, str, str, str], bool],
+        moves: Callable[[str, str, str, str, bool], bool],
         depth: int,
     ) -> None:
         left: dict[str, str] = {}  # the state each machine's own post left it in: its read model folds the post later
@@ -255,7 +255,7 @@ class PolicyActions:
         pull: tuple[str, int] | None,
         left: dict[str, str],
         starts: Callable[[str, str, str], None],
-        moves: Callable[[str, str, str, str], bool],
+        moves: Callable[[str, str, str, str, bool], bool],
         by: str,
     ) -> str | None:
         """Run `action` on `task`, `by` the policy and binding; why it failed, or None."""
@@ -269,7 +269,7 @@ class PolicyActions:
                     return "a status changes only by posting an event"
                 return self._edit(task["id"], {action["field"]: action.get("value")})
             case "post_event":
-                return self._post(action["machine"], action["event"], task, event_id, left, moves)
+                return self._post(action, task, event_id, left, moves)
             case "post_pull_request_status" | "close_pull_requests" | "merge_pull_requests":
                 return self._on_pulls(action, self._pulls_of(task, pull), task.get("archive_reason", ""))
             case "send_message" | "start_session" | "pause_session" | "resume_session" | "stop_session":
@@ -385,15 +385,15 @@ class PolicyActions:
 
     def _post(
         self,
-        machine: str,
-        event: str,
+        action: Mapping[str, Any],
         task: Mapping[str, Any],
         event_id: str,
         left: dict[str, str],
-        moves: Callable[[str, str, str, str], bool],
+        moves: Callable[[str, str, str, str, bool], bool],
     ) -> str | None:
-        """Post `event` for `task`: the board moves the task along the edge, another machine takes it from its writer.
-        A state with no edge for the event is left as it is."""
+        """Post `action`'s event for `task`: the board moves the task along the edge, another machine takes it from its
+        writer. A state with no edge for the event is left as it is."""
+        machine, event = action["machine"], action["event"]
         drawn = self._machines.get(machine)
         if drawn is None:
             return f"no machine {machine}"
@@ -411,7 +411,8 @@ class PolicyActions:
         if target is None:
             return f"{machine} has no {event} edge from {state}"
         if machine == BOARD:
-            return None if moves(task["id"], state, target, event) else "the task actor did not write the move"
+            moved = moves(task["id"], state, target, event, action.get("wake_holder", True))
+            return None if moved else "the task actor did not write the move"
         posted = events.publish(
             machine,
             event,

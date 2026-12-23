@@ -10,8 +10,8 @@ Board's. The file is the source of truth: a `.mmd` diagram is generated from it,
 data only: no expressions or code, so never write a condition as a script.
 A native or Backlog.md board draws every other file in that directory as a flow of its own, named by its file stem. A file may also declare `tiers`, `main_line`, `rests`, `submachines` and `launches`, which
 change how the page draws it; `docs/cli.md` describes each.
-A state that waits on `overdue` may set its service level expectation as `sle: {days: 7, grace_days: 2}` (the default):
-`days` after a task enters it, or `grace_days` after the task's latest Start Criteria `expect_by`.
+A state that waits on `overdue` may set its service level expectation as `sle: {grace_days: 2}` (the default):
+a task is overdue `grace_days` after its latest Start Criteria `expect_by`, and one that declares none never is.
 
 ## Write the machine
 

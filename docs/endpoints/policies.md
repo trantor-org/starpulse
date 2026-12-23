@@ -10,7 +10,9 @@ PUT /api/policies/{name}
                    It governs at once, with no `base` and no guard: every running board and task actor judges by its rules
                    and checks its watches with no reload. Every version is kept by its hash; nothing runs a
                    binding yet. A binding is `{name, hook, condition?, action}`, whose hook points, condition operators
-                   and action kinds `GET /api/openapi` lists. 422, nothing stored, for a hook or `post_event` action naming a
+                   and action kinds `GET /api/openapi` lists. A `post_event` that moves a task out of Review tells its
+                   holder, unless it says `wake_holder: false`, which tells no session of the move.
+                   422, nothing stored, for a hook or `post_event` action naming a
                    machine, event or state the server lacks (the message names the binding and the key), a body named
                    apart from its path, a binding name listed twice, or a `refuse` binding the board cannot load: one with no
                    `condition`, or one whose pattern or parameters it cannot read, a binding on a `milestone` move with a

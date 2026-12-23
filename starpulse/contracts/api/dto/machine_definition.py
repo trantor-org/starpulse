@@ -79,7 +79,7 @@ class MachineTransition(_Request):
 
 
 class MachineSle(_Request):
-    days: Annotated[StrictInt, Field(ge=1)]
+    days: Annotated[StrictInt, Field(ge=1)] | None = None
     grace_days: Annotated[StrictInt, Field(ge=1)]
 
 
