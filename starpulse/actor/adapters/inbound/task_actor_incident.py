@@ -88,7 +88,7 @@ class IncidentMixin:
             agent = self._feed.task(given, lean=True)
             return (given if agent is not None and agent["state"] != done else None), False
         made = self._made.get(source)
-        if made and (kept := self._read(made)) is not None and kept.get("status") != done:
+        if made and (kept := self._read(made)) is not None and self._feed.roles.keyed(kept.get("status")) != done:
             return made, False
         failure = row.get("failures", {}).get(row["finder"])
         said = incident_park.report(row["finder"], self._tasks_of(row["finder"], ""), failure) if failure else ""
