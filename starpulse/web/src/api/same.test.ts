@@ -3,11 +3,23 @@ import { keep, same } from "./same";
 
 describe("keep", () => {
   it("returns the old value when nothing differs, and keeps every unchanged part of one that does", () => {
-    const prev = { a: [{ id: "x", n: 1 }, { id: "y", n: 2 }], b: { c: 1 } };
+    const prev = {
+      a: [
+        { id: "x", n: 1 },
+        { id: "y", n: 2 },
+      ],
+      b: { c: 1 },
+    };
 
     expect(keep(prev, JSON.parse(JSON.stringify(prev)))).toBe(prev); // a delta arrives as freshly parsed JSON
 
-    const next = keep(prev, { a: [{ id: "x", n: 1 }, { id: "y", n: 3 }], b: { c: 1 } });
+    const next = keep(prev, {
+      a: [
+        { id: "x", n: 1 },
+        { id: "y", n: 3 },
+      ],
+      b: { c: 1 },
+    });
     expect(next).not.toBe(prev);
     expect(next.a[0]).toBe(prev.a[0]);
     expect(next.a[1]).not.toBe(prev.a[1]);
@@ -15,9 +27,20 @@ describe("keep", () => {
   });
 
   it("pairs array entries by key, so an insert or a reorder keeps the entries that moved", () => {
-    const prev = [{ id: "x", n: 1 }, { id: "y", n: 2 }];
+    const prev = [
+      { id: "x", n: 1 },
+      { id: "y", n: 2 },
+    ];
 
-    const next = keep(prev, [{ id: "new", n: 0 }, { id: "y", n: 2 }, { id: "x", n: 1 }], (e) => e.id);
+    const next = keep(
+      prev,
+      [
+        { id: "new", n: 0 },
+        { id: "y", n: 2 },
+        { id: "x", n: 1 },
+      ],
+      (e) => e.id,
+    );
 
     expect(next[1]).toBe(prev[1]);
     expect(next[2]).toBe(prev[0]);

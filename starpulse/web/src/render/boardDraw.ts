@@ -1,22 +1,58 @@
 // The Board's and the state levels' drawing: the galaxies and their orbiting tasks, the DAG hangars tied to a
 // state, the Board's and machines' flow lines and the sun. It draws from the frame's context and primitives (draw.ts)
 // and from what the renderer owns (`BoardIO`, read as it draws); the renderer calls each in its frame order (`drawScene`).
-import { ACT, DAG_COLOR, LABEL, MACHINE, MUTED, PHASE, easeO, rgba, tierColor, type Drawing, type DrawCtx } from "./draw";
+import {
+  ACT,
+  DAG_COLOR,
+  LABEL,
+  MACHINE,
+  MUTED,
+  PHASE,
+  easeO,
+  rgba,
+  tierColor,
+  type Drawing,
+  type DrawCtx,
+} from "./draw";
 import { CORE } from "./boardPalette";
 import { ICE, token } from "./palette";
 import { activeDag, dagTurn, IDLE, nameLines, touches, turnDags, type Pivot, type Ties } from "./dagTies";
 import {
-  BOARD_COLOR, SUN_R, TAU, bez, curveOf, dotR, stateR, taskSlot, terminal,
-  type BEdge, type Curve, type MEdge, type MState, type Pt, type Scene,
+  BOARD_COLOR,
+  SUN_R,
+  TAU,
+  bez,
+  curveOf,
+  dotR,
+  stateR,
+  taskSlot,
+  terminal,
+  type BEdge,
+  type Curve,
+  type MEdge,
+  type MState,
+  type Pt,
+  type Scene,
 } from "./scene";
 import { FLARE, PULSE, TRAVEL, type Move, type Moves, type Sky } from "./sky";
 
 /** How a tied DAG's orbiter looks: the Spinner while its DAG runs, else its last run's colour, with a dashed ring after a failed run. */
-export const orbiterLook = (status: string) => ({ spin: status === "running", color: status === "queued" ? MUTED : DAG_COLOR[status] || MUTED, dashed: status === "failed" });
+export const orbiterLook = (status: string) => ({
+  spin: status === "running",
+  color: status === "queued" ? MUTED : DAG_COLOR[status] || MUTED,
+  dashed: status === "failed",
+});
 
 /** A qa lens's state as the DAG orbiter it is drawn as: queued still and grey, running turning in the phase indigo (not a DAG's amber), a verdict in the
  *  DAG run colour it matches, red with the dashed ring for CHANGES and a timeout. */
-const LENS_STATUS: Record<string, string> = { queued: "queued", running: "running", PASS: "succeeded", CHANGES: "failed", TIMED_OUT: "failed", skipped: "skipped" };
+const LENS_STATUS: Record<string, string> = {
+  queued: "queued",
+  running: "running",
+  PASS: "succeeded",
+  CHANGES: "failed",
+  TIMED_OUT: "failed",
+  skipped: "skipped",
+};
 export const lensLook = (state: string) => {
   const look = orbiterLook(LENS_STATUS[state] ?? "queued");
   return state === "running" ? { ...look, color: PHASE } : look;
@@ -41,7 +77,22 @@ export interface BoardIO {
 
 export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
   const { cx } = dc;
-  const { text, labPx, label, sunLabel, circle, dot, isHot, hole, comet, pulse, flowLine, undash, body, drawTrackRings } = d;
+  const {
+    text,
+    labPx,
+    label,
+    sunLabel,
+    circle,
+    dot,
+    isHot,
+    hole,
+    comet,
+    pulse,
+    flowLine,
+    undash,
+    body,
+    drawTrackRings,
+  } = d;
   function drawGalaxies() {
     for (const g of Object.values(io.scene!.galaxies)) {
       const hot = isHot("galaxy", g);
@@ -51,17 +102,22 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
     }
   }
   /** Whether a tied writer ran at a Board move: it runs now, or its latest run ended about then (a move carries no actor). */
-  const ran = (dag: string, at: number) => io.S?.dagBy[dag]?.status === "running" || Math.abs((io.moves.flare[dag] ?? Infinity) - at) < FLARE;
+  const ran = (dag: string, at: number) =>
+    io.S?.dagBy[dag]?.status === "running" || Math.abs((io.moves.flare[dag] ?? Infinity) - at) < FLARE;
   /** The hangars, then the moment a tied DAG writes or is cued: the ticket's own comet runs that transition's edge into its state, once per edge,
    *  and a cue rings the orbiter it wakes. Nothing marks the line at rest. The moving task rings the state it lands in, so a write adds no ring. */
   function drawTies() {
     const tz = io.ties();
     if (!tz) return;
-    const turn = dagTurn(turnDags(tz, (d) => activeDag(io.S?.dagBy[d]?.status)), dc.clock);
+    const turn = dagTurn(
+      turnDags(tz, (d) => activeDag(io.S?.dagBy[d]?.status)),
+      dc.clock,
+    );
     for (const h of tz.pivots) drawPivot(h, turn);
     const run = new Set<BEdge>();
     for (const t of touches(tz, io.events(), ran, io.T)) {
-      const e = t.anchor.edge, age = (io.T - t.at - TRAVEL) / PULSE;
+      const e = t.anchor.edge,
+        age = (io.T - t.at - TRAVEL) / PULSE;
       if (e?.p0 && e.c && e.p1 && !e.loop && t.u < 1 && !run.has(e)) {
         run.add(e);
         comet(e.p0, e.c, e.p1, easeO(t.u), 3, ACT);
@@ -91,10 +147,12 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
   /** A hangar: a faint arc behind its orbiters, broken where it would cross a name, one orbiter per DAG and the hangar's name alone. Whether a
    *  DAG runs or failed is its orbiter's to show: the Spinner, or red with a dashed ring. */
   function drawPivot(h: Pivot, turn: ReturnType<typeof dagTurn>) {
-    const TEAL = token("released"), pivotHot = isHot("pivot", h);
+    const TEAL = token("released"),
+      pivotHot = isHot("pivot", h);
     // an active or hovered DAG shows in full and an idle one in its turn; between turns an idle orbiter stays faint, so it can be found and
     // hovered, and the hangar's arc and name show only as much as its most lifted orbiter
-    const lift = (o: Pivot["orbs"][number]) => (isHot("tie", o) || activeDag(io.S!.dagBy[o.dag]?.status) ? 1 : o.dag === turn?.dag ? turn.alpha : 0);
+    const lift = (o: Pivot["orbs"][number]) =>
+      isHot("tie", o) || activeDag(io.S!.dagBy[o.dag]?.status) ? 1 : o.dag === turn?.dag ? turn.alpha : 0;
     const shown = Math.max(pivotHot ? 1 : 0, ...h.orbs.map(lift));
     cx.globalAlpha = shown;
     cx.strokeStyle = rgba(TEAL, pivotHot ? 0.4 : 0.22);
@@ -106,22 +164,28 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
     }
     for (const o of h.orbs) {
       cx.globalAlpha = IDLE + (1 - IDLE) * lift(o);
-      const hot = isHot("tie", o), look = orbiterLook(io.S!.dagBy[o.dag]?.status ?? ""), r = (hot ? 7 : 6) / dc.K;
+      const hot = isHot("tie", o),
+        look = orbiterLook(io.S!.dagBy[o.dag]?.status ?? ""),
+        r = (hot ? 7 : 6) / dc.K;
       // a hovered orbiter rings the states of the machine it writes
-      if (hot) for (const a of o.subs) circle(a.x, a.y, 10 / dc.K, rgba(MACHINE, 0.9), 1.4 / dc.K, [2 / dc.K, 2 / dc.K]);
+      if (hot)
+        for (const a of o.subs) circle(a.x, a.y, 10 / dc.K, rgba(MACHINE, 0.9), 1.4 / dc.K, [2 / dc.K, 2 / dc.K]);
       orbiter(o.x, o.y, r, look, hot);
     }
     cx.globalAlpha = shown;
     const ls = labPx(11.5);
     cx.letterSpacing = `${0.6 / dc.K}px`;
-    nameLines(h.orbs).forEach((n, i) => text(n, h.lab.x, h.lab.y + i * (ls + 2 / dc.K), ls, rgba(LABEL, pivotHot ? 0.95 : 0.58), h.align, 300));
+    nameLines(h.orbs).forEach((n, i) =>
+      text(n, h.lab.x, h.lab.y + i * (ls + 2 / dc.K), ls, rgba(LABEL, pivotHot ? 0.95 : 0.58), h.align, 300),
+    );
     cx.letterSpacing = "0px";
     cx.globalAlpha = 1;
   }
   function drawSun() {
     const s = io.scene!.sun;
     if (!s) return;
-    const hot = isHot("sun", s), r = s.r;
+    const hot = isHot("sun", s),
+      r = s.r;
     // a terminal state's level centres on the black hole the Board draws for it, at the same size
     if (terminal(s)) {
       hole(s.x, s.y, r, s.color, hot);
@@ -164,7 +228,8 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
   }
   // the head of a path on the In Progress level: a filled triangle at `end`, pointing along the way in from `from`
   function arrowhead(from: Pt, end: Pt, color: string, alpha: number) {
-    const t = Math.atan2(end.y - from.y, end.x - from.x), s = 9 / dc.K;
+    const t = Math.atan2(end.y - from.y, end.x - from.x),
+      s = 9 / dc.K;
     cx.fillStyle = rgba(color, alpha);
     cx.beginPath();
     cx.moveTo(end.x, end.y);
@@ -174,15 +239,27 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
     cx.fill();
   }
   /** The Board edge under the pointer and its way back: a pair joined both ways shares one line, and the hit test finds only one of the two. */
-  const onEdge = (e: BEdge) => dc.hover?.kind === "bedge" && (dc.hover.o === e || (dc.hover.o.source === e.target && dc.hover.o.target === e.source));
+  const onEdge = (e: BEdge) =>
+    dc.hover?.kind === "bedge" &&
+    (dc.hover.o === e || (dc.hover.o.source === e.target && dc.hover.o.target === e.source));
   // action lines as on the current board: a dashed stroke, a gradient from source colour to target colour, brighter and thicker while a writer DAG
   // has just run (or is running); the line under the pointer streams its dashes toward its target
   function drawBoardEdges() {
     const sc = io.scene!;
     for (const e of sc.bEdges) {
-      const on = onEdge(e), lit = on || (dc.hover?.kind === "tie" && dc.hover.o.anchors.some((a) => a.edge === e)), col = sc.galaxies[e.source].color, heat = io.hotEdge.has(`board:${e.source}>${e.target}`) ? 1 : 0;
+      const on = onEdge(e),
+        lit = on || (dc.hover?.kind === "tie" && dc.hover.o.anchors.some((a) => a.edge === e)),
+        col = sc.galaxies[e.source].color,
+        heat = io.hotEdge.has(`board:${e.source}>${e.target}`) ? 1 : 0;
       // the In Progress level's lines are its phases' only joins, so they are drawn firmer than the Board's, each ending in an arrowhead
-      flowLine({ ...e.p0!, color: col }, { ...e.p1!, color: sc.galaxies[e.target].color }, lit ? 0.95 : (sc.progress ? 0.5 : e.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55, heat + (lit ? 0.8 : 0), undefined, on);
+      flowLine(
+        { ...e.p0!, color: col },
+        { ...e.p1!, color: sc.galaxies[e.target].color },
+        lit ? 0.95 : (sc.progress ? 0.5 : e.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55,
+        heat + (lit ? 0.8 : 0),
+        undefined,
+        on,
+      );
       cx.beginPath();
       cx.moveTo(e.p0!.x, e.p0!.y);
       cx.quadraticCurveTo(e.c!.x, e.c!.y, e.p1!.x, e.p1!.y);
@@ -193,29 +270,44 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
   }
   // state level: the Board paths off the edges, drawn as the Board draws its transitions
   function drawStateLinks() {
-    const sc = io.scene!, stroke = (l: Curve) => {
-      cx.beginPath();
-      cx.moveTo(l.p0.x, l.p0.y);
-      cx.quadraticCurveTo(l.c.x, l.c.y, l.p1.x, l.p1.y);
-      cx.stroke();
-      undash();
-    };
+    const sc = io.scene!,
+      stroke = (l: Curve) => {
+        cx.beginPath();
+        cx.moveTo(l.p0.x, l.p0.y);
+        cx.quadraticCurveTo(l.c.x, l.c.y, l.p1.x, l.p1.y);
+        cx.stroke();
+        undash();
+      };
     for (const l of [...sc.entries, ...sc.exits]) {
       if (!l.p0) continue;
-      const lit = isHot("bedge", l), heat = l.busy ? 1 : 0;
-      flowLine({ ...l.p0, color: BOARD_COLOR[l.source] ?? MUTED }, { ...l.p1!, color: BOARD_COLOR[l.target] ?? MUTED }, lit ? 0.95 : (l.reach ? 0.32 : l.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55, heat + (lit ? 0.8 : 0), l.reach ? [3.3, 2.5] : undefined, lit);
+      const lit = isHot("bedge", l),
+        heat = l.busy ? 1 : 0;
+      flowLine(
+        { ...l.p0, color: BOARD_COLOR[l.source] ?? MUTED },
+        { ...l.p1!, color: BOARD_COLOR[l.target] ?? MUTED },
+        lit ? 0.95 : (l.reach ? 0.32 : l.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55,
+        heat + (lit ? 0.8 : 0),
+        l.reach ? [3.3, 2.5] : undefined,
+        lit,
+      );
       stroke(l as Curve);
-      if (sc.progress && l.reach && !l.reach.into) arrowhead((l as Curve).c, l.p1!, BOARD_COLOR[l.target] ?? MUTED, lit ? 0.95 : 0.6); // a way out ends in a head, as the design's do
-      if (l.lab!.align) text(l.lab!.name, l.lab!.x, l.lab!.y, labPx(11), rgba(MUTED, lit ? 0.95 : 0.75), l.lab!.align, 300);
+      if (sc.progress && l.reach && !l.reach.into)
+        arrowhead((l as Curve).c, l.p1!, BOARD_COLOR[l.target] ?? MUTED, lit ? 0.95 : 0.6); // a way out ends in a head, as the design's do
+      if (l.lab!.align)
+        text(l.lab!.name, l.lab!.x, l.lab!.y, labPx(11), rgba(MUTED, lit ? 0.95 : 0.75), l.lab!.align, 300);
       else label(l.lab!.name, l.lab!.x, l.lab!.y - 12 / dc.K, lit, null, 10.5);
     }
   }
   function drawMachineEdges(edges: MEdge[], thin = false) {
     for (const e of edges) {
       if (!e.a || !e.b) continue;
-      const lit = isHot("medge", e), heat = io.hotEdge.has(`${e.machine}:${e.source}>${e.target}`) ? 1 : 0;
+      const lit = isHot("medge", e),
+        heat = io.hotEdge.has(`${e.machine}:${e.source}>${e.target}`) ? 1 : 0;
       if (e.a === e.b) continue; // a self-transition would sit under the orbiting tasks, so the state's tooltip lists it
-      const c = curveOf(e.a, e.b), L = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y), t0 = Math.min(0.4, stateR(e.a) / L), tEnd = 1 - Math.min(0.4, (stateR(e.b) + 2) / L);
+      const c = curveOf(e.a, e.b),
+        L = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y),
+        t0 = Math.min(0.4, stateR(e.a) / L),
+        tEnd = 1 - Math.min(0.4, (stateR(e.b) + 2) / L);
       flowLine(e.a, e.b, lit ? 0.95 : 0.2 + heat * 0.55, heat + (lit ? 0.8 : 0), thin ? [1.5, 4] : [2, 5], lit);
       cx.beginPath();
       for (let i = 0; i <= 16; i++) {
@@ -229,7 +321,8 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
   }
   function drawStates(states: Record<string, MState>, labels: boolean) {
     for (const s of Object.values(states)) {
-      const R = io.sized(`state|${s.machine}:${s.id}`, stateR(s)), hot = isHot("state", s);
+      const R = io.sized(`state|${s.machine}:${s.id}`, stateR(s)),
+        hot = isHot("state", s);
       if (terminal(s)) {
         hole(s.x, s.y, R, s.color, hot);
         if (labels) label(s.name, s.x, s.y + R + 16, hot);
@@ -243,16 +336,20 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
   }
   // machine level: each task sits on the state its latest machine event left it in; a move the page has just seen slides it along its edge as a comet
   function drawMachineTasks() {
-    const sc = io.scene!, at: Record<string, number> = {};
+    const sc = io.scene!,
+      at: Record<string, number> = {};
     for (const s of sc.machineTasks) {
       s._x = undefined;
-      const ev = io.events().findLast((e) => e.task === s.id && e.machine === s.machine && e.at <= io.T), state = ev ? ev.to : s.state;
+      const ev = io.events().findLast((e) => e.task === s.id && e.machine === s.machine && e.at <= io.T),
+        state = ev ? ev.to : s.state;
       const cur = sc.mStates[state];
       if (!cur) continue;
       s._state = state;
-      const prev = ev?.from ? sc.mStates[ev.from] : null, u = ev ? (io.T - ev.at) / TRAVEL : 9;
+      const prev = ev?.from ? sc.mStates[ev.from] : null,
+        u = ev ? (io.T - ev.at) / TRAVEL : 9;
       if (prev && prev !== cur && u < 1) {
-        const c = curveOf(prev, cur), q = bez(c.p0, c.c, c.p1, easeO(u));
+        const c = curveOf(prev, cur),
+          q = bez(c.p0, c.c, c.p1, easeO(u));
         comet(c.p0, c.c, c.p1, easeO(u), 3.4, tierColor(s.model));
         s._x = q.x;
         s._y = q.y;
@@ -260,10 +357,12 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       }
       const pa = ev ? (io.T - ev.at - TRAVEL) / PULSE : 9;
       if (prev && prev !== cur && pa >= 0 && pa < 1) pulse(cur.x, cur.y, stateR(cur), pa, cur.color); // the state it landed on rings once
-      const k = (at[state] = (at[state] || 0) + 1) - 1, { t, rr } = taskSlot(io.sized(`state|${cur.machine}:${cur.id}`, stateR(cur)) + 7, k);
+      const k = (at[state] = (at[state] || 0) + 1) - 1,
+        { t, rr } = taskSlot(io.sized(`state|${cur.machine}:${cur.id}`, stateR(cur)) + 7, k);
       s._x = cur.x + Math.cos(t) * rr;
       s._y = cur.y + Math.sin(t) * rr;
-      const hot = isHot("mtask", s), r = hot ? 4.5 : 2.8;
+      const hot = isHot("mtask", s),
+        r = hot ? 4.5 : 2.8;
       cx.fillStyle = rgba(tierColor(s.model), 0.9);
       cx.beginPath();
       cx.arc(s._x, s._y, r, 0, TAU);
@@ -279,7 +378,9 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
     const held = focused();
     for (const t of io.scene!.tasks) {
       if (t.gone || t.alpha === 0) continue;
-      const hot = isHot("task", t), r = dotR(t), lit = io.liveTasks.has(t.id);
+      const hot = isHot("task", t),
+        r = dotR(t),
+        lit = io.liveTasks.has(t.id);
       if (t.arrive) pulse(t.arrive.x, t.arrive.y, t.arrive.r || 10, t.arrive.age, t.arrive.col, t.arrive.grow);
       if (t.moving && t.hop) {
         const c = t.hop.c;
@@ -292,14 +393,23 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       }
       if (t.big && !t.frozen)
         for (let i = 0; i < 8; i++) {
-          const a0 = t.ang - Math.sign(t.w) * 0.05 * (i + 1), a1 = t.ang - Math.sign(t.w) * 0.05 * i;
+          const a0 = t.ang - Math.sign(t.w) * 0.05 * (i + 1),
+            a1 = t.ang - Math.sign(t.w) * 0.05 * i;
           cx.strokeStyle = rgba(tierColor(t.model), 0.34 * (1 - i / 8));
           cx.lineWidth = 2.2 * (1 - i / 10);
           cx.beginPath();
           cx.arc(t.host.x, t.host.y, t.R, Math.min(a0, a1), Math.max(a0, a1));
           cx.stroke();
         }
-      dot(t.x, t.y, hot ? r * 1.7 : r, rgba(t.frozen ? ICE : tierColor(t.model), (hot || lit ? 1 : 0.8) * (t.alpha ?? 1) * (held && t.lensStates && t !== held ? 0.25 : 1)));
+      dot(
+        t.x,
+        t.y,
+        hot ? r * 1.7 : r,
+        rgba(
+          t.frozen ? ICE : tierColor(t.model),
+          (hot || lit ? 1 : 0.8) * (t.alpha ?? 1) * (held && t.lensStates && t !== held ? 0.25 : 1),
+        ),
+      );
     }
   }
   /** The qa sun's lenses, each the DAG orbiter, even round the sun, and its round lanes named r1, r2, r3+. At rest a lens turns while any qa task's
@@ -307,21 +417,48 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
   function drawLenses() {
     const ring = io.scene!.lens;
     if (!ring) return;
-    const { host: g, R, names, lanes } = ring, qa = io.scene!.tasks.filter((t) => t.lensStates && !t.gone), held = focused();
+    const { host: g, R, names, lanes } = ring,
+      qa = io.scene!.tasks.filter((t) => t.lensStates && !t.gone),
+      held = focused();
     // each lane names itself on its own ring, a little further round than the lane inside it so the names stay clear of each other at any text size
     lanes.forEach((lane, i) => {
       const a = -2.65 + i * 0.3;
       cx.letterSpacing = `${0.6 / dc.K}px`;
-      text(i === lanes.length - 1 ? `r${i + 1}+` : `r${i + 1}`, g.x + Math.cos(a) * lane, g.y + Math.sin(a) * lane, labPx(9), rgba(MUTED, 0.85), "center", 300);
+      text(
+        i === lanes.length - 1 ? `r${i + 1}+` : `r${i + 1}`,
+        g.x + Math.cos(a) * lane,
+        g.y + Math.sin(a) * lane,
+        labPx(9),
+        rgba(MUTED, 0.85),
+        "center",
+        300,
+      );
     });
     names.forEach((name, i) => {
-      const a = -Math.PI / 2 + (i * TAU) / names.length, x = g.x + Math.cos(a) * R, y = g.y + Math.sin(a) * R;
-      const state = held ? held.lensStates![name] ?? "queued" : qa.some((t) => t.lensStates![name] === "running") ? "running" : "queued", look = lensLook(state);
+      const a = -Math.PI / 2 + (i * TAU) / names.length,
+        x = g.x + Math.cos(a) * R,
+        y = g.y + Math.sin(a) * R;
+      const state = held
+          ? (held.lensStates![name] ?? "queued")
+          : qa.some((t) => t.lensStates![name] === "running")
+            ? "running"
+            : "queued",
+        look = lensLook(state);
       orbiter(x, y, 5, look, false);
-      const side = Math.cos(a), c = held ? look.color : LABEL;
+      const side = Math.cos(a),
+        c = held ? look.color : LABEL;
       cx.letterSpacing = `${0.6 / dc.K}px`;
-      const rise = Math.sin(a), size = labPx(10.5); // a lens above or below names itself clear of its glyph's spinner arc, whatever the type size, one to the side beside it
-      text(name, x + side * 14, y + rise * (10 + 0.6 * size), size, rgba(c, held ? 0.95 : 0.6), side > 0.3 ? "left" : side < -0.3 ? "right" : "center", 300);
+      const rise = Math.sin(a),
+        size = labPx(10.5); // a lens above or below names itself clear of its glyph's spinner arc, whatever the type size, one to the side beside it
+      text(
+        name,
+        x + side * 14,
+        y + rise * (10 + 0.6 * size),
+        size,
+        rgba(c, held ? 0.95 : 0.6),
+        side > 0.3 ? "left" : side < -0.3 ? "right" : "center",
+        300,
+      );
     });
     cx.letterSpacing = "0px";
   }
@@ -335,10 +472,27 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
   function stillKey(): unknown[] {
     const sc = io.scene!;
     return [
-      sc, io.S, dc.K, dc.ZS, dc.scale, dc.hover?.kind, dc.hover?.o, // each hit test wraps the hovered thing anew
+      sc,
+      io.S,
+      dc.K,
+      dc.ZS,
+      dc.scale,
+      dc.hover?.kind,
+      dc.hover?.o, // each hit test wraps the hovered thing anew
       sc.bEdges.map((e) => +io.hotEdge.has(`board:${e.source}>${e.target}`)).join(""),
       dc.hover?.kind === "bedge" ? dc.clock : 0,
     ];
   }
-  return { drawStill, stillKey, drawTies, drawStateLinks, drawSun, drawTasks, drawLenses, drawMachineEdges, drawStates, drawMachineTasks };
+  return {
+    drawStill,
+    stillKey,
+    drawTies,
+    drawStateLinks,
+    drawSun,
+    drawTasks,
+    drawLenses,
+    drawMachineEdges,
+    drawStates,
+    drawMachineTasks,
+  };
 }

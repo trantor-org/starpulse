@@ -10,7 +10,8 @@ const frozen = { at: "2026-11-25T20:00:00Z", by: "operator", reason: "PR 10702 m
 
 let host: HTMLDivElement, root: Root;
 const show = (over: Partial<Parameters<typeof TaskView>[0]>) => act(() => root.render(<TaskView {...props(over)} />));
-const button = (text: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith(text));
+const button = (text: string) =>
+  [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith(text));
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

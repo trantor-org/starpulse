@@ -15,7 +15,13 @@ const dims = (over: Record<string, number> = {}) =>
   }));
 const SESSIONS = [
   { task: "TASK-11", title: "Wire the strip", model: "opus · high", started: NOW - 14 * 60, url: "#demo-session-0011" },
-  { task: "TASK-12", title: "Move the tracker card", model: "sonnet · high", started: NOW - 37 * 60, url: "#demo-session-0012" },
+  {
+    task: "TASK-12",
+    title: "Move the tracker card",
+    model: "sonnet · high",
+    started: NOW - 37 * 60,
+    url: "#demo-session-0012",
+  },
 ];
 const NEXT = { task: "TASK-21", title: "Next up", verdict: "starting", reason: "" };
 const HARNESSES = {
@@ -29,48 +35,114 @@ const BY_HARNESS = { "claude-code": { use: 2, limit: 3 }, cursor: { use: 0, limi
 
 const waiting: ((r: ReadableStreamReadResult<Uint8Array>) => void)[] = [];
 /** Push one `scheduler` change into the event stream the card holds open. */
-const send = (data: unknown) => waiting.pop()?.({ done: false, value: new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`) });
-let host: HTMLDivElement, root: Root, enabled: boolean, harness: string, cap: number | null, limits: Record<string, number | null>, status: () => unknown, fetcher: ReturnType<typeof vi.fn<typeof fetch>>;
+const send = (data: unknown) =>
+  waiting.pop()?.({ done: false, value: new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`) });
+let host: HTMLDivElement,
+  root: Root,
+  enabled: boolean,
+  harness: string,
+  cap: number | null,
+  limits: Record<string, number | null>,
+  status: () => unknown,
+  fetcher: ReturnType<typeof vi.fn<typeof fetch>>;
 const reply = (body: unknown, code = 200) => Promise.resolve(new Response(JSON.stringify(body), { status: code }));
-const settle = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+  });
 const q = <T extends Element = HTMLElement>(sel: string) => host.querySelector<T>(sel);
 const SWITCH = '[role="switch"][aria-label="Autopilot"]';
 const HARNESS = '[role="radiogroup"][aria-label="Harness"]';
 
-async function draw(body: Record<string, unknown> = {}, opts: { put?: () => Promise<Response>; down?: boolean; cap?: number; limits?: Record<string, number> } = {}) {
+async function draw(
+  body: Record<string, unknown> = {},
+  opts: { put?: () => Promise<Response>; down?: boolean; cap?: number; limits?: Record<string, number> } = {},
+) {
   cap = opts.cap ?? null;
   limits = { cpu: null, memory: null, ...opts.limits };
   enabled = (body.enabled as boolean | undefined) ?? true;
   harness = (body.harness as string | undefined) ?? "claude-code";
   status = () => ({
-    sampledAt: NOW, dimensions: dims(), inFlight: SESSIONS, next: NEXT, quietHours: null,
-    sessionsByHarness: BY_HARNESS, pauses: [], ...body, enabled, harness,
+    sampledAt: NOW,
+    dimensions: dims(),
+    inFlight: SESSIONS,
+    next: NEXT,
+    quietHours: null,
+    sessionsByHarness: BY_HARNESS,
+    pauses: [],
+    ...body,
+    enabled,
+    harness,
     sessionCap: { harness, limit: cap ?? 4, source: cap === null ? "starpulse.toml" : "admin", configLimit: 4 },
-    capacityLimits: Object.fromEntries([["cpu", 80], ["memory", 85]].map(([name, config]) => [name, { limit: limits[name] ?? config, source: limits[name] === null ? "starpulse.toml" : "admin", configLimit: config }])),
+    capacityLimits: Object.fromEntries(
+      [
+        ["cpu", 80],
+        ["memory", 85],
+      ].map(([name, config]) => [
+        name,
+        {
+          limit: limits[name] ?? config,
+          source: limits[name] === null ? "starpulse.toml" : "admin",
+          configLimit: config,
+        },
+      ]),
+    ),
   });
   /** The status as `GET /api/scheduler` answers it: the wire has no maps, so `sessionsByHarness` is a list. */
   const read = () => {
     const { sessionsByHarness, ...rest } = status() as { sessionsByHarness?: Record<string, object> };
-    return { position: 3, status: { ...rest, sessionsByHarness: sessionsByHarness && Object.entries(sessionsByHarness).map(([name, use]) => ({ harness: name, ...use })) } };
+    return {
+      position: 3,
+      status: {
+        ...rest,
+        sessionsByHarness:
+          sessionsByHarness && Object.entries(sessionsByHarness).map(([name, use]) => ({ harness: name, ...use })),
+      },
+    };
   };
   fetcher = vi.fn<typeof fetch>((url, init) => {
     if (String(url).endsWith("/api/harnesses")) return reply(HARNESSES);
-    if (url === "/api/scheduler") return opts.down ? reply({ error: "This server has no scheduler." }, 404) : reply(read());
+    if (url === "/api/scheduler")
+      return opts.down ? reply({ error: "This server has no scheduler." }, 404) : reply(read());
     if (String(url).startsWith("/api/scheduler?from=") && !opts.down) {
-      return Promise.resolve({ ok: true, status: 200, body: { getReader: () => ({ read: () => new Promise<ReadableStreamReadResult<Uint8Array>>((r) => waiting.push(r)), cancel: async () => {}, releaseLock: () => {} }) } } as unknown as Response);
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        body: {
+          getReader: () => ({
+            read: () => new Promise<ReadableStreamReadResult<Uint8Array>>((r) => waiting.push(r)),
+            cancel: async () => {},
+            releaseLock: () => {},
+          }),
+        },
+      } as unknown as Response);
     }
     if (opts.down) return reply({ error: "This server has no scheduler." }, 404);
     if (init?.method === "PUT") {
       if (opts.put) return opts.put();
-      const sent = JSON.parse(String(init.body)) as { autopilot?: boolean; harness?: string; sessionCap?: number | null; cpuLimit?: number | null; memoryLimit?: number | null };
+      const sent = JSON.parse(String(init.body)) as {
+        autopilot?: boolean;
+        harness?: string;
+        sessionCap?: number | null;
+        cpuLimit?: number | null;
+        memoryLimit?: number | null;
+      };
       if ("sessionCap" in sent) cap = sent.sessionCap ?? null;
       if ("cpuLimit" in sent) limits.cpu = sent.cpuLimit ?? null;
       if ("memoryLimit" in sent) limits.memory = sent.memoryLimit ?? null;
       if (typeof sent.autopilot === "boolean") enabled = sent.autopilot;
       if (typeof sent.harness === "string") harness = sent.harness;
-      send(read().status);  // the server pushes each kept change to the open subscription
+      send(read().status); // the server pushes each kept change to the open subscription
     }
-    return reply({ autopilot: enabled, harness, quietHours: (status() as { quietHours: unknown }).quietHours, sessionCap: cap, cpuLimit: limits.cpu, memoryLimit: limits.memory, pauses: {} });
+    return reply({
+      autopilot: enabled,
+      harness,
+      quietHours: (status() as { quietHours: unknown }).quietHours,
+      sessionCap: cap,
+      cpuLimit: limits.cpu,
+      memoryLimit: limits.memory,
+      pauses: {},
+    });
   });
   const store = new SchedulerStore(fetcher);
   const quiet = new QuietHoursStore(fetcher, () => "America/Phoenix");
@@ -186,7 +258,12 @@ describe("the Admin view's Autopilot card", () => {
   });
 
   it("lists every gate holding admission back, with the start-limit count", async () => {
-    await draw({ blockedBy: [{ name: "cpu", use: 95, limit: 80 }, { name: "start-limit", use: 48, limit: 48, count: 3 }] });
+    await draw({
+      blockedBy: [
+        { name: "cpu", use: 95, limit: 80 },
+        { name: "start-limit", use: 48, limit: 48, count: 3 },
+      ],
+    });
 
     expect(q(".inflight.blocked")?.textContent).toBe("cpu 95/80 · start-limit 48/48 ×3");
   });
@@ -232,7 +309,10 @@ describe("the Admin view's Autopilot card", () => {
     await act(async () => q<HTMLButtonElement>(SWITCH)!.click());
     await settle();
 
-    expect(fetcher).toHaveBeenLastCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ autopilot: false }) });
+    expect(fetcher).toHaveBeenLastCalledWith("/api/admin", {
+      method: "PUT",
+      body: JSON.stringify({ autopilot: false }),
+    });
     expect(q(SWITCH)?.getAttribute("aria-checked")).toBe("false");
     expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull();
 
@@ -243,12 +323,17 @@ describe("the Admin view's Autopilot card", () => {
   });
 
   it("alerts why a switch change was refused, leaves the switch where it was, and dismisses", async () => {
-    await draw({}, { put: () => reply({ error: "Autopilot changes are taken only from loopback or a private address" }, 403) });
+    await draw(
+      {},
+      { put: () => reply({ error: "Autopilot changes are taken only from loopback or a private address" }, 403) },
+    );
 
     await act(async () => q<HTMLButtonElement>(SWITCH)!.click());
     await settle();
 
-    expect(q('[role="alert"]')?.textContent).toContain("Autopilot changes are taken only from loopback or a private address");
+    expect(q('[role="alert"]')?.textContent).toContain(
+      "Autopilot changes are taken only from loopback or a private address",
+    );
     expect(q(SWITCH)?.getAttribute("aria-checked")).toBe("true");
 
     act(() => q<HTMLButtonElement>('[role="alert"] .dismiss')!.click());
@@ -276,11 +361,25 @@ describe("the Admin view's Autopilot card", () => {
     const reads = () => fetcher.mock.calls.filter(([, init]) => !init?.method).length;
     const first = reads(); // the status, and the quiet-hours row's own read
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
     expect(reads()).toBe(first);
 
     await act(async () => {
-      send({ sampledAt: NOW, harness: "claude-code", dimensions: dims({ cpu: 10 }), inFlight: SESSIONS, next: null, enabled: true, pauses: null, blockedBy: null, sessionsByHarness: null, sessionCap: null, capacityLimits: null });
+      send({
+        sampledAt: NOW,
+        harness: "claude-code",
+        dimensions: dims({ cpu: 10 }),
+        inFlight: SESSIONS,
+        next: null,
+        enabled: true,
+        pauses: null,
+        blockedBy: null,
+        sessionsByHarness: null,
+        sessionCap: null,
+        capacityLimits: null,
+      });
     });
     await settle();
     expect(reads()).toBe(first);
@@ -290,7 +389,8 @@ describe("the Admin view's Autopilot card", () => {
   describe("session cap", () => {
     const row = () => q('[aria-label="Session cap"]')!.closest(".row")!;
     const input = () => q<HTMLInputElement>('input[aria-label="Session cap"]')!;
-    const button = (name: string) => [...row().querySelectorAll("button")].find((b) => b.textContent === name) as HTMLButtonElement | undefined;
+    const button = (name: string) =>
+      [...row().querySelectorAll("button")].find((b) => b.textContent === name) as HTMLButtonElement | undefined;
     const type = (value: string) =>
       act(() => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), value);
@@ -351,10 +451,14 @@ describe("the Admin view's Autopilot card", () => {
     });
   });
 
-  describe.each([["CPU", "cpu", "cpuLimit", 80], ["Memory", "memory", "memoryLimit", 85]] as const)("%s limit", (label, name, field, config) => {
+  describe.each([
+    ["CPU", "cpu", "cpuLimit", 80],
+    ["Memory", "memory", "memoryLimit", 85],
+  ] as const)("%s limit", (label, name, field, config) => {
     const row = () => q(`[aria-label="${label} limit"]`)!.closest(".row")!;
     const input = () => q<HTMLInputElement>(`input[aria-label="${label} limit"]`)!;
-    const button = (text: string) => [...row().querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
+    const button = (text: string) =>
+      [...row().querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
     const type = (value: string) =>
       act(() => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), value);
@@ -395,16 +499,22 @@ describe("the Admin view's Autopilot card", () => {
       expect(row().textContent).not.toContain("Admin override");
     });
 
-    it.each(["0", "-2", "101", "abc", ""])("offers no Save for %j, which is not a percent above 0 and at most 100", async (value) => {
-      await draw();
+    it.each(["0", "-2", "101", "abc", ""])(
+      "offers no Save for %j, which is not a percent above 0 and at most 100",
+      async (value) => {
+        await draw();
 
-      await type(value);
+        await type(value);
 
-      expect(button("Save")!.disabled).toBe(true);
-    });
+        expect(button("Save")!.disabled).toBe(true);
+      },
+    );
 
     it("names the server's reason when it refuses the limit", async () => {
-      await draw({}, { put: () => reply({ error: name + " limit must be a percent above 0 and at most 100; got 60" }, 400) });
+      await draw(
+        {},
+        { put: () => reply({ error: name + " limit must be a percent above 0 and at most 100; got 60" }, 400) },
+      );
 
       await type("60");
       await act(async () => button("Save")!.click());

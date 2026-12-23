@@ -20,7 +20,13 @@ it("needs the chunk of a view it is showing, so its failure reloads, and not of 
   expect(needed).not.toHaveBeenCalled();
 
   const root = createRoot(document.createElement("div"));
-  await act(async () => root.render(<Suspense><Clusters {...({} as ComponentProps<typeof Clusters>)} /></Suspense>));
+  await act(async () =>
+    root.render(
+      <Suspense>
+        <Clusters {...({} as ComponentProps<typeof Clusters>)} />
+      </Suspense>,
+    ),
+  );
 
   expect(needed).toHaveBeenCalledTimes(1);
 });

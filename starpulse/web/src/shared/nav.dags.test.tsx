@@ -21,8 +21,31 @@ vi.mock("../render/renderer", async (original) => ({
 const dagData: DagData = jobsData({
   now: 100,
   dags: [
-    { name: "runs/pr-watch", status: "succeeded", runId: "", startedAt: "", finishedAt: "1970-01-01T00:01:00Z", schedule: [], rerun: null, startUrl: "", steps: [{ name: "scan", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }], pool: "runs/main" },
-    { name: "runs/sweep", status: "not_started", runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [{ name: "scan", depends: [], status: "not_started", kind: null, precondition: null, lock: null, last: [] }] },
+    {
+      name: "runs/pr-watch",
+      status: "succeeded",
+      runId: "",
+      startedAt: "",
+      finishedAt: "1970-01-01T00:01:00Z",
+      schedule: [],
+      rerun: null,
+      startUrl: "",
+      steps: [{ name: "scan", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }],
+      pool: "runs/main",
+    },
+    {
+      name: "runs/sweep",
+      status: "not_started",
+      runId: "",
+      startedAt: "",
+      finishedAt: "",
+      schedule: [],
+      rerun: null,
+      startUrl: "",
+      steps: [
+        { name: "scan", depends: [], status: "not_started", kind: null, precondition: null, lock: null, last: [] },
+      ],
+    },
   ],
   domains: [{ name: "Board", dags: [{ name: "runs/pr-watch" }, { name: "runs/sweep" }] }],
   pools: [{ name: "runs/main", cap: 2, running: 1, queued: 0 }],
@@ -35,13 +58,24 @@ const q = (sel: string) => host.querySelector<HTMLElement>(sel);
 const views = () => [...host.querySelectorAll<HTMLElement>("#nav section.views:not(.admin-sec) .node")];
 const dagsNode = () => views().find((n) => n.title === "Jobs")!;
 /** Passes the reveal frames after a switch, when the page's own render catches up with the view already shown. */
-const settle = () => act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r)); });
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r));
+  });
 /** Clicks a view's entry and lets the page catch up. */
-const open = async (node: HTMLElement) => { await act(async () => node.click()); await settle(); };
+const open = async (node: HTMLElement) => {
+  await act(async () => node.click());
+  await settle();
+};
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/health" ? new Promise<Response>(() => {}) : new Response("{}", { status: 200 }))));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url === "/api/health" ? new Promise<Response>(() => {}) : new Response("{}", { status: 200 }),
+    ),
+  );
   localStorage.clear();
   stores.length = 0;
   history.replaceState(null, "", "/?view=star-map");
@@ -52,7 +86,9 @@ beforeEach(async () => {
   root = createRoot(host);
   performance.mark(BOARD_DRAWN); // a page past its first frame: the navigator is filled
   await act(async () => root.render(<App />));
-  act(() => stores[0].set({ dags: dagData.model.rows.map((r) => r.name), dagData, jobsRead: true, pools: dagData.model.pools }));
+  act(() =>
+    stores[0].set({ dags: dagData.model.rows.map((r) => r.name), dagData, jobsRead: true, pools: dagData.model.pools }),
+  );
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -108,10 +144,11 @@ describe("the DAGs view's navigator", () => {
 
   it("narrows the DAGs the view draws as the navigator's filter is typed in, and leaves with the view", async () => {
     const rowNames = () => [...host.querySelectorAll<HTMLElement>("#dg .drow .nm")].map((e) => e.textContent);
-    const type = (v: string) => act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(q("#dgq"), v);
-      q("#dgq")!.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    const type = (v: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(q("#dgq"), v);
+        q("#dgq")!.dispatchEvent(new Event("input", { bubbles: true }));
+      });
 
     expect(rowNames().sort()).toEqual(["pr-watch", "sweep"]);
     type("sweep");

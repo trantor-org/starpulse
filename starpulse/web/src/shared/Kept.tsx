@@ -1,6 +1,15 @@
 // A view that stays mounted once it has been opened. Switching views then shows a view that is already built and laid
 // out, instead of unmounting one and mounting the next (the Kanban lays out thousands of objects each time it mounts).
-import { createContext, startTransition, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  startTransition,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 const ViewActive = createContext(true);
 const keptViews = new Map<string, HTMLElement>();
@@ -12,7 +21,7 @@ let opened: { name: string; close: () => void } | null = null;
 /** Runs after `count` painted frames; the disposer cancels whichever frame is next. */
 const afterFrames = (count: number, run: () => void) => {
   let id = 0;
-  const next = () => count-- > 1 ? void (id = requestAnimationFrame(next)) : run();
+  const next = () => (count-- > 1 ? void (id = requestAnimationFrame(next)) : run());
   id = requestAnimationFrame(next);
   return () => cancelAnimationFrame(id);
 };
@@ -102,11 +111,17 @@ export function Kept({ name, on: chosen, children }: { name?: string; on: boolea
   }, [on, live]);
   useEffect(() => {
     if (!on || live) return;
-    return afterFrames(2, () => startTransition(() => {
-      setShown(latest.current);
-      setLive(true);
-    }));
+    return afterFrames(2, () =>
+      startTransition(() => {
+        setShown(latest.current);
+        setLive(true);
+      }),
+    );
   }, [on, live]);
   if (shown === null) return null;
-  return <div ref={box} className="kept" inert={!on} data-view={name}><ViewActive value={live}>{shown}</ViewActive></div>;
+  return (
+    <div ref={box} className="kept" inert={!on} data-view={name}>
+      <ViewActive value={live}>{shown}</ViewActive>
+    </div>
+  );
 }

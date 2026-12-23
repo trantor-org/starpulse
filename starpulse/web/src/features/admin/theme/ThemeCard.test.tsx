@@ -11,11 +11,13 @@ let view: ReturnType<typeof mount>;
 afterEach(() => view.unmount());
 
 function open() {
-  const kept = server(), apply = vi.fn();
+  const kept = server(),
+    apply = vi.fn();
   const theme = new ThemeStore(apply, kept.fetcher);
   theme.addPack(mine, { ...SLATE, surface: "#2a1f3d" });
   view = mount(<ThemeCard theme={theme} />);
-  const own = (name: string) => [...document.querySelectorAll<HTMLElement>(".own")].find((o) => o.textContent?.includes(name))!;
+  const own = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>(".own")].find((o) => o.textContent?.includes(name))!;
   return { kept, apply, theme, own };
 }
 

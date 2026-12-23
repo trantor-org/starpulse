@@ -17,15 +17,28 @@ const frozen = { at: "2026-11-25T20:00:00Z", by: "operator", reason: "PR 10702 m
 
 /** The colors the tasks of the board level paint, with every task frozen or none. */
 function tasksPaint(freeze: boolean) {
-  const S = merge(laidOut(structuredClone(snap))), moves = new Moves(), T = snap.now ?? 0;
+  const S = merge(laidOut(structuredClone(snap))),
+    moves = new Moves(),
+    T = snap.now ?? 0;
   for (const a of S.board.agents) a.frozen = freeze ? frozen : null;
   moves.observe(S, T);
   const sc = build({ S, moves, W: 1920, H: 1080, T, scale: 100 }, { kind: "board" });
   const { cx, seen } = paintLog();
   const dc = { cx, K: 1, ZS: 1, clock: 1, scale: 100, hover: null } as DrawCtx;
   const io = {
-    S, scene: sc, T, moves, liveTasks: new Set<string>(), hotEdge: new Set<string>(), events: () => [], moving: () => [], sized: (_k: string, r: number) => r,
-    sourceOf: () => undefined, ties: () => boardTies(sc, S, 1), heldRows: () => [], focused: () => undefined,
+    S,
+    scene: sc,
+    T,
+    moves,
+    liveTasks: new Set<string>(),
+    hotEdge: new Set<string>(),
+    events: () => [],
+    moving: () => [],
+    sized: (_k: string, r: number) => r,
+    sourceOf: () => undefined,
+    ties: () => boardTies(sc, S, 1),
+    heldRows: () => [],
+    focused: () => undefined,
   };
   boardDraw(dc, drawing(dc), io).drawTasks();
   return { seen, tasks: sc.tasks.length };
@@ -33,7 +46,8 @@ function tasksPaint(freeze: boolean) {
 
 describe("a frozen task on the Star Map", () => {
   it("draws its body in the ice tint, which an unfrozen board never uses", () => {
-    const warm = tasksPaint(false), cold = tasksPaint(true);
+    const warm = tasksPaint(false),
+      cold = tasksPaint(true);
 
     expect(cold.tasks).toBeGreaterThan(0);
     expect(cold.seen.has(rgbOf(ICE))).toBe(true);

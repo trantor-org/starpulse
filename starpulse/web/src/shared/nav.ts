@@ -26,12 +26,14 @@ export const onPhone = () => window.matchMedia?.(PHONE).matches ?? false;
 /** The views a phone width never shows: the charts need a desktop. */
 export const DESKTOP_ONLY: ReadonlySet<ViewName> = new Set<ViewName>(["star-map", "clusters"]);
 /** The view the page shows for the one an address or the Admin chose: the Kanban in place of a desktop-only view at phone width. */
-export const shownView = (view: ViewName, phone: boolean): ViewName => (phone && DESKTOP_ONLY.has(view) ? "kanban" : view);
+export const shownView = (view: ViewName, phone: boolean): ViewName =>
+  phone && DESKTOP_ONLY.has(view) ? "kanban" : view;
 /** The stored view the Board's stream reads while `view` shows: the Star Map's every machine's tasks, else the Kanban's cards alone. */
 export const boardView = (view: ViewName): BoardView => (view === "star-map" ? "star-map" : "kanban");
 
 /** Whether the address is a retired per-graph one (`/board`, `/flow/<name>`, `/#sec-<name>`): those open the Star Map whatever "Opens on" says. A page file (the public demo's `starpulse.html`) is the root. */
-export const retired = (pathname: string, hash: string) => (pathname !== "/" && !pathname.endsWith(".html")) || hash !== "";
+export const retired = (pathname: string, hash: string) =>
+  (pathname !== "/" && !pathname.endsWith(".html")) || hash !== "";
 
 /** The view an address opens: the one it names, or `fallback` (the Admin's "Opens on") when it names none. */
 export function viewOf(search: string, fallback: ViewName = "star-map"): ViewName {
@@ -82,7 +84,11 @@ export function levelParams(search: string): { open: string | null; focus: strin
 }
 
 /** Rewrites the address's query in place, unless it already reads `search`: a history replace is a synchronous round trip to the browser process, tens of milliseconds on a loaded host. */
-export function replaceSearch(at: { pathname: string; search: string; hash: string }, search: string, replace: (url: string) => void): void {
+export function replaceSearch(
+  at: { pathname: string; search: string; hash: string },
+  search: string,
+  replace: (url: string) => void,
+): void {
   if (search !== at.search) replace(at.pathname + search + at.hash);
 }
 

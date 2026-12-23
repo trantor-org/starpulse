@@ -71,7 +71,9 @@ describe("the start question", () => {
   it("reuses the task modal's section heading and buttons rather than drawing its own", () => {
     expect(css).toMatch(/#kbm \.ask \.sh, #kbm \.tv \.sh \{/);
     expect(css).toMatch(/#kbm \.tvhead \.startbtn, #kbm \.ask \.startbtn \{/);
-    expect(css).toMatch(/#kbm \.tv \.cancelbtn, #kbm \.tv \.savebtn, #kbm \.ask \.afoot \.manual, #kbm \.ask \.afoot \.cancel \{/);
+    expect(css).toMatch(
+      /#kbm \.tv \.cancelbtn, #kbm \.tv \.savebtn, #kbm \.ask \.afoot \.manual, #kbm \.ask \.afoot \.cancel \{/,
+    );
     expect(css).not.toContain("#kbm .ask .afoot .startbtn {");
   });
 });
@@ -104,7 +106,9 @@ describe("the Admin view's Autopilot card", () => {
   });
 
   it("sets its meters at most two to a row and one to a row once a meter's text outgrows half the column, so no phone, tablet or text size scrolls the card sideways", () => {
-    expect(rule("#admin .ap .dims")).toContain("repeat(auto-fit, minmax(min(100%, max(calc(100px * var(--fs)), calc(50% - 9px))), 1fr))");
+    expect(rule("#admin .ap .dims")).toContain(
+      "repeat(auto-fit, minmax(min(100%, max(calc(100px * var(--fs)), calc(50% - 9px))), 1fr))",
+    );
     expect(rule("#admin .ap .dm .r")).toContain("flex-wrap: wrap");
   });
 

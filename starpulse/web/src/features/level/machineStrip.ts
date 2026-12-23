@@ -20,6 +20,11 @@ export function viewSpan(lasts: readonly (number | null)[], t0: number): { from:
 }
 
 /** The strip's caption: the span in view, then how many of the machines are loaded. */
-export function stripLabel(span: { from: number; to: number } | null, loaded: number, total: number, hm: (s: number) => string): string {
+export function stripLabel(
+  span: { from: number; to: number } | null,
+  loaded: number,
+  total: number,
+  hm: (s: number) => string,
+): string {
   return `${span ? `${hm(span.from)}–${hm(span.to)} in view · ` : ""}${loaded} of ${total} loaded`;
 }

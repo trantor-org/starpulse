@@ -16,14 +16,22 @@ export function useScrollRest(ref: RefObject<HTMLElement | null>, boxes: string)
       box.classList.add("scrolling");
       clearTimeout(rests.get(box));
       // the rest ends at a frame, after that frame's scroll events: a long task that outlasts it cannot end it mid-scroll
-      const rest = setTimeout(() => requestAnimationFrame(() => {
-        if (rests.get(box) !== rest) return;
-        box.classList.remove("scrolling");
-        rests.delete(box);
-      }), SCROLL_REST_MS);
+      const rest = setTimeout(
+        () =>
+          requestAnimationFrame(() => {
+            if (rests.get(box) !== rest) return;
+            box.classList.remove("scrolling");
+            rests.delete(box);
+          }),
+        SCROLL_REST_MS,
+      );
       rests.set(box, rest);
     };
     el.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    return () => { el.removeEventListener("scroll", onScroll, { capture: true }); rests.forEach(clearTimeout); rests.clear(); };
+    return () => {
+      el.removeEventListener("scroll", onScroll, { capture: true });
+      rests.forEach(clearTimeout);
+      rests.clear();
+    };
   }, [ref, boxes]);
 }

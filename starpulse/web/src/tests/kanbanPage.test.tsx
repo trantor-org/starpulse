@@ -13,80 +13,232 @@ import { Kanban } from "../templates/kanban/Kanban";
 import { READS } from "../templates/kanban/reads";
 import { LIFECYCLE_ROLES } from "./lifecycleRoles";
 
-const pull = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, checksVerdict: "pending", checksSettled: true, conflictVerdict: "mergeable", threads: 0, url: "https://github.com/o/r/pull/5" };
+const pull = {
+  repo: "o/r",
+  number: 5,
+  state: "OPEN",
+  isDraft: false,
+  checksVerdict: "pending",
+  checksSettled: true,
+  conflictVerdict: "mergeable",
+  threads: 0,
+  url: "https://github.com/o/r/pull/5",
+};
 const VERDICTS: Record<string, string> = { pass: "passed", failing: "failed", pending: "pending" };
 const AT = Math.floor(Date.now() / 1000);
 /** A Task in the Summary shape `GET /api/tasks` and the Tasks stream carry. */
-const summary = (state: string, checks: string, entered: number, id = "PROJ-1", waits: (string | [string, number])[] = []) => ({
-  id, title: "a card", state, previousLane: null, phase: null, substate: null, skill: null, assignee: "", milestone: "m-1", tier: "standard", type: "task",
-  source: "", impact: "low", urgency: "low", model: null, effort: null, labels: [], created: 100, entered, workable: true, waitingForRoom: null,
-  dependencies: waits.map((wait) => { const [key, criterion] = typeof wait === "string" ? [wait, null] : wait; return { kind: "TASK", task: { id: key, key }, criterion }; }),
-  sessionActivity: null, awaiting: null, frozen: null, startCriteria: [], pauseReason: "", worked: null, stateTime: { seconds: 0, stays: 0 }, rel: { pull_requests: [{ ...pull, checksVerdict: VERDICTS[checks] }] },
+const summary = (
+  state: string,
+  checks: string,
+  entered: number,
+  id = "PROJ-1",
+  waits: (string | [string, number])[] = [],
+) => ({
+  id,
+  title: "a card",
+  state,
+  previousLane: null,
+  phase: null,
+  substate: null,
+  skill: null,
+  assignee: "",
+  milestone: "m-1",
+  tier: "standard",
+  type: "task",
+  source: "",
+  impact: "low",
+  urgency: "low",
+  model: null,
+  effort: null,
+  labels: [],
+  created: 100,
+  entered,
+  workable: true,
+  waitingForRoom: null,
+  dependencies: waits.map((wait) => {
+    const [key, criterion] = typeof wait === "string" ? [wait, null] : wait;
+    return { kind: "TASK", task: { id: key, key }, criterion };
+  }),
+  sessionActivity: null,
+  awaiting: null,
+  frozen: null,
+  startCriteria: [],
+  pauseReason: "",
+  worked: null,
+  stateTime: { seconds: 0, stays: 0 },
+  rel: { pull_requests: [{ ...pull, checksVerdict: VERDICTS[checks] }] },
 });
 /** The fields a listed Task holds that another context owns, each saying what the Card must not draw. */
 const ELSEWHERE = {
-  phase: "review_fix", substate: "listed_step", skill: { name: "review-fix", states: ["listed_step"], current: "listed_step" }, finishedDependencies: ["PROJ-2"],
-  sessionActivity: { state: "working", last_turn_at: new Date().toISOString() }, worked: { seconds: 999999, stays: 9 }, waitingForRoom: true,
+  phase: "review_fix",
+  substate: "listed_step",
+  skill: { name: "review-fix", states: ["listed_step"], current: "listed_step" },
+  finishedDependencies: ["PROJ-2"],
+  sessionActivity: { state: "working", last_turn_at: new Date().toISOString() },
+  worked: { seconds: 999999, stays: 9 },
+  waitingForRoom: true,
 };
 /** A held In Progress Task, listed saying one thing while its own reads say another. */
-const held = () => ({ ...summary("in_progress", "pending", AT - 60), ...ELSEWHERE, assignee: "s-1", stateTime: { seconds: 7200, stays: 2 } }) as unknown as ReturnType<typeof summary>;
-const session = (state: string, lastTurn: number) => ({ session: "s-1", harness: "claude-code", task: { uuid: "01a3", key: "PROJ-1" }, state, lastTurnAt: new Date(lastTurn * 1000).toISOString() });
-const phaseRow = (machine: string, state: string) => ({ machine, id: "PROJ-1", title: "a card", model: "", task: "PROJ-1", state, steps: 1, active: AT - 90 });
+const held = () =>
+  ({
+    ...summary("in_progress", "pending", AT - 60),
+    ...ELSEWHERE,
+    assignee: "s-1",
+    stateTime: { seconds: 7200, stays: 2 },
+  }) as unknown as ReturnType<typeof summary>;
+const session = (state: string, lastTurn: number) => ({
+  session: "s-1",
+  harness: "claude-code",
+  task: { uuid: "01a3", key: "PROJ-1" },
+  state,
+  lastTurnAt: new Date(lastTurn * 1000).toISOString(),
+});
+const phaseRow = (machine: string, state: string) => ({
+  machine,
+  id: "PROJ-1",
+  title: "a card",
+  model: "",
+  task: "PROJ-1",
+  state,
+  steps: 1,
+  active: AT - 90,
+});
 /** The reads of a board whose working state runs the In Progress machine, whose build phase runs the build machine. */
 const phased = (cards: ReturnType<typeof summary>[]) => ({
   ...served(cards),
-  "/api/machines/board": record("board", [...LIFECYCLE_ROLES.lanes!, "done"], { children: [{ machine: "in-progress", state: "in_progress" }] }),
-  "/api/machines/in-progress": record("in-progress", ["build", "deliver"], { children: [{ machine: "build", state: "build", skill: "tdd" }, { machine: "review-fix", state: "deliver" }], parents: [{ machine: "board", state: "in_progress" }] }),
-  "/api/machines/review-fix": record("review-fix", ["start"], { children: [{ machine: "review-triage", state: "start" }] }),
+  "/api/machines/board": record("board", [...LIFECYCLE_ROLES.lanes!, "done"], {
+    children: [{ machine: "in-progress", state: "in_progress" }],
+  }),
+  "/api/machines/in-progress": record("in-progress", ["build", "deliver"], {
+    children: [
+      { machine: "build", state: "build", skill: "tdd" },
+      { machine: "review-fix", state: "deliver" },
+    ],
+    parents: [{ machine: "board", state: "in_progress" }],
+  }),
+  "/api/machines/review-fix": record("review-fix", ["start"], {
+    children: [{ machine: "review-triage", state: "start" }],
+  }),
   "/api/machines/review-triage": record("review-triage", ["replies_posted"]),
-  "/api/machines/build": record("build", ["worktree_ready", "red_proven", "green"], { parents: [{ machine: "in-progress", state: "build", skill: "tdd" }] }),
+  "/api/machines/build": record("build", ["worktree_ready", "red_proven", "green"], {
+    parents: [{ machine: "in-progress", state: "build", skill: "tdd" }],
+  }),
   "/api/sessions": { position: 7, items: [session("idle", AT - 600)] },
 });
-const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: Date.now() / 1000 };
+const HEALTH = {
+  components: [{ name: "board", ready: true, detail: "" }],
+  build: "b1",
+  restarting: false,
+  at: Date.now() / 1000,
+};
 const record = (name: string, states: string[], more: object = {}) => ({
-  name, type: "machine", states: states.map((id) => ({ id })), transitions: [], writers: [], launches: [], parents: [], children: [], ...more,
+  name,
+  type: "machine",
+  states: states.map((id) => ({ id })),
+  transitions: [],
+  writers: [],
+  launches: [],
+  parents: [],
+  children: [],
+  ...more,
 });
 const page = (items: unknown[]) => ({ position: 7, items, next: null });
 /** What the server answers each read of a board holding `cards` with, `done` finished today, its CI row passing for PROJ-1. */
-const served = (cards: ReturnType<typeof summary>[], done: ReturnType<typeof summary>[] = []): Record<string, unknown> => ({
-  "/api/board": { taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, views: { kanban: { template: "kanban", machines: ["harness", "ci"], detail: "/api/tasks/{id}", list: { path: "/api/tasks", filters: { completeTime: null } } } } },
+const served = (
+  cards: ReturnType<typeof summary>[],
+  done: ReturnType<typeof summary>[] = [],
+): Record<string, unknown> => ({
+  "/api/board": {
+    taskPrefix: "PROJ",
+    roles: LIFECYCLE_ROLES,
+    views: {
+      kanban: {
+        template: "kanban",
+        machines: ["harness", "ci"],
+        detail: "/api/tasks/{id}",
+        list: { path: "/api/tasks", filters: { completeTime: null } },
+      },
+    },
+  },
   "/api/tasks?limit=250": page(cards),
   "/api/tasks?completeTime=&limit=250": page(done),
   "/api/machines/board": record("board", [...LIFECYCLE_ROLES.lanes!, "done"]),
   "/api/machines/harness": record("harness", ["running"]),
   "/api/machines/ci": record("ci", ["running", "passing"], { source: "GitHub" }),
-  "/api/milestones?ids=m-1&limit=250": { items: [{ id: "01a2", key: "m-1", done: 3, total: cards.length + 3 }], total: 1 },
+  "/api/milestones?ids=m-1&limit=250": {
+    items: [{ id: "01a2", key: "m-1", done: 3, total: cards.length + 3 }],
+    total: 1,
+  },
 });
 const ROWS = /^\/api\/(machines\/(harness|ci)|tasks\/PROJ-1)\/rows/;
-const ciRow = { machine: "ci", id: "PROJ-1", title: "a card", model: "", task: "PROJ-1", state: "passing", steps: 1, active: AT - 60 };
+const ciRow = {
+  machine: "ci",
+  id: "PROJ-1",
+  title: "a card",
+  model: "",
+  task: "PROJ-1",
+  state: "passing",
+  steps: 1,
+  active: AT - 60,
+};
 /** The server: each read's answer, the ci machine's rows, the streams, and 404 for anything else. */
 function server(reads: Record<string, unknown>) {
-  const health = events(), one = events(), asked: string[] = [];
-  const tasks = { send: (task: unknown) => one.send({ task }) }, sessions = { send: (session: unknown) => one.send({ session }) };
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    asked.push(url);
-    const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
-    if (url === "/api/health") return health.response;
-    if (url === "/api/stream?from=7&sessions=true") return one.response;
-    if (url === "/api/sessions") return answer(reads[url] ?? { position: 7, items: [] });
-    if (url.startsWith("/api/machines/ci/rows?")) return answer({ position: 7, items: [ciRow] });
-    if (url.startsWith("/api/machines/harness/rows?")) return answer({ position: 7, items: [] });
-    if (url === "/api/tasks/PROJ-1/rows") return answer({ position: 7, items: [{ ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", at: AT - 60 }] }, phaseRow("in-progress", "build"), phaseRow("build", "red_proven")] });
-    // a phase machine no step of PROJ-4's leads to, so its row places no phase
-    if (url === "/api/tasks/PROJ-4/rows") return answer({ position: 7, items: [{ ...phaseRow("review-triage", "replies_posted"), id: "PROJ-4", task: "PROJ-4" }] });
-    const read = url.replace(/completeTime=[^&]*/, "completeTime="); // the day's instant differs by run
-    return read in reads && !ROWS.test(url) ? answer(reads[read]) : { ok: false, status: 404, json: async () => ({}) };
-  }));
+  const health = events(),
+    one = events(),
+    asked: string[] = [];
+  const tasks = { send: (task: unknown) => one.send({ task }) },
+    sessions = { send: (session: unknown) => one.send({ session }) };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      asked.push(url);
+      const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+      if (url === "/api/health") return health.response;
+      if (url === "/api/stream?from=7&sessions=true") return one.response;
+      if (url === "/api/sessions") return answer(reads[url] ?? { position: 7, items: [] });
+      if (url.startsWith("/api/machines/ci/rows?")) return answer({ position: 7, items: [ciRow] });
+      if (url.startsWith("/api/machines/harness/rows?")) return answer({ position: 7, items: [] });
+      if (url === "/api/tasks/PROJ-1/rows")
+        return answer({
+          position: 7,
+          items: [
+            { ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", at: AT - 60 }] },
+            phaseRow("in-progress", "build"),
+            phaseRow("build", "red_proven"),
+          ],
+        });
+      // a phase machine no step of PROJ-4's leads to, so its row places no phase
+      if (url === "/api/tasks/PROJ-4/rows")
+        return answer({
+          position: 7,
+          items: [{ ...phaseRow("review-triage", "replies_posted"), id: "PROJ-4", task: "PROJ-4" }],
+        });
+      const read = url.replace(/completeTime=[^&]*/, "completeTime="); // the day's instant differs by run
+      return read in reads && !ROWS.test(url)
+        ? answer(reads[read])
+        : { ok: false, status: 404, json: async () => ({}) };
+    }),
+  );
   return { tasks, health, sessions, asked };
 }
 /** The path of the fetch list a request is one of. */
-const listed = (url: string) => READS.some((read) => new RegExp(`^${read.replace(/\{\w+\}/g, "[^/]+")}$`).test(url.split("?")[0]));
+const listed = (url: string) =>
+  READS.some((read) => new RegExp(`^${read.replace(/\{\w+\}/g, "[^/]+")}$`).test(url.split("?")[0]));
 
 /** An event stream the test sends `next` frames on. jsdom has no streams, so its body is the reader the page takes. */
 function events() {
-  const frames: Uint8Array[] = [], waiting: ((r: ReadableStreamReadResult<Uint8Array>) => void)[] = [];
-  const read = () => new Promise<ReadableStreamReadResult<Uint8Array>>((r) => (frames.length ? r({ done: false, value: frames.shift()! }) : waiting.push(r)));
-  const response = { ok: true, status: 200, json: async () => ({}), body: { getReader: () => ({ read, cancel: async () => {}, releaseLock: () => {} }) } } as unknown as Response;
+  const frames: Uint8Array[] = [],
+    waiting: ((r: ReadableStreamReadResult<Uint8Array>) => void)[] = [];
+  const read = () =>
+    new Promise<ReadableStreamReadResult<Uint8Array>>((r) =>
+      frames.length ? r({ done: false, value: frames.shift()! }) : waiting.push(r),
+    );
+  const response = {
+    ok: true,
+    status: 200,
+    json: async () => ({}),
+    body: { getReader: () => ({ read, cancel: async () => {}, releaseLock: () => {} }) },
+  } as unknown as Response;
   const send = (data: unknown) => {
     const value = new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`);
     const reader = waiting.shift();
@@ -101,7 +253,14 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false; // the feed writes the HUD on its own timers
   localStorage.clear();
   history.replaceState(null, "", "/?view=kanban");
-  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   Element.prototype.scrollIntoView = () => {};
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -115,18 +274,30 @@ afterEach(() => {
 
 describe("the Kanban page", () => {
   const start = () => {
-    const hud = new HudStore(), moves = new MoveStore((async () => ({ ok: true })) as never);
+    const hud = new HudStore(),
+      moves = new MoveStore((async () => ({ ok: true })) as never);
     const starts = new StartStore((async () => ({})) as never, moves);
     root.unmount(); // it clears `host`, which the outline's slot then shares with the page
     const outline = host.appendChild(document.createElement("section"));
     root = createRoot(host.appendChild(document.createElement("div")));
-    const Page = () => <Kanban hud={useSyncExternalStore(hud.subscribe, hud.get)} moves={moves} starts={starts} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={outline} />;
+    const Page = () => (
+      <Kanban
+        hud={useSyncExternalStore(hud.subscribe, hud.get)}
+        moves={moves}
+        starts={starts}
+        compact={false}
+        starMap={() => {}}
+        searchSlot={null}
+        outlineSlot={outline}
+      />
+    );
     feed = boardFeed(hud, () => ADMIN_DEFAULTS, new BoardKeepStore().keeps);
     feed.start();
     root.render(<Page />);
     return hud;
   };
-  const card = (lane: string, id = "PROJ-1") => host.querySelector(`#cols .col[data-lane="${lane}"] .card[data-id="${id}"]`);
+  const card = (lane: string, id = "PROJ-1") =>
+    host.querySelector(`#cols .col[data-lane="${lane}"] .card[data-id="${id}"]`);
 
   it("draws the cards, their status lines, the header counts and the outline from list and detail reads alone", async () => {
     const finished = summary("done", "pass", AT - 10, "PROJ-9");
@@ -150,7 +321,12 @@ describe("the Kanban page", () => {
   });
 
   it("draws each pull request's checks, conflict, threads and merged or closed on the card and in the drawer, with no empty check list", async () => {
-    const at = (number: number, over: object) => ({ ...pull, number, url: `https://github.com/o/r/pull/${number}`, ...over });
+    const at = (number: number, over: object) => ({
+      ...pull,
+      number,
+      url: `https://github.com/o/r/pull/${number}`,
+      ...over,
+    });
     const pulls = [
       at(5, { checksVerdict: "passed" }),
       at(6, { checksVerdict: "failed", conflictVerdict: "conflicted", threads: 2 }),
@@ -164,7 +340,9 @@ describe("the Kanban page", () => {
     start();
     health.send(HEALTH);
     await vi.waitFor(() => expect(card("ready")?.querySelectorAll(".pr")).toHaveLength(4));
-    expect([...card("ready")!.querySelectorAll(".pr")].map((chip) => [chip.className, chip.getAttribute("title")])).toEqual([
+    expect(
+      [...card("ready")!.querySelectorAll(".pr")].map((chip) => [chip.className, chip.getAttribute("title")]),
+    ).toEqual([
       ["pr pass", "#5 checks pass"],
       ["pr fail conflict", "#6 checks failing, merge conflict, 2 open review threads"],
       ["pr merged", "#7 merged"],
@@ -184,7 +362,9 @@ describe("the Kanban page", () => {
   });
 
   it("works out Waiting stacks and what each task holds from the listed dependencies, and again as a card moves", async () => {
-    const blocker = summary("in_progress", "pending", 200), two = summary("waiting", "pending", 201, "PROJ-2", ["PROJ-1"]), three = summary("waiting", "pending", 202, "PROJ-3", ["PROJ-1", "PROJ-2"]);
+    const blocker = summary("in_progress", "pending", 200),
+      two = summary("waiting", "pending", 201, "PROJ-2", ["PROJ-1"]),
+      three = summary("waiting", "pending", 202, "PROJ-3", ["PROJ-1", "PROJ-2"]);
     // a wait on one criterion of a task holds nothing
     const four = summary("waiting", "pending", 203, "PROJ-4", [["PROJ-1", 2]]);
     const { tasks, health } = server(served([blocker, two, three, four]));
@@ -196,7 +376,12 @@ describe("the Kanban page", () => {
     // the card still counts its criterion wait as an open dependency
     expect(host.querySelector('.card[data-id="PROJ-4"] .dep')?.textContent).toBe("⧗1");
 
-    tasks.send({ position: 8, id: "PROJ-3", event: null, card: summary("ready", "pending", 300, "PROJ-3", ["PROJ-1", "PROJ-2"]) });
+    tasks.send({
+      position: 8,
+      id: "PROJ-3",
+      event: null,
+      card: summary("ready", "pending", 300, "PROJ-3", ["PROJ-1", "PROJ-2"]),
+    });
     await vi.waitFor(() => expect([holds(), stacks()]).toEqual(["⛓1", 0]));
   });
 
@@ -204,7 +389,13 @@ describe("the Kanban page", () => {
     const blocker = summary("ready", "pending", 201, "PROJ-2");
     // no phase row and no session is read for PROJ-4, so whatever it lists of either stays undrawn
     const bare = { ...held(), id: "PROJ-4" };
-    const { health, sessions } = server(phased([{ ...held(), dependencies: summary("ready", "pending", 1, "PROJ-1", ["PROJ-2"]).dependencies }, blocker, bare]));
+    const { health, sessions } = server(
+      phased([
+        { ...held(), dependencies: summary("ready", "pending", 1, "PROJ-1", ["PROJ-2"]).dependencies },
+        blocker,
+        bare,
+      ]),
+    );
     start();
     health.send(HEALTH);
     const drawn = () => card("in_progress");
@@ -232,7 +423,9 @@ describe("the Kanban page", () => {
 
     tasks.send({ position: 8, id: "PROJ-1", event: null, card: held() });
 
-    await vi.waitFor(() => expect(card("in_progress")?.querySelector(".ph .chain")?.textContent).toBe("build· tdd· red proven"));
+    await vi.waitFor(() =>
+      expect(card("in_progress")?.querySelector(".ph .chain")?.textContent).toBe("build· tdd· red proven"),
+    );
     expect(card("in_progress")?.querySelector(".worked")?.textContent).toBe("2h 1m");
     expect(card("in_progress")?.querySelector(".who.sess")?.textContent).toBe("session idle 10m");
     expect(card("in_progress")?.textContent).not.toContain("waiting for room");

@@ -31,32 +31,84 @@ export interface NewTaskDraft {
 }
 
 export const EMPTY_DRAFT: NewTaskDraft = {
-  title: "", outcome: "", why: "", currentState: "", scope: "", outOfScope: "", stopConditions: "", reach: "", data: "", undo: "", detect: "", blastNote: "", rollback: "", priority: "", impact: "", urgency: "", labels: "", milestone: "", kind: "", size: "", model: "", effort: "", dependencies: "", acceptanceCriteria: [],
+  title: "",
+  outcome: "",
+  why: "",
+  currentState: "",
+  scope: "",
+  outOfScope: "",
+  stopConditions: "",
+  reach: "",
+  data: "",
+  undo: "",
+  detect: "",
+  blastNote: "",
+  rollback: "",
+  priority: "",
+  impact: "",
+  urgency: "",
+  labels: "",
+  milestone: "",
+  kind: "",
+  size: "",
+  model: "",
+  effort: "",
+  dependencies: "",
+  acceptanceCriteria: [],
 };
 
 export type CreateResult = { ok: true; task: string } | { ok: false; reason: string; skill: string };
 
-const split = (text: string, separator: string) => text.split(separator).map((v) => v.trim()).filter(Boolean);
+const split = (text: string, separator: string) =>
+  text
+    .split(separator)
+    .map((v) => v.trim())
+    .filter(Boolean);
 const list = (text: string) => split(text, ",");
 
-const bullets = (text: string) => split(text, "\n").map((item) => `- ${item}`).join("\n");
+const bullets = (text: string) =>
+  split(text, "\n")
+    .map((item) => `- ${item}`)
+    .join("\n");
 
 /** The description the form's fields write, in the board's template order: a blank field leaves its section out, so the board's refusal names it. */
 function descriptionBody(draft: NewTaskDraft): string {
-  const axes = (["reach", "data", "undo", "detect"] as const).map((axis) => `${axis} ${draft[axis] || "?"}`).join(" · ");
-  const radius = ["reach", "data", "undo", "detect", "blastNote"].some((key) => draft[key as keyof NewTaskDraft]) ? `${axes}. ${draft.blastNote.trim()}` : "";
+  const axes = (["reach", "data", "undo", "detect"] as const)
+    .map((axis) => `${axis} ${draft[axis] || "?"}`)
+    .join(" · ");
+  const radius = ["reach", "data", "undo", "detect", "blastNote"].some((key) => draft[key as keyof NewTaskDraft])
+    ? `${axes}. ${draft.blastNote.trim()}`
+    : "";
   const sections: [string, string][] = [
-    ["Outcome", draft.outcome.trim()], ["Why", draft.why.trim()], ["Current State", draft.currentState.trim()],
-    ["Scope", bullets(draft.scope)], ["Out of Scope", bullets(draft.outOfScope)], ["Blast Radius", radius],
-    ["Rollback", draft.rollback.trim()], ["Stop Conditions", bullets(draft.stopConditions)],
+    ["Outcome", draft.outcome.trim()],
+    ["Why", draft.why.trim()],
+    ["Current State", draft.currentState.trim()],
+    ["Scope", bullets(draft.scope)],
+    ["Out of Scope", bullets(draft.outOfScope)],
+    ["Blast Radius", radius],
+    ["Rollback", draft.rollback.trim()],
+    ["Stop Conditions", bullets(draft.stopConditions)],
   ];
-  return sections.filter(([, body]) => body).map(([name, body]) => `## ${name}\n\n${body}`).join("\n\n");
+  return sections
+    .filter(([, body]) => body)
+    .map(([name, body]) => `## ${name}\n\n${body}`)
+    .join("\n\n");
 }
 
 /** The form field each template section, and each blast radius axis, is typed into. */
 const REFUSABLE: Record<string, keyof NewTaskDraft> = {
-  Outcome: "outcome", Why: "why", "Current State": "currentState", Scope: "scope", "Out of Scope": "outOfScope", "Blast Radius": "blastNote",
-  Rollback: "rollback", "Stop Conditions": "stopConditions", reach: "reach", data: "data", undo: "undo", detect: "detect",
+  Outcome: "outcome",
+  Why: "why",
+  "Current State": "currentState",
+  Scope: "scope",
+  "Out of Scope": "outOfScope",
+  "Blast Radius": "blastNote",
+  Rollback: "rollback",
+  "Stop Conditions": "stopConditions",
+  reach: "reach",
+  data: "data",
+  undo: "undo",
+  detect: "detect",
 };
 
 /** The draft field a refusal names, from the first section or axis it quotes in `The description is not readable: <rule>`; null when it names none. */
@@ -70,13 +122,20 @@ export const hasCriterion = (draft: NewTaskDraft) => draft.acceptanceCriteria.so
 
 /** `POST /api/tasks`'s body: the trimmed title, the page's actor, the description the fields write and every other field the draft filled, lists split and blank criteria dropped. */
 export function createBody(draft: NewTaskDraft): Record<string, unknown> {
-  const body: Record<string, unknown> = { description: descriptionBody(draft), title: draft.title.trim(), actor: PAGE_ACTOR };
+  const body: Record<string, unknown> = {
+    description: descriptionBody(draft),
+    title: draft.title.trim(),
+    actor: PAGE_ACTOR,
+  };
   for (const field of ["priority", "impact", "urgency", "milestone", "kind", "model", "effort"] as const) {
     if (draft[field].trim()) body[field] = draft[field].trim();
   }
   if (draft.size) body.size = Number(draft.size);
-  for (const [field, values] of [["labels", list(draft.labels)], ["dependencies", list(draft.dependencies)],
-    ["acceptanceCriteria", draft.acceptanceCriteria.map((v) => v.trim()).filter(Boolean)]] as const) {
+  for (const [field, values] of [
+    ["labels", list(draft.labels)],
+    ["dependencies", list(draft.dependencies)],
+    ["acceptanceCriteria", draft.acceptanceCriteria.map((v) => v.trim()).filter(Boolean)],
+  ] as const) {
     if (values.length) body[field] = values;
   }
   return body;
@@ -86,18 +145,31 @@ export function createBody(draft: NewTaskDraft): Record<string, unknown> {
 export async function postCreate(draft: NewTaskDraft, fetcher: typeof apiFetch = apiFetch): Promise<CreateResult> {
   let response: Response;
   try {
-    response = await fetcher("/api/tasks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(createBody(draft)) });
+    response = await fetcher("/api/tasks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(createBody(draft)),
+    });
   } catch {
     return { ok: false, reason: "The task writer could not be reached; the task was not created.", skill: "" };
   }
-  const body = await response.json().catch(() => ({})) as { task?: string; error?: string; skill?: string };
+  const body = (await response.json().catch(() => ({}))) as { task?: string; error?: string; skill?: string };
   if (response.ok && body.task) return { ok: true, task: body.task };
-  return { ok: false, reason: body.error ?? `The task writer answered ${response.status}; the task was not created.`, skill: body.skill ?? "" };
+  return {
+    ok: false,
+    reason: body.error ?? `The task writer answered ${response.status}; the task was not created.`,
+    skill: body.skill ?? "",
+  };
 }
 
 /** What the form holds once `result` came back for `draft`: a created task empties it, a refused one keeps all of it and says why. */
-export const createOutcome = (draft: NewTaskDraft, result: CreateResult): { draft: NewTaskDraft; refused: string | null; created: string | null } =>
-  result.ok ? { draft: EMPTY_DRAFT, refused: null, created: result.task } : { draft, refused: result.reason, created: null };
+export const createOutcome = (
+  draft: NewTaskDraft,
+  result: CreateResult,
+): { draft: NewTaskDraft; refused: string | null; created: string | null } =>
+  result.ok
+    ? { draft: EMPTY_DRAFT, refused: null, created: result.task }
+    : { draft, refused: result.reason, created: null };
 
 /** The form's keys, as the task view's editor has them: Ctrl or Cmd+Enter creates, Escape cancels; none acts while a create runs. */
 export const newTaskKey = (key: string, modified: boolean, busy: boolean): "submit" | "cancel" | null =>

@@ -20,5 +20,10 @@ export function sessionNickname(assignee: string): string | null {
   const match = SESSION.exec(assignee);
   const id = match?.[1] ?? match?.[2];
   if (!id) return null;
-  return uniqueNamesGenerator({ dictionaries: [adjectives, animals], separator: "-", style: "lowerCase", seed: fnv1a(id) });
+  return uniqueNamesGenerator({
+    dictionaries: [adjectives, animals],
+    separator: "-",
+    style: "lowerCase",
+    seed: fnv1a(id),
+  });
 }

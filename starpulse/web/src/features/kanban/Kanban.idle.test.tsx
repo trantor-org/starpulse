@@ -16,14 +16,35 @@ vi.mock("./start", async (actual) => {
   return { ...start, startLane: vi.fn(start.startLane) };
 });
 
-const hud = { cards: [card("TASK-1"), card("TASK-2"), card("TASK-3")], names: {}, roles: LIFECYCLE_ROLES, settled: [], stats: "live · 10:00 MST", dags: ["a"], pools: [], feed: [] } as unknown as HudState;
+const hud = {
+  cards: [card("TASK-1"), card("TASK-2"), card("TASK-3")],
+  names: {},
+  roles: LIFECYCLE_ROLES,
+  settled: [],
+  stats: "live · 10:00 MST",
+  dags: ["a"],
+  pools: [],
+  feed: [],
+} as unknown as HudState;
 
 let host: HTMLDivElement, root: Root;
 const moves = new MoveStore(async () => ({ ok: true }) as never);
 const starts = new StartStore((async () => ({})) as never, moves);
 const noop = () => {};
 const show = (h: HudState) =>
-  act(() => root.render(<Kanban hud={h} moves={moves} starts={starts} compact={false} starMap={noop} searchSlot={null} outlineSlot={null} />));
+  act(() =>
+    root.render(
+      <Kanban
+        hud={h}
+        moves={moves}
+        starts={starts}
+        compact={false}
+        starMap={noop}
+        searchSlot={null}
+        outlineSlot={null}
+      />,
+    ),
+  );
 const drawn = () => vi.mocked(startLane).mock.calls.length;
 
 beforeEach(() => {
@@ -59,7 +80,12 @@ describe("a stream event that changes no card the board shows", () => {
 describe("a working card's footer holder", () => {
   const MIN = 60;
   const t0 = new Date("2026-11-16T10:00:00Z").getTime() / 1000;
-  const working = (assignee: string, extra: Partial<KanbanTask> = {}): KanbanTask => ({ ...card("TASK-9"), lane: "in_progress", assignee, ...extra });
+  const working = (assignee: string, extra: Partial<KanbanTask> = {}): KanbanTask => ({
+    ...card("TASK-9"),
+    lane: "in_progress",
+    assignee,
+    ...extra,
+  });
   const shown = (t: KanbanTask) => show({ ...hud, cards: [t] });
   const chip = () => host.querySelector<HTMLElement>(".card[data-id=TASK-9] .who")!;
 
@@ -82,9 +108,15 @@ describe("a working card's footer holder", () => {
 });
 
 describe("a card's total time in its lane", () => {
-  const MIN = 60, HOUR = 3600;
+  const MIN = 60,
+    HOUR = 3600;
   const t0 = new Date("2026-11-16T10:00:00Z").getTime() / 1000;
-  const on = (lane: string, seconds: number, stays: number, open: number): KanbanTask => ({ ...card("TASK-9"), lane, worked: { seconds, stays }, entered: t0 - open });
+  const on = (lane: string, seconds: number, stays: number, open: number): KanbanTask => ({
+    ...card("TASK-9"),
+    lane,
+    worked: { seconds, stays },
+    entered: t0 - open,
+  });
   const shown = (t: KanbanTask) => show({ ...hud, names: { in_progress: "In Progress" }, cards: [t] });
   const total = () => host.querySelector<HTMLElement>(".card[data-id=TASK-9] .foot .worked");
 

@@ -4,4 +4,5 @@ export const finished = (iso: string) => (iso ? Date.parse(iso) / 1000 : NaN);
 const SESSION_ID = /^([0-9a-f]{8}-[0-9a-f]{4}-|[0-9a-f]{32,}$)/i;
 
 /** What a machine row is called on `machine`: its task, else its title, never a session id, which falls back to the machine. */
-export const rowName = (a: { task?: string | null; title?: string | null }, machine: string) => [a.task, a.title].find((n) => n && !SESSION_ID.test(n)) ?? machine;
+export const rowName = (a: { task?: string | null; title?: string | null }, machine: string) =>
+  [a.task, a.title].find((n) => n && !SESSION_ID.test(n)) ?? machine;

@@ -6,12 +6,28 @@ import type { Dag } from "../../api";
 import { jobsData, type JobsSpec } from "../../tests/jobsFixtures";
 import { Dags } from "./Dags";
 
-const dag = (name: string, status: Dag["status"] = "succeeded"): Dag => ({ name, status, runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [{ name: "scan", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }], pool: "" });
+const dag = (name: string, status: Dag["status"] = "succeeded"): Dag => ({
+  name,
+  status,
+  runId: "",
+  startedAt: "",
+  finishedAt: "",
+  schedule: [],
+  rerun: null,
+  startUrl: "",
+  steps: [{ name: "scan", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }],
+  pool: "",
+});
 const dags = [dag("runs/job-0", "running"), dag("runs/job-1"), dag("runs/job-2")];
 const spec: JobsSpec = { now: 3600, dags, domains: [{ name: "Ops", dags: dags.map((d) => ({ name: d.name })) }] };
 
 let host: HTMLDivElement, root: Root;
-const phone = (narrow: boolean) => vi.stubGlobal("matchMedia", (query: string) => ({ matches: narrow && query === "(max-width: 900px)", addEventListener() {}, removeEventListener() {} }));
+const phone = (narrow: boolean) =>
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: narrow && query === "(max-width: 900px)",
+    addEventListener() {},
+    removeEventListener() {},
+  }));
 const place = (name: string) => {
   const el = host.querySelector<HTMLElement>(`.drow[data-dag="${name}"]`)!;
   return ["--c", "--hs", "--s"].map((k) => el.style.getPropertyValue(k)).join(" ");
@@ -22,7 +38,14 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   document.documentElement.style.removeProperty("--fs");
-  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -76,7 +99,10 @@ describe("the DAGs view's panes by width", () => {
     phone(false);
     const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get");
     const compact = () => host.querySelector("#stage .dstage")!.classList.contains("compact");
-    const widths = (page: number, stage: number) => width.mockImplementation(function (this: HTMLElement) { return this.id === "dg" ? page : stage; });
+    const widths = (page: number, stage: number) =>
+      width.mockImplementation(function (this: HTMLElement) {
+        return this.id === "dg" ? page : stage;
+      });
     widths(1024, 484);
     await draw();
     expect(compact()).toBe(true);

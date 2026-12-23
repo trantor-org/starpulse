@@ -33,17 +33,24 @@ if (typeof window !== "undefined") {
 }
 
 /** Activity: everything that moves on any level uses this one colour; the colour of a traced path, and of the cue for a hop with no line, is the same. */
-export let ACT = "", TRACE = "";
+export let ACT = "",
+  TRACE = "";
 /** A hop that is refused or fails. */
 export let OFF = "";
 /** A mapped machine (machine.source: a third party moves it) is drawn like a local one, in a colour of its own: the Ready blue, never purple. */
 export let EXT = "";
 /** A phase machine is the phase role; a sub-machine a phase opens is the submachine role. */
-export let PHASE = "", SUBM = "", PHASE_TEXT = "", SUBM_TEXT = "";
+export let PHASE = "",
+  SUBM = "",
+  PHASE_TEXT = "",
+  SUBM_TEXT = "";
 /** A node's printed name, and the grey of its second line. */
-export let LABEL = "", MUTED = "";
+export let LABEL = "",
+  MUTED = "";
 /** A lifecycle machine, a machine's lighter text shade, and Review's shade toward fail: the agent's violet. */
-export let MACHINE = "", MOON = "", REVIEW = "";
+export let MACHINE = "",
+  MOON = "",
+  REVIEW = "";
 /** A DAG run's, or a step's, colour by its state. */
 export const DAG_COLOR: Record<string, string> = {};
 /** A Board state's sun by its id, filled from the types the Board machine declares (boardRoles): no id is known here. */
@@ -62,23 +69,51 @@ export const tierColor = (model = "") =>
 
 onTheme(() => {
   [ACT, TRACE, OFF, EXT] = [token("run"), token("run"), token("fail"), token("ready")];
-  [PHASE, SUBM, PHASE_TEXT, SUBM_TEXT] = [token("phase"), token("submachine"), token("phase-text"), token("submachine-text")];
+  [PHASE, SUBM, PHASE_TEXT, SUBM_TEXT] = [
+    token("phase"),
+    token("submachine"),
+    token("phase-text"),
+    token("submachine-text"),
+  ];
   [LABEL, MUTED] = [token("ink-2"), token("slate")];
   [MACHINE, MOON, REVIEW] = [token("agent"), token("agent-text"), mix("agent", "fail", 0.3)];
   Object.assign(DAG_COLOR, {
-    running: ACT, queued: token("ready-text"), succeeded: token("ok"), failed: token("fail"),
-    aborted: MUTED, skipped: token("muted"), not_started: token("track"),
+    running: ACT,
+    queued: token("ready-text"),
+    succeeded: token("ok"),
+    failed: token("fail"),
+    aborted: MUTED,
+    skipped: token("muted"),
+    not_started: token("track"),
   });
   boardRoles();
-  RAMP.splice(0, RAMP.length, MUTED, EXT, mix("ready", "agent", 0.5), MACHINE, mix("agent", "fail", 0.15), REVIEW, mix("agent", "fail", 0.6), ACT, token("ok"));
+  RAMP.splice(
+    0,
+    RAMP.length,
+    MUTED,
+    EXT,
+    mix("ready", "agent", 0.5),
+    MACHINE,
+    mix("agent", "fail", 0.15),
+    REVIEW,
+    mix("agent", "fail", 0.6),
+    ACT,
+    token("ok"),
+  );
 });
 
 /** Fills BOARD_COLOR by the type each State declares; a theme change repaints the last ones. */
 export function boardRoles(next: Roles = roles, states: typeof drawn = drawn): void {
   [roles, drawn] = [next, states];
   const types = {
-    initial: MUTED, ready: EXT, waiting: ACT, working: MACHINE, review: REVIEW,
-    attention: token("muted"), done: token("ok"), final: token("faint"),
+    initial: MUTED,
+    ready: EXT,
+    waiting: ACT,
+    working: MACHINE,
+    review: REVIEW,
+    attention: token("muted"),
+    done: token("ok"),
+    final: token("faint"),
   };
   for (const id of Object.keys(BOARD_COLOR)) delete BOARD_COLOR[id];
   // two points no State's type says: done rests, so it is drawn final, and verifying is the second working State

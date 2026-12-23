@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { DAG_PREFS_KEY, loadFilters, NO_DAG_FILTERS, saveFilters } from "./viewPrefs";
 
-const memory = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
+const memory = () => {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+};
 
 describe("view filters", () => {
   it("round-trips what a view saved", () => {
-    const s = memory(), f = { q: "lint", dom: "ops" };
+    const s = memory(),
+      f = { q: "lint", dom: "ops" };
     saveFilters(s, DAG_PREFS_KEY, f);
     expect(loadFilters(s, DAG_PREFS_KEY, NO_DAG_FILTERS)).toEqual(f);
   });

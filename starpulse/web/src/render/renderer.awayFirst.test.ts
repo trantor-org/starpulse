@@ -6,7 +6,9 @@ import { held } from "../tests/ledgerOf";
 import type { Dag, RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 
-const push = vi.hoisted(() => ({ handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void } }));
+const push = vi.hoisted(() => ({
+  handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void },
+}));
 const laid = vi.hoisted(() => ({ count: 0 }));
 const hudLoads = vi.hoisted(() => ({ count: 0 }));
 
@@ -20,9 +22,16 @@ vi.mock("../api/stream", async (original) => ({
 vi.mock("./hudViews", async (actual) => {
   const real = await actual<typeof import("./hudViews")>();
   return {
-    get dagData() { return real.dagData; },
-    get kanbanTasks() { return real.kanbanTasks; },
-    loadHudViews: () => { hudLoads.count++; return real.loadHudViews(); },
+    get dagData() {
+      return real.dagData;
+    },
+    get kanbanTasks() {
+      return real.kanbanTasks;
+    },
+    loadHudViews: () => {
+      hudLoads.count++;
+      return real.loadHudViews();
+    },
   };
 });
 vi.mock("./fonts", () => ({
@@ -34,10 +43,11 @@ vi.mock("./scene", async (actual) => {
   return { ...real, build: (...a: Parameters<typeof real.build>) => (laid.count++, real.build(...a)) };
 });
 
-const machine = (ids: string[]) => held({
-  states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
-  transitions: [],
-});
+const machine = (ids: string[]) =>
+  held({
+    states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
+    transitions: [],
+  });
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
 const snap = (state: string, now = 1_700_000_000, dags: Dag[] = []): Snapshot => ({
   graphs: ["board"],
@@ -111,7 +121,8 @@ describe("a Star Map whose first snapshot arrives while another view is shown", 
   });
 
   it("tells the page of its first snapshot with the board in it, not ahead of it in a render of its own", async () => {
-    const hud = new HudStore(), told: ReturnType<HudStore["get"]>[] = [];
+    const hud = new HudStore(),
+      told: ReturnType<HudStore["get"]>[] = [];
     hud.subscribe(() => told.push(hud.get()));
     const r = await open(true, hud);
     push.handlers!.snapshot(snap("in_progress", 1_700_000_001));
@@ -147,7 +158,10 @@ describe("a Star Map whose first snapshot arrives while another view is shown", 
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     stubContext(cv);
-    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
+    const r = renderer(cv, new HudStore(), {
+      tip: document.getElementById("tip")!,
+      panel: document.getElementById("panel")!,
+    });
     r.start();
     await vi.advanceTimersByTimeAsync(0);
     push.handlers!.snapshot(snap("ready", undefined, []));

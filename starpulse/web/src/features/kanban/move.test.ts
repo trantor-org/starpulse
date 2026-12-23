@@ -1,11 +1,40 @@
 import { describe, expect, it, vi } from "vitest";
 import type { KanbanTask } from "./kanbanModel";
-import { MoveStore, TAKEN_WAIT_MS, codeParts, fetchStanding, place, postMove, targets, type Post, type Reply } from "./move";
+import {
+  MoveStore,
+  TAKEN_WAIT_MS,
+  codeParts,
+  fetchStanding,
+  place,
+  postMove,
+  targets,
+  type Post,
+  type Reply,
+} from "./move";
 
 const OK = { allowed: true, reason: "", skill: "" };
-const GUARD = { allowed: false, reason: "a checked criterion opening `Operator approved the render:` is not recorded", skill: "designing-ui" };
+const GUARD = {
+  allowed: false,
+  reason: "a checked criterion opening `Operator approved the render:` is not recorded",
+  skill: "designing-ui",
+};
 const task = (id: string, lane: string, moves: KanbanTask["moves"] = {}): KanbanTask => ({
-  id, title: id, lane, milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null, moves, entered: 0, created: null, workableSince: null, machines: [],
+  id,
+  title: id,
+  lane,
+  milestone: "",
+  labels: [],
+  assignee: "",
+  dependencies: [],
+  openDeps: 0,
+  prs: [],
+  pauseReason: "",
+  live: null,
+  moves,
+  entered: 0,
+  created: null,
+  workableSince: null,
+  machines: [],
 });
 /** A writer the test settles by hand, so the card can be read while the request is in flight. */
 const writer = () => {
@@ -22,7 +51,12 @@ describe("a drop", () => {
     await store.drop(task("PROJ-1", "in_progress", { review: GUARD }), "review");
 
     expect(post).not.toHaveBeenCalled();
-    expect(store.get().refused["PROJ-1"]).toEqual({ from: "in_progress", to: "review", reason: GUARD.reason, skill: "designing-ui" });
+    expect(store.get().refused["PROJ-1"]).toEqual({
+      from: "in_progress",
+      to: "review",
+      reason: GUARD.reason,
+      skill: "designing-ui",
+    });
     expect(store.get().pending).toEqual({});
   });
 
@@ -55,7 +89,11 @@ describe("a drop", () => {
 
     expect(post).toHaveBeenCalledWith("PROJ-1", "in_progress", "ready");
     expect(store.get().pending["PROJ-1"]).toEqual({ from: "ready", to: "in_progress", saving: true, at: 900 });
-    expect(place([t], store.get())[0]).toMatchObject({ lane: "in_progress", entered: 900, live: { machine: "board", state: "in_progress", at: 900 } });
+    expect(place([t], store.get())[0]).toMatchObject({
+      lane: "in_progress",
+      entered: 900,
+      live: { machine: "board", state: "in_progress", at: 900 },
+    });
   });
 
   it("keeps the card in its new column, no longer saving, once the writer confirms and until the stream reports it", async () => {
@@ -101,7 +139,12 @@ describe("a drop", () => {
 
     expect(place([t], store.get())[0].lane).toBe("in_progress");
     expect(store.get().pending).toEqual({});
-    expect(store.get().refused["PROJ-1"]).toEqual({ from: "in_progress", to: "review", reason: "the delivery changed", skill: "designing-ui" });
+    expect(store.get().refused["PROJ-1"]).toEqual({
+      from: "in_progress",
+      to: "review",
+      reason: "the delivery changed",
+      skill: "designing-ui",
+    });
   });
 
   it("ignores a second drop of a card whose first is still unconfirmed", () => {
@@ -189,24 +232,36 @@ describe("posting a move", () => {
   });
 
   it("carries the writer's refusal and the skill it names", async () => {
-    expect(await postMove("PROJ-1", "review", "ready", reply(409, { error: "no render approval", skill: "designing-ui" }))).toEqual({
-      ok: false, reason: "no render approval", skill: "designing-ui",
+    expect(
+      await postMove("PROJ-1", "review", "ready", reply(409, { error: "no render approval", skill: "designing-ui" })),
+    ).toEqual({
+      ok: false,
+      reason: "no render approval",
+      skill: "designing-ui",
     });
   });
 
   it("reports a server that cannot be reached, or answers with no JSON, as a refusal", async () => {
-    const down = vi.fn(async () => { throw new TypeError("fetch failed"); });
+    const down = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
     const html = vi.fn(async () => new Response("<html>", { status: 502 }));
 
     expect(await postMove("PROJ-1", "review", "ready", down)).toMatchObject({ ok: false, skill: "" });
-    expect(await postMove("PROJ-1", "review", "ready", html)).toMatchObject({ ok: false, reason: expect.stringContaining("502"), skill: "" });
+    expect(await postMove("PROJ-1", "review", "ready", html)).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("502"),
+      skill: "",
+    });
   });
 });
 
 describe("a reason's code spans", () => {
   it("split at backticks so the page can set the quoted text as code", () => {
     expect(codeParts("no `Operator approved the render:` recorded")).toEqual([
-      { code: false, text: "no " }, { code: true, text: "Operator approved the render:" }, { code: false, text: " recorded" },
+      { code: false, text: "no " },
+      { code: true, text: "Operator approved the render:" },
+      { code: false, text: " recorded" },
     ]);
   });
 
@@ -240,8 +295,18 @@ describe("a move the board machine leaves to the agent alone", () => {
 });
 
 describe("a move a guard refuses the agent but exempts the operator", () => {
-  const ASKS = { allowed: false, reason: "only the operator answers the question", skill: "", actors: { operator: { allowed: true, reason: "", skill: "" } } };
-  const PROFILE = { allowed: false, reason: "a Ready task needs an agent profile", skill: "", actors: { operator: { allowed: false, reason: "a Ready task needs an agent profile", skill: "" } } };
+  const ASKS = {
+    allowed: false,
+    reason: "only the operator answers the question",
+    skill: "",
+    actors: { operator: { allowed: true, reason: "", skill: "" } },
+  };
+  const PROFILE = {
+    allowed: false,
+    reason: "a Ready task needs an agent profile",
+    skill: "",
+    actors: { operator: { allowed: false, reason: "a Ready task needs an agent profile", skill: "" } },
+  };
   const columns = ["needs_attention", "ready", "done"];
 
   it("is a drop for the operator on the verdict the guard names for the operator", () => {
@@ -261,8 +326,16 @@ describe("a move a guard refuses the agent but exempts the operator", () => {
 });
 
 describe("a drop on a column whose rules the move breaks, for the operator", () => {
-  const WARNINGS = [{ reason: "Review needs every Acceptance Criterion checked", skill: "" }, { reason: "a Review task needs a pull request", skill: "deliver" }];
-  const WARNS = { allowed: false, reason: WARNINGS[0].reason, skill: "", actors: { operator: { allowed: true, reason: "", skill: "", warnings: WARNINGS } } };
+  const WARNINGS = [
+    { reason: "Review needs every Acceptance Criterion checked", skill: "" },
+    { reason: "a Review task needs a pull request", skill: "deliver" },
+  ];
+  const WARNS = {
+    allowed: false,
+    reason: WARNINGS[0].reason,
+    skill: "",
+    actors: { operator: { allowed: true, reason: "", skill: "", warnings: WARNINGS } },
+  };
   const t = task("PROJ-1", "in_progress", { review: WARNS });
 
   it("is a drop target that asks first, with no request and the card left where it is", async () => {
@@ -273,7 +346,13 @@ describe("a drop on a column whose rules the move breaks, for the operator", () 
     expect(targets(t, ["in_progress", "review"]).review).toEqual({ kind: "ok" });
     expect(post).not.toHaveBeenCalled();
     expect(store.get().pending).toEqual({});
-    expect(store.get().asking).toMatchObject({ task: { id: "PROJ-1" }, to: "review", warnings: WARNINGS, busy: false, refused: null });
+    expect(store.get().asking).toMatchObject({
+      task: { id: "PROJ-1" },
+      to: "review",
+      warnings: WARNINGS,
+      busy: false,
+      refused: null,
+    });
   });
 
   it("writes nothing when cancelled", async () => {
@@ -346,7 +425,12 @@ describe("a drop on a column whose rules the move breaks, for the operator", () 
 
 describe("a drop judged by the board's standing guards", () => {
   const WARNINGS = [{ reason: "a Review task needs a pull request", skill: "deliver" }];
-  const WARNS = { allowed: false, reason: WARNINGS[0].reason, skill: "", actors: { operator: { allowed: true, reason: "", skill: "", warnings: WARNINGS } } };
+  const WARNS = {
+    allowed: false,
+    reason: WARNINGS[0].reason,
+    skill: "",
+    actors: { operator: { allowed: true, reason: "", skill: "", warnings: WARNINGS } },
+  };
   const unjudged = task("PROJ-1", "in_progress", { review: OK, ready: OK });
 
   it("asks with the warnings the guarded read names, though the streamed card carried none", async () => {
@@ -362,7 +446,11 @@ describe("a drop judged by the board's standing guards", () => {
 
   it("refuses on the card when the guarded read says a guard refuses the operator", async () => {
     const { post } = writer();
-    const store = new MoveStore(post, () => 900, async () => ({ review: GUARD }));
+    const store = new MoveStore(
+      post,
+      () => 900,
+      async () => ({ review: GUARD }),
+    );
     await store.drop(unjudged, "review");
 
     expect(post).not.toHaveBeenCalled();
@@ -371,7 +459,11 @@ describe("a drop judged by the board's standing guards", () => {
 
   it("falls back to the card's own verdict when the guarded read fails", async () => {
     const { post } = writer();
-    const store = new MoveStore(post, () => 900, async () => null);
+    const store = new MoveStore(
+      post,
+      () => 900,
+      async () => null,
+    );
     void store.drop(unjudged, "ready");
     await vi.waitFor(() => expect(post).toHaveBeenCalledWith("PROJ-1", "ready", "in_progress"));
   });
@@ -388,13 +480,18 @@ describe("a drop judged by the board's standing guards", () => {
 });
 
 describe("the standing read", () => {
-  const reply = (body: unknown, ok = true) => vi.fn(async (_url: string) => ({ ok, json: async () => body }) as unknown as Response);
+  const reply = (body: unknown, ok = true) =>
+    vi.fn(async (_url: string) => ({ ok, json: async () => body }) as unknown as Response);
 
   it("reads the task's moves from their own read and keys each by its column, its actors by name", async () => {
-    const moves = [{ to: "review", writers: ["agent"], ...GUARD, warnings: [], actors: [{ actor: "agent", ...OK, warnings: [] }] }];
+    const moves = [
+      { to: "review", writers: ["agent"], ...GUARD, warnings: [], actors: [{ actor: "agent", ...OK, warnings: [] }] },
+    ];
     const fetcher = reply({ items: moves });
     const { to: _to, actors: _actors, ...rest } = moves[0];
-    expect(await fetchStanding("TASK-1", fetcher)).toEqual({ review: { ...rest, actors: { agent: { ...OK, warnings: [] } } } });
+    expect(await fetchStanding("TASK-1", fetcher)).toEqual({
+      review: { ...rest, actors: { agent: { ...OK, warnings: [] } } },
+    });
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/api/tasks/TASK-1/moves"]);
   });
 

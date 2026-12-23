@@ -11,10 +11,37 @@ import type { HudState, HudStore } from "./hud";
 import { MUTED, token } from "./palette";
 import { drawing, ease, easeO, rgba, type DrawCtx, type Hover, type LTask } from "./draw";
 import { animating, frameLoop, framePace, runsOnly, STALL_MS, type Motion } from "./idle";
-import { BOARD, hostOf, pathKey, pathTo, startPath, taskKicker, taskTraits, topFlow, type Level, type Path } from "./levels";
+import {
+  BOARD,
+  hostOf,
+  pathKey,
+  pathTo,
+  startPath,
+  taskKicker,
+  taskTraits,
+  topFlow,
+  type Level,
+  type Path,
+} from "./levels";
 import { spotIn, type Target } from "../features/level/search";
 import {
-  RAMP, TAU, bez, build, counted, curveDist, curveOf, edgePaths, nearestWithin, orbitAngle, stateR, type BEdge, type Body, type Curve, type Pt, type Scene, type MachineTask,
+  RAMP,
+  TAU,
+  bez,
+  build,
+  counted,
+  curveDist,
+  curveOf,
+  edgePaths,
+  nearestWithin,
+  orbitAngle,
+  stateR,
+  type BEdge,
+  type Body,
+  type Curve,
+  type Pt,
+  type Scene,
+  type MachineTask,
 } from "./scene";
 import { SIM_PERIOD } from "./mockSky";
 import { Moves, PULSE, TRAVEL, merge, type Move, type Sky } from "./sky";
@@ -22,7 +49,16 @@ import { stillLayer } from "./stillLayer";
 import { branchLines, drawBranches, offLine, placeBranches, resyncBranches } from "./transit";
 import { openStream, type BoardView } from "../api/stream";
 import { sizes } from "./grow";
-import { laneRun, machineRun, subjectOf, traceCard, traceTable, type LaneStep, type Run, type Subject } from "../features/level/trace";
+import {
+  laneRun,
+  machineRun,
+  subjectOf,
+  traceCard,
+  traceTable,
+  type LaneStep,
+  type Run,
+  type Subject,
+} from "../features/level/trace";
 import { boardTies, type Ties } from "./dagTies";
 import { lastRunText, pivotTip, tieTip } from "./dagTieTips";
 import type { Machine, RawTask, Snapshot, Writer } from "../api";
@@ -36,7 +72,16 @@ import { sizes as ledgerSizes } from "../features/level/machineLedger";
 import { firstOpened, rowMeta } from "../features/level/machineRows";
 import { dragTo, inputGoal, revealGoal, type ScrollInput } from "../features/level/machineScroll";
 import { heldBy, sessionsOf, traceSteps } from "../features/level/machineTrace";
-import { backStep, canvasSpace, levelParams, levelSearch, replaceSearch, retired, viewOf, viewSearch } from "../shared/nav";
+import {
+  backStep,
+  canvasSpace,
+  levelParams,
+  levelSearch,
+  replaceSearch,
+  retired,
+  viewOf,
+  viewSearch,
+} from "../shared/nav";
 import { boardDraw } from "./boardDraw";
 import { loadMachineLedger, prefetchBoardExtras, type MachineLedgerDrawing } from "./lazyBoardExtras";
 import type { Rail } from "./machineLedgerDraw";
@@ -60,13 +105,22 @@ const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const STAR_LEVELS = 4;
 const STARS = Array.from({ length: 160 }, () => ({ x: rnd(), y: rnd(), r: rnd() * 1.1 + 0.2, p: rnd() * TAU }));
 
-
-
 /** `onDrawn` runs once, in the frame whose canvas first shows the level (the page's first paint). */
-export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLElement; panel: HTMLElement }, prefs: () => AdminPrefs = () => ADMIN_DEFAULTS, onDrawn?: () => void, keeps: () => BoardKeeps = () => KEEPS_DEFAULT): Renderer {
-  const cx = cv.getContext("2d")!, { tip, panel } = els;
+export function renderer(
+  cv: HTMLCanvasElement,
+  hud: HudStore,
+  els: { tip: HTMLElement; panel: HTMLElement },
+  prefs: () => AdminPrefs = () => ADMIN_DEFAULTS,
+  onDrawn?: () => void,
+  keeps: () => BoardKeeps = () => KEEPS_DEFAULT,
+): Renderer {
+  const cx = cv.getContext("2d")!,
+    { tip, panel } = els;
   const hhmm = (sec: number) => clockHm(sec, prefs().clock);
-  let S: Sky | null = null, snap: Snapshot | null = null, scene: Scene | null = null, kept: BoardKeeps = KEEPS_DEFAULT;
+  let S: Sky | null = null,
+    snap: Snapshot | null = null,
+    scene: Scene | null = null,
+    kept: BoardKeeps = KEEPS_DEFAULT;
   /** The latest read's sky, which the HUD writes. `S` is the one the map draws: it keeps the Star Map's last read while the stream reads another view. */
   let latest: Sky | null = null;
   const moves = new Moves();
@@ -76,7 +130,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   /** The In Progress level is read when it opens, not with the Star Map's first read: asked for once a path ends on the Board's working state. */
   let progressAsked = false;
   function askLevel(p: Path) {
-    const last = p[p.length - 1], working = latest?.roles.working;
+    const last = p[p.length - 1],
+      working = latest?.roles.working;
     if (last?.kind !== "state" || last.id !== working) return;
     progressAsked = true;
     stream?.wantProgress();
@@ -95,39 +150,60 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     shot.getContext("2d")!.drawImage(cv, 0, 0);
     return shot;
   }
-  let path: Path = BOARD, W = 0, H = 0, view: View = { k: 1, x: 0, y: 0 }, fit: View = view;
+  let path: Path = BOARD,
+    W = 0,
+    H = 0,
+    view: View = { k: 1, x: 0, y: 0 },
+    fit: View = view;
   // the task whose path a click pinned, kept by id so each frame finds it again in the rebuilt scene
   let pin: Subject | null = null;
   // the machine ledger's pinned task, by machine and session id, found again each frame in the newest snapshot
   /** The pinned ledger task: where it was clicked, its task and name, and the machines it had a session in then, which the card lists. */
   let lpin: { flow: string; id: string; task: string | null; label: string; machines: string[] } | null = null;
   /** The ledger row picked out on the top machine's level (its tie stays drawn), and the row that glows after stepping back out onto it. */
-  let pickedRow: string | null = null, glow: { name: string; t0: number } | null = null;
+  let pickedRow: string | null = null,
+    glow: { name: string; t0: number } | null = null;
   // the machine ledger's loaded pages, and the rows' scroll (the goal the input sets and the position drawn, eased to it)
-  let scrollGoal = 0, scrollPos = 0, thumbDrag: { y: number; g0: number } | null = null;
+  let scrollGoal = 0,
+    scrollPos = 0,
+    thumbDrag: { y: number; g0: number } | null = null;
   // what a navigator search result under the pointer stands for, lit while the pointer is off the canvas
   let spotted: Target | null = null;
-  let hover: Hover | null = null, mouse: { ox: number; oy: number; cx: number; cy: number } | null = null;
-  let trans: { snap: HTMLCanvasElement; inward: boolean; f: Pt; t0: number } | null = null, anim: ((now: number) => void) | null = null;
+  let hover: Hover | null = null,
+    mouse: { ox: number; oy: number; cx: number; cy: number } | null = null;
+  let trans: { snap: HTMLCanvasElement; inward: boolean; f: Pt; t0: number } | null = null,
+    anim: ((now: number) => void) | null = null;
   let drag: { fixed: boolean; x: number; y: number; vx: number; vy: number; moved: boolean } | null = null;
   // ZS: zoom beyond the fit size; K: absolute zoom. Text, pulses and dashes divide by these so they never balloon.
   const grown = sizes();
   /** The server's clock less the page's, from its health: null until it has said. */
   let skew: number | null = null;
-  let T = Date.now() / 1000, clock = 0, liveTasks = new Set<string>(), hotEdge = new Set<string>(), ZS = 1, K = 1;
-  let away = false, stopped = false, saveT = 0, tick = 0;
+  let T = Date.now() / 1000,
+    clock = 0,
+    liveTasks = new Set<string>(),
+    hotEdge = new Set<string>(),
+    ZS = 1,
+    K = 1;
+  let away = false,
+    stopped = false,
+    saveT = 0,
+    tick = 0;
   /** The snapshot after a resync is still to come; then the next frame places the branches and dots as they stand, not from where they last drew. */
-  let resynced = false, replace = false;
+  let resynced = false,
+    replace = false;
   // a snapshot or delta behind another view skips the Star Map layout nothing draws, and lays it out when the map is shown or asked for
   let unlaid = false;
   const relay = whenShown(() => {
-    const first = unlaid;
-    unlaid = false;
-    layout(!first);
-    if (first) restoreFocus();
-  }), publishLater = staged();
+      const first = unlaid;
+      unlaid = false;
+      layout(!first);
+      if (first) restoreFocus();
+    }),
+    publishLater = staged();
   // The stream the page reads its snapshot and every change after it from.
-  let stream: ReturnType<typeof openStream> | null = null, last = 0, requestedAt = 0;
+  let stream: ReturnType<typeof openStream> | null = null,
+    last = 0,
+    requestedAt = 0;
   /** The stored view the stream reads: the Star Map's until the page says it opened another. */
   let reads: BoardView = "star-map";
   /** What the stream says it is doing; the clock time of the last data drawn, a note's "as of"; whether a newer page build is waiting for the page to be idle; and the wait's cancel. */
@@ -135,16 +211,69 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
 
   // The frame's drawing: the primitives read the zoom, clock, type scale and hover as they run, and the machine ledger draws from the state below.
   const dc: DrawCtx = {
-    cx, get K() { return K; }, get ZS() { return ZS; }, get clock() { return clock; }, get scale() { return prefs().scale * (scene?.labelScale ?? 1); }, get hover() { return hover; },
+    cx,
+    get K() {
+      return K;
+    },
+    get ZS() {
+      return ZS;
+    },
+    get clock() {
+      return clock;
+    },
+    get scale() {
+      return prefs().scale * (scene?.labelScale ?? 1);
+    },
+    get hover() {
+      return hover;
+    },
   };
   const pen = drawing(dc);
   const { nameWidth } = pen;
   let mled: MachineLedgerDrawing | null = null;
   let extrasCancel: (() => void) | null = null;
   const mledIO = {
-    get S() { return S; }, get scene() { return scene; }, get FW() { return FW; }, get H() { return H; }, get T() { return T; }, get hotEdge() { return hotEdge; },
-    events: () => EVENTS(), hhmm, get scrollPos() { return scrollPos; }, get pickedRow() { return pickedRow; }, get lpin() { return lpin; },
-    get railHover() { return railHover; }, get thumbDrag() { return !!thumbDrag; }, get glow() { return glow; }, set glow(g) { glow = g; },
+    get S() {
+      return S;
+    },
+    get scene() {
+      return scene;
+    },
+    get FW() {
+      return FW;
+    },
+    get H() {
+      return H;
+    },
+    get T() {
+      return T;
+    },
+    get hotEdge() {
+      return hotEdge;
+    },
+    events: () => EVENTS(),
+    hhmm,
+    get scrollPos() {
+      return scrollPos;
+    },
+    get pickedRow() {
+      return pickedRow;
+    },
+    get lpin() {
+      return lpin;
+    },
+    get railHover() {
+      return railHover;
+    },
+    get thumbDrag() {
+      return !!thumbDrag;
+    },
+    get glow() {
+      return glow;
+    },
+    set glow(g) {
+      glow = g;
+    },
   };
   const ensureMled = (): MachineLedgerDrawing | null => {
     if (mled) return mled;
@@ -184,26 +313,46 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     const held = scene?.top && (overRows() || lpin || pickedRow) ? scene.top.rows.map((r) => r.name) : undefined; // the pointer over the rows, a pinned path or a focused row holds their order
     // a pinned task narrows the rows to the machines it has a session in
     const only = lpin ? { task: lpin.label, machines: heldBy(S.flows, lpin.task, lpin.machines) } : undefined;
-    scene = build({ S, moves, W: FW, H, T, host: hostOf(path), ease: sized, scale: laidScale, measure: nameWidth, chrome: chromeBoxes(), held, only }, level());
+    scene = build(
+      {
+        S,
+        moves,
+        W: FW,
+        H,
+        T,
+        host: hostOf(path),
+        ease: sized,
+        scale: laidScale,
+        measure: nameWidth,
+        chrome: chromeBoxes(),
+        held,
+        only,
+      },
+      level(),
+    );
     if (scene.top) {
       scrollGoal = Math.min(scrollGoal, scene.top.max);
       scrollPos = Math.min(scrollPos, scene.top.max);
       // a ledger draws done Tasks' rows and runs' too, and those of the machines entered from its own; the working state's stands only until its level is read
       const at = level();
-      if (!(at.kind === "state" && at.id === S.roles.working && !S.progress)) askRows(S.flows[scene.top.machine]?.nested?.length ? "-" : scene.top.machine);
+      if (!(at.kind === "state" && at.id === S.roles.working && !S.progress))
+        askRows(S.flows[scene.top.machine]?.nested?.length ? "-" : scene.top.machine);
     }
     // the machine across a level's top is laid out in screen pixels: it is drawn at 1:1 from the fit box's left edge and never zooms or pans
     fit = scene.top ? { k: 1, x: 0, y: 0 } : fitScene();
     if (scene.sun || scene.progress) edgePaths(scene, { k: fit.k, x: fit.x }, FW, stateName);
     if (scene.top) view = fit;
-    else if (keepView) view = refitView(view, was, fit); // a view at the old fit follows the new one, so the sky zooms out smoothly as a state grows
+    else if (keepView)
+      view = refitView(view, was, fit); // a view at the old fit follows the new one, so the sky zooms out smoothly as a state grows
     else {
       const kept = recall<View>(viewKey());
       view = kept && kept.k > fit.k * 1.02 ? kept : fit; // a remembered zoom-in survives a reload; anything at or below the fit re-centres
     }
   }
   // the canvas's left edge on the page (the navigator's width) and the width the level is fitted in
-  let L = 0, FW = 0, laidScale = 100;
+  let L = 0,
+    FW = 0,
+    laidScale = 100;
   const resize = (keepView = false) => {
     const dpr = devicePixelRatio || 1;
     ({ left: L, width: W } = canvasSpace(innerWidth, navW()));
@@ -224,7 +373,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   };
   /** Fly to the level's fit, read each frame: a layout during the flight, or before a hidden canvas draws it, moves the fit. */
   function flyToFit() {
-    const from = { ...view }, t0 = performance.now();
+    const from = { ...view },
+      t0 = performance.now();
     if (!away) timeToPaint("fly_to"); // asked for behind another view, the switch is what the reader sees
     loop.wake();
     anim = (now) => {
@@ -243,7 +393,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     fx ??= W / 2;
     fy ??= H / 2;
     const shot = snapshot();
-    const inward = next.length >= path.length, came = next.length === path.length - 1 ? path[path.length - 1] : null;
+    const inward = next.length >= path.length,
+      came = next.length === path.length - 1 ? path[path.length - 1] : null;
     path = next;
     keep("fv.path", path);
     pin = null;
@@ -257,7 +408,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     layout(false);
     if (then) view = then();
     // stepping out of a machine zooms back down onto the row it came from, which glows a moment
-    const top = scene?.top, row = came?.kind === "machine" ? top?.rows.find((r) => r.name === came.flow) : undefined;
+    const top = scene?.top,
+      row = came?.kind === "machine" ? top?.rows.find((r) => r.name === came.flow) : undefined;
     if (top && row) {
       glow = { name: row.name, t0: performance.now() };
       fx = top.metaX + top.metaW / 2;
@@ -274,7 +426,9 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   function syncUrl() {
     if (!S) return;
     const open = path[path.length - 1].kind === "machine" ? topFlow(S.tree.subs, path) : null;
-    replaceSearch(location, levelSearch(location.search, { open, focus: pickedRow }), (url) => history.replaceState(null, "", url));
+    replaceSearch(location, levelSearch(location.search, { open, focus: pickedRow }), (url) =>
+      history.replaceState(null, "", url),
+    );
   }
   /** The address restores the row picked out, if the level just laid out still has it. */
   function restoreFocus() {
@@ -289,7 +443,12 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   };
   // step out one thing at a time: the open panel, the picked row, any zoom, then up a level (a machine, then the Board)
   const back = (fx?: number, fy?: number) => {
-    const step = backStep({ panel: panel.classList.contains("open"), focus: pickedRow, scrolled: scene?.top ? scrollGoal > 0 : !zoomedOut(), depth: path.length });
+    const step = backStep({
+      panel: panel.classList.contains("open"),
+      focus: pickedRow,
+      scrolled: scene?.top ? scrollGoal > 0 : !zoomedOut(),
+      depth: path.length,
+    });
     if (step === "panel") closePanel();
     else if (step === "focus") setFocus(null);
     else if (step === "scroll" && scene?.top) scrollGoal = 0;
@@ -341,7 +500,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       return;
     }
     if (drag) {
-      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      const dx = e.clientX - drag.x,
+        dy = e.clientY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
       if (drag.fixed) return; // fully zoomed out: nothing to pan
       view = { ...view, x: drag.vx + dx, y: drag.vy + dy };
@@ -430,13 +590,17 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       path = heldGo ?? startPath(location.pathname, location.hash, recall<Path>("fv.path"), S.tree, at);
       heldGo = null;
       askLevel(path);
-      if (retired(location.pathname, location.hash)) history.replaceState(null, "", "/" + viewSearch(location.search, viewOf(location.search), prefs().opensOn));
+      if (retired(location.pathname, location.hash))
+        history.replaceState(null, "", "/" + viewSearch(location.search, viewOf(location.search), prefs().opensOn));
       keep("fv.path", path);
     }
     if (first) unlaid = true;
     relay.request();
     // Away-first open (Kanban/DAGs) never paints the canvas, so HUD cards/dagData cannot wait on first paint; a Star Map first open loads them after its paint.
-    if (first && away) void loadHudViews().then(() => { if (!stopped) publish(); });
+    if (first && away)
+      void loadHudViews().then(() => {
+        if (!stopped) publish();
+      });
     publish();
     // the first snapshot draws in the next frame, never after the pace a running DAG alone or motion off sets
     if (!away) loop.wake(first);
@@ -464,11 +628,17 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
 
   // ---- motion: every orbiting body is placed from the clock each frame ----
   function update(t: number) {
-    const sc = scene!, board = level().kind === "board" || !!sc.progress;
+    const sc = scene!,
+      board = level().kind === "board" || !!sc.progress;
     for (const l of [...sc.entries, ...sc.exits]) l.busy = false; // a path glows while a task travels it
-    hotEdge = new Set(EVENTS().filter((e) => e.from && e.at <= T && T - e.at < TRAVEL).map((e) => `${e.machine}:${e.from}>${e.to}`));
+    hotEdge = new Set(
+      EVENTS()
+        .filter((e) => e.from && e.at <= T && T - e.at < TRAVEL)
+        .map((e) => `${e.machine}:${e.from}>${e.to}`),
+    );
     for (const k of sc.tasks) {
-      const a = orbitAngle(k, t), R = k.R;
+      const a = orbitAngle(k, t),
+        R = k.R;
       k.ang = a;
       k.x = k.host.x + Math.cos(a) * R;
       k.y = k.host.y + Math.sin(a) * R;
@@ -481,13 +651,21 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     }
     // the phase machines keep off every hangar's name and orbiters, drawn or not, so a DAG starting never moves a machine
     const orb = 7 / fit.k;
-    if (board) sc.hangars = (ties()?.pivots ?? []).flatMap((h) => [{ of: `hangar:${h.state}`, x0: h.box[0], y0: h.box[1], x1: h.box[2], y1: h.box[3] }, ...h.orbs.map((o) => ({ of: `hangar:${o.dag}`, x0: o.x - orb, y0: o.y - orb, x1: o.x + orb, y1: o.y + orb }))]);
+    if (board)
+      sc.hangars = (ties()?.pivots ?? []).flatMap((h) => [
+        { of: `hangar:${h.state}`, x0: h.box[0], y0: h.box[1], x1: h.box[2], y1: h.box[3] },
+        ...h.orbs.map((o) => ({ of: `hangar:${o.dag}`, x0: o.x - orb, y0: o.y - orb, x1: o.x + orb, y1: o.y + orb })),
+      ]);
     // the branches and the glides between suns run on the Board and the In Progress level: one shown again after it drew no frame stands as the sky now puts it
     if (board && replace) resyncBranches();
     replace = !board;
     if (shown) gliding = board && placeBranches(sc, performance.now() / 1000);
     else for (const k of sc.tasks) if (k.h) k.alpha = 0; // a phase task rides its branch, so it waits unseen for it
-    liveTasks = new Set(EVENTS().filter((e) => e.task && e.at <= T && T - e.at < TRAVEL).map((e) => e.task!));
+    liveTasks = new Set(
+      EVENTS()
+        .filter((e) => e.task && e.at <= T && T - e.at < TRAVEL)
+        .map((e) => e.task!),
+    );
   }
   /** A branch is still growing, retracting or gliding a dot, so the next frame is needed. */
   let gliding = false;
@@ -496,11 +674,16 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
 
   // where an orbiting task was at page time tt
   const orbitAt = (k: Body, tt: number): Pt => {
-    const a = orbitAngle(k, tt), R = k.R;
+    const a = orbitAngle(k, tt),
+      R = k.R;
     return { x: k.host.x + Math.cos(a) * R, y: k.host.y + Math.sin(a) * R };
   };
   function ride(k: Body, p0: Pt, p1: Pt, u: number, via: string) {
-    const dx = p1.x - p0.x, dy = p1.y - p0.y, c = { x: (p0.x + p1.x) / 2 - dy * 0.12, y: (p0.y + p1.y) / 2 + dx * 0.12 }, e = easeO(u), q = bez(p0, c, p1, e);
+    const dx = p1.x - p0.x,
+      dy = p1.y - p0.y,
+      c = { x: (p0.x + p1.x) / 2 - dy * 0.12, y: (p0.y + p1.y) / 2 + dx * 0.12 },
+      e = easeO(u),
+      q = bez(p0, c, p1, e);
     k.x = q.x;
     k.y = q.y;
     k.moving = true;
@@ -509,7 +692,9 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   }
   // the Board's hop on a drawn path: ease-out along it with a comet tail, the path glowing while the task is on it
   function follow(k: Body, l: BEdge, u: number, via: string) {
-    const c = l as Curve, e = easeO(u), q = bez(c.p0, c.c, c.p1, e);
+    const c = l as Curve,
+      e = easeO(u),
+      q = bez(c.p0, c.c, c.p1, e);
     k.x = q.x;
     k.y = q.y;
     k.moving = true;
@@ -523,10 +708,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     const sc = scene!;
     let bs: Move | null = null;
     for (const e of k.bev) if (e.at <= T) bs = e;
-    const held = bs ? bs.to : k.bev.length ? k.bev[0].from : k.state, age = bs ? (T - bs.at) / TRAVEL : 9;
+    const held = bs ? bs.to : k.bev.length ? k.bev[0].from : k.state,
+      age = bs ? (T - bs.at) / TRAVEL : 9;
     if (held !== sc.sid) {
       if (bs && bs.from === sc.sid && age < 1) {
-        const to = bs.to, l = sc.exits.find((x) => x.target === to), via = `to ${stateName(to)}`;
+        const to = bs.to,
+          l = sc.exits.find((x) => x.target === to),
+          via = `to ${stateName(to)}`;
         if (l) follow(k, l, age, via);
         else ride(k, orbitAt(k, t - (T - bs.at)), { x: sc.w * 2, y: sc.sun!.y }, age, via);
       } else k.gone = true;
@@ -534,13 +722,16 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     }
     if (!bs || bs.from === sc.sid) return;
     if (age < 1) {
-      const from = bs.from, l = sc.entries.find((x) => x.source === from), via = `from ${stateName(from ?? "")}`;
+      const from = bs.from,
+        l = sc.entries.find((x) => x.source === from),
+        via = `from ${stateName(from ?? "")}`;
       if (l) follow(k, l, age, via);
       else ride(k, { x: -sc.w, y: sc.sun!.y }, { x: k.x, y: k.y }, age, via);
       return;
     }
     const q = (T - bs.at - TRAVEL) / PULSE;
-    if (q >= 0 && q < 1) k.arrive = { x: k.host.x, y: k.host.y, r: (k.host.R || k.host.r || 0) + 14, col: k.host.color ?? MUTED, age: q };
+    if (q >= 0 && q < 1)
+      k.arrive = { x: k.host.x, y: k.host.y, r: (k.host.R || k.host.r || 0) + 14, col: k.host.color ?? MUTED, age: q };
   }
 
   // ---- hit testing (world units). Points keep a floor in screen px; lines get a 14 px band, wider than they draw ----
@@ -549,7 +740,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   function hitTop(sc: Scene, x: number, y: number): Hover | null {
     const led = ensureMled();
     if (!led) return null;
-    const { gs } = ledgerSizes(prefs().scale), top = sc.top!;
+    const { gs } = ledgerSizes(prefs().scale),
+      top = sc.top!;
     for (const t of led.tasks) if (Math.hypot(t.x - x, t.y - y) < 11) return { kind: "ltask", o: t.o };
     if (y >= top.laneTop && y < top.laneBottom && x > top.metaX - 10 && x < top.x1 + 20) {
       const d = led.lane.find((q) => y >= q.y && y < q.y + q.row.h);
@@ -557,30 +749,38 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       const n = d.row.nodes.find((q) => Math.hypot(q.x - x, d.y + d.row.c + q.oy - y) < q.r + 4 * gs);
       return n ? { kind: "rstate", o: n } : { kind: "row", o: d.row };
     }
-    for (const n of sc.top!.nodes) if (Math.hypot(n.x - x, n.y - y) < n.r + 4 * gs) return { kind: "state", o: sc.mStates[n.id] };
-    const lines = sc.mEdges.filter((e) => e.a && e.b && e.a !== e.b).map((e) => ({ h: { kind: "medge", o: e } as Hover, d: curveDist(curveOf(e.a!, e.b!, e.bend), x, y) }));
+    for (const n of sc.top!.nodes)
+      if (Math.hypot(n.x - x, n.y - y) < n.r + 4 * gs) return { kind: "state", o: sc.mStates[n.id] };
+    const lines = sc.mEdges
+      .filter((e) => e.a && e.b && e.a !== e.b)
+      .map((e) => ({ h: { kind: "medge", o: e } as Hover, d: curveDist(curveOf(e.a!, e.b!, e.bend), x, y) }));
     return nearestWithin(lines, (l) => l.d, 14)?.h ?? null;
   }
   function hit(x: number, y: number): Hover | null {
-    const sc = scene!, near = (o: Pt, r: number) => Math.hypot(o.x - x, o.y - y) < r;
+    const sc = scene!,
+      near = (o: Pt, r: number) => Math.hypot(o.x - x, o.y - y) < r;
     if (sc.top) return hitTop(sc, x, y);
-    for (const s of sc.machineTasks) if (s._x !== undefined && Math.hypot(s._x - x, s._y! - y) < Math.max(4, px(7))) return { kind: "mtask", o: s };
+    for (const s of sc.machineTasks)
+      if (s._x !== undefined && Math.hypot(s._x - x, s._y! - y) < Math.max(4, px(7))) return { kind: "mtask", o: s };
     for (const t of sc.tasks) if (!t.gone && near(t, Math.max(t.big ? 7 : 5, px(7)))) return { kind: "task", o: t };
     // a tied DAG's orbiter, then its hangar's name block: the name is the hangar, which has no disc of its own
     const tz = ties();
     for (const h of tz?.pivots ?? []) for (const o of h.orbs) if (near(o, px(9))) return { kind: "tie", o };
-    for (const h of tz?.pivots ?? []) if (x > h.box[0] && x < h.box[2] && y > h.box[1] && y < h.box[3]) return { kind: "pivot", o: h };
+    for (const h of tz?.pivots ?? [])
+      if (x > h.box[0] && x < h.box[2] && y > h.box[1] && y < h.box[3]) return { kind: "pivot", o: h };
     for (const s of Object.values(sc.mStates)) if (near(s, Math.max(stateR(s), px(9)))) return { kind: "state", o: s };
     if (sc.sun && near(sc.sun, sc.sun.r + 8)) return { kind: "sun", o: sc.sun };
     for (const g of Object.values(sc.galaxies)) if (near(g, g.edge)) return { kind: "galaxy", o: g };
     // nearest line within the band wins, so parallel edges pick the one under the cursor
     const lines: { h: Hover; d: number }[] = [];
-    for (const e of sc.mEdges) if (e.a && e.b && e.a !== e.b) lines.push({ h: { kind: "medge", o: e }, d: curveDist(curveOf(e.a, e.b), x, y) });
+    for (const e of sc.mEdges)
+      if (e.a && e.b && e.a !== e.b) lines.push({ h: { kind: "medge", o: e }, d: curveDist(curveOf(e.a, e.b), x, y) });
     for (const e of [...sc.bEdges, ...sc.entries, ...sc.exits])
       if (e.p0) lines.push({ h: { kind: "bedge", o: e }, d: curveDist(e as Curve, x, y) });
     return nearestWithin(lines, (l) => l.d, px(14))?.h ?? null;
   }
-  let tipSize = { width: 0, height: 0 }, tipLive = false;
+  let tipSize = { width: 0, height: 0 },
+    tipLive = false;
   const isLive = (h: Hover) => h.kind === "task" && liveTasks.has(h.o.id);
   /** Rewrites the tip's text and measures it, so placement uses the size of what is shown. */
   function retip(h: Hover) {
@@ -590,7 +790,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   }
   /** The task whose whole trail a hover or a click on `h` draws: the first read holds no trail, so it is read then. */
   const tracedOf = (h: Hover): string | null =>
-    h.kind === "task" ? h.o.id : h.kind === "mtask" ? (h.o.task ?? h.o.id) : h.kind === "ltask" ? (h.o.agent.task ?? h.o.agent.id) : null;
+    h.kind === "task"
+      ? h.o.id
+      : h.kind === "mtask"
+        ? (h.o.task ?? h.o.id)
+        : h.kind === "ltask"
+          ? (h.o.agent.task ?? h.o.agent.id)
+          : null;
   function askTrace(h: Hover) {
     const task = tracedOf(h);
     if (task) stream?.wantTrace(task);
@@ -611,19 +817,27 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     tip.style.opacity = "1";
   }
   // ---- the back-trace: the path a hovered or pinned task took through this level's machine ----
-  const pinnable = (s: Subject) => !scene?.top && (s.kind === "task" ? level().kind === "board" || level().kind === "state" : level().kind === "machine");
+  const pinnable = (s: Subject) =>
+    !scene?.top &&
+    (s.kind === "task" ? level().kind === "board" || level().kind === "state" : level().kind === "machine");
   const goalOf = (m?: Machine) => m?.states.find((x) => x.final)?.name ?? "its end";
   /** The steps a task took on a machine and how many it has taken, as the sky's rows of that machine hold them. */
   function stepsOn(task: string, machine: string) {
     const rows = (S!.flows[machine]?.agents ?? []).filter((a) => a.task === task || a.id === task);
-    const path = rows.flatMap((a) => (a.trail ?? []).map(({ at, event, state }) => ({ at, event, state }))).sort((a, b) => a.at - b.at);
+    const path = rows
+      .flatMap((a) => (a.trail ?? []).map(({ at, event, state }) => ({ at, event, state })))
+      .sort((a, b) => a.at - b.at);
     return { path, steps: rows.reduce((n, a) => n + (a.steps ?? 0), 0) };
   }
   /** A task's lane changes: its lane path once a trace read brought it, else the one that brought it to its lane, its card's or its settled entry's. */
   function laneStepsOf(task: string): LaneStep[] {
-    const card = S!.board.agents.find((a) => a.id === task), done = S!.settled[task];
-    const latest: LaneStep | null = card?.entered ? { at: card.entered, from: card.previous ?? null, to: card.state }
-      : done?.at ? { at: done.at, from: null, to: done.state } : null;
+    const card = S!.board.agents.find((a) => a.id === task),
+      done = S!.settled[task];
+    const latest: LaneStep | null = card?.entered
+      ? { at: card.entered, from: card.previous ?? null, to: card.state }
+      : done?.at
+        ? { at: done.at, from: null, to: done.state }
+        : null;
     const trail = S!.lanePaths?.[task];
     if (!trail?.length) return latest ? [latest] : [];
     // the first lane it entered starts the run: a step that stays in its lane draws no hop
@@ -636,7 +850,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   /** A task's run. */
   function runFor(s: Subject): Run | "unavailable" {
     if (s.kind === "task") return laneRun(laneStepsOf(s.id), S!.board.machine, T);
-    const rows = stepsOn(s.id, s.flow), m = S!.flows[s.flow]?.machine;
+    const rows = stepsOn(s.id, s.flow),
+      m = S!.flows[s.flow]?.machine;
     return m ? machineRun(rows.path, m, rows.steps, T) : "unavailable";
   }
   const SLOT = '<div id="trace-slot"></div>';
@@ -645,38 +860,62 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     const slot = panel.querySelector<HTMLElement>("#trace-slot");
     if (!slot || !pin || !S) return;
     const run = runFor(pin);
-    slot.innerHTML = typeof run === "string" ? `<div class="k" style="margin-top:12px">history unavailable</div>` : traceTable(run, pin.kind === "task" ? stateName : (id) => id, prefs().clock);
+    slot.innerHTML =
+      typeof run === "string"
+        ? `<div class="k" style="margin-top:12px">history unavailable</div>`
+        : traceTable(run, pin.kind === "task" ? stateName : (id) => id, prefs().clock);
   }
-  const writerLine = (w: Writer & { event?: string }) => `${esc(w.actor)} <span class="k">${w.event ? `writes ${esc(w.event)} ` : ""}via ${esc(w.trigger)}</span>`;
+  const writerLine = (w: Writer & { event?: string }) =>
+    `${esc(w.actor)} <span class="k">${w.event ? `writes ${esc(w.event)} ` : ""}via ${esc(w.trigger)}</span>`;
   function tipHtml(h: Hover): string {
     const sky = S!;
     switch (h.kind) {
       case "task": {
-        const o = h.o, at = subjectOf(h)!, kind = `task · ${stateName(o.state)}${o.round ? ` · qa round ${o.round}` : ""}${o.today ? " today" : ""}${taskTraits(o.model, liveTasks.has(o.id))}${o.frozen ? ` · ${frozenNote(o.frozen)}` : ""} · click ${pinnable(at) ? "to pin its path" : "for details"}`;
-        return traceCard({ kind, id: o.id, title: o.title, goal: goalOf(sky.board.machine) }, runFor(at), prefs().clock);
+        const o = h.o,
+          at = subjectOf(h)!,
+          kind = `task · ${stateName(o.state)}${o.round ? ` · qa round ${o.round}` : ""}${o.today ? " today" : ""}${taskTraits(o.model, liveTasks.has(o.id))}${o.frozen ? ` · ${frozenNote(o.frozen)}` : ""} · click ${pinnable(at) ? "to pin its path" : "for details"}`;
+        return traceCard(
+          { kind, id: o.id, title: o.title, goal: goalOf(sky.board.machine) },
+          runFor(at),
+          prefs().clock,
+        );
       }
       case "mtask": {
-        const o = h.o, at = subjectOf(h)!, kind = `${taskKicker(o.machine, o._state || o.state, sourceOf(o.machine))} · click ${pinnable(at) ? "to pin its path" : "for details"}`;
-        return traceCard({ kind, id: o.id, title: "", goal: goalOf(sky.flows[o.machine]?.machine) }, runFor(at), prefs().clock);
+        const o = h.o,
+          at = subjectOf(h)!,
+          kind = `${taskKicker(o.machine, o._state || o.state, sourceOf(o.machine))} · click ${pinnable(at) ? "to pin its path" : "for details"}`;
+        return traceCard(
+          { kind, id: o.id, title: "", goal: goalOf(sky.flows[o.machine]?.machine) },
+          runFor(at),
+          prefs().clock,
+        );
       }
       case "galaxy":
-        if (scene!.progress) return `<div class="k">phase of the working state</div><div class="n">${esc(h.o.name)}</div>${counted(h.o.n, "task")}`;
+        if (scene!.progress)
+          return `<div class="k">phase of the working state</div><div class="n">${esc(h.o.name)}</div>${counted(h.o.n, "task")}`;
         return `<div class="k">Board state · click to open</div><div class="n">${esc(h.o.name)}</div>${h.o.n} tasks${h.o.today === undefined ? "" : ` · ${h.o.today} today`}${h.o.subs.length ? ` · ${counted(h.o.subs.length, "lifecycle machine")} inside` : ""}`;
       case "sun":
         return `<div class="k">Board state</div><div class="n">${esc(h.o.name)}</div>${h.o.n} tasks${h.o.today === undefined ? "" : ` · ${h.o.today} today`}`;
       case "state":
         return `<div class="k">${esc(h.o.machine)} state</div><div class="n">${esc(h.o.name)}</div>${h.o.n} task${h.o.n === 1 ? "" : "s"} here now${h.o.loops.length ? `<div class="k">stays here on ${h.o.loops.map(esc).join(", ")}</div>` : ""}`;
       case "ltask": {
-        const { flow, agent } = h.o, oth = sessionsOf(sky.flows, flow, agent).filter((b) => b.agent.id !== agent.id || b.machine !== flow);
-        return `<b>${esc(rowName(agent, flow))}</b> <span class="k">${esc(boardTitle(agent))}</span><br>${esc(stName(flow, agent.state))} <span class="k">on ${esc(flow)} · ${hhmm(agent.active ?? 0)}</span>` +
-          (oth.length ? `<br><span class="k">also on</span> ${oth.map((b) => `${esc(b.machine)} › ${esc(stName(b.machine, b.agent.state))}`).join(", ")}` : "") + `<div class="k">its path is traced in order · click to pin it</div>`;
+        const { flow, agent } = h.o,
+          oth = sessionsOf(sky.flows, flow, agent).filter((b) => b.agent.id !== agent.id || b.machine !== flow);
+        return (
+          `<b>${esc(rowName(agent, flow))}</b> <span class="k">${esc(boardTitle(agent))}</span><br>${esc(stName(flow, agent.state))} <span class="k">on ${esc(flow)} · ${hhmm(agent.active ?? 0)}</span>` +
+          (oth.length
+            ? `<br><span class="k">also on</span> ${oth.map((b) => `${esc(b.machine)} › ${esc(stName(b.machine, b.agent.state))}`).join(", ")}`
+            : "") +
+          `<div class="k">its path is traced in order · click to pin it</div>`
+        );
       }
       case "row": {
         const m = rowMeta(sky.flows, h.o.name, scene!.top!.machine, T);
         return `<div class="k">${esc(m.tie.text)}</div><div class="n">${esc(h.o.name)}</div>${esc(m.sub)}<div class="k">${esc(m.status.text)}</div>`;
       }
       case "rstate": {
-        const o = h.o, row = scene!.top!.rows.find((r) => r.nodes.includes(o))!;
+        const o = h.o,
+          row = scene!.top!.rows.find((r) => r.nodes.includes(o))!;
         return `<div class="k">${esc(row.name)} state</div><div class="n">${esc(o.name)}</div>${o.n} task${o.n === 1 ? "" : "s"} here now`;
       }
       case "medge":
@@ -686,7 +925,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       case "tie":
         return tieTip(h.o, { sky, stateName, last: (d) => lastRunText(finished(d.finishedAt), T, prefs().clock) });
       case "bedge":
-        if (scene!.progress && !h.o.events.length) return `<div class="k">phase flow</div><div class="n">${esc(scene!.galaxies[h.o.source]?.name ?? h.o.source)} → ${esc(scene!.galaxies[h.o.target]?.name ?? h.o.target)}</div>`;
+        if (scene!.progress && !h.o.events.length)
+          return `<div class="k">phase flow</div><div class="n">${esc(scene!.galaxies[h.o.source]?.name ?? h.o.source)} → ${esc(scene!.galaxies[h.o.target]?.name ?? h.o.target)}</div>`;
         return `<div class="k">Board transition${h.o.events.length > 1 ? `s (${h.o.events.length})` : ""} · ${esc(h.o.source)} → ${esc(h.o.target)}</div><div class="n">${h.o.events.map(esc).join("<br>")}</div>${h.o.writers.length ? h.o.writers.map(writerLine).join("<br>") : '<span class="k">no writer declared</span>'}`;
     }
   }
@@ -719,12 +959,24 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   const boardTitle = (a: RawTask) => S?.board.agents.find((b) => b.id === a.task)?.title ?? "";
   /** A click on a ledger task pins its path and lists its sessions and its steps in the panel. */
   function openLedgerTask(o: LTask) {
-    const sky = S!, all = sessionsOf(sky.flows, o.flow, o.agent);
-    pinLedger({ flow: o.flow, id: o.agent.id, task: o.agent.task ?? null, label: rowName(o.agent, o.flow), machines: all.map((b) => b.machine) });
-    const top = scene!.top!, steps = traceSteps(sky.flows, all, top.machine, ensureMled()?.ledgerHas ?? (() => false));
+    const sky = S!,
+      all = sessionsOf(sky.flows, o.flow, o.agent);
+    pinLedger({
+      flow: o.flow,
+      id: o.agent.id,
+      task: o.agent.task ?? null,
+      label: rowName(o.agent, o.flow),
+      machines: all.map((b) => b.machine),
+    });
+    const top = scene!.top!,
+      steps = traceSteps(sky.flows, all, top.machine, ensureMled()?.ledgerHas ?? (() => false));
     const colOf = (m: string) => {
       const init = sky.flows[m]?.machine.states.find((s) => s.initial)?.id ?? sky.flows[m]?.machine.states[0]?.id;
-      return (m === top.machine ? scene!.mStates[init ?? ""]?.color : top.rows.find((r) => r.name === m)?.nodes.find((n) => n.id === init)?.color) ?? RAMP[2];
+      return (
+        (m === top.machine
+          ? scene!.mStates[init ?? ""]?.color
+          : top.rows.find((r) => r.name === m)?.nodes.find((n) => n.id === init)?.color) ?? RAMP[2]
+      );
     };
     panel.innerHTML = `<span class="x">✕</span><h2>${esc(rowName(o.agent, o.flow))}</h2><div class="k">${esc(boardTitle(o.agent))}</div>
       <table>${all.map((b) => `<tr class="mrow"><td><i style="background:${colOf(b.machine)}"></i>${esc(b.machine)}</td><td>${esc(stName(b.machine, b.agent.state))}</td><td style="text-align:right;color:var(--muted)">${hhmm(b.agent.active ?? 0)}</td></tr>`).join("")}</table>
@@ -735,7 +987,10 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   let trailPanel: Hover | null = null;
   /** A machine task's newest steps, from the row the sky holds now: its whole trail once read. */
   const stepRows = (o: MachineTask) =>
-    ((S?.flows[o.machine]?.agents.find((a) => a.id === o.id)?.trail ?? o.trail) ?? []).slice(-12).map((t) => `<tr><td>${hhmm(t.at)}</td><td>${esc(t.event)} → ${esc(t.state)}</td></tr>`).join("");
+    (S?.flows[o.machine]?.agents.find((a) => a.id === o.id)?.trail ?? o.trail ?? [])
+      .slice(-12)
+      .map((t) => `<tr><td>${hhmm(t.at)}</td><td>${esc(t.event)} → ${esc(t.state)}</td></tr>`)
+      .join("");
   function redrawTrail(h: Hover) {
     if (h.kind === "mtask") {
       const table = panel.querySelector(".steps");
@@ -749,12 +1004,14 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   let detailTurn = 0;
   /** A clicked task's machine rows, read for the click: the machines line takes every machine it holds from them. */
   async function showDetail(id: string) {
-    const turn = ++detailTurn, rows = await fetchRows(id);
+    const turn = ++detailTurn,
+      rows = await fetchRows(id);
     const cell = panel.querySelector<HTMLElement>(".machines");
     if (cell && turn === detailTurn) cell.innerHTML = rows ? machinesLine(rows) : "could not be read";
   }
   function click(fx: number, fy: number) {
-    const h = hover, sky = S;
+    const h = hover,
+      sky = S;
     const rail = scene?.top ? railHit(fx - view.x, fy) : null;
     if (rail) return railClick(rail);
     if (h?.kind === "state" && scene?.top && h.o.machine === scene.top.machine && sky) {
@@ -794,20 +1051,42 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   /** The value `key` shows on this level, eased from the one it showed when a snapshot changes it: the Board's places, sky and sizes and a
    *  state's sun take it as the level is laid out (`layout`), so their tasks, paths and neighbours move with them; a machine's states draw at it. */
   const sized = (key: string, r: number) => grown.of(`${pathKey(path)}|${key}`, r, performance.now());
-  const sourceOf = (flow: string | null | undefined) => (flow ? S?.flows[flow]?.machine.source ?? undefined : undefined);
+  const sourceOf = (flow: string | null | undefined) =>
+    flow ? (S?.flows[flow]?.machine.source ?? undefined) : undefined;
   // The DAGs tied to a Board state (D7b): a hangar per state, its DAGs orbiting the state's ring, each turned toward the transition it acts on.
   const tieCache = new WeakMap<Scene, Ties>();
   function ties(): Ties | null {
     const sc = scene;
     if (!shown || !sc || !S || level().kind !== "board") return null;
-    const u = 1 / fit.k, ts = (prefs().scale / 100) * (sc.labelScale ?? 1);
+    const u = 1 / fit.k,
+      ts = (prefs().scale / 100) * (sc.labelScale ?? 1);
     let t = tieCache.get(sc);
     if (!t || t.u !== u || t.ts !== ts) tieCache.set(sc, (t = boardTies(sc, S, u, ts)));
     return t;
   }
   const boardIO = {
-    get S() { return S; }, get scene() { return scene; }, get T() { return T; }, moves, get liveTasks() { return liveTasks; }, get hotEdge() { return hotEdge; }, get pinned() { return pin?.kind === "task" ? pin.id : null; },
-    events: () => EVENTS(), sized, ties,
+    get S() {
+      return S;
+    },
+    get scene() {
+      return scene;
+    },
+    get T() {
+      return T;
+    },
+    moves,
+    get liveTasks() {
+      return liveTasks;
+    },
+    get hotEdge() {
+      return hotEdge;
+    },
+    get pinned() {
+      return pin?.kind === "task" ? pin.id : null;
+    },
+    events: () => EVENTS(),
+    sized,
+    ties,
   };
   const boardDrawing = boardDraw(dc, pen, boardIO);
   // the saved picture of what holds is drawn by a second Board drawing bound to its own context, reading the same frame
@@ -818,34 +1097,76 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     boardDraw(copyDc, drawing(copyDc), boardIO).drawStill();
   };
   const { drawTrace, drawSource } = traceDraw(dc, pen, {
-    get S() { return S; }, get scene() { return scene; }, get hover() { return hover; }, get pin() { return pin; }, get mouse() { return mouse; },
-    get spotted() { return spotted; }, get W() { return W; }, get H() { return H; }, level, pinnable, runFor, sourceOf,
+    get S() {
+      return S;
+    },
+    get scene() {
+      return scene;
+    },
+    get hover() {
+      return hover;
+    },
+    get pin() {
+      return pin;
+    },
+    get mouse() {
+      return mouse;
+    },
+    get spotted() {
+      return spotted;
+    },
+    get W() {
+      return W;
+    },
+    get H() {
+      return H;
+    },
+    level,
+    pinnable,
+    runFor,
+    sourceOf,
   });
   // ---- the machine ledger's scroll, the footer that loads older machines, and the 24 h strip along the bottom ----
-  let railHover: Rail | null = null, railMoving = false;
+  let railHover: Rail | null = null,
+    railMoving = false;
   /** What the rail is under (x, y) of the ledger: the back-to-newest chip or the thumb. */
   function railHit(x: number, y: number): Rail | null {
     if (!scene?.top) return null;
     const led = ensureMled();
     if (!led) return null;
-    const r = led.railBox, within = (b: { x0: number; y0: number; x1: number; y1: number } | null) => !!b && x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
+    const r = led.railBox,
+      within = (b: { x0: number; y0: number; x1: number; y1: number } | null) =>
+        !!b && x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
     if (within(r.chip)) return { kind: "chip" };
-    if (led.thumb && Math.abs(x - r.thumbX) < 8 && y > r.laneTop + led.thumb.y0 && y < r.laneTop + led.thumb.y1) return { kind: "thumb" };
+    if (led.thumb && Math.abs(x - r.thumbX) < 8 && y > r.laneTop + led.thumb.y0 && y < r.laneTop + led.thumb.y1)
+      return { kind: "thumb" };
     return null;
   }
   /** Move the scroll's goal by an input; false for a key that does not scroll. */
   function scrollBy(input: ScrollInput): boolean {
     const top = scene?.top;
     if (!top) return false;
-    const to = inputGoal(input, scrollGoal, { h: top.laneBottom - top.laneTop, fs: ledgerSizes(prefs().scale).fs }, top.max);
+    const to = inputGoal(
+      input,
+      scrollGoal,
+      { h: top.laneBottom - top.laneTop, fs: ledgerSizes(prefs().scale).fs },
+      top.max,
+    );
     if (to === null) return false;
     scrollGoal = to;
     return true;
   }
   /** Scroll the machine's row to the middle of the lane. */
   function revealRow(name: string) {
-    const top = scene!.top!, i = top.rows.findIndex((r) => r.name === name);
-    if (i >= 0) scrollGoal = revealGoal(top.rows, i, { h: top.laneBottom - top.laneTop, fs: ledgerSizes(prefs().scale).fs }, top.max);
+    const top = scene!.top!,
+      i = top.rows.findIndex((r) => r.name === name);
+    if (i >= 0)
+      scrollGoal = revealGoal(
+        top.rows,
+        i,
+        { h: top.laneBottom - top.laneTop, fs: ledgerSizes(prefs().scale).fs },
+        top.max,
+      );
     loop.wake();
   }
   function railClick(r: Rail) {
@@ -866,7 +1187,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     K = k;
     ZS = Math.max(1, k / fit.k);
     if (scene!.top) return void ensureMled()?.drawTop();
-    if (level().kind === "board") still.draw([k, x, y, dpr, cv.width, cv.height, ...boardDrawing.stillKey()], paintStill);
+    if (level().kind === "board")
+      still.draw([k, x, y, dpr, cv.width, cv.height, ...boardDrawing.stillKey()], paintStill);
     else boardDrawing.drawStill();
     drawBranches(dc, pen, scene!, mouse ? { x: (mouse.ox - view.x) / view.k, y: (mouse.oy - view.y) / view.k } : null);
     boardDrawing.drawTies();
@@ -938,8 +1260,11 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       if (!trans) drawScene(view.k, view.x, view.y);
       else {
         // in: the old level blows up through the clicked point and fades; the new one grows out of it. out: the reverse.
-        const q = Math.min(1, (now - trans.t0) / 520), e = ease(q), f = trans.f;
-        const sNew = trans.inward ? 0.3 + 0.7 * e : 2.6 - 1.6 * e, sOld = trans.inward ? 1 + 2.5 * e : 1 - 0.7 * e;
+        const q = Math.min(1, (now - trans.t0) / 520),
+          e = ease(q),
+          f = trans.f;
+        const sNew = trans.inward ? 0.3 + 0.7 * e : 2.6 - 1.6 * e,
+          sOld = trans.inward ? 1 + 2.5 * e : 1 - 0.7 * e;
         cx.globalAlpha = e;
         drawScene(view.k * sNew, f.x + sNew * (view.x - f.x), f.y + sNew * (view.y - f.y));
         cx.globalAlpha = 1 - e;
@@ -953,7 +1278,9 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       onDrawn();
       extrasCancel ??= prefetchBoardExtras();
       const afterPaint = () => {
-        void loadHudViews().then(() => { if (!stopped) publish(); });
+        void loadHudViews().then(() => {
+          if (!stopped) publish();
+        });
       };
       if (typeof requestIdleCallback === "function") requestIdleCallback(afterPaint, { timeout: 2000 });
       else setTimeout(afterPaint, 0);
@@ -963,7 +1290,15 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       heartbeat();
     }
   };
-  const motion = (): Motion => ({ now: T, moves: EVENTS(), dags: S!.dags, flying: !!anim, transitioning: !!trans, onLine: hover?.kind === "bedge" || hover?.kind === "medge", lens: !!scene?.lens && scene.tasks.some((t) => Object.values(t.lensStates ?? {}).includes("running")) });
+  const motion = (): Motion => ({
+    now: T,
+    moves: EVENTS(),
+    dags: S!.dags,
+    flying: !!anim,
+    transitioning: !!trans,
+    onLine: hover?.kind === "bedge" || hover?.kind === "medge",
+    lens: !!scene?.lens && scene.tasks.some((t) => Object.values(t.lensStates ?? {}).includes("running")),
+  });
   /** Eased by the frame itself, whatever the DAGs do. */
   const easing = () => shown === 1 || grown.growing() || !!mled?.sliding || railMoving || gliding || SIM;
   /** Something still needs the next frame: a move or DAG run in flight, a fly-to, a level transition, or a body easing to a new size. */
@@ -977,11 +1312,24 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   };
   // with Motion off the loop idles at one frame a second, except for a moment after any input
   let lastInput = -Infinity;
-  const loop = frameLoop({ draw: frame, animating: busy, idle: settle, request: (cb) => ((requestedAt = performance.now()), requestAnimationFrame(cb)), pace: () => (shown === 1 ? 0 : framePace(prefs().motion, performance.now() - lastInput, runsAlone())) });
+  const loop = frameLoop({
+    draw: frame,
+    animating: busy,
+    idle: settle,
+    request: (cb) => ((requestedAt = performance.now()), requestAnimationFrame(cb)),
+    pace: () => (shown === 1 ? 0 : framePace(prefs().motion, performance.now() - lastInput, runsAlone())),
+  });
   /** Every input that can change what the canvas shows wakes it; the handlers run first, so the frame sees their result. */
   const wakers: [EventTarget, string][] = [
-    [window, "resize"], [window, "mousemove"], [window, "mouseup"], [window, "keydown"], [document, "visibilitychange"],
-    [cv, "mousedown"], [cv, "mouseleave"], [cv, "contextmenu"], [cv, "wheel"],
+    [window, "resize"],
+    [window, "mousemove"],
+    [window, "mouseup"],
+    [window, "keydown"],
+    [document, "visibilitychange"],
+    [cv, "mousedown"],
+    [cv, "mouseleave"],
+    [cv, "contextmenu"],
+    [cv, "wheel"],
   ];
   const wake = () => {
     lastInput = performance.now();
@@ -989,9 +1337,28 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   };
 
   const probe = (): Probe => {
-    const sc = scene, l = level(), canvas = { w: W, h: H }, open = panel.classList.contains("open");
-    if (!sc) return { path: pathKey(path), ready: false, canvas, panel: open, centre: { x: 0, y: 0 }, zoomed: false, targets: [], fit: fit.k, states: [] };
-    const [x0, y0, x1, y1] = sc.box ?? [0, 0, sc.w, sc.h], at = (name: string, p: Pt, opens: Probe["targets"][number]["opens"] = "level") => ({ name, opens, ...toScreen(view, p) });
+    const sc = scene,
+      l = level(),
+      canvas = { w: W, h: H },
+      open = panel.classList.contains("open");
+    if (!sc)
+      return {
+        path: pathKey(path),
+        ready: false,
+        canvas,
+        panel: open,
+        centre: { x: 0, y: 0 },
+        zoomed: false,
+        targets: [],
+        fit: fit.k,
+        states: [],
+      };
+    const [x0, y0, x1, y1] = sc.box ?? [0, 0, sc.w, sc.h],
+      at = (name: string, p: Pt, opens: Probe["targets"][number]["opens"] = "level") => ({
+        name,
+        opens,
+        ...toScreen(view, p),
+      });
     const board = l.kind === "board" || !!sc.progress;
     const targets = board
       ? [
@@ -1000,11 +1367,43 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         ]
       : [
           ...(sc.top ? (ensureMled()?.tasks ?? []).map((t) => at(t.o.agent.id, t, "panel")) : []),
-          ...(l.kind === "machine" ? sc.machineTasks.filter((t) => t._x !== undefined).map((t) => at(t.id, { x: t._x!, y: t._y! }, "panel")) : []),
+          ...(l.kind === "machine"
+            ? sc.machineTasks.filter((t) => t._x !== undefined).map((t) => at(t.id, { x: t._x!, y: t._y! }, "panel"))
+            : []),
         ];
-    const states = board ? Object.values(sc.galaxies).map((g) => ({ id: g.id, ...toScreen(view, g), r: g.R * view.k, sun: g.r * view.k, edge: g.edge * view.k })) : [];
-    const edges = board ? sc.bEdges.filter((e) => e.p0 && e.c && e.p1).map((e) => ({ s: e.source, t: e.target, pts: Array.from({ length: 21 }, (_, i) => toScreen(view, bez(e.p0!, e.c!, e.p1!, i / 20))) })) : [];
-    return { path: pathKey(path), ready: !trans && !anim, canvas, panel: open, centre: toScreen(view, { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }), zoomed: zoomedIn(view, fit), targets, fit: fit.k, states, edges, branches: board ? branchLines().map((b) => ({ ...b, pts: b.pts.map((p) => toScreen(view, p)) })) : [], off: board ? offLine(sc, 2) : [], tasks: sc.tasks.filter((t) => !t.gone).map((t) => ({ id: t.id, moving: t.moving, ...toScreen(view, t) })) };
+    const states = board
+      ? Object.values(sc.galaxies).map((g) => ({
+          id: g.id,
+          ...toScreen(view, g),
+          r: g.R * view.k,
+          sun: g.r * view.k,
+          edge: g.edge * view.k,
+        }))
+      : [];
+    const edges = board
+      ? sc.bEdges
+          .filter((e) => e.p0 && e.c && e.p1)
+          .map((e) => ({
+            s: e.source,
+            t: e.target,
+            pts: Array.from({ length: 21 }, (_, i) => toScreen(view, bez(e.p0!, e.c!, e.p1!, i / 20))),
+          }))
+      : [];
+    return {
+      path: pathKey(path),
+      ready: !trans && !anim,
+      canvas,
+      panel: open,
+      centre: toScreen(view, { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }),
+      zoomed: zoomedIn(view, fit),
+      targets,
+      fit: fit.k,
+      states,
+      edges,
+      branches: board ? branchLines().map((b) => ({ ...b, pts: b.pts.map((p) => toScreen(view, p)) })) : [],
+      off: board ? offLine(sc, 2) : [],
+      tasks: sc.tasks.filter((t) => !t.gone).map((t) => ({ id: t.id, moving: t.moving, ...toScreen(view, t) })),
+    };
   };
 
   return {
@@ -1070,7 +1469,10 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     show(on) {
       const back = on && away;
       away = !on;
-      if (away && S) void loadHudViews().then(() => { if (!stopped) publish(); });
+      if (away && S)
+        void loadHudViews().then(() => {
+          if (!stopped) publish();
+        });
       if (back) trans = null;
       relay.show(on);
       if (!back) return;

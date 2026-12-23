@@ -4,13 +4,37 @@ import { held } from "../../tests/ledgerOf";
 import type { FlowSnapshot, Stuck, Tie } from "../../api";
 
 const NOW = 1_800_000_000;
-const tie = (kind: Tie["kind"], machine: string | null, state: string | null, dag: string | null = null, when = ""): Tie => ({ kind, machine, state, dag, when });
+const tie = (
+  kind: Tie["kind"],
+  machine: string | null,
+  state: string | null,
+  dag: string | null = null,
+  when = "",
+): Tie => ({ kind, machine, state, dag, when });
 /** A lifecycle machine with the fields the server derives for it (TASK-3116). */
-function flow(name: string, o: { parent?: string | null; last?: number | null; stuck?: Stuck | null; ties?: Tie[]; nested?: string[]; states?: string[] } = {}): FlowSnapshot {
+function flow(
+  name: string,
+  o: {
+    parent?: string | null;
+    last?: number | null;
+    stuck?: Stuck | null;
+    ties?: Tie[];
+    nested?: string[];
+    states?: string[];
+  } = {},
+): FlowSnapshot {
   const ids = o.states ?? ["a", "b", "c"];
   return {
     name,
-    machine: held({ states: ids.map((id, i) => ({ id, name: id.replace(/^./, (c) => c.toUpperCase()).replace(/_/g, " "), initial: !i, final: i === ids.length - 1 })), transitions: ids.slice(1).map((t, i) => ({ source: ids[i], target: t, event: t })) }),
+    machine: held({
+      states: ids.map((id, i) => ({
+        id,
+        name: id.replace(/^./, (c) => c.toUpperCase()).replace(/_/g, " "),
+        initial: !i,
+        final: i === ids.length - 1,
+      })),
+      transitions: ids.slice(1).map((t, i) => ({ source: ids[i], target: t, event: t })),
+    }),
     agents: [],
     ties: o.ties ?? [],
     parent: o.parent === undefined ? "in-progress" : o.parent,
@@ -22,7 +46,10 @@ function flow(name: string, o: { parent?: string | null; last?: number | null; s
   };
 }
 const stuck = (machine: string, state: string, since: number): Stuck => ({ machine, state, since });
-const world = (...fs: FlowSnapshot[]) => Object.fromEntries([flow("in-progress", { parent: null }), flow("board", { parent: null }), ...fs].map((f) => [f.name, f]));
+const world = (...fs: FlowSnapshot[]) =>
+  Object.fromEntries(
+    [flow("in-progress", { parent: null }), flow("board", { parent: null }), ...fs].map((f) => [f.name, f]),
+  );
 
 describe("the machine ledger's rows", () => {
   it("are the machines entered from the top machine, newest activity first, a stuck one keeping its place in that one sequence", () => {
@@ -38,7 +65,11 @@ describe("the machine ledger's rows", () => {
   });
 
   it("takes a drilled-in machine's own entered machines as its rows", () => {
-    const flows = world(flow("old", { last: NOW - 5000 }), flow("kid-a", { parent: "old", last: NOW - 30 }), flow("kid-b", { parent: "old", last: NOW - 90 }));
+    const flows = world(
+      flow("old", { last: NOW - 5000 }),
+      flow("kid-a", { parent: "old", last: NOW - 30 }),
+      flow("kid-b", { parent: "old", last: NOW - 90 }),
+    );
     expect(rankRows(flows, "old")).toEqual(["kid-a", "kid-b"]);
     expect(rankRows(flows, "kid-a")).toEqual([]);
   });
@@ -47,7 +78,12 @@ describe("the machine ledger's rows", () => {
     const flows = world(flow("a", { last: NOW - 300 }), flow("b", { last: NOW - 200 }), flow("c", { last: NOW - 100 }));
     const held = rankRows(flows, "in-progress");
     expect(held).toEqual(["c", "b", "a"]);
-    const later = world(flow("a", { last: NOW }), flow("b", { last: NOW - 200 }), flow("c", { last: NOW - 100 }), flow("d", { last: NOW + 10 }));
+    const later = world(
+      flow("a", { last: NOW }),
+      flow("b", { last: NOW - 200 }),
+      flow("c", { last: NOW - 100 }),
+      flow("d", { last: NOW + 10 }),
+    );
     expect(rankRows(later, "in-progress", held)).toEqual(["c", "b", "a", "d"]);
     expect(rankRows(later, "in-progress")).toEqual(["d", "a", "c", "b"]);
   });
@@ -56,9 +92,19 @@ describe("the machine ledger's rows", () => {
 describe("a row's meta column", () => {
   const states = ["start", "worktree_ready", "pr_opened"];
   const flows = world(
-    flow("authoring-skills", { ties: [tie("declared", "in-progress", "worktree_ready", null, "a skill changes")], nested: ["running-skill-evals"], states: ["drafted", "tested"] }),
-    flow("running-skill-evals", { parent: "authoring-skills", ties: [tie("declared", "authoring-skills", "tested")], last: NOW - 120 }),
-    flow("triaging-cr-reviews", { ties: [tie("declared", "in-progress", "pr_opened"), tie("declared", "in-progress", "start")] }),
+    flow("authoring-skills", {
+      ties: [tie("declared", "in-progress", "worktree_ready", null, "a skill changes")],
+      nested: ["running-skill-evals"],
+      states: ["drafted", "tested"],
+    }),
+    flow("running-skill-evals", {
+      parent: "authoring-skills",
+      ties: [tie("declared", "authoring-skills", "tested")],
+      last: NOW - 120,
+    }),
+    flow("triaging-cr-reviews", {
+      ties: [tie("declared", "in-progress", "pr_opened"), tie("declared", "in-progress", "start")],
+    }),
     flow("healthcheck", { ties: [tie("dag", null, null, "healthcheck"), tie("dag", null, null, "apply-on-merge")] }),
     flow("lonely", {}),
   );
@@ -67,17 +113,32 @@ describe("a row's meta column", () => {
   const meta = (n: string, top = "in-progress") => rowMeta(flows, n, top, NOW);
 
   it("names a declared tie, its state and that it is declared", () => {
-    expect(meta("authoring-skills").tie).toEqual({ text: "from Worktree ready · declared", machine: "in-progress", state: "worktree_ready", kind: "declared" });
+    expect(meta("authoring-skills").tie).toEqual({
+      text: "from Worktree ready · declared",
+      machine: "in-progress",
+      state: "worktree_ready",
+      kind: "declared",
+    });
   });
   it("names the leading tie only", () => {
-    expect(meta("triaging-cr-reviews").tie).toEqual({ text: "from Pr opened · declared", machine: "in-progress", state: "pr_opened", kind: "declared" });
+    expect(meta("triaging-cr-reviews").tie).toEqual({
+      text: "from Pr opened · declared",
+      machine: "in-progress",
+      state: "pr_opened",
+      kind: "declared",
+    });
   });
   it("names the row it is entered from when that is not the top machine", () => {
     expect(meta("running-skill-evals", "in-progress").tie.text).toBe("on authoring-skills › Tested · declared");
     expect(meta("running-skill-evals", "authoring-skills").tie.text).toBe("from Tested · declared");
   });
   it("names a DAG launch with a star and every DAG, and no state", () => {
-    expect(meta("healthcheck").tie).toEqual({ text: "✦ healthcheck, apply-on-merge", machine: null, state: null, kind: "dag" });
+    expect(meta("healthcheck").tie).toEqual({
+      text: "✦ healthcheck, apply-on-merge",
+      machine: null,
+      state: null,
+      kind: "dag",
+    });
   });
   it("says so when nothing ties a machine in", () => {
     expect(meta("lonely").tie).toMatchObject({ text: "no tie this hour", kind: "none" });
@@ -122,7 +183,11 @@ describe("a row's status line", () => {
   it("never invents an idle age for a machine whose tasks have no recorded activity", () => {
     const f = world(flow("unseen", { last: null }));
     f.unseen.agents = agents(2);
-    expect(rowMeta(f, "unseen", "in-progress", NOW).status).toEqual({ text: "2 tasks · no activity", stuck: false, idle: true });
+    expect(rowMeta(f, "unseen", "in-progress", NOW).status).toEqual({
+      text: "2 tasks · no activity",
+      stuck: false,
+      idle: true,
+    });
   });
   it("says when a machine has no sessions, or only nested ones", () => {
     expect(status("empty").text).toBe("no sessions this hour");
@@ -132,7 +197,13 @@ describe("a row's status line", () => {
     expect(stuckCount(flows, ["own", "above", "live", "idle"])).toBe(2);
   });
   it("writes an age as hours and minutes, or minutes", () => {
-    expect([age(59), age(60), age(17 * 60), age(3600), age(4 * 3600 + 180)]).toEqual(["1m", "1m", "17m", "1h00", "4h03"]);
+    expect([age(59), age(60), age(17 * 60), age(3600), age(4 * 3600 + 180)]).toEqual([
+      "1m",
+      "1m",
+      "17m",
+      "1h00",
+      "4h03",
+    ]);
   });
 
   it("name the first row a top state opens, in the order the rows run, and none for a state no machine is entered from", () => {

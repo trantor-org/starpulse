@@ -22,7 +22,10 @@ vi.mock("./render/renderer", async (original) => ({
 // the SDK needs a browser's performance timeline; the timings it would send are read through `sendThrough`
 vi.mock("./shared/faro", () => ({ startFaro: () => undefined }));
 // the idle prefetch would still be importing views when an awaiting test's file tears down
-vi.mock("./lazyViews", async (original) => ({ ...(await original<typeof import("./lazyViews")>()), prefetchViews: () => () => {} }));
+vi.mock("./lazyViews", async (original) => ({
+  ...(await original<typeof import("./lazyViews")>()),
+  prefetchViews: () => () => {},
+}));
 
 let host: HTMLDivElement, root: Root, frames: FrameRequestCallback[];
 const mounted = (selector: string) => host.querySelector(selector) !== null;
@@ -34,7 +37,10 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   frames = [];
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("{}", { status: 200 })),
+  );
   performance.clearMarks(BOARD_DRAWN);
   localStorage.clear();
   history.replaceState(null, "", "/?view=star-map");
@@ -52,7 +58,12 @@ afterEach(() => {
 describe("the page's first tree", () => {
   it("tells a first-time user how to create a task when the board is empty", () => {
     act(() => root.render(<App />));
-    act(() => held.store!.set({ tree: { states: ["To Do", "In Progress", "Done"], subs: {}, children: {} }, dagData: { domains: [] } as unknown as DagData }));
+    act(() =>
+      held.store!.set({
+        tree: { states: ["To Do", "In Progress", "Done"], subs: {}, children: {} },
+        dagData: { domains: [] } as unknown as DagData,
+      }),
+    );
     frame();
 
     const hint = host.querySelector('[aria-label="Get started"]')?.textContent ?? "";
@@ -107,11 +118,17 @@ describe("the page's first tree", () => {
   it("counts on the Kanban entry only the cards the Kanban draws, no Done ones", () => {
     const now = Date.now() / 1000;
     act(() => root.render(<App />));
-    act(() => held.store!.set({
-      tree: { states: ["ready"], subs: {}, children: {} },
-      roles: LIFECYCLE_ROLES,
-      cards: [card("T-1", "ready", { entered: now }), card("T-2", "done", { entered: now }), card("T-3", "done", { entered: now - 3 * 86400 })],
-    }));
+    act(() =>
+      held.store!.set({
+        tree: { states: ["ready"], subs: {}, children: {} },
+        roles: LIFECYCLE_ROLES,
+        cards: [
+          card("T-1", "ready", { entered: now }),
+          card("T-2", "done", { entered: now }),
+          card("T-3", "done", { entered: now - 3 * 86400 }),
+        ],
+      }),
+    );
     frame();
 
     expect(host.querySelector('#nav [title="Kanban"] .n')?.textContent).toBe("1");
@@ -137,7 +154,8 @@ describe("a view switch", () => {
     act(() => held.store!.set({ tree: { states: ["ready"], subs: {}, children: {} } }));
     for (let i = 0; i < 12; i++) frame();
     sent.length = 0;
-    const click = (title: string) => act(() => host.querySelector<HTMLButtonElement>(`#nav button[title="${title}"]`)!.click());
+    const click = (title: string) =>
+      act(() => host.querySelector<HTMLButtonElement>(`#nav button[title="${title}"]`)!.click());
 
     click("Admin");
     frame();

@@ -9,17 +9,25 @@ function stubbedFetch() {
   return fetcher;
 }
 
-const sentType = (fetcher: ReturnType<typeof stubbedFetch>) => new Headers(fetcher.mock.calls[0][1]?.headers).get("content-type");
+const sentType = (fetcher: ReturnType<typeof stubbedFetch>) =>
+  new Headers(fetcher.mock.calls[0][1]?.headers).get("content-type");
 
-test.each(["POST", "PUT", "PATCH", "DELETE"])("a %s with no body still says it is JSON, which the server requires of every write", async (method) => {
-  const fetcher = stubbedFetch();
-  await apiFetch("/api/tasks/TASK-1/start", { method });
-  expect(sentType(fetcher)).toBe("application/json");
-});
+test.each(["POST", "PUT", "PATCH", "DELETE"])(
+  "a %s with no body still says it is JSON, which the server requires of every write",
+  async (method) => {
+    const fetcher = stubbedFetch();
+    await apiFetch("/api/tasks/TASK-1/start", { method });
+    expect(sentType(fetcher)).toBe("application/json");
+  },
+);
 
 test("a write's own content type is kept", async () => {
   const fetcher = stubbedFetch();
-  await apiFetch("/api/tasks", { method: "POST", headers: { "content-type": "application/json; charset=utf-8" }, body: "{}" });
+  await apiFetch("/api/tasks", {
+    method: "POST",
+    headers: { "content-type": "application/json; charset=utf-8" },
+    body: "{}",
+  });
   expect(sentType(fetcher)).toBe("application/json; charset=utf-8");
 });
 

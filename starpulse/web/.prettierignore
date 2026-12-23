@@ -1,0 +1,5 @@
+# The format covers the page's TypeScript only, and leaves generated files as written.
+*.css
+*.json
+*.md
+*.gen.ts

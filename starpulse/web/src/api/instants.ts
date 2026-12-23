@@ -3,7 +3,8 @@ import { TIME_FIELDS, TIME_MAPS } from "./times.gen";
 /** A time on the wire is ISO 8601 text with its offset; the page holds it as epoch seconds, as `types.gen.ts` types it. The server writes `Z` and a microsecond fraction only when one is not zero. */
 const INSTANT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/;
 
-const read = (value: unknown): unknown => (typeof value === "string" && INSTANT.test(value) ? Date.parse(value) / 1000 : value);
+const read = (value: unknown): unknown =>
+  typeof value === "string" && INSTANT.test(value) ? Date.parse(value) / 1000 : value;
 
 /** `value`, a decoded response, with each time under a name the schema types a time (`TIME_FIELDS`) as epoch seconds; any other value, a title that reads as a time included, as it was. */
 export function epochs<T>(value: T): T {
@@ -15,7 +16,8 @@ export function epochs<T>(value: T): T {
     const item = out[key];
     let next: unknown;
     if (TIME_FIELDS.has(key)) next = read(item);
-    else if (TIME_MAPS.has(key) && item !== null && typeof item === "object" && !Array.isArray(item)) next = Object.fromEntries(Object.entries(item).map(([name, at]) => [name, read(at)]));
+    else if (TIME_MAPS.has(key) && item !== null && typeof item === "object" && !Array.isArray(item))
+      next = Object.fromEntries(Object.entries(item).map(([name, at]) => [name, read(at)]));
     else next = item !== null && typeof item === "object" ? epochs(item) : item;
     if (next !== item) out[key] = next;
   }

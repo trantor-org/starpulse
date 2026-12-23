@@ -13,8 +13,17 @@ import { card } from "../../tests/cards";
 
 const hud = { cards: [card("TASK-1")], names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
 const record = {
-  title: "title TASK-1", priority: "High", labels: [], milestone: "", dependencies: [], description: "", plan: "", notes: "the full record's notes",
-  acceptanceCriteria: [], definitionOfDone: [], session: "",
+  title: "title TASK-1",
+  priority: "High",
+  labels: [],
+  milestone: "",
+  dependencies: [],
+  description: "",
+  plan: "",
+  notes: "the full record's notes",
+  acceptanceCriteria: [],
+  definitionOfDone: [],
+  session: "",
 };
 
 let host: HTMLDivElement, root: Root;
@@ -26,11 +35,26 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   history.replaceState(null, "", "/");
-  vi.stubGlobal("fetch", vi.fn(async () => reply(200, detailOf(record))));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => reply(200, detailOf(record))),
+  );
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   const moves = new MoveStore(async () => ({ ok: true }) as never);
-  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+  act(() =>
+    root.render(
+      <Kanban
+        hud={hud}
+        moves={moves}
+        starts={new StartStore((async () => ({})) as never, moves)}
+        compact={false}
+        starMap={() => {}}
+        searchSlot={null}
+        outlineSlot={null}
+      />,
+    ),
+  );
 });
 afterEach(() => {
   act(() => root.unmount());

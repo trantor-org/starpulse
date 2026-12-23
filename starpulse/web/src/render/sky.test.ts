@@ -5,31 +5,80 @@ import { countOn, countText, HOUR, hosted, merge, Moves, stale, stateCount, toda
 import type { Machine, RawTask, Snapshot } from "../api";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 
-const machine = (ids: string[], extra: Partial<Machine> = {}) => held({
-  states: ids.map((id, i) => ({ id, name: id.replace(/_/g, " "), initial: i === 0, final: false })),
-  transitions: [],
-  ...extra,
+const machine = (ids: string[], extra: Partial<Machine> = {}) =>
+  held({
+    states: ids.map((id, i) => ({ id, name: id.replace(/_/g, " "), initial: i === 0, final: false })),
+    transitions: [],
+    ...extra,
+  });
+const task = (id: string, state: string): RawTask => ({
+  id,
+  title: id,
+  state,
+  model: "deep",
+  labels: [],
+  description: `about ${id}`,
 });
-const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "deep", labels: [], description: `about ${id}` });
 const placed = (id: string, trail: [string, string, number][]): RawTask => ({
-  id, title: id, state: trail.at(-1)![0], model: "", task: id, steps: trail.length,
+  id,
+  title: id,
+  state: trail.at(-1)![0],
+  model: "",
+  task: id,
+  steps: trail.length,
   trail: trail.map(([state, event, at]) => ({ state, event, at })),
 });
-const snap = (now: number, tasks: RawTask[], machineTasks: RawTask[], finishedAt = "2026-09-30T20:00:00Z"): Snapshot => ({
+const snap = (
+  now: number,
+  tasks: RawTask[],
+  machineTasks: RawTask[],
+  finishedAt = "2026-09-30T20:00:00Z",
+): Snapshot => ({
   graphs: ["board", "in-progress", "triaging-cr-reviews", "auditing-docs", "runs"],
   flows: [
-    { name: "board", agents: tasks, machine: machine(["ready", "in_progress", "review"], {
-      transitions: [{ source: "ready", target: "in_progress", event: "CLAIM" }],
-      submachines: [{ state: "in_progress", machine: "in-progress", exits: {}, parent: "board", when: "" }],
-      launches: { "board-scheduler": { skill: "starting-tasks", machine: "in-progress" }, "weekly-code-audit": { skill: "auditing-code", machine: null } },
-      writers: { CLAIM: [{ actor: "board-scheduler", trigger: "temporal" }] },
-    }) },
-    { name: "in-progress", agents: machineTasks, machine: machine(["worktree_ready", "pr_opened"], {
-      submachines: [{ state: "pr_opened", machine: "triaging-cr-reviews", exits: {}, parent: "in-progress", when: "a PR is open" }],
-    }) },
+    {
+      name: "board",
+      agents: tasks,
+      machine: machine(["ready", "in_progress", "review"], {
+        transitions: [{ source: "ready", target: "in_progress", event: "CLAIM" }],
+        submachines: [{ state: "in_progress", machine: "in-progress", exits: {}, parent: "board", when: "" }],
+        launches: {
+          "board-scheduler": { skill: "starting-tasks", machine: "in-progress" },
+          "weekly-code-audit": { skill: "auditing-code", machine: null },
+        },
+        writers: { CLAIM: [{ actor: "board-scheduler", trigger: "temporal" }] },
+      }),
+    },
+    {
+      name: "in-progress",
+      agents: machineTasks,
+      machine: machine(["worktree_ready", "pr_opened"], {
+        submachines: [
+          {
+            state: "pr_opened",
+            machine: "triaging-cr-reviews",
+            exits: {},
+            parent: "in-progress",
+            when: "a PR is open",
+          },
+        ],
+      }),
+    },
     { name: "triaging-cr-reviews", agents: [], machine: machine(["fetch"]) },
   ],
-  dags: [{ name: "board-scheduler", status: "succeeded", runId: "r", startedAt: "", finishedAt, schedule: [], rerun: null, startUrl: "", steps: [] }],
+  dags: [
+    {
+      name: "board-scheduler",
+      status: "succeeded",
+      runId: "r",
+      startedAt: "",
+      finishedAt,
+      schedule: [],
+      rerun: null,
+      startUrl: "",
+      steps: [],
+    },
+  ],
   domains: [{ name: "Board", dags: [{ name: "board-scheduler" }, { name: "worktree-reap" }] }],
   cues: [{ dag: "apply-on-merge", event: "MERGED", state: "done", on: "each merge to main" }],
   settled: {},
@@ -40,8 +89,21 @@ const snap = (now: number, tasks: RawTask[], machineTasks: RawTask[], finishedAt
 describe("the sky", () => {
   it("shows the ci machine under its one state only that state's tasks", () => {
     const base = snap(5000, [task("PROJ-1", "review"), task("PROJ-2", "in_progress")], []);
-    base.flows[0].machine.submachines!.push({ state: "in_progress", machine: "ci", exits: {}, parent: "board", when: "" });
-    base.flows.push({ name: "ci", agents: [{ ...task("PROJ-1", "passing"), task: "PROJ-1" }, { ...task("PROJ-2", "passing"), task: "PROJ-2" }], machine: machine(["passing"]) });
+    base.flows[0].machine.submachines!.push({
+      state: "in_progress",
+      machine: "ci",
+      exits: {},
+      parent: "board",
+      when: "",
+    });
+    base.flows.push({
+      name: "ci",
+      agents: [
+        { ...task("PROJ-1", "passing"), task: "PROJ-1" },
+        { ...task("PROJ-2", "passing"), task: "PROJ-2" },
+      ],
+      machine: machine(["passing"]),
+    });
 
     expect(hosted(merge(base, 0), "ci", "in_progress").map((a) => a.id)).toEqual(["PROJ-2"]);
   });
@@ -53,7 +115,13 @@ describe("the sky", () => {
       { name: "harness", agents: [row("PROJ-1", 10), row("PROJ-2", 10)], machine: machine(["passing"]) },
       { name: "ci", agents: [row("PROJ-1", 20), row("PROJ-2", 20)], machine: machine(["passing"]) },
     );
-    base.flows[0].machine.submachines!.push({ state: "in_progress", machine: "ci", exits: {}, parent: "board", when: "" });
+    base.flows[0].machine.submachines!.push({
+      state: "in_progress",
+      machine: "ci",
+      exits: {},
+      parent: "board",
+      when: "",
+    });
 
     const { latest } = merge(base, 0);
 
@@ -61,9 +129,17 @@ describe("the sky", () => {
   });
 
   it("puts each task created since midnight on the starting state and each settled since midnight on where it settled", () => {
-    const midnight = 1000, base = snap(5000, [], []), board = base.flows[0];
-    board.machine.states.push({ id: "completed", name: "completed", initial: false, final: true }, { id: "archived", name: "archived", initial: false, final: true });
-    board.agents = [{ ...task("PROJ-1", "review"), effort: "max", created: 1500 }, { ...task("PROJ-2", "ready"), created: 900 }];
+    const midnight = 1000,
+      base = snap(5000, [], []),
+      board = base.flows[0];
+    board.machine.states.push(
+      { id: "completed", name: "completed", initial: false, final: true },
+      { id: "archived", name: "archived", initial: false, final: true },
+    );
+    board.agents = [
+      { ...task("PROJ-1", "review"), effort: "max", created: 1500 },
+      { ...task("PROJ-2", "ready"), created: 900 },
+    ];
     base.settled = {
       "PROJ-3": { state: "completed", at: 1200, created: 1100, title: "shipped", model: "deep", effort: "low" },
       "PROJ-4": { state: "archived", at: 1300, created: 10, title: "dropped", model: "" },
@@ -73,7 +149,10 @@ describe("the sky", () => {
     const today = merge(base, midnight).today;
 
     const ids = (sid: string) => (today[sid] ?? []).map((a) => [a.id, a.title, a.state, a.today]);
-    expect(ids("ready")).toEqual([["PROJ-1", "PROJ-1", "ready", true], ["PROJ-3", "shipped", "ready", true]]);
+    expect(ids("ready")).toEqual([
+      ["PROJ-1", "PROJ-1", "ready", true],
+      ["PROJ-3", "shipped", "ready", true],
+    ]);
     expect(ids("completed")).toEqual([["PROJ-3", "shipped", "completed", true]]);
     expect(ids("archived")).toEqual([["PROJ-4", "dropped", "archived", true]]);
     expect(Object.keys(today).sort()).toEqual(["archived", "completed", "ready"]);
@@ -81,7 +160,14 @@ describe("the sky", () => {
     expect(today.ready.map((a) => a.effort)).toEqual(["max", "low"]);
   });
   it("counts a task still in a final lane by when it entered it, as a board whose final state keeps its tasks does", () => {
-    const base = snap(5000, [{ ...task("PROJ-1", "completed"), entered: 1500 }, { ...task("PROJ-2", "completed"), entered: 900 }], []);
+    const base = snap(
+      5000,
+      [
+        { ...task("PROJ-1", "completed"), entered: 1500 },
+        { ...task("PROJ-2", "completed"), entered: 900 },
+      ],
+      [],
+    );
     base.flows[0].machine.states.push({ id: "completed", name: "completed", initial: false, final: true });
 
     expect((merge(base, 1000).today.completed ?? []).map((a) => a.id)).toEqual(["PROJ-1"]);
@@ -95,24 +181,50 @@ describe("the sky", () => {
     expect(["ready", "review", "completed"].map((sid) => stateCount(S, sid))).toEqual([1, 2, 1]);
   });
   it("counts a starting state by the day's arrivals alone, leaving out a task in its lane that did not arrive today", () => {
-    const base = snap(5000, [{ ...task("PROJ-1", "ready"), created: 1500 }, { ...task("PROJ-2", "ready"), created: 10 }], []);
+    const base = snap(
+      5000,
+      [
+        { ...task("PROJ-1", "ready"), created: 1500 },
+        { ...task("PROJ-2", "ready"), created: 10 },
+      ],
+      [],
+    );
 
     expect(stateCount(merge(base, 1000), "ready")).toBe(1);
   });
   it("gives a flow two Board states open each state only the tasks whose Board task sits there, reading the Board once however often it is asked", () => {
-    const base = snap(5000, [task("PROJ-1", "in_progress"), task("PROJ-2", "review")], [placed("PROJ-1", [["worktree_ready", "w", 1]]), placed("PROJ-2", [["pr_opened", "p", 2]])]);
-    base.flows[0].machine.submachines!.push({ state: "review", machine: "in-progress", exits: {}, parent: "board", when: "" });
-    const S = merge(base, 1000), agents = S.board.agents;
+    const base = snap(
+      5000,
+      [task("PROJ-1", "in_progress"), task("PROJ-2", "review")],
+      [placed("PROJ-1", [["worktree_ready", "w", 1]]), placed("PROJ-2", [["pr_opened", "p", 2]])],
+    );
+    base.flows[0].machine.submachines!.push({
+      state: "review",
+      machine: "in-progress",
+      exits: {},
+      parent: "board",
+      when: "",
+    });
+    const S = merge(base, 1000),
+      agents = S.board.agents;
     let reads = 0;
     Object.defineProperty(S.board, "agents", { get: () => (reads++, agents) });
 
     const at = (state: string) => hosted(S, "in-progress", state).map((a) => a.id);
-    expect([at("in_progress"), at("review"), at("in_progress"), at("ready")]).toEqual([["PROJ-1"], ["PROJ-2"], ["PROJ-1"], []]);
+    expect([at("in_progress"), at("review"), at("in_progress"), at("ready")]).toEqual([
+      ["PROJ-1"],
+      ["PROJ-2"],
+      ["PROJ-1"],
+      [],
+    ]);
     expect(hosted(S, "in-progress").map((a) => a.id)).toEqual(["PROJ-1", "PROJ-2"]);
     expect(reads).toBe(1);
   });
   it("counts a terminal state's arrivals already in its lane once, on a lane of many tasks", () => {
-    const lane = Array.from({ length: 50 }, (_, i) => ({ ...task(`PROJ-${i}`, "completed"), entered: i % 2 ? 1500 : 10 }));
+    const lane = Array.from({ length: 50 }, (_, i) => ({
+      ...task(`PROJ-${i}`, "completed"),
+      entered: i % 2 ? 1500 : 10,
+    }));
     const base = snap(5000, lane, []);
     base.flows[0].machine.states.push({ id: "completed", name: "completed", initial: false, final: true });
     base.settled = { "PROJ-99": { state: "completed", at: 1200, created: 10, title: "shipped", model: "" } };
@@ -127,10 +239,20 @@ describe("the sky", () => {
     base.settled = { "PROJ-99": { state: "completed", at: 1200, created: 10, title: "shipped", model: "" } };
     const sky = merge(base, 1000);
 
-    expect([sky.archivedToday, stateCount(sky, "completed"), todayCount(sky, "completed"), stateCount(sky, "done")]).toEqual([3, 4, 4, 0]);
+    expect([
+      sky.archivedToday,
+      stateCount(sky, "completed"),
+      todayCount(sky, "completed"),
+      stateCount(sky, "done"),
+    ]).toEqual([3, 4, 4, 0]);
   });
   it("reads a starting or terminal state's count as the day's, saying how many it holds when some did not arrive today", () => {
-    expect([countText(5), countText(4, 4), countText(6, 4), countText(0, 0)]).toEqual(["5", "4 today", "6 · 4 today", "0 today"]);
+    expect([countText(5), countText(4, 4), countText(6, 4), countText(0, 0)]).toEqual([
+      "5",
+      "4 today",
+      "6 · 4 today",
+      "0 today",
+    ]);
   });
 
   it("reads the relationships the drawing needs from the Board snapshot", () => {
@@ -141,21 +263,43 @@ describe("the sky", () => {
       { dag: "weekly-code-audit", skill: "auditing-code", machine: null },
     ]);
     expect(S.subs).toEqual({ in_progress: ["in-progress", "auditing-docs"] });
-    expect(S.child).toEqual({ "in-progress": { pr_opened: { machine: "triaging-cr-reviews", when: "while a PR is open" } } });
+    expect(S.child).toEqual({
+      "in-progress": { pr_opened: { machine: "triaging-cr-reviews", when: "while a PR is open" } },
+    });
   });
 });
 
 describe("a task's step", () => {
-  const session = (task: string, state: string, active: number): RawTask => ({ id: `--`, title: "t", state, model: "", task, active });
+  const session = (task: string, state: string, active: number): RawTask => ({
+    id: `--`,
+    title: "t",
+    state,
+    model: "",
+    task,
+    active,
+  });
   const phased = (inProgress: RawTask[], deliver: RawTask[], harness: RawTask[]) => {
     const base = snap(5000, [task("PROJ-1", "in_progress")], []);
-    base.flows[1] = { name: "in-progress", agents: inProgress, machine: machine(["build", "deliver"], { submachines: [{ state: "deliver", machine: "deliver", exits: {}, parent: "in-progress", when: "" }] }) };
-    base.flows.push({ name: "deliver", agents: deliver, machine: machine(["committed", "pushed"]) }, { name: "harness", agents: harness, machine: machine(["idle", "active", "stopped"]) });
+    base.flows[1] = {
+      name: "in-progress",
+      agents: inProgress,
+      machine: machine(["build", "deliver"], {
+        submachines: [{ state: "deliver", machine: "deliver", exits: {}, parent: "in-progress", when: "" }],
+      }),
+    };
+    base.flows.push(
+      { name: "deliver", agents: deliver, machine: machine(["committed", "pushed"]) },
+      { name: "harness", agents: harness, machine: machine(["idle", "active", "stopped"]) },
+    );
     return merge(base);
   };
 
   it("is the deliver step it holds at pushed when the harness session row is newer", () => {
-    const sky = phased([session("PROJ-1", "deliver", 100)], [session("PROJ-1", "pushed", 200)], [session("PROJ-1", "active", 300)]);
+    const sky = phased(
+      [session("PROJ-1", "deliver", 100)],
+      [session("PROJ-1", "pushed", 200)],
+      [session("PROJ-1", "active", 300)],
+    );
 
     expect(sky.steps["PROJ-1"]).toEqual({ flow: "deliver", state: "pushed", at: 200 });
   });
@@ -176,19 +320,40 @@ describe("a task's step", () => {
 
 describe("the rows counted on a machine", () => {
   it("are the rows the page holds under the Board state asked for", () => {
-    expect(countOn(merge(snap(1000, [], [placed("PROJ-9", [["worktree_ready", "WORKTREE_READY", 900]])])), "in-progress", "in_progress")).toBe(1);
+    expect(
+      countOn(
+        merge(snap(1000, [], [placed("PROJ-9", [["worktree_ready", "WORKTREE_READY", 900]])])),
+        "in-progress",
+        "in_progress",
+      ),
+    ).toBe(1);
   });
 });
 
 describe("a machine's tasks", () => {
   it("carry the Board's title, model, effort and labels beside the place the machine gave them", () => {
-    const board = { ...task("PROJ-1", "in_progress"), title: "Draw tasks", model: "deep", effort: "low", labels: ["kind-execute"], dependencies: ["PROJ-0"], prs: ["https://github.com/o/r/pull/7"] };
+    const board = {
+      ...task("PROJ-1", "in_progress"),
+      title: "Draw tasks",
+      model: "deep",
+      effort: "low",
+      labels: ["kind-execute"],
+      dependencies: ["PROJ-0"],
+      prs: ["https://github.com/o/r/pull/7"],
+    };
     const S = merge(snap(1000, [board], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])]));
 
     const [t] = S.flows["in-progress"].agents;
 
     expect([t.state, t.steps, t.title, t.model, t.effort, t.labels, t.dependencies, t.prs]).toEqual([
-      "worktree_ready", 1, "Draw tasks", "deep", "low", ["kind-execute"], ["PROJ-0"], ["https://github.com/o/r/pull/7"],
+      "worktree_ready",
+      1,
+      "Draw tasks",
+      "deep",
+      "low",
+      ["kind-execute"],
+      ["PROJ-0"],
+      ["https://github.com/o/r/pull/7"],
     ]);
   });
 
@@ -203,7 +368,21 @@ describe("the moves", () => {
   it("plays no step from before the page loaded", () => {
     const m = new Moves();
 
-    m.observe(merge(snap(30_000, [task("PROJ-1", "in_progress")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 100], ["pr_opened", "PR_OPENED", 29_999]])])), 30_005);
+    m.observe(
+      merge(
+        snap(
+          30_000,
+          [task("PROJ-1", "in_progress")],
+          [
+            placed("PROJ-1", [
+              ["worktree_ready", "WORKTREE_READY", 100],
+              ["pr_opened", "PR_OPENED", 29_999],
+            ]),
+          ],
+        ),
+      ),
+      30_005,
+    );
 
     expect(m.events).toEqual([]);
   });
@@ -212,7 +391,22 @@ describe("the moves", () => {
     const m = new Moves();
     m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1000);
 
-    m.observe(merge(snap(1004, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1001], ["worktree_ready", "FIX", 1002]])])), 1004);
+    m.observe(
+      merge(
+        snap(
+          1004,
+          [],
+          [
+            placed("PROJ-1", [
+              ["worktree_ready", "WORKTREE_READY", 900],
+              ["pr_opened", "PR_OPENED", 1001],
+              ["worktree_ready", "FIX", 1002],
+            ]),
+          ],
+        ),
+      ),
+      1004,
+    );
 
     expect(m.events.map((e) => [e.at, e.from, e.to, e.event])).toEqual([
       [1004, "worktree_ready", "pr_opened", "PR_OPENED"],
@@ -233,14 +427,28 @@ describe("the moves", () => {
     expect(reads).toBe(1); // the page load reads it, the same object never again
 
     const next = { ...agent, trail: [...trail!, { state: "pr_opened", event: "PR_OPENED", at: 1002 }] };
-    m.observe({ ...S, now: 1004, flows: { ...S.flows, "in-progress": { ...S.flows["in-progress"], agents: [next] } } }, 1004);
+    m.observe(
+      { ...S, now: 1004, flows: { ...S.flows, "in-progress": { ...S.flows["in-progress"], agents: [next] } } },
+      1004,
+    );
     expect(m.events.map((e) => e.to)).toEqual(["pr_opened"]);
   });
 
   it("passes over the steps a replaced row already had without building their ids", () => {
     const m = new Moves();
     m.observe(merge(snap(30_000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 100]])])), 30_000);
-    const S = merge(snap(30_000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 100], ["pr_opened", "PR_OPENED", 30_001]])]));
+    const S = merge(
+      snap(
+        30_000,
+        [],
+        [
+          placed("PROJ-1", [
+            ["worktree_ready", "WORKTREE_READY", 100],
+            ["pr_opened", "PR_OPENED", 30_001],
+          ]),
+        ],
+      ),
+    );
     const [old, recent] = S.flows["in-progress"].agents[0].trail!;
     let reads = 0;
     Object.defineProperty(old, "event", { get: () => (reads++, "WORKTREE_READY") });
@@ -276,10 +484,29 @@ describe("the moves", () => {
 
   it("after a resync, plays nothing that changed while the page was away", () => {
     const m = new Moves();
-    m.observe(merge(snap(1000, [task("PROJ-1", "ready")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1000);
+    m.observe(
+      merge(snap(1000, [task("PROJ-1", "ready")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])),
+      1000,
+    );
 
     m.resync();
-    m.observe(merge(snap(3000, [task("PROJ-1", "in_progress")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 2000], ["worktree_ready", "FIX", 2100]])], "2026-09-30T21:00:00Z")), 3000);
+    m.observe(
+      merge(
+        snap(
+          3000,
+          [task("PROJ-1", "in_progress")],
+          [
+            placed("PROJ-1", [
+              ["worktree_ready", "WORKTREE_READY", 900],
+              ["pr_opened", "PR_OPENED", 2000],
+              ["worktree_ready", "FIX", 2100],
+            ]),
+          ],
+          "2026-09-30T21:00:00Z",
+        ),
+      ),
+      3000,
+    );
 
     expect(m.events).toEqual([]);
     expect(m.flare["board-scheduler"]).toBe(Date.parse("2026-09-30T21:00:00Z") / 1000);
@@ -300,18 +527,70 @@ describe("the moves", () => {
     const m = new Moves();
     m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1000);
 
-    for (let i = 1; i <= 20; i++) m.observe(merge(snap(1000, [], [placed("PROJ-1", Array.from({ length: i + 1 }, (_, k) => ["worktree_ready", `STEP${k}`, 900 + k * 101] as [string, string, number]))])), 1000 + i);
+    for (let i = 1; i <= 20; i++)
+      m.observe(
+        merge(
+          snap(
+            1000,
+            [],
+            [
+              placed(
+                "PROJ-1",
+                Array.from(
+                  { length: i + 1 },
+                  (_, k) => ["worktree_ready", `STEP${k}`, 900 + k * 101] as [string, string, number],
+                ),
+              ),
+            ],
+          ),
+        ),
+        1000 + i,
+      );
 
     expect(Math.max(...m.events.map((e) => e.at))).toBeLessThanOrEqual(1020 + TRAVEL);
   });
 
   it("after a resync, plays nothing it had queued ahead and starts each task's queue afresh", () => {
     const m = new Moves();
-    m.observe(merge(snap(1000, [task("PROJ-1", "ready")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1000);
-    m.observe(merge(snap(1000, [task("PROJ-1", "ready")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1001], ["worktree_ready", "FIX", 1002]])])), 1002);
+    m.observe(
+      merge(snap(1000, [task("PROJ-1", "ready")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])),
+      1000,
+    );
+    m.observe(
+      merge(
+        snap(
+          1000,
+          [task("PROJ-1", "ready")],
+          [
+            placed("PROJ-1", [
+              ["worktree_ready", "WORKTREE_READY", 900],
+              ["pr_opened", "PR_OPENED", 1001],
+              ["worktree_ready", "FIX", 1002],
+            ]),
+          ],
+        ),
+      ),
+      1002,
+    );
 
     m.resync();
-    m.observe(merge(snap(1003, [task("PROJ-1", "ready")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1001], ["worktree_ready", "FIX", 1002], ["pr_opened", "PR_OPENED", 1003]])])), 1003);
+    m.observe(
+      merge(
+        snap(
+          1003,
+          [task("PROJ-1", "ready")],
+          [
+            placed("PROJ-1", [
+              ["worktree_ready", "WORKTREE_READY", 900],
+              ["pr_opened", "PR_OPENED", 1001],
+              ["worktree_ready", "FIX", 1002],
+              ["pr_opened", "PR_OPENED", 1003],
+            ]),
+          ],
+        ),
+      ),
+      1003,
+    );
 
     expect(m.events).toEqual([]);
   });
@@ -321,8 +600,37 @@ describe("the moves", () => {
     m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1000);
 
     m.resync();
-    m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1050]])])), 1060);
-    m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1050], ["worktree_ready", "FIX", 1070]])])), 1080);
+    m.observe(
+      merge(
+        snap(
+          1000,
+          [],
+          [
+            placed("PROJ-1", [
+              ["worktree_ready", "WORKTREE_READY", 900],
+              ["pr_opened", "PR_OPENED", 1050],
+            ]),
+          ],
+        ),
+      ),
+      1060,
+    );
+    m.observe(
+      merge(
+        snap(
+          1000,
+          [],
+          [
+            placed("PROJ-1", [
+              ["worktree_ready", "WORKTREE_READY", 900],
+              ["pr_opened", "PR_OPENED", 1050],
+              ["worktree_ready", "FIX", 1070],
+            ]),
+          ],
+        ),
+      ),
+      1080,
+    );
 
     expect(m.events.map((e) => [e.event, e.at])).toEqual([["FIX", 1080]]);
   });
@@ -330,7 +638,21 @@ describe("the moves", () => {
   it("forgets moves older than an hour", () => {
     const m = new Moves();
     m.observe(merge(snap(10000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 5000]])])), 10000);
-    m.observe(merge(snap(10000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 5000], ["pr_opened", "PR_OPENED", 10001]])])), 10001);
+    m.observe(
+      merge(
+        snap(
+          10000,
+          [],
+          [
+            placed("PROJ-1", [
+              ["worktree_ready", "WORKTREE_READY", 5000],
+              ["pr_opened", "PR_OPENED", 10001],
+            ]),
+          ],
+        ),
+      ),
+      10001,
+    );
     expect(m.events.map((e) => e.at)).toEqual([10001]);
 
     m.observe(merge(snap(10000 + HOUR + 2, [], [])), 10001 + HOUR + 1);
@@ -342,9 +664,26 @@ describe("the moves", () => {
 describe("a page opened while the server is still reading its board", () => {
   it("places the Board the server finished reading at once instead of moving every task onto it", () => {
     const m = new Moves();
-    m.observe(merge({ ...snap(1000, [], [placed("PROJ-1", [["worktree_ready", "START", 900]])]), reading: true }), 1000);
+    m.observe(
+      merge({ ...snap(1000, [], [placed("PROJ-1", [["worktree_ready", "START", 900]])]), reading: true }),
+      1000,
+    );
 
-    m.observe(merge(snap(1010, [task("PROJ-1", "in_progress"), task("PROJ-2", "review")], [placed("PROJ-1", [["worktree_ready", "START", 900], ["pr_opened", "PR_OPENED", 1005]])])), 1010);
+    m.observe(
+      merge(
+        snap(
+          1010,
+          [task("PROJ-1", "in_progress"), task("PROJ-2", "review")],
+          [
+            placed("PROJ-1", [
+              ["worktree_ready", "START", 900],
+              ["pr_opened", "PR_OPENED", 1005],
+            ]),
+          ],
+        ),
+      ),
+      1010,
+    );
 
     expect(m.events).toEqual([]);
   });
@@ -352,7 +691,12 @@ describe("a page opened while the server is still reading its board", () => {
 
 describe("a Done task on the Star Map under its keep", () => {
   const NOON = Date.UTC(2026, 10, 26, 19, 0) / 1000; // 12:00 America/Phoenix
-  const sky = (keeps: BoardKeeps, now = NOON) => ({ now, keeps, board: { machine: { states: [{ id: "done", final: true }, { id: "doing" }] }, agents: [] } }) as never;
+  const sky = (keeps: BoardKeeps, now = NOON) =>
+    ({
+      now,
+      keeps,
+      board: { machine: { states: [{ id: "done", final: true }, { id: "doing" }] }, agents: [] },
+    }) as never;
   const aged = (state: string, ago: number) => ({ id: "T", title: "", model: "", state, entered: NOON - ago }) as never;
 
   it("stays for the Star Map's hours and goes after them, whatever the Kanban keeps", () => {

@@ -14,21 +14,26 @@ const TABLE_BOX = "#kbm .tv .md .tbl";
 
 describe("the page's scrolling boxes", () => {
   it("never scroll sideways but the Kanban board and a doc's table, the open DAG's chart included, whose drawing fits its box", () => {
-    const sideways = rules.filter((r) => /overflow-x\s*:\s*(auto|scroll)/.test(r.body) && r.sel !== KANBAN_BOARD && r.sel !== TABLE_BOX);
+    const sideways = rules.filter(
+      (r) => /overflow-x\s*:\s*(auto|scroll)/.test(r.body) && r.sel !== KANBAN_BOARD && r.sel !== TABLE_BOX,
+    );
     expect(sideways.map((r) => r.sel)).toEqual([]);
     expect(rules.find((r) => r.sel === KANBAN_BOARD)?.body).toMatch(/overflow-x:\s*auto/);
     expect(css).toMatch(/#kbm \.dgm \.chart svg \{[^}]*max-width:\s*100%/);
   });
 
   it("scroll in one rule only: vertically, never sideways, with the Kanban columns' thin scrollbar", () => {
-    const scrolling = rules.filter((r) => scrolls(r.body) && r.sel !== CHART && r.sel !== KANBAN_BOARD && r.sel !== TABLE_BOX);
+    const scrolling = rules.filter(
+      (r) => scrolls(r.body) && r.sel !== CHART && r.sel !== KANBAN_BOARD && r.sel !== TABLE_BOX,
+    );
     expect(scrolling.map((r) => r.sel)).toHaveLength(1);
     const [rule] = scrolling;
     expect(rule.body).toMatch(/overflow-x:\s*hidden/);
     expect(rule.body).toMatch(/overflow-y:\s*auto/);
     expect(rule.body).toMatch(/scrollbar-width:\s*thin/);
     expect(rule.body).toMatch(/scrollbar-color:\s*color-mix\(in srgb, var\(--slate\) 25%, transparent\) transparent/);
-    for (const box of ["#kb .col .body", "#nav .matches", "#panel", "#admin", "#dg #stage"]) expect(rule.sel).toContain(box);
+    for (const box of ["#kb .col .body", "#nav .matches", "#panel", "#admin", "#dg #stage"])
+      expect(rule.sel).toContain(box);
     expect(rule.sel).not.toContain("#feed");
   });
 

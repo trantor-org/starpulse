@@ -1,5 +1,14 @@
 // The task view: every section reads in place and edits in place, one at a time, each Save a guarded write of that section's diff.
-import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { ago, fmtAt } from "../../shared/clock";
 import { frozenNote } from "../../shared/frozen";
 import { useMedia, usePhone } from "../../shared/usePhone";
@@ -15,8 +24,44 @@ import { SpendRail, plural } from "./spend";
 import type { Incident, Pull, Roles } from "../../api";
 import { waitedKey } from "../../api/stream";
 import {
-  FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, depRow, detailFields, editKey, fetchDetail, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, recordOf, saveSection, sessionOf, setArea, taskActivity, taskBody, unlistedPulls,
-  docLinks, type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type MenuState, type Section, type TaskDetail, type TaskField, type TaskRecord, type TaskWhole,
+  FIELD_VALUES,
+  LABEL_RULE,
+  repoBase,
+  SECTION_NAMES,
+  TIERS,
+  ciHistory,
+  closesOnKey,
+  copyToClipboard,
+  dependencyRows,
+  depRow,
+  detailFields,
+  editKey,
+  fetchDetail,
+  fetchRecord,
+  labelRuleError,
+  menuKey,
+  metCount,
+  onScrim,
+  postComment,
+  recordOf,
+  saveSection,
+  sessionOf,
+  setArea,
+  taskActivity,
+  taskBody,
+  unlistedPulls,
+  docLinks,
+  type ActivityEvent,
+  type CiPull,
+  type DepRow,
+  type DocLink,
+  type Item,
+  type MenuState,
+  type Section,
+  type TaskDetail,
+  type TaskField,
+  type TaskRecord,
+  type TaskWhole,
 } from "./taskViewModel";
 
 export interface TaskViewProps {
@@ -62,11 +107,28 @@ export interface TaskViewProps {
   initialEditing?: Section;
 }
 
-interface FieldProps { field: TaskField; editing: boolean; bad: boolean }
+interface FieldProps {
+  field: TaskField;
+  editing: boolean;
+  bad: boolean;
+}
 const fieldClass = (base: string, live: boolean, bad: boolean) => `${base}${live ? " live" : ""}${bad ? " bad" : ""}`;
 
-function Txt({ value, label, className = "", long, focus, onChange, ...f }: FieldProps & {
-  value: string; label: string; className?: string; long?: boolean; focus?: boolean; onChange: (value: string) => void;
+function Txt({
+  value,
+  label,
+  className = "",
+  long,
+  focus,
+  onChange,
+  ...f
+}: FieldProps & {
+  value: string;
+  label: string;
+  className?: string;
+  long?: boolean;
+  focus?: boolean;
+  onChange: (value: string) => void;
 }) {
   const el = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -76,70 +138,187 @@ function Txt({ value, label, className = "", long, focus, onChange, ...f }: Fiel
     t.setSelectionRange(t.value.length, t.value.length);
   }, [focus, f.editing]);
   const classes = fieldClass(`fv${long ? " long" : ""}${className && ` ${className}`}`, f.editing, f.bad);
-  return <textarea ref={el} data-field={f.field} className={classes} rows={long ? 7 : 1} value={value} placeholder="—"
-    aria-label={label} readOnly={!f.editing} tabIndex={f.editing || long ? 0 : -1} onChange={(e) => onChange(e.currentTarget.value)} />;
+  return (
+    <textarea
+      ref={el}
+      data-field={f.field}
+      className={classes}
+      rows={long ? 7 : 1}
+      value={value}
+      placeholder="—"
+      aria-label={label}
+      readOnly={!f.editing}
+      tabIndex={f.editing || long ? 0 : -1}
+      onChange={(e) => onChange(e.currentTarget.value)}
+    />
+  );
 }
 
-function Select({ value, options, label, onChange, ...f }: FieldProps & {
-  value: string; options: [string, string][]; label: string; onChange: (value: string) => void;
+function Select({
+  value,
+  options,
+  label,
+  onChange,
+  ...f
+}: FieldProps & {
+  value: string;
+  options: [string, string][];
+  label: string;
+  onChange: (value: string) => void;
 }) {
   const known = options.some(([v]) => v === value) ? options : [...options, [value, value] as [string, string]];
   return (
-    <select data-field={f.field} className={fieldClass("fv", true, f.bad)} aria-label={label} value={value}
-      onChange={(e) => onChange(e.currentTarget.value)}>
-      {known.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+    <select
+      data-field={f.field}
+      className={fieldClass("fv", true, f.bad)}
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChange(e.currentTarget.value)}
+    >
+      {known.map(([v, t]) => (
+        <option key={v} value={v}>
+          {t}
+        </option>
+      ))}
     </select>
   );
 }
 
 /** A free-form label, with a × to remove it while Details is open; the read table lists them as a ChipList. */
-const Chip = ({ value, remove }: { value: string; remove?: (value: string) => void }) =>
-  <span className="chip">{value}{remove && <button className="x" aria-label={`Remove ${value}`} onClick={() => remove(value)}>×</button>}</span>;
+const Chip = ({ value, remove }: { value: string; remove?: (value: string) => void }) => (
+  <span className="chip">
+    {value}
+    {remove && (
+      <button className="x" aria-label={`Remove ${value}`} onClick={() => remove(value)}>
+        ×
+      </button>
+    )}
+  </span>
+);
 const ChipList = ({ values }: { values: string[] }) =>
-  values.length ? <span className="chips">{values.map((v) => <Chip key={v} value={v} />)}</span> : <span className="k">—</span>;
+  values.length ? (
+    <span className="chips">
+      {values.map((v) => (
+        <Chip key={v} value={v} />
+      ))}
+    </span>
+  ) : (
+    <span className="k">—</span>
+  );
 
-const LanePill = ({ lane, role, name, small = false }: { lane: string; role?: string; name: string; small?: boolean }) =>
-  <span className={`tvlane${small ? " sm" : ""}`} data-lane={lane} data-role={role}><i />{name}</span>;
+const LanePill = ({
+  lane,
+  role,
+  name,
+  small = false,
+}: {
+  lane: string;
+  role?: string;
+  name: string;
+  small?: boolean;
+}) => (
+  <span className={`tvlane${small ? " sm" : ""}`} data-lane={lane} data-role={role}>
+    <i />
+    {name}
+  </span>
+);
 
 /** One section of the right rail: a small-caps heading with its count, the live state first. */
 function RailSection({ name, count, children }: { name: string; count?: number | string; children: ReactNode }) {
-  return <section className="sec rs"><div className="sh"><span className="t">{name}</span>{count ? <span className="n">{count}</span> : null}</div>{children}</section>;
+  return (
+    <section className="sec rs">
+      <div className="sh">
+        <span className="t">{name}</span>
+        {count ? <span className="n">{count}</span> : null}
+      </div>
+      {children}
+    </section>
+  );
 }
 
 /** The session that holds the task as a link that opens it in a new tab, or why none does. */
-function SessionRows({ session, assignee, worked, startLane }: { session: ReturnType<typeof sessionOf>; assignee: string; worked: boolean; startLane: boolean }) {
+function SessionRows({
+  session,
+  assignee,
+  worked,
+  startLane,
+}: {
+  session: ReturnType<typeof sessionOf>;
+  assignee: string;
+  worked: boolean;
+  startLane: boolean;
+}) {
   if (session) {
     return (
       <div className="session">
-        <a href={session.url} target="_blank" rel="noopener" className="big"><span className="p" />Open the claiming session ↗</a>
+        <a href={session.url} target="_blank" rel="noopener" className="big">
+          <span className="p" />
+          Open the claiming session ↗
+        </a>
         <dl className="who2">
-          {assignee && <><dt>Assignee</dt><dd>{sessionNickname(assignee) ?? assignee}</dd></>}
+          {assignee && (
+            <>
+              <dt>Assignee</dt>
+              <dd>{sessionNickname(assignee) ?? assignee}</dd>
+            </>
+          )}
           <dt>Session</dt>
-          <dd><code>{session.id.slice(0, 8)}</code><button type="button" className="mini" title="Copy the resume command" onClick={() => void copyToClipboard(`claude --resume ${session.id}`)}>⧉ resume</button></dd>
+          <dd>
+            <code>{session.id.slice(0, 8)}</code>
+            <button
+              type="button"
+              className="mini"
+              title="Copy the resume command"
+              onClick={() => void copyToClipboard(`claude --resume ${session.id}`)}
+            >
+              ⧉ resume
+            </button>
+          </dd>
         </dl>
         {session.line && <div className="k">{session.line}</div>}
       </div>
     );
   }
-  return <div className="none">{worked ?"No session has claimed it: worked by hand" : startLane ? "No session holds this task. ▶ Start session opens one." : "No session holds this task"}</div>;
+  return (
+    <div className="none">
+      {worked
+        ? "No session has claimed it: worked by hand"
+        : startLane
+          ? "No session holds this task. ▶ Start session opens one."
+          : "No session holds this task"}
+    </div>
+  );
 }
 
-const checkClass = (p: Pull) => (p.merged ? "merged" : p.closed ? "closed" : p.checks === "failing" ? "fail" : p.checks);
+const checkClass = (p: Pull) =>
+  p.merged ? "merged" : p.closed ? "closed" : p.checks === "failing" ? "fail" : p.checks;
 
 /** One pull request's row: one state beside its link, the CI state when `ci` is recorded, and its unread review count, or "not read yet" with the reason; its CI counts go on the line below. */
 function PullRow({ p, ci, mapped }: { p: Pull; ci?: CiPull; mapped?: string | null }) {
   const read = prReadState(p);
   return (
     <div className="pull">
-      <a href={p.url} target="_blank" rel="noopener">{p.repo}#{p.number} ↗</a>
+      <a href={p.url} target="_blank" rel="noopener">
+        {p.repo}#{p.number} ↗
+      </a>
       {read.read ? (
         <>
-          {ci && !p.merged ? <CiState c={ci} mapped={mapped} /> : <span className={`chk ${checkClass(p)}`}><i />{read.state === "open" ? `checks ${read.checks}` : read.state}</span>}
+          {ci && !p.merged ? (
+            <CiState c={ci} mapped={mapped} />
+          ) : (
+            <span className={`chk ${checkClass(p)}`}>
+              <i />
+              {read.state === "open" ? `checks ${read.checks}` : read.state}
+            </span>
+          )}
           {read.unreviewed > 0 && <span className="rd">{plural(read.unreviewed, "unread review")}</span>}
         </>
       ) : (
         <>
-          <span className="chk unread"><i />{read.label}</span>
+          <span className="chk unread">
+            <i />
+            {read.label}
+          </span>
           <span className="rd">{read.reason}</span>
         </>
       )}
@@ -160,23 +339,50 @@ function Box({ children }: { children: ReactNode }) {
     const frame = requestAnimationFrame(fade);
     return () => cancelAnimationFrame(frame);
   });
-  return <div ref={ref} className="box" onScroll={fade}>{children}</div>;
+  return (
+    <div ref={ref} className="box" onScroll={fade}>
+      {children}
+    </div>
+  );
 }
 
 /** The four counts the D10 interview defined, in the order they happen to a pull request. */
 function CiCounts({ c }: { c: Pick<CiPull, "runs" | "reruns" | "rebases" | "conflicts"> }) {
-  return <>{[plural(c.runs, "run"), plural(c.reruns, "re-run"), plural(c.rebases, "rebase"), plural(c.conflicts, "conflict")]
-    .map((text, i) => <span key={i} className={text.startsWith("0 ") ? "c z" : "c"}>{text}</span>)}</>;
+  return (
+    <>
+      {[
+        plural(c.runs, "run"),
+        plural(c.reruns, "re-run"),
+        plural(c.rebases, "rebase"),
+        plural(c.conflicts, "conflict"),
+      ].map((text, i) => (
+        <span key={i} className={text.startsWith("0 ") ? "c z" : "c"}>
+          {text}
+        </span>
+      ))}
+    </>
+  );
 }
 
 /** The state a pull request's CI trail left it in, coloured as the checks dots are, naming the third party that moves the machine. */
 function CiState({ c, mapped }: { c: CiPull; mapped?: string | null }) {
-  return <span className={`chk ${ciTone(c.state)}`} title={mapped ? `mapped from ${mapped}` : undefined}><i />{c.state.replace(/_/g, " ")}</span>;
+  return (
+    <span className={`chk ${ciTone(c.state)}`} title={mapped ? `mapped from ${mapped}` : undefined}>
+      <i />
+      {c.state.replace(/_/g, " ")}
+    </span>
+  );
 }
 
 /** A pull request's CI counts, on the line below its link. */
 function CiLine({ c }: { c: CiPull }) {
-  return <div className="ci"><span className="cnt"><CiCounts c={c} /></span></div>;
+  return (
+    <div className="ci">
+      <span className="cnt">
+        <CiCounts c={c} />
+      </span>
+    </div>
+  );
 }
 
 /** `owner/repo#N` for a pull request url, or the url itself when it is not shaped as one. */
@@ -191,11 +397,29 @@ function PullRows({ task }: { task: KanbanTask }) {
   if (!task.prs.length && !unmatched.length) return <span className="none">None yet</span>;
   return (
     <>
-      {history && history.pulls.length > 1 && <div className="tot"><CiCounts c={history.total} /></div>}
+      {history && history.pulls.length > 1 && (
+        <div className="tot">
+          <CiCounts c={history.total} />
+        </div>
+      )}
       <Box>
         <div className="prs">
-          {task.prs.map((p) => <PullRow key={`${p.repo}#${p.number}`} p={p} ci={ciOf.get(p.number)} mapped={mapped} />)}
-          {unmatched.map((c, i) => <div key={i} className="pull">{c.url ? <a href={c.url} target="_blank" rel="noopener">{pullName(c.url)} ↗</a> : <span className="k">pull request</span>}<CiState c={c} mapped={mapped} /><CiLine c={c} /></div>)}
+          {task.prs.map((p) => (
+            <PullRow key={`${p.repo}#${p.number}`} p={p} ci={ciOf.get(p.number)} mapped={mapped} />
+          ))}
+          {unmatched.map((c, i) => (
+            <div key={i} className="pull">
+              {c.url ? (
+                <a href={c.url} target="_blank" rel="noopener">
+                  {pullName(c.url)} ↗
+                </a>
+              ) : (
+                <span className="k">pull request</span>
+              )}
+              <CiState c={c} mapped={mapped} />
+              <CiLine c={c} />
+            </div>
+          ))}
         </div>
       </Box>
     </>
@@ -205,33 +429,83 @@ function PullRows({ task }: { task: KanbanTask }) {
 /** A pull request's name that breaks only after its owner, its number never stranded from the arrow. */
 function FixName({ name }: { name: string }) {
   const at = name.indexOf("/") + 1;
-  return <>{name.slice(0, at)}<wbr /><span className="nw">{name.slice(at)} ↗</span></>;
+  return (
+    <>
+      {name.slice(0, at)}
+      <wbr />
+      <span className="nw">{name.slice(at)} ↗</span>
+    </>
+  );
 }
 
 /** The incident the task owns, from its Detail: what it holds and every task it parked, uncapped. */
-function IncidentSection({ incident, tasks, names, roles, open }: { incident: Incident; tasks: KanbanTask[]; names: Record<string, string>; roles: Roles; open: (id: string) => void }) {
+function IncidentSection({
+  incident,
+  tasks,
+  names,
+  roles,
+  open,
+}: {
+  incident: Incident;
+  tasks: KanbanTask[];
+  names: Record<string, string>;
+  roles: Roles;
+  open: (id: string) => void;
+}) {
   const { source, openedAt, finders, topic, failingPull, fixPulls, parked } = incident;
   const row = depRow(new Map(tasks.map((t) => [t.id, t])));
-  const field = (name: string, value: ReactNode) => <tr><td>{name}</td><td>{value}</td></tr>;
+  const field = (name: string, value: ReactNode) => (
+    <tr>
+      <td>{name}</td>
+      <td>{value}</td>
+    </tr>
+  );
   return (
     <RailSection name="Incident">
-      <table className="props"><tbody>
-        {field("source", source)}
-        {field("opened", openedAt ? fmtAt(openedAt) : "—")}
-        {field("finders", finders.map((s) => sessionNickname(s) ?? s).join(", "))}
-        {field("topic", failingPull ? `${topic} · failing pull requests only` : topic)}
-        {field("fix", fixPulls.length ? fixPulls.map((url) => <div key={url}><a href={url} target="_blank" rel="noopener"><FixName name={pullName(url)} /></a></div>) : "no pull request yet")}
-      </tbody></table>
-      {parked.length > 0 && <div className="deps">
-        <div className="lb">Parked · {parked.length}</div>
-        <Box><DepRows rows={parked.map((ref) => row(ref.key))} names={names} roles={roles} open={open} /></Box>
-      </div>}
+      <table className="props">
+        <tbody>
+          {field("source", source)}
+          {field("opened", openedAt ? fmtAt(openedAt) : "—")}
+          {field("finders", finders.map((s) => sessionNickname(s) ?? s).join(", "))}
+          {field("topic", failingPull ? `${topic} · failing pull requests only` : topic)}
+          {field(
+            "fix",
+            fixPulls.length
+              ? fixPulls.map((url) => (
+                  <div key={url}>
+                    <a href={url} target="_blank" rel="noopener">
+                      <FixName name={pullName(url)} />
+                    </a>
+                  </div>
+                ))
+              : "no pull request yet",
+          )}
+        </tbody>
+      </table>
+      {parked.length > 0 && (
+        <div className="deps">
+          <div className="lb">Parked · {parked.length}</div>
+          <Box>
+            <DepRows rows={parked.map((ref) => row(ref.key))} names={names} roles={roles} open={open} />
+          </Box>
+        </div>
+      )}
     </RailSection>
   );
 }
 
 /** A dependency the snapshot leaves out: a Done one reads as any other once its record is read, an archived one shows its title and opens nothing, and only one with neither is off the board. */
-function OffBoardDep({ id, names, roles, open }: { id: string; names: Record<string, string>; roles: Roles; open: (id: string) => void }) {
+function OffBoardDep({
+  id,
+  names,
+  roles,
+  open,
+}: {
+  id: string;
+  names: Record<string, string>;
+  roles: Roles;
+  open: (id: string) => void;
+}) {
   const [read, setRead] = useState<{ card: KanbanTask | null; record: TaskRecord } | null | undefined>(undefined);
   useEffect(() => {
     let current = true;
@@ -240,43 +514,115 @@ function OffBoardDep({ id, names, roles, open }: { id: string; names: Record<str
       const record = detail && recordOf(detail, roles);
       if (current) setRead(record && { card: offBoardTask(key, record, roles, detail.dependencies), record });
     });
-    return () => { current = false; };
+    return () => {
+      current = false;
+    };
   }, [id, roles]);
   const card = read?.card;
-  if (card) return <DepRows rows={[{ id, title: card.title, lane: card.lane, owner: card.labels?.includes(INCIDENT_LABEL) }]} names={names} roles={roles} open={open} />;
+  if (card)
+    return (
+      <DepRows
+        rows={[{ id, title: card.title, lane: card.lane, owner: card.labels?.includes(INCIDENT_LABEL) }]}
+        names={names}
+        roles={roles}
+        open={open}
+      />
+    );
   const record = read?.record;
-  if ((record?.status ?? "").toLowerCase() === "archived") return <div className="dep off"><span className="id">{id}</span><span className="tt">{record?.title}</span><LanePill lane="archived" role={roleOf(roles, "archived")} name="Archived" small /></div>;
-  return <div className="dep off"><span className="id">{id}</span><span className="tt">{read !== undefined && "not on the board"}</span></div>;
+  if ((record?.status ?? "").toLowerCase() === "archived")
+    return (
+      <div className="dep off">
+        <span className="id">{id}</span>
+        <span className="tt">{record?.title}</span>
+        <LanePill lane="archived" role={roleOf(roles, "archived")} name="Archived" small />
+      </div>
+    );
+  return (
+    <div className="dep off">
+      <span className="id">{id}</span>
+      <span className="tt">{read !== undefined && "not on the board"}</span>
+    </div>
+  );
 }
 
 /** A dependency or a held task: its id, title and lane, opening that task's modal. */
-function DepRows({ rows, names, roles, open }: { rows: DepRow[]; names: Record<string, string>; roles: Roles; open: (id: string) => void }) {
-  return rows.map((r) => r.lane === null ? (
-    <OffBoardDep key={r.id} id={r.id} names={names} roles={roles} open={open} />
-  ) : (
-    <button key={r.id} className="dep" onClick={() => open(waitedKey(r.id))}><span className="id">{r.id}</span><span className="tt">{r.owner && "⚡ "}{r.title}</span><LanePill lane={r.lane} role={roleOf(roles, r.lane)} name={names[r.lane] ?? r.lane} small /></button>
-  ));
+function DepRows({
+  rows,
+  names,
+  roles,
+  open,
+}: {
+  rows: DepRow[];
+  names: Record<string, string>;
+  roles: Roles;
+  open: (id: string) => void;
+}) {
+  return rows.map((r) =>
+    r.lane === null ? (
+      <OffBoardDep key={r.id} id={r.id} names={names} roles={roles} open={open} />
+    ) : (
+      <button key={r.id} className="dep" onClick={() => open(waitedKey(r.id))}>
+        <span className="id">{r.id}</span>
+        <span className="tt">
+          {r.owner && "⚡ "}
+          {r.title}
+        </span>
+        <LanePill lane={r.lane} role={roleOf(roles, r.lane)} name={names[r.lane] ?? r.lane} small />
+      </button>
+    ),
+  );
 }
 
 interface ChecksProps {
-  name: string; field: "acceptanceCriteria" | "definitionOfDone"; items: Item[]; editing: boolean; bad: boolean;
-  wasChecked: Set<number>; evidence: Record<number, string>; tried: Set<number>;
-  change: (items: Item[]) => void; setEvidence: (n: number, value: string) => void; open: (id: string) => void;
+  name: string;
+  field: "acceptanceCriteria" | "definitionOfDone";
+  items: Item[];
+  editing: boolean;
+  bad: boolean;
+  wasChecked: Set<number>;
+  evidence: Record<number, string>;
+  tried: Set<number>;
+  change: (items: Item[]) => void;
+  setEvidence: (n: number, value: string) => void;
+  open: (id: string) => void;
 }
 
 /** A checklist: rows with an inert checkbox showing the state, or in its editor a checkbox, a growing text field and a ✕ per row. */
-function Checks({ name, field, items, editing, bad, wasChecked, evidence, tried, change, setEvidence, open }: ChecksProps) {
+function Checks({
+  name,
+  field,
+  items,
+  editing,
+  bad,
+  wasChecked,
+  evidence,
+  tried,
+  change,
+  setEvidence,
+  open,
+}: ChecksProps) {
   const word = field === "acceptanceCriteria" ? "criterion" : "item";
   const criteria = field === "acceptanceCriteria";
   if (!editing) {
     return (
       <div className="rlist">
-        {items.length ? items.map((item) => (
-          <div key={item.n} className={`ritem${item.checked || /^~~.+?~~/.test(item.text) ? " done" : ""}`} id={criteria ? `ac${item.n}` : undefined}>
-            <input type="checkbox" checked={item.checked} disabled aria-label={`${name} #${item.n} done`} />
-            <span className="nn">#{item.n}</span><span className="tx"><Inline text={item.text} open={open} /></span>
-          </div>
-        )) : <span className="none">—</span>}
+        {items.length ? (
+          items.map((item) => (
+            <div
+              key={item.n}
+              className={`ritem${item.checked || /^~~.+?~~/.test(item.text) ? " done" : ""}`}
+              id={criteria ? `ac${item.n}` : undefined}
+            >
+              <input type="checkbox" checked={item.checked} disabled aria-label={`${name} #${item.n} done`} />
+              <span className="nn">#{item.n}</span>
+              <span className="tx">
+                <Inline text={item.text} open={open} />
+              </span>
+            </div>
+          ))
+        ) : (
+          <span className="none">—</span>
+        )}
       </div>
     );
   }
@@ -286,18 +632,47 @@ function Checks({ name, field, items, editing, bad, wasChecked, evidence, tried,
         <Fragment key={at}>
           <div className={`item${criteria ? " chk" : ""}`}>
             <span className="nn">{item.n ? `#${item.n}` : "new"}</span>
-            {criteria && (item.n ? <input type="checkbox" checked={item.checked} aria-label={`${name} #${item.n || "new"} done`}
-              onChange={(e) => change(items.map((old, i) => i === at ? { ...old, checked: e.currentTarget.checked } : old))} /> : <span />)}
-            <Txt field={field} editing bad={bad} value={item.text} label={`${name} #${item.n || "new"}`} focus={item.n === 0 || at === 0}
-              onChange={(text) => change(items.map((old, i) => i === at ? { ...old, text } : old))} />
-            <button className="remove" aria-label={`Remove ${name} #${item.n || "new"}`} onClick={() => change(items.filter((_, i) => i !== at))}>✕</button>
+            {criteria &&
+              (item.n ? (
+                <input
+                  type="checkbox"
+                  checked={item.checked}
+                  aria-label={`${name} #${item.n || "new"} done`}
+                  onChange={(e) =>
+                    change(items.map((old, i) => (i === at ? { ...old, checked: e.currentTarget.checked } : old)))
+                  }
+                />
+              ) : (
+                <span />
+              ))}
+            <Txt
+              field={field}
+              editing
+              bad={bad}
+              value={item.text}
+              label={`${name} #${item.n || "new"}`}
+              focus={item.n === 0 || at === 0}
+              onChange={(text) => change(items.map((old, i) => (i === at ? { ...old, text } : old)))}
+            />
+            <button
+              className="remove"
+              aria-label={`Remove ${name} #${item.n || "new"}`}
+              onClick={() => change(items.filter((_, i) => i !== at))}
+            >
+              ✕
+            </button>
           </div>
-          {criteria && item.checked && !wasChecked.has(item.n) && <label className={`evidence${tried.has(item.n) && !evidence[item.n]?.trim() ? " missing" : ""}`}>
-            Evidence for #{item.n}<textarea value={evidence[item.n] ?? ""} onChange={(e) => setEvidence(item.n, e.currentTarget.value)} />
-          </label>}
+          {criteria && item.checked && !wasChecked.has(item.n) && (
+            <label className={`evidence${tried.has(item.n) && !evidence[item.n]?.trim() ? " missing" : ""}`}>
+              Evidence for #{item.n}
+              <textarea value={evidence[item.n] ?? ""} onChange={(e) => setEvidence(item.n, e.currentTarget.value)} />
+            </label>
+          )}
         </Fragment>
       ))}
-      <button className="add" onClick={() => change([...items, { n: 0, text: "", checked: false }])}>+ Add {word}</button>
+      <button className="add" onClick={() => change([...items, { n: 0, text: "", checked: false }])}>
+        + Add {word}
+      </button>
     </div>
   );
 }
@@ -307,14 +682,28 @@ const STACKED = "(max-width: 1100px)";
 
 const SHUT: MenuState = { open: false, on: -1 };
 
-function MoveMenu({ items, disabled, move }: { items: { to: string; text: string; allowed: boolean; reason: string; breaks: number }[]; disabled: boolean; move: (to: string) => void }) {
+function MoveMenu({
+  items,
+  disabled,
+  move,
+}: {
+  items: { to: string; text: string; allowed: boolean; reason: string; breaks: number }[];
+  disabled: boolean;
+  move: (to: string) => void;
+}) {
   const [menu, setMenu] = useState<MenuState>(SHUT);
   const enabled = items.map(() => !disabled);
-  const pick = (i: number) => { setMenu(SHUT); move(items[i].to); };
+  const pick = (i: number) => {
+    setMenu(SHUT);
+    move(items[i].to);
+  };
   const onKeyDown = (e: React.KeyboardEvent) => {
     const step = menuKey(menu, e.key, enabled);
     if (!step.handled && step.state === menu) return;
-    if (step.handled) { e.preventDefault(); e.stopPropagation(); }
+    if (step.handled) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     setMenu(step.state);
     if (step.pick !== null) pick(step.pick);
   };
@@ -322,24 +711,56 @@ function MoveMenu({ items, disabled, move }: { items: { to: string; text: string
     <div className="mv" onKeyDown={onKeyDown}>
       <div className="mvmenu" role="menu" hidden={!menu.open}>
         {items.map((it, i) => (
-          <div key={it.to} role="menuitem" className={`${!it.allowed ? "guard" : it.breaks ? "warn" : "ok"}${i === menu.on ? " on" : ""}`} aria-disabled={disabled} title={it.allowed ? undefined : it.reason}
-            onMouseMove={() => setMenu((m) => m.open && m.on === i ? m : { open: true, on: i })} onClick={(e) => { e.stopPropagation(); if (!disabled) pick(i); }}>
-            <span className="g">{!it.allowed ? "⊘" : it.breaks ? "⚠" : "→"}</span>{it.text}
-            {it.breaks > 0 && <span className="n">· breaks {it.breaks} {it.breaks === 1 ? "rule" : "rules"}</span>}
+          <div
+            key={it.to}
+            role="menuitem"
+            className={`${!it.allowed ? "guard" : it.breaks ? "warn" : "ok"}${i === menu.on ? " on" : ""}`}
+            aria-disabled={disabled}
+            title={it.allowed ? undefined : it.reason}
+            onMouseMove={() => setMenu((m) => (m.open && m.on === i ? m : { open: true, on: i }))}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!disabled) pick(i);
+            }}
+          >
+            <span className="g">{!it.allowed ? "⊘" : it.breaks ? "⚠" : "→"}</span>
+            {it.text}
+            {it.breaks > 0 && (
+              <span className="n">
+                · breaks {it.breaks} {it.breaks === 1 ? "rule" : "rules"}
+              </span>
+            )}
           </div>
         ))}
       </div>
-      <button className="mvbtn" aria-haspopup="menu" aria-expanded={menu.open} disabled={disabled || !items.length}
+      <button
+        className="mvbtn"
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        disabled={disabled || !items.length}
         title={disabled ? "Finish editing before moving this task" : items.length ? undefined : "no moves from here"}
-        onClick={() => setMenu(menu.open ? SHUT : { open: true, on: 0 })}>Move to</button>
+        onClick={() => setMenu(menu.open ? SHUT : { open: true, on: 0 })}
+      >
+        Move to
+      </button>
     </div>
   );
 }
 
 const fromSnapshot = (task: KanbanTask): TaskRecord => ({
-  title: task.title, model: (task.model || null) as TaskRecord["model"], effort: (task.effort || null) as TaskRecord["effort"], priority: "", tier: "", labels: task.labels, milestone: task.milestone,
-  dependencies: task.dependencies, description: "", plan: "", notes: "",
-  acceptanceCriteria: task.acceptanceCriteria ?? [], definitionOfDone: task.definitionOfDone ?? [],
+  title: task.title,
+  model: (task.model || null) as TaskRecord["model"],
+  effort: (task.effort || null) as TaskRecord["effort"],
+  priority: "",
+  tier: "",
+  labels: task.labels,
+  milestone: task.milestone,
+  dependencies: task.dependencies,
+  description: "",
+  plan: "",
+  notes: "",
+  acceptanceCriteria: task.acceptanceCriteria ?? [],
+  definitionOfDone: task.definitionOfDone ?? [],
 });
 
 const CHECKLIST_FIELDS = ["acceptanceCriteria", "definitionOfDone"] as const;
@@ -349,7 +770,7 @@ export function TaskView(p: TaskViewProps) {
   const phone = usePhone();
   const stacked = useMedia(STACKED);
   const opened = p.record ?? fromSnapshot(p.task);
-  const [editing, setEditing] = useState<Section | null>(p.record ? p.initialEditing ?? null : null);
+  const [editing, setEditing] = useState<Section | null>(p.record ? (p.initialEditing ?? null) : null);
   const [seenRecord, setSeenRecord] = useState(p.record);
   const [base, setBase] = useState<TaskRecord>(opened);
   const [draft, setDraft] = useState<TaskRecord>(opened);
@@ -374,10 +795,18 @@ export function TaskView(p: TaskViewProps) {
   const { roles } = p;
   const canEdit = Boolean(p.record);
   const change = (field: TaskField, value: TaskRecord[TaskField]) => {
-    setDraft((record) => ({ ...record, [field]: value } as TaskRecord));
-    setInvalid((fields) => { const next = new Set(fields); next.delete(field); return next; });
+    setDraft((record) => ({ ...record, [field]: value }) as TaskRecord);
+    setInvalid((fields) => {
+      const next = new Set(fields);
+      next.delete(field);
+      return next;
+    });
   };
-  const fp = (field: TaskField, section: Section = field as Section): FieldProps => ({ field, editing: editing === section, bad: invalid.has(field) });
+  const fp = (field: TaskField, section: Section = field as Section): FieldProps => ({
+    field,
+    editing: editing === section,
+    bad: invalid.has(field),
+  });
 
   // A record can arrive after the snapshot-sized modal opened. Adjust this form before that render completes.
   if (p.record !== seenRecord && !editing) {
@@ -409,33 +838,41 @@ export function TaskView(p: TaskViewProps) {
     setDraft(base);
     setEditing(null);
   }, [base, clear]);
-  const commit = useCallback(async (section: Section, next: TaskRecord, notes: Record<number, string>) => {
-    if (writing) return;
-    setWriting(true);
-    setWriteRefusal(null);
-    const result = await saveSection(p.task.id, section, base, next, notes, undefined, planReason);
-    setWriting(false);
-    if (result.ok) {
-      // an added row has no number until the board gives it one, so a later save would send it as new again
-      const saved = result.changed.length && unnumbered(result.record) ? await fetchRecord(p.task.id, undefined, roles) ?? result.record : result.record;
-      clear();
-      setBase(saved);
-      setDraft(saved);
-      setEditing(null);
-      setToast(result.changed.length ? `✓ Saved ${SECTION_NAMES[section]}` : "Nothing changed");
-      if (result.changed.length) p.onSaved?.(saved, result.changed);
-    } else if ("missingEvidence" in result) {
-      setTried(new Set(result.missingEvidence));
-      setInvalid(new Set(["acceptanceCriteria"]));
-    } else {
-      setInvalid(new Set(result.fields));
-      // a refused label draws under Add label, where the operator can fix it
-      if (section === "details" && result.fields.includes("labels")) setLabelRefusal(result.reason);
-      else setWriteRefusal({ reason: result.reason, skill: result.skill });
-    }
-  }, [base, clear, p, planReason, roles, writing]);
+  const commit = useCallback(
+    async (section: Section, next: TaskRecord, notes: Record<number, string>) => {
+      if (writing) return;
+      setWriting(true);
+      setWriteRefusal(null);
+      const result = await saveSection(p.task.id, section, base, next, notes, undefined, planReason);
+      setWriting(false);
+      if (result.ok) {
+        // an added row has no number until the board gives it one, so a later save would send it as new again
+        const saved =
+          result.changed.length && unnumbered(result.record)
+            ? ((await fetchRecord(p.task.id, undefined, roles)) ?? result.record)
+            : result.record;
+        clear();
+        setBase(saved);
+        setDraft(saved);
+        setEditing(null);
+        setToast(result.changed.length ? `✓ Saved ${SECTION_NAMES[section]}` : "Nothing changed");
+        if (result.changed.length) p.onSaved?.(saved, result.changed);
+      } else if ("missingEvidence" in result) {
+        setTried(new Set(result.missingEvidence));
+        setInvalid(new Set(["acceptanceCriteria"]));
+      } else {
+        setInvalid(new Set(result.fields));
+        // a refused label draws under Add label, where the operator can fix it
+        if (section === "details" && result.fields.includes("labels")) setLabelRefusal(result.reason);
+        else setWriteRefusal({ reason: result.reason, skill: result.skill });
+      }
+    },
+    [base, clear, p, planReason, roles, writing],
+  );
   const typed = pending.trim();
-  const typedError = typed ? labelRuleError(typed) || (draft.labels.includes(typed) ? `"${typed}" is already on this task.` : "") : "";
+  const typedError = typed
+    ? labelRuleError(typed) || (draft.labels.includes(typed) ? `"${typed}" is already on this task.` : "")
+    : "";
   const addLabel = () => {
     if (!typed || typedError) return;
     change("labels", [...draft.labels, typed]);
@@ -493,241 +930,647 @@ export function TaskView(p: TaskViewProps) {
   const ev = (e: ActivityEvent) => (
     <div key={e.key} className="ev" data-kind={e.kind}>
       <span className="dot" />
-      <div className="hd"><span className="who">{e.who}</span><span>{fmtAt(e.at)}</span>
-        {e.ac !== undefined && <a className="tag" href={`#ac${e.ac}`} onClick={(event) => jump(event, e.ac!)}>AC #{e.ac}</a>}
-        {e.kind === "system" && <span>event</span>}</div>
-      <div className="bd"><Inline text={e.body} open={p.open} /></div>
-      {e.detail && <details className="out"><summary>output</summary><pre>{e.detail}</pre></details>}
+      <div className="hd">
+        <span className="who">{e.who}</span>
+        <span>{fmtAt(e.at)}</span>
+        {e.ac !== undefined && (
+          <a className="tag" href={`#ac${e.ac}`} onClick={(event) => jump(event, e.ac!)}>
+            AC #{e.ac}
+          </a>
+        )}
+        {e.kind === "system" && <span>event</span>}
+      </div>
+      <div className="bd">
+        <Inline text={e.body} open={p.open} />
+      </div>
+      {e.detail && (
+        <details className="out">
+          <summary>output</summary>
+          <pre>{e.detail}</pre>
+        </details>
+      )}
     </div>
   );
   const deps = dependencyRows(p.tasks, p.task, p.record?.follows ?? "");
   const listed = deps.parkedBy.length + deps.dependsOn.length + deps.holds.length + deps.follows.length;
-  const offered = [...columnsOf(roles), ...(roles.done ? [roles.done] : [])].filter((c) => c in p.task.moves).map((c) => {
-    const verdict = asOperator(p.task.moves[c]);
-    return { to: c, text: names[c] ?? c, allowed: verdict.allowed, reason: verdict.reason ?? "", breaks: warnsOf(p.task, c).length };
-  });
+  const offered = [...columnsOf(roles), ...(roles.done ? [roles.done] : [])]
+    .filter((c) => c in p.task.moves)
+    .map((c) => {
+      const verdict = asOperator(p.task.moves[c]);
+      return {
+        to: c,
+        text: names[c] ?? c,
+        allowed: verdict.allowed,
+        reason: verdict.reason ?? "",
+        breaks: warnsOf(p.task, c).length,
+      };
+    });
   const startVisible = startLane(p.task, roles) && !p.claiming;
   const working = roles.working ? p.task.moves[roles.working] : undefined;
   const unavailable = p.saving || writing;
   const [copied, setCopied] = useState(false);
   const [freezing, setFreezing] = useState(false);
   const [freezeWhy, setFreezeWhy] = useState("");
-  const copy = () => void copyToClipboard(p.task.id).then((ok) => {
-    if (!ok) return;
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  });
+  const copy = () =>
+    void copyToClipboard(p.task.id).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
   // the listener stays put while the modal is open: one swapped out mid-dispatch, as a host's redraw for an earlier listener would, never hears that key
-  const closeOnKey = useEffectEvent((event: KeyboardEvent) => !event.defaultPrevented && closesOnKey(event.key, editing !== null) && p.close());
+  const closeOnKey = useEffectEvent(
+    (event: KeyboardEvent) => !event.defaultPrevented && closesOnKey(event.key, editing !== null) && p.close(),
+  );
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => closeOnKey(event);
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, []);
 
-  const pen = (section: Section) => canEdit && editing !== section && (
-    <button className="pen" title={`Edit ${SECTION_NAMES[section]}`} aria-label={`Edit ${SECTION_NAMES[section]}`} onClick={() => edit(section)}>✎ Edit</button>
-  );
+  const pen = (section: Section) =>
+    canEdit &&
+    editing !== section && (
+      <button
+        className="pen"
+        title={`Edit ${SECTION_NAMES[section]}`}
+        aria-label={`Edit ${SECTION_NAMES[section]}`}
+        onClick={() => edit(section)}
+      >
+        ✎ Edit
+      </button>
+    );
   const bar = (
     <div className="edbar">
       <span className="k">Ctrl+Enter saves · Esc cancels</span>
-      <button className="cancelbtn" onClick={cancel}>Cancel</button>
-      <button className="savebtn" disabled={writing} onClick={save}>Save</button>
+      <button className="cancelbtn" onClick={cancel}>
+        Cancel
+      </button>
+      <button className="savebtn" disabled={writing} onClick={save}>
+        Save
+      </button>
     </div>
   );
   /** One editable section: its heading with the ✎, the body, and while it is the open one an outline and the bar. */
   const sec = (section: Section, name: string, body: ReactNode, count?: string, rail = false, after?: ReactNode) => (
     <section className={`sec${rail ? " rs" : ""}${editing === section ? " on" : ""}`}>
-      <div className="sh"><span className="t">{name}</span>{after}{count && <span className="n">{count}</span>}{pen(section)}</div>
+      <div className="sh">
+        <span className="t">{name}</span>
+        {after}
+        {count && <span className="n">{count}</span>}
+        {pen(section)}
+      </div>
       {body}
       {editing === section && bar}
     </section>
   );
-  const checks = (section: typeof CHECKLIST_FIELDS[number], name: string) => {
+  const checks = (section: (typeof CHECKLIST_FIELDS)[number], name: string) => {
     const items = draft[section];
-    return sec(section, name, <Checks name={name} field={section} items={items} editing={editing === section} bad={invalid.has(section)}
-      wasChecked={new Set(base[section].filter((i) => i.checked).map((i) => i.n))} evidence={evidence} tried={tried} change={(value) => change(section, value)}
-      setEvidence={(n, value) => setEvidence((all) => ({ ...all, [n]: value }))} open={p.open} />,`${items.filter((i) => i.checked).length}/${items.length}`);
+    return sec(
+      section,
+      name,
+      <Checks
+        name={name}
+        field={section}
+        items={items}
+        editing={editing === section}
+        bad={invalid.has(section)}
+        wasChecked={new Set(base[section].filter((i) => i.checked).map((i) => i.n))}
+        evidence={evidence}
+        tried={tried}
+        change={(value) => change(section, value)}
+        setEvidence={(n, value) => setEvidence((all) => ({ ...all, [n]: value }))}
+        open={p.open}
+      />,
+      `${items.filter((i) => i.checked).length}/${items.length}`,
+    );
   };
   // A section the record has yet to fill: a placeholder while it loads, nothing once the read failed.
-  const loading = (name: string) => p.readNote ? null : <section className="sec skel" aria-label={name}><div className="sh"><span className="t">{name}</span></div><div className="bar" /><div className="bar short" /></section>;
+  const loading = (name: string) =>
+    p.readNote ? null : (
+      <section className="sec skel" aria-label={name}>
+        <div className="sh">
+          <span className="t">{name}</span>
+        </div>
+        <div className="bar" />
+        <div className="bar short" />
+      </section>
+    );
   // The plan heading's count of rewrites after work began, which scrolls to Activity where the reasons are.
   const revisions = p.detail?.planRevisions;
   const revised = !!revisions && (
-    <a className="rev" href="#activity" onClick={(e) => { e.preventDefault(); document.getElementById("activity")?.scrollIntoView({ block: "start" }); }}>{"revised " + revisions + "×"}</a>
+    <a
+      className="rev"
+      href="#activity"
+      onClick={(e) => {
+        e.preventDefault();
+        document.getElementById("activity")?.scrollIntoView({ block: "start" });
+      }}
+    >
+      {"revised " + revisions + "×"}
+    </a>
   );
   const prose = (section: "plan" | "notes", name: string) => {
     const shown = section === "notes" ? taskBody(draft).notes : draft.plan;
     // An empty plan has no section to show: only an entry point to write one.
-    if (section === "plan" && editing !== section && !shown.trim()) return canEdit ? <button className="addbtn" onClick={() => edit(section)}>+ Add plan</button> : null;
+    if (section === "plan" && editing !== section && !shown.trim())
+      return canEdit ? (
+        <button className="addbtn" onClick={() => edit(section)}>
+          + Add plan
+        </button>
+      ) : null;
     // Rewriting a plan that exists asks why: once work has begun the board records the reason as a plan revision and refuses the edit without one.
     const asksWhy = section === "plan" && base.plan.trim() !== "";
-    return sec(section, name, editing === section
-      ? <>
-          <Txt {...fp(section)} value={draft[section]} label={name} long focus onChange={(value) => change(section, value)} />
-          {asksWhy && <input className={fieldClass("fv reason", true, false)} type="text" value={planReason} placeholder="Why is the plan changing? (required once work has begun)"
-            aria-label="Reason for revising the plan" onChange={(e) => setPlanReason(e.currentTarget.value)} />}
+    return sec(
+      section,
+      name,
+      editing === section ? (
+        <>
+          <Txt
+            {...fp(section)}
+            value={draft[section]}
+            label={name}
+            long
+            focus
+            onChange={(value) => change(section, value)}
+          />
+          {asksWhy && (
+            <input
+              className={fieldClass("fv reason", true, false)}
+              type="text"
+              value={planReason}
+              placeholder="Why is the plan changing? (required once work has begun)"
+              aria-label="Reason for revising the plan"
+              onChange={(e) => setPlanReason(e.currentTarget.value)}
+            />
+          )}
         </>
-      : shown.trim() ? <Md text={shown} open={p.open} /> : <span className="none">—</span>, undefined, false, section === "plan" && revised);
+      ) : shown.trim() ? (
+        <Md text={shown} open={p.open} />
+      ) : (
+        <span className="none">—</span>
+      ),
+      undefined,
+      false,
+      section === "plan" && revised,
+    );
   };
-  const row = (name: string, value: ReactNode, className?: string) => <tr key={name} className={className}><td>{name}</td><td>{value}</td></tr>;
-  const tab = (on: boolean, text: string) => <button role="tab" aria-selected={preview === on} className={preview === on ? "on" : ""} onClick={() => setPreview(on)}>{text}</button>;
+  const row = (name: string, value: ReactNode, className?: string) => (
+    <tr key={name} className={className}>
+      <td>{name}</td>
+      <td>{value}</td>
+    </tr>
+  );
+  const tab = (on: boolean, text: string) => (
+    <button
+      role="tab"
+      aria-selected={preview === on}
+      className={preview === on ? "on" : ""}
+      onClick={() => setPreview(on)}
+    >
+      {text}
+    </button>
+  );
 
   const rail = (
     <div key="rail" className="tvcol tvrail">
       {p.refusal}
       {p.startNote}
       <RailSection name="Status">
-        <div className="row"><LanePill lane={p.task.lane} role={roleOf(roles, p.task.lane)} name={p.lane} small />{p.task.entered > 0 && <span className="k">{`for ${ago(p.now - p.task.entered)}`}</span>}</div>
-        {p.stack && <table className="props"><tbody><tr className="ro"><td>waiting stack</td><td className="stacklist">{p.stack}</td></tr></tbody></table>}
-      </RailSection>
-      <RailSection name="Session"><SessionRows session={sessionOf(p.task, p.record, p.now, unheldLane(p.task, roles))} assignee={p.task.assignee} worked={p.task.lane === roles.working} startLane={startLane(p.task, roles)} /></RailSection>
-      {criteria.length > 0 && <RailSection name="Start Criteria" count={`${metCount(criteria)}/${criteria.length} met`}><StartCriteria criteria={criteria} now={p.now} /></RailSection>}
-      <RailSection name="Pull requests" count={p.task.prs.length + unlistedPulls(p.task, ciHistory(p.task)).length}><PullRows task={p.task} /></RailSection>
-      <RailSection name="Spend"><SpendRail key={p.task.id} task={p.task.id} spend={p.spend} /></RailSection>
-      {p.task.labels.includes(INCIDENT_LABEL) && p.detail?.rel.incident && <IncidentSection incident={p.detail.rel.incident} tasks={p.tasks} names={names} roles={roles} open={p.open} />}
-      {listed > 0 && <RailSection name="Dependencies" count={listed + deps.more}>
-        <div className="deps">
-          {deps.parkedBy.map((park) => <Fragment key={park.id}>
-            <div className="lb">⚡ Parked by {park.source}</div>
-            <Box><DepRows rows={[park]} names={names} roles={roles} open={p.open} /></Box>
-          </Fragment>)}
-          {deps.dependsOn.length > 0 && <>
-            <div className="lb">Depends on</div>
-            <Box><DepRows rows={deps.dependsOn} names={names} roles={roles} open={p.open} /></Box>
-          </>}
-          {deps.follows.length > 0 && <>
-            <div className="lb">Follows</div>
-            <Box><DepRows rows={deps.follows} names={names} roles={roles} open={p.open} /></Box>
-          </>}
-          {deps.holds.length > 0 && <>
-            <div className="lb">Holds</div>
-            <Box><DepRows rows={deps.holds} names={names} roles={roles} open={p.open} /></Box>
-            {deps.more > 0 && <div className="k">+{deps.more} more</div>}
-          </>}
+        <div className="row">
+          <LanePill lane={p.task.lane} role={roleOf(roles, p.task.lane)} name={p.lane} small />
+          {p.task.entered > 0 && <span className="k">{`for ${ago(p.now - p.task.entered)}`}</span>}
         </div>
-      </RailSection>}
-      {docs.length > 0 && <RailSection name="Docs" count={docs.length}>
-        <DocRows links={docs} reading={readDoc?.id ?? null} open={(doc) => setReading({ task: p.task.id, doc })} />
-      </RailSection>}
-      {sec("details", "Details", (() => {
-        const live = editing === "details";
-        const { area, chips } = detailFields(draft.labels);
-        const labelFp = { ...fp("labels", "details"), bad: false };
-        // the Area choices scan every task on the board: read only once the field is editable, not on every draw of the modal
-        const areas = live ? [...new Set([...p.tasks.map((t) => detailFields(t.labels).area), area])].filter(Boolean).sort() : [];
-        const pick = (name: "kind" | "size" | "model" | "effort") => (
-          <Select {...fp(name, "details")} label={name[0].toUpperCase() + name.slice(1)} value={String(draft[name] ?? "")}
-            options={[["", "—"], ...FIELD_VALUES[name].map((v): [string, string] => [String(v), String(v)])]}
-            onChange={(value) => change(name, FIELD_VALUES[name].find((v) => String(v) === value) ?? null)} />
-        );
-        const note = typedError || labelRefusal;
-        return (
-          <table className="props"><tbody>
-            {row("kind", live ? pick("kind") : draft.kind || "—")}
-            {row("size", live ? pick("size") : draft.size ? <span className="sz">{draft.size}</span> : "—")}
-            {row("area", live ? <Select {...labelFp} label="Area" value={area} options={[["", "—"], ...areas.map((v): [string, string] => [v, v])]} onChange={(value) => change("labels", setArea(draft.labels, value))} /> : area || "—")}
-            {row("tier", live ? <Select {...fp("tier", "details")} label="Tier" value={draft.tier === "regression" ? "regression" : ""} options={TIERS} onChange={(value) => change("tier", value)} /> : draft.tier || "standard")}
-            {row("model", live ? pick("model") : draft.model || "—")}
-            {row("effort", live ? pick("effort") : draft.effort || "—")}
-            {!live && draft.type && row("type", draft.type)}
-            {row("labels", live ? <>
-              <div className={fieldClass("fv chips", true, Boolean(note))}>
-                {chips.map((v) => <Chip key={v} value={v} remove={(value) => change("labels", draft.labels.filter((label) => label !== value))} />)}
-                <input className="chipinput" placeholder="add label" aria-label="Add label" value={pending}
-                  onChange={(e) => { setPending(e.currentTarget.value); setLabelRefusal(""); }}
-                  onKeyDown={(e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); addLabel(); } }} />
-              </div>
-              <div className={`rule${note ? " err" : ""}`} role="status">{note || LABEL_RULE}</div>
-            </> : <ChipList values={chips} />, "sep")}
-            {row("milestone", live ? <Select {...fp("milestone", "details")} label="Milestone" value={draft.milestone} options={[["", "—"], ...p.milestones.map((v): [string, string] => [v, v])]} onChange={(value) => change("milestone", value)} /> : draft.milestone || "—")}
-            {!live && row("created", <span className="k">{p.task.created ? `${ago(p.now - p.task.created)} ago` : "—"}</span>)}
-          </tbody></table>
-        );
-      })(), undefined, true)}
+        {p.stack && (
+          <table className="props">
+            <tbody>
+              <tr className="ro">
+                <td>waiting stack</td>
+                <td className="stacklist">{p.stack}</td>
+              </tr>
+            </tbody>
+          </table>
+        )}
+      </RailSection>
+      <RailSection name="Session">
+        <SessionRows
+          session={sessionOf(p.task, p.record, p.now, unheldLane(p.task, roles))}
+          assignee={p.task.assignee}
+          worked={p.task.lane === roles.working}
+          startLane={startLane(p.task, roles)}
+        />
+      </RailSection>
+      {criteria.length > 0 && (
+        <RailSection name="Start Criteria" count={`${metCount(criteria)}/${criteria.length} met`}>
+          <StartCriteria criteria={criteria} now={p.now} />
+        </RailSection>
+      )}
+      <RailSection name="Pull requests" count={p.task.prs.length + unlistedPulls(p.task, ciHistory(p.task)).length}>
+        <PullRows task={p.task} />
+      </RailSection>
+      <RailSection name="Spend">
+        <SpendRail key={p.task.id} task={p.task.id} spend={p.spend} />
+      </RailSection>
+      {p.task.labels.includes(INCIDENT_LABEL) && p.detail?.rel.incident && (
+        <IncidentSection incident={p.detail.rel.incident} tasks={p.tasks} names={names} roles={roles} open={p.open} />
+      )}
+      {listed > 0 && (
+        <RailSection name="Dependencies" count={listed + deps.more}>
+          <div className="deps">
+            {deps.parkedBy.map((park) => (
+              <Fragment key={park.id}>
+                <div className="lb">⚡ Parked by {park.source}</div>
+                <Box>
+                  <DepRows rows={[park]} names={names} roles={roles} open={p.open} />
+                </Box>
+              </Fragment>
+            ))}
+            {deps.dependsOn.length > 0 && (
+              <>
+                <div className="lb">Depends on</div>
+                <Box>
+                  <DepRows rows={deps.dependsOn} names={names} roles={roles} open={p.open} />
+                </Box>
+              </>
+            )}
+            {deps.follows.length > 0 && (
+              <>
+                <div className="lb">Follows</div>
+                <Box>
+                  <DepRows rows={deps.follows} names={names} roles={roles} open={p.open} />
+                </Box>
+              </>
+            )}
+            {deps.holds.length > 0 && (
+              <>
+                <div className="lb">Holds</div>
+                <Box>
+                  <DepRows rows={deps.holds} names={names} roles={roles} open={p.open} />
+                </Box>
+                {deps.more > 0 && <div className="k">+{deps.more} more</div>}
+              </>
+            )}
+          </div>
+        </RailSection>
+      )}
+      {docs.length > 0 && (
+        <RailSection name="Docs" count={docs.length}>
+          <DocRows links={docs} reading={readDoc?.id ?? null} open={(doc) => setReading({ task: p.task.id, doc })} />
+        </RailSection>
+      )}
+      {sec(
+        "details",
+        "Details",
+        (() => {
+          const live = editing === "details";
+          const { area, chips } = detailFields(draft.labels);
+          const labelFp = { ...fp("labels", "details"), bad: false };
+          // the Area choices scan every task on the board: read only once the field is editable, not on every draw of the modal
+          const areas = live
+            ? [...new Set([...p.tasks.map((t) => detailFields(t.labels).area), area])].filter(Boolean).sort()
+            : [];
+          const pick = (name: "kind" | "size" | "model" | "effort") => (
+            <Select
+              {...fp(name, "details")}
+              label={name[0].toUpperCase() + name.slice(1)}
+              value={String(draft[name] ?? "")}
+              options={[["", "—"], ...FIELD_VALUES[name].map((v): [string, string] => [String(v), String(v)])]}
+              onChange={(value) => change(name, FIELD_VALUES[name].find((v) => String(v) === value) ?? null)}
+            />
+          );
+          const note = typedError || labelRefusal;
+          return (
+            <table className="props">
+              <tbody>
+                {row("kind", live ? pick("kind") : draft.kind || "—")}
+                {row("size", live ? pick("size") : draft.size ? <span className="sz">{draft.size}</span> : "—")}
+                {row(
+                  "area",
+                  live ? (
+                    <Select
+                      {...labelFp}
+                      label="Area"
+                      value={area}
+                      options={[["", "—"], ...areas.map((v): [string, string] => [v, v])]}
+                      onChange={(value) => change("labels", setArea(draft.labels, value))}
+                    />
+                  ) : (
+                    area || "—"
+                  ),
+                )}
+                {row(
+                  "tier",
+                  live ? (
+                    <Select
+                      {...fp("tier", "details")}
+                      label="Tier"
+                      value={draft.tier === "regression" ? "regression" : ""}
+                      options={TIERS}
+                      onChange={(value) => change("tier", value)}
+                    />
+                  ) : (
+                    draft.tier || "standard"
+                  ),
+                )}
+                {row("model", live ? pick("model") : draft.model || "—")}
+                {row("effort", live ? pick("effort") : draft.effort || "—")}
+                {!live && draft.type && row("type", draft.type)}
+                {row(
+                  "labels",
+                  live ? (
+                    <>
+                      <div className={fieldClass("fv chips", true, Boolean(note))}>
+                        {chips.map((v) => (
+                          <Chip
+                            key={v}
+                            value={v}
+                            remove={(value) =>
+                              change(
+                                "labels",
+                                draft.labels.filter((label) => label !== value),
+                              )
+                            }
+                          />
+                        ))}
+                        <input
+                          className="chipinput"
+                          placeholder="add label"
+                          aria-label="Add label"
+                          value={pending}
+                          onChange={(e) => {
+                            setPending(e.currentTarget.value);
+                            setLabelRefusal("");
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
+                              e.preventDefault();
+                              addLabel();
+                            }
+                          }}
+                        />
+                      </div>
+                      <div className={`rule${note ? " err" : ""}`} role="status">
+                        {note || LABEL_RULE}
+                      </div>
+                    </>
+                  ) : (
+                    <ChipList values={chips} />
+                  ),
+                  "sep",
+                )}
+                {row(
+                  "milestone",
+                  live ? (
+                    <Select
+                      {...fp("milestone", "details")}
+                      label="Milestone"
+                      value={draft.milestone}
+                      options={[["", "—"], ...p.milestones.map((v): [string, string] => [v, v])]}
+                      onChange={(value) => change("milestone", value)}
+                    />
+                  ) : (
+                    draft.milestone || "—"
+                  ),
+                )}
+                {!live &&
+                  row(
+                    "created",
+                    <span className="k">{p.task.created ? `${ago(p.now - p.task.created)} ago` : "—"}</span>,
+                  )}
+              </tbody>
+            </table>
+          );
+        })(),
+        undefined,
+        true,
+      )}
     </div>
   );
 
   return (
     <RepoBase.Provider value={repoBase(p.task.prs)}>
-    <div id="kbm" onClick={(event) => onScrim(event.target, event.currentTarget) && p.close()}>
-      <div className="modal tv" role="dialog" aria-label={`${p.task.id} ${base.title}`} aria-busy={!p.readNote && (!p.record || Boolean(p.reading))}>
-        <div className="tvhead">
-          <div className="tvmeta">
-            {/* as wide as the id or "Copied", whichever is longer, so copying moves nothing after it */}
-            <button type="button" className={`tid${copied ? " ok" : ""}`} style={{ minWidth: `calc(${Math.max(p.task.id.length, "Copied".length)} * (1ch + .02em))` }} title={`Copy ${p.task.id}`} aria-label={`Copy ${p.task.id}`} onClick={copy}>{copied ? "Copied" : p.task.id}</button>
-            <LanePill lane={p.task.lane} role={roleOf(roles, p.task.lane)} name={p.lane} />
-            {p.saving && <span className="k">saving</span>}
-            {p.task.frozen && <span className="frozenote">❄ {frozenNote(p.task.frozen)}</span>}
-            {phone ? <span className="off" aria-disabled="true" title="Star Map is desktop-only">Open in Star Map ↗</span> : <a href="/" onClick={(e) => { e.preventDefault(); p.starMap(); }}>Open in Star Map ↗</a>}
-            <div className="acts">
-              {startVisible && <button className="startbtn" disabled={!startable(p.task, roles) || unavailable}
-                title={startable(p.task, roles) ? undefined : working?.reason}
-                onClick={p.start}>▶ Start session</button>}
-              <MoveMenu items={offered} disabled={unavailable} move={p.move} />
-              <button className="hidebtn" onClick={p.hide}>Hide task</button>
-              {p.freeze && (p.task.frozen
-                ? <button className="frzbtn" onClick={() => p.freeze!(null)}>Unfreeze</button>
-                : freezing
-                  ? <form className="frzform" onSubmit={(e) => { e.preventDefault(); p.freeze!(freezeWhy.trim()); setFreezing(false); setFreezeWhy(""); }}>
-                    <input type="text" value={freezeWhy} placeholder="Why freeze it?" aria-label="Reason for freezing" autoFocus onChange={(e) => setFreezeWhy(e.currentTarget.value)} />
-                    <button type="submit" className="frzbtn" disabled={!freezeWhy.trim()}>Freeze</button>
-                    <button type="button" className="frzbtn" onClick={() => setFreezing(false)}>Cancel</button>
-                  </form>
-                  : <button className="frzbtn" onClick={() => setFreezing(true)}>Freeze…</button>)}
-              <button className="archbtn" onClick={p.archive}>Archive…</button>
-              <button className="tvx" onClick={p.close} aria-label="Close">✕</button>
+      <div id="kbm" onClick={(event) => onScrim(event.target, event.currentTarget) && p.close()}>
+        <div
+          className="modal tv"
+          role="dialog"
+          aria-label={`${p.task.id} ${base.title}`}
+          aria-busy={!p.readNote && (!p.record || Boolean(p.reading))}
+        >
+          <div className="tvhead">
+            <div className="tvmeta">
+              {/* as wide as the id or "Copied", whichever is longer, so copying moves nothing after it */}
+              <button
+                type="button"
+                className={`tid${copied ? " ok" : ""}`}
+                style={{ minWidth: `calc(${Math.max(p.task.id.length, "Copied".length)} * (1ch + .02em))` }}
+                title={`Copy ${p.task.id}`}
+                aria-label={`Copy ${p.task.id}`}
+                onClick={copy}
+              >
+                {copied ? "Copied" : p.task.id}
+              </button>
+              <LanePill lane={p.task.lane} role={roleOf(roles, p.task.lane)} name={p.lane} />
+              {p.saving && <span className="k">saving</span>}
+              {p.task.frozen && <span className="frozenote">❄ {frozenNote(p.task.frozen)}</span>}
+              {phone ? (
+                <span className="off" aria-disabled="true" title="Star Map is desktop-only">
+                  Open in Star Map ↗
+                </span>
+              ) : (
+                <a
+                  href="/"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    p.starMap();
+                  }}
+                >
+                  Open in Star Map ↗
+                </a>
+              )}
+              <div className="acts">
+                {startVisible && (
+                  <button
+                    className="startbtn"
+                    disabled={!startable(p.task, roles) || unavailable}
+                    title={startable(p.task, roles) ? undefined : working?.reason}
+                    onClick={p.start}
+                  >
+                    ▶ Start session
+                  </button>
+                )}
+                <MoveMenu items={offered} disabled={unavailable} move={p.move} />
+                <button className="hidebtn" onClick={p.hide}>
+                  Hide task
+                </button>
+                {p.freeze &&
+                  (p.task.frozen ? (
+                    <button className="frzbtn" onClick={() => p.freeze!(null)}>
+                      Unfreeze
+                    </button>
+                  ) : freezing ? (
+                    <form
+                      className="frzform"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        p.freeze!(freezeWhy.trim());
+                        setFreezing(false);
+                        setFreezeWhy("");
+                      }}
+                    >
+                      <input
+                        type="text"
+                        value={freezeWhy}
+                        placeholder="Why freeze it?"
+                        aria-label="Reason for freezing"
+                        autoFocus
+                        onChange={(e) => setFreezeWhy(e.currentTarget.value)}
+                      />
+                      <button type="submit" className="frzbtn" disabled={!freezeWhy.trim()}>
+                        Freeze
+                      </button>
+                      <button type="button" className="frzbtn" onClick={() => setFreezing(false)}>
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    <button className="frzbtn" onClick={() => setFreezing(true)}>
+                      Freeze…
+                    </button>
+                  ))}
+                <button className="archbtn" onClick={p.archive}>
+                  Archive…
+                </button>
+                <button className="tvx" onClick={p.close} aria-label="Close">
+                  ✕
+                </button>
+              </div>
+            </div>
+            <div className={`titlerow${editing === "title" ? " on" : ""}`}>
+              <Txt
+                {...fp("title")}
+                value={draft.title}
+                label="Title"
+                className="title"
+                focus
+                onChange={(value) => change("title", value)}
+              />
+              {pen("title")}
+              {editing === "title" && bar}
             </div>
           </div>
-          <div className={`titlerow${editing === "title" ? " on" : ""}`}>
-            <Txt {...fp("title")} value={draft.title} label="Title" className="title" focus onChange={(value) => change("title", value)} />
-            {pen("title")}
-            {editing === "title" && bar}
-          </div>
-        </div>
-        {p.readNote && <div className="tvnote">{p.readNote}</div>}
-        <div className="tvbody">
-          {stacked && rail}
-          <div key="left" className="tvcol tvleft">
-            {readDoc ? <DocReader link={readDoc} milestone={milestone} back={() => setReading(null)} open={p.open} /> : <>
-            {writeRefusal && <div className="editrefusal"><b>Save refused.</b> {writeRefusal.reason}{writeRefusal.skill && <div>Required skill: <code>{writeRefusal.skill}</code></div>}</div>}
-            {p.record ? sec("description", "Description", editing === "description" ? <>
-              <div className="tabs" role="tablist">{tab(false, "Write")}{tab(true, "Preview")}<span className="k">Markdown</span></div>
-              {preview ? <Md text={draft.description} className="md prev" drawn={criteria.length > 0} open={p.open} /> : <Txt {...fp("description")} value={draft.description} label="Description" long focus onChange={(value) => change("description", value)} />}
-            </> : <Md text={taskBody(draft).description} drawn={criteria.length > 0} folds open={p.open} />) : loading("Description")}
-            {p.record || p.task.acceptanceCriteria ? checks("acceptanceCriteria", "Acceptance criteria") : loading("Acceptance criteria")}
-            {p.record ? prose("plan", "Implementation plan") : loading("Implementation plan")}
-            {p.record ? prose("notes", "Notes") : loading("Notes")}
-            <section className="sec" id="activity">
-              <div className="sh"><span className="t">Activity</span>{activity.length > 0 && <span className="n">{activity.length}</span>}</div>
-              {activity.length > 0 && <div className="acts2">{activity.map(ev)}</div>}
-              {machines.map((m) => (
-                <details key={m.machine} className="mgroup">
-                  <summary><span className="who">{m.machine}</span><span className="n">{m.steps.length}</span>
-                    <span className="st">{m.state.replace(/_/g, " ")}</span><span>{fmtAt(m.at)}</span></summary>
-                  <div className="acts2">{m.steps.map(ev)}</div>
-                </details>
-              ))}
-              {activity.length === 0 && machines.length === 0 && <span className="none">No activity yet</span>}
-            </section>
-            <section className="sec" id="comments">
-              <div className="sh"><span className="t">Comments</span>{comments.length > 0 && <span className="n">{comments.length}</span>}</div>
-              {comments.length > 0 && <div className="acts2">{comments.map(ev)}</div>}
-              {canEdit && (
-                <div className="compose">
-                  <textarea aria-label="Add a comment" placeholder="Add a comment" value={comment} onChange={(e) => setComment(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void post(); } }} />
-                  <button disabled={!comment.trim() || posting} onClick={() => void post()}>Comment</button>
-                </div>
+          {p.readNote && <div className="tvnote">{p.readNote}</div>}
+          <div className="tvbody">
+            {stacked && rail}
+            <div key="left" className="tvcol tvleft">
+              {readDoc ? (
+                <DocReader link={readDoc} milestone={milestone} back={() => setReading(null)} open={p.open} />
+              ) : (
+                <>
+                  {writeRefusal && (
+                    <div className="editrefusal">
+                      <b>Save refused.</b> {writeRefusal.reason}
+                      {writeRefusal.skill && (
+                        <div>
+                          Required skill: <code>{writeRefusal.skill}</code>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {p.record
+                    ? sec(
+                        "description",
+                        "Description",
+                        editing === "description" ? (
+                          <>
+                            <div className="tabs" role="tablist">
+                              {tab(false, "Write")}
+                              {tab(true, "Preview")}
+                              <span className="k">Markdown</span>
+                            </div>
+                            {preview ? (
+                              <Md
+                                text={draft.description}
+                                className="md prev"
+                                drawn={criteria.length > 0}
+                                open={p.open}
+                              />
+                            ) : (
+                              <Txt
+                                {...fp("description")}
+                                value={draft.description}
+                                label="Description"
+                                long
+                                focus
+                                onChange={(value) => change("description", value)}
+                              />
+                            )}
+                          </>
+                        ) : (
+                          <Md text={taskBody(draft).description} drawn={criteria.length > 0} folds open={p.open} />
+                        ),
+                      )
+                    : loading("Description")}
+                  {p.record || p.task.acceptanceCriteria
+                    ? checks("acceptanceCriteria", "Acceptance criteria")
+                    : loading("Acceptance criteria")}
+                  {p.record ? prose("plan", "Implementation plan") : loading("Implementation plan")}
+                  {p.record ? prose("notes", "Notes") : loading("Notes")}
+                  <section className="sec" id="activity">
+                    <div className="sh">
+                      <span className="t">Activity</span>
+                      {activity.length > 0 && <span className="n">{activity.length}</span>}
+                    </div>
+                    {activity.length > 0 && <div className="acts2">{activity.map(ev)}</div>}
+                    {machines.map((m) => (
+                      <details key={m.machine} className="mgroup">
+                        <summary>
+                          <span className="who">{m.machine}</span>
+                          <span className="n">{m.steps.length}</span>
+                          <span className="st">{m.state.replace(/_/g, " ")}</span>
+                          <span>{fmtAt(m.at)}</span>
+                        </summary>
+                        <div className="acts2">{m.steps.map(ev)}</div>
+                      </details>
+                    ))}
+                    {activity.length === 0 && machines.length === 0 && <span className="none">No activity yet</span>}
+                  </section>
+                  <section className="sec" id="comments">
+                    <div className="sh">
+                      <span className="t">Comments</span>
+                      {comments.length > 0 && <span className="n">{comments.length}</span>}
+                    </div>
+                    {comments.length > 0 && <div className="acts2">{comments.map(ev)}</div>}
+                    {canEdit && (
+                      <div className="compose">
+                        <textarea
+                          aria-label="Add a comment"
+                          placeholder="Add a comment"
+                          value={comment}
+                          onChange={(e) => setComment(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                              e.preventDefault();
+                              void post();
+                            }
+                          }}
+                        />
+                        <button disabled={!comment.trim() || posting} onClick={() => void post()}>
+                          Comment
+                        </button>
+                      </div>
+                    )}
+                  </section>
+                </>
               )}
-            </section>
-            </>}
+            </div>
+            {!stacked && rail}
           </div>
-          {!stacked && rail}
+          {toast && (
+            <div className="toast" role="status">
+              {toast}
+            </div>
+          )}
         </div>
-        {toast && <div className="toast" role="status">{toast}</div>}
       </div>
-    </div>
     </RepoBase.Provider>
   );
 }

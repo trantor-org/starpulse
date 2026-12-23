@@ -2,13 +2,35 @@
 // Interaction state, and the hovered card's dependency chain. The groups, counts and options are `kanbanDerived`'s.
 import type { KanbanDerived, Roles } from "../api";
 import { edges, milestoneNumber, reach } from "../features/kanban/kanbanDerived";
-import { LABEL, byId, filtered, roleOf, unheld, type Bucket, type Column, type KanbanTask, type Layout, type Prefs, type Stack } from "../features/kanban/kanbanModel";
+import {
+  LABEL,
+  byId,
+  filtered,
+  roleOf,
+  unheld,
+  type Bucket,
+  type Column,
+  type KanbanTask,
+  type Layout,
+  type Prefs,
+  type Stack,
+} from "../features/kanban/kanbanModel";
 
 /** The derived values before the Kanban's reads have answered. */
-export const NO_DERIVED: KanbanDerived = { stacks: [], holds: {}, holders: [], outline: [], options: { assignees: [], milestones: [], labels: [] }, cross: {} };
+export const NO_DERIVED: KanbanDerived = {
+  stacks: [],
+  holds: {},
+  holders: [],
+  outline: [],
+  options: { assignees: [], milestones: [], labels: [] },
+  cross: {},
+};
 
 /** The label counts that contain the word being typed (the last word of the bar, after a `label:` prefix), in their order. */
-export function matchingLabels(labels: KanbanDerived["options"]["labels"], query: string): KanbanDerived["options"]["labels"] {
+export function matchingLabels(
+  labels: KanbanDerived["options"]["labels"],
+  query: string,
+): KanbanDerived["options"]["labels"] {
   const word = /\S+$/.exec(query)?.[0].toLowerCase().replace(LABEL, "") ?? "";
   return word ? labels.filter(({ label }) => label.toLowerCase().includes(word)) : [];
 }
@@ -24,14 +46,23 @@ export const boardCount = (tasks: KanbanTask[], roles: Roles): number => {
 
 /** The working lane's unheld tasks that the bar, assignee and milestone filters and the hidden folds leave on the board. */
 export const unheldShown = (tasks: KanbanTask[], roles: Roles, prefs: Prefs) =>
-  tasks.filter((t) => unheld(t, roles) && !prefs.hiddenTasks.has(t.id) && !prefs.hiddenMilestones.has(t.milestone) && filtered(t, prefs));
+  tasks.filter(
+    (t) =>
+      unheld(t, roles) &&
+      !prefs.hiddenTasks.has(t.id) &&
+      !prefs.hiddenMilestones.has(t.milestone) &&
+      filtered(t, prefs),
+  );
 
 /** Whether the lane's tasks fold into stacks: the Waiting lane. */
 export const stacked = (roles: Roles, lane: string) => lane === roles.waiting;
 
 /** The stack a task sits in, when it has company. */
 export const stackOf = (l: Layout, id: string): Stack | undefined =>
-  l.columns.flatMap((c) => c.buckets).flatMap((b) => b.stacks).find((s) => s.members.length > 1 && s.members.some((t) => t.id === id));
+  l.columns
+    .flatMap((c) => c.buckets)
+    .flatMap((b) => b.stacks)
+    .find((s) => s.members.length > 1 && s.members.some((t) => t.id === id));
 
 /** A column's Cards by milestone, in display order. */
 type Placed = { milestone: string; tasks: KanbanTask[] }[];
@@ -64,14 +95,23 @@ function arranged(tasks: KanbanTask[], lanes: string[]): Map<string, Placed> {
  * the blocker the filters hid. A card grouped with none is a stack of its own. The stacks keep the bucket's order of their tops.
  */
 function narrowed(inBucket: KanbanTask[], grouped: Map<string, KanbanDerived["stacks"][number]>): Stack[] {
-  const here = new Map(inBucket.map((t) => [t.id, t])), placed = new Set<string>(), at = new Map(inBucket.map((t, i) => [t.id, i]));
+  const here = new Map(inBucket.map((t) => [t.id, t])),
+    placed = new Set<string>(),
+    at = new Map(inBucket.map((t, i) => [t.id, i]));
   const stacks = inBucket.flatMap((t): Stack[] => {
     if (placed.has(t.id)) return [];
     const group = grouped.get(t.id);
     const members = (group?.members ?? [t.id]).flatMap((id) => here.get(id) ?? []);
     members.forEach((m) => placed.add(m.id));
     const links = new Map(members.map((m) => [m.id, (group?.links[m.id] ?? []).filter((id) => here.has(id))]));
-    return [{ top: members[0], members, links, ...(group && members.length > 1 && !here.has(group.top) ? { hiddenTop: group.top } : {}) }];
+    return [
+      {
+        top: members[0],
+        members,
+        links,
+        ...(group && members.length > 1 && !here.has(group.top) ? { hiddenTop: group.top } : {}),
+      },
+    ];
   });
   return stacks.sort((a, b) => at.get(a.top.id)! - at.get(b.top.id)!);
 }
@@ -88,21 +128,50 @@ function crossLinks(visible: KanbanTask[], cross: KanbanDerived["cross"]): Map<s
 }
 
 /** The drawn columns, narrowed to what the filters and the hidden folds leave. */
-export function layout(tasks: KanbanTask[], names: Record<string, string>, roles: Roles, prefs: Prefs, derived: KanbanDerived = NO_DERIVED): Layout {
+export function layout(
+  tasks: KanbanTask[],
+  names: Record<string, string>,
+  roles: Roles,
+  prefs: Prefs,
+  derived: KanbanDerived = NO_DERIVED,
+): Layout {
   const lanes = columnsOf(roles);
   const drawn = tasks.filter((t) => lanes.includes(t.lane));
-  const visible = drawn.filter((t) => !prefs.hiddenTasks.has(t.id) && !prefs.hiddenMilestones.has(t.milestone) && filtered(t, prefs));
-  const shown = new Set(visible), placed = arranged(drawn, lanes);
-  const grouped = new Map(derived.stacks.flatMap((s) => s.members.map((id): [string, KanbanDerived["stacks"][number]] => [id, s])));
+  const visible = drawn.filter(
+    (t) => !prefs.hiddenTasks.has(t.id) && !prefs.hiddenMilestones.has(t.milestone) && filtered(t, prefs),
+  );
+  const shown = new Set(visible),
+    placed = arranged(drawn, lanes);
+  const grouped = new Map(
+    derived.stacks.flatMap((s) => s.members.map((id): [string, KanbanDerived["stacks"][number]] => [id, s])),
+  );
   const columns = lanes.map((id): Column => {
     const buckets = placed.get(id)!.flatMap(({ milestone, tasks }): Bucket[] => {
       const inBucket = tasks.filter((t) => shown.has(t));
-      return inBucket.length ? [{ milestone, tasks: inBucket, stacks: stacked(roles, id) ? narrowed(inBucket, grouped) : [], folded: prefs.folded.has(milestone) }] : [];
+      return inBucket.length
+        ? [
+            {
+              milestone,
+              tasks: inBucket,
+              stacks: stacked(roles, id) ? narrowed(inBucket, grouped) : [],
+              folded: prefs.folded.has(milestone),
+            },
+          ]
+        : [];
     });
-    return { id, name: names[id] ?? id, role: roleOf(roles, id), count: buckets.reduce((n, b) => n + b.tasks.length, 0), buckets };
+    return {
+      id,
+      name: names[id] ?? id,
+      role: roleOf(roles, id),
+      count: buckets.reduce((n, b) => n + b.tasks.length, 0),
+      buckets,
+    };
   });
   return {
-    columns, cross: crossLinks(visible, derived.cross), shown: visible.length, total: drawn.length,
+    columns,
+    cross: crossLinks(visible, derived.cross),
+    shown: visible.length,
+    total: drawn.length,
     hidden: prefs.hiddenMilestones.size + prefs.hiddenTasks.size,
   };
 }
@@ -114,7 +183,11 @@ export function chainOf(tasks: KanbanTask[], id: string, roles: Roles): { holds:
 }
 
 /** Where each card sits in the hovered card's chain: the hovered card itself ("alone" when its chain is empty), a Waiting task it holds, an open task it waits on. */
-export function chainRole(tasks: KanbanTask[], hovered: string, roles: Roles): (id: string) => "self" | "alone" | "holds" | "waits" | undefined {
+export function chainRole(
+  tasks: KanbanTask[],
+  hovered: string,
+  roles: Roles,
+): (id: string) => "self" | "alone" | "holds" | "waits" | undefined {
   const c = chainOf(tasks, hovered, roles);
   const self = c.holds.size || c.waitsOn.size ? "self" : "alone";
   return (id) => (id === hovered ? self : c.holds.has(id) ? "holds" : c.waitsOn.has(id) ? "waits" : undefined);

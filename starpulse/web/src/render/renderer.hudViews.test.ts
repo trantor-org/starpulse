@@ -6,7 +6,10 @@ import type { RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 import { jobsData } from "../tests/jobsFixtures";
 
-const push = vi.hoisted(() => ({ snapshot: null as null | ((s: Snapshot) => void), build: null as null | ((id: string) => void) }));
+const push = vi.hoisted(() => ({
+  snapshot: null as null | ((s: Snapshot) => void),
+  build: null as null | ((id: string) => void),
+}));
 
 vi.mock("../api/stream", async (original) => ({
   ...(await original<typeof import("../api/stream")>()),
@@ -21,17 +24,46 @@ vi.mock("./fonts", () => ({
   loadLateFonts: () => Promise.resolve(),
 }));
 
-const machine = (ids: string[]) => held({
-  states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
-  transitions: [],
-});
+const machine = (ids: string[]) =>
+  held({
+    states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
+    transitions: [],
+  });
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
 const snap = (tasks: RawTask[]): Snapshot => ({
   graphs: ["board"],
   flows: [{ name: "board", agents: tasks, machine: machine(["ready", "in_progress", "review"]) }],
-  dags: [{ name: "temporal/deliver", status: "succeeded", runId: "r1", startedAt: "", finishedAt: "2026-10-11T00:00:00Z", schedule: [], rerun: null, startUrl: "", steps: [] }],
+  dags: [
+    {
+      name: "temporal/deliver",
+      status: "succeeded",
+      runId: "r1",
+      startedAt: "",
+      finishedAt: "2026-10-11T00:00:00Z",
+      schedule: [],
+      rerun: null,
+      startUrl: "",
+      steps: [],
+    },
+  ],
   domains: [{ name: "Delivery", dags: [{ name: "temporal/deliver" }] }],
-  jobs: jobsData({ now: 0, dags: [{ name: "temporal/deliver", status: "succeeded", runId: "r1", startedAt: "", finishedAt: "2026-10-11T00:00:00Z", schedule: [], rerun: null, startUrl: "", steps: [] }], domains: [{ name: "Delivery", dags: [{ name: "temporal/deliver" }] }] }).model,
+  jobs: jobsData({
+    now: 0,
+    dags: [
+      {
+        name: "temporal/deliver",
+        status: "succeeded",
+        runId: "r1",
+        startedAt: "",
+        finishedAt: "2026-10-11T00:00:00Z",
+        schedule: [],
+        rerun: null,
+        startUrl: "",
+        steps: [],
+      },
+    ],
+    domains: [{ name: "Delivery", dags: [{ name: "temporal/deliver" }] }],
+  }).model,
   cues: [],
   settled: {},
   error: null,
@@ -93,7 +125,12 @@ describe("Kanban and DAGs HUD fields after the first snapshot", () => {
     // loadHudViews (dynamic import) then staged publish (two setTimeout(0)s)
     await vi.waitFor(async () => {
       await vi.advanceTimersByTimeAsync(0);
-      expect(hud.get().cards.map((c) => c.id).sort()).toEqual(["TASK-1", "TASK-2"]);
+      expect(
+        hud
+          .get()
+          .cards.map((c) => c.id)
+          .sort(),
+      ).toEqual(["TASK-1", "TASK-2"]);
     });
     expect(hud.get().dagData?.model.rows.map((r) => r.name)).toEqual(["temporal/deliver"]);
     r.stop();
@@ -107,7 +144,13 @@ describe("Kanban and DAGs HUD fields after the first snapshot", () => {
     stubContext(cv);
     // the Star Map's frames draw on further canvases of their own too
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(cv.getContext("2d") as never);
-    const r = renderer(cv, hud, { tip: document.getElementById("tip") as HTMLElement, panel: document.getElementById("panel") as HTMLElement }, undefined, vi.fn());
+    const r = renderer(
+      cv,
+      hud,
+      { tip: document.getElementById("tip") as HTMLElement, panel: document.getElementById("panel") as HTMLElement },
+      undefined,
+      vi.fn(),
+    );
     r.start();
     await vi.advanceTimersByTimeAsync(0);
     await Promise.resolve();
@@ -127,7 +170,10 @@ describe("Kanban and DAGs HUD fields after the first snapshot", () => {
     const hud = new HudStore();
     const cv = document.getElementById("c") as HTMLCanvasElement;
     stubContext(cv);
-    const r = renderer(cv, hud, { tip: document.getElementById("tip") as HTMLElement, panel: document.getElementById("panel") as HTMLElement });
+    const r = renderer(cv, hud, {
+      tip: document.getElementById("tip") as HTMLElement,
+      panel: document.getElementById("panel") as HTMLElement,
+    });
     r.show(false);
     r.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -147,7 +193,10 @@ describe("Kanban and DAGs HUD fields after the first snapshot", () => {
     const { pageBuild } = await import("../api/pageBuild");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     stubContext(cv);
-    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip") as HTMLElement, panel: document.getElementById("panel") as HTMLElement });
+    const r = renderer(cv, new HudStore(), {
+      tip: document.getElementById("tip") as HTMLElement,
+      panel: document.getElementById("panel") as HTMLElement,
+    });
     r.show(false);
     r.start();
     await vi.advanceTimersByTimeAsync(0);

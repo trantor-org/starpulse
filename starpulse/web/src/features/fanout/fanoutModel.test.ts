@@ -19,7 +19,12 @@ describe("the navigator's pool rows", () => {
   });
 
   it("is full, and so red, once the pool runs its cap, and only then", () => {
-    const rows = poolRows([pool("temporal/deliver", 32, 32), pool("temporal/models", 1, 1), pool("temporal/gpu-1", 1, 0), pool("temporal/default", 2, 1)]);
+    const rows = poolRows([
+      pool("temporal/deliver", 32, 32),
+      pool("temporal/models", 1, 1),
+      pool("temporal/gpu-1", 1, 0),
+      pool("temporal/default", 2, 1),
+    ]);
 
     expect(rows.map((r) => r.full)).toEqual([true, true, false, false]);
     expect(rows.map((r) => r.pct)).toEqual([100, 100, 0, 50]);
@@ -34,8 +39,14 @@ describe("the navigator's pool rows", () => {
   });
 
   it("names a pool by its bare name unless another instance runs one by it", () => {
-    expect(poolRows([pool("temporal/deliver", 32, 0), pool("other/default", 2, 0)]).map((r) => r.label)).toEqual(["deliver", "default"]);
-    expect(poolRows([pool("temporal/default", 2, 0), pool("other/default", 2, 0)]).map((r) => r.label)).toEqual(["temporal/default", "other/default"]);
+    expect(poolRows([pool("temporal/deliver", 32, 0), pool("other/default", 2, 0)]).map((r) => r.label)).toEqual([
+      "deliver",
+      "default",
+    ]);
+    expect(poolRows([pool("temporal/default", 2, 0), pool("other/default", 2, 0)]).map((r) => r.label)).toEqual([
+      "temporal/default",
+      "other/default",
+    ]);
   });
 
   it("lists no row when the adapter reports no pools", () => {
@@ -43,4 +54,3 @@ describe("the navigator's pool rows", () => {
     expect(poolRows([])).toEqual([]);
   });
 });
-

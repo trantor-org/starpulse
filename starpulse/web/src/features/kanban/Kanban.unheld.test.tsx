@@ -11,15 +11,28 @@ import { StartStore } from "./start";
 import { card } from "../../tests/cards";
 import { mount } from "../../tests/mount";
 
-
 let host: HTMLDivElement, root: Root;
 const draw = (cards: KanbanTask[]) => {
   const hud = { cards, names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
   const moves = new MoveStore(async () => ({ ok: true }) as never);
-  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} onQuery={() => {}} />));
+  act(() =>
+    root.render(
+      <Kanban
+        hud={hud}
+        moves={moves}
+        starts={new StartStore((async () => ({})) as never, moves)}
+        compact={false}
+        starMap={() => {}}
+        searchSlot={null}
+        outlineSlot={null}
+        onQuery={() => {}}
+      />,
+    ),
+  );
 };
 const toggle = () => host.querySelector<HTMLButtonElement>("section[data-lane=in_progress] h2 button[aria-pressed]");
-const ids = () => [...host.querySelectorAll<HTMLElement>("section[data-lane=in_progress] .card")].map((c) => c.dataset.id);
+const ids = () =>
+  [...host.querySelectorAll<HTMLElement>("section[data-lane=in_progress] .card")].map((c) => c.dataset.id);
 const chip = (id: string) => host.querySelector<HTMLElement>(`.card[data-id=${id}] .who`)?.textContent;
 
 const lane = [

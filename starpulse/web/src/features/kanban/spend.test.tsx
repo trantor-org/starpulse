@@ -6,9 +6,29 @@ import type { SpendPhase } from "../../api";
 import { SpendRail, SpendRows, compactWte, phasesOf } from "./spend";
 
 const phase = (over: Partial<SpendPhase>): SpendPhase => ({
-  task: "TASK-1", phase: "implement", sessions: null, steps: 3, input: 0, output: 0, cache_read: 0, cache_write: 0, wte: 1000,
-  compactions: 0, models: ["claude-sonnet-5-5"], background_models: [], kind: "execute", size: 3,
-  task_wte: 2500, norm_wte: null, above_norm: false, phase_norm_wte: null, norm_profile: null, no_norm_reason: null, phase_above_norm: false, overcounted: false, ...over,
+  task: "TASK-1",
+  phase: "implement",
+  sessions: null,
+  steps: 3,
+  input: 0,
+  output: 0,
+  cache_read: 0,
+  cache_write: 0,
+  wte: 1000,
+  compactions: 0,
+  models: ["claude-sonnet-5-5"],
+  background_models: [],
+  kind: "execute",
+  size: 3,
+  task_wte: 2500,
+  norm_wte: null,
+  above_norm: false,
+  phase_norm_wte: null,
+  norm_profile: null,
+  no_norm_reason: null,
+  phase_above_norm: false,
+  overcounted: false,
+  ...over,
 });
 const mounted: { root: ReturnType<typeof createRoot>; host: HTMLElement }[] = [];
 /** The text the element draws once React has run its effects. */
@@ -21,7 +41,10 @@ async function draw(ui: React.ReactElement): Promise<string> {
   return host.textContent ?? "";
 }
 afterEach(() => {
-  for (const { root, host } of mounted.splice(0)) { act(() => root.unmount()); host.remove(); }
+  for (const { root, host } of mounted.splice(0)) {
+    act(() => root.unmount());
+    host.remove();
+  }
   vi.unstubAllGlobals();
 });
 
@@ -45,13 +68,27 @@ describe("spend", () => {
   });
 
   it("draws a row for each of the six phases in lifecycle order", async () => {
-    const seeded = ["review_fix", "qa", "discovery", "deliver", "implement", "setup"].map((name) => phase({ phase: name }));
+    const seeded = ["review_fix", "qa", "discovery", "deliver", "implement", "setup"].map((name) =>
+      phase({ phase: name }),
+    );
     await draw(<SpendRail task="TASK-1" spend={seeded} />);
-    const drawn = [...document.body.querySelectorAll(".spend-row")].filter((row) => row.querySelector(".v")?.textContent === "1.0K");
-    expect(drawn.map((row) => row.querySelector(".ph")?.textContent)).toEqual(["Setup", "Discovery", "Implement", "QA", "Deliver", "Review fix"]);
+    const drawn = [...document.body.querySelectorAll(".spend-row")].filter(
+      (row) => row.querySelector(".v")?.textContent === "1.0K",
+    );
+    expect(drawn.map((row) => row.querySelector(".ph")?.textContent)).toEqual([
+      "Setup",
+      "Discovery",
+      "Implement",
+      "QA",
+      "Deliver",
+      "Review fix",
+    ]);
   });
 
-  it.each([[8, "3 steps · 8 sessions · sonnet-5-5"], [1, "3 steps · 1 session · sonnet-5-5"]])("counts a task's %i bound sessions on Setup's grey line, after its steps", async (sessions, line) => {
+  it.each([
+    [8, "3 steps · 8 sessions · sonnet-5-5"],
+    [1, "3 steps · 1 session · sonnet-5-5"],
+  ])("counts a task's %i bound sessions on Setup's grey line, after its steps", async (sessions, line) => {
     await draw(<SpendRail task="TASK-1" spend={[phase({ phase: "setup", sessions }), phase({})]} />);
     const sub = (name: string) => document.body.querySelector(`[data-phase="${name}"] .sub`)?.textContent;
     expect(sub("setup")).toBe(line);
@@ -59,10 +96,21 @@ describe("spend", () => {
   });
 
   it("flags a task far above its norm and names each phase with its steps, compactions and models", async () => {
-    const text = await draw(<SpendRows rows={[
-      phase({ phase: "setup", wte: 150, steps: 1, task_wte: 90_000, norm_wte: 20_000, above_norm: true }),
-      phase({ phase: "implement", wte: 89_850, compactions: 2, task_wte: 90_000, norm_wte: 20_000, above_norm: true }),
-    ]} />);
+    const text = await draw(
+      <SpendRows
+        rows={[
+          phase({ phase: "setup", wte: 150, steps: 1, task_wte: 90_000, norm_wte: 20_000, above_norm: true }),
+          phase({
+            phase: "implement",
+            wte: 89_850,
+            compactions: 2,
+            task_wte: 90_000,
+            norm_wte: 20_000,
+            above_norm: true,
+          }),
+        ]}
+      />,
+    );
     expect(text).toContain("90.0K WTE");
     expect(text).toContain("4.5× norm (20.0K)");
     expect(text).toContain("1 step");
@@ -70,8 +118,17 @@ describe("spend", () => {
   });
 
   it("names the models only background calls used apart from the ones the holder and its lenses ran on", async () => {
-    const mixed = phase({ steps: 4, models: ["claude-haiku-4-5-20251001", "claude-sonnet-5-5"], background_models: ["claude-haiku-4-5-20251001"] });
-    const alone = phase({ phase: "qa", steps: 1, models: ["claude-haiku-5-5"], background_models: ["claude-haiku-5-5"] });
+    const mixed = phase({
+      steps: 4,
+      models: ["claude-haiku-4-5-20251001", "claude-sonnet-5-5"],
+      background_models: ["claude-haiku-4-5-20251001"],
+    });
+    const alone = phase({
+      phase: "qa",
+      steps: 1,
+      models: ["claude-haiku-5-5"],
+      background_models: ["claude-haiku-5-5"],
+    });
     const text = await draw(<SpendRows rows={[mixed, alone]} />);
     expect(text).toContain("4 steps · sonnet-5-5 · background: haiku-4-5-20251001");
     expect(text).toContain("1 step · background: haiku-5-5");
@@ -79,8 +136,10 @@ describe("spend", () => {
   });
 
   it("names the norm's kind, size and profile in the flag's tooltip, with ? for a null profile", async () => {
-    const flagged = (norm_profile: string | null) => draw(<SpendRows rows={[phase({ task_wte: 90_000, norm_wte: 20_000, above_norm: true, norm_profile })]} />)
-      .then(() => [...document.body.querySelectorAll(".spend-flag")].at(-1)?.getAttribute("title"));
+    const flagged = (norm_profile: string | null) =>
+      draw(<SpendRows rows={[phase({ task_wte: 90_000, norm_wte: 20_000, above_norm: true, norm_profile })]} />).then(
+        () => [...document.body.querySelectorAll(".spend-flag")].at(-1)?.getAttribute("title"),
+      );
     expect(await flagged("opus-unknown")).toBe("Median for execute size 3 on opus-unknown: 20.0K WTE");
     expect(await flagged(null)).toBe("Median for execute size 3 on ?: 20.0K WTE");
   });
@@ -97,7 +156,9 @@ describe("spend", () => {
     const near = await draw(<SpendRows rows={[phase({ norm_wte: 2000 })]} />);
     expect(near).not.toContain("× norm");
     expect(near).toContain("norm 2.0K");
-    expect(await draw(<SpendRail task="TASK-1" spend={[phase({ task: "TASK-9" })]} />)).toContain("No spend in the last 7 days");
+    expect(await draw(<SpendRail task="TASK-1" spend={[phase({ task: "TASK-9" })]} />)).toContain(
+      "No spend in the last 7 days",
+    );
     expect(await draw(<SpendRail task="TASK-1" spend={null} />)).toContain("Spend unavailable");
     expect(await draw(<SpendRail task="TASK-1" spend={undefined} />)).toContain("Reading spend");
   });

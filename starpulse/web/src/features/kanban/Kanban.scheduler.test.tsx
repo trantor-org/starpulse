@@ -12,26 +12,53 @@ import { card } from "../../tests/cards";
 
 const hud = { cards: [card("TASK-1"), card("TASK-2")], names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
 const record: TaskRecord = {
-  title: "title TASK-1", priority: "High", labels: [], milestone: "", dependencies: [], description: "", plan: "", notes: "the full record's notes",
-  acceptanceCriteria: [], definitionOfDone: [], session: "",
+  title: "title TASK-1",
+  priority: "High",
+  labels: [],
+  milestone: "",
+  dependencies: [],
+  description: "",
+  plan: "",
+  notes: "the full record's notes",
+  acceptanceCriteria: [],
+  definitionOfDone: [],
+  session: "",
 };
 
 let host: HTMLDivElement, root: Root, fetched: string[];
-const settle = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+  });
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   history.replaceState(null, "", "/");
   fetched = [];
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    fetched.push(url);
-    return new Response(JSON.stringify({ record }));
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      fetched.push(url);
+      return new Response(JSON.stringify({ record }));
+    }),
+  );
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   const moves = new MoveStore(async () => ({ ok: true }) as never);
-  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+  act(() =>
+    root.render(
+      <Kanban
+        hud={hud}
+        moves={moves}
+        starts={new StartStore((async () => ({})) as never, moves)}
+        compact={false}
+        starMap={() => {}}
+        searchSlot={null}
+        outlineSlot={null}
+      />,
+    ),
+  );
   await settle();
 });
 afterEach(() => {

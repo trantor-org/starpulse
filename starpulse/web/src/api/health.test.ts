@@ -1,9 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 import { openHealth, type Health } from "./health";
 
-const HEALTH: Health = { components: [{ name: "board", ready: true, detail: "ok" }], build: "b-1", restarting: false, at: 5 };
+const HEALTH: Health = {
+  components: [{ name: "board", ready: true, detail: "ok" }],
+  build: "b-1",
+  restarting: false,
+  at: 5,
+};
 const sse = (...nexts: unknown[]) =>
-  new Response(new ReadableStream({ start(c) { for (const data of nexts) c.enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`)); c.close(); } }));
+  new Response(
+    new ReadableStream({
+      start(c) {
+        for (const data of nexts) c.enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`));
+        c.close();
+      },
+    }),
+  );
 const watch = (post: () => Promise<Response>) => {
   const seen: Health[] = [];
   const ended = new Promise<void>((end) => openHealth({ health: (h) => void seen.push(h), end }, post));
@@ -17,12 +29,18 @@ describe("the health stream", () => {
 
     await ended;
 
-    expect(post).toHaveBeenCalledWith("/api/health", expect.objectContaining({ headers: { accept: "text/event-stream" } }));
+    expect(post).toHaveBeenCalledWith(
+      "/api/health",
+      expect.objectContaining({ headers: { accept: "text/event-stream" } }),
+    );
     expect(seen.map((h) => h.restarting)).toEqual([false, true]);
   });
 
   it("ends when the server refuses it, or cannot be reached", async () => {
-    for (const post of [async () => new Response("no", { status: 410 }), async () => Promise.reject(new Error("offline"))]) {
+    for (const post of [
+      async () => new Response("no", { status: 410 }),
+      async () => Promise.reject(new Error("offline")),
+    ]) {
       const { seen, ended } = watch(post);
       await ended;
       expect(seen).toEqual([]);

@@ -8,13 +8,25 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_DRAWN } from "./shared/boardMark";
 
-const made = vi.hoisted(() => ({ renderers: 0, spy: {} as Record<string, ReturnType<typeof vi.fn>>, drawn: undefined as (() => void) | undefined }));
+const made = vi.hoisted(() => ({
+  renderers: 0,
+  spy: {} as Record<string, ReturnType<typeof vi.fn>>,
+  drawn: undefined as (() => void) | undefined,
+}));
 vi.mock("./shared/faro", () => ({ startFaro: () => undefined }));
 vi.mock("./render/renderer", () => ({
   renderer: (...args: unknown[]) => {
     made.drawn = args[4] as (() => void) | undefined;
     made.renderers++;
-    made.spy = { start: vi.fn(), stop: vi.fn(), show: vi.fn(), follow: vi.fn(), refresh: vi.fn(), fitView: vi.fn(), go: vi.fn() };
+    made.spy = {
+      start: vi.fn(),
+      stop: vi.fn(),
+      show: vi.fn(),
+      follow: vi.fn(),
+      refresh: vi.fn(),
+      fitView: vi.fn(),
+      go: vi.fn(),
+    };
     return made.spy;
   },
 }));
@@ -42,7 +54,10 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.resetModules();
   made.renderers = 0;
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("{}", { status: 200 })),
+  );
   localStorage.clear();
   history.replaceState(null, "", "/?view=star-map");
   document.body.innerHTML = frames;
@@ -82,10 +97,15 @@ describe("the page mounted over a booted renderer", () => {
 });
 
 describe("the page mounted over a feed, on a view other than the Star Map", () => {
-  const node = (title: string) => [...document.querySelectorAll<HTMLElement>("#nav section.views:not(.admin-sec) .node")].find((n) => n.title === title)!;
+  const node = (title: string) =>
+    [...document.querySelectorAll<HTMLElement>("#nav section.views:not(.admin-sec) .node")].find(
+      (n) => n.title === title,
+    )!;
   const select = async (title: string) => {
     await act(async () => node(title).click());
-    await act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r)); });
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r));
+    });
   };
   const mountOn = async (address: string) => {
     history.replaceState(null, "", address);
@@ -97,7 +117,10 @@ describe("the page mounted over a feed, on a view other than the Star Map", () =
     return held;
   };
 
-  const paint = () => act(async () => { for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); });
+  const paint = () =>
+    act(async () => {
+      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+    });
   /** The names of the timings reported, on a page whose configuration names a collector. */
   const collect = async () => {
     vi.stubGlobal("__boot", { faroUrl: "/faro" });
@@ -106,7 +129,10 @@ describe("the page mounted over a feed, on a view other than the Star Map", () =
     return sent;
   };
 
-  it.each([["kanban", ["board_drawn"]], ["admin", []]])("times the Board's first draw only where one is drawn: %s", async (view, reported) => {
+  it.each([
+    ["kanban", ["board_drawn"]],
+    ["admin", []],
+  ])("times the Board's first draw only where one is drawn: %s", async (view, reported) => {
     performance.clearMarks(BOARD_DRAWN);
     const sent = await collect();
     const held = await mountOn(`/?view=${view}`);

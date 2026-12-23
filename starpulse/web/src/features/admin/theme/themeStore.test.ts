@@ -5,7 +5,22 @@ import { THEME_DEFAULTS, ThemeStore, loadTheme, type Tokens } from "./themeStore
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-const custom: Pack = { name: "Mine", c: { a: "#112233" }, r: { ok: "a", run: "a", fail: "a", danger: "a", hold: "a", agent: "a", waits: "a", ready: "a", released: "a", phase: "a" } };
+const custom: Pack = {
+  name: "Mine",
+  c: { a: "#112233" },
+  r: {
+    ok: "a",
+    run: "a",
+    fail: "a",
+    danger: "a",
+    hold: "a",
+    agent: "a",
+    waits: "a",
+    ready: "a",
+    released: "a",
+    phase: "a",
+  },
+};
 
 describe("theme store", () => {
   it("starts on StarPulse and Slate, and applies their tokens once", () => {
@@ -30,7 +45,8 @@ describe("theme store", () => {
   });
 
   it("draws an adopted theme without writing it back", () => {
-    const s = server(), apply = vi.fn();
+    const s = server(),
+      apply = vi.fn();
     const store = new ThemeStore(apply, s.fetcher);
     store.adopt({ theme: { ...THEME_DEFAULTS, pack: "nord" } });
     expect(store.get().pack).toBe("nord");
@@ -85,7 +101,9 @@ describe("theme store", () => {
   it("names the server's reason when it refuses, and draws the theme the server holds", async () => {
     const apply = vi.fn<(t: Tokens) => void>();
     const fetcher = (async (_url: string, init?: { method?: string }) =>
-      init?.method === "PUT" ? new Response(JSON.stringify({ error: "no such pack" }), { status: 400 }) : new Response(JSON.stringify({ theme: { pack: "starpulse", background: "slate", imported: [] } }))) as never;
+      init?.method === "PUT"
+        ? new Response(JSON.stringify({ error: "no such pack" }), { status: 400 })
+        : new Response(JSON.stringify({ theme: { pack: "starpulse", background: "slate", imported: [] } }))) as never;
     const store = new ThemeStore(apply, fetcher);
     store.choosePack("nord");
     await settle();
@@ -94,7 +112,9 @@ describe("theme store", () => {
   });
 
   it("keeps working when the server does not answer", async () => {
-    const store = new ThemeStore(() => {}, (async () => { throw new Error("offline"); }) as never);
+    const store = new ThemeStore(() => {}, (async () => {
+      throw new Error("offline");
+    }) as never);
     expect(() => store.choosePack("nord")).not.toThrow();
     await settle();
     expect(store.get().pack).toBe("nord");

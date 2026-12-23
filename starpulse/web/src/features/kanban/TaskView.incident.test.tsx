@@ -10,29 +10,45 @@ import { card } from "../../tests/cards";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 
 const SOURCE = "incident.ci.wedged";
-const LINK = { kind: "INCIDENT" as const, task: { id: "TASK-7", key: "TASK-7" }, criterion: null, question: null, source: SOURCE };
+const LINK = {
+  kind: "INCIDENT" as const,
+  task: { id: "TASK-7", key: "TASK-7" },
+  criterion: null,
+  question: null,
+  source: SOURCE,
+};
 const PARKED = "Waiting on TASK-7: incident.ci.wedged reaches this task; it is released when TASK-7 is Done.";
 
 afterEach(() => vi.unstubAllGlobals());
 
 /** The dialog once every read it starts has answered, with `reads` answering each other task's Detail by its record. */
-async function mounted(over: Partial<Parameters<typeof TaskView>[0]>, reads: Record<string, object>): Promise<HTMLElement> {
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    const answer = reads[url.split("/").pop()!];
-    return { ok: Boolean(answer), json: async () => detailOf(answer ?? {}) };
-  }));
-  const host = document.createElement("div"), root = createRoot(host);
+async function mounted(
+  over: Partial<Parameters<typeof TaskView>[0]>,
+  reads: Record<string, object>,
+): Promise<HTMLElement> {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      const answer = reads[url.split("/").pop()!];
+      return { ok: Boolean(answer), json: async () => detailOf(answer ?? {}) };
+    }),
+  );
+  const host = document.createElement("div"),
+    root = createRoot(host);
   await act(async () => {
     root.render(<TaskView {...props(over)} />);
     await new Promise((done) => setTimeout(done));
   });
-  await act(async () => { await new Promise((done) => setTimeout(done)); });
+  await act(async () => {
+    await new Promise((done) => setTimeout(done));
+  });
   const drawn = host.cloneNode(true) as HTMLElement;
   act(() => root.unmount());
   return drawn;
 }
 
-const section = (host: HTMLElement, name: string) => [...host.querySelectorAll(".tvrail .sec")].find((s) => s.querySelector(".sh .t")?.textContent === name);
+const section = (host: HTMLElement, name: string) =>
+  [...host.querySelectorAll(".tvrail .sec")].find((s) => s.querySelector(".sh .t")?.textContent === name);
 
 describe("a task record's incident parks", () => {
   it("reach the card from its Detail's dependencies, so a task off the snapshot keeps them", () => {
@@ -51,7 +67,11 @@ describe("a parked task's dialog after its incident's owner is Done", () => {
   it("names the incident and its owner apart from what it depends on, and keeps the park in its history", () => {
     const comments = [{ author: "task-actor", created: "2026-12-12 09:00", text: PARKED }];
     const host = document.createElement("div");
-    host.innerHTML = renderToStaticMarkup(<TaskView {...props({ task: parked, tasks: [owner, parked], record: { ...record, dependencies: ["TASK-7"], comments } })} />);
+    host.innerHTML = renderToStaticMarkup(
+      <TaskView
+        {...props({ task: parked, tasks: [owner, parked], record: { ...record, dependencies: ["TASK-7"], comments } })}
+      />,
+    );
 
     const deps = section(host, "Dependencies")!;
     expect(deps.textContent).toContain(`⚡ Parked by ${SOURCE}`);
@@ -61,7 +81,10 @@ describe("a parked task's dialog after its incident's owner is Done", () => {
   });
 
   it("reads an archived owner from its record", async () => {
-    const host = await mounted({ task: parked, tasks: [parked] }, { "TASK-7": { ...record, title: "Unwedge CI", status: "Done", labels: ["incident"] } });
+    const host = await mounted(
+      { task: parked, tasks: [parked] },
+      { "TASK-7": { ...record, title: "Unwedge CI", status: "Done", labels: ["incident"] } },
+    );
 
     expect(section(host, "Dependencies")!.querySelector("button.dep")!.textContent).toBe("TASK-7⚡ Unwedge CIDone");
   });
@@ -69,23 +92,39 @@ describe("a parked task's dialog after its incident's owner is Done", () => {
 
 describe("an incident owner's dialog", () => {
   const owner: KanbanTask = { ...task, id: "TASK-7", labels: ["incident"], dependencies: [] };
-  const parked = Array.from({ length: 8 }, (_, i) => card(`TASK-${101 + i}`, "waiting", { dependencies: ["TASK-7"], labels: i === 0 ? ["incident"] : [] }));
+  const parked = Array.from({ length: 8 }, (_, i) =>
+    card(`TASK-${101 + i}`, "waiting", { dependencies: ["TASK-7"], labels: i === 0 ? ["incident"] : [] }),
+  );
   const incident = {
-    source: SOURCE, openedAt: 500, finders: ["claude:0a1b2c3d-0000", "codex:9f8e"], topic: "ci", failingPull: true,
-    fixPulls: ["https://github.com/o/r/pull/31"], parked: [...parked, card("TASK-200", "done")].map((t) => ({ id: t.id, key: t.id })),
+    source: SOURCE,
+    openedAt: 500,
+    finders: ["claude:0a1b2c3d-0000", "codex:9f8e"],
+    topic: "ci",
+    failingPull: true,
+    fixPulls: ["https://github.com/o/r/pull/31"],
+    parked: [...parked, card("TASK-200", "done")].map((t) => ({ id: t.id, key: t.id })),
   };
 
   it("lists the incident and every task it parked, nested incident owners marked", async () => {
     const reads = { "TASK-200": { ...record, title: "Long done", status: "Done", labels: [] } };
-    const host = await mounted({ task: owner, tasks: [owner, ...parked], detail: detailOf(record, { rel: { incident } }) }, reads);
+    const host = await mounted(
+      { task: owner, tasks: [owner, ...parked], detail: detailOf(record, { rel: { incident } }) },
+      reads,
+    );
 
     const found = section(host, "Incident")!;
-    for (const text of [SOURCE, "claude:0a1b2c3d-0000", "codex:9f8e", "ci · failing pull requests only"]) expect(found.textContent).toContain(text);
+    for (const text of [SOURCE, "claude:0a1b2c3d-0000", "codex:9f8e", "ci · failing pull requests only"])
+      expect(found.textContent).toContain(text);
     expect([...found.querySelectorAll(".props td:first-child")].map((td) => td.textContent)).toContain("topic");
     expect(found.textContent).not.toContain("scope");
     expect(found.querySelector('a[href="https://github.com/o/r/pull/31"]')!.textContent).toContain("o/r#31");
-    expect([...found.querySelectorAll(".dep .id")].map((id) => id.textContent)).toEqual(incident.parked.map((ref) => ref.key));
-    expect([...found.querySelectorAll(".dep .tt")].slice(0, 2).map((t) => t.textContent)).toEqual(["⚡ title TASK-101", "title TASK-102"]);
+    expect([...found.querySelectorAll(".dep .id")].map((id) => id.textContent)).toEqual(
+      incident.parked.map((ref) => ref.key),
+    );
+    expect([...found.querySelectorAll(".dep .tt")].slice(0, 2).map((t) => t.textContent)).toEqual([
+      "⚡ title TASK-101",
+      "title TASK-102",
+    ]);
     expect(found.textContent).toContain("Long done");
   });
 

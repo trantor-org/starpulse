@@ -10,7 +10,8 @@ const named = (init?: RequestInit): RequestInit => {
   const headers = new Headers(init?.headers);
   headers.set(CLIENT_HEADER, "web");
   headers.set(WRITER_HEADER, PAGE_ACTOR);
-  if (init?.method && init.method !== "GET" && !headers.has("content-type")) headers.set("content-type", "application/json");
+  if (init?.method && init.method !== "GET" && !headers.has("content-type"))
+    headers.set("content-type", "application/json");
   return { ...init, headers };
 };
 
@@ -18,4 +19,5 @@ const named = (init?: RequestInit): RequestInit => {
 export const PAGE_ACTOR = "operator";
 
 /** `fetch` for the page's /api requests, answered by starpulse.runtime.server (the public demo's recording on a replay page). */
-export const apiFetch = (url: string, init?: RequestInit): Promise<Response> => fetch(url, named(init)).then(epochResponse);
+export const apiFetch = (url: string, init?: RequestInit): Promise<Response> =>
+  fetch(url, named(init)).then(epochResponse);

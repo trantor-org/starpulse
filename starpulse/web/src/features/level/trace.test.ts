@@ -1,13 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { fmtAt } from "../../shared/clock";
-import { fmtDur, laneRun, draws, layout, machineRun, subjectOf, traceCard, traceTable, type LaneStep, type MachineStep, type Place, type Subject } from "./trace";
+import {
+  fmtDur,
+  laneRun,
+  draws,
+  layout,
+  machineRun,
+  subjectOf,
+  traceCard,
+  traceTable,
+  type LaneStep,
+  type MachineStep,
+  type Place,
+  type Subject,
+} from "./trace";
 import type { Curve } from "../../render/scene";
 import type { Machine } from "../../api";
 
 const T0 = 1_000_000;
 const board: Machine = {
   states: ["new", "ready", "in_progress", "review", "done"].map((id, i) => ({
-    id, name: id.replace("_", " ").replace(/^./, (c) => c.toUpperCase()), initial: i === 0, final: id === "done",
+    id,
+    name: id.replace("_", " ").replace(/^./, (c) => c.toUpperCase()),
+    initial: i === 0,
+    final: id === "done",
   })),
   transitions: [],
 };
@@ -26,8 +42,12 @@ describe("a task's lane run", () => {
     const run = laneRun(looped, board, T0 + 9999);
 
     expect(run.hops.map((h) => [h.n, h.from, h.to, h.stay])).toEqual([
-      [1, "new", "ready", 100], [2, "ready", "in_progress", 300], [3, "in_progress", "review", 600],
-      [4, "review", "in_progress", 500], [5, "in_progress", "review", 500], [6, "review", "done", 0],
+      [1, "new", "ready", 100],
+      [2, "ready", "in_progress", 300],
+      [3, "in_progress", "review", 600],
+      [4, "review", "in_progress", 500],
+      [5, "in_progress", "review", 500],
+      [6, "review", "done", 0],
     ]);
     expect(run.stay).toEqual({ ready: 100, in_progress: 800, review: 1100, done: 0 });
     expect(run.visits).toEqual({ ready: 1, in_progress: 2, review: 2, done: 1 });
@@ -35,7 +55,8 @@ describe("a task's lane run", () => {
   });
 
   it("ends a finished task where it reached its final state, and a live one now", () => {
-    const done = laneRun(looped, board, T0 + 9999), live = laneRun(looped.slice(0, 3), board, T0 + 700);
+    const done = laneRun(looped, board, T0 + 9999),
+      live = laneRun(looped.slice(0, 3), board, T0 + 700);
 
     expect([done.live, done.start, done.end]).toEqual([false, T0, T0 + 2000]);
     expect([live.live, live.end, live.hops[2].stay]).toEqual([true, T0 + 700, 300]);
@@ -46,7 +67,11 @@ describe("a task's lane run", () => {
 const full: Machine = {
   states: [
     ...["new", "ready", "in_progress", "review", "verifying", "done", "archived"].map((id, i) => ({
-      id, name: id.replace("_", " ").replace(/^./, (c) => c.toUpperCase()), initial: i === 0, final: id === "archived", role: null,
+      id,
+      name: id.replace("_", " ").replace(/^./, (c) => c.toUpperCase()),
+      initial: i === 0,
+      final: id === "archived",
+      role: null,
     })),
   ],
   transitions: [],
@@ -65,7 +90,11 @@ describe("a worked task's lane run", () => {
     const run = laneRun(worked, full, T0 + 4999);
 
     expect(run.hops.map((h) => [h.from, h.to])).toEqual([
-      ["new", "ready"], ["ready", "in_progress"], ["in_progress", "review"], ["review", "verifying"], ["verifying", "done"],
+      ["new", "ready"],
+      ["ready", "in_progress"],
+      ["in_progress", "review"],
+      ["review", "verifying"],
+      ["verifying", "done"],
     ]);
     expect([run.total, run.loops, run.start, run.end - run.start]).toEqual([5, 0, T0, 4999]);
     expect(run.stay.verifying).toBe(500);
@@ -73,18 +102,36 @@ describe("a worked task's lane run", () => {
 
   it("draws the Review to Verifying to Done path on the machine's edges", () => {
     const run = laneRun(worked, full, T0 + 4999);
-    const places = Object.fromEntries(full.states.map((s, i): [string, Place] => [s.id, { id: s.id, name: s.name, x: i * 100, y: 0, r: 5, R: 10, color: "#888", lab: { x: i * 100, y: -20 } }]));
-    const edge = (a: string, b: string): Curve => ({ p0: places[a], c: { x: (places[a].x + places[b].x) / 2, y: 0 }, p1: places[b] });
+    const places = Object.fromEntries(
+      full.states.map((s, i): [string, Place] => [
+        s.id,
+        { id: s.id, name: s.name, x: i * 100, y: 0, r: 5, R: 10, color: "#888", lab: { x: i * 100, y: -20 } },
+      ]),
+    );
+    const edge = (a: string, b: string): Curve => ({
+      p0: places[a],
+      c: { x: (places[a].x + places[b].x) / 2, y: 0 },
+      p1: places[b],
+    });
     const L = layout(run, places, edge, true, 1);
 
     expect(L.routes.map((r) => [`${r.from.id}>${r.to.id}`, r.off])).toEqual([
-      ["new>ready", false], ["ready>in_progress", false], ["in_progress>review", false], ["review>verifying", false], ["verifying>done", false],
+      ["new>ready", false],
+      ["ready>in_progress", false],
+      ["in_progress>review", false],
+      ["review>verifying", false],
+      ["verifying>done", false],
     ]);
   });
 });
 
 const skill: Machine = {
-  states: ["worktree_ready", "red_proven", "pr_opened", "merged"].map((id, i) => ({ id, name: id, initial: i === 0, final: id === "merged" })),
+  states: ["worktree_ready", "red_proven", "pr_opened", "merged"].map((id, i) => ({
+    id,
+    name: id,
+    initial: i === 0,
+    final: id === "merged",
+  })),
   transitions: [],
 };
 
@@ -99,7 +146,10 @@ describe("a task's run on a lifecycle machine", () => {
   it("leaves the initial state with its first event, and counts a step that stays put without drawing a hop", () => {
     const run = machineRun(path, skill, 4, T0 + 1000);
 
-    expect(run.hops.map((h) => [h.n, h.from, h.to, h.stay])).toEqual([[1, "worktree_ready", "red_proven", 240], [2, "red_proven", "pr_opened", 700]]);
+    expect(run.hops.map((h) => [h.n, h.from, h.to, h.stay])).toEqual([
+      [1, "worktree_ready", "red_proven", 240],
+      [2, "red_proven", "pr_opened", 700],
+    ]);
     expect([run.total, run.loops, run.live, run.start]).toEqual([4, 0, true, T0]);
   });
 
@@ -110,7 +160,15 @@ describe("a task's run on a lifecycle machine", () => {
 
 describe("the trace's time display", () => {
   it("shows a stay in its two largest units, from seconds to days", () => {
-    expect([45, 125, 3 * 3600 + 9 * 60, 8 * 3600 + 9 * 60, 47 * 3600, 2 * 86400 + 3 * 3600, -5].map(fmtDur)).toEqual(["45s", "2m", "3h 9m", "8h 9m", "47h 0m", "2d 3h", "0s"]);
+    expect([45, 125, 3 * 3600 + 9 * 60, 8 * 3600 + 9 * 60, 47 * 3600, 2 * 86400 + 3 * 3600, -5].map(fmtDur)).toEqual([
+      "45s",
+      "2m",
+      "3h 9m",
+      "8h 9m",
+      "47h 0m",
+      "2d 3h",
+      "0s",
+    ]);
   });
 
   it("shows a moment in the operator's Arizona time", () => {
@@ -119,24 +177,52 @@ describe("the trace's time display", () => {
 });
 
 describe("the trace's layout on a level", () => {
-  const place = (id: string, x: number, lab = { x, y: 44 }): Place => ({ id, name: id, x, y: 0, r: 10, R: 22, color: "#a78bfa", lab });
+  const place = (id: string, x: number, lab = { x, y: 44 }): Place => ({
+    id,
+    name: id,
+    x,
+    y: 0,
+    r: 10,
+    R: 22,
+    color: "#a78bfa",
+    lab,
+  });
   // b's name sits on a>b's middle, where that path's numbers would go
   const places = { a: place("a", 0, { x: 100, y: 0 }), b: place("b", 200), c: place("c", 400) };
   const straight = (from: string, to: string): Curve | null => {
-    const a = places[from as "a"], b = places[to as "a"];
+    const a = places[from as "a"],
+      b = places[to as "a"];
     return ["a>b", "b>c"].includes(`${from}>${to}`) ? { p0: a, c: { x: (a.x + b.x) / 2, y: 0 }, p1: b } : null;
   };
   // a to b, b to c, c back to b (a path the machine does not have), then b to c again
   const run = (() => {
     const hop = (n: number, at: number, from: string, to: string, stay: number) => ({ n, at, from, to, stay });
-    const hops = [hop(1, 0, "a", "b", 60), hop(2, 60, "b", "c", 3600), hop(3, 3660, "c", "b", 120), hop(4, 3780, "b", "c", 60)];
-    return { hops, stay: { b: 180, c: 3780 }, visits: { b: 2, c: 2 }, loops: 2, start: 0, end: 3840, live: true, total: 4 };
+    const hops = [
+      hop(1, 0, "a", "b", 60),
+      hop(2, 60, "b", "c", 3600),
+      hop(3, 3660, "c", "b", 120),
+      hop(4, 3780, "b", "c", 60),
+    ];
+    return {
+      hops,
+      stay: { b: 180, c: 3780 },
+      visits: { b: 2, c: 2 },
+      loops: 2,
+      start: 0,
+      end: 3840,
+      live: true,
+      total: 4,
+    };
   })();
 
   it("lights each path once, carrying every number it was taken under", () => {
     const { routes } = layout(run, places, straight, true, 1);
 
-    expect(routes.map((r) => [`${r.from.id}>${r.to.id}`, r.nums, r.off])).toEqual([["a>b", [1], false], ["b>c", [2, 4], false], ["c>b", [3], true]]);
+    expect(routes.map((r) => [`${r.from.id}>${r.to.id}`, r.nums, r.off])).toEqual([
+      ["a>b", [1], false],
+      ["b>c", [2, 4], false],
+      ["c>b", [3], true],
+    ]);
   });
 
   it("bows a hop the machine has no path for off the straight line between its states", () => {
@@ -147,7 +233,10 @@ describe("the trace's layout on a level", () => {
   });
 
   it("sets the summed stay beside each visited state, with the visit count once it was visited again", () => {
-    expect(layout(run, places, straight, true, 1).pills.map((p) => [p.place.id, p.text])).toEqual([["b", "3m · 2×"], ["c", "1h 3m · 2×"]]);
+    expect(layout(run, places, straight, true, 1).pills.map((p) => [p.place.id, p.text])).toEqual([
+      ["b", "3m · 2×"],
+      ["c", "1h 3m · 2×"],
+    ]);
   });
 
   it("slides a path's numbers off its middle when a state's name sits there", () => {
@@ -164,8 +253,14 @@ describe("the trace's layout on a level", () => {
 });
 
 describe("the hover card and the pinned panel's hop table", () => {
-  const head = { kind: "task · In Progress · click to pin its path", id: "PROJ-7", title: "Draw the trace", goal: "Done" };
-  const live = laneRun(looped.slice(0, 4), board, T0 + 3 * 3600), finished = laneRun(looped, board, T0 + 9999);
+  const head = {
+    kind: "task · In Progress · click to pin its path",
+    id: "PROJ-7",
+    title: "Draw the trace",
+    goal: "Done",
+  };
+  const live = laneRun(looped.slice(0, 4), board, T0 + 3 * 3600),
+    finished = laneRun(looped, board, T0 + 9999);
 
   it("shows a live run's steps, loops and time so far, when it began in Arizona time, and the forecast slot", () => {
     const tip = traceCard(head, live);
@@ -206,7 +301,8 @@ describe("the hover card and the pinned panel's hop table", () => {
 });
 
 describe("what a hover draws", () => {
-  const task = { kind: "task", o: { id: "PROJ-7" } }, other = { kind: "task", o: { id: "PROJ-8" } };
+  const task = { kind: "task", o: { id: "PROJ-7" } },
+    other = { kind: "task", o: { id: "PROJ-8" } };
   const ses = { kind: "mtask", o: { id: "PROJ-7", flow: "in-progress" } };
   const pin: Subject = { kind: "task", id: "PROJ-7" };
 

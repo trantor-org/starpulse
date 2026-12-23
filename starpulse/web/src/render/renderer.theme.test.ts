@@ -23,7 +23,8 @@ vi.mock("./fonts", () => ({
 
 /** Canvas 2D that counts the clears it is asked for. */
 function stubContext(cv: HTMLCanvasElement) {
-  const store: Record<string, unknown> = {}, clears = { n: 0 };
+  const store: Record<string, unknown> = {},
+    clears = { n: 0 };
   const cx = new Proxy({} as Record<string, unknown>, {
     get: (_, p: string) => {
       if (p in store) return store[p];
@@ -61,7 +62,10 @@ describe("the night sky after a theme change", () => {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     const clears = stubContext(cv);
-    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
+    const r = renderer(cv, new HudStore(), {
+      tip: document.getElementById("tip")!,
+      panel: document.getElementById("panel")!,
+    });
     r.start();
     await vi.advanceTimersByTimeAsync(2000);
     const sky = cv.style.getPropertyValue("--sky");

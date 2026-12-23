@@ -11,7 +11,11 @@ import { HudStore } from "./hud";
 import type { Probe } from "./rendererTypes";
 import type { Scene } from "./scene";
 
-const push = vi.hoisted(() => ({ opened: 0, closed: 0, handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void } }));
+const push = vi.hoisted(() => ({
+  opened: 0,
+  closed: 0,
+  handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void },
+}));
 const log = vi.hoisted(() => [] as string[]);
 const laid = vi.hoisted(() => ({ scene: null as Scene | null }));
 vi.mock("./scene", async (actual) => {
@@ -28,7 +32,13 @@ vi.mock("../api/stream", async (original) => ({
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
     push.opened++;
-    return { close: () => void push.closed++, wantJobs: vi.fn(), wantRows: vi.fn(), view: vi.fn(), wantProgress: vi.fn() };
+    return {
+      close: () => void push.closed++,
+      wantJobs: vi.fn(),
+      wantRows: vi.fn(),
+      view: vi.fn(),
+      wantProgress: vi.fn(),
+    };
   },
 }));
 vi.mock("./fonts", () => ({
@@ -44,21 +54,23 @@ vi.mock("./transit", async (actual) => {
   };
 });
 
-const machine = (ids: string[]) => held({
-  states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
-  transitions: [],
-});
+const machine = (ids: string[]) =>
+  held({
+    states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
+    transitions: [],
+  });
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
-const snap = (state: string): Snapshot => laidOut({
-  graphs: ["board"],
-  flows: [{ name: "board", agents: [task("TASK-1", state)], machine: machine(["ready", "in_progress", "review"]) }],
-  dags: [],
-  domains: [],
-  cues: [],
-  settled: {},
-  error: null,
-  now: 1_700_000_000,
-});
+const snap = (state: string): Snapshot =>
+  laidOut({
+    graphs: ["board"],
+    flows: [{ name: "board", agents: [task("TASK-1", state)], machine: machine(["ready", "in_progress", "review"]) }],
+    dags: [],
+    domains: [],
+    cues: [],
+    settled: {},
+    error: null,
+    now: 1_700_000_000,
+  });
 
 /** Canvas 2D that accepts every call the Board's layout and frames make. */
 function stubContext(cv: HTMLCanvasElement) {
@@ -121,7 +133,13 @@ describe("the Star Map's first frame", () => {
     let first = { log: [] as string[], alphas: [] as (number | undefined)[] };
     const drawn = () => (first = { log: [...log], alphas: alphas() });
     // motion off paces frames a second apart: the second one must not wait for that
-    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! }, () => ({ ...ADMIN_DEFAULTS, motion: false }), drawn);
+    const r = renderer(
+      cv,
+      new HudStore(),
+      { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! },
+      () => ({ ...ADMIN_DEFAULTS, motion: false }),
+      drawn,
+    );
     r.start();
     await vi.advanceTimersByTimeAsync(700);
     log.length = 0;
@@ -141,12 +159,26 @@ describe("the Star Map's first frame", () => {
 
   it("draws the In Progress level without its branches, whose tasks wait unseen, and adds them in the next frame", async () => {
     localStorage.setItem("fv.path", JSON.stringify([{ kind: "board" }, { kind: "state", id: "in_progress" }]));
-    const rider = { ...task("TASK-1", "in_progress"), stored: { phase: "build", substate: "mockup" }, skill: { name: "ui-design" } };
-    const { first, log: after, alphas } = await opened(laidOut({
-      ...snap("in_progress"),
-      flows: [{ name: "board", agents: [rider], machine: machine(["ready", "in_progress", "review"]) }, { name: "ui-design", agents: [], machine: machine(["canvas", "mockup"]) }],
-      roles: { working: "in_progress", lanes: ["ready", "in_progress", "review"] }, progress: { layout: layouts },
-    } as unknown as Snapshot));
+    const rider = {
+      ...task("TASK-1", "in_progress"),
+      stored: { phase: "build", substate: "mockup" },
+      skill: { name: "ui-design" },
+    };
+    const {
+      first,
+      log: after,
+      alphas,
+    } = await opened(
+      laidOut({
+        ...snap("in_progress"),
+        flows: [
+          { name: "board", agents: [rider], machine: machine(["ready", "in_progress", "review"]) },
+          { name: "ui-design", agents: [], machine: machine(["canvas", "mockup"]) },
+        ],
+        roles: { working: "in_progress", lanes: ["ready", "in_progress", "review"] },
+        progress: { layout: layouts },
+      } as unknown as Snapshot),
+    );
     expect(first.alphas).toEqual([0]);
     expect(first.log).not.toContain("place");
     expect(after).toContain("place");
@@ -159,7 +191,10 @@ describe("the Star Map seen again", () => {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     stubContext(cv);
-    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
+    const r = renderer(cv, new HudStore(), {
+      tip: document.getElementById("tip")!,
+      panel: document.getElementById("panel")!,
+    });
     r.start();
     await vi.advanceTimersByTimeAsync(0);
     push.handlers!.snapshot(snap("ready"));
@@ -293,7 +328,11 @@ describe("the Star Map seen again", () => {
     await frames();
     await vi.dynamicImportSettled();
     // the states a click reaches, and the tasks of the level as last laid out
-    const drawn = () => [(window as unknown as { flowProbe: () => Probe }).flowProbe().targets.map((t) => t.name), laid.scene!.tasks.length] as const;
+    const drawn = () =>
+      [
+        (window as unknown as { flowProbe: () => Probe }).flowProbe().targets.map((t) => t.name),
+        laid.scene!.tasks.length,
+      ] as const;
     const map = drawn();
     expect(map).toEqual([["ready", "in_progress", "review", "TASK-1"], 1]);
     r.show(false);
@@ -308,7 +347,10 @@ describe("the Star Map seen again", () => {
     await frames();
     expect(drawn()).toEqual(map);
     const next = snap("in_progress");
-    push.handlers!.snapshot({ ...next, flows: [{ ...next.flows[0], agents: [task("TASK-1", "in_progress"), task("TASK-2", "in_progress")] }] });
+    push.handlers!.snapshot({
+      ...next,
+      flows: [{ ...next.flows[0], agents: [task("TASK-1", "in_progress"), task("TASK-2", "in_progress")] }],
+    });
     await frames();
     expect(drawn()[1]).toBe(2);
     r.stop();
@@ -330,9 +372,12 @@ describe("the Star Map seen again", () => {
 
   /** A window that is visible and blurred but paints no frames (an occluded or throttled one): the stream stays open and `document.hidden` stays false. */
   function stallFrames() {
-    const real = globalThis.requestAnimationFrame, held: FrameRequestCallback[] = [];
+    const real = globalThis.requestAnimationFrame,
+      held: FrameRequestCallback[] = [];
     let stalled = true;
-    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => (stalled ? (held.push(cb), held.length) : real(cb)));
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) =>
+      stalled ? (held.push(cb), held.length) : real(cb),
+    );
     return () => {
       stalled = false;
       for (const cb of held.splice(0)) real(cb);

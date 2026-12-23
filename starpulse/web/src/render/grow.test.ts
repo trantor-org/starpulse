@@ -37,7 +37,7 @@ describe("a body's drawn size", () => {
     const s = sizes();
     s.of("done", 40, 0);
     const mid = frames(s, () => 60, 1000, 1000 + GROW_MS / 2).pop()!;
-    expect(s.of("done", 30, 1000 + GROW_MS / 2 - (GROW_MS / 2) % 16)).toBe(mid);
+    expect(s.of("done", 30, 1000 + GROW_MS / 2 - ((GROW_MS / 2) % 16))).toBe(mid);
     expect(frames(s, () => 30, 1000 + GROW_MS, 1000 + 4 * GROW_MS).pop()).toBeCloseTo(30, 1);
   });
 });

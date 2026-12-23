@@ -26,7 +26,9 @@ function fakeFonts(fail: string[] = []) {
 
 describe("the faces the page declares", () => {
   it("split into the board's first-paint faces and the ones loaded after the board draws", () => {
-    const declared = [...css.matchAll(/@font-face\s*{[^}]*font-family:\s*"([^"]+)"[^}]*font-weight:\s*(\d+)/g)].map(([, family, weight]) => `${weight} ${family}`);
+    const declared = [...css.matchAll(/@font-face\s*{[^}]*font-family:\s*"([^"]+)"[^}]*font-weight:\s*(\d+)/g)].map(
+      ([, family, weight]) => `${weight} ${family}`,
+    );
     expect(declared.length).toBeGreaterThan(0);
     const named = (faces: readonly string[]) => faces.map((f) => f.replace(/ \d+px /, " ").replace(/"/g, "")).sort();
     expect([...named(BOARD_FACES), ...named(LATE_FACES)].sort()).toEqual(declared.sort());

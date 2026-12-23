@@ -19,10 +19,27 @@ describe("the task view's Activity and Comments sections", () => {
   };
   const checked = Date.parse("2026-10-26T10:28") / 1000;
   const machines = [
-    { machine: "deliver", state: "pr_opened", at: checked + 60, trail: [{ event: "AC_CHECKPOINTED", state: "start", at: checked }, { event: "PR_OPENED", state: "pr_opened", at: checked + 60 }] },
-    { machine: "harness", state: "active", at: checked + 1, trail: [{ event: "TOOL_USED", state: "active", at: checked + 1 }] },
+    {
+      machine: "deliver",
+      state: "pr_opened",
+      at: checked + 60,
+      trail: [
+        { event: "AC_CHECKPOINTED", state: "start", at: checked },
+        { event: "PR_OPENED", state: "pr_opened", at: checked + 60 },
+      ],
+    },
+    {
+      machine: "harness",
+      state: "active",
+      at: checked + 1,
+      trail: [{ event: "TOOL_USED", state: "active", at: checked + 1 }],
+    },
   ];
-  const evidence = { created: "2026-10-26 10:28", author: "agent", text: "Verified AC #1: `vitest` failed, then passed" };
+  const evidence = {
+    created: "2026-10-26 10:28",
+    author: "agent",
+    text: "Verified AC #1: `vitest` failed, then passed",
+  };
 
   it("activity draws checkpoint evidence flat and each machine's steps in its own collapsed group, with no checkbox, button or select inside it", () => {
     const host = taskView({ task: { ...task, machines }, record: { ...record, comments: [evidence] } });
@@ -33,7 +50,14 @@ describe("the task view's Activity and Comments sections", () => {
     expect(flat.map((row) => row.dataset.kind)).toEqual(["checkpoint"]);
     expect(flat[0].querySelector(".tag")?.textContent).toBe("AC #1");
     expect(flat[0].querySelector(".bd code")?.textContent).toBe("vitest");
-    expect(groups.map((g) => [g.open, g.querySelector("summary .who")?.textContent, g.querySelector("summary .n")?.textContent, g.querySelector("summary .st")?.textContent])).toEqual([[false, "deliver", "1", "pr opened"]]);
+    expect(
+      groups.map((g) => [
+        g.open,
+        g.querySelector("summary .who")?.textContent,
+        g.querySelector("summary .n")?.textContent,
+        g.querySelector("summary .st")?.textContent,
+      ]),
+    ).toEqual([[false, "deliver", "1", "pr opened"]]);
     expect(groups[0].querySelector(".ev")?.textContent).toContain("PR_OPENED");
     expect(activity.textContent).not.toContain("TOOL_USED");
     expect(activity.querySelectorAll("input, button, select")).toHaveLength(0);
@@ -62,7 +86,9 @@ describe("the task view's Activity and Comments sections", () => {
     Element.prototype.scrollIntoView = scroll;
     const host = taskView({ record: { ...record, comments: [evidence] } });
 
-    act(() => { q<HTMLAnchorElement>(host, "#activity .tag")!.click(); });
+    act(() => {
+      q<HTMLAnchorElement>(host, "#activity .tag")!.click();
+    });
 
     const criterion = q<HTMLElement>(host, "#ac1")!;
     expect(scroll.mock.contexts[0]).toBe(criterion);
@@ -75,7 +101,9 @@ describe("the task view's Activity and Comments sections", () => {
     const host = taskView({ record: { ...record, comments: [] } });
     typeInto(q<HTMLTextAreaElement>(host, "#comments textarea")!, "ship it");
 
-    await act(async () => { q<HTMLButtonElement>(host, "#comments .compose button")!.click(); });
+    await act(async () => {
+      q<HTMLButtonElement>(host, "#comments .compose button")!.click();
+    });
 
     const body = JSON.parse(String(fetcher.mock.calls[0][1]?.body));
     expect(fetcher.mock.calls[0][0]).toBe(`/api/tasks/${task.id}`);
@@ -83,7 +111,9 @@ describe("the task view's Activity and Comments sections", () => {
   });
 
   it("comment draws the task's comments under Comments, never under Activity, and checkpoint evidence never under Comments", () => {
-    const host = taskView({ record: { ...record, comments: [evidence, { created: "2026-10-26 10:00", author: "Adin", text: "looks good" }] } });
+    const host = taskView({
+      record: { ...record, comments: [evidence, { created: "2026-10-26 10:00", author: "Adin", text: "looks good" }] },
+    });
 
     expect(q<HTMLElement>(host, "#comments")?.textContent).toContain("looks good");
     expect(q<HTMLElement>(host, "#comments")?.textContent).not.toContain("failed, then passed");

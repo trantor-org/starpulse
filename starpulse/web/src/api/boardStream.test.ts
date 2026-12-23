@@ -10,45 +10,153 @@ import { readFileSync } from "node:fs";
 
 const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 
-const state = (id: string, initial = false, final = false) => ({ id, name: id, initial, final, role: null, priority: 0 });
-const MACHINE = { name: "board", states: [state("ready", true), state("done", false, true)], transitions: [], submachines: [], launches: {}, writers: {} };
+const state = (id: string, initial = false, final = false) => ({
+  id,
+  name: id,
+  initial,
+  final,
+  role: null,
+  priority: 0,
+});
+const MACHINE = {
+  name: "board",
+  states: [state("ready", true), state("done", false, true)],
+  transitions: [],
+  submachines: [],
+  launches: {},
+  writers: {},
+};
 const task = (id: string, state: string) => ({
-  id, title: id, state, model: "p", impact: "low", urgency: "low", tier: "standard", source: "", assignee: null, labels: [], milestone: null as { key: string } | null, type: "task",
-  dependencies: [] as { kind: "TASK" | "INCIDENT"; source: string | null; task: { key: string } | null; criterion: number | null }[], workable: true, created: 100, entered: 200, pauseReason: "", prs: [], previousLane: null, criteria: [],
-  skill: null, phase: null, substate: null, planRevisions: 0,
+  id,
+  title: id,
+  state,
+  model: "p",
+  impact: "low",
+  urgency: "low",
+  tier: "standard",
+  source: "",
+  assignee: null,
+  labels: [],
+  milestone: null as { key: string } | null,
+  type: "task",
+  dependencies: [] as {
+    kind: "TASK" | "INCIDENT";
+    source: string | null;
+    task: { key: string } | null;
+    criterion: number | null;
+  }[],
+  workable: true,
+  created: 100,
+  entered: 200,
+  pauseReason: "",
+  prs: [],
+  previousLane: null,
+  criteria: [],
+  skill: null,
+  phase: null,
+  substate: null,
+  planRevisions: 0,
 });
 const READ = {
-  tasks: { position: 7, items: [task("TASK-1", "ready")], settled: [], milestoneDone: [], archivedToday: 0, machineTasks: [] },
-  board: { taskPrefix: "TASK", columns: MACHINE.states, roles: { initial: "ready", final: "done", startable: [], lanes: ["ready"] }, machines: [MACHINE], error: null },
+  tasks: {
+    position: 7,
+    items: [task("TASK-1", "ready")],
+    settled: [],
+    milestoneDone: [],
+    archivedToday: 0,
+    machineTasks: [],
+  },
+  board: {
+    taskPrefix: "TASK",
+    columns: MACHINE.states,
+    roles: { initial: "ready", final: "done", startable: [], lanes: ["ready"] },
+    machines: [MACHINE],
+    error: null,
+  },
 };
 const JOBS_READ = "/api/jobs?limit=500";
 /** The In Progress level of `PHASED`, worked out from its machines, its cards and TASK-1's rows. */
 const LEVEL = {
-  layout: [{ name: "in-progress", branches: [], edges: [] }], lenses: ["ux", "code", "done"],
+  layout: [{ name: "in-progress", branches: [], edges: [] }],
+  lenses: ["ux", "code", "done"],
   tasks: [
-    { id: "TASK-1", phase: "qa", branch: null, station: null, round: 1, lenses: { ux: "queued", code: "queued", done: "queued" } },
+    {
+      id: "TASK-1",
+      phase: "qa",
+      branch: null,
+      station: null,
+      round: 1,
+      lenses: { ux: "queued", code: "queued", done: "queued" },
+    },
     { id: "TASK-2", phase: "build", branch: null, station: null, round: null, lenses: null },
   ],
 };
 const JOBS = { position: 3, items: [], total: 0, error: null, domains: [], cues: [], pools: [] };
 /** A task's row on the build machine with a trail longer than the five steps a streamed row keeps. */
-const ROWS = [{ machine: "build", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "s6", steps: 7, active: 106, trail: Array.from({ length: 7 }, (_, i) => ({ state: `s${i}`, event: `E${i}`, at: 100 + i })) }];
+const ROWS = [
+  {
+    machine: "build",
+    id: "TASK-1",
+    task: "TASK-1",
+    title: "TASK-1",
+    model: "",
+    state: "s6",
+    steps: 7,
+    active: 106,
+    trail: Array.from({ length: 7 }, (_, i) => ({ state: `s${i}`, event: `E${i}`, at: 100 + i })),
+  },
+];
 const TRACE = "/api/tasks/TASK-1/rows";
-const LANE_ROW = { machine: "board", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "ready", steps: 1, active: 100, trail: [{ state: "ready", event: "to_ready", at: 100 }] };
+const LANE_ROW = {
+  machine: "board",
+  id: "TASK-1",
+  task: "TASK-1",
+  title: "TASK-1",
+  model: "",
+  state: "ready",
+  steps: 1,
+  active: 100,
+  trail: [{ state: "ready", event: "to_ready", at: 100 }],
+};
 /** A board whose rows a build machine holds. */
 const BUILT = { ...READ, board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "build" }] } };
 /** A machine with what its record adds to a list's: the fields are read by the Star Map alone. */
-const recorded = (name: string, ids: string[], record: object) => ({ ...MACHINE, name, states: ids.map((id, i) => state(id, i === 0)), record });
+const recorded = (name: string, ids: string[], record: object) => ({
+  ...MACHINE,
+  name,
+  states: ids.map((id, i) => state(id, i === 0)),
+  record,
+});
 /** READ with the role that says which State a finished Task settles in. */
 const FINISHING = { ...READ, board: { ...READ.board, roles: { ...READ.board.roles, done: "done" } } };
 const PHASED = {
   ...READ,
-  tasks: { ...READ.tasks, items: [task("TASK-1", "in_progress"), task("TASK-2", "in_progress")] as ReturnType<typeof task>[], machineTasks: [{ machine: "in-progress", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "qa", steps: 1, active: 1, trail: [] }] as never },
+  tasks: {
+    ...READ.tasks,
+    items: [task("TASK-1", "in_progress"), task("TASK-2", "in_progress")] as ReturnType<typeof task>[],
+    machineTasks: [
+      {
+        machine: "in-progress",
+        id: "TASK-1",
+        task: "TASK-1",
+        title: "TASK-1",
+        model: "",
+        state: "qa",
+        steps: 1,
+        active: 1,
+        trail: [],
+      },
+    ] as never,
+  },
   board: {
-    ...READ.board, roles: { ...READ.board.roles, working: "in_progress" },
+    ...READ.board,
+    roles: { ...READ.board.roles, working: "in_progress" },
     machines: [
       { ...MACHINE, record: { children: [{ machine: "in-progress", state: "in_progress" }] } },
-      recorded("in-progress", ["build", "qa"], { geometry: { levels: [{ name: "in-progress", branches: [], edges: [] }] }, children: [{ machine: "qa", state: "qa" }] }),
+      recorded("in-progress", ["build", "qa"], {
+        geometry: { levels: [{ name: "in-progress", branches: [], edges: [] }] },
+        children: [{ machine: "qa", state: "qa" }],
+      }),
       recorded("qa", ["ux", "code", "done"], { starMap: { round: "ROUND_STARTED", starts: {}, labels: {} } }),
     ],
   },
@@ -59,17 +167,31 @@ const PING_MS = 15_000; // the server's `_PING_S`: every subscription sends a by
 const PING = new TextEncoder().encode(": ping\n\n");
 
 /** The GraphQL fake's task in the Summary shape the list reads and the Tasks stream carry. */
-const summary = ({ milestone, prs, ...t }: ReturnType<typeof task>) => ({ ...t, milestone: milestone?.key ?? null, rel: { pull_requests: prs } });
+const summary = ({ milestone, prs, ...t }: ReturnType<typeof task>) => ({
+  ...t,
+  milestone: milestone?.key ?? null,
+  rel: { pull_requests: prs },
+});
 
 /** What a list or detail read at `url` answers over the same tasks; undefined for any other URL. */
 function listed(url: string, { tasks, board }: typeof READ): Response | undefined {
   const page = (items: object[]) => Response.json({ position: tasks.position, items, next: null });
   const [path, query = ""] = url.split("?");
   if (path === "/api/board") return Response.json({ taskPrefix: board.taskPrefix, roles: board.roles, views: {} });
-  if (path === "/api/tasks" && /^completeTime=/.test(query)) return page((tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => ({ ...summary({ ...task(done.id, "done"), ...done, entered: at }), updatedAt: at, completeTime: at })));
+  if (path === "/api/tasks" && /^completeTime=/.test(query))
+    return page(
+      (tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => ({
+        ...summary({ ...task(done.id, "done"), ...done, entered: at }),
+        updatedAt: at,
+        completeTime: at,
+      })),
+    );
   if (path === "/api/tasks" && query.startsWith("archiveTime=")) {
     // as the server answers: the Archived Tasks and every Done one that left the board
-    const gone = [...Array.from({ length: tasks.archivedToday }, (_, i) => task(`TASK-${900 + i}`, board.roles.final)), ...(tasks.settled as { id: string }[]).map((done) => task(done.id, "done"))];
+    const gone = [
+      ...Array.from({ length: tasks.archivedToday }, (_, i) => task(`TASK-${900 + i}`, board.roles.final)),
+      ...(tasks.settled as { id: string }[]).map((done) => task(done.id, "done")),
+    ];
     return page(gone.map((t) => ({ ...summary(t), archiveTime: Date.now() / 1000 })));
   }
   if (path === "/api/tasks" && query === "limit=250") return page(tasks.items.map(summary));
@@ -78,11 +200,26 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   if (path === "/api/machines") return page(board.machines.map(({ name }) => ({ name })));
   const [, name, rows] = /^\/api\/machines\/([^/]+)(\/rows)?$/.exec(path) ?? [];
   const open = (r: { task?: string }) => query !== "open=true" || tasks.items.some((t) => t.id === r.task);
-  if (rows) return page(((tasks.machineTasks ?? []) as { machine: string; task?: string }[]).filter((r) => (name === "-" || r.machine === name) && open(r)));
+  if (rows)
+    return page(
+      ((tasks.machineTasks ?? []) as { machine: string; task?: string }[]).filter(
+        (r) => (name === "-" || r.machine === name) && open(r),
+      ),
+    );
   if (name) {
     const machine = board.machines.find((m) => m.name === name) as (typeof MACHINE & { record?: object }) | undefined;
     const geometry = name === "board" ? { levels: [], review: null } : undefined;
-    return machine ? Response.json({ name, states: machine.states.map(({ name: label, ...s }) => ({ ...s, label })), transitions: [], children: [], parents: [], geometry, ...machine.record }) : new Response("{}", { status: 404 });
+    return machine
+      ? Response.json({
+          name,
+          states: machine.states.map(({ name: label, ...s }) => ({ ...s, label })),
+          transitions: [],
+          children: [],
+          parents: [],
+          geometry,
+          ...machine.record,
+        })
+      : new Response("{}", { status: 404 });
   }
   return undefined;
 }
@@ -93,8 +230,18 @@ function server(read: typeof READ = READ) {
   const open: Record<string, ReadableStreamDefaultController<Uint8Array>> = {};
   const pings: Record<string, () => void> = {};
   const gone = new Set<string>();
-  const control = { down: false, failRead: false, hold: false, hang: false, silent: false, stall: false, hangJobs: false, badProgress: false, };
-  const never = (init?: RequestInit) => new Promise<Response>((_, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal?.reason)));
+  const control = {
+    down: false,
+    failRead: false,
+    hold: false,
+    hang: false,
+    silent: false,
+    stall: false,
+    hangJobs: false,
+    badProgress: false,
+  };
+  const never = (init?: RequestInit) =>
+    new Promise<Response>((_, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal?.reason)));
   const holds: (() => void)[] = [];
   const models: string[] = [];
   const operations: string[] = [];
@@ -102,12 +249,24 @@ function server(read: typeof READ = READ) {
   let combined: ReadableStreamDefaultController<Uint8Array> | undefined;
   const post = async (url: string, init?: RequestInit) => {
     if (control.down) throw new Error("unreachable");
-    const body = url === "/graphql" ? (JSON.parse(String(init?.body)) as { query: string; operationName?: string }) : null;
+    const body =
+      url === "/graphql" ? (JSON.parse(String(init?.body)) as { query: string; operationName?: string }) : null;
     if (body?.operationName) operations.push(body.operationName);
     // a view's document holds its query and its subscription both: the operation it names says which one runs
     const events = url.startsWith("/api/stream?");
     const jobsEvents = url.startsWith("/api/jobs?from=");
-    const field = url === "/api/health" ? "health" : jobsEvents ? "jobs" : events ? "tasks" : body?.operationName ? (/Changes$/.test(body.operationName) ? "tasks" : undefined) : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
+    const field =
+      url === "/api/health"
+        ? "health"
+        : jobsEvents
+          ? "jobs"
+          : events
+            ? "tasks"
+            : body?.operationName
+              ? /Changes$/.test(body.operationName)
+                ? "tasks"
+                : undefined
+              : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
     // the one request each view's read starts with
     const model = url === "/api/board";
     if (model) models.push(url);
@@ -115,7 +274,8 @@ function server(read: typeof READ = READ) {
     if (events) rest = true;
     else if (field === "tasks") rest = false;
     if (url === TRACE && control.badProgress) return new Response("not json");
-    if (/^\/api\/tasks\/[^/]+\/rows$/.test(url)) return Response.json({ position: 7, items: url === TRACE ? [LANE_ROW, ...ROWS] : [] });
+    if (/^\/api\/tasks\/[^/]+\/rows$/.test(url))
+      return Response.json({ position: 7, items: url === TRACE ? [LANE_ROW, ...ROWS] : [] });
     if (url === JOBS_READ) return control.hangJobs ? never(init) : Response.json(JOBS);
     if (!field && (url === "/graphql" || model)) {
       if (control.hang) return never(init);
@@ -127,32 +287,59 @@ function server(read: typeof READ = READ) {
     if (field) {
       let ping: ReturnType<typeof setInterval>;
       const quiet = () => clearInterval(ping);
-      return new Response(new ReadableStream<Uint8Array>({
-        start: (c) => {
-          [open[field], pings[field], ping] = [c, quiet, setInterval(() => control.silent || c.enqueue(PING), PING_MS)];
-          // the one stream of a drawn Board carries its health and sessions beside its tasks
-          if (events) [combined, open.health, open.sessions, pings.health, pings.sessions] = [c, c, c, quiet, quiet];
-          // as fetch errors an aborted body; one `end` already closed has nothing left to error
-          init?.signal?.addEventListener("abort", () => {
-            quiet();
-            try { c.error(init.signal?.reason); } catch { /* closed */ }
-          });
-        },
-        cancel: quiet,
-      }));
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start: (c) => {
+            [open[field], pings[field], ping] = [
+              c,
+              quiet,
+              setInterval(() => control.silent || c.enqueue(PING), PING_MS),
+            ];
+            // the one stream of a drawn Board carries its health and sessions beside its tasks
+            if (events) [combined, open.health, open.sessions, pings.health, pings.sessions] = [c, c, c, quiet, quiet];
+            // as fetch errors an aborted body; one `end` already closed has nothing left to error
+            init?.signal?.addEventListener("abort", () => {
+              quiet();
+              try {
+                c.error(init.signal?.reason);
+              } catch {
+                /* closed */
+              }
+            });
+          },
+          cancel: quiet,
+        }),
+      );
     }
     return listed(url, read) ?? Response.json({ data: read });
   };
   const push = (field: string, data: unknown) => {
-    const one = open[field] === combined && { [field === "tasks" ? "task" : field === "sessions" ? "session" : field]: data };
-    open[field].enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(one || (field === "jobs" || field === "health" || (field === "tasks" && rest) ? data : { data: { [field]: data } }))}\n\n`));
+    const one = open[field] === combined && {
+      [field === "tasks" ? "task" : field === "sessions" ? "session" : field]: data,
+    };
+    open[field].enqueue(
+      new TextEncoder().encode(
+        `event: next\ndata: ${JSON.stringify(one || (field === "jobs" || field === "health" || (field === "tasks" && rest) ? data : { data: { [field]: data } }))}\n\n`,
+      ),
+    );
   };
   const end = (field: string) => {
     pings[field]();
     open[field].close();
   };
   const release = () => holds.splice(0).forEach((go) => go());
-  return { post, seen, operations, models, push, end, gone, control, release, reads: () => seen.filter((q) => q === "read").length };
+  return {
+    post,
+    seen,
+    operations,
+    models,
+    push,
+    end,
+    gone,
+    control,
+    release,
+    reads: () => seen.filter((q) => q === "read").length,
+  };
 }
 
 const lanes = (sky: Snapshot) => sky.flows.find((f) => f.name === "board")!.agents.map((a) => `${a.id}:${a.state}`);
@@ -167,26 +354,36 @@ describe("openStream", () => {
   it.each([
     ["kanban", ["/api/stream?from=7&sessions=true"]],
     ["star-map", ["/api/stream?from=7", "/api/jobs?from=3"]],
-  ] as const)("holds open on the %s only %j once the Board is drawn, so a second tab has connections left to read with", async (view, held) => {
-    const s = server();
-    const opened: [string, AbortSignal][] = [];
-    const post = (url: string, init?: RequestInit) => {
-      if ((init?.headers as Record<string, string> | undefined)?.accept === "text/event-stream") opened.push([url, init!.signal!]);
-      return s.post(url, init);
-    };
-    const stream = openStream({ snapshot: () => {}, live: () => {} }, post, undefined, view);
-    await vi.advanceTimersByTimeAsync(0);
-    s.push("health", HEALTH);
-    await vi.advanceTimersByTimeAsync(0);
+  ] as const)(
+    "holds open on the %s only %j once the Board is drawn, so a second tab has connections left to read with",
+    async (view, held) => {
+      const s = server();
+      const opened: [string, AbortSignal][] = [];
+      const post = (url: string, init?: RequestInit) => {
+        if ((init?.headers as Record<string, string> | undefined)?.accept === "text/event-stream")
+          opened.push([url, init!.signal!]);
+        return s.post(url, init);
+      };
+      const stream = openStream({ snapshot: () => {}, live: () => {} }, post, undefined, view);
+      await vi.advanceTimersByTimeAsync(0);
+      s.push("health", HEALTH);
+      await vi.advanceTimersByTimeAsync(0);
 
-    expect(opened.filter(([, signal]) => !signal.aborted).map(([url]) => url)).toEqual(held);
-    stream.close();
-  });
+      expect(opened.filter(([, signal]) => !signal.aborted).map(([url]) => url)).toEqual(held);
+      stream.close();
+    },
+  );
 
   it("takes the health, task changes and sessions off the Kanban's one stream", async () => {
     const s = server();
-    const skies: Snapshot[] = [], builds: string[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {}, build: (id) => void builds.push(id) }, s.post, undefined, "kanban");
+    const skies: Snapshot[] = [],
+      builds: string[] = [];
+    const stream = openStream(
+      { snapshot: (sky) => void skies.push(sky), live: () => {}, build: (id) => void builds.push(id) },
+      s.post,
+      undefined,
+      "kanban",
+    );
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
@@ -205,8 +402,23 @@ describe("openStream", () => {
     const s = server();
     const skies: Snapshot[] = [];
     const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
-    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = Object.assign({ location: { search: "?view=kanban" }, __boot: {} }, { addEventListener: () => {} });
-    const written = { ...READ, tasks: { ...READ.tasks, items: [{ ...task("TASK-1", "ready"), created: "1970-01-01T00:01:40.000000Z", entered: "1970-01-01T00:03:20Z" } as never] } };
+    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = Object.assign(
+      { location: { search: "?view=kanban" }, __boot: {} },
+      { addEventListener: () => {} },
+    );
+    const written = {
+      ...READ,
+      tasks: {
+        ...READ.tasks,
+        items: [
+          {
+            ...task("TASK-1", "ready"),
+            created: "1970-01-01T00:01:40.000000Z",
+            entered: "1970-01-01T00:03:20Z",
+          } as never,
+        ],
+      },
+    };
     new Function("window", "fetch", head)(win, (url: string) => Promise.resolve(listed(url, written)!));
     vi.stubGlobal("__earlyRead", win.__earlyRead);
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
@@ -225,7 +437,10 @@ describe("openStream", () => {
     const skies: Snapshot[] = [];
     const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
     const asked: string[] = [];
-    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = Object.assign({ location: { search: "?view=kanban" }, __boot: {} }, { addEventListener: () => {} });
+    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = Object.assign(
+      { location: { search: "?view=kanban" }, __boot: {} },
+      { addEventListener: () => {} },
+    );
     new Function("window", "fetch", head)(win, (url: string, init: RequestInit) => {
       asked.push(url === "/graphql" ? JSON.parse(String(init.body)).operationName : url);
       return Promise.resolve(listed(url, READ)!);
@@ -236,7 +451,19 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([asked, s.seen.filter((q) => q === "read"), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["/api/board", "/api/tasks?limit=250", `/api/tasks?completeTime=${(win.__earlyRead as { since: string }).since}&limit=250`, "/api/machines/board", "/api/machines/harness", "/api/machines/ci"], [], ["TASK-1:ready"], true]);
+    expect([asked, s.seen.filter((q) => q === "read"), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([
+      [
+        "/api/board",
+        "/api/tasks?limit=250",
+        `/api/tasks?completeTime=${(win.__earlyRead as { since: string }).since}&limit=250`,
+        "/api/machines/board",
+        "/api/machines/harness",
+        "/api/machines/ci",
+      ],
+      [],
+      ["TASK-1:ready"],
+      true,
+    ]);
     expect((globalThis as { __earlyRead?: unknown }).__earlyRead).toBeUndefined();
 
     s.end("tasks");
@@ -264,8 +491,13 @@ describe("openStream", () => {
   /** What index.html's head leaves in `__earlyRead` when it opens on `search`, its reads answered over `read`. */
   const headRead = (search: string, read = READ) => {
     const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
-    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = Object.assign({ location: { search }, __boot: { opensOn: "star-map" } }, { addEventListener: () => {} });
-    new Function("window", "fetch", head)(win, (url: string) => Promise.resolve(listed(url, read) ?? Response.json(JOBS)));
+    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = Object.assign(
+      { location: { search }, __boot: { opensOn: "star-map" } },
+      { addEventListener: () => {} },
+    );
+    new Function("window", "fetch", head)(win, (url: string) =>
+      Promise.resolve(listed(url, read) ?? Response.json(JOBS)),
+    );
     return win.__earlyRead;
   };
 
@@ -276,7 +508,12 @@ describe("openStream", () => {
     const s = server();
     const skies: Snapshot[] = [];
     vi.stubGlobal("__earlyRead", headRead(search));
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
+    const stream = openStream(
+      { snapshot: (sky) => void skies.push(sky), live: () => {} },
+      s.post,
+      undefined,
+      "star-map",
+    );
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
@@ -289,8 +526,34 @@ describe("openStream", () => {
   it("takes the jobs read index.html's head started for the Star Map's first snapshot, and asks for no second", async () => {
     const s = server();
     const skies: Snapshot[] = [];
-    vi.stubGlobal("__earlyRead", { name: "star-map", jobs: Promise.resolve(Response.json({ ...JOBS, total: 1, items: [{ name: "nightly", status: "succeeded", runId: "r", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [] }] })) });
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
+    vi.stubGlobal("__earlyRead", {
+      name: "star-map",
+      jobs: Promise.resolve(
+        Response.json({
+          ...JOBS,
+          total: 1,
+          items: [
+            {
+              name: "nightly",
+              status: "succeeded",
+              runId: "r",
+              startedAt: "",
+              finishedAt: "",
+              schedule: [],
+              rerun: null,
+              startUrl: "",
+              steps: [],
+            },
+          ],
+        }),
+      ),
+    });
+    const stream = openStream(
+      { snapshot: (sky) => void skies.push(sky), live: () => {} },
+      s.post,
+      undefined,
+      "star-map",
+    );
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
@@ -305,7 +568,12 @@ describe("openStream", () => {
     const skies: Snapshot[] = [];
     const tied = [{ name: "temporal/weekly", status: "succeeded", finishedAt: "2026-10-01T00:00:00Z" }];
     vi.stubGlobal("__earlyRead", { name: "star-map", jobs: Promise.resolve(Response.json({ ...JOBS, tied })) });
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
+    const stream = openStream(
+      { snapshot: (sky) => void skies.push(sky), live: () => {} },
+      s.post,
+      undefined,
+      "star-map",
+    );
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
@@ -320,7 +588,8 @@ describe("openStream", () => {
     const s = server();
     const skies: Snapshot[] = [];
     const tied = [{ name: "temporal/weekly", status: "succeeded", finishedAt: "2026-10-01T00:00:00Z" }];
-    const post = async (url: string, init?: RequestInit) => (url === JOBS_READ ? Response.json({ ...JOBS, tied }) : s.post(url, init));
+    const post = async (url: string, init?: RequestInit) =>
+      url === JOBS_READ ? Response.json({ ...JOBS, tied }) : s.post(url, init);
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
@@ -379,7 +648,10 @@ describe("openStream", () => {
 
   it("reads again itself when the read index.html's head started answers but never finishes its body", async () => {
     const s = server();
-    vi.stubGlobal("__earlyRead", { name: "star-map", urls: { "/api/board": Promise.resolve({ ok: true, json: () => new Promise(() => {}) } as unknown as Response) } });
+    vi.stubGlobal("__earlyRead", {
+      name: "star-map",
+      urls: { "/api/board": Promise.resolve({ ok: true, json: () => new Promise(() => {}) } as unknown as Response) },
+    });
     vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
       const c = new AbortController();
       setTimeout(() => c.abort(new DOMException("timed out", "TimeoutError")), ms);
@@ -415,15 +687,32 @@ describe("openStream", () => {
 
   it("hands a task's model and effort to its card as two fields, each empty when the task names none", async () => {
     const skies: Snapshot[] = [];
-    const s = server({ ...READ, tasks: { ...READ.tasks, items: [{ ...task("TASK-1", "ready"), model: "deep", effort: "low" }, { ...task("TASK-2", "ready"), model: null, effort: null }] as never } });
+    const s = server({
+      ...READ,
+      tasks: {
+        ...READ.tasks,
+        items: [
+          { ...task("TASK-1", "ready"), model: "deep", effort: "low" },
+          { ...task("TASK-2", "ready"), model: null, effort: null },
+        ] as never,
+      },
+    });
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(0);
     const agents = skies[0].flows.find((f) => f.name === "board")!.agents;
-    expect(agents.map((a) => [a.model, a.effort])).toEqual([["deep", "low"], ["", ""]]);
+    expect(agents.map((a) => [a.model, a.effort])).toEqual([
+      ["deep", "low"],
+      ["", ""],
+    ]);
     stream.close();
   });
 
-  const changed = (id: string, over: object = {}, position = 8) => ({ position, id, event: null, card: summary({ ...task(id, "ready"), ...over }) });
+  const changed = (id: string, over: object = {}, position = 8) => ({
+    position,
+    id,
+    event: null,
+    card: summary({ ...task(id, "ready"), ...over }),
+  });
 
   it("drops the connection when the board's machine read is refused, rather than drawing an empty Board", async () => {
     const s = server({ ...READ, board: { ...READ.board, machines: [] } });
@@ -447,8 +736,21 @@ describe("openStream", () => {
   });
 
   it("keeps the status lines, without that task's trail, when a row's trail read fails to answer", async () => {
-    const row = { machine: "harness", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "working", steps: 1, active: Date.now() / 1000 };
-    const s = server({ ...READ, board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "harness" }] }, tasks: { ...READ.tasks, machineTasks: [row] as never } });
+    const row = {
+      machine: "harness",
+      id: "TASK-1",
+      task: "TASK-1",
+      title: "TASK-1",
+      model: "",
+      state: "working",
+      steps: 1,
+      active: Date.now() / 1000,
+    };
+    const s = server({
+      ...READ,
+      board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "harness" }] },
+      tasks: { ...READ.tasks, machineTasks: [row] as never },
+    });
     const post = async (url: string, init?: RequestInit) => {
       if (url === "/api/tasks/TASK-1/rows") throw new Error("timeout");
       return s.post(url, init);
@@ -472,7 +774,8 @@ describe("openStream", () => {
       board: { ...BUILT.board, roles: { ...READ.board.roles, working: "in_progress" } },
     };
     const s = server(working);
-    let flying = 0, peak = 0;
+    let flying = 0,
+      peak = 0;
     const post = async (url: string, init?: RequestInit) => {
       const id = /^\/api\/tasks\/([^/]+)\/rows$/.exec(url)?.[1];
       if (!id) return s.post(url, init);
@@ -485,7 +788,10 @@ describe("openStream", () => {
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(1000);
 
-    const phased = skies.at(-1)!.flows.find((f) => f.name === "build")!.agents.map((a) => a.id);
+    const phased = skies
+      .at(-1)!
+      .flows.find((f) => f.name === "build")!
+      .agents.map((a) => a.id);
     expect([peak, phased.sort()]).toEqual([1, [...ids].sort()]);
     stream.close();
   });
@@ -505,15 +811,31 @@ describe("openStream", () => {
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(0);
 
-    const phased = skies.at(-1)!.flows.find((f) => f.name === "build")!.agents.map((a) => a.id);
+    const phased = skies
+      .at(-1)!
+      .flows.find((f) => f.name === "build")!
+      .agents.map((a) => a.id);
     expect([sent, phased]).toEqual([["/api/tasks/TASK-1/rows", "/api/tasks/TASK-2/rows"], ["TASK-1"]]);
     stream.close();
   });
 
   it("draws the Kanban's cards before its rows answer, partial, then fills the rows in", async () => {
     const step = { state: "working", event: "TURN", at: 300 };
-    const row = { machine: "harness", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "working", steps: 1, active: 300 };
-    const s = server({ ...READ, board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "harness" }] }, tasks: { ...READ.tasks, machineTasks: [{ ...row, trail: [step] }] as never } });
+    const row = {
+      machine: "harness",
+      id: "TASK-1",
+      task: "TASK-1",
+      title: "TASK-1",
+      model: "",
+      state: "working",
+      steps: 1,
+      active: 300,
+    };
+    const s = server({
+      ...READ,
+      board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "harness" }] },
+      tasks: { ...READ.tasks, machineTasks: [{ ...row, trail: [step] }] as never },
+    });
     let answer = () => {};
     const gate = new Promise<void>((go) => (answer = go));
     const post = async (url: string, init?: RequestInit) => {
@@ -523,15 +845,30 @@ describe("openStream", () => {
     const skies: Snapshot[] = [];
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(0);
-    const harness = () => skies.at(-1)!.flows.find((f) => f.name === "harness")!.agents.map((a) => a.state);
-    expect([lanes(skies.at(-1)!), harness(), skies.at(-1)!.reading, skies.at(-1)!.milestones, s.seen.includes("tasks")]).toEqual([["TASK-1:ready"], [], true, null, false]);
+    const harness = () =>
+      skies
+        .at(-1)!
+        .flows.find((f) => f.name === "harness")!
+        .agents.map((a) => a.state);
+    expect([
+      lanes(skies.at(-1)!),
+      harness(),
+      skies.at(-1)!.reading,
+      skies.at(-1)!.milestones,
+      s.seen.includes("tasks"),
+    ]).toEqual([["TASK-1:ready"], [], true, null, false]);
 
     answer();
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([harness(), skies.at(-1)!.reading, skies.at(-1)!.milestones, s.seen.includes("tasks")]).toEqual([["working"], false, [], true]);
+    expect([harness(), skies.at(-1)!.reading, skies.at(-1)!.milestones, s.seen.includes("tasks")]).toEqual([
+      ["working"],
+      false,
+      [],
+      true,
+    ]);
     stream.close();
   });
 
@@ -543,30 +880,81 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
     const requests = s.seen.length;
-    const pr = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, checksVerdict: "pending", checksSettled: true, conflictVerdict: "mergeable", threads: 0, url: "https://github.com/o/r/pull/5" };
+    const pr = {
+      repo: "o/r",
+      number: 5,
+      state: "OPEN",
+      isDraft: false,
+      checksVerdict: "pending",
+      checksSettled: true,
+      conflictVerdict: "mergeable",
+      threads: 0,
+      url: "https://github.com/o/r/pull/5",
+    };
     const board = () => skies.at(-1)!.flows.find((f) => f.name === "board")!.agents[0];
 
-    s.push("tasks", changed("TASK-1", { state: "done", pauseReason: "Task actor fault: x", milestone: { key: "m-1" }, prs: [pr] }));
+    s.push(
+      "tasks",
+      changed("TASK-1", { state: "done", pauseReason: "Task actor fault: x", milestone: { key: "m-1" }, prs: [pr] }),
+    );
     await vi.advanceTimersByTimeAsync(0);
     expect(board()).toMatchObject({ state: "done", milestone: "m-1", pause_reason: "Task actor fault: x" });
-    s.push("tasks", changed("TASK-1", { state: "done", pauseReason: "Task actor fault: x", milestone: { key: "m-1" }, prs: [{ ...pr, checksVerdict: "passed" }] }));
+    s.push(
+      "tasks",
+      changed("TASK-1", {
+        state: "done",
+        pauseReason: "Task actor fault: x",
+        milestone: { key: "m-1" },
+        prs: [{ ...pr, checksVerdict: "passed" }],
+      }),
+    );
     await vi.advanceTimersByTimeAsync(0);
-    expect(skies.at(-1)!.pulls!["TASK-1"].map((p) => [p.url, p.checks])).toEqual([["https://github.com/o/r/pull/5", "pass"]]);
+    expect(skies.at(-1)!.pulls!["TASK-1"].map((p) => [p.url, p.checks])).toEqual([
+      ["https://github.com/o/r/pull/5", "pass"],
+    ]);
 
-    s.push("tasks", { position: 9, id: "TASK-1", card: null, event: { id: "e1", machine: "harness", event: "TURN", actor: "agent", from: "idle", to: "working", at: 300 } });
+    s.push("tasks", {
+      position: 9,
+      id: "TASK-1",
+      card: null,
+      event: { id: "e1", machine: "harness", event: "TURN", actor: "agent", from: "idle", to: "working", at: 300 },
+    });
     await vi.advanceTimersByTimeAsync(0);
-    expect(skies.at(-1)!.flows.find((f) => f.name === "harness")!.agents).toMatchObject([{ id: "TASK-1", state: "working", active: 300, steps: 1, trail: [{ state: "working", event: "TURN", at: 300, id: "e1" }] }]);
+    expect(skies.at(-1)!.flows.find((f) => f.name === "harness")!.agents).toMatchObject([
+      {
+        id: "TASK-1",
+        state: "working",
+        active: 300,
+        steps: 1,
+        trail: [{ state: "working", event: "TURN", at: 300, id: "e1" }],
+      },
+    ]);
     s.push("tasks", { position: 10, id: "TASK-1", card: null, event: null });
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([lanes(skies.at(-1)!), skies.at(-1)!.milestone_done, skies.at(-1)!.archived_today, skies.at(-1)!.settled["TASK-1"]?.state]).toEqual([[], { "m-1": 1 }, 0, "done"]);
+    expect([
+      lanes(skies.at(-1)!),
+      skies.at(-1)!.milestone_done,
+      skies.at(-1)!.archived_today,
+      skies.at(-1)!.settled["TASK-1"]?.state,
+    ]).toEqual([[], { "m-1": 1 }, 0, "done"]);
     // a card joining a milestone reads that milestone's counts; nothing else is asked
     expect([s.seen.slice(requests), s.operations]).toEqual([["/api/milestones?ids=m-1&limit=250"], []]);
     stream.close();
   });
 
   it("counts a Task that left the list from an open State as archived, and takes back a settled one that reopens", async () => {
-    const settled = { id: "TASK-2", state: "done", at: 300, created: 100, title: "TASK-2", model: null, effort: null, milestone: "m-1", labels: [] };
+    const settled = {
+      id: "TASK-2",
+      state: "done",
+      at: 300,
+      created: 100,
+      title: "TASK-2",
+      model: null,
+      effort: null,
+      milestone: "m-1",
+      labels: [],
+    };
     const s = server({ ...FINISHING, tasks: { ...READ.tasks, settled: [settled] as never } });
     const skies: Snapshot[] = [];
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post);
@@ -578,7 +966,11 @@ describe("openStream", () => {
     s.push("tasks", changed("TASK-2", {}, 9));
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([lanes(skies.at(-1)!), skies.at(-1)!.archived_today, skies.at(-1)!.settled]).toEqual([["TASK-2:ready"], 1, {}]);
+    expect([lanes(skies.at(-1)!), skies.at(-1)!.archived_today, skies.at(-1)!.settled]).toEqual([
+      ["TASK-2:ready"],
+      1,
+      {},
+    ]);
     stream.close();
   });
 
@@ -590,7 +982,11 @@ describe("openStream", () => {
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
-    const held = () => skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!.frozen;
+    const held = () =>
+      skies
+        .at(-1)!
+        .flows.find((f) => f.name === "board")!
+        .agents.find((a) => a.id === "TASK-1")!.frozen;
     expect(held()).toEqual(frozen);
 
     s.push("tasks", changed("TASK-1", { frozen: null }));
@@ -600,17 +996,25 @@ describe("openStream", () => {
   });
 
   it("holds a milestone it is sent and the dependencies on its card as keys, `#N` naming a criterion waited on", async () => {
-    const linked = { ...task("TASK-1", "ready"), milestone: { key: "m-1" }, dependencies: [
-      { kind: "TASK" as const, source: null, task: { key: "TASK-5" }, criterion: null }, { kind: "TASK" as const, source: null, task: { key: "TASK-6" }, criterion: 2 },
-      { kind: "INCIDENT" as const, source: "incident.ci.wedged", task: { key: "TASK-7" }, criterion: null },
-    ] };
+    const linked = {
+      ...task("TASK-1", "ready"),
+      milestone: { key: "m-1" },
+      dependencies: [
+        { kind: "TASK" as const, source: null, task: { key: "TASK-5" }, criterion: null },
+        { kind: "TASK" as const, source: null, task: { key: "TASK-6" }, criterion: 2 },
+        { kind: "INCIDENT" as const, source: "incident.ci.wedged", task: { key: "TASK-7" }, criterion: null },
+      ],
+    };
     const s = server({ ...READ, tasks: { ...READ.tasks, items: [linked] } });
     const skies: Snapshot[] = [];
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post);
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
-    const card = skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!;
+    const card = skies
+      .at(-1)!
+      .flows.find((f) => f.name === "board")!
+      .agents.find((a) => a.id === "TASK-1")!;
     expect([card.milestone, card.dependencies]).toEqual(["m-1", ["TASK-5", "TASK-6#2", "TASK-7"]]);
     expect(card.incident_parks).toEqual([{ id: "TASK-7", source: "incident.ci.wedged" }]);
     stream.close();
@@ -634,14 +1038,27 @@ describe("openStream", () => {
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:ready"]);
     stream.close();
   });
-  const open = async (read = READ, handlers: Partial<Parameters<typeof openStream>[0]> = {}, view: Parameters<typeof openStream>[3] = "star-map") => {
+  const open = async (
+    read = READ,
+    handlers: Partial<Parameters<typeof openStream>[0]> = {},
+    view: Parameters<typeof openStream>[3] = "star-map",
+  ) => {
     const s = server(read);
     const skies: Snapshot[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {}, ...handlers }, s.post, undefined, view);
+    const stream = openStream(
+      { snapshot: (sky) => void skies.push(sky), live: () => {}, ...handlers },
+      s.post,
+      undefined,
+      view,
+    );
     await settle();
     return { s, skies, stream, last: () => skies.at(-1)! };
   };
-  const health = (over: Partial<typeof HEALTH> = {}, ready = true) => ({ ...HEALTH, components: [{ name: "board", ready, detail: "" }], ...over });
+  const health = (over: Partial<typeof HEALTH> = {}, ready = true) => ({
+    ...HEALTH,
+    components: [{ name: "board", ready, detail: "" }],
+    ...over,
+  });
 
   describe("what each view needs", () => {
     const followed = (s: ReturnType<typeof server>) => [JOBS_READ, "jobs"].map((q) => s.seen.includes(q));
@@ -662,7 +1079,11 @@ describe("openStream", () => {
       stream.wantJobs();
       await settle();
 
-      expect([s.seen.filter((q) => q === JOBS_READ).length, s.seen.includes("jobs"), last().jobsRead]).toEqual([1, true, true]);
+      expect([s.seen.filter((q) => q === JOBS_READ).length, s.seen.includes("jobs"), last().jobsRead]).toEqual([
+        1,
+        true,
+        true,
+      ]);
       stream.close();
     });
 
@@ -703,12 +1124,28 @@ describe("openStream", () => {
     });
 
     it("draws each working Task's phase, substate and side machine from its rows, none of them listed", async () => {
-      const row = (machine: string, at: string, active: number) => ({ machine, id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: at, steps: 1, active, trail: [] });
-      const { last, stream } = await open({ ...PHASED, tasks: { ...PHASED.tasks, machineTasks: [row("in-progress", "qa", 1), row("qa", "code", 2)] as never } });
+      const row = (machine: string, at: string, active: number) => ({
+        machine,
+        id: "TASK-1",
+        task: "TASK-1",
+        title: "TASK-1",
+        model: "",
+        state: at,
+        steps: 1,
+        active,
+        trail: [],
+      });
+      const { last, stream } = await open({
+        ...PHASED,
+        tasks: { ...PHASED.tasks, machineTasks: [row("in-progress", "qa", 1), row("qa", "code", 2)] as never },
+      });
 
       const cards = last().flows.find((f) => f.name === "board")!.agents;
 
-      expect(cards.map((c) => [c.id, c.stored, c.skill?.name])).toEqual([["TASK-1", { phase: "qa", substate: "code" }, "qa"], ["TASK-2", undefined, undefined]]);
+      expect(cards.map((c) => [c.id, c.stored, c.skill?.name])).toEqual([
+        ["TASK-1", { phase: "qa", substate: "code" }, "qa"],
+        ["TASK-2", undefined, undefined],
+      ]);
       stream.close();
     });
 
@@ -716,9 +1153,27 @@ describe("openStream", () => {
       const { s, last, stream } = await open(PHASED);
       s.push("health", HEALTH);
       const reads = () => s.seen.filter((q) => q === TRACE).length;
-      const step = (machine: string, position: number) => ({ position, id: "TASK-1", card: null, event: { id: `e${position}`, machine, event: "ROUND_STARTED", actor: "agent", from: "a", to: "b", at: 5 } });
+      const step = (machine: string, position: number) => ({
+        position,
+        id: "TASK-1",
+        card: null,
+        event: { id: `e${position}`, machine, event: "ROUND_STARTED", actor: "agent", from: "a", to: "b", at: 5 },
+      });
       // the in-progress machine's step is what says a Task's phase: no card does
-      const phased = (phase: string, position: number) => ({ position, id: "TASK-2", card: null, event: { id: `e${position}`, machine: "in-progress", event: "PHASED", actor: "agent", from: "build", to: phase, at: position } });
+      const phased = (phase: string, position: number) => ({
+        position,
+        id: "TASK-2",
+        card: null,
+        event: {
+          id: `e${position}`,
+          machine: "in-progress",
+          event: "PHASED",
+          actor: "agent",
+          from: "build",
+          to: phase,
+          at: position,
+        },
+      });
 
       s.push("tasks", step("qa", 8));
       await settle();
@@ -741,31 +1196,55 @@ describe("openStream", () => {
       await settle();
       // TASK-2 has moved into the qa phase, with no lens run yet: its rows are read, and TASK-1's are not read again
       expect([reads(), s.seen.filter((q) => q === "/api/tasks/TASK-2/rows").length]).toEqual([2, 1]);
-      expect(last().progress).toEqual({ ...LEVEL, tasks: [LEVEL.tasks[0], { ...LEVEL.tasks[1], phase: "qa", round: 1, lenses: LEVEL.tasks[0]!.lenses }] });
+      expect(last().progress).toEqual({
+        ...LEVEL,
+        tasks: [LEVEL.tasks[0], { ...LEVEL.tasks[1], phase: "qa", round: 1, lenses: LEVEL.tasks[0]!.lenses }],
+      });
       stream.close();
     });
 
     const ROWS_READ = /^\/api\/machines\/[^/]+\/rows/;
-    const machineRow = (id: string, at: string) => ({ machine: "build", id, task: id, title: id, model: "", state: at, steps: 7, active: 106 });
-    const RAN = { ...BUILT, tasks: { ...BUILT.tasks, machineTasks: [machineRow("TASK-1", "s6"), machineRow("run-1", "s2")] as never } };
+    const machineRow = (id: string, at: string) => ({
+      machine: "build",
+      id,
+      task: id,
+      title: id,
+      model: "",
+      state: at,
+      steps: 7,
+      active: 106,
+    });
+    const RAN = {
+      ...BUILT,
+      tasks: { ...BUILT.tasks, machineTasks: [machineRow("TASK-1", "s6"), machineRow("run-1", "s2")] as never },
+    };
     const built = (sky: Snapshot) => sky.flows.find((f) => f.name === "build")!.agents.map((a) => a.id);
 
     it("reads the open Tasks' rows alone first, then a machine's whole rows once when a level asks, again after a drop", async () => {
       const { s, last, stream } = await open(RAN);
       s.push("health", HEALTH);
       await settle();
-      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q))]).toEqual([["TASK-1"], ["/api/machines/-/rows?open=true"]]);
+      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q))]).toEqual([
+        ["TASK-1"],
+        ["/api/machines/-/rows?open=true"],
+      ]);
 
       stream.wantRows("build");
       stream.wantRows("build");
       await settle();
-      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([["TASK-1", "run-1"], ["/api/machines/build/rows"]]);
+      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([
+        ["TASK-1", "run-1"],
+        ["/api/machines/build/rows"],
+      ]);
 
       s.end("health");
       await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
       s.push("health", HEALTH);
       await settle();
-      expect([built(last()), s.seen.filter((q) => q === "/api/machines/build/rows").length]).toEqual([["TASK-1", "run-1"], 2]);
+      expect([built(last()), s.seen.filter((q) => q === "/api/machines/build/rows").length]).toEqual([
+        ["TASK-1", "run-1"],
+        2,
+      ]);
       stream.close();
     });
 
@@ -779,7 +1258,10 @@ describe("openStream", () => {
       stream.wantRows("build");
       await settle();
 
-      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([["TASK-1", "run-1"], ["/api/machines/-/rows"]]);
+      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([
+        ["TASK-1", "run-1"],
+        ["/api/machines/-/rows"],
+      ]);
       stream.close();
     });
 
@@ -796,7 +1278,17 @@ describe("openStream", () => {
     });
 
     it("reads the rows of a Task that was not open at the first read once it is", async () => {
-      const settled = { id: "TASK-2", state: "done", at: 300, created: 100, title: "TASK-2", model: null, effort: null, milestone: "", labels: [] };
+      const settled = {
+        id: "TASK-2",
+        state: "done",
+        at: 300,
+        created: 100,
+        title: "TASK-2",
+        model: null,
+        effort: null,
+        milestone: "",
+        labels: [],
+      };
       const { s, stream } = await open({ ...FINISHING, tasks: { ...READ.tasks, settled: [settled] as never } });
       s.push("health", HEALTH);
       await settle();
@@ -819,7 +1311,12 @@ describe("openStream", () => {
       stream.wantProgress();
       stream.wantTrace("TASK-1");
       await settle();
-      s.push("tasks", { position: 8, id: "TASK-1", card: null, event: { machine: "qa", event: "ROUND_STARTED", from: "ux", to: "ux", at: 5 } });
+      s.push("tasks", {
+        position: 8,
+        id: "TASK-1",
+        card: null,
+        event: { machine: "qa", event: "ROUND_STARTED", from: "ux", to: "ux", at: 5 },
+      });
       await settle();
 
       expect(s.seen).toEqual(expect.arrayContaining(["read", "/api/machines/-/rows?open=true", TRACE]));
@@ -828,16 +1325,37 @@ describe("openStream", () => {
 
     it("lists the Tasks finished and archived in the last day, by completeTime and archiveTime", async () => {
       vi.setSystemTime(new Date("2026-12-19T12:00:00Z"));
-      const gone = { id: "TASK-2", state: "done", at: Date.now() / 1000 - 60, created: null, title: "Shipped", model: "p", labels: [], milestone: "" };
+      const gone = {
+        id: "TASK-2",
+        state: "done",
+        at: Date.now() / 1000 - 60,
+        created: null,
+        title: "Shipped",
+        model: "p",
+        labels: [],
+        milestone: "",
+      };
       const roles = { ...FINISHING.board.roles, final: "archived" };
-      const s = server({ board: { ...FINISHING.board, roles }, tasks: { ...READ.tasks, settled: [gone] as never, archivedToday: 2 } });
+      const s = server({
+        board: { ...FINISHING.board, roles },
+        tasks: { ...READ.tasks, settled: [gone] as never, archivedToday: 2 },
+      });
       const asked: string[] = [];
       const skies: Snapshot[] = [];
-      const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, (url, init) => (asked.push(url), s.post(url, init)), undefined, "star-map");
+      const stream = openStream(
+        { snapshot: (sky) => void skies.push(sky), live: () => {} },
+        (url, init) => (asked.push(url), s.post(url, init)),
+        undefined,
+        "star-map",
+      );
       await settle();
 
       const since = "2026-12-18T12:00:00.000Z";
-      expect(asked.filter((url) => url.startsWith("/api/tasks?"))).toEqual(["/api/tasks?limit=250", `/api/tasks?completeTime=${since}&limit=250`, `/api/tasks?archiveTime=${since}&limit=250`]);
+      expect(asked.filter((url) => url.startsWith("/api/tasks?"))).toEqual([
+        "/api/tasks?limit=250",
+        `/api/tasks?completeTime=${since}&limit=250`,
+        `/api/tasks?archiveTime=${since}&limit=250`,
+      ]);
       expect([Object.keys(skies.at(-1)!.settled), skies.at(-1)!.archived_today]).toEqual([["TASK-2"], 2]);
       stream.close();
     });
@@ -850,11 +1368,19 @@ describe("openStream", () => {
       stream.wantTrace("TASK-1");
       stream.wantTrace("TASK-1");
       await settle();
-      s.push("tasks", { position: 8, id: "TASK-1", card: null, event: { machine: "build", event: "E7", from: "s6", to: "s7", at: 107 } });
+      s.push("tasks", {
+        position: 8,
+        id: "TASK-1",
+        card: null,
+        event: { machine: "build", event: "E7", from: "s6", to: "s7", at: 107 },
+      });
       await settle();
 
       const row = last().flows.find((f) => f.name === "build")!.agents[0];
-      expect([row.trail?.map((t) => t.event), s.seen.filter((q) => q === TRACE).length]).toEqual([[...ROWS[0].trail.map((t) => t.event), "E7"], 1]);
+      expect([row.trail?.map((t) => t.event), s.seen.filter((q) => q === TRACE).length]).toEqual([
+        [...ROWS[0].trail.map((t) => t.event), "E7"],
+        1,
+      ]);
       stream.close();
     });
 
@@ -867,7 +1393,11 @@ describe("openStream", () => {
       stream.wantTrace("TASK-1");
       await settle();
       expect(last().lanePaths?.["TASK-1"]).toEqual(LANE_ROW.trail);
-      expect(last().flows.find((f) => f.name === "board")!.agents.map((a) => a.state)).toEqual(["ready"]);
+      expect(
+        last()
+          .flows.find((f) => f.name === "board")!
+          .agents.map((a) => a.state),
+      ).toEqual(["ready"]);
 
       s.push("tasks", changed("TASK-1", {}));
       await settle();
@@ -891,7 +1421,12 @@ describe("openStream", () => {
         return Response.json({ position: 7, items: [LANE_ROW] });
       };
       const skies: Snapshot[] = [];
-      const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "star-map");
+      const stream = openStream(
+        { snapshot: (sky) => void skies.push(sky), live: () => {} },
+        post,
+        undefined,
+        "star-map",
+      );
       await settle();
       s.push("health", HEALTH);
       await settle();
@@ -918,7 +1453,9 @@ describe("openStream", () => {
       const post = (url: string, init?: RequestInit) => {
         if (url !== TRACE) return s.post(url, init);
         traces++;
-        return new Promise<Response>((_, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal?.reason)));
+        return new Promise<Response>((_, fail) =>
+          init?.signal?.addEventListener("abort", () => fail(init.signal?.reason)),
+        );
       };
       const stream = openStream({ snapshot: () => {}, live: () => {} }, post, undefined, "star-map");
       await settle();
@@ -936,8 +1473,17 @@ describe("openStream", () => {
 
     it("reads the In Progress level again on a step of the round machine, whatever its name", async () => {
       const [board, level, round] = PHASED.board.machines;
-      const renamed = { ...level!, record: { ...(level as unknown as { record: object }).record, children: [{ machine: "critique", state: "qa" }] } };
-      const { s, stream } = await open({ ...PHASED, board: { ...PHASED.board, machines: [board!, renamed, { ...round!, name: "critique" }] } } as typeof PHASED);
+      const renamed = {
+        ...level!,
+        record: {
+          ...(level as unknown as { record: object }).record,
+          children: [{ machine: "critique", state: "qa" }],
+        },
+      };
+      const { s, stream } = await open({
+        ...PHASED,
+        board: { ...PHASED.board, machines: [board!, renamed, { ...round!, name: "critique" }] },
+      } as typeof PHASED);
       s.push("health", HEALTH);
       await settle();
       const reads = () => s.seen.filter((q) => q === TRACE).length;
@@ -945,7 +1491,12 @@ describe("openStream", () => {
       await settle();
       expect(reads()).toBe(1);
 
-      s.push("tasks", { position: 8, id: "TASK-1", card: null, event: { id: "e8", machine: "critique", event: "ROUND_STARTED", actor: "agent", from: "a", to: "b", at: 5 } });
+      s.push("tasks", {
+        position: 8,
+        id: "TASK-1",
+        card: null,
+        event: { id: "e8", machine: "critique", event: "ROUND_STARTED", actor: "agent", from: "a", to: "b", at: 5 },
+      });
       await settle();
 
       expect(reads()).toBe(2);
@@ -961,13 +1512,23 @@ describe("openStream", () => {
         return s.post(url, init);
       };
       const skies: Snapshot[] = [];
-      const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "star-map");
+      const stream = openStream(
+        { snapshot: (sky) => void skies.push(sky), live: () => {} },
+        post,
+        undefined,
+        "star-map",
+      );
       await settle();
       s.push("health", HEALTH);
       await settle();
 
       stream.wantTrace("TASK-1");
-      s.push("tasks", { position: 8, id: "TASK-1", card: null, event: { machine: "build", event: "E7", from: "s6", to: "s7", at: 107 } });
+      s.push("tasks", {
+        position: 8,
+        id: "TASK-1",
+        card: null,
+        event: { machine: "build", event: "E7", from: "s6", to: "s7", at: 107 },
+      });
       await settle();
       answer();
       await settle();
@@ -1200,7 +1761,12 @@ describe("openStream", () => {
       const s = server();
       s.control.hangJobs = true;
       const skies: Snapshot[] = [];
-      const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
+      const stream = openStream(
+        { snapshot: (sky) => void skies.push(sky), live: () => {} },
+        s.post,
+        undefined,
+        "star-map",
+      );
       await settle();
       s.push("health", HEALTH);
       await settle();
@@ -1224,7 +1790,12 @@ describe("openStream", () => {
       const s = server();
       s.control.hangJobs = true;
       const links: string[] = [];
-      const stream = openStream({ snapshot: () => {}, live: () => {}, link: (l) => void links.push(l) }, s.post, undefined, "star-map");
+      const stream = openStream(
+        { snapshot: () => {}, live: () => {}, link: (l) => void links.push(l) },
+        s.post,
+        undefined,
+        "star-map",
+      );
       await settle();
       s.push("health", HEALTH);
       await settle();
@@ -1301,7 +1872,12 @@ describe("openStream", () => {
       s.push("tasks", gone("TASK-2", 10));
       await settle();
 
-      expect([lanes(last()), last().archived_today, last().milestone_done, last().settled["TASK-2"]?.state]).toEqual([[], 1, { m1: 1 }, "done"]);
+      expect([lanes(last()), last().archived_today, last().milestone_done, last().settled["TASK-2"]?.state]).toEqual([
+        [],
+        1,
+        { m1: 1 },
+        "done",
+      ]);
       s.push("tasks", changed("TASK-2", {}, 11));
       await settle();
       expect([lanes(last()), last().milestone_done, last().settled]).toEqual([["TASK-2:ready"], { m1: 0 }, {}]);
@@ -1310,11 +1886,23 @@ describe("openStream", () => {
 
     it("reads a task's pull requests off the task, and drops them with it", async () => {
       const { s, last, stream } = await shown();
-      const pr = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, checksVerdict: "passed", checksSettled: true, conflictVerdict: "mergeable", threads: 0, url: "https://github.com/o/r/pull/5" };
+      const pr = {
+        repo: "o/r",
+        number: 5,
+        state: "OPEN",
+        isDraft: false,
+        checksVerdict: "passed",
+        checksSettled: true,
+        conflictVerdict: "mergeable",
+        threads: 0,
+        url: "https://github.com/o/r/pull/5",
+      };
 
       s.push("tasks", changed("TASK-1", { prs: [pr] }));
       await settle();
-      expect(last().pulls?.["TASK-1"]?.map((p) => [p.url, p.merged])).toEqual([["https://github.com/o/r/pull/5", false]]);
+      expect(last().pulls?.["TASK-1"]?.map((p) => [p.url, p.merged])).toEqual([
+        ["https://github.com/o/r/pull/5", false],
+      ]);
 
       s.push("tasks", gone("TASK-1"));
       await settle();
@@ -1324,7 +1912,17 @@ describe("openStream", () => {
 
     it("hands over a pull request whose checks change while its task's card stays as it was", async () => {
       const { s, last, skies, stream } = await shown();
-      const pr = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, checksVerdict: "pending", checksSettled: true, conflictVerdict: "mergeable", threads: 0, url: "https://github.com/o/r/pull/5" };
+      const pr = {
+        repo: "o/r",
+        number: 5,
+        state: "OPEN",
+        isDraft: false,
+        checksVerdict: "pending",
+        checksSettled: true,
+        conflictVerdict: "mergeable",
+        threads: 0,
+        url: "https://github.com/o/r/pull/5",
+      };
       const change = (checksVerdict: string) => changed("TASK-1", { prs: [{ ...pr, checksVerdict }] });
       s.push("tasks", change("pending"));
       await settle();
@@ -1339,8 +1937,30 @@ describe("openStream", () => {
 
     it("carries the jobs a change names and the scheduler's error as the jobs change, and puts no run on a card", async () => {
       const { s, last, stream } = await shown();
-      const run = { runId: "r1", task: "TASK-1", startedAt: "2026-11-25T01:00:00Z", status: "running", url: "http://t/r1", step: "a", stepStartedAt: "", steps: {} };
-      const deliver = { name: "deliver", status: "running", runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [], active: [run], failed: [], closed: [] };
+      const run = {
+        runId: "r1",
+        task: "TASK-1",
+        startedAt: "2026-11-25T01:00:00Z",
+        status: "running",
+        url: "http://t/r1",
+        step: "a",
+        stepStartedAt: "",
+        steps: {},
+      };
+      const deliver = {
+        name: "deliver",
+        status: "running",
+        runId: "",
+        startedAt: "",
+        finishedAt: "",
+        schedule: [],
+        rerun: null,
+        startUrl: "",
+        steps: [],
+        active: [run],
+        failed: [],
+        closed: [],
+      };
       const { model } = jobsData({ now: 1, dags: [deliver as never] });
 
       s.push("jobs", { position: 4, rows: model.rows, pools: [], error: "temporal down" });
@@ -1353,14 +1973,44 @@ describe("openStream", () => {
 
     it("starts a job run and shows its row change from the jobs stream alone, with no request after the first jobs read", async () => {
       const { s, last, stream } = await shown();
-      const deliver = (status: string, active: object[]) => ({ name: "deliver", status, runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [], active, failed: [], closed: [] });
-      const model = (status: string, active: object[]) => ({ position: 4, rows: jobsData({ now: 1, dags: [deliver(status, active) as never] }).model.rows, pools: [], error: null });
+      const deliver = (status: string, active: object[]) => ({
+        name: "deliver",
+        status,
+        runId: "",
+        startedAt: "",
+        finishedAt: "",
+        schedule: [],
+        rerun: null,
+        startUrl: "",
+        steps: [],
+        active,
+        failed: [],
+        closed: [],
+      });
+      const model = (status: string, active: object[]) => ({
+        position: 4,
+        rows: jobsData({ now: 1, dags: [deliver(status, active) as never] }).model.rows,
+        pools: [],
+        error: null,
+      });
       s.push("jobs", model("succeeded", []));
       await settle();
       const requests = s.seen.length;
       expect(last().jobs?.rows.map((r) => [r.name, r.phase])).toEqual([["deliver", "ok"]]);
 
-      s.push("jobs", model("running", [{ runId: "r1", status: "running", startedAt: "2026-11-25T01:00:00Z", step: "a", stepStartedAt: "", steps: {} }]));
+      s.push(
+        "jobs",
+        model("running", [
+          {
+            runId: "r1",
+            status: "running",
+            startedAt: "2026-11-25T01:00:00Z",
+            step: "a",
+            stepStartedAt: "",
+            steps: {},
+          },
+        ]),
+      );
       await vi.advanceTimersByTimeAsync(24 * 3600 * 1000);
 
       expect(last().jobs?.rows.map((r) => [r.name, r.phase])).toEqual([["deliver", "running"]]);
@@ -1383,8 +2033,16 @@ describe("openStream", () => {
       const { s, last, stream } = await open({ ...READ, board: { ...READ.board, machines: [MACHINE, lifecycle] } });
       s.push("health", health());
       await settle();
-      const run = (to: string, position: number) => ({ position, id: "TASK-1", card: null, event: { id: `e${position}`, machine: "build", event: "STEP", actor: "agent", from: "fetch", to, at: 5 } });
-      const agents = () => last().flows.find((f) => f.name === "build")!.agents.map((a) => `${a.id}:${a.state}`);
+      const run = (to: string, position: number) => ({
+        position,
+        id: "TASK-1",
+        card: null,
+        event: { id: `e${position}`, machine: "build", event: "STEP", actor: "agent", from: "fetch", to, at: 5 },
+      });
+      const agents = () =>
+        last()
+          .flows.find((f) => f.name === "build")!
+          .agents.map((a) => `${a.id}:${a.state}`);
 
       s.push("tasks", run("fetch", 8));
       await settle();

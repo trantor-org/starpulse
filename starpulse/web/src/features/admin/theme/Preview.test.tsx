@@ -23,7 +23,14 @@ beforeEach(() => {
   raf = vi.fn(() => 1);
   vi.stubGlobal("requestAnimationFrame", raf);
   vi.stubGlobal("cancelAnimationFrame", vi.fn());
-  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -50,7 +57,14 @@ describe("the Admin Preview", () => {
 
   it("stops its loop while the Admin view is left, so a kept hidden Admin costs the shown view no frames", async () => {
     const cancel = vi.mocked(cancelAnimationFrame);
-    const show = (on: boolean) => act(async () => root.render(<Kept on={on}><Preview scale={100} compact={false} motion /></Kept>));
+    const show = (on: boolean) =>
+      act(async () =>
+        root.render(
+          <Kept on={on}>
+            <Preview scale={100} compact={false} motion />
+          </Kept>,
+        ),
+      );
     await show(true);
     expect(raf).toHaveBeenCalled();
 

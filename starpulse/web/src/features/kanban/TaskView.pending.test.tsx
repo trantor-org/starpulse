@@ -4,8 +4,10 @@ import { describe, expect, it } from "vitest";
 import { TaskView } from "./TaskView";
 import { props, task } from "../../tests/taskViewFixtures";
 
-const draw = (over: Partial<Parameters<typeof TaskView>[0]> = {}) => renderToStaticMarkup(<TaskView {...props(over)} />);
-const skeletons = (html: string) => [...html.matchAll(/<section class="sec skel" aria-label="([^"]+)"/g)].map((m) => m[1]);
+const draw = (over: Partial<Parameters<typeof TaskView>[0]> = {}) =>
+  renderToStaticMarkup(<TaskView {...props(over)} />);
+const skeletons = (html: string) =>
+  [...html.matchAll(/<section class="sec skel" aria-label="([^"]+)"/g)].map((m) => m[1]);
 const carried = {
   ...task,
   acceptanceCriteria: [{ n: 1, text: "A snapshot criterion", checked: true }],

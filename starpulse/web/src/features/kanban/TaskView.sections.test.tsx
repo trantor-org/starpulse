@@ -9,8 +9,10 @@ import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import { detailOf, props, record, task } from "../../tests/taskViewFixtures";
 import { card } from "../../tests/cards";
 
-const draw = (over: Partial<Parameters<typeof TaskView>[0]> = {}) => renderToStaticMarkup(<TaskView {...props(over)} />);
-const sectionOf = (html: string, name: string) => new RegExp(`<details[^>]*data-section="${name}"[^>]*>`).exec(html)?.[0] ?? "";
+const draw = (over: Partial<Parameters<typeof TaskView>[0]> = {}) =>
+  renderToStaticMarkup(<TaskView {...props(over)} />);
+const sectionOf = (html: string, name: string) =>
+  new RegExp(`<details[^>]*data-section="${name}"[^>]*>`).exec(html)?.[0] ?? "";
 
 beforeEach(() => localStorage.clear());
 
@@ -26,7 +28,9 @@ describe("the task dialog's description", () => {
   it("draws a nested list inside its item", () => {
     const html = draw({ record: { ...record, description: "## Scope\n\n1. step\n   - a `b`\n   - c" } });
 
-    expect(html.replace(/\s*\n\s*/g, "")).toContain("<ol><li>step<ul><li>a <code>b</code></li><li>c</li></ul></li></ol>");
+    expect(html.replace(/\s*\n\s*/g, "")).toContain(
+      "<ol><li>step<ul><li>a <code>b</code></li><li>c</li></ul></li></ol>",
+    );
   });
 
   it("caps the pane and makes each heading a toggle, with Outcome, Why and Scope open and the rest closed", () => {
@@ -37,7 +41,9 @@ describe("the task dialog's description", () => {
     expect(sectionOf(html, "Scope")).toContain(" open");
     expect(sectionOf(html, "Constraints")).not.toContain(" open");
     expect(sectionOf(html, "Implementation Plan")).not.toBe("");
-    expect(html).toMatch(/<summary><span class="car"><\/span><span class="ht">Constraints<\/span><span class="pv">[^<]+<\/span><\/summary>/);
+    expect(html).toMatch(
+      /<summary><span class="car"><\/span><span class="ht">Constraints<\/span><span class="pv">[^<]+<\/span><\/summary>/,
+    );
   });
 
   it("opens the sections the browser last stored by heading name", () => {
@@ -55,7 +61,12 @@ describe("the task dialog's description", () => {
   });
 
   it("draws no Definition of done section", () => {
-    const html = draw({ record: { ...record, definitionOfDone: [{ n: 1, text: "The completing-tasks skill was invoked", checked: false }] } });
+    const html = draw({
+      record: {
+        ...record,
+        definitionOfDone: [{ n: 1, text: "The completing-tasks skill was invoked", checked: false }],
+      },
+    });
 
     expect(html).not.toContain("Definition of done");
     expect(html).not.toContain("The completing-tasks skill was invoked");
@@ -73,12 +84,24 @@ describe("the dialog's controls", () => {
 
 describe("a board card's actor-error chip", () => {
   const faulted = "Task actor fault: fact pr_failing: the comments are unreadable";
-  const drawFault = (pauseReason: string) => renderToStaticMarkup(
-    <Card task={card("TASK-5", "needs_attention", { pauseReason })} now={160} marks={{}} names={{}} roles={LIFECYCLE_ROLES} onOpen={() => {}} dismiss={() => {}} compact={false} />,
-  );
+  const drawFault = (pauseReason: string) =>
+    renderToStaticMarkup(
+      <Card
+        task={card("TASK-5", "needs_attention", { pauseReason })}
+        now={160}
+        marks={{}}
+        names={{}}
+        roles={LIFECYCLE_ROLES}
+        onOpen={() => {}}
+        dismiss={() => {}}
+        compact={false}
+      />,
+    );
 
   it("carries the fault as its title when the Needs attention reason opens with one", () => {
-    expect(drawFault(faulted)).toContain('<span class="fault" title="Task actor fault: fact pr_failing: the comments are unreadable">actor error</span>');
+    expect(drawFault(faulted)).toContain(
+      '<span class="fault" title="Task actor fault: fact pr_failing: the comments are unreadable">actor error</span>',
+    );
   });
 
   it("is absent for an ordinary reason or a fault named further down", () => {
@@ -93,9 +116,16 @@ describe("a board card's actor-error chip", () => {
 
 describe("the dialog's Needs attention section", () => {
   it("starts closed while Outcome, Why and Scope start open", () => {
-    const html = draw({ record: { ...record, description: "## Outcome\n\nO\n\n## Why\n\nW\n\n## Scope\n\nS\n\n## Needs attention\n\nWhich one?" } });
+    const html = draw({
+      record: {
+        ...record,
+        description: "## Outcome\n\nO\n\n## Why\n\nW\n\n## Scope\n\nS\n\n## Needs attention\n\nWhich one?",
+      },
+    });
 
-    expect(["Outcome", "Why", "Scope"].map((n) => sectionOf(html, n))).toSatisfy((a: string[]) => a.every((t) => t.includes(" open")));
+    expect(["Outcome", "Why", "Scope"].map((n) => sectionOf(html, n))).toSatisfy((a: string[]) =>
+      a.every((t) => t.includes(" open")),
+    );
     expect(sectionOf(html, "Needs attention")).not.toContain(" open");
   });
 });
@@ -116,13 +146,21 @@ describe("repo paths in the description", () => {
   const pull = { ...task.prs[0], url: "https://github.com/trantor-org/starpulse/pull/1152" };
 
   it("draws a file path repo-relative and linked to the file on the task's repository", () => {
-    const html = draw({ task: { ...task, prs: [pull] }, record: { ...record, description: "## Scope\n\n- edit `/home/adinb/trantor/starpulse/web/src/style.css`" } });
+    const html = draw({
+      task: { ...task, prs: [pull] },
+      record: { ...record, description: "## Scope\n\n- edit `/home/adinb/trantor/starpulse/web/src/style.css`" },
+    });
 
-    expect(html).toContain('<code><a class="rp" href="https://github.com/trantor-org/starpulse/blob/main/starpulse/web/src/style.css" target="_blank" rel="noopener">starpulse/web/src/style.css</a></code>');
+    expect(html).toContain(
+      '<code><a class="rp" href="https://github.com/trantor-org/starpulse/blob/main/starpulse/web/src/style.css" target="_blank" rel="noopener">starpulse/web/src/style.css</a></code>',
+    );
   });
 
   it("draws the path unlinked when the task has no pull request to name the repository", () => {
-    const html = draw({ task: { ...task, prs: [] }, record: { ...record, description: "## Scope\n\n- edit `starpulse/web/src/style.css`" } });
+    const html = draw({
+      task: { ...task, prs: [] },
+      record: { ...record, description: "## Scope\n\n- edit `starpulse/web/src/style.css`" },
+    });
 
     expect(html).toContain("<code>starpulse/web/src/style.css</code>");
   });

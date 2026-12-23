@@ -36,8 +36,13 @@ export function fitBox(b: Box, w: number, h: number, maxK = Infinity, pad = 0.94
  * A level's default view: its content box (else the whole scene) centred in the whole canvas; an open panel floats
  * over it and never changes it. A small level is not blown up past 1.6x the scale the whole scene fits at.
  */
-export function fitLevel(sc: { w: number; h: number; box?: [number, number, number, number] }, w: number, h: number): View {
-  const [x0, y0, x1, y1] = sc.box ?? [0, 0, sc.w, sc.h], cap = fitBox({ x0: 0, y0: 0, x1: sc.w, y1: sc.h }, w, h).k * 1.6;
+export function fitLevel(
+  sc: { w: number; h: number; box?: [number, number, number, number] },
+  w: number,
+  h: number,
+): View {
+  const [x0, y0, x1, y1] = sc.box ?? [0, 0, sc.w, sc.h],
+    cap = fitBox({ x0: 0, y0: 0, x1: sc.w, y1: sc.h }, w, h).k * 1.6;
   return fitBox({ x0, y0, x1, y1 }, w, h, cap);
 }
 

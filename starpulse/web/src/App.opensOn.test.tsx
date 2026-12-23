@@ -21,13 +21,26 @@ vi.mock("./lazyViews", () => ({
 }));
 
 let host: HTMLDivElement, root: Root, admin: AdminStore;
-const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0)); });
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 const openApp = async (address: string) => {
   history.replaceState(null, "", address);
   const store = new HudStore();
-  store.set({ tree: { states: ["ready"], subs: {}, children: {} }, states: [{ id: "ready", name: "Ready", count: 2 }] });
+  store.set({
+    tree: { states: ["ready"], subs: {}, children: {} },
+    states: [{ id: "ready", name: "Ready", count: 2 }],
+  });
   admin = new AdminStore({ style: { setProperty: () => {} }, classList: { toggle: () => {} } }, vi.fn() as never);
-  boot.held = { store, admin, canvas: document.createElement("canvas"), tip: document.createElement("div"), panel: document.createElement("div"), renderer: new Proxy({}, { get: () => () => {} }) };
+  boot.held = {
+    store,
+    admin,
+    canvas: document.createElement("canvas"),
+    tip: document.createElement("div"),
+    panel: document.createElement("div"),
+    renderer: new Proxy({}, { get: () => () => {} }),
+  };
   performance.mark(BOARD_DRAWN);
   await act(async () => root.render(<App />));
   await settle();
@@ -35,7 +48,10 @@ const openApp = async (address: string) => {
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("{}")),
+  );
   ({ host, root } = mount(null));
 });
 afterEach(() => {

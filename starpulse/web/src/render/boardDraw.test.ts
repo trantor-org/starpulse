@@ -20,22 +20,51 @@ const snap = withLedgers(capture as unknown as Snapshot);
 const base = buildTheme(BUILTIN.starpulse, SLATE).t;
 /** A token set of colors no drawing used to hard-code: every token its own, none a mix of two others. */
 const stub = Object.fromEntries(
-  Object.keys(base).map((k, i) => [k, "#" + [40 + ((i * 53) % 180), 40 + ((i * 97) % 180), 40 + ((i * 29) % 180)].map((n) => n.toString(16).padStart(2, "0")).join("")]),
+  Object.keys(base).map((k, i) => [
+    k,
+    "#" +
+      [40 + ((i * 53) % 180), 40 + ((i * 97) % 180), 40 + ((i * 29) % 180)]
+        .map((n) => n.toString(16).padStart(2, "0"))
+        .join(""),
+  ]),
 );
 /** What the Board used to paint with before it read the tokens, as "r,g,b". */
 const LEGACY = [
-  "#94a3b8", "#c084fc", "#d8c8f5", "#5eead4", "#a78bfa", "#cfd9ea", "#f5f3ff", "#c4b5fd", "#e879f9", "#dbe4f3", "6,10,20", "10,14,26",
+  "#94a3b8",
+  "#c084fc",
+  "#d8c8f5",
+  "#5eead4",
+  "#a78bfa",
+  "#cfd9ea",
+  "#f5f3ff",
+  "#c4b5fd",
+  "#e879f9",
+  "#dbe4f3",
+  "6,10,20",
+  "10,14,26",
 ].map((c) => (c.startsWith("#") ? rgbOf(c) : c));
 
 function paint(level: Parameters<typeof build>[1], pick: (sc: Scene) => unknown = () => null) {
-  const S = merge(laidOut(snap)), moves = new Moves(), T = snap.now ?? 0;
+  const S = merge(laidOut(snap)),
+    moves = new Moves(),
+    T = snap.now ?? 0;
   moves.observe(S, T);
   const sc = build({ S, moves, W: 1920, H: 1080, T, scale: 100 }, level);
-  const { cx, seen } = paintLog(), hover = pick(sc);
+  const { cx, seen } = paintLog(),
+    hover = pick(sc);
   const dc = { cx, K: 1, ZS: 1, clock: 1, scale: 100, hover } as DrawCtx;
   const io = {
-    S, scene: sc, T, moves, liveTasks: new Set<string>(), hotEdge: new Set<string>(), events: () => [], sized: (_k: string, r: number) => r,
-    ties: () => boardTies(sc, S, 1), heldRows: () => [], focused: () => undefined,
+    S,
+    scene: sc,
+    T,
+    moves,
+    liveTasks: new Set<string>(),
+    hotEdge: new Set<string>(),
+    events: () => [],
+    sized: (_k: string, r: number) => r,
+    ties: () => boardTies(sc, S, 1),
+    heldRows: () => [],
+    focused: () => undefined,
   };
   const b = boardDraw(dc, drawing(dc), io);
   b.drawStill();
@@ -50,7 +79,12 @@ function paint(level: Parameters<typeof build>[1], pick: (sc: Scene) => unknown 
 }
 
 /** Every color the Board, a sun's level, and the levels with tasks and machines paint. */
-const everything = () => new Set(["new", "in_progress", "review"].flatMap((id) => [...paint({ kind: "state", id })]).concat([...paint({ kind: "board" })]));
+const everything = () =>
+  new Set(
+    ["new", "in_progress", "review"]
+      .flatMap((id) => [...paint({ kind: "state", id })])
+      .concat([...paint({ kind: "board" })]),
+  );
 
 afterEach(() => applyTheme(base));
 
@@ -78,13 +112,24 @@ describe("the Board's drawing", () => {
 
 describe("the saved picture's key", () => {
   function rig() {
-    const S = merge(laidOut(snap)), moves = new Moves(), T = snap.now ?? 0;
+    const S = merge(laidOut(snap)),
+      moves = new Moves(),
+      T = snap.now ?? 0;
     moves.observe(S, T);
     const scene = () => build({ S, moves, W: 1920, H: 1080, T, scale: 100 }, { kind: "board" });
     const dc = { cx: paintLog().cx, K: 1, ZS: 1, clock: 1, scale: 100, hover: null as DrawCtx["hover"] };
     const io = {
-      S, scene: scene(), T, moves, liveTasks: new Set<string>(), hotEdge: new Set<string>(), events: () => [],
-      sized: (_k: string, r: number) => r, ties: () => boardTies(scene(), S, 1), heldRows: () => [], focused: () => undefined,
+      S,
+      scene: scene(),
+      T,
+      moves,
+      liveTasks: new Set<string>(),
+      hotEdge: new Set<string>(),
+      events: () => [],
+      sized: (_k: string, r: number) => r,
+      ties: () => boardTies(scene(), S, 1),
+      heldRows: () => [],
+      focused: () => undefined,
     };
     // the captured board holds no Board edge, so the rig adds one
     io.scene.bEdges.push({ source: "new", target: "review" } as Scene["bEdges"][number]);
@@ -107,7 +152,8 @@ describe("the saved picture's key", () => {
   });
 
   it("holds while the pointer rests on one thing, though each hit test wraps it anew", () => {
-    const { dc, io, mark, holds } = rig(), o = Object.values(io.scene.galaxies)[0];
+    const { dc, io, mark, holds } = rig(),
+      o = Object.values(io.scene.galaxies)[0];
     dc.hover = { kind: "galaxy", o } as DrawCtx["hover"];
     mark();
     dc.hover = { kind: "galaxy", o } as DrawCtx["hover"];
@@ -124,7 +170,10 @@ describe("the saved picture's key", () => {
 
   it.each<[string, (r: ReturnType<typeof rig>) => void]>([
     ["a Board edge turns hot", ({ io }) => (io.hotEdge = new Set(["board:new>review"]))],
-    ["the pointer lands on a galaxy", ({ dc, io }) => (dc.hover = { kind: "galaxy", o: Object.values(io.scene.galaxies)[0] } as DrawCtx["hover"])],
+    [
+      "the pointer lands on a galaxy",
+      ({ dc, io }) => (dc.hover = { kind: "galaxy", o: Object.values(io.scene.galaxies)[0] } as DrawCtx["hover"]),
+    ],
     ["the scene is laid out again", ({ io, scene }) => (io.scene = scene())],
     ["new data arrives", ({ io }) => (io.S = { ...io.S })],
     ["the type scale changes", ({ dc }) => (dc.scale = 120)],
@@ -138,7 +187,8 @@ describe("the saved picture's key", () => {
 describe("a hovered Board edge", () => {
   /** A canvas that keeps the dash offset of each stroke, under the point its path started from. */
   function offsetLog() {
-    const store: Record<string, unknown> = { font: "", letterSpacing: "0px", globalAlpha: 1, lineDashOffset: 0 }, at: Record<string, number> = {};
+    const store: Record<string, unknown> = { font: "", letterSpacing: "0px", globalAlpha: 1, lineDashOffset: 0 },
+      at: Record<string, number> = {};
     let from = "";
     const cx = new Proxy(store, {
       get: (t, p: string) => {
@@ -155,13 +205,31 @@ describe("a hovered Board edge", () => {
   }
 
   it("moves its own dashes and its way back's, which shares its line, and no other line's", () => {
-    const S = merge(laidOut(snap)), moves = new Moves(), T = snap.now ?? 0;
+    const S = merge(laidOut(snap)),
+      moves = new Moves(),
+      T = snap.now ?? 0;
     const sc = build({ S, moves, W: 1920, H: 1080, T, scale: 100 }, { kind: "board" });
-    const [p, q, r] = Object.keys(sc.galaxies), A = { x: 0, y: 0 }, B = { x: 100, y: 0 }, C = { x: 0, y: 100 }, c = { x: 50, y: 30 };
-    const edge = (source: string, target: string, p0: typeof A, p1: typeof A) => ({ source, target, events: [], p0, c, p1 }) as unknown as Scene["bEdges"][number];
+    const [p, q, r] = Object.keys(sc.galaxies),
+      A = { x: 0, y: 0 },
+      B = { x: 100, y: 0 },
+      C = { x: 0, y: 100 },
+      c = { x: 50, y: 30 };
+    const edge = (source: string, target: string, p0: typeof A, p1: typeof A) =>
+      ({ source, target, events: [], p0, c, p1 }) as unknown as Scene["bEdges"][number];
     sc.bEdges = [edge(p, q, A, B), edge(q, p, B, A), edge(p, r, { x: 5, y: 5 }, C)];
-    const { cx, at } = offsetLog(), dc = { cx, K: 1, ZS: 1, clock: 1, scale: 100, hover: { kind: "bedge", o: sc.bEdges[0] } } as DrawCtx;
-    const io = { S, scene: sc, T, moves, liveTasks: new Set<string>(), hotEdge: new Set<string>(), events: () => [], sized: (_k: string, n: number) => n, ties: () => null };
+    const { cx, at } = offsetLog(),
+      dc = { cx, K: 1, ZS: 1, clock: 1, scale: 100, hover: { kind: "bedge", o: sc.bEdges[0] } } as DrawCtx;
+    const io = {
+      S,
+      scene: sc,
+      T,
+      moves,
+      liveTasks: new Set<string>(),
+      hotEdge: new Set<string>(),
+      events: () => [],
+      sized: (_k: string, n: number) => n,
+      ties: () => null,
+    };
     const b = boardDraw(dc, drawing(dc), io);
     b.drawStill();
     const before = { ...at };

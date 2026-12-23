@@ -11,8 +11,17 @@ import { StartStore } from "./start";
 import { card } from "../../tests/cards";
 import { mount } from "../../tests/mount";
 
-const cards = [card("TASK-1", "ready", { title: "plain", assignee: "@agent-a" }), card("TASK-2", "ready", { title: "needle", assignee: "@agent-a", labels: ["backup"] }), card("TASK-3", "ready", { title: "plain", assignee: "@agent-b" })];
-const hud = { cards, names: {}, roles: LIFECYCLE_ROLES, derived: { ...NO_DERIVED, options: { ...NO_DERIVED.options, labels: [{ label: "backup", count: 1 }] } } } as unknown as HudState;
+const cards = [
+  card("TASK-1", "ready", { title: "plain", assignee: "@agent-a" }),
+  card("TASK-2", "ready", { title: "needle", assignee: "@agent-a", labels: ["backup"] }),
+  card("TASK-3", "ready", { title: "plain", assignee: "@agent-b" }),
+];
+const hud = {
+  cards,
+  names: {},
+  roles: LIFECYCLE_ROLES,
+  derived: { ...NO_DERIVED, options: { ...NO_DERIVED.options, labels: [{ label: "backup", count: 1 }] } },
+} as unknown as HudState;
 
 let host: HTMLDivElement, slot: HTMLDivElement, root: Root;
 let queries: string[];
@@ -27,7 +36,20 @@ const shown = () => ["TASK-1", "TASK-2", "TASK-3"].filter((id) => host.textConte
 /** The Kanban over the navigator's search slot, which App draws beside it. */
 const draw = () => {
   const moves = new MoveStore(async () => ({ ok: true }) as never);
-  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={slot} outlineSlot={null} onQuery={(q) => queries.push(q)} />));
+  act(() =>
+    root.render(
+      <Kanban
+        hud={hud}
+        moves={moves}
+        starts={new StartStore((async () => ({})) as never, moves)}
+        compact={false}
+        starMap={() => {}}
+        searchSlot={slot}
+        outlineSlot={null}
+        onQuery={(q) => queries.push(q)}
+      />,
+    ),
+  );
 };
 
 beforeEach(() => {
@@ -75,7 +97,17 @@ describe("the Kanban search in the navigator's slot", () => {
     act(() => root.unmount());
     ({ root } = mount(null, host));
     history.replaceState(null, "", "/");
-    localStorage.setItem("fv.kanban.prefs", JSON.stringify({ query: "", assignee: "@agent-a", milestone: null, folded: [], hiddenMilestones: [], hiddenTasks: ["TASK-3"] }));
+    localStorage.setItem(
+      "fv.kanban.prefs",
+      JSON.stringify({
+        query: "",
+        assignee: "@agent-a",
+        milestone: null,
+        folded: [],
+        hiddenMilestones: [],
+        hiddenTasks: ["TASK-3"],
+      }),
+    );
     draw();
 
     expect(slot.querySelector("#kbq")).not.toBeNull();

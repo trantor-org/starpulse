@@ -47,21 +47,23 @@ export function tree(snap: Pick<Snapshot, "graphs" | "flows">): Tree {
         (t.children[f.name] ??= []).push({ state: link.state, machine: link.machine, when: link.when });
         inner.add(link.machine);
       }
-  const primary = board?.submachines?.[0]?.state, ip = snap.flows.find((f) => f.parent === null)?.name;
+  const primary = board?.submachines?.[0]?.state,
+    ip = snap.flows.find((f) => f.parent === null)?.name;
   if (primary && ip && t.subs[primary]?.[0] === ip) {
     t.ipState = primary;
     t.chains = Object.fromEntries(snap.flows.flatMap((f) => (f.parent && f.chain ? [[f.name, f.chain]] : [])));
   }
-  if (primary)
-    for (const g of snap.graphs) if (g !== "board" && g !== "runs" && !inner.has(g)) t.subs[primary].push(g);
+  if (primary) for (const g of snap.graphs) if (g !== "board" && g !== "runs" && !inner.has(g)) t.subs[primary].push(g);
   return t;
 }
 
 /** A machine task's kicker line on its tooltip and panel; a task on a mapped machine names the third party that moves it. */
-export const taskKicker = (flow: string, state: string, source?: string): string => `task · ${flow}${source ? ` · mapped from ${source}` : ""} · ${state}`;
+export const taskKicker = (flow: string, state: string, source?: string): string =>
+  `task · ${flow}${source ? ` · mapped from ${source}` : ""} · ${state}`;
 
 /** The Board state a path runs under, which scopes the tasks a machine level shows; undefined above any state. */
-export const hostOf = (path: Path): string | undefined => path.find((l): l is Extract<Level, { kind: "state" }> => l.kind === "state")?.id;
+export const hostOf = (path: Path): string | undefined =>
+  path.find((l): l is Extract<Level, { kind: "state" }> => l.kind === "state")?.id;
 
 /**
  * The path down to a machine, or null when no level holds it. A flow several Board states open is one level
@@ -70,13 +72,20 @@ export const hostOf = (path: Path): string | undefined => path.find((l): l is Ex
 export function pathTo(t: Tree, flow: string, host?: string): Path | null {
   if (flow === "board" || flow === "runs") return BOARD;
   // the machine on top of its state is the state's own level; a machine entered from it opens one level per machine above it
-  const at = t.ipState, chain = t.chains?.[flow];
+  const at = t.ipState,
+    chain = t.chains?.[flow];
   if (at && (host === undefined || host === at)) {
     if (t.subs[at][0] === flow) return [...BOARD, { kind: "state", id: at }];
-    if (chain) return [...BOARD, { kind: "state", id: at }, ...[...chain, flow].map((f): Level => ({ kind: "machine", flow: f }))];
+    if (chain)
+      return [
+        ...BOARD,
+        { kind: "state", id: at },
+        ...[...chain, flow].map((f): Level => ({ kind: "machine", flow: f })),
+      ];
   }
   for (const [state, subs] of Object.entries(t.subs))
-    if ((host === undefined || state === host) && subs.includes(flow)) return [...BOARD, { kind: "state", id: state }, { kind: "machine", flow }];
+    if ((host === undefined || state === host) && subs.includes(flow))
+      return [...BOARD, { kind: "state", id: state }, { kind: "machine", flow }];
   for (const [parent, kids] of Object.entries(t.children))
     if (kids.some((c) => c.machine === flow)) {
       const up = pathTo(t, parent, host);
@@ -89,7 +98,8 @@ export function pathTo(t: Tree, flow: string, host?: string): Path | null {
  * The machine drawn across the top of a level: drilling the Board state that opens a primary machine puts that machine on top, as the head
  * of its machine ledger. Null on every other level.
  */
-export const topOf = (subs: Record<string, string[]>, l: Level): string | null => (l.kind === "state" ? (subs[l.id]?.[0] ?? null) : null);
+export const topOf = (subs: Record<string, string[]>, l: Level): string | null =>
+  l.kind === "state" ? (subs[l.id]?.[0] ?? null) : null;
 
 /** The machine on top at a path: the one the last machine level opens, else the first machine of the Board state the path ends on; null on the Board. */
 export const topFlow = (subs: Record<string, string[]>, path: Path): string | null => {
@@ -114,9 +124,17 @@ function valid(t: Tree, path: Path): boolean {
  * root opens the machine the address's `open=` names, else the one a `focus=`
  * row is entered from, else reopens the path this browser last showed, else the Board.
  */
-export function startPath(pathname: string, hash: string, cached: Path | null, t: Tree, at: { open?: string | null; focus?: string | null } = {}): Path {
+export function startPath(
+  pathname: string,
+  hash: string,
+  cached: Path | null,
+  t: Tree,
+  at: { open?: string | null; focus?: string | null } = {},
+): Path {
   // a demo page's address is a file under a folder (`/pr-9/starpulse.html`), never a retired per-graph one
-  const name = /^\/flow\/([^/]+)$/.exec(pathname)?.[1] ?? (pathname === "/" || pathname.endsWith(".html") ? /^#sec-(.+)$/.exec(hash)?.[1] : pathname.slice(1));
+  const name =
+    /^\/flow\/([^/]+)$/.exec(pathname)?.[1] ??
+    (pathname === "/" || pathname.endsWith(".html") ? /^#sec-(.+)$/.exec(hash)?.[1] : pathname.slice(1));
   if (name) return pathTo(t, decodeURIComponent(name)) ?? BOARD;
   const named = at.open ? pathTo(t, at.open) : at.focus ? pathTo(t, at.focus)?.slice(0, -1) : null;
   if (named && named.length > 1) return named;

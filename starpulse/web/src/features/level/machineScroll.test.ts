@@ -34,7 +34,8 @@ describe("the machine ledger's scroll", () => {
 
   it("sizes the thumb to the share of the content in view, never under 24 px, and walks it with the scroll", () => {
     expect(thumbOf(400, view, 0, 0)).toBeNull();
-    const top = thumbOf(1000, view, 0, 600)!, end = thumbOf(1000, view, 600, 600)!;
+    const top = thumbOf(1000, view, 0, 600)!,
+      end = thumbOf(1000, view, 600, 600)!;
     expect(top.th).toBeCloseTo((top.y1 - top.y0) * 0.4);
     expect(top.ty).toBe(top.y0);
     expect(end.ty + end.th).toBeCloseTo(end.y1);
@@ -42,7 +43,8 @@ describe("the machine ledger's scroll", () => {
   });
 
   it("drags the thumb to the scroll its travel gives, from where the drag began", () => {
-    const t = thumbOf(1000, view, 0, 600)!, run = t.y1 - t.y0 - t.th;
+    const t = thumbOf(1000, view, 0, 600)!,
+      run = t.y1 - t.y0 - t.th;
     expect(dragTo(t, 0, run / 2, 600)).toBeCloseTo(300);
     expect(dragTo(t, 450, run, 600)).toBe(600);
     expect(dragTo(t, 100, -run, 600)).toBe(0);

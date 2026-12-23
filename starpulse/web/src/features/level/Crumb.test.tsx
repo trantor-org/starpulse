@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Crumb, crumbs } from "./Crumb";
 import { BOARD, type Path } from "../../render/levels";
 
-const states = [{ id: "in_progress", name: "In Progress", count: 3 }, { id: "review", name: "Review", count: 1 }];
+const states = [
+  { id: "in_progress", name: "In Progress", count: 3 },
+  { id: "review", name: "Review", count: 1 },
+];
 const inProgress: Path = [...BOARD, { kind: "state", id: "in_progress" }];
 const machine: Path = [...inProgress, { kind: "machine", flow: "authoring-skills" }];
 
@@ -30,7 +33,8 @@ describe("a machine several Board states open", () => {
 describe("the canvas breadcrumb", () => {
   let host: HTMLDivElement, root: Root;
   const open = vi.fn();
-  const draw = (path: Path, sources?: Record<string, string>) => act(() => root.render(<Crumb path={path} states={states} sources={sources} open={open} />));
+  const draw = (path: Path, sources?: Record<string, string>) =>
+    act(() => root.render(<Crumb path={path} states={states} sources={sources} open={open} />));
 
   beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

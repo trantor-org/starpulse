@@ -49,9 +49,14 @@ const frameOf = <T extends HTMLElement>(id: string) => document.getElementById(i
 /** Starts the Board and calls `mount` to bring up the React page once the first frame has been marked, or when no board comes.
  *  A page that opens on another view than the Star Map mounts at once and has `preload` fetch that view's chunk, beside the snapshot. */
 export function boot(mount: () => void, preload?: (view: ViewName) => void): Booted {
-  const canvas = frameOf<HTMLCanvasElement>("c"), tip = frameOf<HTMLDivElement>("tip"), panel = frameOf<HTMLDivElement>("panel");
+  const canvas = frameOf<HTMLCanvasElement>("c"),
+    tip = frameOf<HTMLDivElement>("tip"),
+    panel = frameOf<HTMLDivElement>("panel");
   // the built-in theme goes on :root here, before the first paint; the server's choices follow as soon as it answers
-  const admin = new AdminStore(), board = new BoardKeepStore(), store = new HudStore(), theme = new ThemeStore(applyTheme);
+  const admin = new AdminStore(),
+    board = new BoardKeepStore(),
+    store = new HudStore(),
+    theme = new ThemeStore(applyTheme);
   // the server wrote "Opens on" into the page, so a bare address does not wait for the settings read to draw
   const filled = (globalThis as { __boot?: { opensOn: unknown } }).__boot;
   if (filled) admin.adopt({ prefs: { opensOn: filled.opensOn } });
@@ -63,7 +68,8 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   });
   // a task the address names has its Detail read already, by index.html's head; failing that it is read now, not when its modal mounts
   // behind the snapshot and the page's other fetches
-  const records = new DetailCache(), linked = linkedTask(location.search);
+  const records = new DetailCache(),
+    linked = linkedTask(location.search);
   const w = globalThis as { __earlyRecord?: { id: string; read: Promise<Response> } };
   const early = w.__earlyRecord;
   delete w.__earlyRecord;
@@ -71,7 +77,19 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   // the Jobs view was the DAGs view: an old address is rewritten to the new one in place
   const renamed = renamedView(location.search);
   if (renamed !== null) history.replaceState(null, "", `${location.pathname}${renamed}${location.hash}`);
-  const mine: Booted = { store, admin, board, theme, records, renderer: null, feed: null, star: (onDrawn) => build(onDrawn), canvas, tip, panel };
+  const mine: Booted = {
+    store,
+    admin,
+    board,
+    theme,
+    records,
+    renderer: null,
+    feed: null,
+    star: (onDrawn) => build(onDrawn),
+    canvas,
+    tip,
+    panel,
+  };
   held = mine;
   const build = (onDrawn?: () => void): Renderer => {
     if (mine.renderer) return mine.renderer;
@@ -97,8 +115,12 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   const run = () => {
     // a bare address opens the view the Admin chose; one that names a view opens that, and a view that covers the map leaves it undrawn;
     // a phone width has no Star Map, so it opens the Kanban whatever the address or the Admin chose
-    const wanted = viewOf(location.search, retired(location.pathname, location.hash) ? "star-map" : admin.get().opensOn);
-    const shown = shownView(wanted, onPhone()), star = shown === "star-map";
+    const wanted = viewOf(
+      location.search,
+      retired(location.pathname, location.hash) ? "star-map" : admin.get().opensOn,
+    );
+    const shown = shownView(wanted, onPhone()),
+      star = shown === "star-map";
     if (star) return void build(drawn);
     if (shown !== "kanban") noBoard();
     // no Star Map frame is in the way of another view, so the page, the view's chunk and the card models are asked for before the
@@ -110,7 +132,8 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
     mine.feed.start();
     for (const el of [canvas, tip, panel, frameOf("crumb")]) el.classList.add("off");
     // The page stays unseen until the first frame is marked, so its empty counts are never painted ahead of the snapshot
-    const root = document.getElementById("root"), reveal = () => root?.style.removeProperty("visibility");
+    const root = document.getElementById("root"),
+      reveal = () => root?.style.removeProperty("visibility");
     root?.style.setProperty("visibility", "hidden");
     const unsubscribe = store.subscribe(() => {
       if (store.get().tree === null) return;
@@ -124,10 +147,12 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
     setTimeout(reveal, NO_BOARD_MS);
   };
   // the view a bare address opens is the Admin's choice, which the server holds: the Star Map is not built, and no read made, until it answers
-  const bare = new URLSearchParams(location.search).get("view") === null && !retired(location.pathname, location.hash) && !onPhone();
+  const bare =
+    new URLSearchParams(location.search).get("view") === null &&
+    !retired(location.pathname, location.hash) &&
+    !onPhone();
   if (bare) void Promise.race([admin.loaded, new Promise((resolve) => setTimeout(resolve, NO_BOARD_MS))]).then(run);
   else run();
   setTimeout(open, NO_BOARD_MS);
   return mine;
 }
-

@@ -1,5 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { backStep, canvasSpace, levelParams, levelSearch, replaceSearch, renamedView, retired, viewOf, viewSearch, type Back } from "./nav";
+import {
+  backStep,
+  canvasSpace,
+  levelParams,
+  levelSearch,
+  replaceSearch,
+  renamedView,
+  retired,
+  viewOf,
+  viewSearch,
+  type Back,
+} from "./nav";
 import { fitLevel, toScreen } from "../render/zoom";
 
 describe("the canvas beside the panel", () => {
@@ -86,7 +97,12 @@ describe("stepping out with Escape, Backspace or a right-click", () => {
     let at = { panel: true, focus: "audit" as string | null, scrolled: true, depth: 4 };
     for (let step = backStep(at); step; step = backStep(at)) {
       seen.push(step);
-      at = { panel: step === "panel" ? false : at.panel, focus: step === "focus" ? null : at.focus, scrolled: step === "scroll" ? false : at.scrolled, depth: step === "up" ? at.depth - 1 : at.depth };
+      at = {
+        panel: step === "panel" ? false : at.panel,
+        focus: step === "focus" ? null : at.focus,
+        scrolled: step === "scroll" ? false : at.scrolled,
+        depth: step === "up" ? at.depth - 1 : at.depth,
+      };
     }
     expect(seen).toEqual(["panel", "focus", "scroll", "up", "up", "up"]);
   });

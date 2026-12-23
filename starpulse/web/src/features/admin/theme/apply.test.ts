@@ -4,7 +4,13 @@ import { applyTheme, readTokens } from "./apply";
 
 const root = () => {
   const vars = new Map<string, string>();
-  return { vars, style: { setProperty: (k: string, v: string) => void vars.set(k, v), getPropertyValue: (k: string) => vars.get(k) ?? "" } };
+  return {
+    vars,
+    style: {
+      setProperty: (k: string, v: string) => void vars.set(k, v),
+      getPropertyValue: (k: string) => vars.get(k) ?? "",
+    },
+  };
 };
 
 describe("applyTheme", () => {
@@ -24,7 +30,8 @@ describe("applyTheme", () => {
     for (const role of ROLES) {
       for (const key of [role, `${role}-hi`, `${role}-text`]) expect(el.vars.get(`--${key}`), key).toBe(t[key]);
     }
-    for (const key of ["bg0", "surface", "ink", "ink-2", "ghost", "slate"]) expect(el.vars.get(`--${key}`), key).toBe(t[key]);
+    for (const key of ["bg0", "surface", "ink", "ink-2", "ghost", "slate"])
+      expect(el.vars.get(`--${key}`), key).toBe(t[key]);
   });
 
   it("dispatches sp:theme once per change, and not for the same tokens", () => {

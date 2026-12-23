@@ -7,10 +7,17 @@ import { kanbanTasks } from "./kanbanModel";
 import { RENAMED_NAMES, RENAMED_ROLES } from "./rolesFixtures";
 
 const machine = { states: Object.entries(RENAMED_NAMES).map(([id, name]) => ({ id, name })), transitions: [] } as never;
-const snapshot = (agents: { id: string; state: string; previous?: string; start_criteria?: unknown[] }[]): Snapshot => ({
-  graphs: ["board"], dags: [], flows: [{ name: "board", machine, agents: agents.map((a) => ({ title: a.id, model: "", ...a })) }],
-  pulls: {}, settled: {}, error: null, now: 600, roles: RENAMED_ROLES,
-}) as unknown as Snapshot;
+const snapshot = (agents: { id: string; state: string; previous?: string; start_criteria?: unknown[] }[]): Snapshot =>
+  ({
+    graphs: ["board"],
+    dags: [],
+    flows: [{ name: "board", machine, agents: agents.map((a) => ({ title: a.id, model: "", ...a })) }],
+    pulls: {},
+    settled: {},
+    error: null,
+    now: 600,
+    roles: RENAMED_ROLES,
+  }) as unknown as Snapshot;
 
 describe("the cards drawn from a snapshot with renamed States", () => {
   it("carry the snapshot's roles onto the sky", () => {
@@ -18,9 +25,9 @@ describe("the cards drawn from a snapshot with renamed States", () => {
   });
 
   it("leave the finished State's cards off the open set a card's dependencies count", () => {
-    const cards = kanbanTasks(merge(snapshot([
-      { id: "T-1", state: "shipped" }, { id: "T-2", state: "doing", dependencies: ["T-1"] } as never,
-    ])));
+    const cards = kanbanTasks(
+      merge(snapshot([{ id: "T-1", state: "shipped" }, { id: "T-2", state: "doing", dependencies: ["T-1"] } as never])),
+    );
 
     expect(cards.find((c) => c.id === "T-2")!.openDeps).toBe(0);
   });
@@ -28,7 +35,18 @@ describe("the cards drawn from a snapshot with renamed States", () => {
   describe("under a view's keep", () => {
     const NOON = Date.UTC(2026, 10, 26, 19, 0) / 1000; // 12:00 America/Phoenix
     const at = (state: string, id: string, ago: number) => ({ id, state, entered: NOON - ago }) as never;
-    const ids = (keeps: BoardKeeps, now = NOON) => kanbanTasks({ ...merge({ ...snapshot([at("shipped", "D-new", 3600), at("shipped", "D-old", 30 * 3600), at("doing", "OPEN", 900 * 3600)]), now }), keeps }).map((c) => c.id);
+    const ids = (keeps: BoardKeeps, now = NOON) =>
+      kanbanTasks({
+        ...merge({
+          ...snapshot([
+            at("shipped", "D-new", 3600),
+            at("shipped", "D-old", 30 * 3600),
+            at("doing", "OPEN", 900 * 3600),
+          ]),
+          now,
+        }),
+        keeps,
+      }).map((c) => c.id);
 
     it("hold a Done card only as long as the Kanban's hours, and an open task whatever its age", () => {
       expect(ids({ ...KEEPS_DEFAULT, kanban: { keep: "hours", hours: 24 } })).toEqual(["D-new", "OPEN"]);
@@ -51,7 +69,14 @@ describe("the cards drawn from a snapshot with renamed States", () => {
       { id: "e1", kind: "event", gate: "start", subject: "deploy.applied", met: false },
       { id: "e2", kind: "event", gate: "start", subject: "done", met: true },
     ];
-    const cards = kanbanTasks(merge(snapshot([{ id: "T-1", state: "parked", start_criteria }, { id: "T-2", state: "todo", start_criteria }])));
+    const cards = kanbanTasks(
+      merge(
+        snapshot([
+          { id: "T-1", state: "parked", start_criteria },
+          { id: "T-2", state: "todo", start_criteria },
+        ]),
+      ),
+    );
 
     expect(cards.map((c) => c.waitsOn)).toEqual([["deploy.applied"], []]);
   });

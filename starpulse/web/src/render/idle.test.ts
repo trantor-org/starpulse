@@ -6,7 +6,8 @@ import { FLARE, PULSE, TRAVEL } from "./sky";
 /** A frame scheduler the test steps by hand, counting every request. */
 function scheduler() {
   const pending = new Map<number, (now: number) => void>();
-  let next = 1, requests = 0;
+  let next = 1,
+    requests = 0;
   return {
     request: (cb: (now: number) => void) => {
       requests++;
@@ -175,7 +176,12 @@ describe("runsOnly", () => {
 
   it("is true when a running DAG is all that moves", () => {
     expect(runsOnly({ ...rest, dags: [running] })).toBe(true);
-    expect(runsOnly({ ...rest, dags: [{ status: "succeeded", finishedAt: ago(600), phase: "running", stepStatus: { a: "running" } }] })).toBe(true);
+    expect(
+      runsOnly({
+        ...rest,
+        dags: [{ status: "succeeded", finishedAt: ago(600), phase: "running", stepStatus: { a: "running" } }],
+      }),
+    ).toBe(true);
   });
 
   it("is false for a settled board", () => {
@@ -214,8 +220,15 @@ describe("frameLoop with motion off", () => {
 
   function paced(pace: { ms: number }) {
     vi.useFakeTimers();
-    const s = scheduler(), drawn: number[] = [];
-    const l = frameLoop({ draw: (now) => void drawn.push(now), animating: () => true, request: s.request, cancel: s.cancel, pace: () => pace.ms });
+    const s = scheduler(),
+      drawn: number[] = [];
+    const l = frameLoop({
+      draw: (now) => void drawn.push(now),
+      animating: () => true,
+      request: s.request,
+      cancel: s.cancel,
+      pace: () => pace.ms,
+    });
     return { s, l, drawn };
   }
 

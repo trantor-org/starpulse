@@ -11,7 +11,8 @@ type Links = ReadonlyMap<string, ReadonlySet<string>>;
 const NONE: ReadonlySet<string> = new Set();
 
 function reach(start: string, edges: Links): Set<string> {
-  const seen = new Set<string>(), pending = [start];
+  const seen = new Set<string>(),
+    pending = [start];
   while (pending.length) {
     for (const found of edges.get(pending.pop()!) ?? NONE) {
       if (!seen.has(found)) {
@@ -43,7 +44,10 @@ function cutCycles(parent: Map<string, string>, order: readonly string[]) {
 }
 
 const ranking = (cells: readonly ClusterCell[]): ClusterBlocker[] =>
-  cells.filter((c) => c.held).sort((a, b) => b.held - a.held || byId(a.id, b.id)).map(({ id, held }) => ({ id, held }));
+  cells
+    .filter((c) => c.held)
+    .sort((a, b) => b.held - a.held || byId(a.id, b.id))
+    .map(({ id, held }) => ({ id, held }));
 
 const bySize = (a: ClusterCell, b: ClusterCell) => b.count - a.count || byId(a.id, b.id);
 
@@ -62,11 +66,18 @@ function shared(members: readonly ClusterTask[]): string | undefined {
  * other blockers listed as `alternates`; a cycle is cut at the lowest id's parent. A sector is the linked tasks that connect through any
  * link: named by the milestone more than half of them share, else its largest root, and `incident` when it holds the owner of an incident a
  * task is parked on. `names` labels each state. */
-export function foldClusters(tasks: readonly ClusterTask[], names: Readonly<Record<string, string>>, closed: readonly string[]): ClustersModel {
+export function foldClusters(
+  tasks: readonly ClusterTask[],
+  names: Readonly<Record<string, string>>,
+  closed: readonly string[],
+): ClustersModel {
   const cards = new Map(tasks.filter((t) => !closed.includes(t.state)).map((t) => [t.id, t]));
   const drawn = new Set([...cards.values()].filter((t) => t.type !== "retro").map((t) => t.id));
-  const blockers = new Map<string, Set<string>>(), waiters = new Map<string, Set<string>>(), owners = new Set<string>();
-  const link = (edges: Map<string, Set<string>>, from: string, to: string) => edges.get(from)?.add(to) ?? edges.set(from, new Set([to]));
+  const blockers = new Map<string, Set<string>>(),
+    waiters = new Map<string, Set<string>>(),
+    owners = new Set<string>();
+  const link = (edges: Map<string, Set<string>>, from: string, to: string) =>
+    edges.get(from)?.add(to) ?? edges.set(from, new Set([to]));
   for (const id of drawn) {
     for (const { kind, task, done } of cards.get(id)!.dependencies) {
       const owner = task?.id;
@@ -79,7 +90,10 @@ export function foldClusters(tasks: readonly ClusterTask[], names: Readonly<Reco
   const linked = [...new Set([...blockers.keys(), ...waiters.keys()])].sort(byId);
   const below = new Map(linked.map((id) => [id, reach(id, waiters)]));
   const parent = new Map(
-    [...blockers].map(([id, held]) => [id, [...held].sort((a, b) => below.get(b)!.size - below.get(a)!.size || byId(a, b))[0]]),
+    [...blockers].map(([id, held]) => [
+      id,
+      [...held].sort((a, b) => below.get(b)!.size - below.get(a)!.size || byId(a, b))[0],
+    ]),
   );
   cutCycles(parent, linked);
   const children = new Map<string, Set<string>>();
@@ -88,12 +102,29 @@ export function foldClusters(tasks: readonly ClusterTask[], names: Readonly<Reco
 
   const cell = (id: string): ClusterCell => {
     const held = [...(children.get(id) ?? NONE)].map(cell).sort(bySize);
-    const card = cards.get(id)!, under = parent.get(id) ?? null, waits = [...(blockers.get(id) ?? NONE)].sort(byId);
+    const card = cards.get(id)!,
+      under = parent.get(id) ?? null,
+      waits = [...(blockers.get(id) ?? NONE)].sort(byId);
     const count = held.reduce((sum, c) => sum + c.count, 1);
     const placed: ClusterCell = {
-      id, title: card.title, state: card.state, lane: names[card.state] ?? card.state, type: card.type, milestone: card.milestone || null,
-      count, held: count - 1, heldDirect: held.length, waitsOn: waits, drawnUnder: under, alternates: waits.filter((w) => w !== under),
-      upstream: [...reach(id, blockers)].sort(byId), downstream: [...below.get(id)!].sort(byId), blockers: [], polygon: [], own: null, drill: [],
+      id,
+      title: card.title,
+      state: card.state,
+      lane: names[card.state] ?? card.state,
+      type: card.type,
+      milestone: card.milestone || null,
+      count,
+      held: count - 1,
+      heldDirect: held.length,
+      waitsOn: waits,
+      drawnUnder: under,
+      alternates: waits.filter((w) => w !== under),
+      upstream: [...reach(id, blockers)].sort(byId),
+      downstream: [...below.get(id)!].sort(byId),
+      blockers: [],
+      polygon: [],
+      own: null,
+      drill: [],
       children: held,
     };
     inside.set(id, [placed, ...held.flatMap((c) => inside.get(c.id)!)]);
@@ -102,8 +133,11 @@ export function foldClusters(tasks: readonly ClusterTask[], names: Readonly<Reco
   };
 
   const cells = new Map(linked.filter((id) => !parent.has(id)).map((id) => [id, cell(id)]));
-  const near = new Map(linked.map((id) => [id, new Set([...(blockers.get(id) ?? NONE), ...(waiters.get(id) ?? NONE)])]));
-  const sectors: ClusterSector[] = [], placed = new Set<string>();
+  const near = new Map(
+    linked.map((id) => [id, new Set([...(blockers.get(id) ?? NONE), ...(waiters.get(id) ?? NONE)])]),
+  );
+  const sectors: ClusterSector[] = [],
+    placed = new Set<string>();
   for (const start of linked) {
     if (placed.has(start)) continue;
     const members = [start, ...reach(start, near)];
@@ -121,5 +155,10 @@ export function foldClusters(tasks: readonly ClusterTask[], names: Readonly<Reco
     });
   }
   sectors.sort((a, b) => b.count - a.count || byId(a.id, b.id));
-  return { open: cards.size, linked: linked.length, blockers: ranking([...cells.keys()].flatMap((id) => inside.get(id)!)), sectors };
+  return {
+    open: cards.size,
+    linked: linked.length,
+    blockers: ranking([...cells.keys()].flatMap((id) => inside.get(id)!)),
+    sectors,
+  };
 }

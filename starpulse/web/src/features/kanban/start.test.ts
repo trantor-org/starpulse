@@ -4,23 +4,68 @@ import type { KanbanTask } from "./kanbanModel";
 import { RENAMED_ROLES } from "./rolesFixtures";
 import { MoveStore, type Post, type Reply } from "./move";
 import {
-  StartStore, canDrag, choose, defaultPick, dropAsks, fetchHarnesses, placeClaims, postStart, runsOn, startLane, startable,
-  type Harnesses, type PostStart, type StartReply,
+  StartStore,
+  canDrag,
+  choose,
+  defaultPick,
+  dropAsks,
+  fetchHarnesses,
+  placeClaims,
+  postStart,
+  runsOn,
+  startLane,
+  startable,
+  type Harnesses,
+  type PostStart,
+  type StartReply,
 } from "./start";
 
 const OK = { allowed: true, reason: "", skill: "" };
 const GUARD = { allowed: false, reason: "TASK-D3 is not Done", skill: "" };
-const task = (id: string, lane: string, assignee = "", moves: KanbanTask["moves"] = { in_progress: OK }): KanbanTask => ({
-  id, title: id, lane, milestone: "", labels: [], assignee, dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null, moves, entered: 0, created: null, workableSince: null, machines: [],
+const task = (
+  id: string,
+  lane: string,
+  assignee = "",
+  moves: KanbanTask["moves"] = { in_progress: OK },
+): KanbanTask => ({
+  id,
+  title: id,
+  lane,
+  milestone: "",
+  labels: [],
+  assignee,
+  dependencies: [],
+  openDeps: 0,
+  prs: [],
+  pauseReason: "",
+  live: null,
+  moves,
+  entered: 0,
+  created: null,
+  workableSince: null,
+  machines: [],
 });
 const HARNESSES: Harnesses = {
   tiers: ["fast", "standard", "deep"],
   harnesses: [
     {
-      name: "claude-code", label: "Claude Code", sessions: true, reason: "",
-      tiers: { fast: { model: "haiku", efforts: [] }, standard: { model: "sonnet", efforts: ["medium", "high"] }, deep: { model: "opus", efforts: ["medium", "high"] } },
+      name: "claude-code",
+      label: "Claude Code",
+      sessions: true,
+      reason: "",
+      tiers: {
+        fast: { model: "haiku", efforts: [] },
+        standard: { model: "sonnet", efforts: ["medium", "high"] },
+        deep: { model: "opus", efforts: ["medium", "high"] },
+      },
     },
-    { name: "other", label: "Other", sessions: false, reason: "Remote Control is Claude's", tiers: { standard: { model: "gpt-5", efforts: ["medium", "high"] } } },
+    {
+      name: "other",
+      label: "Other",
+      sessions: false,
+      reason: "Remote Control is Claude's",
+      tiers: { standard: { model: "gpt-5", efforts: ["medium", "high"] } },
+    },
   ],
 };
 
@@ -44,11 +89,18 @@ describe("the start question", () => {
   });
 
   it.each([
-    ["waiting", LIFECYCLE_ROLES], ["needs_attention", LIFECYCLE_ROLES], ["parked", RENAMED_ROLES], ["on_me", RENAMED_ROLES],
+    ["waiting", LIFECYCLE_ROLES],
+    ["needs_attention", LIFECYCLE_ROLES],
+    ["parked", RENAMED_ROLES],
+    ["on_me", RENAMED_ROLES],
   ] as const)("is never asked for a %s card, whose lane holds the waiting or the attention role", (lane, roles) => {
     const t = task("TASK-D1", lane, "", { [roles.working!]: OK });
 
-    expect([startLane(t, roles), startable(t, roles), dropAsks(t, roles.working!, roles)]).toEqual([false, false, false]);
+    expect([startLane(t, roles), startable(t, roles), dropAsks(t, roles.working!, roles)]).toEqual([
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("starts a listed card, whose moves the list leaves unjudged, and leaves the refusal to the start", () => {
@@ -57,11 +109,18 @@ describe("the start question", () => {
   });
 
   it("does not start a frozen card, whose claim the freeze refuses", () => {
-    expect(startable({ ...task("TASK-D1", "ready", "", {}), frozen: { at: "2026-11-28T00:00:00Z", by: "operator", reason: "x" } }, LIFECYCLE_ROLES)).toBe(false);
+    expect(
+      startable(
+        { ...task("TASK-D1", "ready", "", {}), frozen: { at: "2026-11-28T00:00:00Z", by: "operator", reason: "x" } },
+        LIFECYCLE_ROLES,
+      ),
+    ).toBe(false);
   });
 
   it("is not asked for another column, for Review's send-back, or for a move a guard refuses", () => {
-    expect(dropAsks(task("TASK-D1", "ready", "", { waiting: OK, in_progress: OK }), "waiting", LIFECYCLE_ROLES)).toBe(false);
+    expect(dropAsks(task("TASK-D1", "ready", "", { waiting: OK, in_progress: OK }), "waiting", LIFECYCLE_ROLES)).toBe(
+      false,
+    );
     expect(dropAsks(task("TASK-D1", "review"), "in_progress", LIFECYCLE_ROLES)).toBe(false);
     expect(dropAsks(task("TASK-D1", "ready", "", { in_progress: GUARD }), "in_progress", LIFECYCLE_ROLES)).toBe(false);
     expect(startable(task("TASK-D1", "ready", "", { in_progress: GUARD }), LIFECYCLE_ROLES)).toBe(false);
@@ -72,13 +131,21 @@ describe("the start question", () => {
 
     starts.ask({ ...task("TASK-D1", "ready"), model: "deep", effort: "medium" }, via, LIFECYCLE_ROLES);
 
-    expect(starts.get().asking).toMatchObject({ task: { id: "TASK-D1" }, via, pick: { harness: "claude-code", tier: "deep", effort: "medium" } });
+    expect(starts.get().asking).toMatchObject({
+      task: { id: "TASK-D1" },
+      via,
+      pick: { harness: "claude-code", tier: "deep", effort: "medium" },
+    });
   });
 
   it("opens on the task's model and effort when a session holds it", () => {
     const { starts } = stores();
 
-    starts.ask({ ...task("TASK-D1", "ready", "https://claude.ai/code/session_x"), model: "deep", effort: "medium" }, "play", LIFECYCLE_ROLES);
+    starts.ask(
+      { ...task("TASK-D1", "ready", "https://claude.ai/code/session_x"), model: "deep", effort: "medium" },
+      "play",
+      LIFECYCLE_ROLES,
+    );
 
     expect(starts.get().asking).toMatchObject({ pick: { harness: "claude-code", tier: "deep", effort: "medium" } });
   });
@@ -157,14 +224,26 @@ describe("the start question", () => {
 
 describe("the pick", () => {
   it("defaults to the task's model and effort, or standard at high", () => {
-    expect(defaultPick({ model: "deep", effort: "medium" }, HARNESSES)).toEqual({ harness: "claude-code", tier: "deep", effort: "medium" });
+    expect(defaultPick({ model: "deep", effort: "medium" }, HARNESSES)).toEqual({
+      harness: "claude-code",
+      tier: "deep",
+      effort: "medium",
+    });
     expect(defaultPick({}, HARNESSES)).toEqual({ harness: "claude-code", tier: "standard", effort: "high" });
-    expect(defaultPick({ model: "fast", effort: "" }, HARNESSES)).toEqual({ harness: "claude-code", tier: "standard", effort: "high" });
+    expect(defaultPick({ model: "fast", effort: "" }, HARNESSES)).toEqual({
+      harness: "claude-code",
+      tier: "standard",
+      effort: "high",
+    });
   });
 
   it("keeps the task's model when its effort is unset or not offered, restoring high", () => {
     expect(defaultPick({ model: "deep" }, HARNESSES)).toEqual({ harness: "claude-code", tier: "deep", effort: "high" });
-    expect(defaultPick({ model: "deep", effort: "max" }, HARNESSES)).toEqual({ harness: "claude-code", tier: "deep", effort: "high" });
+    expect(defaultPick({ model: "deep", effort: "max" }, HARNESSES)).toEqual({
+      harness: "claude-code",
+      tier: "deep",
+      effort: "high",
+    });
   });
 
   it("drops the effort for a tier that takes none and restores one for a tier that does", () => {
@@ -174,7 +253,9 @@ describe("the pick", () => {
   });
 
   it("names the model, effort and harness it runs on", () => {
-    expect(runsOn({ harness: "claude-code", tier: "standard", effort: "medium" }, HARNESSES)).toBe("runs sonnet at medium effort on Claude Code");
+    expect(runsOn({ harness: "claude-code", tier: "standard", effort: "medium" }, HARNESSES)).toBe(
+      "runs sonnet at medium effort on Claude Code",
+    );
     expect(runsOn({ harness: "claude-code", tier: "fast", effort: "" }, HARNESSES)).toBe("runs haiku on Claude Code");
   });
 });
@@ -227,9 +308,14 @@ describe("a started card", () => {
 
 describe("the requests", () => {
   it("POSTs the model, effort and harness to the task's start and reads when the start began", async () => {
-    const fetcher = vi.fn<typeof fetch>(() => Promise.resolve(new Response(JSON.stringify({ task: "TASK-D1", at: 1000 }))));
+    const fetcher = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(JSON.stringify({ task: "TASK-D1", at: 1000 }))),
+    );
 
-    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, fetcher)).toEqual({ ok: true, at: 1000 });
+    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, fetcher)).toEqual({
+      ok: true,
+      at: 1000,
+    });
     expect(fetcher).toHaveBeenCalledWith("/api/tasks/TASK-D1/start", {
       method: "POST",
       body: JSON.stringify({ model: "deep", effort: "high", harness: "claude-code" }),
@@ -237,17 +323,30 @@ describe("the requests", () => {
   });
 
   it("reads the served ISO start time as epoch seconds", async () => {
-    const fetcher = vi.fn<typeof fetch>(() => Promise.resolve(new Response(JSON.stringify({ task: "TASK-D1", at: "1970-01-01T00:16:40Z" }))));
+    const fetcher = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(JSON.stringify({ task: "TASK-D1", at: "1970-01-01T00:16:40Z" }))),
+    );
 
-    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, fetcher)).toEqual({ ok: true, at: 1000 });
+    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, fetcher)).toEqual({
+      ok: true,
+      at: 1000,
+    });
   });
 
   it("reads a refused or failed start's reason, and an unreachable server as one", async () => {
-    const refused = vi.fn<typeof fetch>(() => Promise.resolve(new Response(JSON.stringify({ error: "tmux failed" }), { status: 502 })));
+    const refused = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(JSON.stringify({ error: "tmux failed" }), { status: 502 })),
+    );
     const down = vi.fn<typeof fetch>(() => Promise.reject(new Error("offline")));
 
-    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, refused)).toEqual({ ok: false, reason: "tmux failed" });
-    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, down)).toEqual({ ok: false, reason: "the start did not reach the server" });
+    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, refused)).toEqual({
+      ok: false,
+      reason: "tmux failed",
+    });
+    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, down)).toEqual({
+      ok: false,
+      reason: "the start did not reach the server",
+    });
   });
 
   it("reads the harnesses, and none when the server cannot say", async () => {

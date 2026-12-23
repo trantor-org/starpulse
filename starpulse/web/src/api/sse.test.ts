@@ -6,7 +6,8 @@ describe("hush", () => {
 
   it("leaves no timer behind once its subscription stops, even if a byte arrives after", () => {
     vi.useFakeTimers();
-    const stop = new AbortController(), quiet = hush(stop.signal);
+    const stop = new AbortController(),
+      quiet = hush(stop.signal);
 
     stop.abort();
     quiet.heard();

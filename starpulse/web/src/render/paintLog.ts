@@ -1,7 +1,8 @@
 // A canvas 2D for the draw tests: it paints nothing and keeps every color it was asked to paint with, as the "r,g,b" of a fill or stroke
 // style or a gradient stop, so a test can say which colors a drawing reached for.
 export function paintLog() {
-  const seen = new Set<string>(), store: Record<string, unknown> = { font: "", letterSpacing: "0px", globalAlpha: 1 };
+  const seen = new Set<string>(),
+    store: Record<string, unknown> = { font: "", letterSpacing: "0px", globalAlpha: 1 };
   const note = (c: unknown) => {
     if (typeof c === "string") seen.add(rgbOf(c));
   };
@@ -28,5 +29,9 @@ export function rgbOf(c: string): string {
     const n = parseInt(c.slice(1), 16);
     return `${n >> 16},${(n >> 8) & 255},${n & 255}`;
   }
-  return c.slice(c.indexOf("(") + 1).split(",").slice(0, 3).join(",");
+  return c
+    .slice(c.indexOf("(") + 1)
+    .split(",")
+    .slice(0, 3)
+    .join(",");
 }

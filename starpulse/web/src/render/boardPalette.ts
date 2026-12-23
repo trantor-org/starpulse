@@ -8,7 +8,8 @@ export let MACHINE_RING = "";
 /** The pale core of a sun. */
 export let CORE = "";
 /** A DAG's mark on a ledger (its cue, badge and count), and the text on a badge. */
-export let DAG_INK = "", DAG_HI = "";
+export let DAG_INK = "",
+  DAG_HI = "";
 
 onTheme(() => {
   MACHINE_RING = mix("agent", "fail", 0.15);

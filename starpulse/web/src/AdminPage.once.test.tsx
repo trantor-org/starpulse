@@ -8,7 +8,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_DRAWN } from "./shared/boardMark";
 
-vi.mock("./render/renderer", () => ({ renderer: () => ({ start: vi.fn(), stop: vi.fn(), show: vi.fn(), follow: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("./render/renderer", () => ({
+  renderer: () => ({ start: vi.fn(), stop: vi.fn(), show: vi.fn(), follow: vi.fn(), refresh: vi.fn() }),
+}));
 
 const page = readFileSync(new NodeURL("../index.html", import.meta.url), "utf8");
 const frames = page.slice(page.indexOf("<body>") + 6, page.indexOf('<script type="module"'));
@@ -20,12 +22,15 @@ let root: Root, host: HTMLElement;
 let reads: number;
 const serve = (...answers: (number | undefined)[]) => {
   reads = 0;
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    if (String(url).startsWith("/api/scheduler")) return new Response(JSON.stringify(SCHEDULER));
-    if (!String(url).endsWith("/api/admin") || init?.method === "PUT") return new Response("{}", { status: 503 });
-    const status = answers[Math.min(reads++, answers.length - 1)];
-    return status ? new Response("{}", { status }) : new Response(JSON.stringify({ prefs: {}, quietHours: NIGHT }));
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).startsWith("/api/scheduler")) return new Response(JSON.stringify(SCHEDULER));
+      if (!String(url).endsWith("/api/admin") || init?.method === "PUT") return new Response("{}", { status: 503 });
+      const status = answers[Math.min(reads++, answers.length - 1)];
+      return status ? new Response("{}", { status }) : new Response(JSON.stringify({ prefs: {}, quietHours: NIGHT }));
+    }),
+  );
 };
 /** A bare page load: the boot starts its read, then the Admin page mounts over the stores it made. */
 const load = async () => {
@@ -33,14 +38,23 @@ const load = async () => {
   const { AdminPage } = await import("./AdminPage");
   const held = boot(vi.fn());
   await act(async () => root.render(<AdminPage store={held.admin} theme={held.theme} board={held.board} />));
-  await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); });
+  await act(async () => {
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+  });
 };
 const quiet = () => host.querySelector('[aria-label="Autopilot quiet hours"]')?.getAttribute("aria-checked");
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.resetModules();
-  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   localStorage.clear();
   history.replaceState(null, "", "/?view=star-map");
   document.body.innerHTML = frames;

@@ -14,7 +14,9 @@ function links(): Record<string, string>[] {
 
 describe("index.html's first paint", () => {
   it("waits on no stylesheet from another origin: a pending one holds the bundle's script until it arrives", () => {
-    const blocking = links().filter((l) => l.rel === "stylesheet" && /^https?:/.test(l.href ?? "") && l.media !== "print");
+    const blocking = links().filter(
+      (l) => l.rel === "stylesheet" && /^https?:/.test(l.href ?? "") && l.media !== "print",
+    );
     expect(blocking).toEqual([]);
   });
 
@@ -30,22 +32,45 @@ describe("index.html's first paint", () => {
       expect(l.href).not.toMatch(/^(https?:)?\/\//);
     }
     // Inter 500 and JetBrains Mono load after starpulse:board-drawn (loadLateFonts), so they are not preloaded here
-    expect(preloaded.map((l) => l.href?.split("/").pop()?.replace(/\.woff2$/, "")).sort()).toEqual([
-      "inter-latin-300-normal",
-      "inter-latin-400-normal",
-    ]);
+    expect(
+      preloaded
+        .map((l) =>
+          l.href
+            ?.split("/")
+            .pop()
+            ?.replace(/\.woff2$/, ""),
+        )
+        .sort(),
+    ).toEqual(["inter-latin-300-normal", "inter-latin-400-normal"]);
   });
 });
 
-const LISTS = (since: string) => ["/api/board", "/api/tasks?limit=250", `/api/tasks?completeTime=${since}&limit=250`, "/api/machines/board", "/api/machines/harness", "/api/machines/ci"];
+const LISTS = (since: string) => [
+  "/api/board",
+  "/api/tasks?limit=250",
+  `/api/tasks?completeTime=${since}&limit=250`,
+  "/api/machines/board",
+  "/api/machines/harness",
+  "/api/machines/ci",
+];
 /** The Star Map's list reads that name no machine, then the machine list; its machines' records follow the list's answer. */
-const STAR = (since: string) => ["/api/board", "/api/tasks?limit=250", `/api/tasks?completeTime=${since}&limit=250`, `/api/tasks?archiveTime=${since}&limit=250`, "/api/machines/-/rows?open=true", "/api/machines?limit=250"];
+const STAR = (since: string) => [
+  "/api/board",
+  "/api/tasks?limit=250",
+  `/api/tasks?completeTime=${since}&limit=250`,
+  `/api/tasks?archiveTime=${since}&limit=250`,
+  "/api/machines/-/rows?open=true",
+  "/api/machines?limit=250",
+];
 
 type Early = Promise<{ ok: boolean; json: () => Promise<unknown> }>;
 
 describe("index.html's early reads", () => {
   const inline = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, body]) => body);
-  const start = (search = "", { pathname = "/", hash = "", phone = false, opensOn = "star-map", filled = true } = {}) => {
+  const start = (
+    search = "",
+    { pathname = "/", hash = "", phone = false, opensOn = "star-map", filled = true } = {},
+  ) => {
     const win: {
       location: { search: string; pathname: string; hash: string };
       matchMedia: (q: string) => { matches: boolean };
@@ -54,7 +79,11 @@ describe("index.html's early reads", () => {
       __earlyRecord?: { id: string; read: unknown };
       __earlyList?: Record<string, Early>;
       __earlyRead?: { name: string; since?: string; jobs?: Early; urls?: Record<string, Early> };
-    } = { location: { search, pathname, hash }, matchMedia: (q) => ({ matches: phone && q === "(max-width: 900px)" }), addEventListener: () => {} };
+    } = {
+      location: { search, pathname, hash },
+      matchMedia: (q) => ({ matches: phone && q === "(max-width: 900px)" }),
+      addEventListener: () => {},
+    };
     if (filled) win.__boot = { opensOn };
     const asked: { url: string; query?: string; operationName?: string; variables?: object }[] = [];
     const parsed: string[] = [];
@@ -103,21 +132,39 @@ describe("index.html's early reads", () => {
 
   it("asks for each machine the list names once it answers, under the URL the stream reads it by", async () => {
     const head = inline[0]!;
-    const win: { location: { search: string }; __boot: object; __earlyRead?: { urls: Record<string, Early> } } = Object.assign({ location: { search: "?view=star-map" }, __boot: {} }, { addEventListener: () => {} });
-    new Function("window", "fetch", head)(win, (url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(url === "/api/machines?limit=250" ? { items: [{ name: "board" }, { name: "qa" }] } : {}) }));
+    const win: { location: { search: string }; __boot: object; __earlyRead?: { urls: Record<string, Early> } } =
+      Object.assign({ location: { search: "?view=star-map" }, __boot: {} }, { addEventListener: () => {} });
+    new Function("window", "fetch", head)(win, (url: string) =>
+      Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve(url === "/api/machines?limit=250" ? { items: [{ name: "board" }, { name: "qa" }] } : {}),
+      }),
+    );
 
-    await vi.waitFor(() => expect(Object.keys(win.__earlyRead!.urls)).toEqual(expect.arrayContaining(["/api/machines/board", "/api/machines/qa"])));
+    await vi.waitFor(() =>
+      expect(Object.keys(win.__earlyRead!.urls)).toEqual(
+        expect.arrayContaining(["/api/machines/board", "/api/machines/qa"]),
+      ),
+    );
   });
 
   it("asks for the jobs beside the Star Map's read, parsed as it ends, and for none beside the Kanban's", async () => {
-    const star = start(), kan = start("?view=kanban");
+    const star = start(),
+      kan = start("?view=kanban");
     const jobs = await star.win.__earlyRead!.jobs!;
 
-    expect([jobs.ok, await jobs.json(), star.parsed, kan.win.__earlyRead!.jobs]).toEqual([true, "read /api/jobs?limit=500", [...STAR(star.win.__earlyRead!.since!), "/api/jobs?limit=500"], undefined]);
+    expect([jobs.ok, await jobs.json(), star.parsed, kan.win.__earlyRead!.jobs]).toEqual([
+      true,
+      "read /api/jobs?limit=500",
+      [...STAR(star.win.__earlyRead!.since!), "/api/jobs?limit=500"],
+      undefined,
+    ]);
   });
 
   it("gives the jobs read up at the limit a read of its own has, so one that never answers cannot hold the first draw", () => {
-    const limit = new AbortController().signal, timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit);
+    const limit = new AbortController().signal,
+      timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit);
 
     const { signals } = start();
 
@@ -134,7 +181,9 @@ describe("index.html's early reads", () => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe(view);
-    expect(asked.filter((a) => a.url !== "/api/jobs?limit=500").map((a) => a.url)).toEqual(view === "kanban" ? LISTS(win.__earlyRead!.since!) : STAR(win.__earlyRead!.since!));
+    expect(asked.filter((a) => a.url !== "/api/jobs?limit=500").map((a) => a.url)).toEqual(
+      view === "kanban" ? LISTS(win.__earlyRead!.since!) : STAR(win.__earlyRead!.since!),
+    );
   });
 
   it.each([
@@ -153,14 +202,28 @@ describe("index.html's early reads", () => {
 
     expect([list.ok, await list.json()]).toEqual([true, "read /api/tasks?limit=250"]);
     expect(parsed).toContain("/api/tasks?limit=250");
-    expect([start("?view=clusters", { phone: true }).win.__earlyList, start("?view=kanban").win.__earlyList]).toEqual([undefined, undefined]);
+    expect([start("?view=clusters", { phone: true }).win.__earlyList, start("?view=kanban").win.__earlyList]).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 
   it("asks for each next page of the Clusters view's list as the one before names it, held for the view and the stream alike", async () => {
-    const bodies: Record<string, unknown> = { "/api/tasks?limit=250": { next: "TASK 2" }, "/api/tasks?limit=250&cursor=TASK%202": { next: null } };
-    const win: { location: { search: string }; __boot: object; __earlyList?: Record<string, Early>; __earlyRead?: { urls: Record<string, Early> } } = Object.assign({ location: { search: "?view=clusters" }, __boot: {} }, { addEventListener: () => {} });
+    const bodies: Record<string, unknown> = {
+      "/api/tasks?limit=250": { next: "TASK 2" },
+      "/api/tasks?limit=250&cursor=TASK%202": { next: null },
+    };
+    const win: {
+      location: { search: string };
+      __boot: object;
+      __earlyList?: Record<string, Early>;
+      __earlyRead?: { urls: Record<string, Early> };
+    } = Object.assign({ location: { search: "?view=clusters" }, __boot: {} }, { addEventListener: () => {} });
     const asked: string[] = [];
-    new Function("window", "fetch", inline[0]!)(win, (url: string) => (asked.push(url), Promise.resolve({ ok: true, json: () => Promise.resolve(bodies[url] ?? {}) })));
+    new Function("window", "fetch", inline[0]!)(
+      win,
+      (url: string) => (asked.push(url), Promise.resolve({ ok: true, json: () => Promise.resolve(bodies[url] ?? {}) })),
+    );
     await win.__earlyList!["/api/tasks?limit=250"];
     await Promise.resolve();
 
@@ -199,7 +262,9 @@ describe("index.html's frames", () => {
   });
 
   it("keeps their stacking order: the canvas, then the page's chrome, then the tip and the panel above it", () => {
-    expect([at("c"), at("root"), at("tip"), at("panel")]).toEqual([...[at("c"), at("root"), at("tip"), at("panel")]].sort((a, b) => a - b));
+    expect([at("c"), at("root"), at("tip"), at("panel")]).toEqual(
+      [...[at("c"), at("root"), at("tip"), at("panel")]].sort((a, b) => a - b),
+    );
   });
 
   it("leaves the navigator and crumb inside #root, where the React page replaces them at its first commit", () => {
@@ -216,7 +281,8 @@ describe("index.html after a load the browser aborted", () => {
     const reload = vi.fn();
     const win = {
       location: { search: "", pathname: "/", hash: "", reload },
-      addEventListener: (type: string, fn: (e: unknown) => void, capture = false) => void heard.push({ type, fn, capture }),
+      addEventListener: (type: string, fn: (e: unknown) => void, capture = false) =>
+        void heard.push({ type, fn, capture }),
       get sessionStorage() {
         if (!storage) throw new Error("storage off");
         return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
@@ -226,7 +292,13 @@ describe("index.html after a load the browser aborted", () => {
     const fire = (type: string, event: unknown, resource = false) =>
       heard.filter((h) => h.type === type && (h.capture || !resource)).forEach((h) => h.fn(event));
     // a resource's error does not bubble: only a listener in the capture phase hears it on the window
-    return { reload, kept, failed: (tagName: string) => fire("error", { target: { tagName } }, true), viewFailed: () => fire("starpulse:view-failed", {}), preloadFailed: () => fire("vite:preloadError", {}) };
+    return {
+      reload,
+      kept,
+      failed: (tagName: string) => fire("error", { target: { tagName } }, true),
+      viewFailed: () => fire("starpulse:view-failed", {}),
+      preloadFailed: () => fire("vite:preloadError", {}),
+    };
   };
 
   it.each([

@@ -22,8 +22,16 @@ const STATES = ["ready", "in_progress", "review", "done"];
 // review both enters Done and takes a reopened task back, as the real Board's neighbours do
 const machine = held({
   states: STATES.map((id, i) => ({ id, name: id, initial: i === 0, final: id === "done" })),
-  transitions: ["ready>in_progress", "in_progress>review", "review>in_progress", "review>done", "in_progress>done", "done>review"]
-    .map((t) => t.split(">")).map(([source, target]) => ({ source, target, event: `${source}_${target}` })),
+  transitions: [
+    "ready>in_progress",
+    "in_progress>review",
+    "review>in_progress",
+    "review>done",
+    "in_progress>done",
+    "done>review",
+  ]
+    .map((t) => t.split(">"))
+    .map(([source, target]) => ({ source, target, event: `${source}_${target}` })),
 });
 const snap = laidOut({
   graphs: ["board"],
@@ -31,22 +39,29 @@ const snap = laidOut({
   dags: [],
   domains: [],
   cues: [],
-  settled: { "TASK-9": { state: "done", at: NOW - 60, created: null, title: "Finished", model: "@agent-standard-high" } },
+  settled: {
+    "TASK-9": { state: "done", at: NOW - 60, created: null, title: "Finished", model: "@agent-standard-high" },
+  },
   error: null,
   now: NOW,
 });
 /** Canvas 2D that accepts every call the frames make and keeps, since the last reset, where on screen each string was written and the ends of each gradient line. */
 function stubContext(cv: HTMLCanvasElement) {
-  const written: { s: string; x: number }[] = [], lines: number[][] = [], store: Record<string, unknown> = {};
+  const written: { s: string; x: number }[] = [],
+    lines: number[][] = [],
+    store: Record<string, unknown> = {};
   let [scale, left] = [1, 0];
   const cx = new Proxy({} as Record<string, unknown>, {
     get: (_, p: string) => {
       if (p in store) return store[p];
       if (p === "canvas") return cv;
       // the trace saves the transform, draws its veil and puts it back
-      if (p === "setTransform") return (a: number | DOMMatrix, _b: number, _c: number, _d: number, e: number) => void ([scale, left] = typeof a === "number" ? [a, e] : [a.a, a.e]);
+      if (p === "setTransform")
+        return (a: number | DOMMatrix, _b: number, _c: number, _d: number, e: number) =>
+          void ([scale, left] = typeof a === "number" ? [a, e] : [a.a, a.e]);
       if (p === "fillText") return (s: string, x: number) => written.push({ s: String(s), x: scale * x + left });
-      if (p === "createLinearGradient") return (x0: number, _y0: number, x1: number) => (lines.push([x0, x1]), { addColorStop() {} });
+      if (p === "createLinearGradient")
+        return (x0: number, _y0: number, x1: number) => (lines.push([x0, x1]), { addColorStop() {} });
       if (p === "createRadialGradient") return () => ({ addColorStop() {} });
       if (p === "measureText") return (s: string) => ({ width: String(s).length * 6 });
       if (p === "getTransform") return () => ({ a: scale, e: left });
@@ -84,7 +99,8 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
 
   it("lists the lane change the sky holds of it and lights the hop into the state, asking only for its machine rows", async () => {
     const { renderer } = await import("./renderer");
-    const cv = document.getElementById("c") as HTMLCanvasElement, panel = document.getElementById("panel")!;
+    const cv = document.getElementById("c") as HTMLCanvasElement,
+      panel = document.getElementById("panel")!;
     const { written, lines } = stubContext(cv);
     const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel });
     r.start();
@@ -104,8 +120,20 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     expect(lines.length).toBeGreaterThan(0);
 
     // a move posted while it is open reaches the pin through the sky, with no read
-    const reopened = { id: "TASK-9", title: "Finished", state: "review", previous: "done", entered: NOW + 30, model: "@agent-standard-high" };
-    push.snapshot!({ ...snap, settled: {}, now: NOW + 60, flows: [{ ...snap.flows[0], agents: [reopened] }] } as unknown as Snapshot);
+    const reopened = {
+      id: "TASK-9",
+      title: "Finished",
+      state: "review",
+      previous: "done",
+      entered: NOW + 30,
+      model: "@agent-standard-high",
+    };
+    push.snapshot!({
+      ...snap,
+      settled: {},
+      now: NOW + 60,
+      flows: [{ ...snap.flows[0], agents: [reopened] }],
+    } as unknown as Snapshot);
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(panel.querySelector("#trace-slot")!.textContent).toContain("review");

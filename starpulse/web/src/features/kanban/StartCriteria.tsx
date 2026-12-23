@@ -1,7 +1,8 @@
 // The task view's Start Criteria: one card per criterion the description declares, with the result the board gave it.
 import { criterionDetail, type StartCriterion } from "./taskViewModel";
 
-const breakable = (expr: string) => expr.split(/(?<=[._/])/).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));
+const breakable = (expr: string) =>
+  expr.split(/(?<=[._/])/).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));
 
 const MARKS: Record<string, string> = { met: "✓ met", unmet: "○ unmet", error: "error" };
 
@@ -16,10 +17,21 @@ export function StartCriteria({ criteria, now }: { criteria: StartCriterion[]; n
           <div key={c.id} className={`c ${state}`}>
             <div className="top">
               {MARKS[state] && <span className="st">{MARKS[state]}</span>}
-              <span className="kind">{c.kind}</span>{c.id !== c.expr && <code className="cid" title={c.id}>{c.id}</code>}
+              <span className="kind">{c.kind}</span>
+              {c.id !== c.expr && (
+                <code className="cid" title={c.id}>
+                  {c.id}
+                </code>
+              )}
             </div>
-            <code className="expr" title={c.expr}>{breakable(c.expr)}</code>
-            {state === "error" && <div className="err" title={c.error ?? undefined}>{c.error || "the evaluator gave no reason"}</div>}
+            <code className="expr" title={c.expr}>
+              {breakable(c.expr)}
+            </code>
+            {state === "error" && (
+              <div className="err" title={c.error ?? undefined}>
+                {c.error || "the evaluator gave no reason"}
+              </div>
+            )}
             {state === "pending" && <div className="k">not evaluated</div>}
             {detail && <div className="k">{detail}</div>}
           </div>

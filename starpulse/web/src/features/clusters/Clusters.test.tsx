@@ -9,10 +9,14 @@ import pkg from "../../../package.json?raw";
 // the drawing is held to a fixed model: `foldClusters.test.ts` and `treemap.test.ts` hold what the page derives
 vi.mock("./pageModel", async () => {
   const { clustersModel } = await import("./fixtures");
-  return { pageModels: () => (tasks: readonly unknown[]) => (tasks.length ? clustersModel() : { ...clustersModel(), sectors: [] }) };
+  return {
+    pageModels: () => (tasks: readonly unknown[]) =>
+      tasks.length ? clustersModel() : { ...clustersModel(), sectors: [] },
+  };
 });
 
-const page = (...ids: string[]) => new Response(JSON.stringify({ items: ids.map((id) => listed(id)), next: null, position: 1 }), { status: 200 });
+const page = (...ids: string[]) =>
+  new Response(JSON.stringify({ items: ids.map((id) => listed(id)), next: null, position: 1 }), { status: 200 });
 const sources = import.meta.glob<string>("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
 
 let host: HTMLElement, slot: HTMLElement;
@@ -24,8 +28,10 @@ const crumb = () => q("#cl-crumb")!.textContent;
 const corners = (id: string) => star(id).querySelector(".cell")!.getAttribute("d")!.match(/[ML]/g)!.length;
 
 /** Real pointer input: the pointer arrives over `el` at (x, y), moves there, or leaves it. */
-const over = (el: Element, x = 120, y = 90) => act(() => void el.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, clientX: x, clientY: y })));
-const moveTo = (el: Element, x: number, y: number) => act(() => void el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x, clientY: y })));
+const over = (el: Element, x = 120, y = 90) =>
+  act(() => void el.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, clientX: x, clientY: y })));
+const moveTo = (el: Element, x: number, y: number) =>
+  act(() => void el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x, clientY: y })));
 const out = (el: Element) => act(() => void el.dispatchEvent(new PointerEvent("pointerout", { bubbles: true })));
 const click = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 const rightClick = (el: Element) => {
@@ -36,13 +42,34 @@ const rightClick = (el: Element) => {
 
 beforeEach(async () => {
   open.mockClear();
-  vi.stubGlobal("fetch", vi.fn(async () => page("TASK-10")));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => page("TASK-10")),
+  );
   slot = document.body.appendChild(document.createElement("section"));
-  host = (await mountAsync(<Clusters roleOf={(s) => ({ ready: "ready", working: "working", waiting: "waiting", review: "review", attention: "attention" })[s]} open={open} blockersSlot={slot} />)).host;
+  host = (
+    await mountAsync(
+      <Clusters
+        roleOf={(s) =>
+          ({ ready: "ready", working: "working", waiting: "waiting", review: "review", attention: "attention" })[s]
+        }
+        open={open}
+        blockersSlot={slot}
+      />,
+    )
+  ).host;
 });
-afterEach(() => { slot.remove(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  slot.remove();
+  vi.unstubAllGlobals();
+});
 const rows = () => [...slot.querySelectorAll<HTMLElement>(".lb-row")];
-const read = () => rows().map((r) => [r.querySelector(".id")!.textContent, r.querySelector(".w")!.textContent, Math.round(parseFloat(r.querySelector<HTMLElement>(".bar > i")!.style.width))]);
+const read = () =>
+  rows().map((r) => [
+    r.querySelector(".id")!.textContent,
+    r.querySelector(".w")!.textContent,
+    Math.round(parseFloat(r.querySelector<HTMLElement>(".bar > i")!.style.width)),
+  ]);
 
 describe("the Clusters view at rest", () => {
   it("reads the list once and draws one outline per cell, a firmer one per sector, and the sector names on the rim", () => {
@@ -58,7 +85,10 @@ describe("the Clusters view at rest", () => {
   it("draws every cell in its sector's hue and an incident's sector in --fail", () => {
     expect(star("TASK-12").getAttribute("style")).toContain("--hue: var(--waits)");
     expect(star("TASK-21").getAttribute("style")).toContain("--hue: var(--fail)");
-    expect(qa("#cl .groups .sector").map((p) => p.getAttribute("style"))).toEqual(["--hue: var(--waits);", "--hue: var(--fail);"]);
+    expect(qa("#cl .groups .sector").map((p) => p.getAttribute("style"))).toEqual([
+      "--hue: var(--waits);",
+      "--hue: var(--fail);",
+    ]);
   });
 
   it("draws the model's polygons, only moved and scaled, and the model's counts", () => {
@@ -80,7 +110,11 @@ describe("the Clusters view at rest", () => {
   });
 
   it("holds no hex colour in the view's sources", () => {
-    expect(Object.entries(sources).filter(([, s]) => /#[0-9a-fA-F]{3,8}\b/.test(s)).map(([f]) => f)).toEqual([]);
+    expect(
+      Object.entries(sources)
+        .filter(([, s]) => /#[0-9a-fA-F]{3,8}\b/.test(s))
+        .map(([f]) => f),
+    ).toEqual([]);
   });
 });
 
@@ -90,7 +124,9 @@ describe("hovering a cell", () => {
     const tip = q("#cl-tip")!;
     expect(tip.querySelector(".tip-h")!.textContent).toBe("TASK-11● Waiting");
     expect(tip.querySelector(".tip-t")!.textContent).toBe("title TASK-11");
-    expect(tip.querySelector(".tip-g")!.textContent).toBe("typestorywaits on10, 20holds1 directly, 1 in alldrawn under10, the one holding most");
+    expect(tip.querySelector(".tip-g")!.textContent).toBe(
+      "typestorywaits on10, 20holds1 directly, 1 in alldrawn under10, the one holding most",
+    );
     expect(tip.textContent).toContain("click to open this sector");
     expect(tip.style.left).toBe("214px");
     moveTo(star("TASK-11"), 260, 170);
@@ -190,7 +226,11 @@ describe("drilling", () => {
 describe("Biggest blockers in the navigator", () => {
   it("reads the model's board ranking as rows of id, count and a bar scaled to the top row, with no title text", () => {
     expect(slot.querySelector("h3")!.textContent).toBe("Biggest blockerstasks held");
-    expect(read()).toEqual([["TASK-10", "3", 100], ["TASK-11", "1", 33], ["TASK-20", "1", 33]]);
+    expect(read()).toEqual([
+      ["TASK-10", "3", 100],
+      ["TASK-11", "1", 33],
+      ["TASK-20", "1", 33],
+    ]);
     expect(rows().every((r) => !r.hasAttribute("title") && r.textContent!.length < 20)).toBe(true);
   });
 
@@ -225,11 +265,17 @@ describe("Biggest blockers in the navigator", () => {
 
 describe("a model that cannot be read", () => {
   it("says so and reads again at Retry", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 503 })),
+    );
     await act(async () => click(q("#cl")!));
     const fresh = (await mountAsync(<Clusters roleOf={() => undefined} open={open} />)).host;
     expect(fresh.querySelector("#cl [role=alert]")!.textContent).toContain("could not be read");
-    vi.stubGlobal("fetch", vi.fn(async () => page()));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => page()),
+    );
     await act(async () => fresh.querySelector<HTMLElement>("#cl [role=alert] button")!.click());
     expect(fresh.querySelector("#cl .cl-note")!.textContent).toContain("No open task links");
   });

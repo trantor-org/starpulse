@@ -6,26 +6,52 @@ import { TaskView } from "./TaskView";
 import sheet from "../../style.css?raw";
 import { props } from "../../tests/taskViewFixtures";
 
-const row = { task: "TASK-1", phase: "implement", steps: 3, compactions: 2, models: ["claude-sonnet-5-5"], background_models: [], wte: 900, task_wte: 900, norm_wte: null, above_norm: false, no_norm_reason: "under 5 peers in kind × size" };
+const row = {
+  task: "TASK-1",
+  phase: "implement",
+  steps: 3,
+  compactions: 2,
+  models: ["claude-sonnet-5-5"],
+  background_models: [],
+  wte: 900,
+  task_wte: 900,
+  norm_wte: null,
+  above_norm: false,
+  no_norm_reason: "under 5 peers in kind × size",
+};
 
 /** The Spend section's boxes, without their text: every line has one fixed height, so equal boxes are an equal height. */
 const boxes = (host: Element) => {
-  const spend = [...host.querySelectorAll(".tvrail section")].find((s) => s.querySelector(".t")?.textContent === "Spend")!;
-  return [...spend.querySelectorAll(".spend, .spend-total, .spend-row, .spend-row > *")].map((el) => el.classList.item(0));
+  const spend = [...host.querySelectorAll(".tvrail section")].find(
+    (s) => s.querySelector(".t")?.textContent === "Spend",
+  )!;
+  return [...spend.querySelectorAll(".spend, .spend-total, .spend-row, .spend-row > *")].map((el) =>
+    el.classList.item(0),
+  );
 };
 
-afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ""; });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.body.innerHTML = "";
+});
 
 describe("the task view's Spend rail", () => {
-  it.each([["one phase", [row]], ["no spend", []]])("holds its loaded height while the read is pending: %s", async (_, spend) => {
+  it.each([
+    ["one phase", [row]],
+    ["no spend", []],
+  ])("holds its loaded height while the read is pending: %s", async (_, spend) => {
     const host = document.body.appendChild(document.createElement("div"));
     const root = createRoot(host);
     const own = { ...props().task, id: "TASK-1" };
-    await act(async () => { root.render(<TaskView {...props({ task: own })} />); });
+    await act(async () => {
+      root.render(<TaskView {...props({ task: own })} />);
+    });
     const pending = boxes(host);
     expect(host.querySelector(".spend.skel .ghost")).not.toBeNull();
 
-    await act(async () => { root.render(<TaskView {...props({ task: own, spend: spend as never })} />); });
+    await act(async () => {
+      root.render(<TaskView {...props({ task: own, spend: spend as never })} />);
+    });
 
     expect(host.querySelector(".spend.skel")).toBeNull();
     expect(pending.filter((c) => c === "spend-row")).toHaveLength(6);
@@ -34,7 +60,8 @@ describe("the task view's Spend rail", () => {
   });
 
   it("fixes each Spend line's height, so a long line never wraps it taller", () => {
-    const rule = (selector: string) => sheet.split("\n").find((line) => line.startsWith(`#kbm .tvrail ${selector} {`)) ?? "";
+    const rule = (selector: string) =>
+      sheet.split("\n").find((line) => line.startsWith(`#kbm .tvrail ${selector} {`)) ?? "";
 
     expect(rule(".spend-total")).toMatch(/flex-wrap: nowrap; .*height: calc\(/);
     expect(rule(".spend-row")).toMatch(/grid-template-rows: calc\([^;]+ 4px calc\(/);

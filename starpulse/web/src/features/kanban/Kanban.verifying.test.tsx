@@ -8,21 +8,46 @@ import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import { card } from "../../tests/cards";
 import { mount } from "../../tests/mount";
 
-const ROLES = { ...LIFECYCLE_ROLES, verifying: "verifying", lanes: ["ready", "waiting", "in_progress", "review", "verifying", "needs_attention", "done"] };
+const ROLES = {
+  ...LIFECYCLE_ROLES,
+  verifying: "verifying",
+  lanes: ["ready", "waiting", "in_progress", "review", "verifying", "needs_attention", "done"],
+};
 import type { KanbanTask } from "./kanbanModel";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
 
 const NOW = Date.now() / 1000;
-const merged = { number: 7, url: "https://github.com/o/r/pull/7", merged: true, closed: false, checks: "pass", threads: 0 } as never;
+const merged = {
+  number: 7,
+  url: "https://github.com/o/r/pull/7",
+  merged: true,
+  closed: false,
+  checks: "pass",
+  threads: 0,
+} as never;
 
-const verifying = (id: string, extra: Partial<KanbanTask> = {}) => card(id, "verifying", { live: { machine: "verify", state: "applied", at: NOW - 600 }, ...extra });
+const verifying = (id: string, extra: Partial<KanbanTask> = {}) =>
+  card(id, "verifying", { live: { machine: "verify", state: "applied", at: NOW - 600 }, ...extra });
 
 let host: HTMLDivElement, root: Root;
 const draw = (cards: KanbanTask[]) => {
   const hud = { cards, names: { verifying: "Verifying" }, roles: ROLES } as unknown as HudState;
   const moves = new MoveStore(async () => ({ ok: true }) as never);
-  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} onQuery={() => {}} />));
+  act(() =>
+    root.render(
+      <Kanban
+        hud={hud}
+        moves={moves}
+        starts={new StartStore((async () => ({})) as never, moves)}
+        compact={false}
+        starMap={() => {}}
+        searchSlot={null}
+        outlineSlot={null}
+        onQuery={() => {}}
+      />,
+    ),
+  );
 };
 
 beforeEach(() => {

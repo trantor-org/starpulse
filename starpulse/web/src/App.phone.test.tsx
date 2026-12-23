@@ -30,7 +30,10 @@ const button = (label: string) => {
 const tap = (label: string) => act(() => button(label).click());
 const nav = () => host.querySelector<HTMLElement>("#nav")!;
 const shown = () => nav().classList.contains("sheet");
-const frames = () => act(async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => requestAnimationFrame(resolve)); });
+const frames = () =>
+  act(async () => {
+    for (let i = 0; i < 10; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
 const type = (input: HTMLInputElement, value: string) =>
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
@@ -39,9 +42,16 @@ const type = (input: HTMLInputElement, value: string) =>
 
 /** Mounts the page past its first frame, over a Board with a Ready state. */
 const openApp = async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("{}")),
+  );
   const store = new HudStore();
-  store.set({ tree: { states: ["ready"], subs: {}, children: {} }, states: [{ id: "ready", name: "Ready", count: 2 }], dagData: { domains: [] } as unknown as DagData });
+  store.set({
+    tree: { states: ["ready"], subs: {}, children: {} },
+    states: [{ id: "ready", name: "Ready", count: 2 }],
+    dagData: { domains: [] } as unknown as DagData,
+  });
   boot.held = {
     store,
     canvas: document.createElement("canvas"),
@@ -75,7 +85,10 @@ const viewport = {
     }));
   },
   resize(to: boolean) {
-    return act(() => { this.narrow = to; this.listeners.forEach((l) => l()); });
+    return act(() => {
+      this.narrow = to;
+      this.listeners.forEach((l) => l());
+    });
   },
 };
 afterEach(() => {
@@ -198,13 +211,22 @@ describe("the phone-width navigator sheet", () => {
 
   it.each([
     ["Escape", () => act(() => void dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })))],
-    ["its close button", () => act(() => host.querySelector<HTMLButtonElement>('#nav button[aria-label="Close the navigator"]')!.click())],
+    [
+      "its close button",
+      () => act(() => host.querySelector<HTMLButtonElement>('#nav button[aria-label="Close the navigator"]')!.click()),
+    ],
     ["a tap on the scrim", () => act(() => host.querySelector<HTMLElement>("#pn-scrim")!.click())],
-    ["choosing a view in it", () => act(() => host.querySelector<HTMLElement>('#nav section.views .node[title="Kanban"]')!.click())],
-    ["choosing a search hit", () => {
-      type(host.querySelector<HTMLInputElement>("#q")!, "ready");
-      act(() => host.querySelector<HTMLElement>("#nav .hit")!.click());
-    }],
+    [
+      "choosing a view in it",
+      () => act(() => host.querySelector<HTMLElement>('#nav section.views .node[title="Kanban"]')!.click()),
+    ],
+    [
+      "choosing a search hit",
+      () => {
+        type(host.querySelector<HTMLInputElement>("#q")!, "ready");
+        act(() => host.querySelector<HTMLElement>("#nav .hit")!.click());
+      },
+    ],
   ])("closes on %s", async (_name, close) => {
     await openApp();
     tap("More");
@@ -221,10 +243,20 @@ describe("the phone-width navigator sheet", () => {
 describe("the canvas ending above the bar", () => {
   const watch = () => {
     const watchers: (() => void)[] = [];
-    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { watchers.push(cb); } observe() {} disconnect() {} });
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          watchers.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
     return () => act(() => watchers.forEach((w) => w()));
   };
-  const height = (px: number) => Object.defineProperty(host.querySelector("#pnav"), "offsetHeight", { configurable: true, value: px });
+  const height = (px: number) =>
+    Object.defineProperty(host.querySelector("#pnav"), "offsetHeight", { configurable: true, value: px });
 
   it("asks the renderer to fit again when the bar's height changes, and not while the bar is not drawn", async () => {
     const notify = watch();

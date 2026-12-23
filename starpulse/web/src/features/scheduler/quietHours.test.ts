@@ -9,16 +9,23 @@ function server(opts: { window?: Window | null; status?: number } = {}) {
   let window = opts.window ?? null;
   const sent: unknown[] = [];
   const fetcher = vi.fn<typeof fetch>((_url, init) => {
-    if (opts.status) return Promise.resolve(new Response(JSON.stringify({ error: "this instance runs no scheduler" }), { status: opts.status }));
+    if (opts.status)
+      return Promise.resolve(
+        new Response(JSON.stringify({ error: "this instance runs no scheduler" }), { status: opts.status }),
+      );
     if (init?.method === "PUT") {
       const body = JSON.parse(String(init.body)) as { quietHours: Window | null };
       sent.push(body);
       if (body.quietHours && body.quietHours.start === body.quietHours.end) {
-        return Promise.resolve(new Response(JSON.stringify({ error: "quiet hours start and end must differ" }), { status: 400 }));
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: "quiet hours start and end must differ" }), { status: 400 }),
+        );
       }
       window = body.quietHours;
     }
-    return Promise.resolve(new Response(JSON.stringify({ enabled: true, quietHours: window, sampledAt: null, dimensions: [] })));
+    return Promise.resolve(
+      new Response(JSON.stringify({ enabled: true, quietHours: window, sampledAt: null, dimensions: [] })),
+    );
   });
   return { fetcher, sent };
 }
@@ -42,7 +49,11 @@ describe("the Autopilot card's quiet hours", () => {
 
     await store.load();
 
-    expect(store.get()).toMatchObject({ current: NIGHT, loaded: true, draft: { on: true, start: "22:00", end: "07:00" } });
+    expect(store.get()).toMatchObject({
+      current: NIGHT,
+      loaded: true,
+      draft: { on: true, start: "22:00", end: "07:00" },
+    });
     expect(store.zone()).toBe("America/Phoenix"); // the window's own zone, not the browser's
     expect(store.dirty()).toBe(false);
   });
@@ -77,7 +88,11 @@ describe("the Autopilot card's quiet hours", () => {
 
   it("saves a window turned on in the browser's zone, and the server's answer becomes the window", async () => {
     const { fetcher, sent } = server();
-    const store = new QuietHoursStore(fetcher, () => "America/Phoenix", () => 1000);
+    const store = new QuietHoursStore(
+      fetcher,
+      () => "America/Phoenix",
+      () => 1000,
+    );
     await store.load();
 
     store.edit({ on: true, start: "21:30" });
@@ -85,7 +100,10 @@ describe("the Autopilot card's quiet hours", () => {
     await store.save();
 
     expect(sent).toEqual([{ quietHours: { start: "21:30", end: "07:00", timezone: "America/Phoenix" } }]);
-    expect(store.get()).toMatchObject({ current: { start: "21:30", end: "07:00" }, phase: { kind: "saved", at: 1000 } });
+    expect(store.get()).toMatchObject({
+      current: { start: "21:30", end: "07:00" },
+      phase: { kind: "saved", at: 1000 },
+    });
     expect(store.dirty()).toBe(false);
   });
 
@@ -108,7 +126,10 @@ describe("the Autopilot card's quiet hours", () => {
     store.edit({ end: "22:00" });
     await store.save();
 
-    expect(store.get()).toMatchObject({ current: NIGHT, phase: { kind: "refused", reason: "quiet hours start and end must differ" } });
+    expect(store.get()).toMatchObject({
+      current: NIGHT,
+      phase: { kind: "refused", reason: "quiet hours start and end must differ" },
+    });
     store.edit({ end: "06:00" });
     expect(store.get().phase).toEqual({ kind: "idle" }); // editing clears the last message
   });

@@ -1,8 +1,13 @@
 // A drawing that holds between changes is pasted from a saved picture: in software raster, copying it costs a fraction of drawing it again.
 
 /** `draw(key, paint)` puts `paint`'s drawing on `cx`. A `key` that differs from the last draw's paints straight onto it, so a moving camera pays no copy; the first draw that repeats a key saves the picture, and later ones paste it. */
-export function stillLayer(cx: CanvasRenderingContext2D, blank: () => HTMLCanvasElement = () => document.createElement("canvas")) {
-  let last: unknown[] = [], copy: HTMLCanvasElement | undefined, saved = false;
+export function stillLayer(
+  cx: CanvasRenderingContext2D,
+  blank: () => HTMLCanvasElement = () => document.createElement("canvas"),
+) {
+  let last: unknown[] = [],
+    copy: HTMLCanvasElement | undefined,
+    saved = false;
   return {
     draw(key: unknown[], paint: (into: CanvasRenderingContext2D) => void) {
       const held = key.length === last.length && key.every((v, i) => Object.is(v, last[i]));

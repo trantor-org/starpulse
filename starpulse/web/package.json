@@ -9,6 +9,7 @@
     "gen:types": "(cd ../.. && ${STARPULSE_PYTHON:-env UV_NO_SYNC=0 uv run --frozen python} -m starpulse.views.adapters.inbound.fastapi_document) && { [ -d codegen/node_modules ] || pnpm --dir codegen install; } && pnpm --dir codegen run gen:types",
     "typecheck": "pnpm run gen:types && tsc --noEmit -p .",
     "lint": "oxlint . --deny-warnings --report-unused-disable-directives",
+    "format:check": "prettier --check src",
     "test": "scripts/in-tests-slice.sh vitest run",
     "check": "scripts/check.sh"
   },
@@ -29,6 +30,7 @@
     "@vitejs/plugin-react": "^6.1.1",
     "jsdom": "^31.0.0",
     "oxlint": "^1.87.0",
+    "prettier": "3.10.3",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vitest": "^5.0.2"

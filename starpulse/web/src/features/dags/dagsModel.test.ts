@@ -1,11 +1,43 @@
 import { describe, expect, it } from "vitest";
-import { LABEL_MAX, bigPlace, captions, chartHeight, dagData, filterRows, panesOf, place, places, runner, stepLabels, ties, runTook, type DagData } from "./dagsModel";
+import {
+  LABEL_MAX,
+  bigPlace,
+  captions,
+  chartHeight,
+  dagData,
+  filterRows,
+  panesOf,
+  place,
+  places,
+  runner,
+  stepLabels,
+  ties,
+  runTook,
+  type DagData,
+} from "./dagsModel";
 import { jobsData } from "../../tests/jobsFixtures";
 import type { Dag, DagStep, JobRun, Machine, RunStatus } from "../../api";
 
-const step = (name: string, depends: string[] = [], status: RunStatus = "succeeded"): DagStep => ({ name, depends, status, kind: null, precondition: null, lock: null, last: [] });
+const step = (name: string, depends: string[] = [], status: RunStatus = "succeeded"): DagStep => ({
+  name,
+  depends,
+  status,
+  kind: null,
+  precondition: null,
+  lock: null,
+  last: [],
+});
 const dag = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => ({
-  name, status, runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [step("a"), step("b", ["a"])], ...over,
+  name,
+  status,
+  runId: "",
+  startedAt: "",
+  finishedAt: "",
+  schedule: [],
+  rerun: null,
+  startUrl: "",
+  steps: [step("a"), step("b", ["a"])],
+  ...over,
 });
 
 const board: Machine = {
@@ -23,12 +55,24 @@ const data: DagData = jobsData({
   now: 1000,
   dags: [
     dag("runs/pr-watch", "succeeded", { finishedAt: "1970-01-01T00:10:00Z", startedAt: "1970-01-01T00:09:00Z" }),
-    dag("runs/triage", "failed", { steps: [step("scan"), step("fix", ["scan"], "failed")], finishedAt: "1970-01-01T00:12:00Z" }),
+    dag("runs/triage", "failed", {
+      steps: [step("scan"), step("fix", ["scan"], "failed")],
+      finishedAt: "1970-01-01T00:12:00Z",
+    }),
     dag("runs/reaper", "not_started"),
     dag("runs/backup", "queued"),
     dag("runs/deploy", "succeeded", {
       finishedAt: "1970-01-01T00:11:00Z",
-      active: [{ runId: "r1", status: "running", startedAt: "1970-01-01T00:15:00Z", step: "b", stepStartedAt: "", steps: { a: "succeeded", b: "running" } }],
+      active: [
+        {
+          runId: "r1",
+          status: "running",
+          startedAt: "1970-01-01T00:15:00Z",
+          step: "b",
+          stepStartedAt: "",
+          steps: { a: "succeeded", b: "running" },
+        },
+      ],
     }),
     dag("runs/lost", "aborted"),
     dag("runs/stray", "succeeded"),
@@ -41,10 +85,18 @@ const data: DagData = jobsData({
   flows: [{ name: "board", machine: board }],
   // the group of a row is the adapter instance that lists it
   rows: {
-    "runs/triage": { group: "github" }, "runs/pr-watch": { group: "github" }, "runs/reaper": { group: "temporal" },
-    "runs/lost": { group: "woodpecker" }, "runs/stray": { group: "woodpecker" }, "runs/deploy": { group: "woodpecker" }, "runs/backup": { group: "woodpecker" },
+    "runs/triage": { group: "github" },
+    "runs/pr-watch": { group: "github" },
+    "runs/reaper": { group: "temporal" },
+    "runs/lost": { group: "woodpecker" },
+    "runs/stray": { group: "woodpecker" },
+    "runs/deploy": { group: "woodpecker" },
+    "runs/backup": { group: "woodpecker" },
   },
-  panes: { processing: ["runs/deploy", "runs/backup"], idle: ["runs/triage", "runs/pr-watch", "runs/reaper", "runs/lost", "runs/stray"] },
+  panes: {
+    processing: ["runs/deploy", "runs/backup"],
+    idle: ["runs/triage", "runs/pr-watch", "runs/reaper", "runs/lost", "runs/stray"],
+  },
 });
 
 describe("a DAG's Board ties", () => {
@@ -54,17 +106,29 @@ describe("a DAG's Board ties", () => {
       expect.objectContaining({ kind: "writes", ev: "pr_opened", text: "Review", note: "pr_opened: Ready → Review" }),
     ]);
     expect(ties(data, "runs/triage")).toEqual([
-      expect.objectContaining({ kind: "launches", text: "triaging", note: "launches triaging, which runs the triage-flow machine" }),
+      expect.objectContaining({
+        kind: "launches",
+        text: "triaging",
+        note: "launches triaging, which runs the triage-flow machine",
+      }),
     ]);
   });
 
   it("names a Board actor that writes no transition, and none for a DAG that touches the Board nowhere", () => {
-    expect(ties({ ...data, model: { ...data.model, cues: [] } }, "runs/reaper")).toEqual([expect.objectContaining({ kind: "acts", text: "Board" })]);
+    expect(ties({ ...data, model: { ...data.model, cues: [] } }, "runs/reaper")).toEqual([
+      expect.objectContaining({ kind: "acts", text: "Board" }),
+    ]);
     expect(ties(data, "runs/stray")).toEqual([]);
   });
 
   it("puts a tie that names a transition's event before one that does not", () => {
-    const both = { ...data, model: { ...data.model, cues: [...data.model.cues, { dag: "runs/triage", event: "retry", state: "ready", on: "a failed run" }] } };
+    const both = {
+      ...data,
+      model: {
+        ...data.model,
+        cues: [...data.model.cues, { dag: "runs/triage", event: "retry", state: "ready", on: "a failed run" }],
+      },
+    };
 
     expect(ties(both, "runs/triage").map((t) => t.kind)).toEqual(["cue", "launches"]);
   });
@@ -78,7 +142,14 @@ describe("filtering the catalog", () => {
     expect(names(filterRows(all, { q: "pr-watch" }))).toEqual(["runs/pr-watch"]);
     expect(names(filterRows(all, { q: "FIX" }))).toEqual(["runs/triage"]);
     expect(names(filterRows(all, { q: "ops" }))).toEqual(["runs/backup", "runs/deploy", "runs/lost"]);
-    expect(names(filterRows(all.map((r) => (r.name === "runs/triage" ? { ...r, process: "Triage" } : r)), { q: "triage" }))).toEqual(["runs/triage"]);
+    expect(
+      names(
+        filterRows(
+          all.map((r) => (r.name === "runs/triage" ? { ...r, process: "Triage" } : r)),
+          { q: "triage" },
+        ),
+      ),
+    ).toEqual(["runs/triage"]);
     expect(filterRows(all, { q: "  " })).toHaveLength(all.length);
   });
 
@@ -110,12 +181,14 @@ describe("the panes' row grid", () => {
   const panes = () => panesOf(data.model, data.model.rows);
 
   it("puts the Processing row and the Idle row of one index at the same height, in the other column", () => {
-    const p = panes(), { at } = places(p, false);
+    const p = panes(),
+      { at } = places(p, false);
     p.processing.forEach((r, i) => expect(at.get(r.name)).toMatchObject({ col: 0, hs: 1, slot: i }));
     p.idle.forEach((r, i) => expect(at.get(r.name)).toMatchObject({ col: 1, hs: 1, slot: i }));
   });
   it("spends a caption band only on a slot where a row of either pane opens a group", () => {
-    const p = panes(), { at, bands } = places(p, false);
+    const p = panes(),
+      { at, bands } = places(p, false);
     const open = (rs: typeof p.processing) => captions(rs).map((c) => c !== null);
     const [op, oi] = [open(p.processing), open(p.idle)];
     const slots = Math.max(p.processing.length, p.idle.length);
@@ -126,7 +199,8 @@ describe("the panes' row grid", () => {
     expect(bands).toBe(want.filter(Boolean).length);
   });
   it("stacks Idle under Processing, and its header with it, at a phone's width", () => {
-    const p = panes(), { at } = places(p, true);
+    const p = panes(),
+      { at } = places(p, true);
     expect(at.get(p.idle[0].name)).toMatchObject({ col: 0, hs: 2, slot: p.processing.length });
     expect(at.get("idle-head")).toMatchObject({ col: 0, hs: 1, slot: p.processing.length });
   });
@@ -154,7 +228,13 @@ describe("the modal's step chart", () => {
     const line = (n: string) => Math.round(p.at[n].y + (p.up(n) ? -14 : 22));
     const half = (n: string) => (PX150 * n.length) / 2;
     const names = steps.map((s) => s.name);
-    return names.flatMap((a, i) => names.slice(i + 1).filter((b) => line(a) === line(b) && Math.abs(p.at[a].x - p.at[b].x) < half(a) + half(b)).map((b) => `${a} / ${b}`))
+    return names
+      .flatMap((a, i) =>
+        names
+          .slice(i + 1)
+          .filter((b) => line(a) === line(b) && Math.abs(p.at[a].x - p.at[b].x) < half(a) + half(b))
+          .map((b) => `${a} / ${b}`),
+      )
       .concat(names.filter((n) => line(n) < 0 || line(n) > h));
   };
 
@@ -194,7 +274,8 @@ describe("the modal's step chart", () => {
   it("spaces adjacent single-step columns so their names at 150% text never overprint, alternating them above and below when they must share a line", () => {
     const chain = ["fetch", "scan", "classify-the-changes", "fix", "open-pull-request", "watch", "merge"];
     const steps = chain.map((n, i) => step(n, i ? [chain[i - 1]] : []));
-    const tight = bigPlace(steps, 0, chartHeight(1) - 12, PX150), wide = bigPlace(steps, 1400, chartHeight(1) - 12, PX150);
+    const tight = bigPlace(steps, 0, chartHeight(1) - 12, PX150),
+      wide = bigPlace(steps, 1400, chartHeight(1) - 12, PX150);
 
     expect(tight.wide).toBe(1);
     expect(overprints(steps, tight)).toEqual([]);
@@ -205,15 +286,30 @@ describe("the modal's step chart", () => {
   });
 
   it("keeps names beside a stacked column clear of it", () => {
-    const steps = [step("a"), step("left-branch", ["a"]), step("right-branch", ["a"]), step("join-them-up", ["left-branch", "right-branch"]), step("ship", ["join-them-up"])];
+    const steps = [
+      step("a"),
+      step("left-branch", ["a"]),
+      step("right-branch", ["a"]),
+      step("join-them-up", ["left-branch", "right-branch"]),
+      step("ship", ["join-them-up"]),
+    ];
     const p = bigPlace(steps, 0, chartHeight(2) - 12, PX150);
 
     expect(overprints(steps, p)).toEqual([]);
   });
 
   /** A GitHub workflow as the adapter flattens it: each job a step, then each of its steps named `<job> / <step>` in a chain. */
-  const workflow = (jobs: string[], each: string[]) => jobs.flatMap((job) => [step(job), ...each.map((s, i) => step(`${job} / ${s}`, [i ? `${job} / ${each[i - 1]}` : job]))]);
-  const JOBS = ["Build the release directory", "Switch current to the release directory", "Apply merged changes through Temporal", "Page on two consecutive failed applies"];
+  const workflow = (jobs: string[], each: string[]) =>
+    jobs.flatMap((job) => [
+      step(job),
+      ...each.map((s, i) => step(`${job} / ${s}`, [i ? `${job} / ${each[i - 1]}` : job])),
+    ]);
+  const JOBS = [
+    "Build the release directory",
+    "Switch current to the release directory",
+    "Apply merged changes through Temporal",
+    "Page on two consecutive failed applies",
+  ];
   const EACH = ["Set up job", "Run actions/checkout@v4", "Post Run actions/checkout@v4", "Complete job"];
 
   it("names a step by what follows its parent step's name, and cuts a long name to the label cap", () => {
@@ -239,13 +335,22 @@ describe("the modal's step chart", () => {
 
 describe("the runner a job runs on", () => {
   it("names the runner from the job's instance prefix", () => {
-    expect([runner("temporal/nightly"), runner("woodpecker/push"), runner("github/ci"), runner("runs/x")]).toEqual(["Temporal", "Woodpecker", "GitHub", "Runs"]);
+    expect([runner("temporal/nightly"), runner("woodpecker/push"), runner("github/ci"), runner("runs/x")]).toEqual([
+      "Temporal",
+      "Woodpecker",
+      "GitHub",
+      "Runs",
+    ]);
   });
 });
 
 describe("the page's snapshot as the Jobs view reads it", () => {
   it("carries the sky's model of the jobs and each machine, and an empty model before the jobs are read", () => {
-    const sky = { now: 5, jobs: data.model, flows: { board: { name: "board", machine: board, agents: [{ id: "T-1" }] } } } as unknown as Parameters<typeof dagData>[0];
+    const sky = {
+      now: 5,
+      jobs: data.model,
+      flows: { board: { name: "board", machine: board, agents: [{ id: "T-1" }] } },
+    } as unknown as Parameters<typeof dagData>[0];
 
     expect(dagData(sky)).toEqual({ now: 5, model: data.model, flows: [{ name: "board", machine: board }] });
     expect(dagData({ ...sky, jobs: null }).model.rows).toEqual([]);
@@ -253,7 +358,16 @@ describe("the page's snapshot as the Jobs view reads it", () => {
 });
 
 describe("how long a run took", () => {
-  const run = (over: Partial<JobRun>): JobRun => ({ key: "1", status: "succeeded", line: "", url: "", live: false, startedAt: 100, endedAt: 280, ...over });
+  const run = (over: Partial<JobRun>): JobRun => ({
+    key: "1",
+    status: "succeeded",
+    line: "",
+    url: "",
+    live: false,
+    startedAt: 100,
+    endedAt: 280,
+    ...over,
+  });
 
   it("is its start to its end, or to now while it is live, and empty for a run with no start or end to read", () => {
     expect(runTook(run({}), 9999)).toBe("3m 0s");

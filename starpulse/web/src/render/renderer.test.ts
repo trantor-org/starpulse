@@ -7,7 +7,8 @@ import { nameLines } from "./dagTies";
 
 describe("a task's arrival pulse", () => {
   it("is one ring at any age, never a second one a beat behind", () => {
-    const ages = Array.from({ length: 101 }, (_, i) => i / 100), rings = ages.map(arrivalRings);
+    const ages = Array.from({ length: 101 }, (_, i) => i / 100),
+      rings = ages.map(arrivalRings);
     expect(rings.every((r) => r.length <= 1)).toBe(true);
     expect(rings[50]).toEqual([0.5]);
     expect([rings[0], rings[100]]).toEqual([[], []]);

@@ -19,7 +19,8 @@ export interface Draft {
 /** What the controls offer when the server keeps no window. */
 const OFFER: Draft = { on: false, start: "22:00", end: "07:00" };
 
-export type Phase = { kind: "idle" } | { kind: "saving" } | { kind: "saved"; at: number } | { kind: "refused"; reason: string };
+export type Phase =
+  { kind: "idle" } | { kind: "saving" } | { kind: "saved"; at: number } | { kind: "refused"; reason: string };
 export interface QuietView {
   /** Whether the server has answered once; until then there is no window to show. */
   loaded: boolean;
@@ -34,7 +35,8 @@ export interface QuietView {
 type Answer = { ok: true; window: Window | null } | { ok: false; reason: string };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const windowOf = (body: Record<string, unknown>) => (isRecord(body.quietHours) ? (body.quietHours as unknown as Window) : null);
+const windowOf = (body: Record<string, unknown>) =>
+  isRecord(body.quietHours) ? (body.quietHours as unknown as Window) : null;
 
 async function ask(fetcher: typeof apiFetch, init: RequestInit | undefined, unreachable: string): Promise<Answer> {
   let response: Response;
@@ -74,7 +76,9 @@ export class QuietHoursStore {
   /** The window the page load's read holds, else one read of the server's: a page load sends one `GET /api/admin`. */
   async load(): Promise<void> {
     const booted = await takeBootRead();
-    const answer: Answer = isRecord(booted) ? { ok: true, window: windowOf(booted) } : await ask(this.fetcher, undefined, "the server did not answer");
+    const answer: Answer = isRecord(booted)
+      ? { ok: true, window: windowOf(booted) }
+      : await ask(this.fetcher, undefined, "the server did not answer");
     if (answer.ok) this.set({ loaded: true, current: answer.window, draft: drafted(answer.window), unavailable: "" });
     else this.set({ unavailable: answer.reason });
   }
@@ -99,8 +103,13 @@ export class QuietHoursStore {
     const { on, start, end } = this.view.draft;
     const quietHours = on ? { start, end, timezone: this.zone() } : null;
     this.set({ phase: { kind: "saving" } });
-    const answer = await ask(this.fetcher, { method: "PUT", body: JSON.stringify({ quietHours }) }, "the change did not reach the server");
-    if (answer.ok) this.set({ current: answer.window, draft: drafted(answer.window), phase: { kind: "saved", at: this.clock() } });
+    const answer = await ask(
+      this.fetcher,
+      { method: "PUT", body: JSON.stringify({ quietHours }) },
+      "the change did not reach the server",
+    );
+    if (answer.ok)
+      this.set({ current: answer.window, draft: drafted(answer.window), phase: { kind: "saved", at: this.clock() } });
     else this.set({ phase: { kind: "refused", reason: answer.reason } });
   }
 }

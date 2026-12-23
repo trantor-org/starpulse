@@ -14,9 +14,18 @@ export const server = () => {
 };
 /** The theme the last write kept, in the store's shape: the server's one `imported` list split into `packs` and `bgs`. */
 export const saved = (s: ReturnType<typeof server>): ThemePrefs => {
-  const theme = s.puts.at(-1)?.theme as { pack: string; background: string; imported: ({ pack: unknown } | { n: unknown })[] };
+  const theme = s.puts.at(-1)?.theme as {
+    pack: string;
+    background: string;
+    imported: ({ pack: unknown } | { n: unknown })[];
+  };
   const imported = theme.imported as never[];
-  return { pack: theme.pack, background: theme.background, packs: imported.filter((x) => "pack" in x), bgs: imported.filter((x) => "n" in x) };
+  return {
+    pack: theme.pack,
+    background: theme.background,
+    packs: imported.filter((x) => "pack" in x),
+    bgs: imported.filter((x) => "n" in x),
+  };
 };
 
 export function mount(ui: ReactNode) {
@@ -24,7 +33,13 @@ export function mount(ui: ReactNode) {
   const host = document.body.appendChild(document.createElement("div"));
   const root: Root = createRoot(host);
   act(() => root.render(ui));
-  return { host, unmount: () => { act(() => root.unmount()); host.remove(); } };
+  return {
+    host,
+    unmount: () => {
+      act(() => root.unmount());
+      host.remove();
+    },
+  };
 }
 
 /** Sets a controlled field's value the way typing does, so React sees the input event. */
@@ -37,7 +52,8 @@ export function type(el: Element, value: string) {
 }
 
 export const click = (el: Element) => act(() => (el as HTMLElement).click());
-export const key = (el: Element, k: string) => act(() => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
+export const key = (el: Element, k: string) =>
+  act(() => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
 
 /** The one element matching `sel`, or a failure naming it. */
 export function get<T extends Element = HTMLElement>(sel: string, within: ParentNode = document): T {

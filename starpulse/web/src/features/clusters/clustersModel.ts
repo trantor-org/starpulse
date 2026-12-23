@@ -4,12 +4,20 @@
 import type { ClusterCell, ClusterPlace, ClusterSector, ClustersModel } from "../../api";
 
 export type Point = readonly [number, number];
-export interface Stage { w: number; h: number }
+export interface Stage {
+  w: number;
+  h: number;
+}
 /** Where a cell is drawn in one scope: its outline and its own cell when it holds others. */
 export type Shape = Pick<ClusterPlace, "polygon" | "own">;
 
 /** One cell of the model with the sector holding it, the sector's place in the model (its hue) and whether it is a root of that sector. */
-export interface Placed { cell: ClusterCell; sector: ClusterSector; hue: number; root: boolean }
+export interface Placed {
+  cell: ClusterCell;
+  sector: ClusterSector;
+  hue: number;
+  root: boolean;
+}
 
 /** Every cell of the model by id, a group before the cells inside it. */
 export function cellsOf(model: ClustersModel): Map<string, Placed> {
@@ -46,11 +54,22 @@ export function scopeOf(model: ClustersModel, trail: Trail): Scope {
   const sector = model.sectors.find((s) => s.id === trail[0]) ?? null;
   const cell = sector && trail.length > 1 ? all.get(trail[trail.length - 1]) : undefined;
   const holding = (cells: readonly ClusterCell[]) => cells.filter((c) => c.children.length).map((c) => all.get(c.id)!);
-  const drilled = (places: readonly ClusterPlace[], groups: Placed[]) =>
-    ({ all, drawn: places.map((p) => all.get(p.id)!), groups, shapes: new Map(places.map((p) => [p.id, p])) });
+  const drilled = (places: readonly ClusterPlace[], groups: Placed[]) => ({
+    all,
+    drawn: places.map((p) => all.get(p.id)!),
+    groups,
+    shapes: new Map(places.map((p) => [p.id, p])),
+  });
   if (!sector) {
     const drawn = [...all.values()];
-    return { sector: null, cell: null, all, drawn, groups: model.sectors.flatMap((s) => holding(s.roots)), shapes: new Map(drawn.map((p) => [p.cell.id, p.cell])) };
+    return {
+      sector: null,
+      cell: null,
+      all,
+      drawn,
+      groups: model.sectors.flatMap((s) => holding(s.roots)),
+      shapes: new Map(drawn.map((p) => [p.cell.id, p.cell])),
+    };
   }
   if (!cell || cell.sector !== sector) return { sector, cell: null, ...drilled(sector.drill, holding(sector.roots)) };
   return { sector, cell: cell.cell, ...drilled(cell.cell.drill, holding(cell.cell.children)) };
@@ -71,20 +90,28 @@ export function survivors(model: ClustersModel, trail: Trail): Trail {
 }
 
 /** The model's ranking for the scope: the board's, the drilled sector's or the drilled task's, in the model's order. */
-export const blockersOf = (model: ClustersModel, scope: Scope): ClustersModel["blockers"] => (scope.cell ?? scope.sector ?? model).blockers;
+export const blockersOf = (model: ClustersModel, scope: Scope): ClustersModel["blockers"] =>
+  (scope.cell ?? scope.sector ?? model).blockers;
 
 /** The chart's circle in the stage, as the mockup places it: inside a margin of 56 px above, 34 below and 20 aside, 34 px in from the
  * nearer edge for the rim and its names, and 6 px below the middle; `at` moves a point of the unit circle onto it. */
 export function circleOf(stage: Stage) {
-  const w = stage.w - 40, h = stage.h - 90, cx = stage.w / 2, cy = 56 + h / 2 + 6, r = Math.max(40, Math.min(w, h) / 2 - 34);
+  const w = stage.w - 40,
+    h = stage.h - 90,
+    cx = stage.w / 2,
+    cy = 56 + h / 2 + 6,
+    r = Math.max(40, Math.min(w, h) / 2 - 34);
   return { cx, cy, r, at: (p: Point): Point => [cx + p[0] * r, cy + p[1] * r] };
 }
 
 /** The middle of an outline, where a task's star and number are drawn. */
 export function middle(polygon: readonly Point[]): Point {
-  let a = 0, x = 0, y = 0;
+  let a = 0,
+    x = 0,
+    y = 0;
   polygon.forEach(([x0, y0], i) => {
-    const [x1, y1] = polygon[(i + 1) % polygon.length], cross = x0 * y1 - x1 * y0;
+    const [x1, y1] = polygon[(i + 1) % polygon.length],
+      cross = x0 * y1 - x1 * y0;
     a += cross;
     x += (x0 + x1) * cross;
     y += (y0 + y1) * cross;
@@ -97,7 +124,10 @@ export const ownOf = (shape: Shape): readonly Point[] => shape.own ?? shape.poly
 
 /** The area an outline covers once drawn at `scale` pixels to the unit. */
 export function pixels(polygon: readonly Point[], scale: number): number {
-  const twice = polygon.reduce((sum, [x0, y0], i) => { const [x1, y1] = polygon[(i + 1) % polygon.length]; return sum + (x0 * y1 - x1 * y0); }, 0);
+  const twice = polygon.reduce((sum, [x0, y0], i) => {
+    const [x1, y1] = polygon[(i + 1) % polygon.length];
+    return sum + (x0 * y1 - x1 * y0);
+  }, 0);
   return Math.abs(twice / 2) * scale * scale;
 }
 

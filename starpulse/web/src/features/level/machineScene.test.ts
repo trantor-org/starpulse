@@ -6,16 +6,51 @@ import { held } from "../../tests/ledgerOf";
 
 const NOW = 1_800_000_000;
 const machine = (...ids: string[]) => {
-  const states = ids.map((id, i) => ({ id, name: id, initial: !i, final: i === ids.length - 1 })), transitions = ids.slice(1).map((t, i) => ({ source: ids[i], target: t, event: t }));
+  const states = ids.map((id, i) => ({ id, name: id, initial: !i, final: i === ids.length - 1 })),
+    transitions = ids.slice(1).map((t, i) => ({ source: ids[i], target: t, event: t }));
   return held({ states, transitions });
 };
-const board = { ...machine("ready", "in_progress", "done"), submachines: [{ state: "in_progress", machine: "in-progress", exits: {}, parent: "board", when: "" }], mainLine: ["ready", "in_progress", "done"] };
+const board = {
+  ...machine("ready", "in_progress", "done"),
+  submachines: [{ state: "in_progress", machine: "in-progress", exits: {}, parent: "board", when: "" }],
+  mainLine: ["ready", "in_progress", "done"],
+};
 /** `n` machines entered from the In Progress machine, kid0 the newest. */
 function sky(n: number) {
-  const kids: FlowSnapshot[] = Array.from({ length: n }, (_, i) => ({ name: `kid${i}`, machine: machine("a", "b"), agents: [], ties: [], parent: "in-progress", depth: 1, chain: [], nested: [], last: NOW - 60 * i, stuck: null }));
+  const kids: FlowSnapshot[] = Array.from({ length: n }, (_, i) => ({
+    name: `kid${i}`,
+    machine: machine("a", "b"),
+    agents: [],
+    ties: [],
+    parent: "in-progress",
+    depth: 1,
+    chain: [],
+    nested: [],
+    last: NOW - 60 * i,
+    stuck: null,
+  }));
   const snap: Snapshot = {
-    graphs: ["board", "in-progress", ...kids.map((k) => k.name)], dags: [], settled: {}, error: null, now: NOW,
-    flows: [{ name: "board", machine: board, agents: [] }, { name: "in-progress", machine: machine("working", "pr_opened", "merged"), agents: [], ties: [], parent: null, depth: 0, chain: [], nested: [], last: NOW, stuck: null }, ...kids],
+    graphs: ["board", "in-progress", ...kids.map((k) => k.name)],
+    dags: [],
+    settled: {},
+    error: null,
+    now: NOW,
+    flows: [
+      { name: "board", machine: board, agents: [] },
+      {
+        name: "in-progress",
+        machine: machine("working", "pr_opened", "merged"),
+        agents: [],
+        ties: [],
+        parent: null,
+        depth: 0,
+        chain: [],
+        nested: [],
+        last: NOW,
+        stuck: null,
+      },
+      ...kids,
+    ],
   };
   return merge(snap);
 }

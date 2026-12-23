@@ -9,11 +9,19 @@ export type ClockMode = "24" | "12";
 function parts(ms: number) {
   const d = new Date(ms + MST_MS);
   const m = d.getUTCMinutes();
-  return { year: d.getUTCFullYear(), month: MONTHS[d.getUTCMonth()], day: d.getUTCDate(), hour: d.getUTCHours(), minute: m < 10 ? `0${m}` : String(m) };
+  return {
+    year: d.getUTCFullYear(),
+    month: MONTHS[d.getUTCMonth()],
+    day: d.getUTCDate(),
+    hour: d.getUTCHours(),
+    minute: m < 10 ? `0${m}` : String(m),
+  };
 }
 
 const time = (hour: number, minute: string, mode: ClockMode) =>
-  mode === "24" ? `${String(hour).padStart(2, "0")}:${minute}` : `${hour % 12 || 12}:${minute} ${hour < 12 ? "am" : "pm"}`;
+  mode === "24"
+    ? `${String(hour).padStart(2, "0")}:${minute}`
+    : `${hour % 12 || 12}:${minute} ${hour < 12 ? "am" : "pm"}`;
 
 /** Hours and minutes of a moment in epoch seconds: `18:00` or `6:00 pm`. */
 export function clockHm(sec: number, mode: ClockMode): string {
@@ -34,7 +42,8 @@ export function fmtAt(sec: number, mode: ClockMode = "24"): string {
 }
 
 /** Whether two moments in epoch seconds fall on one Arizona date. */
-export const sameDay = (a: number, b: number) => Math.floor((a * 1000 + MST_MS) / 86_400_000) === Math.floor((b * 1000 + MST_MS) / 86_400_000);
+export const sameDay = (a: number, b: number) =>
+  Math.floor((a * 1000 + MST_MS) / 86_400_000) === Math.floor((b * 1000 + MST_MS) / 86_400_000);
 
 /** How long ago a span of seconds reaches: `now`, `5m`, `3h` or `2d`. */
 export const ago = (seconds: number) => {

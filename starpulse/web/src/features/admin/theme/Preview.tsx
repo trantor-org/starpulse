@@ -6,33 +6,47 @@ import { labelPx } from "../adminPrefs";
 import { easeO, rgba } from "../../../render/draw";
 import { BUILTIN, SLATE, build } from "./scheme";
 
-const TAU = Math.PI * 2, HOP = 2.4, REST = 1.1;
+const TAU = Math.PI * 2,
+  HOP = 2.4,
+  REST = 1.1;
 const FROM = { name: "In Progress", sub: "4 tasks", color: "agent" };
 const TO = { name: "Review", sub: "2 tasks", color: "agent-hi" };
 type Pt = { x: number; y: number };
 
-const fallback = build(BUILTIN.starpulse, SLATE).t, PR = 2094;
+const fallback = build(BUILTIN.starpulse, SLATE).t,
+  PR = 2094;
 /** A token as the page has it now, or the default theme's before one is applied. */
-const token = (k: string) => getComputedStyle(document.documentElement).getPropertyValue(`--${k}`).trim() || fallback[k];
+const token = (k: string) =>
+  getComputedStyle(document.documentElement).getPropertyValue(`--${k}`).trim() || fallback[k];
 
 /**
  * Two Board states as suns with their names and counts, sized as the renderer sizes them, and a task hopping from one to the other as a
  * comet that lands with a pulse. `t` is seconds into the loop; with Motion off it is a still mid-hop.
  */
 function drawPreview(c: HTMLCanvasElement, scale: number, t: number) {
-  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const r = c.getBoundingClientRect(),
+    dpr = window.devicePixelRatio || 1;
   if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) {
     c.width = Math.round(r.width * dpr);
     c.height = Math.round(r.height * dpr);
   }
   const cx = c.getContext("2d");
   if (!cx) return;
-  const from = token(FROM.color), to = token(TO.color), act = token("run"), label = token("ink-2"), muted = token("slate");
+  const from = token(FROM.color),
+    to = token(TO.color),
+    act = token("run"),
+    label = token("ink-2"),
+    muted = token("slate");
   cx.setTransform(dpr, 0, 0, dpr, 0, 0);
   cx.clearRect(0, 0, r.width, r.height);
-  const name = labelPx(12.5, 1, scale), sub = labelPx(10.5, 1, scale), R = Math.min(30, r.height / 5);
-  const y = (r.height - name - sub - 9 + R * 0.1) / 2, gap = Math.min(r.width / 4, 220);
-  const a: Pt = { x: r.width / 2 - gap, y }, b: Pt = { x: r.width / 2 + gap, y }, ctl: Pt = { x: r.width / 2, y: y - R * 2.2 };
+  const name = labelPx(12.5, 1, scale),
+    sub = labelPx(10.5, 1, scale),
+    R = Math.min(30, r.height / 5);
+  const y = (r.height - name - sub - 9 + R * 0.1) / 2,
+    gap = Math.min(r.width / 4, 220);
+  const a: Pt = { x: r.width / 2 - gap, y },
+    b: Pt = { x: r.width / 2 + gap, y },
+    ctl: Pt = { x: r.width / 2, y: y - R * 2.2 };
   const sun = (p: Pt, col: string, hot: boolean) => {
     const g = cx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
     g.addColorStop(0, rgba(col, 0.16));
@@ -73,7 +87,9 @@ function drawPreview(c: HTMLCanvasElement, scale: number, t: number) {
   cx.quadraticCurveTo(ctl.x, ctl.y, b.x, b.y);
   cx.stroke();
   cx.setLineDash([]);
-  const phase = t % (HOP + REST), u = Math.min(1, phase / HOP), landed = phase >= HOP;
+  const phase = t % (HOP + REST),
+    u = Math.min(1, phase / HOP),
+    landed = phase >= HOP;
   sun(a, from, false);
   sun(b, to, landed);
   if (landed) {
@@ -89,9 +105,12 @@ function drawPreview(c: HTMLCanvasElement, scale: number, t: number) {
   caption(b, TO, landed);
   if (landed) return;
   // the task as a comet: a tapering tail along the hop, then a glowing head
-  const e = 1 - (1 - u) ** 2, n = 14, span = 0.27 * Math.min(1, e + 0.05);
+  const e = 1 - (1 - u) ** 2,
+    n = 14,
+    span = 0.27 * Math.min(1, e + 0.05);
   for (let i = 1; i <= n; i++) {
-    const p = bez(Math.max(0, e - span * (1 - (i - 1) / n))), q = bez(Math.max(0, e - span * (1 - i / n)));
+    const p = bez(Math.max(0, e - span * (1 - (i - 1) / n))),
+      q = bez(Math.max(0, e - span * (1 - i / n)));
     cx.strokeStyle = rgba(act, (i / n) * 0.6);
     cx.lineWidth = (i / n) * 2.6;
     cx.beginPath();
@@ -116,7 +135,8 @@ function drawPreview(c: HTMLCanvasElement, scale: number, t: number) {
 }
 
 export function Preview({ scale, compact, motion }: { scale: number; compact: boolean; motion: boolean }) {
-  const canvas = useRef<HTMLCanvasElement>(null), active = useViewActive();
+  const canvas = useRef<HTMLCanvasElement>(null),
+    active = useViewActive();
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
@@ -147,10 +167,23 @@ export function Preview({ scale, compact, motion }: { scale: number; compact: bo
         <canvas ref={canvas} aria-label="A task moving from In Progress to Review" />
         <div className="pvk">Kanban card</div>
         <div className={compact ? "pvcard compact" : "pvcard"}>
-          <div className="top"><span className="id">DEMO-101</span><span className="pr"><i />#{PR}</span></div>
+          <div className="top">
+            <span className="id">DEMO-101</span>
+            <span className="pr">
+              <i />#{PR}
+            </span>
+          </div>
           <div className="t">Sample card: how a title reads at this size</div>
-          {!compact && <div className="foot2"><span className="lab">feature</span><span className="lab">infra</span><span className="lab">adr-needed</span></div>}
-          <button type="button" className="play edge" title="Start a session" aria-label="Start DEMO-101">▶</button>
+          {!compact && (
+            <div className="foot2">
+              <span className="lab">feature</span>
+              <span className="lab">infra</span>
+              <span className="lab">adr-needed</span>
+            </div>
+          )}
+          <button type="button" className="play edge" title="Start a session" aria-label="Start DEMO-101">
+            ▶
+          </button>
         </div>
       </div>
     </section>

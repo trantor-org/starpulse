@@ -90,7 +90,9 @@ one); `cli` reads the same loader. The `store-table-private` contract lets only 
 every stream write goes through `EventStore`. The `context-layers` contract keeps each context's
 `model` and `ports` from importing its `application`, `adapters` or `bin`.
 The top level holds only the public modules the [Public surface](public-surface.md#public-surface) lists, each a facade over its feature.
-`pnpm --dir starpulse/web run check` typechecks, lints, tests and builds the page.
+`pnpm --dir starpulse/web run check` typechecks, lints, checks the format, tests and builds the page.
+Prettier formats the page's TypeScript at 120 columns (`starpulse/web/.prettierrc.json`), and
+`pnpm --dir starpulse/web exec prettier --write src/<file>` formats a file.
 The page's `web/src` is organized by feature: `api/` (types, `apiFetch`, the event stream), `features/<name>/` (a view with its
 pure model and colocated tests), `render/` (the canvas), and `shared/`. `src/tests/featureBoundaries.test.ts` fails on an import from one
 feature folder into another, and on a feature's non-test code importing the App.

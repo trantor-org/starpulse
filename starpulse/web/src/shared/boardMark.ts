@@ -18,7 +18,9 @@ export function markDrawn() {
   if (drawn()) return;
   performance.mark(BOARD_DRAWN);
   // a page hidden before its Board drew waited to be looked at, not on the draw; only Chromium keeps the history of that
-  const hid = document.visibilityState === "hidden" || performance.getEntriesByType?.("visibility-state").some((e) => e.name === "hidden");
+  const hid =
+    document.visibilityState === "hidden" ||
+    performance.getEntriesByType?.("visibility-state").some((e) => e.name === "hidden");
   if (!boardless && !hid) report("board_drawn", performance.now());
   startTelemetry();
 }

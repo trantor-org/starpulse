@@ -26,23 +26,48 @@ vi.mock("./TaskView", async (actual) => {
   return { ...view, TaskView: vi.fn(view.TaskView) };
 });
 
-const hud = { cards: [card("TASK-1"), card("TASK-2"), card("TASK-3")], names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
+const hud = {
+  cards: [card("TASK-1"), card("TASK-2"), card("TASK-3")],
+  names: {},
+  roles: LIFECYCLE_ROLES,
+} as unknown as HudState;
 const record: TaskRecord = {
-  title: "title TASK-1", priority: "High", labels: [], milestone: "", dependencies: [], description: "the full record's description", plan: "1. Write the test", notes: "the full record's notes",
-  acceptanceCriteria: [], definitionOfDone: [], session: "",
+  title: "title TASK-1",
+  priority: "High",
+  labels: [],
+  milestone: "",
+  dependencies: [],
+  description: "the full record's description",
+  plan: "1. Write the test",
+  notes: "the full record's notes",
+  acceptanceCriteria: [],
+  definitionOfDone: [],
+  session: "",
 };
 
 let host: HTMLDivElement, root: Root, fetched: string[];
 const cardOf = (id: string) => host.querySelector<HTMLElement>(`#cols .card[data-id="${id}"]`)!;
 const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
-const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  });
 const hover = (el: HTMLElement) => act(() => void el.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
 
 /** A Task's Detail as GET /api/tasks/{id} answers it. */
 const detailOf = (over: object = {}) => flatDetail(record, { planRevisions: 2, ...over });
 
 /** The task's rows as its record read answers them: each machine's row with its whole trail. */
-const ROWS = [{ machine: "build", state: "red_proven", model: "opus", steps: 3, active: 50, trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: "1" }] }];
+const ROWS = [
+  {
+    machine: "build",
+    state: "red_proven",
+    model: "opus",
+    steps: 3,
+    active: 50,
+    trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: "1" }],
+  },
+];
 
 /** What a request asks for: `record TASK-N` for a task's whole record, else its URL. */
 const asked = (url: string): string => {
@@ -58,14 +83,29 @@ beforeEach(() => {
   localStorage.clear();
   history.replaceState(null, "", "/");
   fetched = [];
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    fetched.push(asked(url));
-    return recordReply;
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      fetched.push(asked(url));
+      return recordReply;
+    }),
+  );
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   const moves = new MoveStore(async () => ({ ok: true }) as never);
-  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+  act(() =>
+    root.render(
+      <Kanban
+        hud={hud}
+        moves={moves}
+        starts={new StartStore((async () => ({})) as never, moves)}
+        compact={false}
+        starMap={() => {}}
+        searchSlot={null}
+        outlineSlot={null}
+      />,
+    ),
+  );
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -75,12 +115,45 @@ afterEach(() => {
 
 describe("opening a task's modal", () => {
   it("draws the record from the task's own fields, and moves and spend from the read's members, never from record, moves, spend or lanePath of the task", async () => {
-    const move = (allowed: boolean) => ({ to: "review", allowed, reason: allowed ? "" : "refused", skill: "", writers: [], warnings: [], actors: [] });
-    const spend = (wte: number) => ({ task: "TASK-3", phase: "implement", steps: 1, compactions: 0, models: [], background_models: [], wte, task_wte: wte, norm_wte: null, above_norm: false, overcounted: false, no_norm_reason: "no kind or size" });
-    vi.stubGlobal("fetch", vi.fn(async () => reply(whole({ moves: [move(true)], spend: [spend(900)] }, {
-      record: { ...record, description: "the old record's description", notes: "the old record's notes" },
-      moves: [move(false)], spend: [spend(777_000)], lanePath: [{ at: 1, from: "nowhere", to: "elsewhere", by: "nobody" }],
-    }))));
+    const move = (allowed: boolean) => ({
+      to: "review",
+      allowed,
+      reason: allowed ? "" : "refused",
+      skill: "",
+      writers: [],
+      warnings: [],
+      actors: [],
+    });
+    const spend = (wte: number) => ({
+      task: "TASK-3",
+      phase: "implement",
+      steps: 1,
+      compactions: 0,
+      models: [],
+      background_models: [],
+      wte,
+      task_wte: wte,
+      norm_wte: null,
+      above_norm: false,
+      overcounted: false,
+      no_norm_reason: "no kind or size",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        reply(
+          whole(
+            { moves: [move(true)], spend: [spend(900)] },
+            {
+              record: { ...record, description: "the old record's description", notes: "the old record's notes" },
+              moves: [move(false)],
+              spend: [spend(777_000)],
+              lanePath: [{ at: 1, from: "nowhere", to: "elsewhere", by: "nobody" }],
+            },
+          ),
+        ),
+      ),
+    );
     act(() => cardOf("TASK-3").click());
     await settle();
 
@@ -94,36 +167,62 @@ describe("opening a task's modal", () => {
 
   it("sends one request for the record, and none for its rows, moves, spend, milestone or docs, and draws every section from it", async () => {
     const urls: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      urls.push(url);
-      return reply(wholeOf(flatDetail({ ...record, milestone: "m-1", documentation: ["doc-2"] }, { planRevisions: 2 }), {
-        rows: ROWS,
-        milestone: { title: "The milestone", description: "", specs: ["doc-1 — spec"] },
-        docs: [{ key: "doc-1", title: "The spec", type: "specification" }, { key: "doc-2", title: "A guide", type: "guide" }],
-      }));
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        return reply(
+          wholeOf(flatDetail({ ...record, milestone: "m-1", documentation: ["doc-2"] }, { planRevisions: 2 }), {
+            rows: ROWS,
+            milestone: { title: "The milestone", description: "", specs: ["doc-1 — spec"] },
+            docs: [
+              { key: "doc-1", title: "The spec", type: "specification" },
+              { key: "doc-2", title: "A guide", type: "guide" },
+            ],
+          }),
+        );
+      }),
+    );
     act(() => cardOf("TASK-3").click());
     await settle();
 
     expect(urls).toEqual(["/api/tasks/TASK-3/record"]);
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
-    for (const text of ["revised 2×", "RED_PROVEN", "The milestone", "The spec", "A guide"]) expect(dialog()?.textContent).toContain(text);
+    for (const text of ["revised 2×", "RED_PROVEN", "The milestone", "The spec", "A guide"])
+      expect(dialog()?.textContent).toContain(text);
   });
 
   it("reads no task's record on a page load, a hover, a focus or a press, only once the click opens its modal", async () => {
     const urls: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      urls.push(url);
-      return recordReply;
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        return recordReply;
+      }),
+    );
     const taskReads = () => urls.filter((url) => url.startsWith("/api/tasks/"));
     const moves = new MoveStore(async () => ({ ok: true }) as never, undefined, fetchStanding);
-    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+    act(() =>
+      root.render(
+        <Kanban
+          hud={hud}
+          moves={moves}
+          starts={new StartStore((async () => ({})) as never, moves)}
+          compact={false}
+          starMap={() => {}}
+          searchSlot={null}
+          outlineSlot={null}
+        />,
+      ),
+    );
     const el = cardOf("TASK-1");
     hover(el);
     act(() => el.focus());
     act(() => void el.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
-    await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 120));
+    });
     expect(taskReads()).toEqual([]);
 
     act(() => el.click());
@@ -138,7 +237,10 @@ describe("opening a task's modal", () => {
     act(() => cardOf("TASK-3").click());
     await settle();
     close();
-    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {})),
+    );
 
     act(() => cardOf("TASK-3").click());
 
@@ -148,10 +250,13 @@ describe("opening a task's modal", () => {
 
   it("sends the record read on the click itself, before the modal draws", () => {
     const drawn: boolean[] = [];
-    vi.stubGlobal("fetch", vi.fn(async () => {
-      drawn.push(dialog() !== null);
-      return new Promise(() => {});
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        drawn.push(dialog() !== null);
+        return new Promise(() => {});
+      }),
+    );
 
     act(() => cardOf("TASK-3").click());
 
@@ -159,14 +264,48 @@ describe("opening a task's modal", () => {
   });
 
   it("reads every row of a task whose view holds only some, adding a machine's later held moves to its read trail", async () => {
-    const trail = (...steps: [string, number][]) => steps.map(([event, at]) => ({ state: event.toLowerCase(), event, at, id: at }));
-    const row = (machine: string, steps: [string, number][]) => ({ machine, state: "x", model: "opus", steps: steps.length, trail: trail(...steps) });
-    const machines = [{ ...row("deliver", [["PUSHED", 40]]), at: 40 }, { ...row("ci", [["CI_PASSED", 90]]), at: 90 }];
+    const trail = (...steps: [string, number][]) =>
+      steps.map(([event, at]) => ({ state: event.toLowerCase(), event, at, id: at }));
+    const row = (machine: string, steps: [string, number][]) => ({
+      machine,
+      state: "x",
+      model: "opus",
+      steps: steps.length,
+      trail: trail(...steps),
+    });
+    const machines = [
+      { ...row("deliver", [["PUSHED", 40]]), at: 40 },
+      { ...row("ci", [["CI_PASSED", 90]]), at: 90 },
+    ];
     const held = { ...hud, cards: [{ ...card("TASK-3"), machines }] } as unknown as HudState;
     const moves = new MoveStore(async () => ({ ok: true }) as never);
-    act(() => root.render(<Kanban hud={held} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
-    const rows = [{ ...row("deliver", [["COMMITTED", 30], ["PUSHED", 40]]), active: 40 }, { ...row("ci", [["CI_FAILED", 50]]), active: 50 }];
-    vi.stubGlobal("fetch", vi.fn(async () => reply(whole({ rows }))));
+    act(() =>
+      root.render(
+        <Kanban
+          hud={held}
+          moves={moves}
+          starts={new StartStore((async () => ({})) as never, moves)}
+          compact={false}
+          starMap={() => {}}
+          searchSlot={null}
+          outlineSlot={null}
+        />,
+      ),
+    );
+    const rows = [
+      {
+        ...row("deliver", [
+          ["COMMITTED", 30],
+          ["PUSHED", 40],
+        ]),
+        active: 40,
+      },
+      { ...row("ci", [["CI_FAILED", 50]]), active: 50 },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => reply(whole({ rows }))),
+    );
     act(() => cardOf("TASK-3").click());
     await settle();
 
@@ -184,7 +323,20 @@ describe("opening a task's modal", () => {
     act(() => root.unmount());
     root = createRoot(host);
     const moves = new MoveStore(async () => ({ ok: true }) as never);
-    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} records={boot} />));
+    act(() =>
+      root.render(
+        <Kanban
+          hud={hud}
+          moves={moves}
+          starts={new StartStore((async () => ({})) as never, moves)}
+          compact={false}
+          starMap={() => {}}
+          searchSlot={null}
+          outlineSlot={null}
+          records={boot}
+        />,
+      ),
+    );
     now = READ_AHEAD_MS;
 
     act(() => cardOf("TASK-1").click());
@@ -202,7 +354,20 @@ describe("opening a task's modal", () => {
     act(() => root.unmount());
     root = createRoot(host);
     const moves = new MoveStore(async () => ({ ok: true }) as never);
-    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} records={boot} />));
+    act(() =>
+      root.render(
+        <Kanban
+          hud={hud}
+          moves={moves}
+          starts={new StartStore((async () => ({})) as never, moves)}
+          compact={false}
+          starMap={() => {}}
+          searchSlot={null}
+          outlineSlot={null}
+          records={boot}
+        />,
+      ),
+    );
 
     act(() => cardOf("TASK-1").click());
 
@@ -227,7 +392,9 @@ describe("opening a task's modal", () => {
     const fresh = vi.spyOn(DetailCache.prototype, "fresh").mockImplementation(() => ({
       at: Date.now(),
       read: Promise.resolve(whole() as never),
-      get got() { return (vi.mocked(TaskView).mock.calls.length > rendered ? whole() : undefined) as never; },
+      get got() {
+        return (vi.mocked(TaskView).mock.calls.length > rendered ? whole() : undefined) as never;
+      },
     }));
     try {
       act(() => cardOf("TASK-2").click());
@@ -250,7 +417,10 @@ describe("opening a task's modal", () => {
   });
 
   it("shows a failed record read, with a retry that draws the record, instead of staying busy", async () => {
-    vi.mocked(fetch).mockImplementationOnce(async (url) => { fetched.push(asked(String(url))); throw new TypeError("network"); });
+    vi.mocked(fetch).mockImplementationOnce(async (url) => {
+      fetched.push(asked(String(url)));
+      throw new TypeError("network");
+    });
     act(() => cardOf("TASK-2").click());
     await settle();
 
@@ -270,17 +440,35 @@ describe("opening a task's modal", () => {
   it("shows the retry when the re-read of a task that changed lane fails, and judges its menu once it reads", async () => {
     let down = false;
     const judged = { to: "review", allowed: true, reason: "", skill: "", writers: [], warnings: [], actors: [] };
-    vi.stubGlobal("fetch", vi.fn(async () => {
-      if (down) throw new TypeError("network");
-      return reply(whole({ moves: [judged] }));
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        if (down) throw new TypeError("network");
+        return reply(whole({ moves: [judged] }));
+      }),
+    );
     act(() => cardOf("TASK-3").click());
     await settle();
 
     down = true;
     const moves = new MoveStore(async () => ({ ok: true }) as never);
-    const moved = { ...hud, cards: hud.cards.map((t) => (t.id === "TASK-3" ? { ...t, lane: "in_progress" } : t)) } as HudState;
-    act(() => root.render(<Kanban hud={moved} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+    const moved = {
+      ...hud,
+      cards: hud.cards.map((t) => (t.id === "TASK-3" ? { ...t, lane: "in_progress" } : t)),
+    } as HudState;
+    act(() =>
+      root.render(
+        <Kanban
+          hud={moved}
+          moves={moves}
+          starts={new StartStore((async () => ({})) as never, moves)}
+          compact={false}
+          starMap={() => {}}
+          searchSlot={null}
+          outlineSlot={null}
+        />,
+      ),
+    );
     await settle();
     expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("could not be read");
     expect(dialog()?.textContent).toContain("the full record's notes");
@@ -297,10 +485,27 @@ describe("opening a task's modal", () => {
     act(() => cardOf("TASK-3").click());
     await settle();
 
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("network"); }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("network");
+      }),
+    );
     const moves = new MoveStore(async () => ({ ok: true }) as never);
     const roles = { ...LIFECYCLE_ROLES, waiting: "another" };
-    act(() => root.render(<Kanban hud={{ ...hud, roles } as HudState} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+    act(() =>
+      root.render(
+        <Kanban
+          hud={{ ...hud, roles } as HudState}
+          moves={moves}
+          starts={new StartStore((async () => ({})) as never, moves)}
+          compact={false}
+          starMap={() => {}}
+          searchSlot={null}
+          outlineSlot={null}
+        />,
+      ),
+    );
     await settle();
 
     expect(fetch).toHaveBeenCalled();
@@ -309,14 +514,30 @@ describe("opening a task's modal", () => {
   });
 
   it("reads the record again when the read ahead of the click failed, rather than showing that failure", async () => {
-    vi.mocked(fetch).mockImplementationOnce(async (url) => { fetched.push(asked(String(url))); throw new TypeError("network"); });
+    vi.mocked(fetch).mockImplementationOnce(async (url) => {
+      fetched.push(asked(String(url)));
+      throw new TypeError("network");
+    });
     const boot = new DetailCache();
     boot.readAhead("TASK-1");
     await settle();
     act(() => root.unmount());
     root = createRoot(host);
     const moves = new MoveStore(async () => ({ ok: true }) as never);
-    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} records={boot} />));
+    act(() =>
+      root.render(
+        <Kanban
+          hud={hud}
+          moves={moves}
+          starts={new StartStore((async () => ({})) as never, moves)}
+          compact={false}
+          starMap={() => {}}
+          searchSlot={null}
+          outlineSlot={null}
+          records={boot}
+        />,
+      ),
+    );
     act(() => cardOf("TASK-1").click());
     await settle();
 
@@ -328,7 +549,9 @@ describe("opening a task's modal", () => {
 
   it("leaves the board's cards undrawn as the modal opens and closes", async () => {
     // the clock's catch-up tick after mount redraws the board on its own; let it pass before counting
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
     vi.mocked(startLane).mockClear();
 
     act(() => cardOf("TASK-1").click());
@@ -336,20 +559,38 @@ describe("opening a task's modal", () => {
     act(() => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
 
     expect(dialog()).toBeNull();
-    const redrawn = vi.mocked(startLane).mock.calls.map(([t]) => t.id).filter((id) => id !== "TASK-1");
+    const redrawn = vi
+      .mocked(startLane)
+      .mock.calls.map(([t]) => t.id)
+      .filter((id) => id !== "TASK-1");
     expect(redrawn).toEqual([]);
   });
 
   describe("when the open task's status changes", () => {
     const rerender = (cards: KanbanTask[]) => {
       const moves = new MoveStore(async () => ({ ok: true }) as never);
-      act(() => root.render(<Kanban hud={{ ...hud, cards } as HudState} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+      act(() =>
+        root.render(
+          <Kanban
+            hud={{ ...hud, cards } as HudState}
+            moves={moves}
+            starts={new StartStore((async () => ({})) as never, moves)}
+            compact={false}
+            starMap={() => {}}
+            searchSlot={null}
+            outlineSlot={null}
+          />,
+        ),
+      );
     };
-    const remounted = (removed: Node[], first: Element | null) => removed.filter((n) => n === first || (n as Element).contains?.(first));
+    const remounted = (removed: Node[], first: Element | null) =>
+      removed.filter((n) => n === first || (n as Element).contains?.(first));
     const watchDialog = () => {
       const first = dialog();
       const removed: Node[] = [];
-      const watch = new MutationObserver((records) => records.forEach((r) => r.removedNodes.forEach((n) => removed.push(n))));
+      const watch = new MutationObserver((records) =>
+        records.forEach((r) => r.removedNodes.forEach((n) => removed.push(n))),
+      );
       watch.observe(document.body, { childList: true, subtree: true });
       return { first, removed, stop: () => watch.disconnect() };
     };
@@ -371,7 +612,10 @@ describe("opening a task's modal", () => {
     it("drops a wait criterion once the task leaves Waiting", async () => {
       let state = String(LIFECYCLE_ROLES.waiting);
       const startCriteria = [{ id: "rows", kind: "event", subject: "task.done.TASK-2", met: false }];
-      vi.stubGlobal("fetch", vi.fn(async () => reply(whole({}, { state, startCriteria }))));
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => reply(whole({}, { state, startCriteria }))),
+      );
       rerender(hud.cards.map((t) => (t.id === "TASK-1" ? { ...t, lane: state } : t)));
       act(() => cardOf("TASK-1").click());
       await settle();
@@ -422,9 +666,24 @@ describe("a task modal's timing", () => {
     vi.stubGlobal("__boot", { faroUrl: "/faro" });
     const sent: string[] = [];
     sendThrough((name) => sent.push(name));
-    const moves = new MoveStore(async () => ({ ok: true }) as never), starts = new StartStore((async () => ({})) as never, moves);
+    const moves = new MoveStore(async () => ({ ok: true }) as never),
+      starts = new StartStore((async () => ({})) as never, moves);
     const opening = { id: "TASK-9" };
-    const draw = (cards: HudState["cards"]) => act(() => root.render(<Kanban hud={{ ...hud, cards }} opening={opening} moves={moves} starts={starts} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+    const draw = (cards: HudState["cards"]) =>
+      act(() =>
+        root.render(
+          <Kanban
+            hud={{ ...hud, cards }}
+            opening={opening}
+            moves={moves}
+            starts={starts}
+            compact={false}
+            starMap={() => {}}
+            searchSlot={null}
+            outlineSlot={null}
+          />,
+        ),
+      );
 
     draw(hud.cards);
     await settle();
@@ -441,7 +700,9 @@ describe("a task modal's timing", () => {
     vi.stubGlobal("__boot", { faroUrl: "/faro" });
     const sent: string[] = [];
     sendThrough((name) => sent.push(name));
-    vi.mocked(fetch).mockImplementationOnce(async () => { throw new TypeError("network"); });
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      throw new TypeError("network");
+    });
 
     act(() => cardOf("TASK-3").click());
     await settle();

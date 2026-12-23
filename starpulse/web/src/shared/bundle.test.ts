@@ -11,17 +11,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 /** The entry chunk of the build that held every view in it (main before TASK-3337), in bytes. The split entry must be smaller. */
 const UNSPLIT_ENTRY_BYTES = 566_872;
 /** The views the Board does not draw first: each loads on demand, so none belongs to the entry chunk. */
-const LAZY_VIEWS = [
-  "templates/kanban/Kanban.tsx",
-  "features/dags/Dags.tsx",
-  "features/admin/Admin.tsx",
-];
+const LAZY_VIEWS = ["templates/kanban/Kanban.tsx", "features/dags/Dags.tsx", "features/admin/Admin.tsx"];
 /** Machine-ledger drawing and the other views load after the Board's first paint; none belongs to the sync first-paint chunks. */
-const LAZY_BOARD_EXTRAS = [
-  "render/machineLedgerDraw.ts",
-  "features/kanban/kanban.ts",
-  "features/dags/dags.ts",
-];
+const LAZY_BOARD_EXTRAS = ["render/machineLedgerDraw.ts", "features/kanban/kanban.ts", "features/dags/dags.ts"];
 
 const root = new URL("../..", import.meta.url).pathname;
 const vite = join(root, "node_modules/.bin/vite");
@@ -29,11 +21,16 @@ const vite = join(root, "node_modules/.bin/vite");
 /** `vite build` into `out` as production, with source maps so each chunk says which source files it holds. */
 function build(out: string): Promise<void> {
   return new Promise((done, fail) => {
-    execFile(vite, ["build", "--outDir", out, "--emptyOutDir", "--sourcemap", "--logLevel", "silent"], {
-      cwd: root,
-      // @ts-expect-error Node-only, as above.
-      env: { ...process.env, NODE_ENV: "production" },
-    }, (err: unknown) => (err ? fail(err) : done()));
+    execFile(
+      vite,
+      ["build", "--outDir", out, "--emptyOutDir", "--sourcemap", "--logLevel", "silent"],
+      {
+        cwd: root,
+        // @ts-expect-error Node-only, as above.
+        env: { ...process.env, NODE_ENV: "production" },
+      },
+      (err: unknown) => (err ? fail(err) : done()),
+    );
   });
 }
 
@@ -46,7 +43,9 @@ function chunks(out: string): { name: string; bytes: number; sources: string[] }
       name,
       bytes: readFileSync(join(out, "assets", name)).length,
       // the bundler's own helper chunk, when the build emits one, holds no source file and has no map
-      sources: existsSync(join(out, "assets", `${name}.map`)) ? (JSON.parse(readFileSync(join(out, "assets", `${name}.map`), "utf8")).sources as string[]) : [],
+      sources: existsSync(join(out, "assets", `${name}.map`))
+        ? (JSON.parse(readFileSync(join(out, "assets", `${name}.map`), "utf8")).sources as string[])
+        : [],
     }));
 }
 

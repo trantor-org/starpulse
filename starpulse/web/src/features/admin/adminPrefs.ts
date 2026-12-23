@@ -23,11 +23,21 @@ export interface AdminPrefs {
   density: Density;
   clock: ClockMode;
 }
-export const ADMIN_DEFAULTS: AdminPrefs = { scale: SCALE.def, motion: true, opensOn: "star-map", density: "comfortable", clock: "24" };
-export type StyleRoot = { style: { setProperty(name: string, value: string): void }; classList: { toggle(name: string, force?: boolean): unknown } };
+export const ADMIN_DEFAULTS: AdminPrefs = {
+  scale: SCALE.def,
+  motion: true,
+  opensOn: "star-map",
+  density: "comfortable",
+  clock: "24",
+};
+export type StyleRoot = {
+  style: { setProperty(name: string, value: string): void };
+  classList: { toggle(name: string, force?: boolean): unknown };
+};
 
 /** `v` when it is one of `allowed`, else `fallback`. */
-const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback);
+const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
+  allowed.includes(v as T) ? (v as T) : fallback;
 
 /** `v` as a legal scale: a number held to the range and snapped to a step, anything else 100. */
 export function clampScale(v: unknown): number {
@@ -49,7 +59,8 @@ export function loadAdmin(raw: unknown): AdminPrefs {
 }
 
 /** Publish the scale as `--fs`, the factor style.css multiplies every font size by. */
-export const applyScale = (scale: number, root: StyleRoot): void => root.style.setProperty("--fs", String(+(scale / 100).toFixed(2)));
+export const applyScale = (scale: number, root: StyleRoot): void =>
+  root.style.setProperty("--fs", String(+(scale / 100).toFixed(2)));
 
 /** Publish the motion choice as the `still` class, which style.css reads to stop every animation and transition. */
 export const applyMotion = (motion: boolean, root: StyleRoot): void => void root.classList.toggle("still", !motion);
@@ -66,7 +77,10 @@ export class AdminStore {
   readonly loaded = new Promise<void>((resolve) => (this.loadedIn = resolve));
 
   /** Starts on the defaults; `adopt` brings the server's choices in once they arrive. */
-  constructor(private root: StyleRoot = document.documentElement, private fetcher: typeof apiFetch = apiFetch) {
+  constructor(
+    private root: StyleRoot = document.documentElement,
+    private fetcher: typeof apiFetch = apiFetch,
+  ) {
     this.show(this.prefs);
   }
 

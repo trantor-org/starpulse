@@ -34,7 +34,9 @@ let view: ReturnType<typeof mount>;
 afterEach(() => view.unmount());
 
 function open() {
-  const kept = server(), apply = vi.fn(), close = vi.fn();
+  const kept = server(),
+    apply = vi.fn(),
+    close = vi.fn();
   const theme = new ThemeStore(apply, kept.fetcher);
   view = mount(<ImportDialog theme={theme} close={close} />);
   return { kept, apply, close, theme, paste: (text: string) => type(get("textarea[aria-label='Scheme YAML']"), text) };
