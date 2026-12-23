@@ -557,6 +557,10 @@ def run_contexts(
         for gate in gates.values():
             gate.set()
         if go is not None:
+            if not go.is_set() and LEADER in stops:
+                stops[
+                    LEADER
+                ].set()  # never released: its writer sees the stop when `go` wakes it, and takes nothing over
             go.set()  # a context still waiting to start sees the stop
         for name, own in list(stops.items()):
             if name != LEADER:
