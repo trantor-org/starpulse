@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 # Python's own: this process opens the store through no other library, and `VACUUM`'s copy of it goes to disk.
 from starpulse import builtin_sqlite3 as sqlite3
+from starpulse.event_log.location import sqlite_file
 from starpulse.event_log.opening import database_url
 from starpulse.runtime.backup import BUSY_TIMEOUT_S
 from starpulse.runtime.config import discover, load
@@ -60,15 +61,17 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     try:
         path = discover(args.config)
-        url = database_url(load(path).database_url, path.parent if path else Path.cwd())
+        url = database_url(load(path, adapters=False).database_url, path.parent if path else Path.cwd())
     except (OSError, ValueError) as exc:
         print(f"compact: config unreadable: {exc}", file=sys.stderr)
         return 1
-    if not url.startswith("sqlite:///"):
+    try:
+        db = sqlite_file(url)
+    except ValueError:
         print("compact: the store is not SQLite; use your database's own compaction", file=sys.stderr)
         return 2
     try:
-        summary = compact(Path(url.removeprefix("sqlite:///")))
+        summary = compact(db)
     except sqlite3.Error as exc:
         print(f"compact failed: {exc}", file=sys.stderr)
         return 1
