@@ -11,6 +11,7 @@ from starpulse.event_log import link_events, session_end_requests, start_intents
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
+lazy from starpulse.sessions.identity import same_session
 
 
 class DispatchMixin:
@@ -46,8 +47,17 @@ class DispatchMixin:
     def _answer_session_end(self: TaskActor, signal: Mapping[str, Any]) -> tuple[str, str, dict[str, Any]]:
         name, data = signal["task"], {"request": signal["request"]}
         with self._lock:
+            parked = self._memory.of(name).get("parked_by")
+            holder = (self._feed.task(name, lean=True) or {}).get("assignee")
+            own = bool(parked) and same_session(holder, str(parked[0]).rpartition(":")[2])
             why, until = derivation.session_kept(
-                self._port, name, self._end_lanes, signal["idle"], signal.get("operator_at"), self._wall()
+                self._port,
+                name,
+                self._end_lanes,
+                signal["idle"],
+                signal.get("operator_at"),
+                self._wall(),
+                float(parked[1]) if own else None,
             )
         if not why:
             return session_end_requests.END, name, data

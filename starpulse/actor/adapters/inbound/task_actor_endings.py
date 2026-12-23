@@ -32,12 +32,18 @@ class EndingsMixin:
         """End `name`'s session for its entry into `lane` once, from the lane event or the board's read of the move: an
         end the event queued is lost at a stop, and a board that read the move late (its fold degraded) still ends it."""
         if lane not in self._end_lanes:
-            self._memory.keep(name, entered_end=None)
+            self._memory.keep(name, entered_end=None, parked_by=None)
             self._endings.retries.pop(name, None)
             self._endings.cancelled[name] += 1
         elif self._memory.of(name).get("entered_end") != lane:
             self._memory.keep(name, entered_end=lane)
+            self._spend_park(name)
             self._end_session(name, lane)
+
+    def _spend_park(self: TaskActor, name: str) -> None:
+        """Mark the park the actor wrote as entered: the next lane entry is a move of someone else's, which drops it."""
+        if parked := self._memory.of(name).get("parked_by"):
+            self._memory.keep(name, parked_by=None if len(parked) > 2 else [*parked, "entered"])
 
     def _end_closed(self: TaskActor, name: str) -> None:
         """A holder of `name` settled or ended while the task sits in a closed lane: end its session."""

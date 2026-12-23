@@ -315,6 +315,14 @@ class DeriveMixin:
             merge = derivation.latest_merge(self._port, agent) if fact in _MERGE_FACTS else None
             merged, record = merge or (None, None)
             effects = effects_of(self._feed.roles, agent["state"], fact, target)
+            parked = (
+                fact in ("wait_requested", "deps_unresolved")
+                and agent["state"] == self._feed.roles.working
+                and target == self._feed.roles.waiting
+            )
+            # kept before the move, which the reaper's signal can follow at once
+            if parked and (wanted := self._request(agent)) is not None:
+                self._memory.keep(name, parked_by=[wanted.by, self._wall()])
             if self._write(
                 name,
                 target,
@@ -365,6 +373,8 @@ class DeriveMixin:
                 if fact == "operator_pushback" and not self._wake_holder(name, "FEEDBACK", evidence):
                     logger.warning("task actor: the log refused the feedback wake of %s: its holder was not told", name)
                 return True
+            if parked:
+                self._memory.keep(name, parked_by=None)
             if reserved:
                 self._unreserve(name)
             if fact in _START_FACTS and is_unsettled():

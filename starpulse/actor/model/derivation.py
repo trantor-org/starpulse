@@ -353,17 +353,28 @@ OPERATOR_WINDOW_S = 30 * 60
 
 
 def session_kept(
-    facts: TaskFacts, name: str, end_lanes: Collection[str], idle: bool, operator_at: float | None, now: float
+    facts: TaskFacts,
+    name: str,
+    end_lanes: Collection[str],
+    idle: bool,
+    operator_at: float | None,
+    now: float,
+    parked_at: float | None = None,
 ) -> tuple[str, float | None]:
     """Why `name`'s session, `idle` or mid-turn and last written to by the operator at `operator_at`, is kept at `now`,
-    and when the operator window keeping it ends; `("", None)` ends it."""
+    and when the operator window keeping it ends; `("", None)` ends it. A session that parked its own task at
+    `parked_at`, after the operator's last message, is not kept: the conversation the window protects is over."""
     if closed_lane(facts, name, end_lanes) is None:
         return "its lane does not close a session", None
     if (facts.task(name) or {}).get("frozen"):
         return "its session is halted by the task's freeze", None
     if not idle:
         return "its session is mid-turn", None
-    if operator_at is not None and (until := operator_at + OPERATOR_WINDOW_S) > now:
+    if (
+        operator_at is not None
+        and (parked_at or 0.0) <= operator_at
+        and (until := operator_at + OPERATOR_WINDOW_S) > now
+    ):
         return f"the operator messaged it under {OPERATOR_WINDOW_S // 60} min ago", until
     return "", None
 

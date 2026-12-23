@@ -449,6 +449,9 @@ def park_task(
         )
     elif requested and (reason == "until" or (reason == "untilTask" and state != roles.working)):
         request, asked = LaneRequest("wait", who.created_by, asked), f"Asked to wait: {asked}"
+    elif reason == "untilTask" and state == roles.working:
+        # the dependency parks it, so no request moves the task; this one only keeps who asked, for the actor's end
+        request = LaneRequest("park", who.created_by, asked)
     plans = {
         "untilTask": lambda current: (
             _wait_on_tasks(feed, task, current, value, state)
