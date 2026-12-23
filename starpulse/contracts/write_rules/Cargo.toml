@@ -1,0 +1,13 @@
+[package]
+name = "starpulse-contracts"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The write rules of the rows several contexts share, and the spelling of a value in a refusal's words.
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }

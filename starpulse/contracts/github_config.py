@@ -20,30 +20,11 @@ They are the `settings` of its `adapter_config` row (`PUT /api/admin/adapters/gi
   the check passes, the head's verdict is not `passed`.
 """
 
-import re
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
+from typing import Any
 
-__all__ = ["GitHub", "GitHubConfigError", "HeadCheck", "parse_github"]
-
-_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_CONSUMER = re.compile(r"[a-z][a-z0-9-]*")
-_KEYS = {
-    "secret_env",
-    "organisation",
-    "repositories",
-    "max_body_bytes",
-    "host",
-    "port",
-    "reconcile_token_env",
-    "external_consumers",
-    "head_checks",
-}
-_HEAD_CHECK_KEYS = {"repository", "branch", "check"}
-
-
-class GitHubConfigError(ValueError):
-    """The table cannot be read; the message names the key to fix."""
+__all__ = ["GitHub", "HeadCheck", "github_of"]
 
 
 @dataclass(frozen=True)
@@ -79,72 +60,16 @@ class GitHub:
         return repository in self.repositories or (self.organisation is not None and owner == self.organisation)
 
 
-def _text(raw: dict[str, object], key: str) -> str | None:
-    value = raw.get(key)
-    if value is not None and (not isinstance(value, str) or not value):
-        raise GitHubConfigError(f"github: {key} must be a non-empty string")
-    return value
-
-
-def _env(raw: dict[str, object], key: str) -> str | None:
-    """`key`'s environment-variable name: a setting holds the name, so a value that cannot be one is refused unread."""
-    value = _text(raw, key)
-    if value is not None and not _ENV_NAME.fullmatch(value):
-        raise GitHubConfigError(f"github: {key} must be the name of an environment variable, not its value")
-    return value
-
-
-def _whole(raw: dict[str, object], key: str, default: int, upper: int | None = None) -> int:
-    value = raw.get(key, default)
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1 or (upper is not None and value > upper):
-        bound = f"1 to {upper}" if upper else "1 or more"
-        raise GitHubConfigError(f"github: {key} must be a whole number from {bound}")
-    return value
-
-
-def _head_checks(raw: dict[str, object]) -> tuple[HeadCheck, ...]:
-    listed = raw.get("head_checks", [])
-    if not isinstance(listed, list) or not all(
-        isinstance(entry, dict)
-        and entry.keys() == _HEAD_CHECK_KEYS
-        and all(isinstance(value, str) and value for value in entry.values())
-        for entry in listed
-    ):
-        raise GitHubConfigError("github: head_checks must be a list of {repository, branch, check} strings")
-    return tuple(HeadCheck(**entry) for entry in listed)
-
-
-def parse_github(raw: object) -> GitHub:
-    """The `github` settings of an enabled row; the caller passes none for a config without one. Each refusal names the key to fix."""
-    if not isinstance(raw, dict):
-        raise GitHubConfigError("github settings must be an object")
-    if unknown := sorted(raw.keys() - _KEYS):
-        raise GitHubConfigError(f"github: unknown key(s) {', '.join(unknown)}; known: {', '.join(sorted(_KEYS))}")
-    secret_env = _env(raw, "secret_env")
-    if secret_env is None:
-        raise GitHubConfigError("github: secret_env names the environment variable that holds the webhook secret")
-    organisation = _text(raw, "organisation")
-    listed = raw.get("repositories", [])
-    if not isinstance(listed, list) or not all(
-        isinstance(r, str) and r.count("/") == 1 and all(r.split("/")) for r in listed
-    ):
-        raise GitHubConfigError("github: repositories must be a list of owner/name strings")
-    if organisation is None and not listed:
-        raise GitHubConfigError("github: name an organisation or repositories to accept")
-    external = raw.get("external_consumers", [])
-    if not isinstance(external, list) or not all(isinstance(n, str) and _CONSUMER.fullmatch(n) for n in external):
-        raise GitHubConfigError(
-            "github: external_consumers must be a list of consumer names (lowercase letters, digits, -)"
-        )
-    defaults = GitHub(secret_env)
+def github_of(raw: Any) -> GitHub:
+    """The settings `raw` holds, which the intake rules accepted (`starpulse.intake.catalog.parse_github`)."""
     return GitHub(
-        secret_env=secret_env,
-        organisation=organisation,
-        repositories=tuple(listed),
-        max_body_bytes=_whole(raw, "max_body_bytes", defaults.max_body_bytes),
-        host=_text(raw, "host") or defaults.host,
-        port=_whole(raw, "port", defaults.port, 65535),
-        reconcile_token_env=_env(raw, "reconcile_token_env"),
-        external_consumers=tuple(external),
-        head_checks=_head_checks(raw),
+        secret_env=raw["secret_env"],
+        organisation=raw.get("organisation"),
+        repositories=tuple(raw.get("repositories", ())),
+        max_body_bytes=raw.get("max_body_bytes", GitHub.max_body_bytes),
+        host=raw.get("host") or GitHub.host,
+        port=raw.get("port", GitHub.port),
+        reconcile_token_env=raw.get("reconcile_token_env"),
+        external_consumers=tuple(raw.get("external_consumers", ())),
+        head_checks=tuple(HeadCheck(**entry) for entry in raw.get("head_checks", ())),
     )

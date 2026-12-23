@@ -1,0 +1,12 @@
+[package]
+name = "starpulse-intake"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Intake's write rules: the settings each kind of adapter can run.
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }

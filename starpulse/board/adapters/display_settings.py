@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class DisplaySettings:
-    """What Admin kept for the display, the theme and the Board keeps; the row's model owns what a value may be."""
+    """What Admin kept for the display, the theme and the Board keeps; `starpulse-contracts` owns what a value may be."""
 
     def __init__(self, log: EventLog) -> None:
         self._log = log
@@ -33,11 +33,11 @@ class DisplaySettings:
             return UiPreferences()
 
     def patch(self, patch: Mapping[str, Any], *, judge_only: bool = False) -> None:
-        """Keep `patch`, each a field of `UiPreferences`, over the row, or with `judge_only` keep nothing. A row the
-        model refuses raises a `ValueError`, the writer's or Pydantic's, and changes nothing."""
+        """Keep `patch`, each a field of `UiPreferences`, over the row, or with `judge_only` keep nothing. A refused row
+        raises a `ValueError`, the writer's, Pydantic's or `PreferencesRefused`, and changes nothing."""
         self._log.patch_ui_preferences(
             patch,
-            lambda: UiPreferences.model_validate({**self.read().model_dump(), **patch}),
+            lambda: UiPreferences.judged({**self.read().model_dump(), **patch}),
             judge_only=judge_only,
         )
 

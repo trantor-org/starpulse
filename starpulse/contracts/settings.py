@@ -1,13 +1,17 @@
 """The operator settings StarPulse keeps: the scheduler's, the page's and the harness config, one model for each table.
 
 `scheduler_settings` and `ui_preferences` hold one row each; `harness_config` one row per harness. A column is a field
-of its model, a closed set of values a `Literal` or an enum, so the table refuses what the model does.
+of its model, a closed set of values a `Literal` or an enum, so the table refuses what the model does; the page's row
+is the exception, whose values `starpulse-contracts` judges and whose API types are the `Literal`s below.
 """
 
+import json
 import re
-from typing import Annotated, Literal, Self
+from collections.abc import Mapping
+from typing import Annotated, Any, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import _starpulse_contracts
 from pydantic import (
     AwareDatetime,
     BaseModel,
@@ -72,20 +76,6 @@ class SavedBg(_Closed):
     n: dict[str, str]
 
 
-#: The color packs the page builds in; an imported pack takes the id of its `theme_imported` entry.
-BUILTIN_PACKS = (
-    "starpulse",
-    "catppuccin",
-    "rosepine",
-    "gruvbox",
-    "solarized",
-    "nord",
-    "everforest",
-    "tokyonight",
-    "flexoki",
-)
-BUILTIN_BACKGROUNDS = ("slate",)
-
 _CLOCK = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 Percent = Annotated[StrictFloat | StrictInt, Field(gt=0, le=100)]
 
@@ -134,34 +124,39 @@ class SchedulerSettings(_Row):
         return getattr(self, f"session_cap_{Harness(harness).name.lower()}")
 
 
+class PreferencesRefused(ValueError):
+    """A preference row the write rules refuse; `faults` holds each as Pydantic reports a fault."""
+
+    def __init__(self, faults: list[dict[str, Any]]) -> None:
+        super().__init__(faults[0]["msg"])
+        self.faults = faults
+
+
 class UiPreferences(_Row):
     """How every device draws the page, the one row of `ui_preferences`: the Admin display choices, the theme and how long
-    each view keeps a Done card."""
+    each view keeps a Done card. A field holds its column's type; `starpulse-contracts` owns what a value may be, so a
+    row from outside is read with `judged`."""
 
-    scale: Scale = 100
+    scale: StrictInt = 100
     motion: StrictBool = True
-    opens_on: OpensOn = "star-map"
-    density: Density = "comfortable"
-    clock: Clock = "24"
+    opens_on: str = "star-map"
+    density: str = "comfortable"
+    clock: str = "24"
     theme_pack: str = Field(default="starpulse", description="A built-in pack's id or an imported pack's.")
     theme_background: str = Field(default="slate", description="A built-in background's id or an imported one's.")
     theme_imported: list[SavedPack | SavedBg] = Field(default_factory=list)
-    starmap_keep: KeepMode = "hours"
-    starmap_hours: KeepHours = 24
-    kanban_keep: KeepMode = "hours"
-    kanban_hours: KeepHours = 24
+    starmap_keep: str = "hours"
+    starmap_hours: StrictInt | StrictFloat = 24
+    kanban_keep: str = "hours"
+    kanban_hours: StrictInt | StrictFloat = 24
 
-    @model_validator(mode="after")
-    def _chosen_theme_exists(self) -> Self:
-        packs = {each.id for each in self.theme_imported if isinstance(each, SavedPack)}
-        backgrounds = {each.id for each in self.theme_imported if isinstance(each, SavedBg)}
-        if self.theme_pack not in {*BUILTIN_PACKS, *packs}:
-            raise ValueError(f"theme_pack must be a built-in pack or an imported one; got {self.theme_pack!r}")
-        if self.theme_background not in {*BUILTIN_BACKGROUNDS, *backgrounds}:
-            raise ValueError(
-                f"theme_background must be a built-in background or an imported one; got {self.theme_background!r}"
-            )
-        return self
+    @classmethod
+    def judged(cls, row: Mapping[str, Any]) -> Self:
+        """`row` as the page's preferences; a value the write rules refuse raises `PreferencesRefused`."""
+        kept = cls.model_validate(row)
+        if faults := json.loads(_starpulse_contracts.preference_faults(kept.model_dump_json())):
+            raise PreferencesRefused(faults)
+        return kept
 
 
 class TierSpec(BaseModel):
