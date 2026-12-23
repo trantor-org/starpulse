@@ -22,7 +22,7 @@ GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: 
                    `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`,
                    `sessionActivity`, the fields the
                    Task owns (`description`, `notes`, `plan`, `finalSummary`, `comments` as `{n, at, actor, text}`, `references`,
-                   `documentation`, `modifiedFiles`, `adrNeeded`, `duplicateSearch`, `duplicateResolution`, `causedBy`, `dependencyNeeds`, `seed` (the red run that reopened it, read only; null for none), `checkpoint` (where its last park left the work, `{state, next, at}`; null for none; temporary), `criteria` and `definitionOfDone` numbered), `model` and `effort` as the Task itself names
+                   `documentation`, `modifiedFiles`, `adrNeeded`, `duplicateSearch`, `duplicateResolution`, `causedBy`, `dependencyNeeds`, `seed` (the red run that reopened it, read only; null for none), `criteria` and `definitionOfDone` numbered), `model` and `effort` as the Task itself names
                    them (null for none, where a list row draws the board's default profile, so an edit diffs against the Detail),
                    `planRevisions`, `stateTimes` (by lane), `rel.incident`
                    (the scope of the incident it owns, else null), `rel.pull_requests` in full (each Summary card plus `headSha`, `headBranch`, `mergeCommit` and `mergedAt`) and `rel.sessions`, the
