@@ -16,8 +16,8 @@ LINKED = "milestone_linked"
 class MilestoneLinksMixin:
     def link_milestone(self: TaskActor, milestone: str) -> None:
         """Bring the dependencies of each Waiting task following `milestone` up to date: add the tasks in it that they
-        lack and drop the linked ones that left it. The first dependency replaces the milestone Start Criterion, and the
-        last to go restores it, in the same write."""
+        lack and drop the linked ones that left it. The first dependency replaces the unmet milestone Start Criterion,
+        and the last linked one to go restores it, in the same write."""
         with self._lock:
             members = self.in_milestone(milestone, "")
             for name, state in members.items():
@@ -29,7 +29,10 @@ class MilestoneLinksMixin:
     ) -> None:
         wanted = milestone.casefold()
         criteria = agent["start_criteria"]
-        rules = [each for each in criteria if each["kind"] == "milestone" and each["subject"].casefold() == wanted]
+        unmet = start_criteria.waits(criteria)
+        rules = [
+            each for each in unmet if each["kind"] == start_criteria.MILESTONE and each["subject"].casefold() == wanted
+        ]
         memory = self._memory.of(name).get(LINKED) or {}
         linked = set(memory.get("tasks", ())) if memory.get("milestone") == wanted else set()
         if not rules and memory.get("milestone") != wanted:
@@ -42,7 +45,7 @@ class MilestoneLinksMixin:
             for other in members
             if other != name and other not in held and name not in dependency_closure(other, self._dependencies_of)
         ]
-        following = sorted((held.keys() & members.keys()) - gone | set(joined))
+        following = sorted((held.keys() & (members.keys() | linked)) - gone | set(joined))
         if not following and not gone and rules:
             return
         self._memory.keep(name, **{LINKED: {"milestone": wanted, "tasks": following}})
@@ -54,7 +57,7 @@ class MilestoneLinksMixin:
             kept = changes["startCriteria"] = [each for each in criteria if each not in rules]
             if not any(each["kind"] == start_criteria.MILESTONE for each in kept):  # no list names the kind to replace
                 changes[start_criteria.DROP_WAITS] = [start_criteria.MILESTONE]
-        elif not rules and not dependencies:
+        elif not rules and not following:
             changes["startCriteria"] = [*criteria, {"id": "milestone", "kind": "milestone", "subject": milestone}]
         said = [f"Waits on {', '.join(joined)}, in {milestone}."] if joined else []
         said += [f"No longer waits on {', '.join(sorted(gone))}, which left {milestone}."] if gone else []

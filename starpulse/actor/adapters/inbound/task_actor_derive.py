@@ -146,7 +146,7 @@ class DeriveMixin:
         self._feed.repin()
         agent = self._feed.task(name, lean=True)
         if agent is None:
-            return False
+            return self._reopen_completed(name, observed)
         if self._open.seen.get(name, ("",))[0] != agent["state"]:  # a task unseen is one reopened out of the archive
             if name not in CATCHING.get():  # a feed still behind after the catch-up re-derives on its next event
                 token = CATCHING.set(CATCHING.get() | {name})
@@ -187,6 +187,13 @@ class DeriveMixin:
             return moved
         finally:
             PASS.reset(passing)
+
+    def _reopen_completed(self: TaskActor, name: str, observed: float) -> bool:
+        # a completed Done task is archived, so `feed.task` leaves it out: `held` alone reaches its move request
+        agent = self._feed.held(name, lean=True)
+        if agent is None or getattr(self._request(agent), "kind", "") != "move":
+            return False
+        return self._derive_waits(name, agent, observed, self._digest(agent))
 
     def _derive_waits(self: TaskActor, name: str, agent: dict[str, Any], observed: float, digest: str) -> bool:
         """Write the first move the task's lane waits on whose fact holds, and say whether one was written. A move already
@@ -408,11 +415,13 @@ class DeriveMixin:
 
     def _answer_request(self: TaskActor, agent: dict[str, Any], text: str, digest: str, judged: str = "") -> None:
         """Answer a request the actor carries out nothing of (an archive a merged pull request dropped, a landed-elsewhere
-        close that lands nothing) with one comment, once per facts `digest`. With `judged`, the refused request's
-        `kind:version`, a request made since is left pending."""
+        close that lands nothing) with one comment, once per request version and facts `digest`. With `judged`, the
+        refused request's `kind:version`, a request made since is left pending."""
         name, asked = agent["id"], self._request(agent)
-        sent = ("answered", text, digest)
-        if asked is None or self._was_tried(name, sent) or (judged and f"{asked.kind}:{asked.version}" != judged):
+        if asked is None or (judged and f"{asked.kind}:{asked.version}" != judged):
+            return
+        sent = ("answered", text, digest, asked.version)
+        if self._was_tried(name, sent):
             return
         self._try(name, sent)
         with settling(asked.version):
