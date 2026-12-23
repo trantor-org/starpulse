@@ -123,10 +123,6 @@ Release 0.y deleted the top-level facade modules and the `_internal` package; a 
 | `starpulse.claude_code` | `starpulse.runtime.claude_code` |
 | `starpulse._internal.*` | not public; use the context packages above |
 
-`public-surface/names.json` records the listed modules, each one's `__all__` and the package's top level. A package test
-fails until it is regenerated (`python -m tests.public_surface`, from the StarPulse root), so a change to any of them is a
-reviewed diff.
-
 Release note: `POST /graphql`, its schema `starpulse/schemas/tasks.graphql` and `starpulse.cli.agent_wire.graphql` are removed. A client reads the REST resources that `GET /api/openapi` lists (`/api/tasks`, `/api/tasks/{id}`, `/api/board`, `/api/jobs`, `/api/scheduler`, `/api/health`) and follows changes by asking the same read with `Accept: text/event-stream`.
 
 Release note: the in-memory events stream fake moved out of the event log package to `starpulse.testing.memory_stream`; an adapter test that imports the old path must change it.
