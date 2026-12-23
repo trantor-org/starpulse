@@ -10,7 +10,7 @@ from typing import Any
 
 from starpulse.contracts.stamps import epoch_of, iso_utc
 from starpulse.runs.model import run_events
-from starpulse.runs.model.run_fold import UNSETTLED, Rows
+from starpulse.runs.model.rows import UNSETTLED, Rows
 
 #: How many of a workflow's newest failed runs the page draws.
 FAILED_SHOWN = 10

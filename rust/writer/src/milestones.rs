@@ -5,11 +5,11 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use starpulse_engine::time::stored;
 
 use crate::events;
 use crate::machines::Machines;
 use crate::refusal::Invalid;
-use crate::runs;
 use crate::writes::{Stop, to_text};
 
 #[derive(Deserialize)]
@@ -81,7 +81,7 @@ impl CreateMilestone {
                 self.description,
                 self.retro,
                 to_text(&self.adrs),
-                runs::stored(transaction, self.at)?,
+                stored(transaction, self.at)?,
                 self.by
             ],
         )?;
@@ -145,7 +145,7 @@ impl UpdateMilestone {
         if let Some(archived) = changes.archived {
             columns.push(("archived", Sql::Integer(archived.into())));
         }
-        let at = runs::stored(transaction, self.at)?;
+        let at = stored(transaction, self.at)?;
         columns.push(("version", Sql::Integer(self.version + 1)));
         columns.push(("at", Sql::Text(at.clone())));
         columns.push(("updated_by", Sql::Text(self.by.clone())));

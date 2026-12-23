@@ -5,6 +5,7 @@
 
 use starpulse_board::{board, guard, links, pattern, task_write};
 use starpulse_engine::refusal;
+use starpulse_runs::runs;
 
 mod activation;
 mod adapters;
@@ -23,7 +24,6 @@ mod policies;
 mod preferences;
 mod relay;
 mod runner;
-mod runs;
 mod save;
 mod scheduler;
 mod schema;

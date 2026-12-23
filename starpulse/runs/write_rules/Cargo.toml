@@ -1,0 +1,19 @@
+[package]
+name = "starpulse-runs"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The Run History's write rules: the fold, linked by the writer program and the Python module beside it.
+[lib]
+name = "starpulse_runs"
+
+[lints]
+workspace = true
+
+[dependencies]
+indexmap = "2"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+starpulse-engine = { path = "../../event_log/writer/engine" }
+uuid = { version = "1.29.3", features = ["v5", "v7"] }

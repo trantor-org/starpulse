@@ -7,9 +7,9 @@ use serde_json::{Map, Value, json};
 
 use crate::board;
 use crate::create::{add_comment, raise, touched};
-use crate::runs;
 use crate::task_write::now;
 use crate::writes::{Stop, to_text};
+use starpulse_engine::time::stored;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,7 +53,7 @@ impl CommentTask {
         let Some((key, uuid, false)) = standing(db, &self.task)? else {
             return Ok(Value::Bool(false));
         };
-        let at = runs::stored(db, now())?;
+        let at = stored(db, now())?;
         for text in &self.texts {
             add_comment(db, &uuid, (&at, &self.actor, text), false)?;
         }
@@ -78,7 +78,7 @@ impl RememberTask {
         let Some((key, uuid, _)) = standing(db, &self.task)? else {
             return Ok(Value::Bool(false));
         };
-        let at = runs::stored(db, now())?;
+        let at = stored(db, now())?;
         db.execute(
             "UPDATE tasks SET actor_memory = ?2 WHERE id = ?1",
             params![uuid, to_text(&self.memory)],

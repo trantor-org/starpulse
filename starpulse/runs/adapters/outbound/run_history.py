@@ -3,7 +3,7 @@
 `record` appends an entry to the history, folds it onto `runs` and `workflows`, and publishes it to `runs:events` in one
 transaction: all three happen or none does, so the stream never holds an entry the history lacks, and `refold` rebuilds
 the read model from the history alone, reading no stream. `record` and `import_report` are named writes: the store's
-writer makes them (`rust/writer/src/runs.rs`, which folds as `run_fold` does), and a process that routes to none here.
+writer makes them (`runs/write_rules`), and a process that routes to none here, folding through the same crate.
 """
 
 import json
@@ -15,7 +15,7 @@ from functools import cache
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic_core import from_json
-from sqlalchemy import Connection, Engine, Select, bindparam, delete, select
+from sqlalchemy import Connection, Engine, Select, bindparam, delete, func, select
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.dialects.sqlite import Insert
 
@@ -24,8 +24,8 @@ from starpulse.event_log.event_log import queue_event
 from starpulse.event_log.tables import run_history, runs, workflows
 from starpulse.event_log.writer.client import write
 from starpulse.event_log.writer.writes import Write
-from starpulse.runs.model import job_rows, run_events, run_fold
-from starpulse.runs.model.run_fold import UNSETTLED, Rows
+from starpulse.runs.model import job_rows, run_events
+from starpulse.runs.model.rows import UNSETTLED, Rows, fold
 
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import EventLog
@@ -109,11 +109,10 @@ def append(db: Connection, event_id: str, entry: Mapping[str, Any]) -> None:
         return
     flow = (entry["instance"], entry["workflow"])
     rows = _rows(db, entry)
-    found_flow = rows.workflows.get(flow)
-    run_fold.apply(rows, entry)
-    _save(db, runs, _RUN_KEY, rows.runs)
-    if rows.workflows[flow] != found_flow:  # a step event leaves a workflow the model holds as it is
-        _save(db, workflows, _FLOW_KEY, rows.workflows)
+    after = fold(rows, [entry])
+    _save(db, runs, _RUN_KEY, after.runs)
+    if after.workflows[flow] != rows.workflows.get(flow):  # a step event leaves a workflow the model holds as it is
+        _save(db, workflows, _FLOW_KEY, after.workflows)
 
 
 def _rows(db: Connection, entry: Mapping[str, Any]) -> Rows:
@@ -128,21 +127,17 @@ def _rows(db: Connection, entry: Mapping[str, Any]) -> Rows:
 
 
 def _moves(db: Connection, entry: Mapping[str, Any]) -> bool:
-    """Whether folding `entry` adds or changes a row; the fold replaces a row, never changes one in place."""
+    """Whether folding `entry` adds or changes a row."""
     rows = _rows(db, entry)
-    after = Rows(dict(rows.runs), dict(rows.workflows))
-    run_fold.apply(after, entry)
-    return after != rows
+    return fold(rows, [entry]) != rows
 
 
 def refold(db: Connection) -> tuple[int, int]:
     """Delete every `runs` and `workflows` row and fold the history again in the order it was appended; the rows left
     and the entries read."""
-    rows = Rows()
-    count = 0
-    for payload in db.execute(select(run_history.c.payload).order_by(run_history.c.seq)).scalars():
-        run_fold.apply(rows, payload)
-        count += 1
+    count = db.execute(select(func.count()).select_from(run_history)).scalar_one()
+    history = select(run_history.c.payload).order_by(run_history.c.seq)
+    rows = fold(Rows(), db.execute(history, execution_options={"yield_per": 10_000}).scalars())
     db.execute(delete(runs))
     db.execute(delete(workflows))
     _save(db, runs, _RUN_KEY, rows.runs)

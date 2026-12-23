@@ -2,6 +2,7 @@
 //! writer judges the guard's rules over the store as it stands, then saves the row, its criteria, dependencies and
 //! comments, and queues what follows. A task that moved past `head` is refused, for the caller to read again.
 
+use starpulse_engine::time::stored;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -19,7 +20,6 @@ use crate::events;
 use crate::guard::{Config, Rules, Task};
 use crate::machines::Machines;
 use crate::refusal::Invalid;
-use crate::runs;
 use crate::store::{Cache, loaded};
 use crate::task_write::now;
 use crate::waits::Waits;
@@ -110,7 +110,7 @@ impl SaveTask {
             Some(after) => self.judge(transaction, cache, after)?,
             None => Vec::new(),
         };
-        let at = runs::stored(transaction, now())?;
+        let at = stored(transaction, now())?;
         let version = self.head + i64::try_from(self.events.len()).unwrap_or(0);
         self.update(transaction, &uuid, &at, version)?;
         if self.children {

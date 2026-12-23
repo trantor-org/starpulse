@@ -1,0 +1,18 @@
+[package]
+name = "starpulse-runs-binding"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The Run History's fold as a Python module, for offline verbs and a process that routes no write to the writer.
+[lib]
+name = "_starpulse_runs"
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py315"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+starpulse-runs = { path = "../write_rules" }

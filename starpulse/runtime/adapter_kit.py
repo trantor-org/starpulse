@@ -28,7 +28,8 @@ from pydantic import BaseModel
 
 from starpulse.contracts.adapters import SCHEMAS, Dag, MachineEvent, Pool, RunEvent, TaskKeys
 from starpulse.event_log.readmodel.machine_fold import Placer
-from starpulse.runs.model import job_rows, run_fold
+from starpulse.runs.model import job_rows
+from starpulse.runs.model.rows import Rows, fold
 from starpulse.runtime.serve_kit import assembled, next_event, serve, subscribe, url
 from starpulse.runtime.task_kit import task
 
@@ -169,9 +170,7 @@ class RunEventsAdapterKit(_AdapterKit):
 
     @staticmethod
     def _jobs(entries: list[dict], now: float) -> list[dict]:
-        rows = run_fold.Rows()
-        for entry in entries:
-            run_fold.apply(rows, {**entry, "instance": "kit"})
+        rows = fold(Rows(), [{**entry, "instance": "kit"} for entry in entries])
         return sorted(job_rows.dags_of(rows, now), key=lambda dag: dag["name"])
 
     def test_every_run_the_scheduler_shows_has_an_event(self) -> None:

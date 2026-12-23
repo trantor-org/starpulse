@@ -28,7 +28,7 @@ pub fn split(at: f64) -> (i64, u32) {
     (seconds as i64, micros as u32)
 }
 
-pub fn formatted(
+fn formatted(
     transaction: &Transaction,
     format: &str,
     seconds: i64,
@@ -36,6 +36,37 @@ pub fn formatted(
     transaction
         .prepare_cached("SELECT strftime(?1, ?2, 'unixepoch')")?
         .query_row(params![format, seconds], |row| row.get(0))
+}
+
+/// `at` in UTC to the second, `YYYY-MM-DDTHH:MM:SSZ`, else None outside the years 1 to 9999. It needs no store.
+#[must_use]
+pub fn iso_utc(at: f64) -> Option<String> {
+    let (at, _) = split(at);
+    // 0001-01-01 and 9999-12-31 23:59:59
+    if !(-62_135_596_800..=253_402_300_799).contains(&at) {
+        return None;
+    }
+    let (days, second) = (at.div_euclid(86_400), at.rem_euclid(86_400));
+    // the civil date of a day of the epoch, counted in 400-year eras from 1 March of year 0
+    let days = days + 719_468;
+    let (era, day_of_era) = (days.div_euclid(146_097), days.rem_euclid(146_097));
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted + 2) / 5 + 1;
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    Some(format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        second / 3600,
+        second / 60 % 60,
+        second % 60
+    ))
 }
 
 /// `at` as a time column holds it.

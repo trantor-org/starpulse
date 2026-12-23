@@ -820,7 +820,9 @@ EVENT_STREAMS: dict[str, str] = {
 #: Each contract's JSON Schema, by the same names.
 SCHEMAS: dict[str, dict] = {name: model.model_json_schema() for name, model in CONTRACTS.items()}
 #: Where each schema is checked in: the folder of the context that owns it, else `schemas/`.
-_OWNERS = {"board": "board", "lane-events": "board"}
+_OWNERS = {"board": "board", "lane-events": "board"} | dict.fromkeys(
+    ("run-events", "runs", "pools", "pipeline-events", "verdict-events"), "runs"
+)
 SCHEMA_PATHS: dict[str, Path] = {
     name: Path(__file__).parents[1] / _OWNERS.get(name, "schemas") / f"{name}.schema.json" for name in SCHEMAS
 }

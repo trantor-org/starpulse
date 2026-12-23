@@ -6,7 +6,7 @@ description: Connects a tracker, harness or scheduler to StarPulse by writing an
 # Writing StarPulse Adapters
 
 An adapter produces one of two records for StarPulse. The models are in `starpulse.contracts`, and each has a JSON
-Schema under `starpulse/schemas/`. Unknown fields are an error, so a misspelt one is refused rather than lost.
+Schema, checked in where `SCHEMA_PATHS` names it. Unknown fields are an error, so a misspelt one is refused rather than lost.
 
 | Contract | Record | Written to |
 |---|---|---|

@@ -7,6 +7,7 @@ use std::path::Path;
 use rusqlite::types::Value as Cell;
 use rusqlite::{OptionalExtension, Transaction};
 use serde_json::{Map, Value};
+use starpulse_engine::cell;
 
 use crate::refusal::{Invalid, quoted, repr};
 use crate::writes::{Stop, upsert};
@@ -60,19 +61,6 @@ pub(crate) fn put(transaction: &Transaction, changes: &Map<String, Value>) -> Re
         &1,
         &columns,
     )?)
-}
-
-pub(crate) fn cell(value: &Value) -> Cell {
-    match value {
-        Value::Bool(flag) => Cell::Integer(i64::from(*flag)),
-        Value::Number(number) => number
-            .as_i64()
-            .map(Cell::Integer)
-            .or_else(|| number.as_f64().map(Cell::Real))
-            .unwrap_or(Cell::Null),
-        Value::String(text) => Cell::Text(text.clone()),
-        _ => Cell::Null,
-    }
 }
 
 /// Whether `text` is a time of day as `HH:MM`.
