@@ -1,17 +1,37 @@
-"""Give each task file under a test board's root its History, as `starpulse import-board` does for a served board."""
+"""Give each task file under a test board's root its History."""
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from sqlalchemy import Engine
 from sqlalchemy.dialects.sqlite import insert
 
-from starpulse.board.adapters.board_import import dependencies_first
 from starpulse.board.adapters.native_record import _record_of
 from starpulse.board.adapters.native_scan import _FOLDERS
-from starpulse.board.adapters.task_history import TaskHistory
+from starpulse.board.adapters.task_history import Record, TaskHistory
 from starpulse.event_log.tables import milestones
+
+
+def dependencies_first(records: Mapping[str, Record]) -> list[str]:
+    """The tasks of `records`, each after the tasks it waits on that `records` holds: a dependency is a row naming a task, so the
+    task it names is written first. A cycle is broken where it is met."""
+    found = {name.casefold(): name for name in records}
+    ordered: dict[str, None] = {}
+    met: set[str] = set()
+
+    def visit(task: str) -> None:
+        if task in met:
+            return
+        met.add(task)
+        for name in records[task].get("dependencies") or ():
+            if (waited := found.get(str(name).casefold())) is not None:
+                visit(waited)
+        ordered[task] = None
+
+    for task in records:
+        visit(task)
+    return list(ordered)
 
 
 def _files(root: Path) -> Iterator[tuple[str, dict, bool]]:

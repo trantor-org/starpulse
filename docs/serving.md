@@ -198,7 +198,10 @@ keeps no table of them. Four things add subjects:
   session's `SESSION_ENDED` machine event, and at its start and each `reconcile` for a session not running, so an ended
   session is never resumed for an incident. A bridge that is off or not answering skips it; the next registration adds it.
 - `board_subscribe`, which asks the bridge to add full subjects in one consumer write under the `explicit` origin until `board_unsubscribe
-  <subject>`; a task change leaves it alone. A subject written `incident.<topic>.<key>` (or `incident.<topic>.>`) is taken whole, not relative to the board;
+  <subject>`; a task change leaves it alone, until the session has ended and the task it was bound to is finished,
+  whichever comes last: the bridge then removes its `explicit` subjects (at the `SESSION_ENDED`, at the task's finishing
+  lane move, or at its start for a session not running), so no later event resumes it. A session bound to no task, or
+  holding an open one, keeps them. A subject written `incident.<topic>.<key>` (or `incident.<topic>.>`) is taken whole, not relative to the board;
   a skill step that starts using a shared thing subscribes to its topic this way (`incident.preview.>` before a preview starts).
   A task's session event (`session_started`, `tool_used`, `session_stopped` and the rest of `session-events`) wakes the session only through a subject that
   names the event; the bridge publishes one only when a subscription names it, so a wildcard such as `task.<id>.>` never sees it (delivery still acks one a wildcard reached with no line).
@@ -576,7 +579,7 @@ Board and read only by id; `task`, `held` and `is_done` are single-row reads, `i
 `cold_page` pages `archived`, and the snapshot carries no archived Task. The Scheduler's
 `open_tasks` and the write guards go through the same reads. `follow_read_model()` publishes the Tasks changed since it last
 ran as page deltas, to run after each commit. Without a read model the in-memory path serves unchanged. `serve` wakes the `read-model-follow` thread on each commit to the store, which runs `follow_read_model` so the page never waits on the index, and draws the board from the rows
-so the board reader opens no task file. The read model is the only read path; a config that still sets the old `read_model` key is refused as unknown. Run `starpulse import-board` first. In this mode entered and workable-since times are approximated, and the overlays for runs,
+so the board reader opens no task file. The read model is the only read path; a config that still sets the old `read_model` key is refused as unknown. In this mode entered and workable-since times are approximated, and the overlays for runs,
 pulls and acceptance criteria are empty on the board card; `GET /api/tasks/{id}` returns the task's fields once each and no `record`; an archived task's read reaches the stored file too, `entered` being when the read model last changed its row; the Detail carries the stored pull requests it cites as `rel.pull_requests`. The search index is its
 own tables of task text and piece vectors, queried by meaning and never by loading Tasks; `put` still feeds it, so the cutover feeds it from the read model.
 `ci/test_read_model_surfaces.py` (nightly) serves 20,000 Tasks with 18,000 archived, reads every surface and holds the board
@@ -609,7 +612,7 @@ Scheduler and the task actor, which all call those verbs.
   `pipeline`, `red`) alone, which appends `SeedCleared` beside a comment saying so. The task actor reads the clear from the
   task's `seed`, never from comment text; a clear naming another red commit than the held one changes nothing.
 - A Task with no History takes no write (`<task> has no History, so it takes no write`) and a create over an existing
-  History is refused: `starpulse import-board` gives a file its `TaskImported`.
+  History is refused.
 - An append that finds the head moved re-reads it and retries, up to five attempts in all; a failed or lost append fails
   the write and writes no file.
 - A board whose log is not attached records nothing.

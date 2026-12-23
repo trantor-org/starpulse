@@ -1,7 +1,7 @@
 # Command line
 
 The `starpulse` command runs and maintains the server: `init`, `serve`, `worker`, `reload`, `doctor`, `config check`,
-`import-history`, `import-board`, `machines`, `migrate`, `backup`, `help` and `skills`. It has no verb that reads or writes the board.
+`import-history`, `machines`, `migrate`, `backup`, `help` and `skills`. It has no verb that reads or writes the board.
 An agent, a hook or a worker reaches the board through the MCP tools of the lane server (`board_task`, `board_edit`,
 `board_park`, `board_search`, `command_run` and the rest) or, in Python, through `starpulse.cli.agent_wire`.
 
@@ -259,18 +259,6 @@ It prints one JSON object, which a `serve` that re-executes writes before it rep
 | 0 | The reload ran; the JSON names what each did. |
 | 1 | No supervisor is running: the config's state file is absent or names a process that is gone. Says so on stderr. |
 | 2 | `serve` refused the reload, such as a closure that does not import, or the config does not load; the reason is on stderr and nothing changed. Also: `serve` exited or did not answer before the result, or may not be signalled. |
-
-## Importing a board
-
-`starpulse import-board [--config starpulse.toml]` moves a board over in one verified import (D11). Each task the
-store's lane history names becomes a `TaskImported` of the board's record followed by its recorded lane changes as
-imported `Transitioned` Events, folded onto the task's row. It then compares each row with the board's record. Like `import-history` it is not an agent verb; stop `serve` first.
-
-It prints one JSON line, the verification report: `tasks`, `imported`, `equal`, `differing` (task to the fields whose
-row differs), `gaps`, `reconciled` (tasks whose row fell behind their file, caught up by one `FieldsEdited`) and `verified`. A task whose lane history ends elsewhere than the board,
-or that has none, is a gap the earlier writes left: it is imported as the board shows it and listed in `gaps`. The exit
-code is 0 when every task is equal, 1 when one differs, and 2 for a config or board that cannot be read. A second run
-imports nothing and verifies again. `--dry-run` imports into a scratch store and reports, leaving the real store untouched.
 
 ## Rebuilding the Run read model
 

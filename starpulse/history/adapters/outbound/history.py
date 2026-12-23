@@ -394,19 +394,6 @@ class HistoryStore:
             rows = db.execute(query).all()
         return [tuple(row) for row in rows]
 
-    def lane_entries(self) -> list[tuple[str, str, str, float]]:
-        """`(event_id, task, lane, at)` for every lane change of every task, oldest first."""
-        c = _machine_events.c
-        return self._read(
-            select(c.event_id, task_uuid.key_of(c.task_id), machine_refs.key_of(c.state_id), epoch(c.occurred_on))
-            .where(_LANE, c.task_id.is_not(None))  # a board event that names no task is no task's lane change
-            .order_by(*_STEP_ORDER)
-        )
-
-    def _read(self, query):
-        with self.engine.connect() as db:
-            return [tuple(row) for row in db.execute(query).all()]
-
     def lane_path(self, task: str) -> list[dict]:
         """`{at, from, to}` for each time the task changed lane, oldest first; a task never seen has none."""
         return self.lane_paths([task])[task]

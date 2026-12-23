@@ -13,7 +13,9 @@ read model the holder is read from is projected on another tail and may not have
 an open lane the read model's row does not show yet drops no session: a lagging row would read the holder as gone. After each
 lane move and each `reconcile`, `settle` takes the names of the sessions that still have a consumer, so the
 registrations of the sessions that ended, and those an older release left, are removed, and with them the consumers
-nothing can deliver to.
+nothing can deliver to. A session's explicit subscriptions go once it has ended and the task it was bound to is
+finished, whichever comes last: at its `SESSION_ENDED`, at the task's finishing move, or at a `reconcile`. A session
+bound to no task, or one that holds an open task, keeps them.
 """
 
 import threading
@@ -63,9 +65,11 @@ class Subscriber:
         feed: Callable[[], Any],
         settle: Settle | None = None,
         running: Callable[[str], bool] | None = None,
+        bound: Callable[[str], str | None] | None = None,
     ) -> None:
         self._board, self._rules, self._store, self._feed = board, rules, store, feed
         self._running = running
+        self._bound = bound
         self._settle = settle
         self._lock = threading.Lock()
         #: The session events each session's subscription names, by session: replaced whole, never changed in place, so
@@ -80,7 +84,7 @@ class Subscriber:
                 else ""
             )
             if entry.stream == MACHINE and ended:  # an end may name no session
-                self._unregister(ended)
+                self._end(ended)
             task = str(entry.fields.get("task") or "")
             if not task:
                 return
@@ -89,8 +93,9 @@ class Subscriber:
             if entry.stream in (LANES, CLAIMS):
                 # a lane move's session is its writer, often the holder's local id rather than the assignee's URL
                 claimant = str(entry.fields.get("session") or "") if entry.stream == CLAIMS else ""
-                self._moved(task, str(entry.fields.get("lane") or ""), claimant)
-                self._settled()
+                lane = str(entry.fields.get("lane") or "")
+                self._moved(task, lane, claimant)
+                self._settled(task if self._feed().roles.finished(lane) else "")
             elif entry.stream == MACHINE and entry.fields.get("event") == OPENED and (number := pull_number(entry)):
                 holder, rules, _ = self._holder(self._feed().task(task, lean=True))
                 self._grant(holder, task, expand(self._board, rules.pr_opened, task=self.uuid_of(task), pr=number))
@@ -138,12 +143,27 @@ class Subscriber:
                 self._put(session, subscription)
             return changed
 
-    def _unregister(self, session: str) -> None:
+    def _end(self, session: str) -> None:
         """Drop the incident subscription `register` gave `session`, so an ended session's consumer, which a notifier
-        would resume for the next incident, goes with it unless a task keeps it."""
+        would resume for the next incident, goes with it unless a task keeps it, and its explicit subscriptions when the
+        task it held is finished."""
         subscription = self._store.get(session)
-        if subscription.drop(DEFAULT):
+        changed = subscription.drop(DEFAULT)
+        if EXPLICIT in subscription.origins and self._outlived(session, subscription):
+            changed |= subscription.drop(EXPLICIT)
+        if changed:
             self._put(session, subscription)
+
+    def _outlived(self, session: str, subscription: Subscription, finished: str = "") -> bool:
+        """Whether the task `session` was bound to is finished, `finished` being one the read model may not show so yet,
+        and it holds no open task's subjects: an ended session's explicit subscriptions would then only restart it."""
+        if not self._bound or not (task := self._bound(session)):
+            return False
+        feed = self._feed()
+        done = (
+            (finished and self.uuid_of(task) == self.uuid_of(finished)) or feed.is_done(task) or feed.is_archived(task)
+        )
+        return bool(done) and not self._holds_open(subscription)
 
     def _by_uuid(self, subject: str) -> str:
         head, found, rest = subject.partition(f"starpulse.{self._board}.task.")
@@ -200,17 +220,26 @@ class Subscriber:
                 self._grant(holder, origin, subjects, incidents)
             self._settled()
 
-    def _settled(self) -> None:
+    def _settled(self, finished: str = "") -> None:
         """Delete the consumer of each session whose registration was just removed, and of each no registration reaches
-        that holds no open task's subjects: one dispatched and not yet registered holds them."""
-        if not self._settle:
+        that holds no open task's subjects: one dispatched and not yet registered holds them. Then drop the explicit
+        subscriptions of each session not running whose task is finished, `finished` being one a move just finished."""
+        if not (self._settle or self._bound):
             return
         sessions = self._store.sessions()
-        removed, unreachable = self._settle(sessions)
+        removed, unreachable = self._settle(sessions) if self._settle else ((), ())
         for session, subscription in sessions.items():
             gone = session in removed or session in unreachable and not self._holds_open(subscription)
             if subscription.origins and gone:  # a consumer with no subscription is not a session's
                 self._put(session, Subscription())
+            elif (
+                EXPLICIT in subscription.origins
+                and self._running
+                and not self._running(session)
+                and self._outlived(session, subscription, finished)
+            ):
+                subscription.drop(EXPLICIT)
+                self._put(session, subscription)
 
     def _holds_open(self, subscription: Subscription) -> bool:
         rows = (self._feed().task(o, lean=True) for o in subscription.origins if o not in (EXPLICIT, DEFAULT))

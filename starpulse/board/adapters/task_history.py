@@ -313,6 +313,34 @@ class Refused(Exception):
     """A write whose Events its Task's History could not take: nothing is written."""
 
 
+class RuleRefused(Refused):
+    """A write the board's rules refuse, judged as it was committed; `skill` is the one the broken rule names."""
+
+    def __init__(self, message: str, skill: str) -> None:
+        super().__init__(message)
+        self.skill = skill
+
+
+@dataclass
+class Judgement:
+    """What the board's rules say of the write being committed. `inputs` are what the store's writer judges it from
+    (`earlier` and `after` as `{front, body}`, `typed`, and `ruleless`). `pending` is this process's verdict while it
+    is left to the writer, to be asked for when the writer does not judge the write."""
+
+    inputs: dict[str, Any]
+    pending: Callable[[], Written] | None = None
+    warnings: tuple[str, ...] = ()
+
+    def judge_here(self) -> None:
+        """Ask for a pending verdict, raising `RuleRefused` when it refuses the write."""
+        if (pending := self.pending) is None:
+            return
+        self.pending = None
+        if not (verdict := pending()).ok:
+            raise RuleRefused(verdict.output, verdict.skill)
+        self.warnings = verdict.warnings
+
+
 @dataclass(frozen=True)
 class _Write:
     history: TaskHistory
@@ -323,18 +351,22 @@ class _Write:
 
 
 _write: ContextVar[_Write | None] = ContextVar("task_write", default=None)
-#: The guard's inputs of the write being committed (`earlier` and `after` as `{front, body}`, `typed`, and `ruleless`), which the store's writer judges again over the store as it stands.
-_judging: ContextVar[dict[str, Any] | None] = ContextVar("judging", default=None)
+_judging: ContextVar[Judgement | None] = ContextVar("judging", default=None)
 
 
 @contextlib.contextmanager
-def judging(judged: dict[str, Any]) -> Any:
-    """Commit the write inside as one the store's writer judges under the board rules, given `judged` the inputs they read."""
-    token = _judging.set(judged)
+def judging(judgement: Judgement) -> Any:
+    """Commit the write inside under the board rules, as `judgement` holds them."""
+    token = _judging.set(judgement)
     try:
         yield
     finally:
         _judging.reset(token)
+
+
+def writer_judges() -> bool:
+    """Whether the write being recorded goes to the store's writer, which judges it under the board rules."""
+    return (write := _write.get()) is not None and write.history.routed()
 
 
 def _comment_by_writer(engine: Engine, task: str, texts: Sequence[str], actor: str) -> bool | None:
@@ -472,6 +504,12 @@ class TaskHistory:
     def engine(self) -> Engine | None:
         """The store's engine; None before the History is attached."""
         return self._engine
+
+    def routed(self) -> bool:
+        """Whether this process's task writes go to the store's writer."""
+        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+        return self._engine is not None and self._board is not None and client.routes(self._engine.url.database)
 
     def writing(self) -> AbstractContextManager[Any]:
         """A block whose History writes on this thread land in one write transaction (`pinned.writing`); none before the
@@ -647,6 +685,8 @@ class TaskHistory:
         try:
             if created is None and self._by_writer(task, actor, events, head, comments):
                 return
+            if (judgement := _judging.get()) is not None:
+                judgement.judge_here()  # this process writes it, so no writer judges it
             recorder = lane_writes.recorder()
             with writing(engine) as db:  # the head, the row and the append are read and written under one lock
                 standing = rows.head(db, task)  # the store's write reads it no more
@@ -698,8 +738,9 @@ class TaskHistory:
         from starpulse.event_log.writer.writes import SaveTask  # noqa: PLC0415 -- same
 
         store, engine, board = self._store, self._engine, self._board
-        if store is None or engine is None or board is None or not client.routes(engine.url.database):
+        if store is None or engine is None or board is None or not self.routed():
             return False
+        judgement = _judging.get()
         with connected(engine) as db:  # the fold reads the machine's states on it, and writes nothing
             if (standing := rows.head(db, task)) is None:
                 raise Refused(f"{task} has no History, so it takes no write")
@@ -710,6 +751,8 @@ class TaskHistory:
             assert row is not None
             batch = events(row, lambda: row["plan_revisions"])
             if not batch:
+                if judgement is not None:
+                    judgement.judge_here()  # nothing is sent, so no writer judges it
                 return True
             new = [self._new(name, payload, actor) for name, payload in batch]
             store.check(new)
@@ -740,7 +783,7 @@ class TaskHistory:
         folded = folding[uuid][0]
         assert folded is not None
         archived = next((name == "Archived" for name, _ in batch if name in ("Archived", "Rehydrated")), None)
-        judged = _judging.get() or {"earlier": None, "after": None, "typed": {}, "ruleless": False}
+        judged = judgement.inputs if judgement else {"earlier": None, "after": None, "typed": {}, "ruleless": False}
         stamp = datetime.fromtimestamp(at, UTC).replace(tzinfo=None).isoformat(" ", "microseconds")
         write = SaveTask(
             board=board(),
@@ -769,11 +812,15 @@ class TaskHistory:
         except client.WriteInvalid as refusal:
             if refusal.code == "stale_version":
                 raise StaleVersion(str(refusal)) from refusal
+            if refusal.code == "rule_refused" and judgement is not None and judgement.pending:
+                raise RuleRefused(str(refusal), refusal.skill) from refusal  # worded as the verdict left to it
             raise Refused(f"{task}: {refusal}") from refusal
         if sent is None:  # no writer holds the store
             return False
         if "refused" in sent:
             raise wait_refusal(sent)
+        if judgement is not None and judgement.pending:
+            judgement.warnings = tuple(sent["warnings"])
         if write.moved:  # only a move makes the writer declare a state the board machine's held table lacks
             held_reads.drop(engine)
         return True
