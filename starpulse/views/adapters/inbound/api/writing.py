@@ -151,6 +151,17 @@ def returned(
     return writing(handle)
 
 
+def encoded(work: Callable[[Request], tuple[int, bytes]]) -> Callable[[Request], Awaitable[Response]]:
+    """`work`, which returns its status and a body already encoded, as a read's cards are, answered on a worker."""
+
+    def handle(request: Request) -> Response:
+        status, body = work(request)
+        write_steps.step("work")
+        return answer(request, body, status)
+
+    return writing(handle)
+
+
 def whole_body(handler: TaskWrite) -> Callable[[Request], object]:
     """`handler` over the client's address and the request's whole body."""
     return lambda request: handler(client(request), whole(request))

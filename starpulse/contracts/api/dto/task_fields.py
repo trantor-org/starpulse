@@ -152,7 +152,16 @@ class Changes(_Fields, total=False):
 
 
 @with_config(ConfigDict(extra="forbid"))
-class TaskChanges(Changes, total=False):
+class TaskEditsV1(Changes, total=False):
+    """What a `PATCH` of a task changes under `/api/v1`: an edit's fields, and the two states it sets once, which have no
+    etag. `DELETE` and `:undelete` archive and restore."""
+
+    completed: Literal[True]
+    retired: Literal[True]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class TaskChanges(TaskEditsV1, total=False):
     """What a `PATCH` of a task changes: an edit's fields, and the three states it sets once, which have no base."""
 
     archived: Annotated[
@@ -162,5 +171,3 @@ class TaskChanges(Changes, total=False):
             "false unarchives."
         ),
     ]
-    completed: Literal[True]
-    retired: Literal[True]

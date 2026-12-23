@@ -19,7 +19,7 @@ from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto import legacy_ask, legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
-from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, Title
+from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, TaskEditsV1, Title
 from starpulse.contracts.classification import Effort, Kind, Model, Priority, Size, TaskType, refuse_shape
 from starpulse.contracts.harness import Harness, SessionId, checked_session_ref
 from starpulse.contracts.routing import Level, cause
@@ -54,13 +54,15 @@ def _nonblank(value: str) -> str:
     return value
 
 
-def _unshaped(changes: TaskChanges) -> TaskChanges:
+def _unshaped[C: TaskEditsV1](changes: C) -> C:
     refuse_shape(changes.get("labels") or [])
     return changes
 
 
 #: A patch's changes, none of which sets a `kind-` or `size-` label: the fields hold them.
 PatchChanges = Annotated[TaskChanges, AfterValidator(_unshaped)]
+#: `PatchChanges` as `/api/v1` takes them.
+PatchChangesV1 = Annotated[TaskEditsV1, AfterValidator(_unshaped)]
 
 #: Text a write names that must hold something: a blank name is an error, not an absent one.
 NonBlank = Annotated[str, AfterValidator(_nonblank)]

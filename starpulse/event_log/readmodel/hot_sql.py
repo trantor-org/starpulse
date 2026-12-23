@@ -4,6 +4,7 @@ request builds and compiles no statement.
 The tests run each beside the SQLAlchemy statement it replaced, on a seeded store: the same rows, the same indexes.
 """
 
+import hashlib
 from collections import namedtuple
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
@@ -258,6 +259,64 @@ _FINISHED = (
     f'JOIN {_T} AS target ON target."id" = d."depends_on_task_id" WHERE d."task_id" = {_column("uuid")} '
     f'AND (target."archived_on" IS NOT NULL OR target."state_id" IS {_DONE})'
 )
+#: The columns of the fields a caller can edit; the lane, the holder, the freeze and what the board stamps are none.
+_EDITABLE = [
+    "title",
+    "type",
+    "priority",
+    "impact",
+    "urgency",
+    "tier",
+    "kind",
+    "size",
+    "model",
+    "effort",
+    "milestone_id",
+    "source",
+    "follows",
+    "caused_by",
+    "adr_needed",
+    "duplicate_search",
+    "duplicate_resolution",
+    "actor_memory",
+    "start_criteria",
+    "ask",
+    "description",
+    "plan",
+    "notes",
+    "final_summary",
+    "labels",
+    "references",
+    "documentation",
+    "modified_files",
+]
+
+
+def etag_of(editable: bytes) -> str:
+    """The `etag` of the editable fields `editable` holds, a row of `EDITABLE`."""
+    return hashlib.sha256(editable).hexdigest()[:16]
+
+
+def _owned(table: str, columns: str, order: str) -> str:
+    """Each of the Task's rows of `table`, its `columns` as one array, in `order`."""
+    rows = f'SELECT {columns} FROM "{table}" WHERE "task_id" = {_column("uuid")} ORDER BY {order}'
+    return f"(SELECT json_group_array(json_array({columns})) FROM ({rows}))"
+
+
+#: A Task's editable columns, criteria, dependencies and criterion waits as one JSON array, which `etag_of` hashes. A page hashes the
+#: rows after its one step: a function SQLite calls per row takes Python's lock for each, 130 ms a page on a busy server.
+EDITABLE = "json_array({})".format(
+    ", ".join(
+        (
+            *(_column(name) for name in _EDITABLE),
+            _owned(criteria.name, '"kind", "n", "text", "checked", "evidence"', '"kind", "n"'),
+            _owned(dependencies.name, '"depends_on_task_id"', '"depends_on_task_id"'),
+            dependency_needs(_column("uuid")),
+        )
+    )
+)
+EDITABLE_OF_KEY = f"SELECT CAST({EDITABLE} AS BLOB) FROM {_T} WHERE {_column('id')} = ?"
+
 #: The SQL of each scalar card field as JSON, read as `summary_agent`, `read_model_detail` and the `Task` resolvers draw it.
 #: An archived Task is never workable and draws no phase, a lane the machine lacks keeps its label, and a milestone is
 #: its key alone.
@@ -306,7 +365,7 @@ _OBJECTS: dict[str, Callable[[Shape], str]] = {
     "dependencies": _card_dependencies,
 }
 #: Every card field `page` writes; an object one takes a selection of fields its stored JSON holds.
-CARD_JSON = frozenset({*_PLAIN, *_OBJECTS})
+CARD_JSON = frozenset({*_PLAIN, *_OBJECTS, "etag"})  # `page` answers `etag` apart from the card
 
 
 #: A row of `page`: the card and its row parts.
@@ -508,7 +567,8 @@ def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) ->
     """The first `:limit` Tasks `selection` keeps past `after` (the last page's final `updated_on` and id) as one row, since
     the driver drops Python's lock around every row it steps: their cards' JSON texts joined by U+001E, which JSON text
     holds only escaped, as UTF-8 bytes no caller has to decode and encode again, and a JSON array of each one's row parts
-    with its `updated_on` last, both in one unspecified order.
+    with its `updated_on` last, both in one unspecified order, and in that order each one's `EDITABLE` joined as the
+    cards are, null when `shape` names no `etag`.
     Returns the SQL and the parameters it binds besides `since`, `attention`, `limit` and `done_params`."""
     where, params = _selected(selection)
     order = _column("id")
@@ -522,11 +582,13 @@ def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) ->
             params["after_at"] = stored(after[0])
         where.append(past)
         params["after"] = after[1]
-    card, columns = _card_row(shape)
+    card, columns = _card_row(tuple(field for field in shape if field[1] != "etag"))
+    hashed = any(name == "etag" for _, name, _ in shape)
+    editable = f"CAST(group_concat({EDITABLE}, char(30)) AS BLOB)" if hashed else "NULL"
     keys = f"SELECT {_column('id')} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order} LIMIT :limit"
     row = f"json_array({', '.join(columns)}, {_float(epoch_sql(at))})"  # whole: the order and the cursor
     return (
-        f"SELECT CAST(group_concat({card}, char(30)) AS BLOB), json_group_array({row}) "
+        f"SELECT CAST(group_concat({card}, char(30)) AS BLOB), json_group_array({row}), {editable} "
         f"FROM {_T} WHERE {_column('id')} IN ({keys})",
         params,
     )

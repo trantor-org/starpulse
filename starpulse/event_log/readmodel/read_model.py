@@ -258,14 +258,26 @@ class ReadModel:
                 "limit": limit,
                 **hot_sql.done_params(done),
             }
-            texts, held = db.exec_driver_sql(sql, params).one()
+            texts, held, editable = db.exec_driver_sql(sql, params).one()
         if not texts:
             return []
-        found = zip(from_json(held), texts.split(b"\x1e"), strict=True)
+        cards = texts.split(b"\x1e")
+        if editable is not None:
+            cards = [
+                b'%s,"etag":"%s"}' % (card[:-1], hot_sql.etag_of(fields).encode())
+                for card, fields in zip(cards, editable.split(b"\x1e"), strict=True)
+            ]
+        found = zip(from_json(held), cards, strict=True)
         ordered = sorted(found, key=lambda row: row[0][0])
         if selection.newest_first:
             ordered.sort(key=lambda row: row[0][-1], reverse=True)  # a stable sort: a tie stays in id order
         return [hot_sql.CardRow(card, *item[:-1]) for item, card in ordered]
+
+    def etag(self, task_id: str) -> str | None:
+        """The `etag` of the Task `task_id`, None when no row holds it."""
+        with self._reading() as db:
+            editable = db.exec_driver_sql(hot_sql.EDITABLE_OF_KEY, (task_id,)).scalar()
+        return None if editable is None else hot_sql.etag_of(editable)
 
     def count(self, done: str, since: float, selection: hot_sql.Selection) -> int:
         """How many Tasks `selection` keeps."""

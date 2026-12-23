@@ -46,7 +46,7 @@ SUMMARY_FIELDS = _fields(
 V1_FIELDS = _fields(
     "id=uuid key title state previousLane assignee milestoneId tier type size followsId source model effort labels "
     "dependencies createdOn=created enteredOn=entered updatedOn=updatedAt workable awaiting frozen startCriteria "
-    "pauseReason rel=relV1 stateTime completedOn=completeTime archivedOn=archiveTime",
+    "pauseReason rel=relV1 stateTime completedOn=completeTime archivedOn=archiveTime etag",
     dependencies=_fields("kind taskId criterion question source done"),
     frozen=_fields("by at reason"),
     awaiting=_fields("event pr"),
@@ -135,6 +135,10 @@ class SummaryMethods(ViewMethods):
     def summary_count(self, selection: Selection) -> int:
         """How many Tasks `selection` keeps."""
         return self._read_model.count(self._roles.done or "", self.done_since(), selection)
+
+    def etag(self, key: str) -> str | None:
+        """The `etag` of the Task keyed `key`, None when no row holds it."""
+        return self._read_model.etag(key)
 
     def uuids(self, keys: Collection[str]) -> dict[str, str]:
         """The UUID of each of the Tasks `keys` names, by key."""
