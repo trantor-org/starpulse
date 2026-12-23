@@ -31,10 +31,12 @@ def task_list(
     (`selection`, `page`, `held_fields`, `encode`). 422 for a pull or cursor the list does not take."""
     with phase("selection"):
         selection = selection_of(asked, feed, now)
+        # before the holders and rows are read: a change after it is replayed, none is missed. A count has none.
+        at = position() if asked.limit else 0
+        selection = _held(selection, asked, feed)
     if not asked.limit:
         return TaskCount(total=feed.summary_count(selection))
     after = _after(asked.cursor)
-    at = position()  # before the rows: a change after it is replayed, none is missed
     items, following = feed.summary_rows(selection, asked.limit, after, phase=phase)
     rows(len(items))
     with phase("encode"):
@@ -66,11 +68,12 @@ class TaskChanges:
         narrowed = (selection.archived, selection.completed, selection.shelved, selection.ids)
         live = all(each is None for each in narrowed)
         one = replace(selection, ids=[task], archived=False if live else selection.archived)
+        held = _held(one, self._asked, self._feed)
         if kind == "move":
-            if not self._feed.summary_count(one):
+            if not self._feed.summary_count(held):
                 return None
             return _change(position, task, self._event(task, data), b"null")
-        card = self._feed.summaries(one, 1)[0][1:-1]  # the one row of the array, empty when it holds none
+        card = self._feed.summaries(held, 1)[0][1:-1]  # the one row of the array, empty when it holds none
         if not card and self._narrowed and not (data["agent"] is None and self._left(one)):
             return None
         return _change(position, task, b"null", card or b"null")
@@ -78,7 +81,8 @@ class TaskChanges:
     def _left(self, one: Selection) -> bool:
         """Whether the filtered list held the Task that left the Board: judged without the state and pull request
         filters, as archiving moves the Task's state and drops its link from them."""
-        return bool(self._feed.summary_count(replace(one, archived=True, states=None, pull=None)))
+        gone = replace(one, archived=True, states=None, pull=None)
+        return bool(self._feed.summary_count(_held(gone, self._asked, self._feed)))
 
     def _event(self, task: str, data: dict) -> bytes:
         machine, trail = data["machine"], data["agent"]["trail"]
@@ -94,7 +98,16 @@ def _change(position: int, task: str, event: bytes, card: bytes) -> bytes:
     return b'{"position":%d,"id":%s,"event":%s,"card":%s}' % (position, to_json(task), event, card)
 
 
+def _held(selection: Selection, asked: TaskListRequest, feed: BoardFeed) -> Selection:
+    # Only its own Tasks' holders are matched: each costs a read of that session's files, and the Board keeps every
+    # holder it ever had.
+    if asked.assignee is None:
+        return selection
+    return replace(selection, holders=assignees_naming(feed.assignees(selection), asked.assignee))
+
+
 def selection_of(asked: TaskListRequest, feed: BoardFeed, now: float) -> Selection:
+    """Every filter of `asked` but `assignee`, which `_held` adds once the rest of the selection is settled."""
     pull = None
     if asked.pull is not None:
         if not (named := cited_pull(feed.changes, asked.pull)):
@@ -105,7 +118,6 @@ def selection_of(asked: TaskListRequest, feed: BoardFeed, now: float) -> Selecti
         states=None if asked.state is None else [feed.roles.keyed(state) for state in asked.state.split(",")],
         label=asked.label,
         milestone=asked.milestone,
-        holders=None if asked.assignee is None else assignees_naming(feed.assignees(), asked.assignee),
         source=asked.source,
         q=asked.q,
         pull=pull,

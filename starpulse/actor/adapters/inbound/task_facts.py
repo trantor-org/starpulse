@@ -5,7 +5,7 @@ import logging
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound.task_actor_shared import SETTLING, note_unsettled
+from starpulse.actor.adapters.inbound.task_actor_shared import _STARTED, SETTLING, note_unsettled
 from starpulse.actor.model.derivation import Roles, SessionEvent, StartFailure
 from starpulse.board.model.writes import HELD, LaneRequest
 from starpulse.machine_engine.adapters.machine_loader import DEFAULT_SLE
@@ -273,6 +273,9 @@ class ActorFacts:
 
     def wait_ended(self, name: str) -> bool:
         return self._actor._memory.has(name, "awaited")
+
+    def starting(self, name: str) -> bool:
+        return self._actor._deadlines.due(_STARTED + name) is not None
 
     def refusal(self, name: str) -> str:
         return self._actor._memory.of(name).get("refused") or ""

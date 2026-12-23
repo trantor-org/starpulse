@@ -46,7 +46,11 @@ class DeadlinesMixin:
             self.reads.lapsed(name)
             return
         if name.startswith(_STARTED):
-            self._resume_unstarted(name.removeprefix(_STARTED))
+            task = name.removeprefix(_STARTED)
+            self._resume_unstarted(task)
+            with self._lock:  # a loss held back while the start could still arrive is answered now
+                if self._memory.has(task, "lost"):
+                    self.touch([TaskTouched(task, Trigger.ON_IDLE, "holder lost")])
             return
         if name.startswith(_RESTARTED):
             self._restart_unstarted(name.removeprefix(_RESTARTED))

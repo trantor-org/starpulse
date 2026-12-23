@@ -189,6 +189,8 @@ class RestartMixin:
         bound has passed, unless a session started meanwhile; None then. One refused because another session holds the
         task parks nothing; False then. Any other failure parks a task still In Progress (`_fail_start`) naming why
         after `before`; False then. The session it starts names `cause` as why."""
+        # armed before the call, which can outlast a settle: a start on its way is not one that never came
+        self._deadlines.arm(_STARTED + name, self._wall() + shared._START_BOUND_S)
         try:
             with self._caused(name, cause):
                 self._idle(name, "resume")
@@ -221,7 +223,6 @@ class RestartMixin:
                             unstarted=True,
                         )
             return False
-        self._deadlines.arm(_STARTED + name, self._wall() + shared._START_BOUND_S)
         return True
 
     def _restarted(self: TaskActor, name: str, agent: dict[str, Any], before: str) -> bool:
