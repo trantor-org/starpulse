@@ -2,9 +2,11 @@
 JetStream consumer."""
 
 import argparse
+import threading
 from collections.abc import Mapping
 from contextlib import closing, suppress
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 from starpulse.bridge.publisher import Publisher, Unavailable
@@ -22,6 +24,9 @@ lazy from starpulse.bridge.consumers import Consumers
 lazy from starpulse.event_log import claude_sessions
 lazy from starpulse.runtime.config import ConfigError, load
 lazy from starpulse.sessions.adapters.outbound import claude_code_notify
+
+#: How long a line waits for its session's running process to register its inbox.
+_REGISTRATION_WAIT_S = 30.0
 
 __all__ = ["register", "subscribed"]
 
@@ -65,23 +70,48 @@ def routed(session: str, config: Path | None = None) -> bool:
 
 
 def post_line(session: str, text: str, records: Path, config: Path | None = None) -> bool:
-    """Post `text` to the inbox `session` registered for delivery, as the bridge's notifier does, at the socket its
-    process holds now by the harness's process records in `records`; False when it registered none, the config is
-    unreadable, or the socket refuses the line."""
+    """Post `text` to the inbox `session` registered for delivery, at the socket its process holds now by the harness's
+    process records in `records`; False when no registration names that socket, the config is unreadable, or the socket
+    refuses the line."""
     found = discover(config)
     try:
         settings = bridge_settings(found)
     except OSError, ValueError:
         return False
-    registration = _registry(found, settings.sessions_dir if found else None).get(token(session))
+    registry = _registry(found, settings.sessions_dir if found else None)
+    registration = _current_registration(settings, registry, session, records)
     if registration is None:
         return False
-    sock = claude_sessions.live_socket(records)(session) or registration.socket
     try:
-        claude_code_notify.post_inbox(sock, registration.token, claude_code_notify.attested(text))
+        claude_code_notify.post_inbox(registration.socket, registration.token, claude_code_notify.attested(text))
     except OSError:
         return False
     return True
+
+
+def _current_registration(settings: Any, registry: Registry, session: str, records: Path) -> Registration | None:
+    socket = claude_sessions.live_socket(records)(session)
+
+    def current() -> Registration | None:
+        held = registry.get(token(session))
+        return held if held and socket in (None, held.socket) else None
+
+    if socket is None or current():
+        return current()
+    # A process just launched is in the records before its hook registers it: the registry holds an earlier process's
+    # token, or none, until the registration that signals the wake.
+    registered = threading.Event()
+    with suppress(Unavailable, OSError):
+        link = Publisher(
+            f"nats://127.0.0.1:{settings.port}", f"starpulse-{settings.board}", stream_subjects(settings.board)
+        )
+        with closing(link):
+            link.listen(wake_subject(settings.board), registered.set)
+            link.run(link.attach)
+            give_up = monotonic() + _REGISTRATION_WAIT_S
+            while not current() and registered.wait(give_up - monotonic()):
+                registered.clear()
+    return current()
 
 
 def _register(args: argparse.Namespace, environ: Mapping[str, str]) -> bool:
