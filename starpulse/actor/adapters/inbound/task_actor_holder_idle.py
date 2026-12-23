@@ -108,7 +108,7 @@ class HolderIdleMixin:
         self._count_answer(name)
 
     def _count_answer(self: TaskActor, name: str) -> None:
-        # the operator's answer is the holder's one try at this progress: an idle settle after it parks, never nudges
+        # the operator's answer is the holder's one try at this progress: its silence after it draws no nudge
         with self._lock:
             if agent := self._feed.task(name, lean=True):
                 self._count_nudge(name, self._nudge_key(agent))
@@ -144,27 +144,23 @@ class HolderIdleMixin:
             if not any(same_session(holder, each) for each in finders_of(self._memory.of(owner)[INCIDENT_LABEL]))
         ]
 
-    def _still_idle(self: TaskActor, name: str, lane: str) -> bool:
-        # read again after the confirm: the holder may have woken, or the task left `lane`, while it ran
+    def _answer_idle(self: TaskActor, name: str, idle: derivation.IdleAnswer) -> bool:
+        """Answer the idle holder of `name`: on `idle.wake`, send it its next step and count that at its progress, else
+        send nothing. False while the holder is busy (`confirm` raises), when the settle is answered again once it is
+        not. The wake of an ended wait restarts the count."""
+        self._memory.keep(name, busy=None)
         if not self._confirmed(name):
-            return False
-        now = self._feed.task(name, lean=True)
-        return bool(now) and now["state"] == lane and not self._woke(name)
-
-    def _nudge_idle(self: TaskActor, name: str, key: tuple[Any, ...], opened: bool, wait_ended: bool) -> bool:
-        """Nudge the idle holder of `name` once at progress `key`, its message naming the open criteria or its next step; False
-        while the holder is busy (`confirm` raises), when the settle is answered again once it is not. The wake of an
-        ended wait restarts the count."""
-        self._memory.keep(name, awaited=None, resume_held=None, unreachable=None, busy=None)
-        if wait_ended:
-            self._memory.keep(name, resumes=self._memory.tally(key, 0))
-        if not self._confirmed(name):
-            return False
+            return False  # the ended wait stays kept: it is what the settle answered once idle wakes on
+        if not idle.wake:
+            return True
+        self._memory.keep(name, awaited=None, resume_held=None, unreachable=None)
+        if idle.wait_ended:
+            self._memory.keep(name, resumes=self._memory.tally(idle.key, 0))
         if refusal := self._memory.of(name).get("refused"):
             latest = (self._comments({"id": name}) or [""])[-1].strip()
-            if not opened and latest != refusal:
+            if not idle.opened and latest != refusal:
                 self._apply(name, {}, refusal)  # the nudge reads the latest comment: make the refusal the latest
-        self._send_nudge(name, lambda: self._count_nudge(name, key))
+        self._send_nudge(name, lambda: self._count_nudge(name, idle.key))
         return True
 
     def _hear_silence(self: TaskActor, name: str) -> None:

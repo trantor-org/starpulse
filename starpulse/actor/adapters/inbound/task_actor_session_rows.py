@@ -209,7 +209,6 @@ class SessionRowsMixin:
             self.session_moved(name, event, at)
         if event not in _ROW_EVENTS or not record:
             return
-        merged = event == derivation.SESSION_SETTLED and not waiting and self._merged_on_forge(name)
         with self._lock, self._memory.batched():
             kept = self._memory.of(name)
             if event == derivation.SESSION_SETTLED:
@@ -243,8 +242,7 @@ class SessionRowsMixin:
             settled = (
                 event == derivation.SESSION_SETTLED and not waiting
             )  # a waiting holder works on: it closes nothing
-            if not merged:  # the forge posted a merge: its event derives the task, which a park now would pre-empt
-                self._touch_session(name, Trigger.ON_IDLE, event, settled=settled)
+            self._touch_session(name, Trigger.ON_IDLE, event, settled=settled)
 
     def _touch_session(self: TaskActor, name: str, trigger: Trigger, reason: str, settled: bool) -> None:
         """Touch `name` for a session event, as its holder's settle when `settled`, the holder is not awake and nothing is
@@ -313,12 +311,12 @@ class SessionRowsMixin:
             if (held := derivation.settled_idle(self._port, agent)) is None:
                 self._unsend_row(name, "settled_idle")
                 return  # it stopped qualifying while queued
-            evidence = held[0]  # the nudge and its count are for the progress the task has now
+            idle: derivation.IdleAnswer = held[0]  # its wake counts at the progress the task has now
             before = self._memory.of(name).get("settle_answered")
-            # before the nudge counts: its count is no second settle
-            self._memory.keep(name, settle_answered=[evidence[0], evidence[4]])
-        nudged = self._nudge_idle(name, evidence[1], evidence[2], evidence[3])
-        if not nudged:
+            # before the wake counts: its count is no second settle
+            self._memory.keep(name, settle_answered=[idle.seq, idle.at])
+        answered = self._answer_idle(name, idle)
+        if not answered:
             with self._lock:
                 self._memory.keep(name, settle_answered=before)
                 self._unsend_row(name, "settled_idle")  # busy: the settle is answered again once it is not

@@ -72,8 +72,8 @@ SESSION_ENDED = "SESSION_ENDED"
 SESSION_REPLACED = "SESSION_REPLACED"
 SESSION_DISPATCHED = "SESSION_DISPATCHED"
 SESSION_SETTLED = "SESSION_SETTLED"
-#: The nudges a task's holder is owed at one progress: after it, an idle settle with no progress parks the task.
-ONE_NUDGE = 1
+#: The resumes or wakes a task's holder is owed at one progress: a loss after it parks the task.
+ONE_RESUME = 1
 #: Resumes a working holder gets in one phase with no phase-final event before its next loss parks the task, however
 #: much progress each session made, so a holder that keeps ending mid-phase is bounded.
 PHASE_RESUMES = 3
@@ -192,7 +192,6 @@ class TaskFacts(Protocol):
     def wait_ended(self, name: str) -> bool: ...
     def starting(self, name: str) -> bool: ...
     def refusal(self, name: str) -> str: ...
-    def asking(self, name: str) -> bool: ...
     def nudged_at(self, name: str) -> float | None: ...
     def fault_seen(self, agent: Agent) -> str: ...
     def journal(self, name: str, text: str, warning: bool = False) -> None: ...
@@ -1244,14 +1243,26 @@ def failed_start_board(facts: TaskFacts, agent: Agent) -> Held:
 
 
 class Settle(NamedTuple):
-    """An idle settle of a holder: its event, the criteria still open, the key its nudge is counted at, and how many
-    nudges it has had at that key (none when an awaited event ended since)."""
+    """An idle settle of a holder: its event, the criteria still open, the key a wake is counted at, whether an awaited
+    event ended since, and whether an answer or a move brought the task back."""
 
     seen: SessionEvent
     opened: list[tuple[int, str]]
     key: tuple[Any, ...]
-    count: int
     wait_ended: bool
+    returned: bool
+
+
+class IdleAnswer(NamedTuple):
+    """What answering an idle settle needs: the settle (`seq`, `at`), the key a wake is counted at, what is open, and
+    whether it wakes the holder at all."""
+
+    seq: int
+    key: tuple[Any, ...]
+    opened: bool
+    wait_ended: bool
+    at: float
+    wake: bool
 
 
 def _decided(agent: Agent, opened: list[tuple[int, str]]) -> bool:
@@ -1284,7 +1295,7 @@ def refusal_spent(refused_at: float) -> StartFailure:
 def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
     """The settle of a working task's holder that is idle (ADR The Task Actor Is the One Owner of an Idle Task Holder): its
     session settled with no event awaited and no answer sent since, and no lifecycle rule takes the task. A settle an
-    awaited event holds is not idle, and the settle after the wait ended is counted afresh."""
+    awaited event holds is not idle."""
     name, roles, visit = agent["id"], facts.roles, entered(agent)
     if agent["state"] == roles.working and facts.awake(name) and facts.wait_ended(name):
         facts.forget_nudges(name)  # the wait it settled on ended with its holder at work: that holder settles anew
@@ -1320,9 +1331,7 @@ def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
         return None  # the answer and the final summary end a decide task whose criteria are all met
     if facts.ended_unproved(agent) is False:
         return None  # a lifecycle rule takes it, or a merge GitHub has not timed settles on its next read
-    key = facts.nudge_key(agent)
-    wait_ended = facts.wait_ended(name)
-    return Settle(seen, opened, key, 0 if wait_ended else facts.resumes(name, key), wait_ended)
+    return Settle(seen, opened, facts.nudge_key(agent), facts.wait_ended(name), returned)
 
 
 class Lost(NamedTuple):
@@ -1427,7 +1436,7 @@ def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
     key = _resume_key(agent, progress, opened, operators)
     count = 0 if rebooted else facts.resumes(name, key)
     spent = _phase_spent(facts, agent, operators or rebooted)
-    if count >= ONE_NUDGE:
+    if count >= ONE_RESUME:
         if operators:
             return None
         spent = StartFailure(SPENT_RESUME, "keeps ending")
@@ -1476,11 +1485,13 @@ def session_open(facts: TaskFacts, agent: Agent) -> Held:
 
 
 def settled_idle(facts: TaskFacts, agent: Agent) -> Held:
-    """The holder settled idle and has had no nudge at this progress: it is nudged, once."""
+    """The holder settled idle: the settle is answered once. Only an ended wait, or an answer or a move that brought
+    the task back, wakes it; any other idle holder was told by its refused stop (`TaskActor.turn_end`)."""
     settle = settle_of(facts, agent)
-    if settle is None or settle.count >= ONE_NUDGE:
+    if settle is None:
         return None
-    return (settle.seen.seq, settle.key, bool(settle.opened), settle.wait_ended, settle.seen.at), ""
+    seen, wake = settle.seen, settle.wait_ended or settle.returned
+    return IdleAnswer(seen.seq, settle.key, bool(settle.opened), settle.wait_ended, seen.at, wake), ""
 
 
 def stalled(facts: TaskFacts, name: str, since: str) -> str:
@@ -1490,20 +1501,9 @@ def stalled(facts: TaskFacts, name: str, since: str) -> str:
     return f"{SPENT_NUDGE}{sent}: {since}"
 
 
-def settled_idle_spent(facts: TaskFacts, agent: Agent) -> Held:
-    """The holder settled idle again after its one nudge with no progress: the task is parked in Needs attention."""
-    settle = settle_of(facts, agent)
-    if settle is None or settle.count < ONE_NUDGE or facts.asking(agent["id"]):
-        return None
-    if unmet(facts, agent):
-        return None  # it waits on a dependency, whose finish is its next event
-    failure = nudge_spent(facts, agent, settle.opened)
-    return (settle.seen.seq, settle.key, settle.seen.at), park_ask(facts, agent, failure)
-
-
 def nudge_spent(facts: TaskFacts, agent: Agent, opened: list[tuple[int, str]]) -> StartFailure:
-    """The failure of a holder idle after its one nudge: it names the nudge, when it was sent, that no progress followed
-    and a standing Review refusal."""
+    """The failure of a holder silent after its one nudge: it names the nudge, when it was sent, that no progress
+    followed and a standing Review refusal."""
     name = agent["id"]
     refusal = facts.refusal(name)
     refused = f". {refusal}" if refusal else ""
@@ -1558,7 +1558,6 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "session_lost": session_lost,
     "session_lost_spent": session_lost_spent,
     "settled_idle": settled_idle,
-    "settled_idle_spent": settled_idle_spent,
     "start_failed": failed_start,
     "start_failed_board": failed_start_board,
 }

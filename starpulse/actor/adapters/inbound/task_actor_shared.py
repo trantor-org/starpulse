@@ -90,8 +90,8 @@ CATCHING: ContextVar[frozenset[str]] = ContextVar("catching", default=frozenset(
 BLOCKED: ContextVar[set[str] | None] = ContextVar("blocked", default=None)
 #: The task whose session settle is deriving it: its answered ask closes a checked task with no pull request left.
 SETTLING: ContextVar[str] = ContextVar("settling", default="")
-#: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention: an
-#: idle holder gets one nudge, whatever it has left, and a lost one one resume.
+#: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention: a
+#: silent holder gets one nudge, whatever it has left, and a lost one one resume.
 _ONE_TRY = 1
 #: Seconds a dispatched or resumed session has to report its start; a healthy dispatch reports within seconds.
 _START_BOUND_S = 300.0

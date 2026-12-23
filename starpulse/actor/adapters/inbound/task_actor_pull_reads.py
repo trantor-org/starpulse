@@ -3,13 +3,12 @@
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound.task_actor_shared import _ONE_TRY, BOARD, HOLDER_RESUME, _run_left, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import BOARD, HOLDER_RESUME, _run_left, logger
 from starpulse.actor.model import derivation
 from starpulse.actor.model.derivation import TERMINAL
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.history.adapters.outbound import sieve
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
-from starpulse.pulls.ports.forge import ForgeReads
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -31,11 +30,7 @@ class PullReadsMixin:
         store: PullStore,
         awaits: Sequence[str],
         owner_source: str,
-        forge: ForgeReads | None,
     ) -> None:
-        #: The forge's verdicts on a pull request now, asked once before an idle settle parks a task on one the store still
-        #: holds open.
-        self._forge = forge
         self._owner_source = owner_source
         #: The machines whose unfinished placement of a task holds its settled session (`awaits`).
         self._awaiting = tuple(awaits)
@@ -170,29 +165,6 @@ class PullReadsMixin:
         """The head of each own pull request of the task the store holds."""
         records = {url: self._record(url) for url in self._own_prs(agent)}
         return {url: record["verdict"]["head"] for url, record in records.items() if record}
-
-    def _merged_on_forge(self: TaskActor, name: str) -> bool:
-        """Before the settle that would park `name`, ask the forge whether a ready pull request of its own merged, as
-        GitHub can first send the `closed` delivery minutes after the merge, and say whether one did. The forge posts the
-        merge as its event, whose projection derives the task, so the settle parks nothing. A failed read says nothing."""
-        with self._lock:
-            agent = self._feed.task(name, lean=True)
-            if self._forge is None or not agent:
-                return False
-            _, count = self._memory.resumes(name, self._nudge_key(agent))
-            if count < _ONE_TRY:
-                return False
-            records = [self._record(url) for url in self._own_prs(agent)]
-        merged = False
-        for record in records:
-            if not record or record["state"] != "OPEN" or record["verdict"]["draft"]:
-                continue
-            repo, number = record["repo"], record["number"]
-            try:
-                merged |= self._forge.verdicts(repo, number).state == "merged"
-            except Exception as error:
-                logger.warning("task actor: cannot read whether %s#%s merged: %s", repo, number, error)
-        return merged
 
     def _progress(self: TaskActor, agent: dict[str, Any]) -> tuple[Any, ...]:
         """What a task's progress reads: each submachine placement and the time of its last step, and the head of each own
