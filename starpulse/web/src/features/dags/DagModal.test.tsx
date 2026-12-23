@@ -7,12 +7,33 @@ import { Dags } from "./Dags";
 import type { Dag, DagStep, Machine, RunStatus } from "../../api";
 import type { DagData } from "./dagsModel";
 
-const step = (name: string, depends: string[] = [], status: RunStatus = "succeeded", kind?: string): DagStep => ({ name, depends, status, kind: kind ?? null, precondition: null, lock: null, last: [] });
+const step = (name: string, depends: string[] = [], status: RunStatus = "succeeded", kind?: string): DagStep => ({
+  name,
+  depends,
+  status,
+  kind: kind ?? null,
+  precondition: null,
+  lock: null,
+  last: [],
+});
 const dag = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => ({
-  name, status, runId: "run-abc", startedAt: "1970-01-01T00:09:00Z", finishedAt: "1970-01-01T00:10:00Z", schedule: [], rerun: null, startUrl: "", steps: [step("scan"), step("fix", ["scan"], "succeeded", "agent")], pool: "runs/main", ...over,
+  name,
+  status,
+  runId: "run-abc",
+  startedAt: "1970-01-01T00:09:00Z",
+  finishedAt: "1970-01-01T00:10:00Z",
+  schedule: [],
+  rerun: null,
+  startUrl: "",
+  steps: [step("scan"), step("fix", ["scan"], "succeeded", "agent")],
+  pool: "runs/main",
+  ...over,
 });
 const board: Machine = {
-  states: [{ id: "ready", name: "Ready", initial: false, final: false }, { id: "review", name: "Review", initial: false, final: false }],
+  states: [
+    { id: "ready", name: "Ready", initial: false, final: false },
+    { id: "review", name: "Review", initial: false, final: false },
+  ],
   transitions: [{ source: "ready", target: "review", event: "pr_opened" }],
   writers: { pr_opened: [{ actor: "runs/pr-watch", trigger: "schedule" }] },
 };
@@ -22,9 +43,32 @@ const spec: JobsSpec = {
   dags: [
     dag("runs/pr-watch", "succeeded", { startUrl: "http://runner.test/pr-watch" }),
     dag("runs/triage", "failed", { steps: [step("scan"), step("fix", ["scan"], "failed")] }),
-    dag("runs/deploy", "succeeded", { runId: "", startUrl: "http://runner.test/deploy", active: [{ runId: "r1", url: "http://runner.test/run/r1", status: "running", startedAt: "1970-01-01T00:55:00Z", step: "fix", stepStartedAt: "", steps: { scan: "succeeded", fix: "running" } }] }),
+    dag("runs/deploy", "succeeded", {
+      runId: "",
+      startUrl: "http://runner.test/deploy",
+      active: [
+        {
+          runId: "r1",
+          url: "http://runner.test/run/r1",
+          status: "running",
+          startedAt: "1970-01-01T00:55:00Z",
+          step: "fix",
+          stepStartedAt: "",
+          steps: { scan: "succeeded", fix: "running" },
+        },
+      ],
+    }),
     dag("runs/never", "not_started", { runId: "", startedAt: "", finishedAt: "", pool: "" }),
-    dag("runs/fanout", "succeeded", { steps: [step("clone"), ...fan, step("report", fan.map((s) => s.name))] }),
+    dag("runs/fanout", "succeeded", {
+      steps: [
+        step("clone"),
+        ...fan,
+        step(
+          "report",
+          fan.map((s) => s.name),
+        ),
+      ],
+    }),
   ],
   domains: [
     { name: "Board", dags: [{ name: "runs/pr-watch" }, { name: "runs/triage" }, { name: "runs/fanout" }] },
@@ -33,19 +77,42 @@ const spec: JobsSpec = {
   pools: [{ name: "runs/main", cap: 2, running: 1, queued: 0 }],
   cues: [{ dag: "runs/pr-watch", event: "task_ready", state: "ready", on: "a push to main" }],
   flows: [{ name: "board", machine: board }],
-  detail: { "runs/deploy": { runs: [{ key: "r1", status: "running", line: "", url: "http://runner.test/run/r1", live: true, startedAt: 3300, endedAt: null }] } },
+  detail: {
+    "runs/deploy": {
+      runs: [
+        {
+          key: "r1",
+          status: "running",
+          line: "",
+          url: "http://runner.test/run/r1",
+          live: true,
+          startedAt: 3300,
+          endedAt: null,
+        },
+      ],
+    },
+  },
 };
 const data = jobsData(spec);
 const withDags = (dags: Dag[]) => jobsData({ ...spec, dags });
 
 let host: HTMLDivElement, root: Root;
-const draw = async () => { await act(async () => root.render(<Dags data={data} />)); };
+const draw = async () => {
+  await act(async () => root.render(<Dags data={data} />));
+};
 const q = <T extends Element>(sel: string) => host.querySelector<T>(sel)!;
 const all = (sel: string) => [...host.querySelectorAll<HTMLElement>(sel)];
 const row = (n: string) => all("#stage .drow").find((r) => r.querySelector(".nm")!.textContent === n)!;
-const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
-const key = (target: EventTarget, k: string) => act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
-const cells = () => Object.fromEntries(all(".dgm table tr").map((tr) => [tr.children[0].textContent, tr.children[1].textContent]));
+const click = (el: Element) =>
+  act(async () => {
+    (el as HTMLElement).click();
+  });
+const key = (target: EventTarget, k: string) =>
+  act(async () => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+  });
+const cells = () =>
+  Object.fromEntries(all(".dgm table tr").map((tr) => [tr.children[0].textContent, tr.children[1].textContent]));
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -106,7 +173,11 @@ describe("opening a DAG's modal", () => {
     await draw();
     await click(row("fanout"));
     const chart = q("svg.dstrip.big");
-    const xs = new Set([...chart.querySelectorAll("text")].filter((t) => t.textContent!.startsWith("check-")).map((t) => t.getAttribute("x")));
+    const xs = new Set(
+      [...chart.querySelectorAll("text")]
+        .filter((t) => t.textContent!.startsWith("check-"))
+        .map((t) => t.getAttribute("x")),
+    );
 
     expect(chart.querySelectorAll("text")).toHaveLength(10);
     expect(xs.size).toBe(2);
@@ -137,9 +208,15 @@ describe("opening a DAG's modal", () => {
   it("lists every Board tie with its note, and says so when a DAG has none", async () => {
     await draw();
     await click(row("pr-watch"));
-    const ties = all(".dgm .tierow").map((t) => [t.querySelector(".tie")!.textContent, t.querySelector(".k")!.textContent]);
+    const ties = all(".dgm .tierow").map((t) => [
+      t.querySelector(".tie")!.textContent,
+      t.querySelector(".k")!.textContent,
+    ]);
 
-    expect(ties).toEqual([["⇢ on task_ready", "a push to main; the task lands in Ready"], ["⇢ writes Review", "pr_opened: Ready → Review"]]);
+    expect(ties).toEqual([
+      ["⇢ on task_ready", "a push to main; the task lands in Ready"],
+      ["⇢ writes Review", "pr_opened: Ready → Review"],
+    ]);
     await key(document, "Escape");
     await click(row("triage"));
     expect(q(".dgm .sec:last-of-type").textContent).toContain("No Board tie");
@@ -150,7 +227,15 @@ describe("the modal's footer links to the runner", () => {
   const foot = () => all(".dgm .tvfoot a").map((a) => [a.textContent, a.getAttribute("href")]);
 
   it("has only Run in <runner> for a job that never ran", async () => {
-    await act(async () => root.render(<Dags data={withDags(spec.dags.map((d) => (d.name === "runs/never" ? { ...d, startUrl: "http://runner.test/never" } : d)))} />));
+    await act(async () =>
+      root.render(
+        <Dags
+          data={withDags(
+            spec.dags.map((d) => (d.name === "runs/never" ? { ...d, startUrl: "http://runner.test/never" } : d)),
+          )}
+        />,
+      ),
+    );
     await click(row("never"));
     expect(foot()).toEqual([["Run in Runs ↗", "http://runner.test/never"]]);
     expect(all(".dgm .tvfoot button")).toEqual([]);
@@ -159,7 +244,10 @@ describe("the modal's footer links to the runner", () => {
   it("adds Open run for a job with a run on its runner", async () => {
     await draw();
     await click(row("deploy"));
-    expect(foot()).toEqual([["Run in Runs ↗", "http://runner.test/deploy"], ["Open run ↗", "http://runner.test/run/r1"]]);
+    expect(foot()).toEqual([
+      ["Run in Runs ↗", "http://runner.test/deploy"],
+      ["Open run ↗", "http://runner.test/run/r1"],
+    ]);
     expect(all(".dgm .tvfoot a").map((a) => a.getAttribute("target"))).toEqual(["_blank", "_blank"]);
   });
 
@@ -175,7 +263,10 @@ describe("the modal's read of the job", () => {
     const pending: ((r: Response) => void)[] = [];
     const read = vi.fn((_url: string) => new Promise<Response>((done) => pending.push(done)));
     vi.stubGlobal("fetch", read);
-    return { urls: () => read.mock.calls.map((c) => c[0]), answer: (body: unknown) => act(async () => pending.shift()!(Response.json(body))) };
+    return {
+      urls: () => read.mock.calls.map((c) => c[0]),
+      answer: (body: unknown) => act(async () => pending.shift()!(Response.json(body))),
+    };
   };
 
   it("draws the title before GET /api/jobs/{name} answers, and makes exactly that one read", async () => {
@@ -198,7 +289,13 @@ describe("the modal's read of the job", () => {
     await click(row("pr-watch"));
     await server.answer({ ...jobBody(spec, "runs/pr-watch"), p95Seconds: 90 });
 
-    await act(async () => root.render(<Dags data={withDags(spec.dags.map((d) => (d.name === "runs/pr-watch" ? { ...d, status: "failed" as const } : d)))} />));
+    await act(async () =>
+      root.render(
+        <Dags
+          data={withDags(spec.dags.map((d) => (d.name === "runs/pr-watch" ? { ...d, status: "failed" as const } : d)))}
+        />,
+      ),
+    );
 
     expect(server.urls()).toEqual(["/api/jobs/runs/pr-watch", "/api/jobs/runs/pr-watch"]);
     expect(cells().duration).toBe("p95 1m 30s");
@@ -206,7 +303,13 @@ describe("the modal's read of the job", () => {
 
   it("says the runs could not be read once the read is refused, not while it is pending", async () => {
     let refuse!: () => void;
-    vi.stubGlobal("fetch", () => new Promise<Response>((done) => { refuse = () => done(new Response("", { status: 500 })); }));
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise<Response>((done) => {
+          refuse = () => done(new Response("", { status: 500 }));
+        }),
+    );
     await draw();
     await click(row("pr-watch"));
     expect(q(".dgm").textContent).not.toContain("Could not read");
@@ -243,12 +346,18 @@ describe("a DAG modal's step history and rerun safety", () => {
   const withSteps = (name: string, steps: DagStep[], over: Partial<Dag> = {}) => {
     return withDags(spec.dags.map((x) => (x.name === name ? { ...x, steps, ...over } : x)));
   };
-  const drawWith = async (d: DagData, name: string) => { await act(async () => root.render(<Dags data={d} />)); await click(row(name)); };
+  const drawWith = async (d: DagData, name: string) => {
+    await act(async () => root.render(<Dags data={d} />));
+    await click(row(name));
+  };
   const hist = () => all(".dgm .hist li");
   const marks = (li: Element) => [...li.querySelectorAll<HTMLElement>(".runs i")].map((i) => i.className);
 
   it("draws one line per step, newest outcome last, with an empty slot for a run not yet made", async () => {
-    const steps: DagStep[] = [{ ...step("scan"), last: ["failed", "succeeded", "succeeded"] }, { ...step("fix", ["scan"], "succeeded", "agent"), last: [] }];
+    const steps: DagStep[] = [
+      { ...step("scan"), last: ["failed", "succeeded", "succeeded"] },
+      { ...step("fix", ["scan"], "succeeded", "agent"), last: [] },
+    ];
     await drawWith(withSteps("runs/pr-watch", steps), "pr-watch");
 
     expect(hist().map((li) => li.querySelector(".nm")!.textContent)).toEqual(["scan", "fix"]);
@@ -257,13 +366,19 @@ describe("a DAG modal's step history and rerun safety", () => {
   });
 
   it("names a job's step by what follows the job's name in the chart and the history, the full name in its tooltip", async () => {
-    const steps: DagStep[] = [step("Build the release directory"), step("Build the release directory / Set up job", ["Build the release directory"])];
+    const steps: DagStep[] = [
+      step("Build the release directory"),
+      step("Build the release directory / Set up job", ["Build the release directory"]),
+    ];
     await drawWith(withSteps("runs/pr-watch", steps), "pr-watch");
 
     const star = all(".dgm .chart g.sd")[1];
     expect(star.querySelector("text")!.textContent).toBe("Set up job");
     expect(star.querySelector("title")!.textContent).toMatch(/^Build the release directory \/ Set up job: /);
-    expect(hist().map((li) => li.querySelector(".nm")!.textContent)).toEqual(["Build the release directory", "Set up job"]);
+    expect(hist().map((li) => li.querySelector(".nm")!.textContent)).toEqual([
+      "Build the release directory",
+      "Set up job",
+    ]);
     expect(hist()[1].querySelector(".nm")!.getAttribute("title")).toBe("Build the release directory / Set up job");
     expect(hist()[1].classList.contains("sub")).toBe(true);
   });
@@ -278,13 +393,22 @@ describe("a DAG modal's step history and rerun safety", () => {
 
   it("states the declared rerun safety in the header, and nothing for an undeclared DAG", async () => {
     const header = () => q(".dgm .tvhead .rerun")?.textContent;
-    await drawWith(withSteps("runs/pr-watch", spec.dags[0].steps, { rerun: { key: "delivery id", repeats: null, step: null } }), "pr-watch");
+    await drawWith(
+      withSteps("runs/pr-watch", spec.dags[0].steps, { rerun: { key: "delivery id", repeats: null, step: null } }),
+      "pr-watch",
+    );
     expect(header()).toBe("once per delivery id");
     await key(document, "Escape");
-    await drawWith(withSteps("runs/pr-watch", spec.dags[0].steps, { rerun: { key: null, repeats: null, step: null } }), "pr-watch");
+    await drawWith(
+      withSteps("runs/pr-watch", spec.dags[0].steps, { rerun: { key: null, repeats: null, step: null } }),
+      "pr-watch",
+    );
     expect(header()).toBe("safe to rerun");
     await key(document, "Escape");
-    await drawWith(withSteps("runs/pr-watch", spec.dags[0].steps, { rerun: { key: null, repeats: "pages again", step: "fix" } }), "pr-watch");
+    await drawWith(
+      withSteps("runs/pr-watch", spec.dags[0].steps, { rerun: { key: null, repeats: "pages again", step: "fix" } }),
+      "pr-watch",
+    );
     expect(header()).toBe("repeats on rerun · pages again");
     await key(document, "Escape");
     await drawWith(data, "pr-watch");
@@ -292,8 +416,14 @@ describe("a DAG modal's step history and rerun safety", () => {
   });
 
   it("notes a repeating step, a precondition and a lock on the step's line", async () => {
-    const steps = [{ ...step("scan"), precondition: "$CI == 1", lock: "deploy" }, step("fix", ["scan"], "succeeded", "agent")];
-    await drawWith(withSteps("runs/pr-watch", steps, { rerun: { key: null, repeats: "pages again", step: "fix" } }), "pr-watch");
+    const steps = [
+      { ...step("scan"), precondition: "$CI == 1", lock: "deploy" },
+      step("fix", ["scan"], "succeeded", "agent"),
+    ];
+    await drawWith(
+      withSteps("runs/pr-watch", steps, { rerun: { key: null, repeats: "pages again", step: "fix" } }),
+      "pr-watch",
+    );
 
     expect(hist()[0].querySelector(".note")!.textContent).toBe("when $CI == 1 · lock deploy");
     expect(hist()[1].querySelector(".note")!.textContent).toBe("repeats · pages again");

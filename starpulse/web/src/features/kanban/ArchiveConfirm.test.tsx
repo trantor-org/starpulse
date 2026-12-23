@@ -5,13 +5,51 @@ import { LIFECYCLE_COLUMNS, LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import type { KanbanTask } from "./kanbanModel";
 
 const task = (lane: string, over: Partial<KanbanTask> = {}): KanbanTask => ({
-  id: "TASK-9", title: "Redraw the view", lane, milestone: "m-89", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [],
-  pauseReason: "", live: null, moves: {}, entered: 0, created: null, workableSince: null, machines: [], ...over,
+  id: "TASK-9",
+  title: "Redraw the view",
+  lane,
+  milestone: "m-89",
+  labels: [],
+  assignee: "",
+  dependencies: [],
+  openDeps: 0,
+  prs: [],
+  pauseReason: "",
+  live: null,
+  moves: {},
+  entered: 0,
+  created: null,
+  workableSince: null,
+  machines: [],
+  ...over,
 });
-const pull = { number: 12, repo: "o/r", url: "http://pr/12", checks: "pending" as const, merged: false, merge_sha: null, merged_at: null, threads: 0, stale: false, delivered: true };
-const draw = (t: KanbanTask, over: Partial<ArchiveConfirmProps> = {}) => renderToStaticMarkup(
-  <ArchiveConfirm task={t} lane="Ready" roles={LIFECYCLE_ROLES} reason="" busy={false} refused={null} onReason={() => {}} cancel={() => {}} confirm={() => {}} {...over} />,
-);
+const pull = {
+  number: 12,
+  repo: "o/r",
+  url: "http://pr/12",
+  checks: "pending" as const,
+  merged: false,
+  merge_sha: null,
+  merged_at: null,
+  threads: 0,
+  stale: false,
+  delivered: true,
+};
+const draw = (t: KanbanTask, over: Partial<ArchiveConfirmProps> = {}) =>
+  renderToStaticMarkup(
+    <ArchiveConfirm
+      task={t}
+      lane="Ready"
+      roles={LIFECYCLE_ROLES}
+      reason=""
+      busy={false}
+      refused={null}
+      onReason={() => {}}
+      cancel={() => {}}
+      confirm={() => {}}
+      {...over}
+    />,
+  );
 
 describe("the archive confirm", () => {
   it("is offered from every lane, naming the task and its lane", () => {
@@ -60,16 +98,22 @@ describe("the archive confirm", () => {
   });
 
   it("shows both warnings for a task with a pull request and a session", () => {
-    const html = draw(task("in_progress", { prs: [pull], live: { machine: "in-progress", state: "implementing", at: 100 } }));
+    const html = draw(
+      task("in_progress", { prs: [pull], live: { machine: "in-progress", state: "implementing", at: 100 } }),
+    );
 
     expect(html.match(/class="warn"/g)).toHaveLength(2);
   });
 
   it("shows a refusal's reason, keeps the task named and offers Try again", () => {
-    const html = draw(task("ready"), { refused: "backlog task archive TASK-9 timed out after 30 s; the task was not archived." });
+    const html = draw(task("ready"), {
+      refused: "backlog task archive TASK-9 timed out after 30 s; the task was not archived.",
+    });
 
     expect(html).toContain('role="alert"');
-    expect(html).toContain("Not archived: backlog task archive TASK-9 timed out after 30 s; the task was not archived.");
+    expect(html).toContain(
+      "Not archived: backlog task archive TASK-9 timed out after 30 s; the task was not archived.",
+    );
     expect(html).toContain("Try again");
   });
 

@@ -32,12 +32,30 @@ export function deriveTies(flows: Flow[], now: number): Record<string, Derived> 
   const ip = first && machines.has(first) ? first : null;
 
   const found: { child: string; tie: Tie }[] = [];
-  const add = (child: string, machine: string | null, state: string | null, kind: Tie["kind"], dag: string | null, when = "") => {
-    if (!found.some((t) => t.child === child && t.tie.kind === kind && t.tie.machine === machine && t.tie.state === state && t.tie.dag === dag))
+  const add = (
+    child: string,
+    machine: string | null,
+    state: string | null,
+    kind: Tie["kind"],
+    dag: string | null,
+    when = "",
+  ) => {
+    if (
+      !found.some(
+        (t) =>
+          t.child === child &&
+          t.tie.kind === kind &&
+          t.tie.machine === machine &&
+          t.tie.state === state &&
+          t.tie.dag === dag,
+      )
+    )
       found.push({ child, tie: { kind, machine, state, dag, when } });
   };
   for (const [name, f] of machines)
-    for (const link of f.machine.submachines ?? []) if (machines.has(link.machine) && link.machine !== ip) add(link.machine, name, link.state, "declared", null, link.when ?? "");
+    for (const link of f.machine.submachines ?? [])
+      if (machines.has(link.machine) && link.machine !== ip)
+        add(link.machine, name, link.state, "declared", null, link.when ?? "");
   for (const [dag, launch] of Object.entries(board?.launches ?? {})) {
     const child = [launch.machine, launch.skill].find((n): n is string => !!n && machines.has(n));
     if (child) add(child, null, null, "dag", dag);
@@ -56,11 +74,13 @@ export function deriveTies(flows: Flow[], now: number): Record<string, Derived> 
     for (const name of machines.keys()) {
       if (name === ip) continue;
       let [seen, parent]: [number, string | null] = [0, up.get(name) ?? null];
-      while (parent !== null && parent !== ip && parent !== name && seen < machines.size) [parent, seen] = [up.get(parent) ?? null, seen + 1];
+      while (parent !== null && parent !== ip && parent !== name && seen < machines.size)
+        [parent, seen] = [up.get(parent) ?? null, seen + 1];
       if (parent === name) up.set(name, ip); // a loop breaks to the In Progress machine
     }
   }
-  const below = (name: string): string[] => [...machines.keys()].filter((c) => c !== ip && up.get(c) === name).flatMap((c) => [c, ...below(c)]);
+  const below = (name: string): string[] =>
+    [...machines.keys()].filter((c) => c !== ip && up.get(c) === name).flatMap((c) => [c, ...below(c)]);
   const chain = (name: string): string[] => {
     const parent = up.get(name) ?? null;
     return parent === null || parent === ip ? [] : [...chain(parent), parent];
@@ -74,7 +94,8 @@ export function deriveTies(flows: Flow[], now: number): Record<string, Derived> 
       for (const { active, state } of agents) {
         if (active == null) continue;
         last = last === null ? active : Math.max(last, active);
-        if (!final.has(state) && now - active > STUCK_S && (stuck === null || active < stuck.since)) stuck = { machine: name, state, since: active };
+        if (!final.has(state) && now - active > STUCK_S && (stuck === null || active < stuck.since))
+          stuck = { machine: name, state, since: active };
       }
     }
     return { last, stuck };
@@ -84,7 +105,17 @@ export function deriveTies(flows: Flow[], now: number): Record<string, Derived> 
     [...machines.keys()].map((name) => {
       const mine = name === ip ? [] : chain(name);
       const nested = below(name);
-      return [name, { ties: of(name), parent: name === ip ? null : (up.get(name) ?? null), depth: name === ip ? 0 : mine.length + 1, chain: mine, nested, ...activity([name, ...nested]) }];
+      return [
+        name,
+        {
+          ties: of(name),
+          parent: name === ip ? null : (up.get(name) ?? null),
+          depth: name === ip ? 0 : mine.length + 1,
+          chain: mine,
+          nested,
+          ...activity([name, ...nested]),
+        },
+      ];
     }),
   );
 }

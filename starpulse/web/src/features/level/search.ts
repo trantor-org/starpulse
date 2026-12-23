@@ -25,23 +25,48 @@ export interface Sources {
 
 /** Every sun, machine and task the query names, in that order; nothing for a blank query. */
 export function search(query: string, s: Sources): Hit[] {
-  const q = query.trim().toLowerCase(), has = (...xs: string[]) => xs.some((x) => x.toLowerCase().includes(q));
+  const q = query.trim().toLowerCase(),
+    has = (...xs: string[]) => xs.some((x) => x.toLowerCase().includes(q));
   if (!q) return [];
   // a flow several Board states open is one result under each, told apart by the state's name
   const named = (id: string) => s.states.find((st) => st.id === id)?.name ?? id;
   const homes = Object.entries(s.tree.subs).flatMap(([state, flows]) => flows.map((flow) => ({ flow, state })));
-  const kids = [...new Set(Object.values(s.tree.children).flat().map((c) => c.machine))].filter((flow) => !homes.some((h) => h.flow === flow));
+  const kids = [
+    ...new Set(
+      Object.values(s.tree.children)
+        .flat()
+        .map((c) => c.machine),
+    ),
+  ].filter((flow) => !homes.some((h) => h.flow === flow));
   return [
-    ...s.states.filter((st) => has(st.name)).map((st): Hit => ({ target: { kind: "state", id: st.id }, label: st.name, count: st.count })),
-    ...homes.filter((h) => has(h.flow)).flatMap((h): Hit[] => {
-      const path = pathTo(s.tree, h.flow, h.state), shared = homes.filter((o) => o.flow === h.flow).length > 1;
-      return path ? [{ target: { kind: "machine", flow: h.flow, path }, label: h.flow, ...(shared && { sub: named(h.state) }), count: s.hostCounts?.[`${h.state}/${h.flow}`] ?? s.counts[h.flow] }] : [];
-    }),
-    ...kids.filter((m) => has(m)).flatMap((m): Hit[] => {
-      const path = pathTo(s.tree, m);
-      return path ? [{ target: { kind: "machine", flow: m, path }, label: m, count: s.counts[m] }] : [];
-    }),
-    ...s.cards.filter((c) => has(c.id, c.title)).map((c): Hit => ({ target: { kind: "task", id: c.id, lane: c.lane }, label: c.id, sub: c.title })),
+    ...s.states
+      .filter((st) => has(st.name))
+      .map((st): Hit => ({ target: { kind: "state", id: st.id }, label: st.name, count: st.count })),
+    ...homes
+      .filter((h) => has(h.flow))
+      .flatMap((h): Hit[] => {
+        const path = pathTo(s.tree, h.flow, h.state),
+          shared = homes.filter((o) => o.flow === h.flow).length > 1;
+        return path
+          ? [
+              {
+                target: { kind: "machine", flow: h.flow, path },
+                label: h.flow,
+                ...(shared && { sub: named(h.state) }),
+                count: s.hostCounts?.[`${h.state}/${h.flow}`] ?? s.counts[h.flow],
+              },
+            ]
+          : [];
+      }),
+    ...kids
+      .filter((m) => has(m))
+      .flatMap((m): Hit[] => {
+        const path = pathTo(s.tree, m);
+        return path ? [{ target: { kind: "machine", flow: m, path }, label: m, count: s.counts[m] }] : [];
+      }),
+    ...s.cards
+      .filter((c) => has(c.id, c.title))
+      .map((c): Hit => ({ target: { kind: "task", id: c.id, lane: c.lane }, label: c.id, sub: c.title })),
   ];
 }
 
@@ -70,6 +95,15 @@ export function spotIn<S extends SpotScene>(sc: S, t: Target): Spot<S> | null {
       return one("galaxy", under);
     }
     case "task":
-      return one("task", sc.tasks.find((k) => k.id === t.id && !k.gone)) ?? one("mtask", sc.machineTasks.find((k) => k.id === t.id && k._x !== undefined));
+      return (
+        one(
+          "task",
+          sc.tasks.find((k) => k.id === t.id && !k.gone),
+        ) ??
+        one(
+          "mtask",
+          sc.machineTasks.find((k) => k.id === t.id && k._x !== undefined),
+        )
+      );
   }
 }

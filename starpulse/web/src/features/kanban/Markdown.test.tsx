@@ -11,7 +11,11 @@ import { CRITERIA_POINTER } from "./taskViewModel";
 type Props = Partial<Parameters<typeof Md>[0]>;
 const dom = (text: string, over: Props = {}, base: string | null = null) => {
   const host = document.createElement("div");
-  host.innerHTML = renderToStaticMarkup(<RepoBase.Provider value={base}><Md text={text} open={() => {}} {...over} /></RepoBase.Provider>);
+  host.innerHTML = renderToStaticMarkup(
+    <RepoBase.Provider value={base}>
+      <Md text={text} open={() => {}} {...over} />
+    </RepoBase.Provider>,
+  );
   return host;
 };
 const texts = (host: Element, selector: string) => [...host.querySelectorAll(selector)].map((el) => el.textContent);
@@ -42,7 +46,14 @@ describe("Md", () => {
     const host = document.createElement("div");
     const root = createRoot(host);
     const open = vi.fn();
-    const draw = (text: string, base: string | null = null) => act(async () => root.render(<RepoBase.Provider value={base}><Md text={text} folds open={open} /></RepoBase.Provider>));
+    const draw = (text: string, base: string | null = null) =>
+      act(async () =>
+        root.render(
+          <RepoBase.Provider value={base}>
+            <Md text={text} folds open={open} />
+          </RepoBase.Provider>,
+        ),
+      );
     await draw("see TASK-12\n\n## Plan\n\n- one step");
     const sanitize = vi.spyOn(DOMPurify, "sanitize");
 
@@ -74,7 +85,9 @@ describe("Md", () => {
   });
 
   it("draws a fence with its language, a pipe table with right-aligned cells and a list", () => {
-    const host = dom("```yaml\na: <1>\n\nb: 2\n```\n\n| a | b |\n|:-- | --: |\n| 1 | 2 |\n\n1. step\n   - a\n   - b\n2. next");
+    const host = dom(
+      "```yaml\na: <1>\n\nb: 2\n```\n\n| a | b |\n|:-- | --: |\n| 1 | 2 |\n\n1. step\n   - a\n   - b\n2. next",
+    );
 
     expect(texts(host, "figure.fence .lang")).toEqual(["yaml"]);
     expect(host.querySelector("figure.fence pre")?.textContent).toBe("a: <1>\n\nb: 2");
@@ -114,18 +127,26 @@ describe("Md", () => {
     const linked = dom(text, {}, "https://github.com/o/r");
     const bare = dom(text);
 
-    expect(linked.querySelector<HTMLAnchorElement>("code a.rp")?.getAttribute("href")).toBe("https://github.com/o/r/blob/main/starpulse/web/src/a.ts");
+    expect(linked.querySelector<HTMLAnchorElement>("code a.rp")?.getAttribute("href")).toBe(
+      "https://github.com/o/r/blob/main/starpulse/web/src/a.ts",
+    );
     expect(texts(linked, "code")).toEqual(["starpulse/web/src/a.ts", "plain"]);
     expect(bare.querySelector("a.rp")).toBeNull();
     expect(texts(bare, "code")).toEqual(["starpulse/web/src/a.ts", "plain"]);
   });
 
   it("opens an outside link in a new tab and draws emphasis, but strips script from the text's own HTML", () => {
-    const host = dom("*soft* [docs](https://x.test/a) <img src=x onerror=alert(1)> [bad](javascript:alert(1)) <script>alert(2)</script>");
+    const host = dom(
+      "*soft* [docs](https://x.test/a) <img src=x onerror=alert(1)> [bad](javascript:alert(1)) <script>alert(2)</script>",
+    );
     const link = host.querySelector<HTMLAnchorElement>("a[target]")!;
 
     expect(host.querySelector("em")?.textContent).toBe("soft");
-    expect([link.getAttribute("href"), link.getAttribute("target"), link.getAttribute("rel")]).toEqual(["https://x.test/a", "_blank", "noopener"]);
+    expect([link.getAttribute("href"), link.getAttribute("target"), link.getAttribute("rel")]).toEqual([
+      "https://x.test/a",
+      "_blank",
+      "noopener",
+    ]);
     expect(host.innerHTML).not.toMatch(/onerror|javascript:|<script/i);
   });
 });
@@ -138,6 +159,7 @@ describe("warmMarkdown", () => {
     warmMarkdown();
     expect(sanitize).toHaveBeenCalledTimes(1);
     const html = String(sanitize.mock.calls[0][0]);
-    for (const tag of ["<h4", "<strong", "<code", "<a ", "<ul", "<blockquote", "<table", "<pre"]) expect(html).toContain(tag);
+    for (const tag of ["<h4", "<strong", "<code", "<a ", "<ul", "<blockquote", "<table", "<pre"])
+      expect(html).toContain(tag);
   });
 });

@@ -4,9 +4,21 @@ import { apiFetch } from "../../../api/apiFetch";
 import { readSettings, writeSettings, type Saved, type Settings } from "../adminSettings";
 import { BUILTIN, SLATE, build, type Neutrals, type Pack } from "./scheme";
 
-export interface SavedPack { id: string; pack: Pack }
-export interface SavedBg { id: string; name: string; n: Neutrals }
-export interface ThemePrefs { pack: string; background: string; packs: SavedPack[]; bgs: SavedBg[] }
+export interface SavedPack {
+  id: string;
+  pack: Pack;
+}
+export interface SavedBg {
+  id: string;
+  name: string;
+  n: Neutrals;
+}
+export interface ThemePrefs {
+  pack: string;
+  background: string;
+  packs: SavedPack[];
+  bgs: SavedBg[];
+}
 export const THEME_DEFAULTS: ThemePrefs = { pack: "starpulse", background: "slate", packs: [], bgs: [] };
 export type Tokens = Record<string, string>;
 
@@ -18,8 +30,14 @@ export function loadTheme(raw: unknown): ThemePrefs {
   const r = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
   const packs = list<SavedPack>(r.imported, (x) => typeof x.id === "string" && typeof x.pack === "object");
   const bgs = list<SavedBg>(r.imported, (x) => typeof x.id === "string" && typeof x.n === "object");
-  const pack = typeof r.pack === "string" && (BUILTIN[r.pack] || packs.some((p) => p.id === r.pack)) ? r.pack : THEME_DEFAULTS.pack;
-  const background = typeof r.background === "string" && bgs.some((b) => b.id === r.background) ? r.background : THEME_DEFAULTS.background;
+  const pack =
+    typeof r.pack === "string" && (BUILTIN[r.pack] || packs.some((p) => p.id === r.pack))
+      ? r.pack
+      : THEME_DEFAULTS.pack;
+  const background =
+    typeof r.background === "string" && bgs.some((b) => b.id === r.background)
+      ? r.background
+      : THEME_DEFAULTS.background;
   return { pack, background, packs, bgs };
 }
 
@@ -31,7 +49,10 @@ export class ThemeStore {
   private listeners = new Set<() => void>();
 
   /** Starts on the built-in theme; `adopt` brings the server's in once it arrives. */
-  constructor(private apply: (t: Tokens) => void = () => {}, private fetcher: typeof apiFetch = apiFetch) {
+  constructor(
+    private apply: (t: Tokens) => void = () => {},
+    private fetcher: typeof apiFetch = apiFetch,
+  ) {
     apply(this.tokens());
   }
 
@@ -62,23 +83,42 @@ export class ThemeStore {
 
   /** Saves an imported pack, and its background when `bg` is given, and switches to them. */
   addPack = (pack: Pack, bg?: Neutrals) => {
-    const id = newId(), packs = [...this.prefs.packs, { id, pack }];
+    const id = newId(),
+      packs = [...this.prefs.packs, { id, pack }];
     if (!bg) return this.set({ ...this.prefs, packs, pack: id });
     const bid = `${id}b`;
-    this.set({ ...this.prefs, packs, pack: id, bgs: [...this.prefs.bgs, { id: bid, name: pack.name, n: bg }], background: bid });
+    this.set({
+      ...this.prefs,
+      packs,
+      pack: id,
+      bgs: [...this.prefs.bgs, { id: bid, name: pack.name, n: bg }],
+      background: bid,
+    });
   };
   addBg = (name: string, n: Neutrals) => {
     const id = newId();
     this.set({ ...this.prefs, bgs: [...this.prefs.bgs, { id, name, n }], background: id });
   };
   renamePack = (id: string, name: string) =>
-    this.set({ ...this.prefs, packs: this.prefs.packs.map((p) => (p.id === id ? { id, pack: { ...p.pack, name } } : p)) });
-  renameBg = (id: string, name: string) => this.set({ ...this.prefs, bgs: this.prefs.bgs.map((b) => (b.id === id ? { ...b, name } : b)) });
+    this.set({
+      ...this.prefs,
+      packs: this.prefs.packs.map((p) => (p.id === id ? { id, pack: { ...p.pack, name } } : p)),
+    });
+  renameBg = (id: string, name: string) =>
+    this.set({ ...this.prefs, bgs: this.prefs.bgs.map((b) => (b.id === id ? { ...b, name } : b)) });
   /** Deleting the pack or background in use falls back to the built-in one. */
   deletePack = (id: string) =>
-    this.set({ ...this.prefs, packs: this.prefs.packs.filter((p) => p.id !== id), pack: this.prefs.pack === id ? THEME_DEFAULTS.pack : this.prefs.pack });
+    this.set({
+      ...this.prefs,
+      packs: this.prefs.packs.filter((p) => p.id !== id),
+      pack: this.prefs.pack === id ? THEME_DEFAULTS.pack : this.prefs.pack,
+    });
   deleteBg = (id: string) =>
-    this.set({ ...this.prefs, bgs: this.prefs.bgs.filter((b) => b.id !== id), background: this.prefs.background === id ? THEME_DEFAULTS.background : this.prefs.background });
+    this.set({
+      ...this.prefs,
+      bgs: this.prefs.bgs.filter((b) => b.id !== id),
+      background: this.prefs.background === id ? THEME_DEFAULTS.background : this.prefs.background,
+    });
 
   /** Draws `next` at once and, when `keep`, sends the whole theme; a refused write draws what the server holds. */
   private set(next: ThemePrefs, keep = true) {

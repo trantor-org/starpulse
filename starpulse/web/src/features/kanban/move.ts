@@ -48,13 +48,17 @@ export const asOperator = (move: Move): Move => {
   const verdict = own ? { ...move, ...own } : move;
   const writers = verdict.writers ?? [];
   if (!writers.length || writers.includes(PAGE_ACTOR)) return verdict;
-  return { ...verdict, allowed: false, reason: `only the ${writers.join(" or ")} may make this move, not the ${PAGE_ACTOR}` };
+  return {
+    ...verdict,
+    allowed: false,
+    reason: `only the ${writers.join(" or ")} may make this move, not the ${PAGE_ACTOR}`,
+  };
 };
 
 /** The rules `to` would break if the page's operator moved `task` there, which the operator may still confirm; empty when the move breaks none or is refused. */
 export const warnsOf = (task: KanbanTask, to: string): RuleBreak[] => {
   const verdict = task.moves[to] && asOperator(task.moves[to]);
-  return verdict?.allowed ? verdict.warnings ?? [] : [];
+  return verdict?.allowed ? (verdict.warnings ?? []) : [];
 };
 
 export const targets = (task: KanbanTask, columns: string[]): Record<string, Target> =>
@@ -63,11 +67,15 @@ export const targets = (task: KanbanTask, columns: string[]): Record<string, Tar
       const verdict = task.moves[column] && asOperator(task.moves[column]);
       if (column === task.lane) return [column, { kind: "here" }];
       if (!verdict) return [column, { kind: "no" }];
-      return [column, verdict.allowed ? { kind: "ok" } : { kind: "guard", reason: verdict.reason ?? "", skill: verdict.skill ?? "" }];
+      return [
+        column,
+        verdict.allowed ? { kind: "ok" } : { kind: "guard", reason: verdict.reason ?? "", skill: verdict.skill ?? "" },
+      ];
     }),
   );
 
-const without = <T>(map: Record<string, T>, id: string) => Object.fromEntries(Object.entries(map).filter(([key]) => key !== id));
+const without = <T>(map: Record<string, T>, id: string) =>
+  Object.fromEntries(Object.entries(map).filter(([key]) => key !== id));
 
 /** The moves the board's guards judge for one task now, or null when they could not be read. */
 export type Standing = (id: string) => Promise<KanbanTask["moves"] | null>;
@@ -75,11 +83,16 @@ export type Standing = (id: string) => Promise<KanbanTask["moves"] | null>;
 export class MoveStore {
   private state: MoveState = { pending: {}, refused: {}, asking: null };
   private listeners = new Set<() => void>();
-  constructor(private post: Post, private clock: () => number = () => Date.now() / 1000, private standing?: Standing) {}
+  constructor(
+    private post: Post,
+    private clock: () => number = () => Date.now() / 1000,
+    private standing?: Standing,
+  ) {}
 
   get = () => this.state;
   /** The moves the board's guards judge for `id` now, null when the store has no such read or it failed. */
-  guarded = (id: string): Promise<KanbanTask["moves"] | null> => (this.standing ? this.standing(id).catch(() => null) : Promise.resolve(null));
+  guarded = (id: string): Promise<KanbanTask["moves"] | null> =>
+    this.standing ? this.standing(id).catch(() => null) : Promise.resolve(null);
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
@@ -100,13 +113,21 @@ export class MoveStore {
     }
     const verdict = task.moves[to] && asOperator(task.moves[to]);
     if (!verdict || !verdict.allowed) {
-      const refusal = { from, to, reason: verdict?.reason ?? `the board machine has no move from ${from} to ${to}`, skill: verdict?.skill ?? "" };
+      const refusal = {
+        from,
+        to,
+        reason: verdict?.reason ?? `the board machine has no move from ${from} to ${to}`,
+        skill: verdict?.skill ?? "",
+      };
       this.set({ refused: { ...this.state.refused, [id]: refusal } });
       return;
     }
     const warnings = warnsOf(task, to);
     if (warnings.length) {
-      this.set({ refused: without(this.state.refused, id), asking: { task, to, warnings: [...warnings], busy: false, refused: null } });
+      this.set({
+        refused: without(this.state.refused, id),
+        asking: { task, to, warnings: [...warnings], busy: false, refused: null },
+      });
       return;
     }
     await this.land(task, to, false);
@@ -142,16 +163,26 @@ export class MoveStore {
     if (reply.ok) {
       this.set({ asking: closed, pending: { ...this.state.pending, [id]: { ...entry, saving: false } } });
       setTimeout(() => this.lapse(id, entry), TAKEN_WAIT_MS);
-    }
-    else if (asked) this.set({ pending: without(this.state.pending, id), asking: { ...this.state.asking!, busy: false, refused: reply.reason } });
-    else this.set({ pending: without(this.state.pending, id), refused: { ...this.state.refused, [id]: { from, to, reason: reply.reason, skill: reply.skill } } });
+    } else if (asked)
+      this.set({
+        pending: without(this.state.pending, id),
+        asking: { ...this.state.asking!, busy: false, refused: reply.reason },
+      });
+    else
+      this.set({
+        pending: without(this.state.pending, id),
+        refused: { ...this.state.refused, [id]: { from, to, reason: reply.reason, skill: reply.skill } },
+      });
   }
 
   /** The task actor makes a taken move from its request; one it has not made in `TAKEN_WAIT_MS` returns the card with that as the reason. */
   private lapse(id: string, entry: Pending) {
     if (this.state.pending[id]?.at !== entry.at) return;
     const reason = "the task actor has not made the move yet; it may have refused it";
-    this.set({ pending: without(this.state.pending, id), refused: { ...this.state.refused, [id]: { from: entry.from, to: entry.to, reason, skill: "" } } });
+    this.set({
+      pending: without(this.state.pending, id),
+      refused: { ...this.state.refused, [id]: { from: entry.from, to: entry.to, reason, skill: "" } },
+    });
   }
 
   dismiss(id: string) {
@@ -162,11 +193,15 @@ export class MoveStore {
   sync(cards: KanbanTask[]) {
     const lane = new Map(cards.map((c) => [c.id, c.lane]));
     const asking = this.state.asking;
-    if (asking && !asking.busy && lane.has(asking.task.id) && lane.get(asking.task.id) !== asking.task.lane) this.set({ asking: null });
+    if (asking && !asking.busy && lane.has(asking.task.id) && lane.get(asking.task.id) !== asking.task.lane)
+      this.set({ asking: null });
     const stale = (entry: { from: string }, id: string) => lane.has(id) && lane.get(id) !== entry.from;
     const pending = Object.fromEntries(Object.entries(this.state.pending).filter(([id, p]) => !stale(p, id)));
     const refused = Object.fromEntries(Object.entries(this.state.refused).filter(([id, r]) => !stale(r, id)));
-    if (Object.keys(pending).length !== Object.keys(this.state.pending).length || Object.keys(refused).length !== Object.keys(this.state.refused).length) {
+    if (
+      Object.keys(pending).length !== Object.keys(this.state.pending).length ||
+      Object.keys(refused).length !== Object.keys(this.state.refused).length
+    ) {
       this.set({ pending, refused });
     }
   }
@@ -183,7 +218,12 @@ export const place = (tasks: KanbanTask[], state: MoveState): KanbanTask[] =>
 const statusOf = (lane: string) => lane.charAt(0).toUpperCase() + lane.slice(1).replace(/_/g, " ");
 
 /** PATCH the task's new status: the server records the operator's move as a request and the task actor makes it, so an answer of ok is a request taken, not the lane written. */
-export async function postMove(task: string, to: string, from: string, fetcher: typeof apiFetch = apiFetch): Promise<Reply> {
+export async function postMove(
+  task: string,
+  to: string,
+  from: string,
+  fetcher: typeof apiFetch = apiFetch,
+): Promise<Reply> {
   let response: Response;
   try {
     response = await fetcher(`/api/tasks/${task}`, {
@@ -199,23 +239,38 @@ export async function postMove(task: string, to: string, from: string, fetcher: 
 }
 
 /** `task` with the guarded `moves` read over its streamed, unjudged ones. */
-export const judgedBy = (task: KanbanTask, moves: KanbanTask["moves"]): KanbanTask => ({ ...task, moves: { ...task.moves, ...moves } });
+export const judgedBy = (task: KanbanTask, moves: KanbanTask["moves"]): KanbanTask => ({
+  ...task,
+  moves: { ...task.moves, ...moves },
+});
 
 /** The verdict on one column as the task's moves read lists it: each actor's verdict beside the column's own. */
-export type Judged = Omit<Move, "actors"> & { to: string; actors: ({ actor: string } & NonNullable<Move["actors"]>[string])[] };
+export type Judged = Omit<Move, "actors"> & {
+  to: string;
+  actors: ({ actor: string } & NonNullable<Move["actors"]>[string])[];
+};
 
 /** Guarded verdicts by column, as the streamed snapshot's unjudged moves are keyed. */
 export const standingOf = (moves: Judged[]): KanbanTask["moves"] =>
   Object.fromEntries(
-    moves.map(({ to, actors, ...move }) => [to, { ...move, actors: Object.fromEntries(actors.map(({ actor, ...verdict }) => [actor, verdict])) }]),
+    moves.map(({ to, actors, ...move }) => [
+      to,
+      { ...move, actors: Object.fromEntries(actors.map(({ actor, ...verdict }) => [actor, verdict])) },
+    ]),
   );
 
 /** The guarded verdict on each column for `task`, from its moves read; the streamed snapshot leaves them unjudged. */
-export async function fetchStanding(task: string, fetcher: typeof apiFetch = apiFetch): Promise<KanbanTask["moves"] | null> {
+export async function fetchStanding(
+  task: string,
+  fetcher: typeof apiFetch = apiFetch,
+): Promise<KanbanTask["moves"] | null> {
   const found = await fetchMoves(task, fetcher);
   return found && standingOf(found);
 }
 
 /** `text` split at its `backtick` pairs: the guard's wording quotes the criterion it needs. */
 export const codeParts = (text: string): { code: boolean; text: string }[] =>
-  text.split(/`([^`]*)`/).map((part, i) => ({ code: i % 2 === 1, text: part })).filter((p) => p.text);
+  text
+    .split(/`([^`]*)`/)
+    .map((part, i) => ({ code: i % 2 === 1, text: part }))
+    .filter((p) => p.text);

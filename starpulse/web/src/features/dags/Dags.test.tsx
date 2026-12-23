@@ -19,12 +19,33 @@ vi.mock("./DagParts", async (orig) => {
   return { ...m, Strip: (p: Parameters<typeof m.Strip>[0]) => (drawn.names.push(p.r.name), m.Strip(p)) };
 });
 
-const step = (name: string, depends: string[] = [], status: RunStatus = "succeeded"): DagStep => ({ name, depends, status, kind: null, precondition: null, lock: null, last: [] });
+const step = (name: string, depends: string[] = [], status: RunStatus = "succeeded"): DagStep => ({
+  name,
+  depends,
+  status,
+  kind: null,
+  precondition: null,
+  lock: null,
+  last: [],
+});
 const dag = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => ({
-  name, status, runId: "", startedAt: "1970-01-01T00:09:00Z", finishedAt: "1970-01-01T00:10:00Z", schedule: [], rerun: null, startUrl: "", steps: [step("scan"), step("fix", ["scan"])], pool: "runs/main", ...over,
+  name,
+  status,
+  runId: "",
+  startedAt: "1970-01-01T00:09:00Z",
+  finishedAt: "1970-01-01T00:10:00Z",
+  schedule: [],
+  rerun: null,
+  startUrl: "",
+  steps: [step("scan"), step("fix", ["scan"])],
+  pool: "runs/main",
+  ...over,
 });
 const board: Machine = {
-  states: [{ id: "ready", name: "Ready", initial: false, final: false }, { id: "review", name: "Review", initial: false, final: false }],
+  states: [
+    { id: "ready", name: "Ready", initial: false, final: false },
+    { id: "review", name: "Review", initial: false, final: false },
+  ],
   transitions: [{ source: "ready", target: "review", event: "pr_opened" }],
   writers: { pr_opened: [{ actor: "runs/pr-watch", trigger: "schedule" }] },
 };
@@ -33,7 +54,19 @@ const spec: JobsSpec = {
   dags: [
     dag("runs/pr-watch", "succeeded", { startUrl: "http://runner.test/pr-watch" }),
     dag("runs/triage", "failed", { steps: [step("scan"), step("fix", ["scan"], "failed")] }),
-    dag("runs/deploy", "succeeded", { startUrl: "http://runner.test/deploy", active: [{ runId: "r1", status: "running", startedAt: "1970-01-01T00:55:00Z", step: "fix", stepStartedAt: "", steps: { scan: "succeeded", fix: "running" } }] }),
+    dag("runs/deploy", "succeeded", {
+      startUrl: "http://runner.test/deploy",
+      active: [
+        {
+          runId: "r1",
+          status: "running",
+          startedAt: "1970-01-01T00:55:00Z",
+          step: "fix",
+          stepStartedAt: "",
+          steps: { scan: "succeeded", fix: "running" },
+        },
+      ],
+    }),
     dag("runs/never", "not_started"),
   ],
   domains: [
@@ -48,7 +81,9 @@ const data = jobsData(spec);
 const withDags = (dags: Dag[], over: Partial<JobsSpec> = {}) => jobsData({ ...spec, dags, ...over });
 
 let host: HTMLDivElement, root: Root, slot: HTMLDivElement;
-const draw = async (d: DagData | null = data) => { await act(async () => root.render(<Dags data={d} filterSlot={slot} />)); };
+const draw = async (d: DagData | null = data) => {
+  await act(async () => root.render(<Dags data={d} filterSlot={slot} />));
+};
 // the navigator's filter slot sits outside the view
 const filterBox = () => slot.querySelector<HTMLInputElement>("#dgq")!;
 const q = <T extends Element>(sel: string) => host.querySelector<T>(sel)!;
@@ -56,11 +91,15 @@ const all = (sel: string) => [...host.querySelectorAll<HTMLElement>(sel)];
 const names = () => all("#stage .drow .nm").map((e) => e.textContent);
 const paneOf = (pane: string) => all(`.drow[data-pane=${pane}] .nm`).map((e) => e.textContent);
 const rowOf = (n: string) => all("#stage .drow").find((r) => r.querySelector(".nm")!.textContent === n)!;
-const setText = (box: HTMLInputElement, v: string) => act(() => {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, v);
-  box.dispatchEvent(new Event("input", { bubbles: true }));
-});
-const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+const setText = (box: HTMLInputElement, v: string) =>
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, v);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const click = (el: Element) =>
+  act(async () => {
+    (el as HTMLElement).click();
+  });
 const chip = (label: string) => all(".fchip").find((c) => c.textContent!.startsWith(label))!;
 
 beforeEach(() => {
@@ -68,7 +107,14 @@ beforeEach(() => {
   // The view ticks its clock each second; a frozen interval keeps a slow run from aging the fixture's elapsed times.
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
   localStorage.clear();
-  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   host = document.body.appendChild(document.createElement("div"));
   slot = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -89,12 +135,18 @@ describe("the DAGs view's panes", () => {
     expect(paneOf("processing")).toEqual(["deploy"]);
     expect(paneOf("idle").sort()).toEqual(["never", "pr-watch", "triage"]);
     expect(names().sort()).toEqual(["deploy", "never", "pr-watch", "triage"]);
-    expect(all(".phead").map((h) => h.querySelector(".pt")!.textContent! + h.querySelector(".c")!.textContent)).toEqual(["Processing1", "Idle3"]);
+    expect(all(".phead").map((h) => h.querySelector(".pt")!.textContent! + h.querySelector(".c")!.textContent)).toEqual(
+      ["Processing1", "Idle3"],
+    );
   });
 
   it("puts a queued DAG last in Processing, below the one that began first", async () => {
     const queued = dag("runs/waiting", "queued");
-    await draw(withDags([...spec.dags, queued], { domains: [{ name: "Ops", dags: [...spec.domains![1].dags, { name: queued.name }] }, spec.domains![0]] }));
+    await draw(
+      withDags([...spec.dags, queued], {
+        domains: [{ name: "Ops", dags: [...spec.domains![1].dags, { name: queued.name }] }, spec.domains![0]],
+      }),
+    );
 
     expect(paneOf("processing")).toEqual(["deploy", "waiting"]);
   });
@@ -115,12 +167,16 @@ describe("the DAGs view's panes", () => {
     const place = (n: string) => ["--hs", "--s", "--k", "--b"].map((k) => rowOf(n).style.getPropertyValue(k));
 
     expect(place("deploy")).toEqual(place("pr-watch"));
-    expect(css).toMatch(/#dg :is\(\.drow, \.phead, \.phint\) \{[^}]*left: calc\(var\(--c\) \* \(var\(--wp\) \+ var\(--gap\)\)\)[^}]*transform: translateY\(calc\(var\(--hs\) \* var\(--H\) \+ var\(--s\) \* var\(--R\) \+ var\(--k\) \* var\(--C\)\)\)/);
+    expect(css).toMatch(
+      /#dg :is\(\.drow, \.phead, \.phint\) \{[^}]*left: calc\(var\(--c\) \* \(var\(--wp\) \+ var\(--gap\)\)\)[^}]*transform: translateY\(calc\(var\(--hs\) \* var\(--H\) \+ var\(--s\) \* var\(--R\) \+ var\(--k\) \* var\(--C\)\)\)/,
+    );
   });
 
   it("captions the adapter instance of a group of rows wherever the group changes", async () => {
     // the server names each row's group: the adapter instance that lists it
-    await draw(withDags(spec.dags, { rows: { "runs/pr-watch": { group: "github" }, "runs/triage": { group: "github" } } }));
+    await draw(
+      withDags(spec.dags, { rows: { "runs/pr-watch": { group: "github" }, "runs/triage": { group: "github" } } }),
+    );
 
     expect(all(".drow[data-pane=idle] .cap").map((c) => c.textContent)).toEqual(["github", "runs"]);
     expect(all(".drow[data-pane=processing] .cap").map((c) => c.textContent)).toEqual(["runs"]);
@@ -130,19 +186,35 @@ describe("the DAGs view's panes", () => {
     await draw();
     expect(all("[data-glide]")).toHaveLength(0);
 
-    await draw(withDags(spec.dags.map((d) => (d.name === "runs/deploy" ? { ...d, active: [] } : d.name === "runs/never" ? { ...d, status: "running" as const } : d))));
+    await draw(
+      withDags(
+        spec.dags.map((d) =>
+          d.name === "runs/deploy"
+            ? { ...d, active: [] }
+            : d.name === "runs/never"
+              ? { ...d, status: "running" as const }
+              : d,
+        ),
+      ),
+    );
     expect(rowOf("deploy").dataset.glide).toBe("finish");
     expect(rowOf("never").dataset.glide).toBe("start");
     expect(all("[data-glide]")).toHaveLength(2);
 
-    await act(async () => { vi.advanceTimersByTime(800); });
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+    });
     expect(all("[data-glide]")).toHaveLength(0);
   });
 
   it("moves rows with a transition, and with none under reduced motion", () => {
-    expect(css).toMatch(/#dg :is\(\.drow, \.phead, \.phint\) \{[^}]*transition: transform \.42s[^}]*left \.42s[^}]*width \.42s/);
+    expect(css).toMatch(
+      /#dg :is\(\.drow, \.phead, \.phint\) \{[^}]*transition: transform \.42s[^}]*left \.42s[^}]*width \.42s/,
+    );
     expect(css).toMatch(/#dg \.drow\[data-glide\] \{[^}]*transition-duration: \.64s/);
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ #dg :is\(\.drow, \.phead, \.phint\) \{ transition: none; \} \}/);
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{ #dg :is\(\.drow, \.phead, \.phint\) \{ transition: none; \} \}/,
+    );
   });
 });
 
@@ -157,7 +229,8 @@ describe("the DAGs view's rows", () => {
     const steps = [...row.querySelectorAll("svg.dstrip g.step")];
     expect(steps).toHaveLength(2);
     for (const g of steps) {
-      const ring = g.querySelector("circle.ring")!, core = g.querySelector("circle.core")!;
+      const ring = g.querySelector("circle.ring")!,
+        core = g.querySelector("circle.core")!;
       expect(Number(core.getAttribute("r"))).toBeCloseTo(Number(ring.getAttribute("r")) * 0.34);
       expect(["0.85", "0.45"]).toContain(ring.getAttribute("stroke-opacity"));
     }
@@ -175,9 +248,17 @@ describe("the DAGs view's rows", () => {
   });
 
   it("states each idle job's runs and failure share over 24h, with no Duration column and no Run-hours card", async () => {
-    await draw(withDags(spec.dags, { rows: { "runs/pr-watch": { facts: { schedule: "manual", runCount: 1234, failureShare: 0.25, rerun: null } } } }));
+    await draw(
+      withDags(spec.dags, {
+        rows: { "runs/pr-watch": { facts: { schedule: "manual", runCount: 1234, failureShare: 0.25, rerun: null } } },
+      }),
+    );
 
-    expect(all(".phead[data-pane=idle] .cols span").map((c) => c.textContent).filter(Boolean)).toEqual(["DAG", "Steps", "Last run", "Runs/24h"]);
+    expect(
+      all(".phead[data-pane=idle] .cols span")
+        .map((c) => c.textContent)
+        .filter(Boolean),
+    ).toEqual(["DAG", "Steps", "Last run", "Runs/24h"]);
     expect(rowOf("pr-watch").querySelector(".num")!.textContent).toBe(`${(1234).toLocaleString()} · 25% fail`);
     expect(rowOf("pr-watch").querySelector(".num .bad")).not.toBeNull();
     expect(host.textContent).not.toContain("Run-hours");
@@ -187,7 +268,9 @@ describe("the DAGs view's rows", () => {
     await draw(jobsData({ ...spec, now: 600 + 86_400 }));
     expect(names().sort()).toEqual(["deploy", "never", "pr-watch", "triage"]);
 
-    await act(async () => { vi.advanceTimersByTime(1000); });
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
 
     expect(names()).toEqual(["deploy"]);
     expect(q("header .count").textContent).toBe("1 job · 1 domain");
@@ -226,7 +309,9 @@ describe("the DAGs view's rows", () => {
 
   it("draw no History tab, heatmap, bins or proposed-group fields", async () => {
     await draw();
-    const src = Object.entries(import.meta.glob("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true })).filter(([f]) => !f.includes(".test."));
+    const src = Object.entries(
+      import.meta.glob("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true }),
+    ).filter(([f]) => !f.includes(".test."));
 
     expect(all("#dg [role=tab], #dg .heat, #dg .bin")).toHaveLength(0);
     expect(q("#dg").textContent).not.toMatch(/History/);
@@ -265,7 +350,9 @@ describe("the DAGs view's filters", () => {
     expect(names().sort()).toEqual(["deploy", "never"]);
     expect(chip("Domain").textContent).toBe("Domain: Ops ▾");
     expect(q(".shown").textContent).toBe("2 of 4 shown");
-    expect(all(".phead").map((h) => h.querySelector(".pt")!.textContent! + h.querySelector(".c")!.textContent)).toEqual(["Processing1", "Idle1"]);
+    expect(all(".phead").map((h) => h.querySelector(".pt")!.textContent! + h.querySelector(".c")!.textContent)).toEqual(
+      ["Processing1", "Idle1"],
+    );
 
     await click(q(".clear"));
     expect(names()).toHaveLength(4);
@@ -326,7 +413,11 @@ describe("Run in <runner> ↗", () => {
   it("is a link to the runner's start page on a row whose runner has one, and absent from the others", async () => {
     await draw();
 
-    expect([link("pr-watch")?.textContent, link("pr-watch")?.getAttribute("href"), link("pr-watch")?.getAttribute("target")]).toEqual(["Run in Runs ↗", "http://runner.test/pr-watch", "_blank"]);
+    expect([
+      link("pr-watch")?.textContent,
+      link("pr-watch")?.getAttribute("href"),
+      link("pr-watch")?.getAttribute("target"),
+    ]).toEqual(["Run in Runs ↗", "http://runner.test/pr-watch", "_blank"]);
     expect(link("deploy")).not.toBeNull();
     expect(link("triage")).toBeNull();
     expect(link("never")).toBeNull();
@@ -347,7 +438,8 @@ describe("Run in <runner> ↗", () => {
 });
 
 describe("a row's last run cell for a run with no recorded time", () => {
-  const cell = (d: Dag) => renderToStaticMarkup(<>{lastLine(withDags([d]).model.rows[0], 3600)}</>).replace(/<[^>]+>/g, "");
+  const cell = (d: Dag) =>
+    renderToStaticMarkup(<>{lastLine(withDags([d]).model.rows[0], 3600)}</>).replace(/<[^>]+>/g, "");
 
   it("names the step of a running DAG with no start time and no duration, rather than an age since the epoch", () => {
     expect(cell(dag("runs/a", "running", { startedAt: "", finishedAt: "" }))).toBe("starting");
@@ -363,11 +455,29 @@ describe("a row's step strip for a wide fan", () => {
   it("draws a ten-way fan, as apply-on-merge's, with no two step stars overlapping, and a three-step fan likewise", async () => {
     const fan = (n: number) => Array.from({ length: n }, (_, i) => step(`apply_${i}`, ["classify"]));
     for (const width of [10, 3]) {
-      const steps = [step("validate"), step("classify", ["validate"]), ...fan(width), step("verify", fan(width).map((s) => s.name))];
-      await draw(withDags([dag("runs/apply", "succeeded", { steps })], { domains: [{ name: "Ops", dags: [{ name: "runs/apply" }] }] }));
-      const rings = all("svg.dstrip g.step circle.ring").map((c) => ({ x: +c.getAttribute("cx")!, y: +c.getAttribute("cy")!, r: +c.getAttribute("r")! }));
+      const steps = [
+        step("validate"),
+        step("classify", ["validate"]),
+        ...fan(width),
+        step(
+          "verify",
+          fan(width).map((s) => s.name),
+        ),
+      ];
+      await draw(
+        withDags([dag("runs/apply", "succeeded", { steps })], {
+          domains: [{ name: "Ops", dags: [{ name: "runs/apply" }] }],
+        }),
+      );
+      const rings = all("svg.dstrip g.step circle.ring").map((c) => ({
+        x: +c.getAttribute("cx")!,
+        y: +c.getAttribute("cy")!,
+        r: +c.getAttribute("r")!,
+      }));
       expect(rings).toHaveLength(steps.length);
-      for (const [i, a] of rings.entries()) for (const b of rings.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.y - b.y), `${width}-wide fan`).toBeGreaterThanOrEqual(a.r + b.r + 1);
+      for (const [i, a] of rings.entries())
+        for (const b of rings.slice(i + 1))
+          expect(Math.hypot(a.x - b.x, a.y - b.y), `${width}-wide fan`).toBeGreaterThanOrEqual(a.r + b.r + 1);
     }
   });
 });
@@ -376,7 +486,11 @@ describe("a jobs change", () => {
   it("re-renders only the rows of the DAGs it changed, and the rows whose slot moved", async () => {
     const wire = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T; // a delta arrives as freshly parsed JSON
     // never starts after deploy did, so it joins the bottom of Processing and no other row changes slot
-    const next = withDags(spec.dags.map((d) => (d.name === "runs/never" ? { ...d, status: "running" as const, startedAt: "1970-01-01T00:58:00Z" } : d)));
+    const next = withDags(
+      spec.dags.map((d) =>
+        d.name === "runs/never" ? { ...d, status: "running" as const, startedAt: "1970-01-01T00:58:00Z" } : d,
+      ),
+    );
     const model = keep(data.model, wire(next.model));
     await draw();
     drawn.names.length = 0;

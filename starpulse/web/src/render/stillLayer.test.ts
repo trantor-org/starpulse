@@ -5,7 +5,15 @@ import { stillLayer } from "./stillLayer";
 function rig() {
   const log: string[] = [];
   const ctx = (name: string, canvas: { width: number; height: number }) =>
-    ({ canvas, save() {}, restore() {}, setTransform() {}, getTransform: () => ({}), drawImage: () => log.push(`paste on ${name}`), name }) as unknown as CanvasRenderingContext2D & { name: string };
+    ({
+      canvas,
+      save() {},
+      restore() {},
+      setTransform() {},
+      getTransform: () => ({}),
+      drawImage: () => log.push(`paste on ${name}`),
+      name,
+    }) as unknown as CanvasRenderingContext2D & { name: string };
   const main = ctx("screen", { width: 800, height: 600 });
   const copy = { width: 0, height: 0, getContext: () => saved };
   const saved = ctx("copy", copy);

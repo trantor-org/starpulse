@@ -1,6 +1,27 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, HarnessSession, MachineRowPage, MachineTaskPage, OutlineRow, ProgressModel, ReviewLevel, TaskChange, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot, TiedJob } from ".";
+import type {
+  BoardLevel,
+  HarnessSession,
+  MachineRowPage,
+  MachineTaskPage,
+  OutlineRow,
+  ProgressModel,
+  ReviewLevel,
+  TaskChange,
+  Cue,
+  Dag,
+  Domain,
+  GraphMachine,
+  JobsModel,
+  Pool,
+  Pull,
+  RawTask,
+  Roles,
+  Settled,
+  Snapshot,
+  TiedJob,
+} from ".";
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
@@ -49,23 +70,64 @@ export interface GqlPull {
   url: string;
   delivered?: boolean | null;
 }
-export type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | "assignee" | "labels" | "frozen"> & Partial<Pick<RawTask, "impact" | "urgency" | "tier" | "source" | "type" | "workable" | "description" | "skill" | "awaiting" | "worked" | "timeBudget">> & {
-  /** Asked by the Kanban's view alone, as every field below this one is: the Star Map's card holds the ones its first draw and panel read. */
-  pauseReason?: string;
+export type GqlTask = Pick<
+  RawTask,
+  "id" | "title" | "state" | "created" | "entered" | "assignee" | "labels" | "frozen"
+> &
+  Partial<
+    Pick<
+      RawTask,
+      | "impact"
+      | "urgency"
+      | "tier"
+      | "source"
+      | "type"
+      | "workable"
+      | "description"
+      | "skill"
+      | "awaiting"
+      | "worked"
+      | "timeBudget"
+    >
+  > & {
+    /** Asked by the Kanban's view alone, as every field below this one is: the Star Map's card holds the ones its first draw and panel read. */
+    pauseReason?: string;
+    model: string | null;
+    effort: string | null;
+    milestone?: { key: string } | null;
+    dependencies: {
+      kind: "TASK" | "INCIDENT" | "OPERATOR";
+      source: string | null;
+      task: { key: string } | null;
+      criterion: number | null;
+    }[];
+    prs: GqlPull[];
+    previousLane?: string | null;
+    startCriteria?: RawTask["start_criteria"];
+  };
+export type GqlSettled = Omit<Settled, "model" | "effort"> & {
+  id: string;
   model: string | null;
   effort: string | null;
-  milestone?: { key: string } | null;
-  dependencies: { kind: "TASK" | "INCIDENT" | "OPERATOR"; source: string | null; task: { key: string } | null; criterion: number | null }[];
-  prs: GqlPull[];
-  previousLane?: string | null;
-  startCriteria?: RawTask["start_criteria"];
 };
-export type GqlSettled = Omit<Settled, "model" | "effort"> & { id: string; model: string | null; effort: string | null };
 type GqlMachineTask = Pick<RawTask, "id" | "title" | "model" | "task" | "state" | "steps" | "active" | "trail">;
 export type GqlRow = GqlMachineTask & { machine: string };
 export interface Read {
-  tasks: { position: number; items: GqlTask[]; settled: GqlSettled[]; milestoneDone: { milestone: string; done: number }[]; archivedToday: number; machineTasks?: GqlRow[] };
-  board: { taskPrefix: string; roles: Roles; machines: GraphMachine[]; layout: BoardLevel[]; review?: ReviewLevel | null };
+  tasks: {
+    position: number;
+    items: GqlTask[];
+    settled: GqlSettled[];
+    milestoneDone: { milestone: string; done: number }[];
+    archivedToday: number;
+    machineTasks?: GqlRow[];
+  };
+  board: {
+    taskPrefix: string;
+    roles: Roles;
+    machines: GraphMachine[];
+    layout: BoardLevel[];
+    review?: ReviewLevel | null;
+  };
   /** Each open milestone's `done` and `total`, which the Kanban's outline draws: null until they are read; a Star Map read has none. */
   milestones?: OutlineRow[] | null;
   /** Every harness's sessions, which the Kanban's cards say what their holders do from: null until they are read; a Star Map read has none. */
@@ -75,38 +137,85 @@ export interface Read {
 /** The page's label for each checks verdict. */
 const CHECKS = { passed: "pass", failed: "failing", pending: "pending" } as const;
 const pullOf = (p: GqlPull): Pull => ({
-  repo: p.repo, number: p.number, url: p.url, checks: CHECKS[p.checksVerdict], threads: p.threads,
-  merged: p.state === "MERGED", closed: p.state === "CLOSED", draft: p.isDraft, conflicting: p.conflictVerdict === "conflicted",
-  merge_sha: null, merged_at: null, stale: false, delivered: p.delivered === true,
+  repo: p.repo,
+  number: p.number,
+  url: p.url,
+  checks: CHECKS[p.checksVerdict],
+  threads: p.threads,
+  merged: p.state === "MERGED",
+  closed: p.state === "CLOSED",
+  draft: p.isDraft,
+  conflicting: p.conflictVerdict === "conflicted",
+  merge_sha: null,
+  merged_at: null,
+  stale: false,
+  delivered: p.delivered === true,
 });
 
 /** One dependency as a read answers it. */
 type Waited = { kind: string; source?: string | null; task?: { key: string } | null; criterion?: number | null };
 
 /** A dependency as the card holds it: the key waited on, `#N` naming the criterion when it waits on one. */
-export const dependencyOf = ({ task, criterion }: Waited) => `${task?.key ?? ""}${criterion == null ? "" : `#${criterion}`}`;
+export const dependencyOf = ({ task, criterion }: Waited) =>
+  `${task?.key ?? ""}${criterion == null ? "" : `#${criterion}`}`;
 
 /** The key of the task a dependency waits on, its criterion left off. */
 export const waitedKey = (dependency: string) => dependency.split("#")[0];
 
 /** The dependencies an incident's park made, none as undefined so a card without one holds nothing for it. */
 export const parksOf = (dependencies: Waited[]) => {
-  const parks = dependencies.filter((d) => d.kind === "INCIDENT").map((d) => ({ id: dependencyOf(d), source: d.source ?? "" }));
+  const parks = dependencies
+    .filter((d) => d.kind === "INCIDENT")
+    .map((d) => ({ id: dependencyOf(d), source: d.source ?? "" }));
   return parks.length ? parks : undefined;
 };
 
 /** A task as the page's card holds it: the view's fields renamed to the card's. */
-const taskOf = ({ model, effort, prs, previousLane, startCriteria, milestone, dependencies, pauseReason, ...t }: GqlTask): RawTask => ({
-  ...t, model: model ?? "", effort: effort ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), incident_parks: parksOf(dependencies), workable_since: t.workable ? t.entered : null,
-  previous: previousLane, pause_reason: pauseReason, prs: prs.map((p) => p.url), start_criteria: startCriteria,
+const taskOf = ({
+  model,
+  effort,
+  prs,
+  previousLane,
+  startCriteria,
+  milestone,
+  dependencies,
+  pauseReason,
+  ...t
+}: GqlTask): RawTask => ({
+  ...t,
+  model: model ?? "",
+  effort: effort ?? "",
+  milestone: milestone?.key ?? "",
+  dependencies: dependencies.map(dependencyOf),
+  incident_parks: parksOf(dependencies),
+  workable_since: t.workable ? t.entered : null,
+  previous: previousLane,
+  pause_reason: pauseReason,
+  prs: prs.map((p) => p.url),
+  start_criteria: startCriteria,
 });
-export const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model ?? "", effort: s.effort ?? "", state: s.state, title: s.title });
+export const settledOf = (s: GqlSettled): Settled => ({
+  at: s.at,
+  created: s.created,
+  labels: s.labels,
+  milestone: s.milestone,
+  model: s.model ?? "",
+  effort: s.effort ?? "",
+  state: s.state,
+  title: s.title,
+});
 
 /** The milestone a settled task counts toward in `milestone_done`: the one it completed in (settled in the `final` State), if any. */
-const completedIn = (final: string | null | undefined, entry: Settled | null | undefined) => (final && entry?.state === final && entry.milestone ? entry.milestone : null);
+const completedIn = (final: string | null | undefined, entry: Settled | null | undefined) =>
+  final && entry?.state === final && entry.milestone ? entry.milestone : null;
 
 /** `done` with a task's settling `was` taken back and `now` counted; `done` itself when neither counts. */
-export function recount(done: Record<string, number>, final: string | null | undefined, was: Settled | undefined, now: Settled | undefined): Record<string, number> {
+export function recount(
+  done: Record<string, number>,
+  final: string | null | undefined,
+  was: Settled | undefined,
+  now: Settled | undefined,
+): Record<string, number> {
   const [from, to] = [completedIn(final, was), completedIn(final, now)];
   if (from === to) return done;
   const next = { ...done };
@@ -151,10 +260,28 @@ export interface Held {
 export const hold = (read: Read, jobs: JobsRead | null): Held => {
   setTaskPrefix(read.board.taskPrefix);
   const held: Held = {
-    cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
-    done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
-    roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, review: read.board.review ?? null, progress: null, jobs: null, dags: [], tied: [], domains: [], cues: [], pools: [], error: null,
-    jobsRead: false, lanePaths: {}, milestones: read.milestones, sessions: read.sessions,
+    cards: new Map(),
+    others: new Map(),
+    pulls: {},
+    settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
+    done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])),
+    archived: read.tasks.archivedToday,
+    roles: read.board.roles,
+    machines: read.board.machines,
+    layout: read.board.layout,
+    review: read.board.review ?? null,
+    progress: null,
+    jobs: null,
+    dags: [],
+    tied: [],
+    domains: [],
+    cues: [],
+    pools: [],
+    error: null,
+    jobsRead: false,
+    lanePaths: {},
+    milestones: read.milestones,
+    sessions: read.sessions,
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
   for (const t of read.tasks.items) {
@@ -172,10 +299,16 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
 export function upsertCard(held: Held, t: GqlTask): boolean {
   const before = held.cards.get(t.id);
   // the phase and side machine come from the rows (`rephase`), which a card's change does not touch
-  const card = keep<RawTask | undefined>(before, { ...taskOf(t), ...(before?.stored !== undefined && { stored: before.stored, skill: before.skill }) })!;
+  const card = keep<RawTask | undefined>(before, {
+    ...taskOf(t),
+    ...(before?.stored !== undefined && { stored: before.stored, skill: before.skill }),
+  })!;
   const pulls = keep(held.pulls[t.id], t.prs.map(pullOf));
   const pullsChanged = pulls !== held.pulls[t.id];
-  if (pullsChanged) held.pulls = pulls.length ? { ...held.pulls, [t.id]: pulls } : Object.fromEntries(Object.entries(held.pulls).filter(([id]) => id !== t.id));
+  if (pullsChanged)
+    held.pulls = pulls.length
+      ? { ...held.pulls, [t.id]: pulls }
+      : Object.fromEntries(Object.entries(held.pulls).filter(([id]) => id !== t.id));
   if (card === before) return pullsChanged;
   held.cards.set(t.id, card);
   return true;
@@ -203,11 +336,16 @@ function holdRows(held: Held, rows: GqlRow[]): boolean {
       if (path !== held.lanePaths[t.id]) [held.lanePaths, changed] = [{ ...held.lanePaths, [t.id]: path }, true];
       continue;
     }
-    const row = held.others.get(machine)?.get(t.id), before = row?.trail ?? [], read = t.trail ?? [];
+    const row = held.others.get(machine)?.get(t.id),
+      before = row?.trail ?? [],
+      read = t.trail ?? [];
     // a change that landed while the rows were read is newer than they are: it stays, behind the trail they bring
-    const next = row && (row.active ?? 0) > (t.active ?? 0)
-      ? { ...row, trail: [...read, ...before.filter((step) => step.at > (read.at(-1)?.at ?? 0))] }
-      : before.length > read.length ? { ...t, trail: before } : t;
+    const next =
+      row && (row.active ?? 0) > (t.active ?? 0)
+        ? { ...row, trail: [...read, ...before.filter((step) => step.at > (read.at(-1)?.at ?? 0))] }
+        : before.length > read.length
+          ? { ...t, trail: before }
+          : t;
     changed = upsertOther(held, machine, next) || changed;
   }
   return changed;
@@ -218,7 +356,9 @@ function holdRows(held: Held, rows: GqlRow[]): boolean {
  * working lane takes them as the server's `phase_of` picks them, one in any other lane has none.
  */
 function rephase(held: Held) {
-  const inner = held.machines.find((m) => m.name === held.machines.find((b) => b.name === "board")?.submachines?.[0]?.machine);
+  const inner = held.machines.find(
+    (m) => m.name === held.machines.find((b) => b.name === "board")?.submachines?.[0]?.machine,
+  );
   if (!inner) return;
   const indexed = new Map<string, Map<string, RawTask>>();
   /** A Task's newest row on `machine`. */
@@ -229,14 +369,27 @@ function rephase(held: Held) {
   };
   const links = (inner.submachines ?? []).filter((l) => l.machine !== inner.name);
   for (const [id, card] of held.cards) {
-    const working = card.state === held.roles.working, row = working ? rowOf(inner.name, id) : undefined;
+    const working = card.state === held.roles.working,
+      row = working ? rowOf(inner.name, id) : undefined;
     const holding = (among: typeof links) =>
-      among.flatMap((link) => { const at = rowOf(link.machine, id); return at ? [{ link, at }] : []; }).sort((a, b) => (b.at.active ?? 0) - (a.at.active ?? 0))[0];
-    const found = working ? holding(links.filter((l) => l.state === row?.state)) ?? holding(links) : undefined;
-    const phase = found?.link.state ?? row?.state ?? null, substate = found?.at.state ?? null, side = found?.link.machine ?? null;
+      among
+        .flatMap((link) => {
+          const at = rowOf(link.machine, id);
+          return at ? [{ link, at }] : [];
+        })
+        .sort((a, b) => (b.at.active ?? 0) - (a.at.active ?? 0))[0];
+    const found = working ? (holding(links.filter((l) => l.state === row?.state)) ?? holding(links)) : undefined;
+    const phase = found?.link.state ?? row?.state ?? null,
+      substate = found?.at.state ?? null,
+      side = found?.link.machine ?? null;
     const now = (card.stored ?? {}) as { phase?: string | null; substate?: string | null };
-    if ((now.phase ?? null) === phase && (now.substate ?? null) === substate && (card.skill?.name ?? null) === side) continue;
-    held.cards.set(id, { ...card, stored: { phase, substate }, skill: (side ? { name: side } : null) as RawTask["skill"] });
+    if ((now.phase ?? null) === phase && (now.substate ?? null) === substate && (card.skill?.name ?? null) === side)
+      continue;
+    held.cards.set(id, {
+      ...card,
+      stored: { phase, substate },
+      skill: (side ? { name: side } : null) as RawTask["skill"],
+    });
   }
 }
 
@@ -257,7 +410,14 @@ function foldJobs(held: Held, model: JobsModel): boolean {
   const rows = keep(held.jobs?.rows ?? [], model.rows, (r) => r.name);
   const jobs = keep<JobsModel | null>(held.jobs, { ...model, rows })!;
   if (jobs === held.jobs) return first;
-  Object.assign(held, { jobs, dags: rows.map((r) => r.job), domains: jobs.domains, cues: jobs.cues, pools: jobs.pools, error: jobs.error });
+  Object.assign(held, {
+    jobs,
+    dags: rows.map((r) => r.job),
+    domains: jobs.domains,
+    cues: jobs.cues,
+    pools: jobs.pools,
+    error: jobs.error,
+  });
   return true;
 }
 
@@ -267,7 +427,12 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
   const flows = held.machines.map((machine) => ({
     name: machine.name,
     machine,
-    agents: [...(machine.name === "board" ? held.cards : (held.others.get(machine.name) ?? new Map<string, RawTask>())).values()],
+    agents: [
+      ...(machine.name === "board"
+        ? held.cards
+        : (held.others.get(machine.name) ?? new Map<string, RawTask>())
+      ).values(),
+    ],
     names: [] as string[],
   }));
   const ties = deriveTies(flows, now);
@@ -278,9 +443,23 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     layout: held.layout,
     review: held.review,
     progress: held.progress,
-    jobs: held.jobs, dags: held.dags, tied: held.tied, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
-    lanePaths: held.lanePaths, settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
-    jobsRead: held.jobsRead, reading, now, milestones: held.milestones, sessions: held.sessions,
+    jobs: held.jobs,
+    dags: held.dags,
+    tied: held.tied,
+    domains: held.domains,
+    cues: held.cues,
+    pools: held.pools,
+    error: held.error,
+    lanePaths: held.lanePaths,
+    settled: held.settled,
+    milestone_done: held.done,
+    archived_today: held.archived,
+    pulls: held.pulls,
+    jobsRead: held.jobsRead,
+    reading,
+    now,
+    milestones: held.milestones,
+    sessions: held.sessions,
   };
 }
 
@@ -316,7 +495,14 @@ export function openStream(
   post: Post = apiFetch,
   watch: Watch = (on) => openHealth(on, post),
   view: BoardView = "star-map",
-): { close(): void; view(next: BoardView): void; wantJobs(): void; wantProgress(): void; wantRows(machine: string): void; wantTrace(task: string): void } {
+): {
+  close(): void;
+  view(next: BoardView): void;
+  wantJobs(): void;
+  wantProgress(): void;
+  wantRows(machine: string): void;
+  wantTrace(task: string): void;
+} {
   const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lost: ReturnType<typeof setTimeout> | undefined;
@@ -556,14 +742,23 @@ export function openStream(
     const rounds: Rounds = new Map();
     const loadProgress = coalesced(async () => {
       rephase(held!);
-      const model = await progressRead(own, machines, held!.cards.values(), held!.roles.working, rounds).catch(() => null);
+      const model = await progressRead(own, machines, held!.cards.values(), held!.roles.working, rounds).catch(
+        () => null,
+      );
       if (over) return;
       if (!model) return end();
       held!.progress = model;
       hand();
     });
     const fold = (changed: boolean) => void (changed && hand());
-    const followJobsFrom = (position: number) => streams.push(followJobs(position, { jobs: (change) => fold(held!.jobs ? foldJobs(held!, applyJobsChange(held!.jobs, change)) : false), end }, post));
+    const followJobsFrom = (position: number) =>
+      streams.push(
+        followJobs(
+          position,
+          { jobs: (change) => fold(held!.jobs ? foldJobs(held!, applyJobsChange(held!.jobs, change)) : false), end },
+          post,
+        ),
+      );
     // a read that fails leaves the counts held until the next change that moves them
     const loadMilestones = coalesced(async () => {
       const rows = await kanban!.milestones(held!.cards.values(), held!.roles.done);
@@ -575,9 +770,11 @@ export function openStream(
       return card?.milestone ? `${card.milestone}|${card.state === held!.roles.done}` : "";
     };
     const apply = (c: TaskChange) => {
-      const phase = held!.cards.get(c.id)?.stored?.phase, before = counted(c.id);
+      const phase = held!.cards.get(c.id)?.stored?.phase,
+        before = counted(c.id);
       held!.machines = keep(held!.machines, machines.machines(), (m) => m.name);
-      const was = held!.cards.get(c.id)?.state, closed = (!!was && was === held!.roles.done) || !!held!.settled[c.id];
+      const was = held!.cards.get(c.id)?.state,
+        closed = (!!was && was === held!.roles.done) || !!held!.settled[c.id];
       const moved = foldTaskChange(held!, kanban && c.card ? { ...c, card: kanbanCard(c.card) } : c);
       rephase(held!);
       // a lane change lengthens the lane path of a Task already traced: read it again
@@ -586,14 +783,22 @@ export function openStream(
       if (!kanban && closed && c.card && c.card.state !== held!.roles.done) readTraceNow!(c.id);
       fold(moved);
       // a Task entering the working lane may hold phase rows from an earlier stay, which no change brings
-      if (kanban && c.card && c.card.state === held!.roles.working && was !== c.card.state) void kanban.entered(c.id).then((rows) => {
-        if (over) return;
-        const read = held!.machines !== (held!.machines = keep(held!.machines, kanban.machines(), (m) => m.name));
-        fold(holdRows(held!, rows) || read);
-      }, () => end());
+      if (kanban && c.card && c.card.state === held!.roles.working && was !== c.card.state)
+        void kanban.entered(c.id).then(
+          (rows) => {
+            if (over) return;
+            const read = held!.machines !== (held!.machines = keep(held!.machines, kanban.machines(), (m) => m.name));
+            fold(holdRows(held!, rows) || read);
+          },
+          () => end(),
+        );
       if (kanban && counted(c.id) !== before) void loadMilestones();
       // a lens round's step or a Task's move between phases changes the rounds and lenses the In Progress level draws
-      if (progressAsked && ((machines.record(c.event?.machine ?? "")?.starMap as { round?: string } | undefined)?.round || held!.cards.get(c.id)?.stored?.phase !== phase)) {
+      if (
+        progressAsked &&
+        ((machines.record(c.event?.machine ?? "")?.starMap as { round?: string } | undefined)?.round ||
+          held!.cards.get(c.id)?.stored?.phase !== phase)
+      ) {
         rounds.delete(c.id);
         void loadProgress();
       }
@@ -620,7 +825,13 @@ export function openStream(
       else if (e.task) change(e.task);
       else if (e.session) fold(holdSession(held!, e.session));
     };
-    streams.push(followEvents<PageEvent>(`${KANBAN_READS.stream}?from=${read.tasks.position}${kanban ? "&sessions=true" : ""}`, { change: follow, end }, post));
+    streams.push(
+      followEvents<PageEvent>(
+        `${KANBAN_READS.stream}?from=${read.tasks.position}${kanban ? "&sessions=true" : ""}`,
+        { change: follow, end },
+        post,
+      ),
+    );
     const everyMachine = async () => {
       if (!kanban) return;
       await kanban.every();
@@ -645,25 +856,32 @@ export function openStream(
       await loadProgress();
     };
     const whole = new Set<string>();
-    readRowsNow = kanban ? null : () => {
-      for (const machine of rowsWanted) {
-        if (over || whole.has("-") || whole.has(machine)) continue;
-        whole.add(machine);
-        void own<MachineRowPage>(one(KANBAN_READS.rows, machine)).then((page) => {
-          if (over) return;
-          if (!page) return end();
-          fold(holdRows(held!, page.items as unknown as GqlRow[]));
-        }, () => end());
-      }
-    };
+    readRowsNow = kanban
+      ? null
+      : () => {
+          for (const machine of rowsWanted) {
+            if (over || whole.has("-") || whole.has(machine)) continue;
+            whole.add(machine);
+            void own<MachineRowPage>(one(KANBAN_READS.rows, machine)).then(
+              (page) => {
+                if (over) return;
+                if (!page) return end();
+                fold(holdRows(held!, page.items as unknown as GqlRow[]));
+              },
+              () => end(),
+            );
+          }
+        };
     const traced = new Set<string>();
     readTraceNow = (task) => {
       if (traced.has(task) || over) return;
       traced.add(task);
       // a read that fails is asked again by the next hover that wants it
       const forget = () => void traced.delete(task);
-      void own<MachineTaskPage>(traceUrl(task))
-        .then((page) => (page && !over ? fold(holdRows(held!, page.items as GqlRow[])) : forget()), forget);
+      void own<MachineTaskPage>(traceUrl(task)).then(
+        (page) => (page && !over ? fold(holdRows(held!, page.items as GqlRow[])) : forget()),
+        forget,
+      );
     };
     hand();
     if (jobsWanted) void readJobsNow();

@@ -15,14 +15,34 @@ vi.mock("./start", async (actual) => {
   return { ...start, startLane: vi.fn(start.startLane) };
 });
 
-const hud = { cards: [card("TASK-1"), card("TASK-2"), card("TASK-3")], names: {}, roles: LIFECYCLE_ROLES, settled: [], stats: "live · 10:00 MST", dags: ["a"], pools: [] } as unknown as HudState;
+const hud = {
+  cards: [card("TASK-1"), card("TASK-2"), card("TASK-3")],
+  names: {},
+  roles: LIFECYCLE_ROLES,
+  settled: [],
+  stats: "live · 10:00 MST",
+  dags: ["a"],
+  pools: [],
+} as unknown as HudState;
 
 let host: HTMLDivElement, root: Root;
 const moves = new MoveStore(async () => ({ ok: true }) as never);
 const starts = new StartStore((async () => ({})) as never, moves);
 const noop = () => {};
 const show = (h: HudState) =>
-  act(() => root.render(<Kanban hud={h} moves={moves} starts={starts} compact={false} starMap={noop} searchSlot={null} outlineSlot={null} />));
+  act(() =>
+    root.render(
+      <Kanban
+        hud={h}
+        moves={moves}
+        starts={starts}
+        compact={false}
+        starMap={noop}
+        searchSlot={null}
+        outlineSlot={null}
+      />,
+    ),
+  );
 const drawn = () => vi.mocked(startLane).mock.calls.length;
 
 beforeEach(() => {

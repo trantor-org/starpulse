@@ -15,8 +15,12 @@ function stored(storage: PrefStorage | null): Prefs {
     if (typeof raw !== "object" || raw === null) return NO_PREFS;
     const o = raw as Record<string, unknown>;
     return {
-      query: typeof o.query === "string" ? o.query : "", assignee: textOrNull(o.assignee), milestone: textOrNull(o.milestone),
-      folded: new Set(strings(o.folded)), hiddenMilestones: new Set(strings(o.hiddenMilestones)), hiddenTasks: new Set(strings(o.hiddenTasks)),
+      query: typeof o.query === "string" ? o.query : "",
+      assignee: textOrNull(o.assignee),
+      milestone: textOrNull(o.milestone),
+      folded: new Set(strings(o.folded)),
+      hiddenMilestones: new Set(strings(o.hiddenMilestones)),
+      hiddenTasks: new Set(strings(o.hiddenTasks)),
     };
   } catch {
     return NO_PREFS;
@@ -27,13 +31,28 @@ function stored(storage: PrefStorage | null): Prefs {
 export function loadPrefs(storage: PrefStorage | null, search: string): Prefs {
   const params = new URLSearchParams(search);
   if (!LINK.some((k) => params.has(k))) return stored(storage);
-  return { ...NO_PREFS, query: params.get("q") ?? "", assignee: params.get("assignee"), milestone: params.get("milestone") };
+  return {
+    ...NO_PREFS,
+    query: params.get("q") ?? "",
+    assignee: params.get("assignee"),
+    milestone: params.get("milestone"),
+  };
 }
 
 export function savePrefs(storage: PrefStorage | null, p: Prefs): void {
   const { query, assignee, milestone } = p;
   try {
-    storage?.setItem(PREFS_KEY, JSON.stringify({ query, assignee, milestone, folded: [...p.folded], hiddenMilestones: [...p.hiddenMilestones], hiddenTasks: [...p.hiddenTasks] }));
+    storage?.setItem(
+      PREFS_KEY,
+      JSON.stringify({
+        query,
+        assignee,
+        milestone,
+        folded: [...p.folded],
+        hiddenMilestones: [...p.hiddenMilestones],
+        hiddenTasks: [...p.hiddenTasks],
+      }),
+    );
   } catch {
     // storage is off: the choices last the session
   }

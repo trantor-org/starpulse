@@ -39,11 +39,28 @@ function useStage(el: React.RefObject<HTMLElement | null>): Stage {
 const NONE: Record<string, string> = {};
 
 /** What the chart reads of a card, so a change that moves nothing else is not derived again. */
-const drawnOf = ({ id, title, state, type, milestone, dependencies }: TaskSummary): ClusterTask => ({ id, title, state, type, milestone, dependencies });
+const drawnOf = ({ id, title, state, type, milestone, dependencies }: TaskSummary): ClusterTask => ({
+  id,
+  title,
+  state,
+  type,
+  milestone,
+  dependencies,
+});
 
 /** `blockersSlot` is the navigator's section, where Biggest blockers draws for the scope drilled to; `closed` are the states that close a task, null until the Board's roles are known, and `names` the label of each state. */
-export function Clusters({ roleOf, open, blockersSlot = null, closed = [], names = NONE }: {
-  roleOf: (state: string) => string | undefined; open: (id: string) => void; blockersSlot?: HTMLElement | null; closed?: readonly string[] | null; names?: Record<string, string>;
+export function Clusters({
+  roleOf,
+  open,
+  blockersSlot = null,
+  closed = [],
+  names = NONE,
+}: {
+  roleOf: (state: string) => string | undefined;
+  open: (id: string) => void;
+  blockersSlot?: HTMLElement | null;
+  closed?: readonly string[] | null;
+  names?: Record<string, string>;
 }) {
   const [read, setRead] = useState<{ tasks: ClusterTask[]; epoch: number } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -55,9 +72,19 @@ export function Clusters({ roleOf, open, blockersSlot = null, closed = [], names
   const main = useRef<HTMLElement>(null);
   const stage = useStage(main);
   useEffect(() => {
-    let over = false, at = 0, lost = 0, held: Map<string, ClusterTask> | null = null, stream: { close(): void } | null = null, timer: ReturnType<typeof setTimeout> | undefined;
-    const publish = () => { const tasks = [...held!.values()]; setRead((p) => ({ tasks, epoch: (p?.epoch ?? 0) + 1 })); };
-    const follow = () => { stream = followEvents<TaskChange>(`/api/tasks?from=${at}`, { change, end }); };
+    let over = false,
+      at = 0,
+      lost = 0,
+      held: Map<string, ClusterTask> | null = null,
+      stream: { close(): void } | null = null,
+      timer: ReturnType<typeof setTimeout> | undefined;
+    const publish = () => {
+      const tasks = [...held!.values()];
+      setRead((p) => ({ tasks, epoch: (p?.epoch ?? 0) + 1 }));
+    };
+    const follow = () => {
+      stream = followEvents<TaskChange>(`/api/tasks?from=${at}`, { change, end });
+    };
     const pull = async () => {
       const list = await readTasks().catch(() => null);
       if (over) return;
@@ -81,7 +108,8 @@ export function Clusters({ roleOf, open, blockersSlot = null, closed = [], names
         if (held!.delete(id)) publish();
         return;
       }
-      const next = drawnOf(card), was = held!.get(id);
+      const next = drawnOf(card),
+        was = held!.get(id);
       if (was && JSON.stringify(was) === JSON.stringify(next)) return;
       held!.set(id, next);
       publish();
@@ -93,7 +121,11 @@ export function Clusters({ roleOf, open, blockersSlot = null, closed = [], names
       else timer = setTimeout(() => !over && !stream && follow(), retryWait(++lost));
     };
     void pull();
-    return () => { over = true; stream?.close(); clearTimeout(timer); };
+    return () => {
+      over = true;
+      stream?.close();
+      clearTimeout(timer);
+    };
   }, [attempt]);
   // the Board's roles and names arrive as new objects with each snapshot; only a changed value derives again
   const known = JSON.stringify([closed, names]);
@@ -106,39 +138,103 @@ export function Clusters({ roleOf, open, blockersSlot = null, closed = [], names
   const trail = useMemo(() => (model ? survivors(model, drilled) : drilled), [model, drilled]);
   if (trail !== drilled) setTrail(trail);
   const scope = useMemo(() => (model ? scopeOf(model, trail) : null), [model, trail]);
-  const frame = useMorph(useMemo(() => (model && scope ? frameOf(model, scope) : null), [model, scope]), read?.epoch ?? 0);
+  const frame = useMorph(
+    useMemo(() => (model && scope ? frameOf(model, scope) : null), [model, scope]),
+    read?.epoch ?? 0,
+  );
   const tipCell = (tip && scope?.all.get(tip.id)?.cell) || null;
   // the pointer on a cell or on a Biggest blockers row lights the same chain
-  const lit = tipCell ?? (row === null ? null : scope?.all.get(row)?.cell ?? null);
-  const hover = useMemo(() => ({ id: lit?.id ?? null, up: new Set(lit?.upstream), down: new Set(lit?.downstream) }), [lit]);
-  const go = (to: Trail) => { setTip(null); setRow(null); setTrail(to); };
+  const lit = tipCell ?? (row === null ? null : (scope?.all.get(row)?.cell ?? null));
+  const hover = useMemo(
+    () => ({ id: lit?.id ?? null, up: new Set(lit?.upstream), down: new Set(lit?.downstream) }),
+    [lit],
+  );
+  const go = (to: Trail) => {
+    setTip(null);
+    setRow(null);
+    setTrail(to);
+  };
   // a drill into a task draws its tasks as a new circle, so a task whose tasks the scope already draws alone (the task drilled into, or a sector's only root) opens instead
   const drills = (cell: ClusterCell) => {
     const shown = scope?.cell ?? (scope?.sector?.roots.length === 1 ? scope.sector.roots[0] : null);
     return cell.children.length > 0 && cell.id !== shown?.id;
   };
-  const action = (cell: ClusterCell): Action => (!scope?.sector ? "open this sector" : drills(cell) ? { drill: cell.held } : "open the task");
+  const action = (cell: ClusterCell): Action =>
+    !scope?.sector ? "open this sector" : drills(cell) ? { drill: cell.held } : "open the task";
   const click = (cell: ClusterCell) => {
     if (!scope) return;
     if (!scope.sector) go([scope.all.get(cell.id)!.sector.id]);
     else if (drills(cell)) go([...trail, cell.id]);
-    else { setTip(null); open(cell.id); }
+    else {
+      setTip(null);
+      open(cell.id);
+    }
   };
   const empty = model !== null && model.sectors.length === 0;
   return (
-    <main id="cl" ref={main} onContextMenu={(e) => { e.preventDefault(); go(trail.slice(0, -1)); }}>
+    <main
+      id="cl"
+      ref={main}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        go(trail.slice(0, -1));
+      }}
+    >
       {model && scope && frame && !empty && (
         <>
           <ClustersCrumb model={model} scope={scope} trail={trail} go={go} />
-          <ClustersChart model={model} scope={scope} frame={frame} stage={stage} roleOf={roleOf} hover={hover}
-            on={{ enter: (cell, e) => setTip({ id: cell.id, x: e.clientX, y: e.clientY }), move: (e) => setTip((t) => t && { ...t, x: e.clientX, y: e.clientY }), leave: () => setTip(null), click }} />
-          <div id="cl-hint">{HINT}{scope.sector ? "click to drill in · right click to drill out · a task that holds nothing opens" : "click a sector to drill in"}</div>
-          {blockersSlot && createPortal(<ClustersBlockers rows={blockersOf(model, scope)} light={setRow} open={(id) => { setTip(null); open(id); }} />, blockersSlot)}
-          {tip && tipCell && <ClusterTip cell={tipCell} at={tip} action={action(tipCell)} tone={roleOf(tipCell.state)} />}
+          <ClustersChart
+            model={model}
+            scope={scope}
+            frame={frame}
+            stage={stage}
+            roleOf={roleOf}
+            hover={hover}
+            on={{
+              enter: (cell, e) => setTip({ id: cell.id, x: e.clientX, y: e.clientY }),
+              move: (e) => setTip((t) => t && { ...t, x: e.clientX, y: e.clientY }),
+              leave: () => setTip(null),
+              click,
+            }}
+          />
+          <div id="cl-hint">
+            {HINT}
+            {scope.sector
+              ? "click to drill in · right click to drill out · a task that holds nothing opens"
+              : "click a sector to drill in"}
+          </div>
+          {blockersSlot &&
+            createPortal(
+              <ClustersBlockers
+                rows={blockersOf(model, scope)}
+                light={setRow}
+                open={(id) => {
+                  setTip(null);
+                  open(id);
+                }}
+              />,
+              blockersSlot,
+            )}
+          {tip && tipCell && (
+            <ClusterTip cell={tipCell} at={tip} action={action(tipCell)} tone={roleOf(tipCell.state)} />
+          )}
         </>
       )}
       {empty && <div className="cl-note">No open task links to another yet.</div>}
-      {failed && <div className="cl-note" role="alert">The Clusters could not be read. <button type="button" onClick={() => { setFailed(false); setAttempt((n) => n + 1); }}>Retry</button></div>}
+      {failed && (
+        <div className="cl-note" role="alert">
+          The Clusters could not be read.{" "}
+          <button
+            type="button"
+            onClick={() => {
+              setFailed(false);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
     </main>
   );
 }

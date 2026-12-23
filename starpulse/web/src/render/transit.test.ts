@@ -26,7 +26,19 @@ const run = (scene: Scene, from: number, secs: number) => {
 };
 /** The side machines and their steps, as many as the layout has stations for, and the phase each runs beside. */
 const SIDES: Record<string, { phase: string; steps: string[] }> = {
-  "ui-design": { phase: "build", steps: ["start", "interviewed", "canvas_drawn", "canvas_approved", "mockup_built", "approval_asked", "note_recorded", "approved"] },
+  "ui-design": {
+    phase: "build",
+    steps: [
+      "start",
+      "interviewed",
+      "canvas_drawn",
+      "canvas_approved",
+      "mockup_built",
+      "approval_asked",
+      "note_recorded",
+      "approved",
+    ],
+  },
   "doc-audit": { phase: "build", steps: ["scoped", "read", "claims_checked", "findings_ranked", "reported"] },
   ci: { phase: "deliver", steps: ["queued", "running", "failing", "passing"] },
   "cr-triage": { phase: "deliver", steps: ["threads_read", "verified", "replies_posted", "fixes_pushed", "resolved"] },
@@ -34,23 +46,70 @@ const SIDES: Record<string, { phase: string; steps: string[] }> = {
 };
 /** A working task: the phase it is in, or the side machine it runs and the step it is on. */
 type Ride = [string, number?];
-const RIDES: Ride[] = [["ui-design", 2], ["ui-design", 2], ["ui-design", 5], ["doc-audit", 1], ["ci", 1], ["ci", 1], ["ci", 2], ["cr-triage", 2], ["dependency-review", 3], ["build"], ["build"], ["build"], ["qa"], ["qa"], ["deliver"], ["deliver"], ["review_fix"]];
+const RIDES: Ride[] = [
+  ["ui-design", 2],
+  ["ui-design", 2],
+  ["ui-design", 5],
+  ["doc-audit", 1],
+  ["ci", 1],
+  ["ci", 1],
+  ["ci", 2],
+  ["cr-triage", 2],
+  ["dependency-review", 3],
+  ["build"],
+  ["build"],
+  ["build"],
+  ["qa"],
+  ["qa"],
+  ["deliver"],
+  ["deliver"],
+  ["review_fix"],
+];
 /** The In Progress level the renderer lays out for `rides`, with no frame drawn yet. */
 function level(rides: Ride[] = RIDES, { scale = 100, W = 1920, H = 1080, skills = false } = {}): Scene {
   const agents = rides.map(([on, step], i) => ({
-    id: `PROJ-${10 + i}`, title: "t", state: "in_progress", model: "", labels: [],
-    stored: { phase: SIDES[on]?.phase ?? on, substate: step === undefined ? null : SIDES[on].steps[step] }, skill: on in SIDES ? { name: on } : null,
+    id: `PROJ-${10 + i}`,
+    title: "t",
+    state: "in_progress",
+    model: "",
+    labels: [],
+    stored: { phase: SIDES[on]?.phase ?? on, substate: step === undefined ? null : SIDES[on].steps[step] },
+    skill: on in SIDES ? { name: on } : null,
   }));
-  const submachines = Object.entries(SIDES).map(([m, { phase }]) => ({ state: phase, machine: m, exits: {}, parent: "in-progress", when: "", ...(skills ? { skill: `skill-${m}` } : {}) }));
+  const submachines = Object.entries(SIDES).map(([m, { phase }]) => ({
+    state: phase,
+    machine: m,
+    exits: {},
+    parent: "in-progress",
+    when: "",
+    ...(skills ? { skill: `skill-${m}` } : {}),
+  }));
   const snap = {
-    graphs: ["board"], dags: [], domains: [], settled: {}, error: null, now: 0, progress: { layout: layouts }, roles: { working: "in_progress", lanes: ["ready", "in_progress", "review"], done: "done" },
+    graphs: ["board"],
+    dags: [],
+    domains: [],
+    settled: {},
+    error: null,
+    now: 0,
+    progress: { layout: layouts },
+    roles: { working: "in_progress", lanes: ["ready", "in_progress", "review"], done: "done" },
     flows: [
-      { name: "board", agents, machine: machine(["ready", "in_progress", "review", "done"], { transitions: [{ source: "ready", target: "in_progress", event: "CLAIM" }, { source: "in_progress", target: "review", event: "REVIEW" }] }) },
+      {
+        name: "board",
+        agents,
+        machine: machine(["ready", "in_progress", "review", "done"], {
+          transitions: [
+            { source: "ready", target: "in_progress", event: "CLAIM" },
+            { source: "in_progress", target: "review", event: "REVIEW" },
+          ],
+        }),
+      },
       { name: "in-progress", agents: [], machine: machine(["build", "qa", "deliver", "review_fix"], { submachines }) },
       ...Object.entries(SIDES).map(([name, { steps }]) => ({ name, agents: [], machine: machine(steps) })),
     ],
   } as unknown as Snapshot;
-  const S = sky.merge(laidOut(snap)), moves = new sky.Moves();
+  const S = sky.merge(laidOut(snap)),
+    moves = new sky.Moves();
   moves.observe(S, 0);
   return sc.build({ S, moves, W, H, T: 0, scale }, { kind: "state", id: "in_progress" });
 }
@@ -63,37 +122,52 @@ function mock(scale = 100, W = 1920, H = 1080, rides = RIDES, skills = false): S
 const sunOf = (k: Body) => (k.host as Galaxy).id;
 /** The tasks riding branch `key`. */
 const ridersOf = (scene: Scene, key: string) => scene.tasks.filter((k) => k.h && `${sunOf(k)}|${k.h.machine}` === key);
-const CI = "deliver|ci", lineOf = (key: string, min = 1) => T.branchLines(min).find((l) => l.key === key)!;
+const CI = "deliver|ci",
+  lineOf = (key: string, min = 1) => T.branchLines(min).find((l) => l.key === key)!;
 /** The share of branch `l`'s line, from the hub, out to its station `s`. */
 const upTo = (l: ReturnType<typeof T.branchLines>[number], s: number) => {
   const cum = l.pts.map((_, i) => l.pts.slice(1, i + 1).reduce((a, p, k) => a + dist(l.pts[k], p), 0));
   return cum[l.pts.findIndex((p) => p.k === `${l.key}:${s}`)] / cum.at(-1)!;
 };
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
-const stationsOf = (l: ReturnType<typeof T.branchLines>[number]) => l.pts.filter((p) => new RegExp(`^${l.key.replace(/[|]/g, "\\|")}:\\d+$`).test(p.k));
+const stationsOf = (l: ReturnType<typeof T.branchLines>[number]) =>
+  l.pts.filter((p) => new RegExp(`^${l.key.replace(/[|]/g, "\\|")}:\\d+$`).test(p.k));
 /** What drawBranches prints over `scene` with `hover` under the pointer at `at`, each as [text, x, y, height, colour, align]. */
 function printedBy(scene: Scene, hover: Hover | null = null, at: Pt | null = null, K = 1, scale = 100) {
-  const text = vi.fn(), noop = () => {};
-  const cx = new Proxy({}, { get: (_, p) => (p === "createRadialGradient" ? () => ({ addColorStop: noop }) : noop), set: () => true }) as unknown as CanvasRenderingContext2D;
+  const text = vi.fn(),
+    noop = () => {};
+  const cx = new Proxy(
+    {},
+    { get: (_, p) => (p === "createRadialGradient" ? () => ({ addColorStop: noop }) : noop), set: () => true },
+  ) as unknown as CanvasRenderingContext2D;
   const d = { circle: noop, dot: noop, text, labPx: (n: number) => (n * scale) / 100 / K } as unknown as Drawing;
   T.drawBranches({ cx, K, ZS: 1, clock: 0, scale, hover } as never, d, scene, at);
   return text.mock.calls as [string, number, number, number, string, CanvasTextAlign][];
 }
 /** The box a printed name covers, in the scene's units, at a canvas zoomed `K` times. */
 function boxOf([name, x, y, h, , align]: ReturnType<typeof printedBy>[number], K: number, scale = 100) {
-  const px = (h * K * 100) / scale, w = (sc.textW(name, px) * h) / px, x0 = align === "left" ? x : align === "right" ? x - w : x - w / 2;
+  const px = (h * K * 100) / scale,
+    w = (sc.textW(name, px) * h) / px,
+    x0 = align === "left" ? x : align === "right" ? x - w : x - w / 2;
   return { x0, y0: y - h / 2, x1: x0 + w, y1: y + h / 2 };
 }
-const nameOf = (l: ReturnType<typeof T.branchLines>[number]) => (l.skill ?? l.key.split("|").at(-1)!).replace(/_/g, " ");
+const nameOf = (l: ReturnType<typeof T.branchLines>[number]) =>
+  (l.skill ?? l.key.split("|").at(-1)!).replace(/_/g, " ");
 
 describe("placeBranches", () => {
   it("draws a branch on its phase's sun for every side machine a task runs, and only those", () => {
     mock(100, 1920, 1080, [["ui-design", 2], ["ci", 1], ["build"], ["qa"]]);
-    expect(T.branchLines().map((l) => l.key).sort()).toEqual(["build|ui-design", CI]);
+    expect(
+      T.branchLines()
+        .map((l) => l.key)
+        .sort(),
+    ).toEqual(["build|ui-design", CI]);
   });
 
   it("draws no branch on the Board, whose In Progress tasks orbit their sun", () => {
-    const snap = structuredClone(capture) as unknown as Snapshot, moves = new sky.Moves(), S = sky.merge(laidOut(snap));
+    const snap = structuredClone(capture) as unknown as Snapshot,
+      moves = new sky.Moves(),
+      S = sky.merge(laidOut(snap));
     moves.observe(S, 0);
     const scene = sc.build({ S, moves, W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
     run(scene, 0, 1);
@@ -113,24 +187,41 @@ describe("placeBranches", () => {
       }
   });
 
-  it.each([[1920, 1080], [1366, 768]])("keeps every step name clear of the dots on a %ix%i canvas", (W, H) => {
-    const scene = mock(100, W, H), K = fitLevel(scene, W, H).k, lines = T.branchLines();
+  it.each([
+    [1920, 1080],
+    [1366, 768],
+  ])("keeps every step name clear of the dots on a %ix%i canvas", (W, H) => {
+    const scene = mock(100, W, H),
+      K = fitLevel(scene, W, H).k,
+      lines = T.branchLines();
     const skills = new Set(lines.map(nameOf));
     const dots = [
       ...lines.flatMap((l) => stationsOf(l).map((p) => ({ x: p.x, y: p.y, r: 2.2 }))),
-      ...scene.tasks.filter((k) => !k.gone && k.alpha !== 0).flatMap((k) => T.dotsOf(k.id).map((p, i) => ({ ...p, r: (k.big && !i ? 4.2 : 2.6) * (k.s ?? 1) }))),
+      ...scene.tasks
+        .filter((k) => !k.gone && k.alpha !== 0)
+        .flatMap((k) => T.dotsOf(k.id).map((p, i) => ({ ...p, r: (k.big && !i ? 4.2 : 2.6) * (k.s ?? 1) }))),
     ];
     const names = printedBy(scene, null, null, K).filter(([s]) => !skills.has(s) && !s.startsWith("+"));
     expect(names.length).toBeGreaterThan(0);
     const covered = names.flatMap(([name, x, y, h, , align]) => {
-      const px = h * K, w = (sc.textW(name, px) * h) / px, x0 = align === "left" ? x : align === "right" ? x - w : x - w / 2;
-      return dots.filter((p) => Math.hypot(p.x - Math.max(x0, Math.min(p.x, x0 + w)), p.y - Math.max(y - h / 2, Math.min(p.y, y + h / 2))) < p.r).map(() => name);
+      const px = h * K,
+        w = (sc.textW(name, px) * h) / px,
+        x0 = align === "left" ? x : align === "right" ? x - w : x - w / 2;
+      return dots
+        .filter(
+          (p) =>
+            Math.hypot(p.x - Math.max(x0, Math.min(p.x, x0 + w)), p.y - Math.max(y - h / 2, Math.min(p.y, y + h / 2))) <
+            p.r,
+        )
+        .map(() => name);
     });
     expect(covered).toEqual([]);
   });
 
   it("keeps a step name where it is while an orbiting dot passes under it", () => {
-    const scene = mock(), K = fitLevel(scene, 1920, 1080).k, before = printedBy(scene, null, null, K);
+    const scene = mock(),
+      K = fitLevel(scene, 1920, 1080).k,
+      before = printedBy(scene, null, null, K);
     const orbiting = scene.tasks.find((k) => !k.h && !k.gone && k.alpha !== 0)!;
     const moved = before.filter(([, x, y]) => {
       Object.assign(orbiting, { x, y, moving: false });
@@ -139,44 +230,89 @@ describe("placeBranches", () => {
     expect(moved.map(([name]) => name)).toEqual([]);
   });
 
-  it.each([[460, 1080], [1420, 1080]])("prints no name under the hover ring of a task on a station, on a %ix%i canvas", (W, H) => {
-    const scene = mock(100, W, H), K = fitLevel(scene, W, H).k, under: string[] = [];
+  it.each([
+    [460, 1080],
+    [1420, 1080],
+  ])("prints no name under the hover ring of a task on a station, on a %ix%i canvas", (W, H) => {
+    const scene = mock(100, W, H),
+      K = fitLevel(scene, W, H).k,
+      under: string[] = [];
     for (const k of scene.tasks.filter((t) => t.h && !t.moving && t.alpha !== 0))
       for (const l of printedBy(scene, { kind: "task", o: k }, null, K))
-        if (hits(boxOf(l, K), { x: k.x, y: k.y, r: (T.HOVER_RING.r + T.HOVER_RING.w / 2) / K })) under.push(`${l[0]} @ ${k.id}`);
+        if (hits(boxOf(l, K), { x: k.x, y: k.y, r: (T.HOVER_RING.r + T.HOVER_RING.w / 2) / K }))
+          under.push(`${l[0]} @ ${k.id}`);
     expect(under).toEqual([]);
   });
 
-  it.each([[460, 1080], [1420, 1080], [1920, 1080]])("prints no name over a sun or its hub ring, on a %ix%i canvas", (W, H) => {
-    const scene = mock(100, W, H), K = fitLevel(scene, W, H).k;
+  it.each([
+    [460, 1080],
+    [1420, 1080],
+    [1920, 1080],
+  ])("prints no name over a sun or its hub ring, on a %ix%i canvas", (W, H) => {
+    const scene = mock(100, W, H),
+      K = fitLevel(scene, W, H).k;
     const names = printedBy(scene, null, null, K).filter(([s]) => !s.startsWith("+"));
-    const across = names.flatMap((l) => Object.values(scene.galaxies).filter((g) => hits(boxOf(l, K), { x: g.x, y: g.y, r: g.edge })).map((g) => `${l[0]} @ ${g.id}`));
+    const across = names.flatMap((l) =>
+      Object.values(scene.galaxies)
+        .filter((g) => hits(boxOf(l, K), { x: g.x, y: g.y, r: g.edge }))
+        .map((g) => `${l[0]} @ ${g.id}`),
+    );
     expect(names.length).toBeGreaterThan(0);
     expect(across).toEqual([]);
   });
 
-  it.each([[460, 1080], [1420, 1080], [1920, 1080]])("prints no stacked count over a name, on a %ix%i canvas", (W, H) => {
+  it.each([
+    [460, 1080],
+    [1420, 1080],
+    [1920, 1080],
+  ])("prints no stacked count over a name, on a %ix%i canvas", (W, H) => {
     // enough tasks that a station holds more than it can stack
-    const scene = mock(100, W, H, [...RIDES, ...Array.from({ length: 4 }, (): Ride => ["ci", 1])]), K = fitLevel(scene, W, H).k;
-    const all = printedBy(scene, null, null, K), counts = all.filter(([s]) => s.startsWith("+"));
-    const over = counts.flatMap((c) => all.filter((l) => l !== c && hits(boxOf(c, K), boxOf(l, K))).map((l) => `${c[0]} ~ ${l[0]}`));
+    const scene = mock(100, W, H, [...RIDES, ...Array.from({ length: 4 }, (): Ride => ["ci", 1])]),
+      K = fitLevel(scene, W, H).k;
+    const all = printedBy(scene, null, null, K),
+      counts = all.filter(([s]) => s.startsWith("+"));
+    const over = counts.flatMap((c) =>
+      all.filter((l) => l !== c && hits(boxOf(c, K), boxOf(l, K))).map((l) => `${c[0]} ~ ${l[0]}`),
+    );
     expect(counts.length).toBeGreaterThan(0);
     expect(over).toEqual([]);
   });
 
-  it.each([[1160, 653, 150], [460, 1080, 150], [460, 1080, 100]])("moves a branch name a line aside before further from its branch, on a %ix%i canvas at text size %i", (W, H, scale) => {
-    const scene = mock(scale, W, H), K = fitLevel(scene, W, H).k;
-    const [, x, y] = printedBy(scene, null, null, K, scale).find(([s]) => s === "cr-triage")!;
-    expect(Math.min(...scene.tasks.map((t) => Math.hypot(t.x - x, t.y - y))) * K).toBeLessThan(40);
-  });
+  it.each([
+    [1160, 653, 150],
+    [460, 1080, 150],
+    [460, 1080, 100],
+  ])(
+    "moves a branch name a line aside before further from its branch, on a %ix%i canvas at text size %i",
+    (W, H, scale) => {
+      const scene = mock(scale, W, H),
+        K = fitLevel(scene, W, H).k;
+      const [, x, y] = printedBy(scene, null, null, K, scale).find(([s]) => s === "cr-triage")!;
+      expect(Math.min(...scene.tasks.map((t) => Math.hypot(t.x - x, t.y - y))) * K).toBeLessThan(40);
+    },
+  );
   // layouts where a skill name printed first leaves a step's name no clear side
-  it.each([[1160, 653, 100], [1400, 788, 125], [460, 1080, 100], [1420, 1080, 100], [1366, 768, 150]])("prints no branch name over another on a %ix%i canvas at text size %i", (W, H, scale) => {
-    const scene = mock(scale, W, H), K = fitLevel(scene, W, H).k;
+  it.each([
+    [1160, 653, 100],
+    [1400, 788, 125],
+    [460, 1080, 100],
+    [1420, 1080, 100],
+    [1366, 768, 150],
+  ])("prints no branch name over another on a %ix%i canvas at text size %i", (W, H, scale) => {
+    const scene = mock(scale, W, H),
+      K = fitLevel(scene, W, H).k;
     const boxes = printedBy(scene, null, null, K, scale).map(([name, x, y, h, , align]) => {
-      const px = (h * K * 100) / scale, w = (sc.textW(name, px) * h) / px, x0 = align === "left" ? x : align === "right" ? x - w : x - w / 2;
+      const px = (h * K * 100) / scale,
+        w = (sc.textW(name, px) * h) / px,
+        x0 = align === "left" ? x : align === "right" ? x - w : x - w / 2;
       return { name, x0, x1: x0 + w, y0: y - h / 2, y1: y + h / 2 };
     });
-    const over = boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1).map((b) => `${a.name} ~ ${b.name}`));
+    const over = boxes.flatMap((a, i) =>
+      boxes
+        .slice(i + 1)
+        .filter((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1)
+        .map((b) => `${a.name} ~ ${b.name}`),
+    );
     expect(boxes.length).toBeGreaterThan(0);
     expect(over).toEqual([]);
   });
@@ -188,7 +324,10 @@ describe("placeBranches", () => {
   });
 
   it("grows no branch into the room of a line still drawn while it leaves the sky", () => {
-    const scene = mock(), line = lineOf(CI), st = stationsOf(line)[0], riders = ridersOf(scene, CI);
+    const scene = mock(),
+      line = lineOf(CI),
+      st = stationsOf(line)[0],
+      riders = ridersOf(scene, CI);
     expect(riders.length).toBeGreaterThan(0);
     // a name printed over a station uproots the branch: its line stays drawn while its dots glide back off it
     (scene.hangars ??= []).push({ x0: st.x - 4, y0: st.y - 4, x1: st.x + 4, y1: st.y + 4, of: `${line.sun}/name` });
@@ -197,16 +336,20 @@ describe("placeBranches", () => {
     // the name moves off again, so its room is the one the new machine prefers
     scene.hangars.pop();
     // meanwhile one of its tasks opens a machine of its own, which wants to sit where that line still stands
-    const k = riders[0], fresh = `${line.sun}|fresh`;
+    const k = riders[0],
+      fresh = `${line.sun}|fresh`;
     k.h = { ...k.h!, machine: "fresh" };
     const drawn = (l: ReturnType<typeof T.branchLines>[number]) => {
       const cum = l.pts.map((_, i) => l.pts.slice(1, i + 1).reduce((a, p, n) => a + dist(l.pts[n], p), 0));
       return l.ext > 0 ? l.pts.filter((_, i) => cum[i] <= l.ext * cum.at(-1)!) : [];
     };
-    let gap = Infinity, grew = false;
+    let gap = Infinity,
+      grew = false;
     for (let t = 9.1 + FRAME; t < 16; t += FRAME) {
       T.placeBranches(scene, t);
-      const lines = T.branchLines(0), old = lines.find((l) => l.key === line.key && l.leaving), mine = lines.find((l) => l.key === fresh);
+      const lines = T.branchLines(0),
+        old = lines.find((l) => l.key === line.key && l.leaving),
+        mine = lines.find((l) => l.key === fresh);
       grew ||= !!mine && mine.ext > 0;
       if (old && mine) gap = Math.min(gap, ...drawn(old).flatMap((p) => drawn(mine).map((q) => dist(p, q))));
       // nothing is left to measure once the line has left the sky and the new branch has grown
@@ -217,12 +360,18 @@ describe("placeBranches", () => {
   });
 
   // a 1920 window leaves the canvas 1420 wide
-  it.each([100, 125, 150].flatMap((s) => [1920, 1420].map((w) => [s, w])))("keeps stations off the curves between suns at %i percent text on a %i canvas", (scale, W) => {
-    const scene = mock(scale, W);
-    const curves = scene.bEdges.filter((e) => e.p0 && e.c && e.p1).flatMap((e) => Array.from({ length: 65 }, (_, i) => sc.bez(e.p0!, e.c!, e.p1!, i / 64)));
-    for (const l of T.branchLines().filter((x) => !x.loose))
-      for (const p of stationsOf(l)) expect(Math.min(...curves.map((q) => dist(p, q))), p.k).toBeGreaterThanOrEqual(12);
-  });
+  it.each([100, 125, 150].flatMap((s) => [1920, 1420].map((w) => [s, w])))(
+    "keeps stations off the curves between suns at %i percent text on a %i canvas",
+    (scale, W) => {
+      const scene = mock(scale, W);
+      const curves = scene.bEdges
+        .filter((e) => e.p0 && e.c && e.p1)
+        .flatMap((e) => Array.from({ length: 65 }, (_, i) => sc.bez(e.p0!, e.c!, e.p1!, i / 64)));
+      for (const l of T.branchLines().filter((x) => !x.loose))
+        for (const p of stationsOf(l))
+          expect(Math.min(...curves.map((q) => dist(p, q))), p.k).toBeGreaterThanOrEqual(12);
+    },
+  );
 
   // a window made shorter keeps the suns where they were on the sky but shows less of it
   it("re-places a branch the window's new shape would leave off the canvas", () => {
@@ -232,30 +381,44 @@ describe("placeBranches", () => {
       return scene;
     };
     lay(1080, 0);
-    const scene = lay(640, 9), v = fitLevel(scene, 1420, 640);
+    const scene = lay(640, 9),
+      v = fitLevel(scene, 1420, 640);
     expect(T.branchLines().length).toBeGreaterThan(0);
     for (const l of T.branchLines())
       for (const p of l.pts) {
         const s = { x: p.x * v.k + v.x, y: p.y * v.k + v.y };
-        expect(s.x > 0 && s.x < 1420 && s.y > 0 && s.y < 640, `${p.k} at ${Math.round(s.x)},${Math.round(s.y)}`).toBe(true);
+        expect(s.x > 0 && s.x < 1420 && s.y > 0 && s.y < 640, `${p.k} at ${Math.round(s.x)},${Math.round(s.y)}`).toBe(
+          true,
+        );
       }
   });
 
-  it.each([[1070, 830, 100], [1070, 830, 125], [1070, 830, 150], [1318, 830, 100], [1318, 830, 150]])("keeps every branch, and every sun its branches stand on, on screen at fit on a %i x %i canvas at %i% text", (W, H, scale) => {
-    const scene = mock(scale, W, H), v = fitLevel(scene, W, H);
-    const on = (p: Pt) => {
-      const s = { x: p.x * v.k + v.x, y: p.y * v.k + v.y };
-      return s.x > 0 && s.x < W && s.y > 0 && s.y < H;
-    };
-    for (const l of T.branchLines()) {
-      const g = scene.galaxies[l.sun];
-      expect(on({ x: g.x - g.r, y: g.y - g.r }) && on({ x: g.x + g.r, y: g.y + g.r }), `${l.sun}'s sun`).toBe(true);
-      for (const p of l.pts) expect(on(p), `${p.k}`).toBe(true);
-    }
-  });
+  it.each([
+    [1070, 830, 100],
+    [1070, 830, 125],
+    [1070, 830, 150],
+    [1318, 830, 100],
+    [1318, 830, 150],
+  ])(
+    "keeps every branch, and every sun its branches stand on, on screen at fit on a %i x %i canvas at %i% text",
+    (W, H, scale) => {
+      const scene = mock(scale, W, H),
+        v = fitLevel(scene, W, H);
+      const on = (p: Pt) => {
+        const s = { x: p.x * v.k + v.x, y: p.y * v.k + v.y };
+        return s.x > 0 && s.x < W && s.y > 0 && s.y < H;
+      };
+      for (const l of T.branchLines()) {
+        const g = scene.galaxies[l.sun];
+        expect(on({ x: g.x - g.r, y: g.y - g.r }) && on({ x: g.x + g.r, y: g.y + g.r }), `${l.sun}'s sun`).toBe(true);
+        for (const p of l.pts) expect(on(p), `${p.k}`).toBe(true);
+      }
+    },
+  );
 
   it("opens a branch after the page has loaded over 0.6 s on an ease, slow at both ends, out to the station its dot is on", () => {
-    const scene = level(), ext: number[] = [];
+    const scene = level(),
+      ext: number[] = [];
     const held = scene.tasks.filter((k) => k.h).map((k) => [k, k.h] as const);
     for (const [k] of held) k.h = undefined;
     T.placeBranches(scene, 0);
@@ -279,12 +442,14 @@ describe("placeBranches", () => {
     const scene = level();
     T.placeBranches(scene, 0);
     expect(T.branchLines(0)).toHaveLength(Object.keys(SIDES).length);
-    for (const l of T.branchLines(0)) expect(l.ext, l.key).toBeCloseTo(upTo(l, Math.max(...ridersOf(scene, l.key).map((k) => k.h!.j))), 6);
+    for (const l of T.branchLines(0))
+      expect(l.ext, l.key).toBeCloseTo(upTo(l, Math.max(...ridersOf(scene, l.key).map((k) => k.h!.j))), 6);
     expect(T.offLine(scene, 0.5)).toEqual([]);
   });
 
   it("grows a branch out to the next station only as its dot moves there, over 0.6 s", () => {
-    const scene = level([["ci", 0]]), [k] = scene.tasks;
+    const scene = level([["ci", 0]]),
+      [k] = scene.tasks;
     run(scene, 0, 2);
     const first = lineOf(CI, 0).ext;
     expect(first).toBeCloseTo(upTo(lineOf(CI, 0), 0), 6);
@@ -297,7 +462,8 @@ describe("placeBranches", () => {
   });
 
   it("after a resync, shows the steps a task took while no frame was drawn as they stand, gliding and growing nothing", () => {
-    const scene = level([["ci", 0]]), [k] = scene.tasks;
+    const scene = level([["ci", 0]]),
+      [k] = scene.tasks;
     run(scene, 0, 2);
     // the tab is hidden, or another view is shown, while the task walks on to another machine
     k.h = { machine: "cr-triage", steps: SIDES["cr-triage"].steps, j: 3 };
@@ -310,7 +476,12 @@ describe("placeBranches", () => {
   });
 
   it("keeps a dot on the lines drawn under it as it rides out onto a branch that is still growing", () => {
-    const scene = level([["ci", 1], ["cr-triage", 2]]), [k] = scene.tasks, off = new Set<string>();
+    const scene = level([
+        ["ci", 1],
+        ["cr-triage", 2],
+      ]),
+      [k] = scene.tasks,
+      off = new Set<string>();
     run(scene, 0, 2);
     k.h = { machine: "dependency-review", steps: SIDES["dependency-review"].steps, j: 3 };
     for (let t = 2 + FRAME; t <= 8; t += FRAME) {
@@ -322,19 +493,27 @@ describe("placeBranches", () => {
   });
 
   it("places a branch once and runs its line straight out from the sun, then round it", () => {
-    const scene = level([["ci", 1], ["build"]]), bad = new Set<string>(), first = new Map<string, string>();
+    const scene = level([["ci", 1], ["build"]]),
+      bad = new Set<string>(),
+      first = new Map<string, string>();
     for (let t = 0; t <= 8; t += FRAME) {
       // two more machines open beside the first once it stands
-      if (t > 3) ["cr-triage", "dependency-review"].forEach((m, i) => (scene.tasks[i].h = { machine: m, steps: SIDES[m].steps, j: 2 }));
+      if (t > 3)
+        ["cr-triage", "dependency-review"].forEach(
+          (m, i) => (scene.tasks[i].h = { machine: m, steps: SIDES[m].steps, j: 2 }),
+        );
       T.placeBranches(scene, t);
       for (const l of T.branchLines(0)) {
-        const g = scene.galaxies[l.sun], was = first.get(l.key) ?? `${l.th}@${l.lane}`;
+        const g = scene.galaxies[l.sun],
+          was = first.get(l.key) ?? `${l.th}@${l.lane}`;
         first.set(l.key, was);
         if (!Number.isFinite(l.th) || was !== `${l.th}@${l.lane}`) bad.add(`${l.key} moved`);
         l.pts.forEach((q, i) => {
           if (!i) return;
-          const p = l.pts[i - 1], da = Math.atan2(q.y - g.y, q.x - g.x) - Math.atan2(p.y - g.y, p.x - g.x);
-          if (Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) > 1e-6 && Math.abs(dist(q, g) - dist(p, g)) > 1e-6) bad.add(`${l.key} slant at ${q.k}`);
+          const p = l.pts[i - 1],
+            da = Math.atan2(q.y - g.y, q.x - g.x) - Math.atan2(p.y - g.y, p.x - g.x);
+          if (Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) > 1e-6 && Math.abs(dist(q, g) - dist(p, g)) > 1e-6)
+            bad.add(`${l.key} slant at ${q.k}`);
         });
       }
     }
@@ -343,9 +522,13 @@ describe("placeBranches", () => {
   });
 
   it("prints every grown branch's skill name and its riders' steps with no pointer, an empty station's name only under the pointer, and none on a retracting branch", () => {
-    const scene = mock(), printed = (hover: Hover | null = null, at: Pt | null = null) => printedBy(scene, hover, at).map((c) => c[0]);
-    const sub = lineOf("deliver|cr-triage"), machine = "cr-triage", k = scene.tasks.find((t) => t.h?.machine === machine)!;
-    const ridden = new Set(scene.tasks.filter((t) => t.h?.machine === machine).map((t) => t.h!.j)), empty = k.h!.steps.findIndex((_, s) => !ridden.has(s));
+    const scene = mock(),
+      printed = (hover: Hover | null = null, at: Pt | null = null) => printedBy(scene, hover, at).map((c) => c[0]);
+    const sub = lineOf("deliver|cr-triage"),
+      machine = "cr-triage",
+      k = scene.tasks.find((t) => t.h?.machine === machine)!;
+    const ridden = new Set(scene.tasks.filter((t) => t.h?.machine === machine).map((t) => t.h!.j)),
+      empty = k.h!.steps.findIndex((_, s) => !ridden.has(s));
     expect(printed()).toEqual(expect.arrayContaining(["ci", machine, k.h!.steps[k.h!.j].replace(/_/g, " ")]));
     expect(printed()).not.toContain(k.h!.steps[empty].replace(/_/g, " "));
     expect(printed({ kind: "task", o: k })).toContain(k.h!.steps[empty].replace(/_/g, " "));
@@ -361,7 +544,11 @@ describe("placeBranches", () => {
   });
 
   it("tears a branch down over 0.6 s on an ease once no task is on its machine, and removes it", () => {
-    const scene = mock(), lines = T.branchLines(), key = CI, top = lineOf(key).ext, ext: number[] = [];
+    const scene = mock(),
+      lines = T.branchLines(),
+      key = CI,
+      top = lineOf(key).ext,
+      ext: number[] = [];
     for (const k of ridersOf(scene, key)) k.h = undefined;
     // the dots that rode it glide off first, each keeping the branch up until it is clear
     for (let i = 0; i < 720; i++) {
@@ -387,36 +574,61 @@ describe("placeBranches", () => {
   });
 
   it("draws one dot on each station of a task in parallel states, and no more", () => {
-    const scene = mock(), k = ridersOf(scene, "deliver|cr-triage")[0], h = k.h!;
+    const scene = mock(),
+      k = ridersOf(scene, "deliver|cr-triage")[0],
+      h = k.h!;
     expect(T.dotsOf(k.id)).toHaveLength(1);
     k.h = { ...h, config: [h.steps[0], h.steps.at(-1)!] };
     run(scene, 9, 3);
-    const line = lineOf("deliver|cr-triage"), dots = T.dotsOf(k.id);
+    const line = lineOf("deliver|cr-triage"),
+      dots = T.dotsOf(k.id);
     expect(dots).toHaveLength(2);
-    [0, h.steps.length - 1].forEach((s, n) => expect(dist(dots[n], line.pts.find((p) => p.k === `${line.key}:${s}`)!), `step ${s}`).toBeLessThan(1));
+    [0, h.steps.length - 1].forEach((s, n) =>
+      expect(
+        dist(
+          dots[n],
+          line.pts.find((p) => p.k === `${line.key}:${s}`)!,
+        ),
+        `step ${s}`,
+      ).toBeLessThan(1),
+    );
     k.h = { ...h, config: [h.steps[0]] };
     run(scene, 12, 3);
     expect(T.dotsOf(k.id)).toHaveLength(1);
   });
 
   it("stacks dots sharing a station one step further out from the sun each, by id order", () => {
-    const scene = mock(), by = new Map<string, string[]>();
-    for (const k of scene.tasks) if (k.h) by.set(`${(k.host as Galaxy).id}|${k.h.machine}|${k.h.j}`, [...(by.get(`${(k.host as Galaxy).id}|${k.h.machine}|${k.h.j}`) ?? []), k.id]);
+    const scene = mock(),
+      by = new Map<string, string[]>();
+    for (const k of scene.tasks)
+      if (k.h)
+        by.set(`${(k.host as Galaxy).id}|${k.h.machine}|${k.h.j}`, [
+          ...(by.get(`${(k.host as Galaxy).id}|${k.h.machine}|${k.h.j}`) ?? []),
+          k.id,
+        ]);
     const shared = [...by.entries()].filter(([, ids]) => ids.length > 1);
     expect(shared.length).toBeGreaterThan(0);
     for (const [key, ids] of shared) {
-      const g = scene.galaxies[key.split("|")[0]], out = ids.sort().map((id) => dist(T.dotsOf(id)[0], g));
+      const g = scene.galaxies[key.split("|")[0]],
+        out = ids.sort().map((id) => dist(T.dotsOf(id)[0], g));
       out.slice(1).forEach((d, i) => expect(d - out[i], key).toBeCloseTo(5, 0));
     }
   });
 
   it("keeps a dot past the third on a crowded station on its line, gliding in or out, never out beyond the branch", () => {
-    const scene = level(Array.from({ length: 7 }, (_, i): Ride => ["cr-triage", i < 6 ? 1 : 3])), crowd = [...scene.tasks].sort((a, b) => (a.id < b.id ? -1 : 1)), { steps } = SIDES["cr-triage"];
+    const scene = level(Array.from({ length: 7 }, (_, i): Ride => ["cr-triage", i < 6 ? 1 : 3])),
+      crowd = [...scene.tasks].sort((a, b) => (a.id < b.id ? -1 : 1)),
+      { steps } = SIDES["cr-triage"];
     run(scene, 0, 3);
-    const g = scene.galaxies.deliver, line = () => lineOf("deliver|cr-triage");
-    const beyond = () => crowd.flatMap((k) => (Math.min(...stationsOf(line()).map((s) => dist(T.dotsOf(k.id)[0], s))) > 2 * 5 + 0.5 && !k.moving ? [k.id] : []));
+    const g = scene.galaxies.deliver,
+      line = () => lineOf("deliver|cr-triage");
+    const beyond = () =>
+      crowd.flatMap((k) =>
+        Math.min(...stationsOf(line()).map((s) => dist(T.dotsOf(k.id)[0], s))) > 2 * 5 + 0.5 && !k.moving ? [k.id] : [],
+      );
     expect(beyond(), "settled").toEqual([]);
-    const off = new Set<string>(), far = (k: (typeof crowd)[number]) => dist(T.dotsOf(k.id)[0], g);
+    const off = new Set<string>(),
+      far = (k: (typeof crowd)[number]) => dist(T.dotsOf(k.id)[0], g);
     let reach = 0;
     // the last dot by id rides in onto the crowded station as its seventh, then the sixth leaves it for the far station
     crowd[6].h = { machine: "cr-triage", steps, j: 1 };
@@ -432,13 +644,17 @@ describe("placeBranches", () => {
       reach = Math.max(reach, far(crowd[5]));
     }
     expect([...off]).toEqual([]);
-    expect(reach, "no further out than the third dot's spot").toBeLessThanOrEqual(Math.max(...stationsOf(line()).map((s) => dist(s, g))) + 2 * 5 + 0.5);
+    expect(reach, "no further out than the third dot's spot").toBeLessThanOrEqual(
+      Math.max(...stationsOf(line()).map((s) => dist(s, g))) + 2 * 5 + 0.5,
+    );
     expect(beyond(), "settled again").toEqual([]);
   });
 
   it("glides a dot from one station to the next at 98 px/s", () => {
     const EASE_FRAME = 1 / 60; // it counts the frames of an ease
-    const scene = mock(), [k] = ridersOf(scene, "build|ui-design"), h = k.h!; // another task has the line out past the station it goes to
+    const scene = mock(),
+      [k] = ridersOf(scene, "build|ui-design"),
+      h = k.h!; // another task has the line out past the station it goes to
     const j = (h.j + 2) % h.steps.length;
     k.h = { ...h, j, config: [h.steps[j]] };
     const step: number[] = [];
@@ -458,16 +674,29 @@ describe("placeBranches", () => {
 
   it("glides the dots of a branch placed afresh to its new place, never jumping one", () => {
     const EASE_FRAME = 1 / 60; // it counts the frames of an ease
-    const scene = mock(), line = lineOf(CI), st = stationsOf(line)[0], riders = ridersOf(scene, CI);
+    const scene = mock(),
+      line = lineOf(CI),
+      st = stationsOf(line)[0],
+      riders = ridersOf(scene, CI);
     expect(riders.length).toBeGreaterThan(0);
     // a hangar name printed over a station leaves the branch no place that fits, so it is placed afresh
     (scene.hangars ??= []).push({ x0: st.x - 4, y0: st.y - 4, x1: st.x + 4, y1: st.y + 4, of: `${line.sun}/name` });
-    const prev = riders.map((k) => T.dotsOf(k.id)[0]), jumps: number[] = [], ext: number[] = [], gliding: boolean[] = [], onLine: boolean[] = [], old = stationsOf(line);
+    const prev = riders.map((k) => T.dotsOf(k.id)[0]),
+      jumps: number[] = [],
+      ext: number[] = [],
+      gliding: boolean[] = [],
+      onLine: boolean[] = [],
+      old = stationsOf(line);
     // the app rebuilds the scene each frame, so each task starts it back at its Board place
     const home = scene.tasks.map((k) => ({ x: k.x, y: k.y }));
     // the riders' Board places lie off the line, on the far side of the sun (they were drawn on their stations when mock() placed them)
     const g = scene.galaxies[line.sun];
-    riders.forEach((k, i) => Object.assign(home[scene.tasks.indexOf(k)], { x: g.x + 260 * Math.cos(line.th + Math.PI + i / 4), y: g.y + 260 * Math.sin(line.th + Math.PI + i / 4) }));
+    riders.forEach((k, i) =>
+      Object.assign(home[scene.tasks.indexOf(k)], {
+        x: g.x + 260 * Math.cos(line.th + Math.PI + i / 4),
+        y: g.y + 260 * Math.sin(line.th + Math.PI + i / 4),
+      }),
+    );
     for (let t = 9.1; t < 24; t += EASE_FRAME) {
       scene.tasks.forEach((k, i) => Object.assign(k, home[i]));
       T.placeBranches(scene, t);
@@ -486,25 +715,39 @@ describe("placeBranches", () => {
     expect(fall, "the line tears down").toBeGreaterThan(0);
     expect(ext[fall - 1], "whole until its dots have left").toBe(line.ext);
     expect(gliding[fall] || onLine[fall], "a dot still on it when it tears down").toBe(false);
-    expect(ext.slice(fall).findIndex((e) => e === 0), "an ease over 0.6 s, not a cut").toBeGreaterThanOrEqual(0.6 * 60 - 2);
-    expect(ext.slice(fall).some((e) => e === 0), "gone before it regrows").toBe(true);
+    expect(
+      ext.slice(fall).findIndex((e) => e === 0),
+      "an ease over 0.6 s, not a cut",
+    ).toBeGreaterThanOrEqual(0.6 * 60 - 2);
+    expect(
+      ext.slice(fall).some((e) => e === 0),
+      "gone before it regrows",
+    ).toBe(true);
     expect(Math.max(...jumps)).toBeLessThan(98 / 60 + 0.1);
     expect(jumps.filter((d) => d > 0.01).length, "glided").toBeGreaterThan(10);
     const placed = stationsOf(T.branchLines().find((l) => l.key === line.key)!);
-    riders.forEach((k, i) => expect(placed.some((st) => dist(st, prev[i]) < 8), k.id).toBe(true));
+    riders.forEach((k, i) =>
+      expect(
+        placed.some((st) => dist(st, prev[i]) < 8),
+        k.id,
+      ).toBe(true),
+    );
   });
 
   // a window resize reshapes every line, so a dot's station can end up past the tip its line is held at while it is placed afresh
   it("names a rider's step again after its line is placed afresh with its station past the held tip", () => {
     const scene = mock();
     const line = lineOf(CI);
-    const g = scene.galaxies[line.sun], rider = ridersOf(scene, CI)[0], name = rider.h!.steps[rider.h!.j].replace(/_/g, " ");
+    const g = scene.galaxies[line.sun],
+      rider = ridersOf(scene, CI)[0],
+      name = rider.h!.steps[rider.h!.j].replace(/_/g, " ");
     const names = () => printedBy(scene).map(([s]) => s);
     expect(names()).toContain(name);
     // a smaller sun shortens the arc but not the spoke, and a name over the first station leaves the old place unfit
     const r = Math.hypot(stationsOf(line)[0].x - g.x, stationsOf(line)[0].y - g.y) - g.edge;
     g.edge *= 0.6;
-    const x = g.x + Math.cos(line.th) * (g.edge + r), y = g.y + Math.sin(line.th) * (g.edge + r);
+    const x = g.x + Math.cos(line.th) * (g.edge + r),
+      y = g.y + Math.sin(line.th) * (g.edge + r);
     (scene.hangars ??= []).push({ x0: x - 4, y0: y - 4, x1: x + 4, y1: y + 4, of: `${line.sun}/name` });
     run(scene, 9.1, 20);
     expect(T.branchLines().find((l) => l.key === line.key)!.th, "re-placed").not.toBe(line.th);
@@ -512,12 +755,25 @@ describe("placeBranches", () => {
   });
 
   it("keeps every branch clear of the orbiter of whichever DAG has its turn", async () => {
-    const scene = mock(), D = await import("./dagTies"), orb = 7 / fitLevel(scene, 1920, 1080).k;
+    const scene = mock(),
+      D = await import("./dagTies"),
+      orb = 7 / fitLevel(scene, 1920, 1080).k;
     // one orbiter per state, just off its ring where a hangar's DAG docks
-    const orbs = Object.entries(scene.galaxies).map(([id, g]) => ({ dag: `temporal/${id}`, x: g.x + g.R * 1.3, y: g.y - g.R * 1.3 }));
-    scene.hangars = orbs.map((o) => ({ of: `hangar:${o.dag}`, x0: o.x - orb, y0: o.y - orb, x1: o.x + orb, y1: o.y + orb }));
+    const orbs = Object.entries(scene.galaxies).map(([id, g]) => ({
+      dag: `temporal/${id}`,
+      x: g.x + g.R * 1.3,
+      y: g.y - g.R * 1.3,
+    }));
+    scene.hangars = orbs.map((o) => ({
+      of: `hangar:${o.dag}`,
+      x0: o.x - orb,
+      y0: o.y - orb,
+      x1: o.x + orb,
+      y1: o.y + orb,
+    }));
     run(scene, 10, 6);
-    const pts = T.branchLines().flatMap((l) => l.pts), dags = orbs.map((o) => o.dag);
+    const pts = T.branchLines().flatMap((l) => l.pts),
+      dags = orbs.map((o) => o.dag);
     expect(pts.length).toBeGreaterThan(0);
     for (let i = 0; i < dags.length; i++) {
       const o = orbs.find((x) => x.dag === D.dagTurn(dags, i * D.TURN)!.dag)!;
@@ -525,7 +781,8 @@ describe("placeBranches", () => {
     }
   });
   it("draws a moving dot's glowing head only on a drawn ring or line, never over the open space between a sun's ring and its orbiting dots", () => {
-    const snap = structuredClone(capture) as unknown as Snapshot, moves = new sky.Moves();
+    const snap = structuredClone(capture) as unknown as Snapshot,
+      moves = new sky.Moves();
     snap.flows[0].machine.transitions = [{ event: "start", source: "ready", target: "in_progress" }];
     const S = sky.merge(laidOut(snap));
     moves.observe(S, 0);
@@ -541,9 +798,20 @@ describe("placeBranches", () => {
       orbit(t);
       T.placeBranches(scene, t);
     }
-    const e = scene.bEdges.find((x) => x.p0 && orbiters().some((k) => (k.host as Galaxy).id === x.source))!, mover = orbiters().find((k) => (k.host as Galaxy).id === e.source)!;
+    const e = scene.bEdges.find((x) => x.p0 && orbiters().some((k) => (k.host as Galaxy).id === x.source))!,
+      mover = orbiters().find((k) => (k.host as Galaxy).id === e.source)!;
     mover.host = scene.galaxies[e.target];
-    const heads: Pt[] = [], cx = new Proxy({}, { get: (_, p) => (p === "createRadialGradient" ? (x: number, y: number) => (heads.push({ x, y }), { addColorStop() {} }) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
+    const heads: Pt[] = [],
+      cx = new Proxy(
+        {},
+        {
+          get: (_, p) =>
+            p === "createRadialGradient"
+              ? (x: number, y: number) => (heads.push({ x, y }), { addColorStop() {} })
+              : () => {},
+          set: () => true,
+        },
+      ) as unknown as CanvasRenderingContext2D;
     const d = { circle() {}, dot() {}, text() {}, labPx: (n: number) => n } as unknown as Drawing;
     let glowed = 0;
     for (let t = 3; t <= 14; t += FRAME) {
@@ -553,7 +821,10 @@ describe("placeBranches", () => {
       T.drawBranches({ cx, K: 1, ZS: 1, clock: t, scale: 100, hover: null } as never, d, scene, null);
       const near = T.onLines(scene, 0.5);
       glowed += heads.length;
-      expect(heads.filter((h) => !near(h)), `t=${t.toFixed(2)}`).toEqual([]);
+      expect(
+        heads.filter((h) => !near(h)),
+        `t=${t.toFixed(2)}`,
+      ).toEqual([]);
     }
     expect(glowed, "the move glowed somewhere along its way").toBeGreaterThan(0);
   });

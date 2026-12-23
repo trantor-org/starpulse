@@ -11,7 +11,8 @@ export type BoardKeeps = Record<KeepView, Keep>;
 export const KEEP_DEFAULT: Keep = { keep: "hours", hours: 24 };
 export const KEEPS_DEFAULT: BoardKeeps = { starmap: KEEP_DEFAULT, kanban: KEEP_DEFAULT };
 
-const DAY_S = 86400, MST_S = 7 * 3600;
+const DAY_S = 86400,
+  MST_S = 7 * 3600;
 
 /** Epoch seconds before which a Done card is gone: America/Phoenix midnight (UTC-7, no DST), `hours` ago, or never kept. */
 export function keptSince(k: Keep, now: number): number {
@@ -23,7 +24,10 @@ export function keptSince(k: Keep, now: number): number {
 const keepOf = (raw: unknown): Keep => {
   const r = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
   const keep = r.keep === "midnight" || r.keep === "off" || r.keep === "hours" ? r.keep : KEEP_DEFAULT.keep;
-  const hours = typeof r.hours === "number" && Number.isFinite(r.hours) && r.hours >= 1 && r.hours <= 720 ? r.hours : KEEP_DEFAULT.hours;
+  const hours =
+    typeof r.hours === "number" && Number.isFinite(r.hours) && r.hours >= 1 && r.hours <= 720
+      ? r.hours
+      : KEEP_DEFAULT.hours;
   return { keep, hours };
 };
 

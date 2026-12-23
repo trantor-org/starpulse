@@ -18,7 +18,8 @@ export function hush(stop: AbortSignal): Hush {
   const done = () => clearTimeout(timer);
   const heard = () => {
     done();
-    if (!stop.aborted) timer = setTimeout(() => cut.abort(new DOMException(`no byte for ${QUIET_MS} ms`, "TimeoutError")), QUIET_MS);
+    if (!stop.aborted)
+      timer = setTimeout(() => cut.abort(new DOMException(`no byte for ${QUIET_MS} ms`, "TimeoutError")), QUIET_MS);
   };
   stop.addEventListener("abort", done, { once: true }); // a closed subscription whose fetch never settles keeps no timer
   heard();
@@ -27,7 +28,8 @@ export function hush(stop: AbortSignal): Hush {
 
 /** The `next` frames of one SSE body, each as its parsed data, until the stream ends; `heard` is told of every chunk. */
 export async function* frames(body: ReadableStream<Uint8Array>, heard: () => void): AsyncGenerator<unknown> {
-  const reader = body.getReader(), text = new TextDecoder();
+  const reader = body.getReader(),
+    text = new TextDecoder();
   let rest = "";
   try {
     for (;;) {
@@ -38,7 +40,15 @@ export async function* frames(body: ReadableStream<Uint8Array>, heard: () => voi
       for (let at = rest.indexOf("\n\n"); at >= 0; at = rest.indexOf("\n\n")) {
         const lines = rest.slice(0, at).split("\n");
         rest = rest.slice(at + 2);
-        if (lines.some((l) => l === "event: next")) yield epochs(JSON.parse(lines.filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n")));
+        if (lines.some((l) => l === "event: next"))
+          yield epochs(
+            JSON.parse(
+              lines
+                .filter((l) => l.startsWith("data:"))
+                .map((l) => l.slice(5).trimStart())
+                .join("\n"),
+            ),
+          );
       }
     }
   } finally {

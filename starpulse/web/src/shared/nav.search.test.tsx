@@ -20,7 +20,10 @@ const clear = () => host.querySelector<HTMLButtonElement>('#nav button[aria-labe
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("{}", { status: 200 })),
+  );
   localStorage.clear();
   history.replaceState(null, "", "/?view=star-map");
   host = document.body.appendChild(document.createElement("div"));
@@ -118,22 +121,29 @@ describe("the navigator's search slot", () => {
     expect(host.querySelector("#nav #q")).toBeNull();
   });
 
-  it.each(["star-map", "kanban"])("is always open on the %s view: no fold button, no folded strip, and `[` changes nothing", async (view) => {
-    await remount(view);
+  it.each(["star-map", "kanban"])(
+    "is always open on the %s view: no fold button, no folded strip, and `[` changes nothing",
+    async (view) => {
+      await remount(view);
 
-    act(() => void dispatchEvent(new KeyboardEvent("keydown", { key: "[" })));
+      act(() => void dispatchEvent(new KeyboardEvent("keydown", { key: "[" })));
 
-    expect(host.querySelector("#fold")).toBeNull();
-    expect(host.querySelector("#nv-mag")).toBeNull();
-    expect(host.querySelector("#nav")!.classList.contains("folded")).toBe(false);
-  });
+      expect(host.querySelector("#fold")).toBeNull();
+      expect(host.querySelector("#nv-mag")).toBeNull();
+      expect(host.querySelector("#nav")!.classList.contains("folded")).toBe(false);
+    },
+  );
 });
 
 describe("the navigator search's Matches while they scroll", () => {
   it("marks the list scrolling until the frame after it has rested 300 ms, so the rows it passes under a still pointer light nothing", () => {
     // the Matches draw only over a loaded tree; a box of that class in the navigator scrolls the same
-    const matches = host.querySelector("#nav")!.appendChild(Object.assign(document.createElement("section"), { className: "away matches" }));
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance"] });
+    const matches = host
+      .querySelector("#nav")!
+      .appendChild(Object.assign(document.createElement("section"), { className: "away matches" }));
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance"],
+    });
     try {
       const scrolling = () => matches.classList.contains("scrolling");
       act(() => void matches.dispatchEvent(new Event("scroll")));
@@ -150,8 +160,12 @@ describe("the navigator search's Matches while they scroll", () => {
   });
 
   it("ends the rest at a frame, after that frame's scroll events, so a long task that outlasts the rest cannot end it mid-scroll", () => {
-    const matches = host.querySelector("#nav")!.appendChild(Object.assign(document.createElement("section"), { className: "away matches" }));
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance"] });
+    const matches = host
+      .querySelector("#nav")!
+      .appendChild(Object.assign(document.createElement("section"), { className: "away matches" }));
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance"],
+    });
     try {
       const scrolling = () => matches.classList.contains("scrolling");
       act(() => void matches.dispatchEvent(new Event("scroll")));

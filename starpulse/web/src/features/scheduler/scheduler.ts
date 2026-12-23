@@ -110,22 +110,33 @@ export interface SchedulerView {
 }
 
 /** A dimension's meter state: quiet under 80% of its limit, near from there to the limit, over past it. */
-export const level = (d: Dimension): "ok" | "near" | "over" => (d.used > d.limit ? "over" : d.used >= 0.8 * d.limit ? "near" : "ok");
+export const level = (d: Dimension): "ok" | "near" | "over" =>
+  d.used > d.limit ? "over" : d.used >= 0.8 * d.limit ? "near" : "ok";
 
 type DimensionName = "cpu" | "memory" | "sessions" | "review";
 
-const LABELS: Record<DimensionName, { label: string; unit: string; detail: (used: number, limit: number) => string }> = {
-  cpu: { label: "CPU", unit: "%", detail: (_used, limit) => `Host CPU in use. Admission holds it under ${limit}%.` },
-  memory: { label: "RAM", unit: "%", detail: (_used, limit) => `Host memory in use. Admission holds it under ${limit}%.` },
-  sessions: { label: "Sessions", unit: "", detail: () => "Autopilot sessions running. Click for the list." },
-  review: { label: "Review", unit: " pts", detail: (used, limit) => `Points waiting in Review: ${used}. Admission stops at ${limit} so review keeps up.` },
-};
+const LABELS: Record<DimensionName, { label: string; unit: string; detail: (used: number, limit: number) => string }> =
+  {
+    cpu: { label: "CPU", unit: "%", detail: (_used, limit) => `Host CPU in use. Admission holds it under ${limit}%.` },
+    memory: {
+      label: "RAM",
+      unit: "%",
+      detail: (_used, limit) => `Host memory in use. Admission holds it under ${limit}%.`,
+    },
+    sessions: { label: "Sessions", unit: "", detail: () => "Autopilot sessions running. Click for the list." },
+    review: {
+      label: "Review",
+      unit: " pts",
+      detail: (used, limit) => `Points waiting in Review: ${used}. Admission stops at ${limit} so review keeps up.`,
+    },
+  };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, fallback: string) => (typeof v === "string" ? v : fallback);
 
 function dimension(raw: unknown): Dimension | null {
-  if (!isRecord(raw) || typeof raw.name !== "string" || typeof raw.use !== "number" || typeof raw.limit !== "number") return null;
+  if (!isRecord(raw) || typeof raw.name !== "string" || typeof raw.use !== "number" || typeof raw.limit !== "number")
+    return null;
   const known = (LABELS as Record<string, (typeof LABELS)[DimensionName] | undefined>)[raw.name];
   return {
     name: raw.name,
@@ -159,7 +170,8 @@ function pick(raw: unknown): NextPick | null {
 }
 
 function block(raw: unknown): Block | null {
-  if (!isRecord(raw) || typeof raw.name !== "string" || typeof raw.use !== "number" || typeof raw.limit !== "number") return null;
+  if (!isRecord(raw) || typeof raw.name !== "string" || typeof raw.use !== "number" || typeof raw.limit !== "number")
+    return null;
   return { name: raw.name, use: raw.use, limit: raw.limit, count: typeof raw.count === "number" ? raw.count : null };
 }
 
@@ -181,7 +193,13 @@ function sessionsByHarness(raw: unknown): Record<string, HarnessSessions> | null
 
 function sessionCap(raw: unknown): SessionCap | null | undefined {
   if (raw === undefined || raw === null) return null;
-  if (!isRecord(raw) || typeof raw.harness !== "string" || typeof raw.limit !== "number" || typeof raw.configLimit !== "number") return undefined;
+  if (
+    !isRecord(raw) ||
+    typeof raw.harness !== "string" ||
+    typeof raw.limit !== "number" ||
+    typeof raw.configLimit !== "number"
+  )
+    return undefined;
   if (raw.source !== "admin" && raw.source !== "starpulse.toml") return undefined;
   return { harness: raw.harness, limit: raw.limit, source: raw.source, configLimit: raw.configLimit };
 }
@@ -195,7 +213,8 @@ function capacityLimit(raw: unknown): CapacityLimit | undefined {
 function capacityLimits(raw: unknown): CapacityLimits | null | undefined {
   if (raw === undefined || raw === null) return null;
   if (!isRecord(raw)) return undefined;
-  const cpu = capacityLimit(raw.cpu), memory = capacityLimit(raw.memory);
+  const cpu = capacityLimit(raw.cpu),
+    memory = capacityLimit(raw.memory);
   return cpu && memory ? { cpu, memory } : undefined;
 }
 
@@ -203,18 +222,33 @@ function harnessOptions(body: unknown): HarnessOption[] {
   if (!isRecord(body) || !Array.isArray(body.harnesses)) return [];
   return body.harnesses.flatMap((raw) => {
     if (!isRecord(raw) || typeof raw.name !== "string") return [];
-    return [{
-      name: raw.name,
-      label: str(raw.label, raw.name),
-      sessions: raw.sessions !== false,
-      reason: str(raw.reason, ""),
-    }];
+    return [
+      {
+        name: raw.name,
+        label: str(raw.label, raw.name),
+        sessions: raw.sessions !== false,
+        reason: str(raw.reason, ""),
+      },
+    ];
   });
 }
 
 /** The card's state from an answer, or null when the answer is not a scheduler status. `inFlight`, `next`, `pauses`, `sessionsByHarness`, `sessionCap` and `capacityLimits` are additive: absent is fine, present must hold. */
 function parse(body: unknown): SchedulerState | null {
-  const status = body as { enabled?: unknown; harness?: unknown; fullAccounts?: unknown; sampledAt?: number | null; dimensions?: unknown; inFlight?: unknown; next?: unknown; blockedBy?: unknown; pauses?: unknown; sessionsByHarness?: unknown; sessionCap?: unknown; capacityLimits?: unknown };
+  const status = body as {
+    enabled?: unknown;
+    harness?: unknown;
+    fullAccounts?: unknown;
+    sampledAt?: number | null;
+    dimensions?: unknown;
+    inFlight?: unknown;
+    next?: unknown;
+    blockedBy?: unknown;
+    pauses?: unknown;
+    sessionsByHarness?: unknown;
+    sessionCap?: unknown;
+    capacityLimits?: unknown;
+  };
   if (!isRecord(body) || typeof status.enabled !== "boolean" || !Array.isArray(status.dimensions)) return null;
   const dimensions = status.dimensions.map(dimension);
   if (dimensions.some((d) => d === null)) return null;
@@ -341,10 +375,15 @@ export class SchedulerStore {
     const mine = this.reads;
     const [answer, harnesses] = await Promise.all([
       read(this.fetcher),
-      this.fetcher(HARNESSES_ROUTE).then((r) => r.json()).then(harnessOptions).catch(() => [] as HarnessOption[]),
+      this.fetcher(HARNESSES_ROUTE)
+        .then((r) => r.json())
+        .then(harnessOptions)
+        .catch(() => [] as HarnessOption[]),
     ]);
     if (mine !== this.reads) return;
-    const again = (wait: number) => { this.retry = setTimeout(() => void this.load(), wait); };
+    const again = (wait: number) => {
+      this.retry = setTimeout(() => void this.load(), wait);
+    };
     if (!answer.ok) {
       this.set({ unavailable: answer.reason, harnesses });
       if (this.view.current) again(RETRY_MS);
@@ -397,7 +436,7 @@ export class SchedulerStore {
       const error = isRecord(body) && typeof body.error === "string" ? body.error : "";
       return this.set({ phase: { kind: "refused", reason: error || `the server answered ${response.status}` } });
     }
-    this.set({ phase: { kind: "idle" } });  // the scheduler's event stream carries the change to the card
+    this.set({ phase: { kind: "idle" } }); // the scheduler's event stream carries the change to the card
   }
 
   dismiss() {

@@ -16,7 +16,10 @@ function offenders(folders: string[], fetched: Record<string, { READS: string[] 
 }
 
 /** The files whose `/api` literals a Template's page fetches. */
-const sources = import.meta.glob<string>(["/src/{templates,features/kanban}/**/*.{ts,tsx}", "/src/api/kanbanReads.ts", "!/src/**/*.test.*"], { eager: true, query: "?raw", import: "default" });
+const sources = import.meta.glob<string>(
+  ["/src/{templates,features/kanban}/**/*.{ts,tsx}", "/src/api/kanbanReads.ts", "!/src/**/*.test.*"],
+  { eager: true, query: "?raw", import: "default" },
+);
 
 /** Each `/api` path a source writes that no listed path matches, an interpolated or `{…}` segment matching any. */
 function unlisted(code: Record<string, string>, listed: string[]): string[] {
@@ -37,7 +40,9 @@ describe("each Template's fetch list", () => {
   it("holds every path the Templates' sources fetch", () => {
     expect(Object.keys(sources)).toContain("/src/features/kanban/taskViewModel.ts");
     expect(unlisted(sources, [...listed, ...writes])).toEqual([]);
-    expect(unlisted({ "/own.tsx": 'fetch(`/api/cards/${id}`); fetch(`/api/tasks/${id}?x=1`)' }, listed)).toEqual(["/own.tsx fetches /api/cards/x"]);
+    expect(unlisted({ "/own.tsx": "fetch(`/api/cards/${id}`); fetch(`/api/tasks/${id}?x=1`)" }, listed)).toEqual([
+      "/own.tsx fetches /api/cards/x",
+    ]);
   });
 
   it("names only list and detail paths of the OpenAPI document", () => {
@@ -50,7 +55,8 @@ describe("each Template's fetch list", () => {
     const fed = { [`${folder}/reads.ts`]: { READS: ["/api/tasks", "/api/cards"] } };
 
     expect(offenders([folder, "/src/templates/bare"], fed)).toEqual([
-      `${folder} fetches /api/cards`, "/src/templates/bare lists no reads",
+      `${folder} fetches /api/cards`,
+      "/src/templates/bare lists no reads",
     ]);
   });
 });

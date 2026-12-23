@@ -7,7 +7,14 @@ import { recount, settledOf, upsertCard, type GqlTask, type Held } from "./strea
 export const TRAIL = 5;
 
 /** The Summary's fields no card draws, blanked so a write that moves only them leaves the card as it was. */
-const UNDRAWN = { uuid: undefined, key: undefined, updatedAt: undefined, profile: undefined, size: undefined, follows: undefined };
+const UNDRAWN = {
+  uuid: undefined,
+  key: undefined,
+  updatedAt: undefined,
+  profile: undefined,
+  size: undefined,
+  follows: undefined,
+};
 
 /** A Summary as the page holds a task. Spreads, not a filter over its fields: the first read builds every card. */
 export function taskOfSummary(summary: TaskSummary): GqlTask {
@@ -27,8 +34,15 @@ function moveRow(held: Held, id: string, { machine, event, to, at, id: step }: T
   const whole = (before?.trail?.length ?? 0) > TRAIL;
   const trail = [...(before?.trail ?? []), { state: to, event, at, ...(step ? { id: step } : {}) }];
   rows.set(id, {
-    title: held.cards.get(id)?.title ?? id, model: "", ...before, id, task: id, state: to, active: at,
-    steps: (before?.steps ?? 0) + 1, trail: whole ? trail : trail.slice(-TRAIL),
+    title: held.cards.get(id)?.title ?? id,
+    model: "",
+    ...before,
+    id,
+    task: id,
+    state: to,
+    active: at,
+    steps: (before?.steps ?? 0) + 1,
+    trail: whole ? trail : trail.slice(-TRAIL),
   });
   return true;
 }
@@ -43,7 +57,17 @@ function leave(held: Held, id: string): boolean {
     held.archived += 1;
     return true;
   }
-  const entry = settledOf({ id, state: card.state, at: card.entered ?? null, created: card.created ?? null, title: card.title, model: card.model, effort: card.effort ?? null, milestone: card.milestone ?? "", labels: card.labels ?? [] });
+  const entry = settledOf({
+    id,
+    state: card.state,
+    at: card.entered ?? null,
+    created: card.created ?? null,
+    title: card.title,
+    model: card.model,
+    effort: card.effort ?? null,
+    milestone: card.milestone ?? "",
+    labels: card.labels ?? [],
+  });
   held.done = recount(held.done, held.roles.final, held.settled[id], entry);
   held.settled = { ...held.settled, [id]: entry };
   return true;

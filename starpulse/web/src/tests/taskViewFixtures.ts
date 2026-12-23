@@ -10,42 +10,132 @@ import type { TaskDetail, TaskRecord } from "../features/kanban/taskViewModel";
 export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDetail => {
   const r = record as Partial<TaskRecord>;
   return {
-    title: r.title ?? "", state: r.status ?? "ready", assignee: "", milestone: r.milestone || null, tier: r.tier ?? "", type: r.type ?? "",
-    kind: r.kind ?? null, size: r.size ?? null, follows: r.follows || null, model: r.model ?? null, effort: r.effort ?? null, labels: r.labels ?? [],
+    title: r.title ?? "",
+    state: r.status ?? "ready",
+    assignee: "",
+    milestone: r.milestone || null,
+    tier: r.tier ?? "",
+    type: r.type ?? "",
+    kind: r.kind ?? null,
+    size: r.size ?? null,
+    follows: r.follows || null,
+    model: r.model ?? null,
+    effort: r.effort ?? null,
+    labels: r.labels ?? [],
     dependencies: (r.dependencies ?? []).map((key) => ({ kind: "TASK" as const, task: { id: key, key } })),
-    startCriteria: [], archiveTime: null, description: r.description ?? "", plan: r.plan ?? "", notes: r.notes ?? "",
-    comments: (r.comments ?? []).map((c, i) => ({ n: i + 1, at: Date.parse(c.created.replace(" ", "T")) / 1000, actor: c.author ?? "", text: c.text })),
-    references: r.references ?? [], documentation: r.documentation ?? [], criteria: r.acceptanceCriteria ?? [], definitionOfDone: r.definitionOfDone ?? [],
-    planRevisions: 0, rel: { incident: null }, ...over,
+    startCriteria: [],
+    archiveTime: null,
+    description: r.description ?? "",
+    plan: r.plan ?? "",
+    notes: r.notes ?? "",
+    comments: (r.comments ?? []).map((c, i) => ({
+      n: i + 1,
+      at: Date.parse(c.created.replace(" ", "T")) / 1000,
+      actor: c.author ?? "",
+      text: c.text,
+    })),
+    references: r.references ?? [],
+    documentation: r.documentation ?? [],
+    criteria: r.acceptanceCriteria ?? [],
+    definitionOfDone: r.definitionOfDone ?? [],
+    planRevisions: 0,
+    rel: { incident: null },
+    ...over,
   };
 };
 
 /** A Task's whole record as `GET /api/tasks/{id}/record` answers it around `task`, with `over`'s rows, moves, spend, milestone and docs. */
-export const wholeOf = (task: object, over: object = {}) => ({ task, rows: [], moves: [], spend: [], milestone: null, docs: [], ...over });
+export const wholeOf = (task: object, over: object = {}) => ({
+  task,
+  rows: [],
+  moves: [],
+  spend: [],
+  milestone: null,
+  docs: [],
+  ...over,
+});
 
 export const task: KanbanTask = {
-  id: "TASK-9", title: "Redraw the view", lane: "ready", milestone: "m-89", labels: ["needs-review"], assignee: "@alice", model: "standard", effort: "high",
-  dependencies: ["TASK-1"], openDeps: 0, prs: [{ number: 12, repo: "o/r", url: "http://pr/12", checks: "pass", merged: false, merge_sha: null, merged_at: null, threads: 0, stale: false }],
-  pauseReason: "", live: null, entered: 700, created: 100, workableSince: null,
+  id: "TASK-9",
+  title: "Redraw the view",
+  lane: "ready",
+  milestone: "m-89",
+  labels: ["needs-review"],
+  assignee: "@alice",
+  model: "standard",
+  effort: "high",
+  dependencies: ["TASK-1"],
+  openDeps: 0,
+  prs: [
+    {
+      number: 12,
+      repo: "o/r",
+      url: "http://pr/12",
+      checks: "pass",
+      merged: false,
+      merge_sha: null,
+      merged_at: null,
+      threads: 0,
+      stale: false,
+    },
+  ],
+  pauseReason: "",
+  live: null,
+  entered: 700,
+  created: 100,
+  workableSince: null,
   machines: [{ machine: "in-progress", state: "pr_opened", at: 900, trail: [] }],
-  moves: { in_progress: { allowed: true, reason: "", skill: "" }, review: { allowed: false, reason: "no review yet", skill: "completing-tasks" } },
+  moves: {
+    in_progress: { allowed: true, reason: "", skill: "" },
+    review: { allowed: false, reason: "no review yet", skill: "completing-tasks" },
+  },
 };
 export const record: TaskRecord = {
-  title: "Redraw the view", model: "standard", effort: "high", priority: "High", tier: "bug", labels: ["needs-review"], milestone: "m-89", dependencies: ["TASK-1"],
-  description: "the full description", plan: "1. Write the test\n2. Make it pass", notes: "Checked against the live config",
-  acceptanceCriteria: [{ n: 1, text: "A Vitest test failed first", checked: true }, { n: 2, text: "make lint-changed passes", checked: false }],
+  title: "Redraw the view",
+  model: "standard",
+  effort: "high",
+  priority: "High",
+  tier: "bug",
+  labels: ["needs-review"],
+  milestone: "m-89",
+  dependencies: ["TASK-1"],
+  description: "the full description",
+  plan: "1. Write the test\n2. Make it pass",
+  notes: "Checked against the live config",
+  acceptanceCriteria: [
+    { n: 1, text: "A Vitest test failed first", checked: true },
+    { n: 2, text: "make lint-changed passes", checked: false },
+  ],
   definitionOfDone: [{ n: 1, text: "The completing-tasks skill was invoked", checked: false }],
   session: "",
 };
 export const board = [card("TASK-1", "done"), task];
 export const props = (over: Partial<Parameters<typeof TaskView>[0]> = {}): Parameters<typeof TaskView>[0] => ({
-  task, record, lane: "Ready", now: 1000, tasks: board, open: () => {}, milestones: [], refusal: null, startNote: null,
-  names: { ready: "Ready", done: "Done", review: "Review" }, roles: LIFECYCLE_ROLES, saving: false, claiming: false,
-  close: () => {}, hide: () => {}, starMap: () => {}, move: () => {}, start: () => {}, ...over,
+  task,
+  record,
+  lane: "Ready",
+  now: 1000,
+  tasks: board,
+  open: () => {},
+  milestones: [],
+  refusal: null,
+  startNote: null,
+  names: { ready: "Ready", done: "Done", review: "Review" },
+  roles: LIFECYCLE_ROLES,
+  saving: false,
+  claiming: false,
+  close: () => {},
+  hide: () => {},
+  starMap: () => {},
+  move: () => {},
+  start: () => {},
+  ...over,
 });
 
 /** Install `writer` as fetch, except that the dialog's board spend read and a read of the task itself are answered "not found" and never reach it, so it sees only the writes. The spend read is cached for a minute, so a loaded run lands it in whichever case runs when the cache expires. */
-export const stubWrites = (writer: typeof fetch) => vi.stubGlobal("fetch", (url: string | URL | Request, init?: RequestInit) => (
-  /^\/(api\/analytics\/spend$)/.test(String(url)) || (!init?.method && /^\/api\/tasks\/[^/]+$/.test(String(url)))
-    ? Promise.resolve(new Response("{}", { status: 404 })) : writer(url, init)
-));
+export const stubWrites = (writer: typeof fetch) =>
+  vi.stubGlobal("fetch", (url: string | URL | Request, init?: RequestInit) =>
+    /^\/(api\/analytics\/spend$)/.test(String(url)) || (!init?.method && /^\/api\/tasks\/[^/]+$/.test(String(url)))
+      ? Promise.resolve(new Response("{}", { status: 404 }))
+      : writer(url, init),
+  );

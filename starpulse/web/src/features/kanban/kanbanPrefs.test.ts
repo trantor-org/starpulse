@@ -7,8 +7,19 @@ const memory = (): PrefStorage & { data: Map<string, string> } => {
   const data = new Map<string, string>();
   return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) };
 };
-const chosen: Prefs = hideTask(hideMilestone(toggleFold({ ...NO_PREFS, query: "label:size-3 kanban", assignee: "@agent-deep-high", milestone: "" }, "m-76"), "m-9"), "PROJ-1");
-const plain = (p: Prefs) => ({ ...p, folded: [...p.folded], hiddenMilestones: [...p.hiddenMilestones], hiddenTasks: [...p.hiddenTasks] });
+const chosen: Prefs = hideTask(
+  hideMilestone(
+    toggleFold({ ...NO_PREFS, query: "label:size-3 kanban", assignee: "@agent-deep-high", milestone: "" }, "m-76"),
+    "m-9",
+  ),
+  "PROJ-1",
+);
+const plain = (p: Prefs) => ({
+  ...p,
+  folded: [...p.folded],
+  hiddenMilestones: [...p.hiddenMilestones],
+  hiddenTasks: [...p.hiddenTasks],
+});
 
 describe("the view's persistence", () => {
   it("starts from nothing chosen when storage holds nothing", () => {
@@ -29,19 +40,29 @@ describe("the view's persistence", () => {
     expect(loadPrefs(storage, "")).toMatchObject({ assignee: "", milestone: "" });
   });
 
-  it.each([["not json"], ["null"], ['{"query": 7, "folded": "m-1", "hiddenTasks": [1, "PROJ-2"]}']])("falls back to what it can read from %s", (text) => {
-    const storage = memory();
-    storage.data.set(PREFS_KEY, text);
-    const prefs = loadPrefs(storage, "");
+  it.each([["not json"], ["null"], ['{"query": 7, "folded": "m-1", "hiddenTasks": [1, "PROJ-2"]}']])(
+    "falls back to what it can read from %s",
+    (text) => {
+      const storage = memory();
+      storage.data.set(PREFS_KEY, text);
+      const prefs = loadPrefs(storage, "");
 
-    expect(prefs.query).toBe("");
-    expect(prefs.assignee).toBeNull();
-    expect([...prefs.folded]).toEqual([]);
-    expect([...prefs.hiddenTasks].every((id) => typeof id === "string")).toBe(true);
-  });
+      expect(prefs.query).toBe("");
+      expect(prefs.assignee).toBeNull();
+      expect([...prefs.folded]).toEqual([]);
+      expect([...prefs.hiddenTasks].every((id) => typeof id === "string")).toBe(true);
+    },
+  );
 
   it("still works for the session when storage is off or absent", () => {
-    const off: PrefStorage = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
+    const off: PrefStorage = {
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("denied");
+      },
+    };
 
     expect(loadPrefs(off, "")).toEqual(NO_PREFS);
     expect(() => savePrefs(off, chosen)).not.toThrow();
@@ -58,9 +79,14 @@ describe("a deep link", () => {
   };
 
   it("starts from its own filters and drops the stored ones, hidden items and folds with them", () => {
-    const prefs = loadPrefs(stored(), "?view=kanban&q=label%3Aneeds-review&assignee=%40agent-standard-high&milestone=m-76");
+    const prefs = loadPrefs(
+      stored(),
+      "?view=kanban&q=label%3Aneeds-review&assignee=%40agent-standard-high&milestone=m-76",
+    );
 
-    expect(plain(prefs)).toEqual(plain({ ...NO_PREFS, query: "label:needs-review", assignee: "@agent-standard-high", milestone: "m-76" }));
+    expect(plain(prefs)).toEqual(
+      plain({ ...NO_PREFS, query: "label:needs-review", assignee: "@agent-standard-high", milestone: "m-76" }),
+    );
   });
 
   it("leaves a filter it does not name unset rather than taking the stored one", () => {

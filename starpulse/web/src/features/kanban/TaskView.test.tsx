@@ -17,7 +17,8 @@ import { card } from "../../tests/cards";
 
 const styles = readFileSync(new NodeURL("../../style.css", import.meta.url), "utf8");
 
-const draw = (over: Partial<Parameters<typeof TaskView>[0]> = {}) => renderToStaticMarkup(<TaskView {...props(over)} />);
+const draw = (over: Partial<Parameters<typeof TaskView>[0]> = {}) =>
+  renderToStaticMarkup(<TaskView {...props(over)} />);
 const railOf = (html: string) => html.slice(html.indexOf('class="tvcol tvrail"'));
 const headings = (html: string) => [...railOf(html).matchAll(/<span class="t">([^<]+)<\/span>/g)].map((m) => m[1]);
 
@@ -51,8 +52,12 @@ describe("the task view in read mode", () => {
   });
 
   it("selects the regression override when the task stores it, else the derived option", () => {
-    expect(draw({ record: { ...record, tier: "regression" }, initialEditing: "details" })).toContain('<option value="regression" selected="">regression</option>');
-    expect(draw({ record: { ...record, tier: "bug" }, initialEditing: "details" })).toContain('<option value="" selected="">derived</option>');
+    expect(draw({ record: { ...record, tier: "regression" }, initialEditing: "details" })).toContain(
+      '<option value="regression" selected="">regression</option>',
+    );
+    expect(draw({ record: { ...record, tier: "bug" }, initialEditing: "details" })).toContain(
+      '<option value="" selected="">derived</option>',
+    );
   });
 
   it("falls back to the snapshot's fields until the record arrives", () => {
@@ -67,9 +72,16 @@ describe("the task view's columns", () => {
   it("come in the document in the order drawn: the rail first once stacked, following the window", () => {
     let narrow = true;
     const listeners = new Set<() => void>();
-    vi.stubGlobal("matchMedia", (query: string) => ({ get matches() { return narrow && query === "(max-width: 1100px)"; }, addEventListener: (_: string, f: () => void) => listeners.add(f), removeEventListener: (_: string, f: () => void) => listeners.delete(f) }));
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return narrow && query === "(max-width: 1100px)";
+      },
+      addEventListener: (_: string, f: () => void) => listeners.add(f),
+      removeEventListener: (_: string, f: () => void) => listeners.delete(f),
+    }));
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const host = document.body.appendChild(document.createElement("div")), root = createRoot(host);
+    const host = document.body.appendChild(document.createElement("div")),
+      root = createRoot(host);
     const columns = () => [...host.querySelector(".tvbody")!.children];
     try {
       act(() => root.render(<TaskView {...props()} />));
@@ -89,9 +101,14 @@ describe("the task view's columns", () => {
 
 describe("the task view's header", () => {
   it("lists the Star Map greyed out, not as a link, at phone width", () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 900px)", addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 900px)",
+      addEventListener() {},
+      removeEventListener() {},
+    }));
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const host = document.body.appendChild(document.createElement("div")), root = createRoot(host);
+    const host = document.body.appendChild(document.createElement("div")),
+      root = createRoot(host);
     try {
       act(() => root.render(<TaskView {...props()} />));
       const entry = [...host.querySelectorAll(".tvhead *")].find((e) => e.textContent === "Open in Star Map ↗")!;
@@ -109,8 +126,27 @@ describe("the task view's header", () => {
     const head = headOf(draw());
     const at = (text: string) => head.indexOf(text);
 
-    for (const text of ["TASK-9", ">Ready<", "Open in Star Map ↗", "▶ Start session", "Move to", "Hide task", "Archive…", 'aria-label="Close"']) expect(at(text), text).toBeGreaterThan(-1);
-    const order = ["TASK-9", ">Ready<", "Open in Star Map ↗", "▶ Start session", "Move to", "Hide task", "Archive…", 'aria-label="Close"'].map(at);
+    for (const text of [
+      "TASK-9",
+      ">Ready<",
+      "Open in Star Map ↗",
+      "▶ Start session",
+      "Move to",
+      "Hide task",
+      "Archive…",
+      'aria-label="Close"',
+    ])
+      expect(at(text), text).toBeGreaterThan(-1);
+    const order = [
+      "TASK-9",
+      ">Ready<",
+      "Open in Star Map ↗",
+      "▶ Start session",
+      "Move to",
+      "Hide task",
+      "Archive…",
+      'aria-label="Close"',
+    ].map(at);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(at('data-field="title"')).toBeGreaterThan(at('aria-label="Close"'));
     expect(head).toMatch(/<button[^>]*class="tid"[^>]*aria-label="Copy TASK-9"[^>]*>TASK-9<\/button>/);
@@ -122,7 +158,8 @@ describe("the task view's header", () => {
 
   it("offers Start session only from Ready while no start is in flight", () => {
     expect(headOf(draw(lanes("ready")))).toContain("▶ Start session");
-    for (const lane of ["waiting", "needs_attention", "in_progress", "review", "done"]) expect(headOf(draw(lanes(lane)))).not.toContain("▶ Start session");
+    for (const lane of ["waiting", "needs_attention", "in_progress", "review", "done"])
+      expect(headOf(draw(lanes(lane)))).not.toContain("▶ Start session");
     expect(headOf(draw({ claiming: true }))).not.toContain("▶ Start session");
   });
 
@@ -136,9 +173,34 @@ describe("the task view's header", () => {
   });
 
   it("marks a lane the operator may override ⚠ with the count of rules the move breaks, and keeps ⊘ for a lane nobody may take", () => {
-    const warns = { allowed: false, reason: "r", skill: "", actors: { operator: { allowed: true, reason: "", skill: "", warnings: [{ reason: "a", skill: "" }, { reason: "b", skill: "" }] } } };
-    const one = { ...warns, actors: { operator: { ...warns.actors.operator, warnings: [{ reason: "a", skill: "" }] } } };
-    const head = headOf(draw({ task: { ...task, moves: { ready: warns, review: one, done: { allowed: false, reason: "no writer", skill: "" } } } }));
+    const warns = {
+      allowed: false,
+      reason: "r",
+      skill: "",
+      actors: {
+        operator: {
+          allowed: true,
+          reason: "",
+          skill: "",
+          warnings: [
+            { reason: "a", skill: "" },
+            { reason: "b", skill: "" },
+          ],
+        },
+      },
+    };
+    const one = {
+      ...warns,
+      actors: { operator: { ...warns.actors.operator, warnings: [{ reason: "a", skill: "" }] } },
+    };
+    const head = headOf(
+      draw({
+        task: {
+          ...task,
+          moves: { ready: warns, review: one, done: { allowed: false, reason: "no writer", skill: "" } },
+        },
+      }),
+    );
 
     expect(head).toMatch(/class="warn"[^>]*><span class="g">⚠<\/span>[^<]*<span class="n">· breaks 2 rules<\/span>/);
     expect(head).toContain("· breaks 1 rule<");
@@ -146,8 +208,16 @@ describe("the task view's header", () => {
   });
 
   it("moves the task on the menu's Enter and closes the menu on Escape without closing the task", () => {
-    expect(menuKey({ open: true, on: 1 }, "Enter", [true, true])).toEqual({ state: { open: false, on: -1 }, pick: 1, handled: true });
-    expect(menuKey({ open: true, on: 0 }, "Escape", [true, true])).toMatchObject({ pick: null, handled: true, state: { open: false } });
+    expect(menuKey({ open: true, on: 1 }, "Enter", [true, true])).toEqual({
+      state: { open: false, on: -1 },
+      pick: 1,
+      handled: true,
+    });
+    expect(menuKey({ open: true, on: 0 }, "Escape", [true, true])).toMatchObject({
+      pick: null,
+      handled: true,
+      state: { open: false },
+    });
   });
 
   it("reports whether the clipboard took the text", async () => {
@@ -155,12 +225,19 @@ describe("the task view's header", () => {
 
     expect(await copyToClipboard("TASK-9", { writeText })).toBe(true);
     expect(writeText).toHaveBeenCalledWith("TASK-9");
-    expect(await copyToClipboard("x", { writeText: async () => { throw new Error("refused"); } })).toBe(false);
+    expect(
+      await copyToClipboard("x", {
+        writeText: async () => {
+          throw new Error("refused");
+        },
+      }),
+    ).toBe(false);
     expect(await copyToClipboard("x", undefined)).toBe(false);
   });
 
   it("closes on a click outside the dialog or Escape, but not while editing", () => {
-    const scrim = {}, dialog = {};
+    const scrim = {},
+      dialog = {};
 
     expect(onScrim(scrim, scrim)).toBe(true);
     expect(onScrim(dialog, scrim)).toBe(false);
@@ -173,14 +250,24 @@ describe("the task view's header", () => {
 describe("the task view's body", () => {
   it("draws a struck criterion with its trailing note as struck text in a resolved row, and an unclosed ~~ as plain", () => {
     const text = "~~**Moved**: the check~~ moved to TASK-9";
-    const html = draw({ record: { ...record, acceptanceCriteria: [{ n: 1, text, checked: false }, { n: 2, text: "plain", checked: false }] } });
+    const html = draw({
+      record: {
+        ...record,
+        acceptanceCriteria: [
+          { n: 1, text, checked: false },
+          { n: 2, text: "plain", checked: false },
+        ],
+      },
+    });
     const [struck, plain] = html.split('<div class="ritem').slice(1);
 
     expect(struck).toMatch(/^ done"/);
     expect(struck).toContain("<del><strong>Moved</strong>: the check</del> moved to <a");
     expect(struck).not.toContain("~~");
     expect(plain).not.toMatch(/^ done"/);
-    expect(draw({ record: { ...record, acceptanceCriteria: [{ n: 1, text: "~~abc", checked: false }] } })).not.toContain("<del>");
+    expect(
+      draw({ record: { ...record, acceptanceCriteria: [{ n: 1, text: "~~abc", checked: false }] } }),
+    ).not.toContain("<del>");
   });
 
   it("draws two columns: the read view on the left, the fields and live state in the rail", () => {
@@ -188,13 +275,27 @@ describe("the task view's body", () => {
     const left = html.slice(html.indexOf('class="tvcol tvleft"'), html.indexOf('class="tvcol tvrail"'));
     const rail = html.slice(html.indexOf('class="tvcol tvrail"'));
 
-    for (const text of ["Description", "Acceptance criteria", "1/2", "Implementation plan", "<li>Write the test</li>", "Notes", "Checked against the live config"]) expect(left, text).toContain(text);
+    for (const text of [
+      "Description",
+      "Acceptance criteria",
+      "1/2",
+      "Implementation plan",
+      "<li>Write the test</li>",
+      "Notes",
+      "Checked against the live config",
+    ])
+      expect(left, text).toContain(text);
     for (const text of ["Pull requests", "tier"]) expect(rail, text).toContain(text);
     expect(left).not.toContain("Pull requests");
   });
 
   it("draws the description as Markdown paragraphs, headings and code", () => {
-    const html = draw({ record: { ...record, description: "First para\n\n## Background\n\nSecond para\n\n```yaml\nstart_criteria: []\n```" } });
+    const html = draw({
+      record: {
+        ...record,
+        description: "First para\n\n## Background\n\nSecond para\n\n```yaml\nstart_criteria: []\n```",
+      },
+    });
 
     expect(html).toContain("<p>First para</p>");
     expect(html).toContain('<span class="ht">Background</span>');
@@ -203,7 +304,9 @@ describe("the task view's body", () => {
   });
 
   it("sizes the dialog and scrolls each column on its own, stacking rail-first below 1100px", () => {
-    expect(styles).toMatch(/#kbm \.modal\.tv \{[^}]*width: clamp\(860px, 65vw, 1500px\)[^}]*height: min\(84vh, 980px\)/);
+    expect(styles).toMatch(
+      /#kbm \.modal\.tv \{[^}]*width: clamp\(860px, 65vw, 1500px\)[^}]*height: min\(84vh, 980px\)/,
+    );
     expect(styles).toMatch(/#kbm \.tvbody \{[^}]*grid-template-columns: minmax\(0, 1fr\) clamp\(320px, 31%, 440px\)/);
     // each column scrolls through the page's one scrolling rule (scroll.test.ts); below 1100px the body scrolls instead
     expect(styles).toMatch(/#kbm \.tvcol,[^{}]*\{[^}]*overflow-y: auto/);
@@ -219,7 +322,10 @@ describe("the task view's right rail", () => {
   const holder = (n: number) => card(`TASK-${100 + n}`, n % 2 ? "waiting" : "ready", { dependencies: ["TASK-9"] });
   const many = [...board, ...Array.from({ length: 8 }, (_, i) => holder(i + 1))];
   const trail = Array.from({ length: 7 }, (_, i) => ({ state: `step_${i}`, event: `event_${i}`, at: 800 + i }));
-  const rows = (html: string, section: string) => railOf(html).split('<section').find((x) => x.includes(`<span class="t">${section}</span>`)) ?? "";
+  const rows = (html: string, section: string) =>
+    railOf(html)
+      .split("<section")
+      .find((x) => x.includes(`<span class="t">${section}</span>`)) ?? "";
 
   it("draws Status, Pull requests, Dependencies, Docs and Details in that order, each heading with its count", () => {
     const html = draw({ tasks: many });
@@ -234,19 +340,28 @@ describe("the task view's right rail", () => {
   });
 
   it("draws the lane and the time in it under Status, and leaves the time out when the board gave none", () => {
-    expect(rows(draw(), "Status")).toMatch(/class="tvlane sm" data-lane="ready" data-role="ready"><i><\/i>Ready<\/span><span class="k">for 5m<\/span>/);
+    expect(rows(draw(), "Status")).toMatch(
+      /class="tvlane sm" data-lane="ready" data-role="ready"><i><\/i>Ready<\/span><span class="k">for 5m<\/span>/,
+    );
     expect(rows(draw({ task: { ...task, entered: 0 } }), "Status")).not.toContain("for ");
   });
 
   describe("Session", () => {
     const link = "https://claude.ai/code/session_abc";
-    const working = { ...task, lane: "in_progress", machines: [{ machine: "in-progress", state: "pr_opened", at: 900, model: "opus", steps: 7, trail: [] }] };
-    const session = (over: Partial<Parameters<typeof TaskView>[0]> = {}) => rows(draw({ record: { ...record, session: link }, ...over }), "Session");
+    const working = {
+      ...task,
+      lane: "in_progress",
+      machines: [{ machine: "in-progress", state: "pr_opened", at: 900, model: "opus", steps: 7, trail: [] }],
+    };
+    const session = (over: Partial<Parameters<typeof TaskView>[0]> = {}) =>
+      rows(draw({ record: { ...record, session: link }, ...over }), "Session");
 
     it("links the claiming session in a new tab, with the in-progress machine's model, state, age and steps under it", () => {
       const html = session({ task: working, lane: "In progress" });
 
-      expect(html).toContain(`<a href="${link}" target="_blank" rel="noopener" class="big"><span class="p"></span>Open the claiming session ↗</a>`);
+      expect(html).toContain(
+        `<a href="${link}" target="_blank" rel="noopener" class="big"><span class="p"></span>Open the claiming session ↗</a>`,
+      );
       expect(html).toContain('<div class="k">opus · pr opened · 2m ago · 7 steps</div>');
       expect(html).not.toContain("No session");
     });
@@ -268,7 +383,8 @@ describe("the task view's right rail", () => {
     });
 
     it("says no session holds the task, pointing a startable task to Start session and an In progress one to being worked by hand", () => {
-      const none = (over: Partial<KanbanTask>, lane: string) => rows(draw({ record: { ...record, session: "" }, ...lanes(lane, over) }), "Session");
+      const none = (over: Partial<KanbanTask>, lane: string) =>
+        rows(draw({ record: { ...record, session: "" }, ...lanes(lane, over) }), "Session");
 
       expect(none({}, "ready")).toContain("No session holds this task. ▶ Start session opens one.");
       expect(none({}, "review")).toContain("No session holds this task</");
@@ -278,20 +394,26 @@ describe("the task view's right rail", () => {
 
     it("ignores the link a task no session holds keeps from an earlier one, and a record that is not read yet", () => {
       expect(session({ ...lanes("ready") })).toContain("No session holds this task. ▶ Start session");
-      for (const lane of ["waiting", "needs_attention"]) expect(session({ ...lanes(lane) })).toContain("No session holds this task</");
+      for (const lane of ["waiting", "needs_attention"])
+        expect(session({ ...lanes(lane) })).toContain("No session holds this task</");
       expect(rows(draw({ record: null, task: working }), "Session")).toContain("worked by hand");
     });
   });
 
   it("draws each pull request as a link with its checks, or merged, and no thread text", () => {
-    const prs = [{ ...task.prs[0], threads: 2 }, { ...task.prs[0], number: 13, url: "http://pr/13", merged: true, checks: "pass" as const }];
+    const prs = [
+      { ...task.prs[0], threads: 2 },
+      { ...task.prs[0], number: 13, url: "http://pr/13", merged: true, checks: "pass" as const },
+    ];
     const html = rows(draw({ task: { ...task, prs } }), "Pull requests");
 
     expect(html).toContain('<a href="http://pr/12" target="_blank" rel="noopener">o/r#12 ↗</a>');
     expect(html).toContain("checks pass");
     expect(html).not.toContain("open thread");
     expect(html).not.toContain("behind main");
-    expect(html).toMatch(/<a href="http:\/\/pr\/13"[^>]*>o\/r#13 ↗<\/a><span class="chk merged"><i><\/i>merged<\/span>/);
+    expect(html).toMatch(
+      /<a href="http:\/\/pr\/13"[^>]*>o\/r#13 ↗<\/a><span class="chk merged"><i><\/i>merged<\/span>/,
+    );
     expect(html).not.toContain("no open threads");
     expect(rows(draw({ task: { ...task, prs: [] } }), "Pull requests")).toContain("None yet");
   });
@@ -300,13 +422,18 @@ describe("the task view's right rail", () => {
     const html = rows(draw({ tasks: many }), "Dependencies");
 
     expect(html.indexOf("Depends on")).toBeLessThan(html.indexOf("Holds"));
-    expect(html).toMatch(/<button class="dep"><span class="id">TASK-1<\/span><span class="tt">title TASK-1<\/span><span class="tvlane sm" data-lane="done" data-role="done"><i><\/i>Done<\/span><\/button>/);
+    expect(html).toMatch(
+      /<button class="dep"><span class="id">TASK-1<\/span><span class="tt">title TASK-1<\/span><span class="tvlane sm" data-lane="done" data-role="done"><i><\/i>Done<\/span><\/button>/,
+    );
     expect(html).toContain("TASK-101");
   });
 
   describe("a dependency the snapshot leaves out", () => {
     const mounted = async (answer: object | null) => {
-      vi.stubGlobal("fetch", vi.fn(async () => ({ ok: answer !== null, json: async () => detailOf(answer ?? {}) })));
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({ ok: answer !== null, json: async () => detailOf(answer ?? {}) })),
+      );
       const open = vi.fn();
       const host = document.body.appendChild(document.createElement("div"));
       const root = createRoot(host);
@@ -348,7 +475,9 @@ describe("the task view's right rail", () => {
     });
 
     it("claims nothing while its record is being read", () => {
-      expect(rows(draw({ task: { ...task, dependencies: ["TASK-404"] } }), "Dependencies")).not.toContain("not on the board");
+      expect(rows(draw({ task: { ...task, dependencies: ["TASK-404"] } }), "Dependencies")).not.toContain(
+        "not on the board",
+      );
     });
   });
 
@@ -369,7 +498,9 @@ describe("the task view's right rail", () => {
     expect(html).toContain("Follows");
     expect(html).toContain("TASK-101");
     expect(html.indexOf("Follows")).toBeLessThan(html.indexOf("Holds"));
-    expect(rows(draw({ task: free, tasks: many, record: { ...record, follows: "" } }), "Dependencies")).not.toContain("Follows");
+    expect(rows(draw({ task: free, tasks: many, record: { ...record, follows: "" } }), "Dependencies")).not.toContain(
+      "Follows",
+    );
     expect(headings(draw({ task: { ...free }, record: { ...record, follows: "TASK-101" } }))).toContain("Dependencies");
   });
 
@@ -411,15 +542,32 @@ describe("the task view's right rail", () => {
   it("draws the details as a read table, and when the task was created", () => {
     const html = rows(draw({ task: { ...task, created: 400 } }), "Details");
 
-    for (const text of ["model", "standard", "effort", "high", "tier", "bug", "labels", "milestone", "m-89", "created", "10m ago"]) expect(html, text).toContain(text);
+    for (const text of [
+      "model",
+      "standard",
+      "effort",
+      "high",
+      "tier",
+      "bug",
+      "labels",
+      "milestone",
+      "m-89",
+      "created",
+      "10m ago",
+    ])
+      expect(html, text).toContain(text);
     expect(html).toContain('<span class="chip">needs-review</span>');
-    expect(rows(draw({ task: { ...task, created: null } }), "Details")).toMatch(/created<\/td><td><span class="k">—<\/span>/);
+    expect(rows(draw({ task: { ...task, created: null } }), "Details")).toMatch(
+      /created<\/td><td><span class="k">—<\/span>/,
+    );
   });
 
   it("edits kind, size, area, tier, model, effort and milestone in Details, and leaves Dependencies read-only", () => {
     const html = draw({ initialEditing: "details", tasks: many });
 
-    expect(rows(html, "Details")).toMatch(/data-field="tier"[\s\S]*data-field="model"[\s\S]*data-field="effort"[\s\S]*data-field="milestone"/);
+    expect(rows(html, "Details")).toMatch(
+      /data-field="tier"[\s\S]*data-field="model"[\s\S]*data-field="effort"[\s\S]*data-field="milestone"/,
+    );
     expect(rows(html, "Dependencies")).not.toContain("data-field");
     expect(rows(html, "Dependencies")).toContain('<span class="id">TASK-1</span>');
   });
@@ -427,14 +575,56 @@ describe("the task view's right rail", () => {
 
 const at = (sec: number) => new Date(sec * 1000).toISOString();
 const criterion = (over: Partial<StartCriterion>): StartCriterion => ({
-  id: "rows", kind: "sql", expr: "select count(*) from runs", cmp: "equals", want: 3, status: "unmet", observed: 2, error: null, checked: at(700), ...over,
+  id: "rows",
+  kind: "sql",
+  expr: "select count(*) from runs",
+  cmp: "equals",
+  want: 3,
+  status: "unmet",
+  observed: 2,
+  error: null,
+  checked: at(700),
+  ...over,
 });
 const criteria: StartCriterion[] = [
-  criterion({ id: "soak-24h", kind: "prom", expr: "time()", cmp: "at_least", want: 1791400000, status: "unmet", observed: 1791336841 }),
+  criterion({
+    id: "soak-24h",
+    kind: "prom",
+    expr: "time()",
+    cmp: "at_least",
+    want: 1791400000,
+    status: "unmet",
+    observed: 1791336841,
+  }),
   criterion({ id: "rows", status: "met", observed: 3 }),
-  criterion({ id: "pin-moved", kind: "file_changed_since", expr: "starpulse", cmp: "since", want: "2026-10-05", status: "unmet", observed: 0 }),
-  criterion({ id: "queue", kind: "prom", expr: "up", cmp: "at_least", want: 1, status: "not evaluated", observed: null, checked: null }),
-  criterion({ id: "gate", kind: "sql", expr: "select 1", status: "error", observed: null, error: "criteria: exit 2: prometheus is down", checked: null }),
+  criterion({
+    id: "pin-moved",
+    kind: "file_changed_since",
+    expr: "starpulse",
+    cmp: "since",
+    want: "2026-10-05",
+    status: "unmet",
+    observed: 0,
+  }),
+  criterion({
+    id: "queue",
+    kind: "prom",
+    expr: "up",
+    cmp: "at_least",
+    want: 1,
+    status: "not evaluated",
+    observed: null,
+    checked: null,
+  }),
+  criterion({
+    id: "gate",
+    kind: "sql",
+    expr: "select 1",
+    status: "error",
+    observed: null,
+    error: "criteria: exit 2: prometheus is down",
+    checked: null,
+  }),
 ];
 const sectionOf = (html: string, name: string) => {
   const rail = railOf(html);
@@ -450,21 +640,38 @@ describe("the Start Criteria section", () => {
     expect(html).toContain("1/5 met");
     expect(html).toContain("○ unmet");
     expect(html).toContain("✓ met");
-    for (const text of ["soak-24h", "prom", "rows", "sql", "select count(*) from runs", "equals 3 · last 3 · checked 5m ago", "since 2026-10-05 · last 0 · checked 5m ago"]) expect(html, text).toContain(text);
+    for (const text of [
+      "soak-24h",
+      "prom",
+      "rows",
+      "sql",
+      "select count(*) from runs",
+      "equals 3 · last 3 · checked 5m ago",
+      "since 2026-10-05 · last 0 · checked 5m ago",
+    ])
+      expect(html, text).toContain(text);
   });
 
   it("draws an event subject once, breaking only after . _ or /", () => {
     const subject = "starpulse.trantor.alert.StarPulse_Request_p95_Slow.resolved";
-    const block = sectionOf(withCriteria([criterion({ id: subject, kind: "event", expr: subject, status: "pending" })]), "Start Criteria");
+    const block = sectionOf(
+      withCriteria([criterion({ id: subject, kind: "event", expr: subject, status: "pending" })]),
+      "Start Criteria",
+    );
 
     expect(block.split(subject).length - 1).toBe(1);
     expect(block).not.toContain('class="cid"');
     expect(block).toContain(`title="${subject}"`);
-    expect(block).toContain("starpulse.<wbr/>trantor.<wbr/>alert.<wbr/>StarPulse_<wbr/>Request_<wbr/>p95_<wbr/>Slow.<wbr/>resolved");
+    expect(block).toContain(
+      "starpulse.<wbr/>trantor.<wbr/>alert.<wbr/>StarPulse_<wbr/>Request_<wbr/>p95_<wbr/>Slow.<wbr/>resolved",
+    );
   });
 
   it("shows a distinct id on its own line with the full id as a tooltip", () => {
-    const block = sectionOf(withCriteria([criterion({ id: "soak-24h", kind: "prom", expr: "time()" })]), "Start Criteria");
+    const block = sectionOf(
+      withCriteria([criterion({ id: "soak-24h", kind: "prom", expr: "time()" })]),
+      "Start Criteria",
+    );
 
     expect(block).toContain('<code class="cid" title="soak-24h">soak-24h</code>');
   });
@@ -502,12 +709,16 @@ describe("the Start Criteria section", () => {
   });
 });
 
-const html = (markup: string) => ({ left: markup.slice(markup.indexOf('class="tvcol tvleft"'), markup.indexOf('class="tvcol tvrail"')) });
+const html = (markup: string) => ({
+  left: markup.slice(markup.indexOf('class="tvcol tvleft"'), markup.indexOf('class="tvcol tvrail"')),
+});
 const yaml = "```yaml\nstart_criteria:\n- id: rows\n  kind: sql\n```";
 
 describe("the description's start_criteria block", () => {
   it("gives way to a pointer to the section when the record carries the criteria", () => {
-    const { left } = html(draw({ record: { ...record, description: `Wait.\n\n## Start Criteria\n\n${yaml}`, start_criteria: criteria } }));
+    const { left } = html(
+      draw({ record: { ...record, description: `Wait.\n\n## Start Criteria\n\n${yaml}`, start_criteria: criteria } }),
+    );
 
     expect(left).toContain('<span class="ht">Start Criteria</span>');
     expect(left).toContain("Start Criteria are drawn in the side panel, each with its result");
@@ -522,20 +733,53 @@ describe("the description's start_criteria block", () => {
 });
 
 describe("the task view's Pull requests section carries each pull request's CI history", () => {
-  const step = (event: string, state: string, at: number, number = at < 10 ? 12 : 15) => ({ event, state, at, id: `ci:https://github.com/o/r/pull/${number}:${at}` });
-  const pull = (number: number) => ({ number, repo: "o/r", url: `http://pr/${number}`, checks: "pass" as const, merged: false, merge_sha: null, merged_at: null, threads: 0, stale: false });
+  const step = (event: string, state: string, at: number, number = at < 10 ? 12 : 15) => ({
+    event,
+    state,
+    at,
+    id: `ci:https://github.com/o/r/pull/${number}:${at}`,
+  });
+  const pull = (number: number) => ({
+    number,
+    repo: "o/r",
+    url: `http://pr/${number}`,
+    checks: "pass" as const,
+    merged: false,
+    merge_sha: null,
+    merged_at: null,
+    threads: 0,
+    stale: false,
+  });
   const trail = [
-    step("PR_OPENED", "opened", 1), step("PUSHED", "running", 2), step("CHECKS_FAILED", "failing", 3), step("RERUN", "running", 4), step("CHECKS_PASSED", "passing", 5),
-    step("CONFLICTED", "conflicting", 6), step("REBASED", "running", 7), step("CHECKS_PASSED", "passing", 8), step("MERGED", "merged", 9),
-    step("PR_OPENED", "opened", 10), step("PUSHED", "running", 11), step("CHECKS_FAILED", "failing", 12),
+    step("PR_OPENED", "opened", 1),
+    step("PUSHED", "running", 2),
+    step("CHECKS_FAILED", "failing", 3),
+    step("RERUN", "running", 4),
+    step("CHECKS_PASSED", "passing", 5),
+    step("CONFLICTED", "conflicting", 6),
+    step("REBASED", "running", 7),
+    step("CHECKS_PASSED", "passing", 8),
+    step("MERGED", "merged", 9),
+    step("PR_OPENED", "opened", 10),
+    step("PUSHED", "running", 11),
+    step("CHECKS_FAILED", "failing", 12),
   ];
   const ci = (source: string | null = "GitHub") => [{ machine: "ci", state: "failing", at: 12, source, trail }];
-  const section = (html: string) => railOf(html).split("<section").find((s) => s.includes('<span class="t">Pull requests</span>')) ?? "";
-  const rowOf = (html: string, ref: string) => section(html).split('<div class="pull">').find((r) => r.includes(`${ref} ↗`)) ?? "";
+  const section = (html: string) =>
+    railOf(html)
+      .split("<section")
+      .find((s) => s.includes('<span class="t">Pull requests</span>')) ?? "";
+  const rowOf = (html: string, ref: string) =>
+    section(html)
+      .split('<div class="pull">')
+      .find((r) => r.includes(`${ref} ↗`)) ?? "";
   const two = { prs: [pull(15), pull(12)], machines: ci() };
 
   it("draws a merged pull request as merged while its CI trail has not yet recorded the merge", () => {
-    const behind = { prs: [{ ...pull(12), merged: true }], machines: [{ ...ci()[0], state: "passing", trail: trail.slice(0, 8) }] };
+    const behind = {
+      prs: [{ ...pull(12), merged: true }],
+      machines: [{ ...ci()[0], state: "passing", trail: trail.slice(0, 8) }],
+    };
     const row = rowOf(draw({ task: { ...task, ...behind } }), "o/r#12");
 
     expect(row).toContain('class="chk merged"');
@@ -598,7 +842,17 @@ describe("the task view's Pull requests section carries each pull request's CI h
   });
 
   it("colours the CI state as the checks dots do, and every other phase blue", () => {
-    const at = (state: string) => rowOf(draw({ task: { ...task, prs: [pull(15)], machines: [{ ...ci()[0], state, trail: [step("PR_OPENED", state, 1, 15)] }] } }), "o/r#15");
+    const at = (state: string) =>
+      rowOf(
+        draw({
+          task: {
+            ...task,
+            prs: [pull(15)],
+            machines: [{ ...ci()[0], state, trail: [step("PR_OPENED", state, 1, 15)] }],
+          },
+        }),
+        "o/r#15",
+      );
 
     expect(at("merged")).toContain('class="chk merged"');
     expect(at("failing")).toContain('class="chk fail"');
@@ -659,13 +913,21 @@ describe("opening the task view stays off the layout engine", () => {
 describe("the Move to menu under a moving pointer", () => {
   it("commits nothing while the pointer moves within the row already lit, and lights the row it moves onto", () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const host = document.body.appendChild(document.createElement("div")), root = createRoot(host);
+    const host = document.body.appendChild(document.createElement("div")),
+      root = createRoot(host);
     let commits = 0;
-    act(() => root.render(<Profiler id="tv" onRender={() => commits++}><TaskView {...props()} /></Profiler>));
+    act(() =>
+      root.render(
+        <Profiler id="tv" onRender={() => commits++}>
+          <TaskView {...props()} />
+        </Profiler>,
+      ),
+    );
     try {
       act(() => host.querySelector<HTMLButtonElement>('.mv button[aria-haspopup="menu"]')!.click());
       const rows = [...host.querySelectorAll<HTMLElement>('.mvmenu [role="menuitem"]')];
-      const move = (row: HTMLElement) => act(() => void row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })));
+      const move = (row: HTMLElement) =>
+        act(() => void row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })));
       move(rows[0]);
       const before = commits;
       for (let i = 0; i < 5; i++) move(rows[0]);
@@ -680,8 +942,22 @@ describe("the Move to menu under a moving pointer", () => {
 });
 
 describe("the task view's Pull requests rail", () => {
-  const pull = (number: number, over: Partial<Pull> = {}): Pull => ({ number, repo: "o/r", url: `http://pr/${number}`, checks: "pass", merged: false, merge_sha: null, merged_at: null, threads: 0, stale: false, ...over });
-  const section = (html: string) => railOf(html).split('<section class="sec rs">').find((s) => s.includes(">Pull requests<")) ?? "";
+  const pull = (number: number, over: Partial<Pull> = {}): Pull => ({
+    number,
+    repo: "o/r",
+    url: `http://pr/${number}`,
+    checks: "pass",
+    merged: false,
+    merge_sha: null,
+    merged_at: null,
+    threads: 0,
+    stale: false,
+    ...over,
+  });
+  const section = (html: string) =>
+    railOf(html)
+      .split('<section class="sec rs">')
+      .find((s) => s.includes(">Pull requests<")) ?? "";
 
   it("draws an unread citation as not read yet with its reason, never last read failed or checks none", () => {
     const html = section(draw({ task: { ...task, prs: [pull(7, { stale: true, checks: "none" })] } }));
@@ -704,8 +980,22 @@ describe("the task view's Pull requests rail", () => {
 
   it("draws Reading spend for a task opened over another instead of the first task's rows", async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const rows = [{ task: task.id, phase: "implement", steps: 3, wte: 1000, models: [], background_models: [], compactions: 0, task_wte: 1000, norm_wte: null, above_norm: false }];
-    const host = document.body.appendChild(document.createElement("div")), root = createRoot(host);
+    const rows = [
+      {
+        task: task.id,
+        phase: "implement",
+        steps: 3,
+        wte: 1000,
+        models: [],
+        background_models: [],
+        compactions: 0,
+        task_wte: 1000,
+        norm_wte: null,
+        above_norm: false,
+      },
+    ];
+    const host = document.body.appendChild(document.createElement("div")),
+      root = createRoot(host);
     try {
       await act(async () => root.render(<TaskView {...props({ spend: rows as never })} />));
       expect(host.querySelector(".tvrail")!.textContent).toContain("1.0K WTE");

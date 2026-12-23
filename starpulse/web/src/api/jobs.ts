@@ -12,7 +12,11 @@ export const JOBS_URL = "/api/jobs?limit=500";
 export const READ_TIMEOUT_MS = 30_000;
 
 /** The Jobs model with the stream position it was read at, and the tied jobs it does not list. */
-export interface JobsRead { position: number; model: JobsModel; tied: TiedJob[] }
+export interface JobsRead {
+  position: number;
+  model: JobsModel;
+  tied: TiedJob[];
+}
 
 /** The epoch seconds of an ISO 8601 `stamp` (UTC when it names no offset); 0 for an empty or unreadable one. */
 function epoch(stamp: string): number {
@@ -25,7 +29,8 @@ function homesOf(domains: Domain[]): Map<string, [string, string | null]> {
   for (const d of domains) {
     const processes = d.processes ?? [];
     for (const p of processes) for (const j of p.dags) homes.set(j.name, [d.name, p.name]);
-    for (const j of d.dags) if (!processes.length || !homes.has(j.name)) homes.set(j.name, [d.name, processes.length ? "Other" : null]);
+    for (const j of d.dags)
+      if (!processes.length || !homes.has(j.name)) homes.set(j.name, [d.name, processes.length ? "Other" : null]);
   }
   return homes;
 }
@@ -34,10 +39,22 @@ function homesOf(domains: Domain[]): Map<string, [string, string | null]> {
 function rowOf(job: Jobs["items"][number], homes: Map<string, [string, string | null]>): JobRow {
   const [domain, process] = homes.get(job.name) ?? ["Other", null];
   return {
-    name: job.name, domain, process, group: job.name.split("/")[0],
-    phase: job.phase, note: job.note, steps: job.stepStatus,
-    startedAt: epoch(job.runStartedAt), finishedAt: epoch(job.finishedAt), step: job.step,
-    facts: { schedule: job.schedule.join(", ") || "manual", runCount: job.runCount, failureShare: job.failureShare, rerun: job.rerun },
+    name: job.name,
+    domain,
+    process,
+    group: job.name.split("/")[0],
+    phase: job.phase,
+    note: job.note,
+    steps: job.stepStatus,
+    startedAt: epoch(job.runStartedAt),
+    finishedAt: epoch(job.finishedAt),
+    step: job.step,
+    facts: {
+      schedule: job.schedule.join(", ") || "manual",
+      runCount: job.runCount,
+      failureShare: job.failureShare,
+      rerun: job.rerun,
+    },
     job,
   };
 }
@@ -50,7 +67,10 @@ function jobsModel(read: Jobs): JobsModel {
 }
 
 /** Every job with its stream position; null when the server refuses the read. `ahead` is a read already asked for, as index.html's head may have. */
-export async function readJobs(get: Post = apiFetch, ahead?: Promise<Pick<Response, "ok" | "json">>): Promise<JobsRead | null> {
+export async function readJobs(
+  get: Post = apiFetch,
+  ahead?: Promise<Pick<Response, "ok" | "json">>,
+): Promise<JobsRead | null> {
   const ask = (url: string) => get(url, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
   let resp = await (ahead ?? ask(JOBS_URL));
   if (!resp.ok) return null;
@@ -65,12 +85,18 @@ export async function readJobs(get: Post = apiFetch, ahead?: Promise<Pick<Respon
 
 /** The one job `name` with its runs and p95 duration; null when the server refuses the read. */
 export async function readJob(name: string, get: Post = apiFetch): Promise<JobBody | null> {
-  const resp = await get(`/api/jobs/${name.split("/").map(encodeURIComponent).join("/")}`, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
+  const resp = await get(`/api/jobs/${name.split("/").map(encodeURIComponent).join("/")}`, {
+    signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+  });
   return resp.ok ? ((await resp.json()) as JobBody) : null;
 }
 
 /** Each change after `from` hands over the rows of the jobs it changed (`applyJobsChange` folds them into the model held); `end` says why the stream stopped, unless `close` stopped it. */
-export function followJobs(from: number, on: { jobs(change: JobsChange): void; end(why: Ended): void }, post: Post = apiFetch): { close(): void } {
+export function followJobs(
+  from: number,
+  on: { jobs(change: JobsChange): void; end(why: Ended): void },
+  post: Post = apiFetch,
+): { close(): void } {
   return followEvents<JobsChange>(`/api/jobs?from=${from}`, { change: on.jobs, end: on.end }, post);
 }
 
@@ -87,11 +113,18 @@ const byStart = (r: JobRow) => [r.group, r.phase === "queued", r.startedAt, r.na
 /** What is derived from every row: the panes, ordered by group then name (Processing's by when its run began, a queued job last), and the jobs per Domain in the order each first shows. */
 export function jobsDerived(rows: JobRow[]): Derived {
   const live = (r: JobRow) => r.phase === "running" || r.phase === "queued";
-  const names = (kept: JobRow[], key: (r: JobRow) => (string | number | boolean)[]) => kept.toSorted((a, b) => order(key(a), key(b))).map((r) => r.name);
+  const names = (kept: JobRow[], key: (r: JobRow) => (string | number | boolean)[]) =>
+    kept.toSorted((a, b) => order(key(a), key(b))).map((r) => r.name);
   const counts = new Map<string, number>();
   for (const r of rows) counts.set(r.domain, (counts.get(r.domain) ?? 0) + 1);
   return {
-    panes: { processing: names(rows.filter(live), byStart), idle: names(rows.filter((r) => !live(r)), byName) },
+    panes: {
+      processing: names(rows.filter(live), byStart),
+      idle: names(
+        rows.filter((r) => !live(r)),
+        byName,
+      ),
+    },
     domainCounts: [...counts].map(([domain, count]) => ({ domain, count })),
   };
 }

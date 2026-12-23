@@ -1,4 +1,17 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type HTMLAttributes, type ReactNode, type SetStateAction } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type Dispatch,
+  type HTMLAttributes,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
 import { useViewActive } from "./Kept";
 
 type Show = Dispatch<SetStateAction<boolean>>;
@@ -6,7 +19,11 @@ type Register = (node: HTMLElement, show: Show) => () => void;
 const Rows = createContext<Register | null>(null);
 
 /** A scrolling box that mounts a row's contents only while its placeholder is in the viewport or its overscan. */
-export function Viewport({ rootMargin = "320px 0px", children, ...props }: HTMLAttributes<HTMLDivElement> & { rootMargin?: string }) {
+export function Viewport({
+  rootMargin = "320px 0px",
+  children,
+  ...props
+}: HTMLAttributes<HTMLDivElement> & { rootMargin?: string }) {
   const active = useViewActive();
   const root = useRef<HTMLDivElement>(null);
   const rows = useRef(new Map<HTMLElement, Show>());
@@ -21,9 +38,12 @@ export function Viewport({ rootMargin = "320px 0px", children, ...props }: HTMLA
   }, []);
   useEffect(() => {
     if (!active || typeof IntersectionObserver === "undefined") return;
-    const watching = new IntersectionObserver((entries) => {
-      for (const entry of entries) rows.current.get(entry.target as HTMLElement)?.(entry.isIntersecting);
-    }, { root: root.current, rootMargin });
+    const watching = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) rows.current.get(entry.target as HTMLElement)?.(entry.isIntersecting);
+      },
+      { root: root.current, rootMargin },
+    );
     observer.current = watching;
     for (const node of rows.current.keys()) watching.observe(node);
     return () => {
@@ -31,11 +51,25 @@ export function Viewport({ rootMargin = "320px 0px", children, ...props }: HTMLA
       watching.disconnect();
     };
   }, [active, rootMargin]);
-  return <Rows value={register}><div ref={root} {...props}>{children}</div></Rows>;
+  return (
+    <Rows value={register}>
+      <div ref={root} {...props}>
+        {children}
+      </div>
+    </Rows>
+  );
 }
 
 /** The light placeholder retained for an unmounted row keeps the scroll range stable at its last measured height, else the estimate. */
-export function ViewportRow({ initial, estimate, children }: { initial: boolean; estimate: number; children: ReactNode }) {
+export function ViewportRow({
+  initial,
+  estimate,
+  children,
+}: {
+  initial: boolean;
+  estimate: number;
+  children: ReactNode;
+}) {
   const register = useContext(Rows);
   const row = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(initial);
@@ -57,7 +91,12 @@ export function ViewportRow({ initial, estimate, children }: { initial: boolean;
     if (!shown && measured.current && row.current) row.current.style.minBlockSize = `${measured.current}px`;
   }, [shown]);
   return (
-    <div ref={row} className="viewport-row" data-viewport-row="" style={shown ? undefined : { minBlockSize: estimate } as CSSProperties}>
+    <div
+      ref={row}
+      className="viewport-row"
+      data-viewport-row=""
+      style={shown ? undefined : ({ minBlockSize: estimate } as CSSProperties)}
+    >
       {shown ? children : null}
     </div>
   );

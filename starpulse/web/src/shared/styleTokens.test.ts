@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 const styles = readFileSync(new URL("../style.css", import.meta.url), "utf8");
 const sheet = readFileSync(new URL("../../../../design/elements/index.html", import.meta.url), "utf8");
 
-const NAMED = "white|black|red|green|blue|yellow|orange|purple|pink|gray|grey|silver|gold|cyan|magenta|lime|teal|navy|maroon|olive|aqua|fuchsia|brown|tan|violet|indigo|salmon|coral|crimson|khaki|plum|orchid|turquoise|azure|beige|ivory|lavender|tomato";
+const NAMED =
+  "white|black|red|green|blue|yellow|orange|purple|pink|gray|grey|silver|gold|cyan|magenta|lime|teal|navy|maroon|olive|aqua|fuchsia|brown|tan|violet|indigo|salmon|coral|crimson|khaki|plum|orchid|turquoise|azure|beige|ivory|lavender|tomato";
 const LITERAL = new RegExp(
   `#[0-9a-f]{3,8}\\b|%23[0-9a-f]{3,8}\\b|\\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\\(|\\b(?:${NAMED})\\b`,
   "gi",
@@ -76,7 +77,9 @@ describe("colorLiterals", () => {
   });
 
   it("flags a literal inside a media query and a keyframe", () => {
-    expect(colorLiterals("@media (x) { a { color: #fff; } } @keyframes k { from { background: rgb(0 0 0); } }")).toEqual(["#fff", "rgb("]);
+    expect(
+      colorLiterals("@media (x) { a { color: #fff; } } @keyframes k { from { background: rgb(0 0 0); } }"),
+    ).toEqual(["#fff", "rgb("]);
   });
 
   it("flags a literal used as a var() fallback", () => {
@@ -84,7 +87,8 @@ describe("colorLiterals", () => {
   });
 
   it("lets tokens, mixes of tokens, transparent and currentColor through", () => {
-    const css = "a { color: var(--ok); border-color: color-mix(in srgb, var(--slate) 18%, transparent); box-shadow: 0 0 8px currentColor; background: var(--white); }";
+    const css =
+      "a { color: var(--ok); border-color: color-mix(in srgb, var(--slate) 18%, transparent); box-shadow: 0 0 8px currentColor; background: var(--white); }";
     expect(colorLiterals(css)).toEqual([]);
   });
 

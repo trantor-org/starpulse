@@ -13,8 +13,18 @@ import { mount } from "./tests/mount";
 let host: HTMLDivElement, root: Root;
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "offline" }), { status: 503 })));
-  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(JSON.stringify({ error: "offline" }), { status: 503 })),
+  );
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   ({ host, root } = mount(null));
 });
 afterEach(() => {
@@ -23,16 +33,30 @@ afterEach(() => {
 
 describe("the Admin view", () => {
   it("draws an Autopilot card holding the switch and scheduler's quiet hours, on and in the window's zone, and the Board card holds neither", async () => {
-    const admin = { autopilot: true, harness: "claude-code", quietHours: { start: "22:00", end: "07:00", timezone: "America/Phoenix" } };
-    const scheduler = { position: 1, status: { enabled: true, harness: "claude-code", sampledAt: null, dimensions: [] } };
+    const admin = {
+      autopilot: true,
+      harness: "claude-code",
+      quietHours: { start: "22:00", end: "07:00", timezone: "America/Phoenix" },
+    };
+    const scheduler = {
+      position: 1,
+      status: { enabled: true, harness: "claude-code", sampledAt: null, dimensions: [] },
+    };
     const answers: Record<string, unknown> = { "/api/admin": admin, "/api/scheduler": scheduler };
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      const known = Object.keys(answers).find((path) => String(url).endsWith(path));
-      return known ? new Response(JSON.stringify(answers[known])) : new Response("{}", { status: 503 });
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const known = Object.keys(answers).find((path) => String(url).endsWith(path));
+        return known ? new Response(JSON.stringify(answers[known])) : new Response("{}", { status: 503 });
+      }),
+    );
 
-    await act(async () => root.render(<AdminPage store={new AdminStore()} theme={new ThemeStore()} board={new BoardKeepStore()} />));
-    await act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+    await act(async () =>
+      root.render(<AdminPage store={new AdminStore()} theme={new ThemeStore()} board={new BoardKeepStore()} />),
+    );
+    await act(async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    });
 
     const cards = [...host.querySelectorAll("#admin .card")];
     const named = (name: string) => cards.find((c) => c.querySelector("h2")?.textContent?.startsWith(name));
@@ -50,24 +74,32 @@ describe("the Admin view", () => {
   /** A server that keeps each theme written to it and answers a read with the last one; `puts` holds every body written. */
   const serve = () => {
     const puts: { theme?: unknown }[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: { method?: string; body?: string }) => {
-      if (init?.method === "PUT") {
-        puts.push(JSON.parse(init.body!));
-        return new Response("{}");
-      }
-      return new Response(JSON.stringify({ theme: puts.at(-1)?.theme }));
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: { method?: string; body?: string }) => {
+        if (init?.method === "PUT") {
+          puts.push(JSON.parse(init.body!));
+          return new Response("{}");
+        }
+        return new Response(JSON.stringify({ theme: puts.at(-1)?.theme }));
+      }),
+    );
     return puts;
   };
-  const mountAdmin = async (t: ThemeStore) => act(async () => root.render(<AdminPage store={new AdminStore()} theme={t} board={new BoardKeepStore()} />));
-  const tile = (name: string) => [...host.querySelectorAll<HTMLButtonElement>("#admin .thm .pick")].find((b) => b.querySelector(".nm")?.textContent === name)!;
+  const mountAdmin = async (t: ThemeStore) =>
+    act(async () => root.render(<AdminPage store={new AdminStore()} theme={t} board={new BoardKeepStore()} />));
+  const tile = (name: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>("#admin .thm .pick")].find(
+      (b) => b.querySelector(".nm")?.textContent === name,
+    )!;
   const rootToken = (k: string) => document.documentElement.style.getPropertyValue(`--${k}`);
 
   it("lays out two columns: Display then the Board and Autopilot cards, and Preview with Theme directly under it", async () => {
     await mountAdmin(theme());
 
     const cols = [...host.querySelectorAll("#admin .grid > .col")];
-    const heads = (c: Element) => [...c.querySelectorAll(":scope .card > h2, :scope > div > .card > h2")].map((h) => h.textContent?.split(/\s/)[0]);
+    const heads = (c: Element) =>
+      [...c.querySelectorAll(":scope .card > h2, :scope > div > .card > h2")].map((h) => h.textContent?.split(/\s/)[0]);
     expect(cols).toHaveLength(2);
     expect(heads(cols[0])[0]).toBe("Display");
     expect(heads(cols[0])).toEqual(expect.arrayContaining(["Board", "Autopilot"]));
@@ -109,29 +141,50 @@ describe("the Admin view", () => {
   });
 
   it("tells a refused write in the box with the server's reason and Not saved. as its own line", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: { method?: string }) => (init?.method === "PUT" ? new Response(JSON.stringify({ error: "theme.pack is unknown" }), { status: 400 }) : new Response("{}"))));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: { method?: string }) =>
+        init?.method === "PUT"
+          ? new Response(JSON.stringify({ error: "theme.pack is unknown" }), { status: 400 })
+          : new Response("{}"),
+      ),
+    );
     await mountAdmin(theme());
-    expect(host.querySelector("#admin .foot")?.textContent).toContain("Changes save for every device as you make them.");
+    expect(host.querySelector("#admin .foot")?.textContent).toContain(
+      "Changes save for every device as you make them.",
+    );
 
     await act(async () => tile("Nord").click());
 
-    expect(host.querySelector("#admin .thm .refusal")?.textContent).toBe("the server refused the changetheme.pack is unknown");
+    expect(host.querySelector("#admin .thm .refusal")?.textContent).toBe(
+      "the server refused the changetheme.pack is unknown",
+    );
     expect(host.querySelector("#admin .thm .no")?.textContent).toBe("Not saved.");
   });
 });
 
 describe("the Board card", () => {
   const board = (fetcher: typeof fetch) => new BoardKeepStore(fetcher);
-  const mountBoard = async (store: BoardKeepStore) => act(async () => root.render(<AdminPage store={new AdminStore()} theme={new ThemeStore()} board={store} />));
-  const row = (name: string) => [...host.querySelectorAll<HTMLElement>("#board .row")].find((r) => r.querySelector(".lb")?.textContent === name)!;
+  const mountBoard = async (store: BoardKeepStore) =>
+    act(async () => root.render(<AdminPage store={new AdminStore()} theme={new ThemeStore()} board={store} />));
+  const row = (name: string) =>
+    [...host.querySelectorAll<HTMLElement>("#board .row")].find((r) => r.querySelector(".lb")?.textContent === name)!;
 
   it("draws a row for each view with Until midnight, For and Not kept, and the hours field enabled only for For", async () => {
     const store = board(vi.fn() as never);
     store.adopt({ board: { starmap: { keep: "midnight", hours: 6 }, kanban: { keep: "hours", hours: 24 } } });
     await mountBoard(store);
 
-    expect(host.querySelector("#board h2")?.textContent).toBe("Board how long a Done card stays · shared by every device");
-    expect([...row("Star Map").querySelectorAll(".seg button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["Until midnight", "true"], ["For", "false"], ["Not kept", "false"]]);
+    expect(host.querySelector("#board h2")?.textContent).toBe(
+      "Board how long a Done card stays · shared by every device",
+    );
+    expect(
+      [...row("Star Map").querySelectorAll(".seg button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")]),
+    ).toEqual([
+      ["Until midnight", "true"],
+      ["For", "false"],
+      ["Not kept", "false"],
+    ]);
     expect(row("Star Map").querySelector("input")?.disabled).toBe(true);
     expect(row("Star Map").textContent).toContain("Midnight in America/Phoenix");
     expect(row("Kanban").querySelector("input")?.disabled).toBe(false);
@@ -139,7 +192,17 @@ describe("the Board card", () => {
   });
 
   it("tells a refused hours value in the box, keeps it in the field and says Not saved.", async () => {
-    const store = board(vi.fn(async () => new Response(JSON.stringify({ error: "invalid request: board.kanban.hours: Input should be greater than or equal to 1" }), { status: 422 })) as never);
+    const store = board(
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: "invalid request: board.kanban.hours: Input should be greater than or equal to 1",
+            }),
+            { status: 422 },
+          ),
+      ) as never,
+    );
     await mountBoard(store);
     const input = row("Kanban").querySelector("input")!;
     await act(async () => {
@@ -147,7 +210,9 @@ describe("the Board card", () => {
       await store.commit("kanban");
     });
 
-    expect(host.querySelector("#board .refusal")?.textContent).toBe('the server refused the changeboard.kanban.hours must be a number of hours from 1 to 720; got "0".');
+    expect(host.querySelector("#board .refusal")?.textContent).toBe(
+      'the server refused the changeboard.kanban.hours must be a number of hours from 1 to 720; got "0".',
+    );
     expect(host.querySelector("#board .no")?.textContent).toBe("Not saved.");
     expect(input.value).toBe("0");
   });

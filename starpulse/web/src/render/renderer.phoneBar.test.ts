@@ -22,21 +22,35 @@ vi.mock("./fonts", () => ({
   loadLateFonts: () => Promise.resolve(),
 }));
 
-const machine = (ids: string[]) => held({
-  states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
-  transitions: [],
-});
+const machine = (ids: string[]) =>
+  held({
+    states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
+    transitions: [],
+  });
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
-const snap = (tasks: RawTask[]): Snapshot => laidOut({
-  graphs: ["board"],
-  flows: [{ name: "board", agents: tasks, machine: machine(["ready", "in_progress", "review"]) }],
-  dags: [{ name: "temporal/deliver", status: "succeeded", runId: "r1", startedAt: "", finishedAt: "2026-10-11T00:00:00Z", schedule: [], rerun: null, startUrl: "", steps: [] }],
-  domains: [{ name: "Delivery", dags: [{ name: "temporal/deliver" }] }],
-  cues: [],
-  settled: {},
-  error: null,
-  now: 1_700_000_000,
-});
+const snap = (tasks: RawTask[]): Snapshot =>
+  laidOut({
+    graphs: ["board"],
+    flows: [{ name: "board", agents: tasks, machine: machine(["ready", "in_progress", "review"]) }],
+    dags: [
+      {
+        name: "temporal/deliver",
+        status: "succeeded",
+        runId: "r1",
+        startedAt: "",
+        finishedAt: "2026-10-11T00:00:00Z",
+        schedule: [],
+        rerun: null,
+        startUrl: "",
+        steps: [],
+      },
+    ],
+    domains: [{ name: "Delivery", dags: [{ name: "temporal/deliver" }] }],
+    cues: [],
+    settled: {},
+    error: null,
+    now: 1_700_000_000,
+  });
 
 /** Canvas 2D that accepts every call the Board's first layout makes. */
 function stubContext(cv: HTMLCanvasElement) {
@@ -64,7 +78,12 @@ describe("the phone view bar mounting after the Board's first layout", () => {
     document.documentElement.style.setProperty("--nav", "0px");
     document.documentElement.style.setProperty("--pnav", "54px");
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 0 });
-    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get(this: HTMLElement) { return this.id === "pnav" ? 54 : 0; } });
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.id === "pnav" ? 54 : 0;
+      },
+    });
     vi.stubGlobal("devicePixelRatio", 1);
     vi.stubGlobal("innerWidth", 880);
     vi.stubGlobal("innerHeight", 700);
@@ -81,7 +100,10 @@ describe("the phone view bar mounting after the Board's first layout", () => {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     stubContext(cv);
-    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
+    const r = renderer(cv, new HudStore(), {
+      tip: document.getElementById("tip")!,
+      panel: document.getElementById("panel")!,
+    });
     r.start();
     await vi.advanceTimersByTimeAsync(0);
     push.snapshot!(snap([task("TASK-1", "ready"), task("TASK-2", "in_progress"), task("TASK-3", "review")]));

@@ -22,10 +22,23 @@ export interface BoardFeed {
   wantJobs(): void;
 }
 
-export function boardFeed(hud: HudStore, prefs: () => AdminPrefs, keeps: () => BoardKeeps, jobs = false, view: BoardView = "kanban"): BoardFeed {
-  const moves = new Moves(), publishLater = staged(), linked: Linked = { link: "live", lastAt: null, updating: false };
-  let sky: Sky | null = null, snap: Snapshot | null = null, kept = keeps(), skew: number | null = null, stopped = false;
-  let stream: ReturnType<typeof openStream> | null = null, beat = 0;
+export function boardFeed(
+  hud: HudStore,
+  prefs: () => AdminPrefs,
+  keeps: () => BoardKeeps,
+  jobs = false,
+  view: BoardView = "kanban",
+): BoardFeed {
+  const moves = new Moves(),
+    publishLater = staged(),
+    linked: Linked = { link: "live", lastAt: null, updating: false };
+  let sky: Sky | null = null,
+    snap: Snapshot | null = null,
+    kept = keeps(),
+    skew: number | null = null,
+    stopped = false;
+  let stream: ReturnType<typeof openStream> | null = null,
+    beat = 0;
   const now = () => Date.now() / 1000;
   const compose = () => {
     linked.lastAt = clockHm(sky!.now, prefs().clock);

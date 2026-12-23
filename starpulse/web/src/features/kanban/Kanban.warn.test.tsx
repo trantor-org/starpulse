@@ -11,22 +11,61 @@ import { StartStore } from "./start";
 import type { TaskRecord } from "./taskViewModel";
 import { detailOf, wholeOf } from "../../tests/taskViewFixtures";
 
-const WARNINGS = [{ reason: "Review needs a ready pull request: run `starpulse command run ready`", skill: "deliver" }, { reason: "Review needs every Acceptance Criterion checked", skill: "" }];
+const WARNINGS = [
+  { reason: "Review needs a ready pull request: run `starpulse command run ready`", skill: "deliver" },
+  { reason: "Review needs every Acceptance Criterion checked", skill: "" },
+];
 const task: KanbanTask = {
-  id: "TASK-1", title: "title TASK-1", lane: "in_progress", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null,
-  moves: { review: { allowed: false, reason: WARNINGS[0].reason, skill: "deliver", actors: { operator: { allowed: true, reason: "", skill: "", warnings: WARNINGS } } } },
-  entered: 0, created: null, workableSince: null, machines: [],
+  id: "TASK-1",
+  title: "title TASK-1",
+  lane: "in_progress",
+  milestone: "",
+  labels: [],
+  assignee: "",
+  dependencies: [],
+  openDeps: 0,
+  prs: [],
+  pauseReason: "",
+  live: null,
+  moves: {
+    review: {
+      allowed: false,
+      reason: WARNINGS[0].reason,
+      skill: "deliver",
+      actors: { operator: { allowed: true, reason: "", skill: "", warnings: WARNINGS } },
+    },
+  },
+  entered: 0,
+  created: null,
+  workableSince: null,
+  machines: [],
 };
 const record: TaskRecord = {
-  title: "title TASK-1", priority: "High", labels: [], milestone: "", dependencies: [], description: "", plan: "", notes: "",
-  acceptanceCriteria: [], definitionOfDone: [], session: "",
+  title: "title TASK-1",
+  priority: "High",
+  labels: [],
+  milestone: "",
+  dependencies: [],
+  description: "",
+  plan: "",
+  notes: "",
+  acceptanceCriteria: [],
+  definitionOfDone: [],
+  session: "",
 };
 const hud = { cards: [task], names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
 
 let host: HTMLDivElement, root: Root, post: ReturnType<typeof vi.fn<Post>>;
-const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  });
 const box = () => document.querySelector<HTMLElement>("#efa [role=alertdialog]");
-const press = (label: string) => act(() => void [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!.click());
+const press = (label: string) =>
+  act(
+    () =>
+      void [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!.click(),
+  );
 const pickReview = () => {
   act(() => host.querySelector<HTMLElement>('#cols .card[data-id="TASK-1"]')!.click());
   act(() => void document.querySelector<HTMLElement>('.mvmenu [role="menuitem"].warn')!.click());
@@ -36,12 +75,27 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   history.replaceState(null, "", "/");
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => wholeOf(detailOf(record)) })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ ok: true, json: async () => wholeOf(detailOf(record)) })),
+  );
   post = vi.fn<Post>(async () => ({ ok: true }));
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   const moves = new MoveStore(post);
-  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+  act(() =>
+    root.render(
+      <Kanban
+        hud={hud}
+        moves={moves}
+        starts={new StartStore((async () => ({})) as never, moves)}
+        compact={false}
+        starMap={() => {}}
+        searchSlot={null}
+        outlineSlot={null}
+      />,
+    ),
+  );
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -87,7 +141,10 @@ describe("the warn-and-confirm box from the task view's Move to", () => {
     await settle();
 
     expect(box()?.querySelector('[role="alert"]')?.textContent).toContain("Not moved: changed");
-    expect([...box()!.querySelectorAll("button")].map((b) => [b.textContent, b.disabled])).toEqual([["Cancel", false], ["Confirm", true]]);
+    expect([...box()!.querySelectorAll("button")].map((b) => [b.textContent, b.disabled])).toEqual([
+      ["Cancel", false],
+      ["Confirm", true],
+    ]);
   });
 
   it("cancels on Escape without closing the task view behind it", async () => {
@@ -104,12 +161,33 @@ describe("the warn-and-confirm box from the task view's Move to", () => {
 describe("a board whose streamed moves leave the guards unjudged", () => {
   it("offers the Move to warning and asks on the verdicts read when the task opened", async () => {
     const unjudged: KanbanTask = { ...task, moves: { review: { allowed: true, reason: "", skill: "" } } };
-    const judged = Object.entries(task.moves).map(([to, move]) => ({ to, writers: [], warnings: [], ...move, actors: Object.entries(move.actors ?? {}).map(([actor, verdict]) => ({ actor, ...verdict })) }));
-    const read = vi.fn(async (url: string) => ({ ok: true, json: async () => (url.endsWith("/record") ? wholeOf(detailOf(record), { moves: judged }) : {}) }));
+    const judged = Object.entries(task.moves).map(([to, move]) => ({
+      to,
+      writers: [],
+      warnings: [],
+      ...move,
+      actors: Object.entries(move.actors ?? {}).map(([actor, verdict]) => ({ actor, ...verdict })),
+    }));
+    const read = vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => (url.endsWith("/record") ? wholeOf(detailOf(record), { moves: judged }) : {}),
+    }));
     vi.stubGlobal("fetch", read);
     const standing = vi.fn(async () => task.moves);
     const moves = new MoveStore(post, undefined, standing);
-    act(() => root.render(<Kanban hud={{ ...hud, cards: [unjudged] } as HudState} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+    act(() =>
+      root.render(
+        <Kanban
+          hud={{ ...hud, cards: [unjudged] } as HudState}
+          moves={moves}
+          starts={new StartStore((async () => ({})) as never, moves)}
+          compact={false}
+          starMap={() => {}}
+          searchSlot={null}
+          outlineSlot={null}
+        />,
+      ),
+    );
     act(() => host.querySelector<HTMLElement>('#cols .card[data-id="TASK-1"]')!.click());
     await settle();
     act(() => void document.querySelector<HTMLElement>('.mvmenu [role="menuitem"].warn')!.click());

@@ -7,12 +7,15 @@ export let dagData: DagDataFn | null = null;
 export let kanbanTasks: KanbanTasksFn | null = null;
 export let kanbanDerived: KanbanDerivedFn | null = null;
 let hudViewsP: Promise<void> | undefined;
-export const loadHudViews = (): Promise<void> => (hudViewsP ??= needed(Promise.all([
-  import("../features/dags/dagsModel"),
-  import("../features/kanban/kanbanModel"),
-  import("../features/kanban/kanbanDerived"),
-])).then(([d, k, kd]) => {
-  dagData = d.dagData;
-  kanbanTasks = k.kanbanTasks;
-  kanbanDerived = kd.kanbanDerived;
-}));
+export const loadHudViews = (): Promise<void> =>
+  (hudViewsP ??= needed(
+    Promise.all([
+      import("../features/dags/dagsModel"),
+      import("../features/kanban/kanbanModel"),
+      import("../features/kanban/kanbanDerived"),
+    ]),
+  ).then(([d, k, kd]) => {
+    dagData = d.dagData;
+    kanbanTasks = k.kanbanTasks;
+    kanbanDerived = kd.kanbanDerived;
+  }));

@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let posts: ReturnType<typeof vi.fn>;
 /** Every measurement posted so far, as the collector reads them. */
-const posted = () => posts.mock.calls.flatMap(([url, init]) => (url === "/faro" ? (JSON.parse(init.body as string).measurements ?? []) : []));
+const posted = () =>
+  posts.mock.calls.flatMap(([url, init]) =>
+    url === "/faro" ? (JSON.parse(init.body as string).measurements ?? []) : [],
+  );
 
 beforeEach(() => {
   vi.resetModules();
@@ -27,7 +30,9 @@ describe("the page's timings", () => {
     const { sendThrough, timeToPaint } = await import("./timings");
     const sent: string[] = [];
     sendThrough((name) => sent.push(name));
-    const paint = () => { while (frames.length) frames.shift()!(0); };
+    const paint = () => {
+      while (frames.length) frames.shift()!(0);
+    };
 
     timeToPaint("task_modal");
     Object.defineProperty(document, "visibilityState", { get: () => "hidden", configurable: true });
@@ -84,7 +89,13 @@ describe("the page's timings", () => {
     report("view_switch", 12);
     markDrawn();
 
-    await vi.waitFor(() => expect(posted().flatMap((m) => Object.keys(m.values))).toEqual(expect.arrayContaining(["board_drawn", "view_switch"])), { timeout: 20_000 });
+    await vi.waitFor(
+      () =>
+        expect(posted().flatMap((m) => Object.keys(m.values))).toEqual(
+          expect.arrayContaining(["board_drawn", "view_switch"]),
+        ),
+      { timeout: 20_000 },
+    );
     expect(posted()).toContainEqual(expect.objectContaining({ type: "board", values: { view_switch: 12 } }));
     // the page's id is what picks one load's values out of the collector's lines
     expect(JSON.parse(posts.mock.calls.find(([url]) => url === "/faro")![1].body as string).meta.page.id).toBeTruthy();

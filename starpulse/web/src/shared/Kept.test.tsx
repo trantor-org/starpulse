@@ -20,26 +20,36 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-let mounts = 0, renders = 0;
+let mounts = 0,
+  renders = 0;
 /** A view with state of its own, so a remount shows as a reset count. */
 function Counter({ label }: { label: string }) {
   const [n, setN] = useState(0);
   const active = useViewActive();
   renders++;
   useEffect(() => void mounts++, []);
-  return <button data-label={label} data-active={String(active)} onClick={() => setN(n + 1)}>{n}</button>;
+  return (
+    <button data-label={label} data-active={String(active)} onClick={() => setN(n + 1)}>
+      {n}
+    </button>
+  );
 }
 const show = (on: boolean, children: ReactNode) => act(async () => root.render(<Kept on={on}>{children}</Kept>));
 const button = () => host.querySelector("button");
 /** Lets the frames after a reveal pass, when the view goes live again. */
-const frames = async () => { for (let i = 0; i < 3; i++) await frame(); };
+const frames = async () => {
+  for (let i = 0; i < 3; i++) await frame();
+};
 /** Passes one frame. */
 const frame = () => act(async () => void vi.advanceTimersToNextFrame());
 /** Lets the housekeeping after the measured reveal window pass. */
 const settled = frames;
 
 describe("Kept", () => {
-  beforeEach(() => { mounts = 0; renders = 0; });
+  beforeEach(() => {
+    mounts = 0;
+    renders = 0;
+  });
 
   it("mounts nothing until the view is first shown", async () => {
     await show(false, <Counter label="a" />);
@@ -47,9 +57,31 @@ describe("Kept", () => {
   });
 
   it("reveals an already-mounted named view without waiting for React to render the page", async () => {
-    await act(async () => root.render(<><Kept name="a" on={false}><span>a</span></Kept><Kept name="b" on><span>b</span></Kept></>));
+    await act(async () =>
+      root.render(
+        <>
+          <Kept name="a" on={false}>
+            <span>a</span>
+          </Kept>
+          <Kept name="b" on>
+            <span>b</span>
+          </Kept>
+        </>,
+      ),
+    );
     await frames();
-    await act(async () => root.render(<><Kept name="a" on><span>a</span></Kept><Kept name="b" on={false}><span>b</span></Kept></>));
+    await act(async () =>
+      root.render(
+        <>
+          <Kept name="a" on>
+            <span>a</span>
+          </Kept>
+          <Kept name="b" on={false}>
+            <span>b</span>
+          </Kept>
+        </>,
+      ),
+    );
     await frames();
 
     expect(revealKept("b")).toBe(true);
@@ -117,7 +149,12 @@ describe("Kept", () => {
 
   it("does not enumerate document animations while leaving or returning to a view", async () => {
     await show(true, <Counter label="a" />);
-    const anim = (playState: string, target: Element) => ({ playState, effect: { target }, pause: vi.fn(), play: vi.fn() });
+    const anim = (playState: string, target: Element) => ({
+      playState,
+      effect: { target },
+      pause: vi.fn(),
+      play: vi.fn(),
+    });
     const running = anim("running", button()!);
     const doc = document as { getAnimations?: () => unknown[] };
     const getAnimations = vi.fn(() => [running]);
@@ -140,7 +177,8 @@ describe("Kept", () => {
   it("hides a view in the click's own render without rendering it, and tells it it is inactive in a later transition", async () => {
     await show(true, <Counter label="a" />);
     await frames();
-    const drawn = button()!.textContent, before = renders;
+    const drawn = button()!.textContent,
+      before = renders;
     const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
     env.IS_REACT_ACT_ENVIRONMENT = false;
     try {
@@ -157,12 +195,22 @@ describe("Kept", () => {
     expect(button()!.textContent).toBe(drawn);
   });
 
-  const surface = (name: string) => host.querySelector<HTMLElement>(`.kept[data-view=${name}]`)!.firstElementChild as HTMLElement;
+  const surface = (name: string) =>
+    host.querySelector<HTMLElement>(`.kept[data-view=${name}]`)!.firstElementChild as HTMLElement;
   /** The page the views sit in, counting its own renders: `shown` is the view it last chose. */
   let pageRenders = 0;
   function Page({ shown }: { shown: "a" | "b" }) {
     pageRenders++;
-    return <><Kept name="a" on={shown === "a"}><Counter label="a" /></Kept><Kept name="b" on={shown === "b"}><span>b</span></Kept></>;
+    return (
+      <>
+        <Kept name="a" on={shown === "a"}>
+          <Counter label="a" />
+        </Kept>
+        <Kept name="b" on={shown === "b"}>
+          <span>b</span>
+        </Kept>
+      </>
+    );
   }
 
   it("opens a named view not yet shown in its own render, before its page renders it as chosen", async () => {
@@ -195,7 +243,14 @@ describe("Kept", () => {
   });
 
   it("stays hidden when its page renders it again before choosing the view revealed over it", async () => {
-    const page = (label: string) => act(async () => root.render(<Kept name="a" on><span>{label}</span></Kept>));
+    const page = (label: string) =>
+      act(async () =>
+        root.render(
+          <Kept name="a" on>
+            <span>{label}</span>
+          </Kept>,
+        ),
+      );
     await page("a");
     await act(async () => void revealKept(null));
 
@@ -206,5 +261,6 @@ describe("Kept", () => {
     expect(surface("a").style.opacity).toBe("1");
   });
 
-  const wrapper = (text: string) => [...host.querySelectorAll<HTMLElement>(".kept")].find((k) => k.textContent?.startsWith(text))!;
+  const wrapper = (text: string) =>
+    [...host.querySelectorAll<HTMLElement>(".kept")].find((k) => k.textContent?.startsWith(text))!;
 });

@@ -26,7 +26,9 @@ let view: ReturnType<typeof mount>;
 afterEach(() => view.unmount());
 
 function open() {
-  const kept = server(), apply = vi.fn(), close = vi.fn();
+  const kept = server(),
+    apply = vi.fn(),
+    close = vi.fn();
   const theme = new ThemeStore(apply, kept.fetcher);
   view = mount(<BgDialog theme={theme} close={close} />);
   return { kept, apply, close, theme, hex: (v: string) => type(get("input[aria-label='Surface hex']"), v) };

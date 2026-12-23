@@ -85,10 +85,17 @@ export const modelsOf = (harness: Harness, h: Harnesses) =>
   h.tiers.filter((t) => t in harness.tiers && (FIELD_VALUES.model as string[]).includes(t));
 
 /** The question's starting pick: the task's model when the harness offers it, else standard; its effort when that model takes it, else high. */
-export function defaultPick({ model: tier = "", effort = "" }: { model?: string; effort?: string }, h: Harnesses): Pick {
+export function defaultPick(
+  { model: tier = "", effort = "" }: { model?: string; effort?: string },
+  h: Harnesses,
+): Pick {
   const offered = h.harnesses.find((x) => x.sessions) ?? h.harnesses[0];
   const harness = offered?.name ?? "";
-  return choose(offered && modelsOf(offered, h).includes(tier) ? { harness, tier, effort } : { harness, ...DEFAULT }, h, {});
+  return choose(
+    offered && modelsOf(offered, h).includes(tier) ? { harness, tier, effort } : { harness, ...DEFAULT },
+    h,
+    {},
+  );
 }
 
 /** The model a pick runs: its effort's model id when the tier names one, else the tier's model. */
@@ -110,7 +117,8 @@ export const canDrag = (id: string, state: StartState) => !state.claiming[id];
 export const placeClaims = (tasks: KanbanTask[], state: StartState, roles: Roles): KanbanTask[] =>
   tasks.map((t) => (state.claiming[t.id] && roles.working ? { ...t, lane: roles.working } : t));
 
-const without = <T>(map: Record<string, T>, id: string) => Object.fromEntries(Object.entries(map).filter(([key]) => key !== id));
+const without = <T>(map: Record<string, T>, id: string) =>
+  Object.fromEntries(Object.entries(map).filter(([key]) => key !== id));
 
 export const NO_HARNESSES: Harnesses = { tiers: [], harnesses: [] };
 
@@ -187,11 +195,18 @@ export class StartStore {
     const asking = this.state.asking;
     if (!asking) return;
     const { id, lane: from } = asking.task;
-    this.set({ asking: null, failed: without(this.state.failed, id), claiming: { ...this.state.claiming, [id]: { from, phase: "starting", at: null } } });
+    this.set({
+      asking: null,
+      failed: without(this.state.failed, id),
+      claiming: { ...this.state.claiming, [id]: { from, phase: "starting", at: null } },
+    });
     const reply = await this.post(id, asking.pick);
     if (!this.state.claiming[id]) return; // the stream already reported the claim
     if (!reply.ok) {
-      this.set({ claiming: without(this.state.claiming, id), failed: { ...this.state.failed, [id]: { from, reason: reply.reason } } });
+      this.set({
+        claiming: without(this.state.claiming, id),
+        failed: { ...this.state.failed, [id]: { from, reason: reply.reason } },
+      });
       return;
     }
     this.set({ claiming: { ...this.state.claiming, [id]: { from, phase: "waiting", at: reply.at } } });
@@ -207,7 +222,10 @@ export class StartStore {
     const moved = (entry: { from: string }, id: string) => lane.has(id) && lane.get(id) !== entry.from;
     const claiming = Object.fromEntries(Object.entries(this.state.claiming).filter(([id, c]) => !moved(c, id)));
     const failed = Object.fromEntries(Object.entries(this.state.failed).filter(([id, f]) => !moved(f, id)));
-    if (Object.keys(claiming).length !== Object.keys(this.state.claiming).length || Object.keys(failed).length !== Object.keys(this.state.failed).length) {
+    if (
+      Object.keys(claiming).length !== Object.keys(this.state.claiming).length ||
+      Object.keys(failed).length !== Object.keys(this.state.failed).length
+    ) {
       this.set({ claiming, failed });
     }
   }
@@ -221,7 +239,10 @@ export async function postStart(
 ): Promise<StartReply> {
   let response: Response;
   try {
-    response = await fetcher(`/api/tasks/${encodeURIComponent(task)}/start`, { method: "POST", body: JSON.stringify({ model: tier, effort: effort || undefined, harness }) });
+    response = await fetcher(`/api/tasks/${encodeURIComponent(task)}/start`, {
+      method: "POST",
+      body: JSON.stringify({ model: tier, effort: effort || undefined, harness }),
+    });
   } catch {
     return { ok: false, reason: "the start did not reach the server" };
   }

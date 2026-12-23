@@ -17,7 +17,14 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   history.replaceState(null, "", "/");
-  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -30,10 +37,19 @@ afterEach(() => {
 describe("a long Kanban column", () => {
   it("mounts only a viewport and overscan of its cards", () => {
     const moves = new MoveStore(async () => ({ ok: true }) as never);
-    act(() => root.render(
-      <Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false}
-        starMap={() => {}} searchSlot={null} outlineSlot={null} />,
-    ));
+    act(() =>
+      root.render(
+        <Kanban
+          hud={hud}
+          moves={moves}
+          starts={new StartStore((async () => ({})) as never, moves)}
+          compact={false}
+          starMap={() => {}}
+          searchSlot={null}
+          outlineSlot={null}
+        />,
+      ),
+    );
 
     expect(host.querySelectorAll("#cols [data-viewport-row]")).toHaveLength(40);
     expect(host.querySelectorAll("#cols .card").length).toBeLessThan(40);

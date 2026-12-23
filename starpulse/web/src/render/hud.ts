@@ -52,8 +52,24 @@ export interface HudState {
 
 export class HudStore {
   private state: HudState = {
-    stats: "reading machine events…", live: "", path: BOARD, tree: null, states: [], counts: {}, hostCounts: {}, dags: [], dagData: null, jobsRead: false,
-    moving: [], pools: [], cards: [], milestoneDone: {}, doneCount: 0, names: {}, types: {}, roles: {},
+    stats: "reading machine events…",
+    live: "",
+    path: BOARD,
+    tree: null,
+    states: [],
+    counts: {},
+    hostCounts: {},
+    dags: [],
+    dagData: null,
+    jobsRead: false,
+    moving: [],
+    pools: [],
+    cards: [],
+    milestoneDone: {},
+    doneCount: 0,
+    names: {},
+    types: {},
+    roles: {},
   };
   private listeners = new Set<() => void>();
 

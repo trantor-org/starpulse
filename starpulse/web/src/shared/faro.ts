@@ -6,7 +6,13 @@ import { sendThrough } from "./timings";
 export function startFaro(url: string) {
   // the page id is what tells one load's values from another's
   const load = genShortID();
-  const { api } = initializeFaro({ url, app: { name: "starpulse" }, isolate: true, pageTracking: { generatePageId: () => load }, instrumentations: [new WebVitalsInstrumentation()] });
+  const { api } = initializeFaro({
+    url,
+    app: { name: "starpulse" },
+    isolate: true,
+    pageTracking: { generatePageId: () => load },
+    instrumentations: [new WebVitalsInstrumentation()],
+  });
   // two equal timings in a row are two samples, not one
   sendThrough((name, ms) => api.pushMeasurement({ type: "board", values: { [name]: ms } }, { skipDedupe: true }));
 }

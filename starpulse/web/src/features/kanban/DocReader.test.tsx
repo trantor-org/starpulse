@@ -7,37 +7,70 @@ import { props, record } from "../../tests/taskViewFixtures";
 import { mountAsync, type Mounted } from "../../tests/mount";
 
 const bodies: Record<string, string> = {
-  "doc-993": "# Task dialog redesign\n\n## Decisions\n\nD9 opens **docs** via `Md`.\n\n```mermaid\nflowchart LR\n  A --> B\n```",
+  "doc-993":
+    "# Task dialog redesign\n\n## Decisions\n\nD9 opens **docs** via `Md`.\n\n```mermaid\nflowchart LR\n  A --> B\n```",
   "doc-12": "## Notes\n\nPlain notes.",
 };
 const linked = {
   task: { milestone: "m-89" } as TaskWhole["task"],
   milestone: { title: "Task dialog", description: "## Goal\n\nOne dialog.", specs: ["doc-993 — Task dialog redesign"] },
-  docs: [{ key: "doc-993", title: "Task dialog redesign", type: "specification" }, { key: "doc-12", title: "Working notes", type: "other" }],
+  docs: [
+    { key: "doc-993", title: "Task dialog redesign", type: "specification" },
+    { key: "doc-12", title: "Working notes", type: "other" },
+  ],
 };
 const served: Record<string, unknown> = {
-  "/api/docs/doc-993": { key: "doc-993", title: "Task dialog redesign", type: "specification", body: bodies["doc-993"] },
+  "/api/docs/doc-993": {
+    key: "doc-993",
+    title: "Task dialog redesign",
+    type: "specification",
+    body: bodies["doc-993"],
+  },
   "/api/docs/doc-12": { key: "doc-12", title: "Working notes", type: "other", body: bodies["doc-12"] },
 };
 
 describe("the task view's Docs", () => {
   let shown: Mounted;
   const view = async (over: Partial<Parameters<typeof TaskView>[0]> = {}) => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url in served ? new Response(JSON.stringify(served[url]), { status: 200 }) : new Response("{}", { status: 404 }))));
-    shown = await mountAsync(<TaskView {...props({ record: { ...record, documentation: ["docs/specs/doc-993 - Task dialog redesign.md", "docs/doc-12 - Working notes.md"] }, linked, ...over })} />);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url in served
+          ? new Response(JSON.stringify(served[url]), { status: 200 })
+          : new Response("{}", { status: 404 }),
+      ),
+    );
+    shown = await mountAsync(
+      <TaskView
+        {...props({
+          record: {
+            ...record,
+            documentation: ["docs/specs/doc-993 - Task dialog redesign.md", "docs/doc-12 - Working notes.md"],
+          },
+          linked,
+          ...over,
+        })}
+      />,
+    );
     return shown.host;
   };
   afterEach(() => {
     vi.unstubAllGlobals();
   });
   const rows = (host: HTMLElement) => [...host.querySelectorAll<HTMLAnchorElement>(".tvrail .doc")];
-  const press = async (el: Element) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); }); };
+  const press = async (el: Element) => {
+    await act(async () => {
+      el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+  };
 
   it("drops the old milestone's rows when the milestone is cleared on a task that links no docs", async () => {
     const host = await view({ record: { ...record, documentation: [] } });
     expect(rows(host).map((r) => r.querySelector(".kd")?.textContent)).toEqual(["Milestone", "Spec"]);
 
-    await act(async () => shown.root.render(<TaskView {...props({ record: { ...record, milestone: "", documentation: [] }, linked })} />));
+    await act(async () =>
+      shown.root.render(<TaskView {...props({ record: { ...record, milestone: "", documentation: [] }, linked })} />),
+    );
 
     expect(rows(host)).toEqual([]);
   });

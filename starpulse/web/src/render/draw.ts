@@ -6,11 +6,39 @@ import { labelPx } from "../features/admin/adminPrefs";
 import type { Pivot, Orbiter } from "./dagTies";
 import { ACT, LABEL, MUTED, token } from "./palette";
 import {
-  SUN_FIT, TAU, bez, terminal, textW,
-  type BEdge, type Body, type Galaxy, type MachineTask, type MEdge, type MState, type Pt, type RowView, type Sun, type SunLine,
+  SUN_FIT,
+  TAU,
+  bez,
+  terminal,
+  textW,
+  type BEdge,
+  type Body,
+  type Galaxy,
+  type MachineTask,
+  type MEdge,
+  type MState,
+  type Pt,
+  type RowView,
+  type Sun,
+  type SunLine,
 } from "./scene";
 
-export { ACT, DAG_COLOR, EXT, LABEL, MACHINE, MOON, MUTED, OFF, PHASE, PHASE_TEXT, SUBM, SUBM_TEXT, TRACE, tierColor } from "./palette";
+export {
+  ACT,
+  DAG_COLOR,
+  EXT,
+  LABEL,
+  MACHINE,
+  MOON,
+  MUTED,
+  OFF,
+  PHASE,
+  PHASE_TEXT,
+  SUBM,
+  SUBM_TEXT,
+  TRACE,
+  tierColor,
+} from "./palette";
 export const rgba = (h: string, a: number) => {
   const n = parseInt(h.slice(1), 16);
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
@@ -36,7 +64,7 @@ export type Hover =
   | { kind: "rstate"; o: RowView["nodes"][number] }
   | { kind: "bedge"; o: BEdge }
   | { kind: "tie"; o: Orbiter }
-  | { kind: "pivot"; o: Pivot }
+  | { kind: "pivot"; o: Pivot };
 
 /** What the drawing reads of the frame, each read when a primitive runs: the canvas, the absolute zoom `K`, the zoom beyond the level's fit `ZS`,
  *  the ambient clock, the Admin type scale and what the pointer is on. */
@@ -62,7 +90,15 @@ export function drawing(dc: DrawCtx) {
     return w;
   };
   /** The page's crumb and clock float over the canvas: the boxes they cover, in the ledger's own pixels, and where the crumb ends. */
-  function text(s: string, x: number, y: number, size: number, col: string, align: CanvasTextAlign = "center", weight = 400) {
+  function text(
+    s: string,
+    x: number,
+    y: number,
+    size: number,
+    col: string,
+    align: CanvasTextAlign = "center",
+    weight = 400,
+  ) {
     cx.font = `${weight} ${size}px Inter, system-ui, sans-serif`;
     cx.fillStyle = col;
     cx.textAlign = align;
@@ -75,7 +111,16 @@ export function drawing(dc: DrawCtx) {
     size = labelPx(size, dc.K, dc.scale); // type is a fixed size on screen: readable at fit, never balloons when zoomed in; the Admin font size scales it
     cx.letterSpacing = `${0.6 / dc.K}px`;
     text(name, x, y, size, rgba(LABEL, hot ? 0.95 : 0.58), "center", 300);
-    if (sub) text(sub, x, y + size + 3 / dc.K, size - labelPx(2, dc.K, dc.scale), rgba(MUTED, hot ? 0.8 : 0.42), "center", 300);
+    if (sub)
+      text(
+        sub,
+        x,
+        y + size + 3 / dc.K,
+        size - labelPx(2, dc.K, dc.scale),
+        rgba(MUTED, hot ? 0.8 : 0.42),
+        "center",
+        300,
+      );
     cx.letterSpacing = "0px";
   }
   // a Board state's name and count, the lines scene.ts stacked about the sun's centre; `lift` firms them up as a hot state's are, for text set on a
@@ -83,7 +128,11 @@ export function drawing(dc: DrawCtx) {
   function sunLabel(lines: SunLine[], x: number, y: number, hot: boolean, lift = false) {
     cx.letterSpacing = `${0.6 / dc.K}px`;
     for (const l of lines) {
-      const col = l.sub ? (lift ? rgba(LABEL, 0.85) : rgba(MUTED, hot ? 0.8 : 0.42)) : rgba(LABEL, hot || lift ? 0.95 : 0.58);
+      const col = l.sub
+        ? lift
+          ? rgba(LABEL, 0.85)
+          : rgba(MUTED, hot ? 0.8 : 0.42)
+        : rgba(LABEL, hot || lift ? 0.95 : 0.58);
       text(l.text, x, y + labPx(l.y), labPx(l.size), col, "center", 300);
     }
     cx.letterSpacing = "0px";
@@ -115,7 +164,8 @@ export function drawing(dc: DrawCtx) {
   }
   /** A terminal state as a black hole: a lensing halo in the state's colour, a shadow darker than the sky, one bright photon ring and a faint outer edge. */
   function hole(x: number, y: number, r: number, col: string, hot: boolean) {
-    const rs = r * SUN_FIT, g = cx.createRadialGradient(x, y, rs, x, y, r);
+    const rs = r * SUN_FIT,
+      g = cx.createRadialGradient(x, y, rs, x, y, r);
     g.addColorStop(0, rgba(col, hot ? 0.42 : 0.28));
     g.addColorStop(1, rgba(col, 0));
     cx.fillStyle = g;
@@ -128,9 +178,11 @@ export function drawing(dc: DrawCtx) {
   }
   // the current board's hop: a tapering tail (alpha and width grow toward the head), then a glowing head, in the mover's model colour
   function comet(p0: Pt, c: Pt, p1: Pt, u: number, r = 3, col = ACT) {
-    const n = 14, span = 0.27 * Math.min(1, u + 0.05);
+    const n = 14,
+      span = 0.27 * Math.min(1, u + 0.05);
     for (let i = 1; i <= n; i++) {
-      const a = bez(p0, c, p1, Math.max(0, u - span * (1 - (i - 1) / n))), b = bez(p0, c, p1, Math.max(0, u - span * (1 - i / n)));
+      const a = bez(p0, c, p1, Math.max(0, u - span * (1 - (i - 1) / n))),
+        b = bez(p0, c, p1, Math.max(0, u - span * (1 - i / n)));
       cx.strokeStyle = rgba(col, (i / n) * 0.6);
       cx.lineWidth = ((i / n) * 2.6) / Math.max(1, dc.ZS * 0.8);
       cx.beginPath();
@@ -138,7 +190,8 @@ export function drawing(dc: DrawCtx) {
       cx.lineTo(b.x, b.y);
       cx.stroke();
     }
-    const h = bez(p0, c, p1, u), gr = 14 / dc.ZS;
+    const h = bez(p0, c, p1, u),
+      gr = 14 / dc.ZS;
     cx.globalCompositeOperation = "lighter";
     const g = cx.createRadialGradient(h.x, h.y, 0, h.x, h.y, gr);
     g.addColorStop(0, rgba(col, 0.7));
@@ -157,7 +210,14 @@ export function drawing(dc: DrawCtx) {
     }
   }
   /** Sets the stroke for a dashed flow line from `a` to `b`; a `moving` one, the line under the pointer, streams its dashes toward `b` as the clock runs. */
-  function flowLine(a: Pt & { color: string }, b: Pt & { color: string }, alpha: number, heat: number, dash = [2, 5], moving = false) {
+  function flowLine(
+    a: Pt & { color: string },
+    b: Pt & { color: string },
+    alpha: number,
+    heat: number,
+    dash = [2, 5],
+    moving = false,
+  ) {
     const g = cx.createLinearGradient(a.x, a.y, b.x, b.y);
     g.addColorStop(0, rgba(a.color, alpha));
     g.addColorStop(1, rgba(b.color, alpha));
@@ -175,7 +235,8 @@ export function drawing(dc: DrawCtx) {
   function fitText(s: string, max: number, size: number) {
     cx.font = `400 ${size}px Inter, system-ui, sans-serif`;
     if (cx.measureText(s).width <= max) return s;
-    let lo = 0, hi = s.length;
+    let lo = 0,
+      hi = s.length;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
       if (cx.measureText(`${s.slice(0, mid)}…`).width <= max) lo = mid;
@@ -194,7 +255,8 @@ export function drawing(dc: DrawCtx) {
     cx.setLineDash([]);
   }
   function arrow(from: Pt, to: Pt, col: string, size: number) {
-    const a = Math.atan2(to.y - from.y, to.x - from.x), s = size / dc.K;
+    const a = Math.atan2(to.y - from.y, to.x - from.x),
+      s = size / dc.K;
     cx.fillStyle = col;
     cx.beginPath();
     cx.moveTo(to.x, to.y);
@@ -204,7 +266,9 @@ export function drawing(dc: DrawCtx) {
     cx.fill();
   }
   function badge(p: Pt, nums: number[], col: string) {
-    const s = nums.join(" · "), w = Math.max(16 / dc.K, textW(s, 10.5) / dc.K + 10 / dc.K), h = 16 / dc.K;
+    const s = nums.join(" · "),
+      w = Math.max(16 / dc.K, textW(s, 10.5) / dc.K + 10 / dc.K),
+      h = 16 / dc.K;
     cx.fillStyle = rgba(token("bg0"), 0.96);
     cx.strokeStyle = rgba(col, 0.95);
     cx.lineWidth = 1.2 / dc.K;
@@ -215,7 +279,8 @@ export function drawing(dc: DrawCtx) {
     text(s, p.x, p.y + 0.5 / dc.K, 10.5 / dc.K, token("ink"), "center", 600);
   }
   function pill(s: string, x: number, y: number, col: string) {
-    const w = textW(s, 10.5) / dc.K + 12 / dc.K, h = 17 / dc.K;
+    const w = textW(s, 10.5) / dc.K + 12 / dc.K,
+      h = 17 / dc.K;
     cx.fillStyle = rgba(token("bg0"), 0.92);
     cx.strokeStyle = rgba(col, 0.6);
     cx.lineWidth = 1 / dc.K;
@@ -235,7 +300,29 @@ export function drawing(dc: DrawCtx) {
     for (const R of host.rings || []) circle(host.x, host.y, R, rgba(col, 0.11));
   };
 
-  return { nameWidth, text, labPx, label, sunLabel, circle, dot, isHot, disc, hole, comet, pulse, flowLine, undash, fitText, stroke, arrow, badge, pill, body, drawTrackRings };
+  return {
+    nameWidth,
+    text,
+    labPx,
+    label,
+    sunLabel,
+    circle,
+    dot,
+    isHot,
+    disc,
+    hole,
+    comet,
+    pulse,
+    flowLine,
+    undash,
+    fitText,
+    stroke,
+    arrow,
+    badge,
+    pill,
+    body,
+    drawTrackRings,
+  };
 }
 /** The primitives, bound to one frame's context. */
 export type Drawing = ReturnType<typeof drawing>;

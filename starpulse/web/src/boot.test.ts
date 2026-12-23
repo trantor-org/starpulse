@@ -69,7 +69,10 @@ describe("the page's boot", () => {
   it("starts a bare address's Star Map on the Opens on the server wrote into the page, without waiting for the settings read", async () => {
     history.replaceState(null, "", "/");
     vi.stubGlobal("__boot", { opensOn: "star-map" });
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
     const { boot } = await import("./boot");
 
     boot(vi.fn());
@@ -91,7 +94,13 @@ describe("the page's boot", () => {
   it("reads no task's detail, rows, moves or spend on a page load whose address names no task", async () => {
     history.replaceState(null, "", "/?view=kanban");
     const asked: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url); return new Response("{}"); }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        asked.push(url);
+        return new Response("{}");
+      }),
+    );
     const { boot } = await import("./boot");
 
     boot(vi.fn());
@@ -103,7 +112,13 @@ describe("the page's boot", () => {
   it("reads the record of a task the address names at boot, before the board's snapshot or any React fetch", async () => {
     history.replaceState(null, "", "/?view=kanban&task=TASK-9");
     const asked: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url); return new Response(JSON.stringify({ rows: [] })); }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        asked.push(url);
+        return new Response(JSON.stringify({ rows: [] }));
+      }),
+    );
     const { boot } = await import("./boot");
 
     const held = boot(vi.fn());
@@ -117,7 +132,10 @@ describe("the page's boot", () => {
     history.replaceState(null, "", "/?view=kanban&task=TASK-9");
     const fetched = vi.fn();
     vi.stubGlobal("fetch", fetched);
-    vi.stubGlobal("__earlyRecord", { id: "TASK-9", read: Promise.resolve(new Response(JSON.stringify({ task: { title: "early" }, rows: [] }))) });
+    vi.stubGlobal("__earlyRecord", {
+      id: "TASK-9",
+      read: Promise.resolve(new Response(JSON.stringify({ task: { title: "early" }, rows: [] }))),
+    });
     const { boot } = await import("./boot");
 
     const held = boot(vi.fn());
@@ -153,7 +171,8 @@ describe("the page's boot", () => {
 
   it("mounts the page when no board arrives, so a stream that never answers still shows its status", async () => {
     vi.useFakeTimers();
-    const mount = vi.fn(), preload = vi.fn();
+    const mount = vi.fn(),
+      preload = vi.fn();
     const { boot } = await import("./boot");
     boot(mount, preload);
 
@@ -166,20 +185,31 @@ describe("the page's boot", () => {
 
   it("builds no Star Map renderer when the page opens on another view: a feed reads the board, the view's chunk loads and the page mounts without waiting for it, and the page marks when the board arrives", async () => {
     history.replaceState(null, "", "/?view=kanban");
-    const mount = vi.fn(), preload = vi.fn();
+    const mount = vi.fn(),
+      preload = vi.fn();
     const { boot } = await import("./boot");
     const held = boot(mount, preload);
 
-    expect(preload, "the view's own chunk is asked for now, not once the page's first render reaches it").toHaveBeenCalledExactlyOnceWith("kanban");
+    expect(
+      preload,
+      "the view's own chunk is asked for now, not once the page's first render reaches it",
+    ).toHaveBeenCalledExactlyOnceWith("kanban");
     expect(made.calls, "no renderer is built, so no layout, canvas draw or frame loop runs").toEqual([]);
     expect(held.renderer).toBeNull();
     expect(held.feed).toBe(feeds.spy);
     expect(feeds.spy.start).toHaveBeenCalledTimes(1);
-    expect(feeds.calls[0].slice(3), "the feed reads the Kanban's lighter view and asks for no jobs").toEqual([false, "kanban"]);
-    for (const id of ["c", "tip", "panel", "crumb"]) expect(document.getElementById(id)!.classList.contains("off")).toBe(true);
+    expect(feeds.calls[0].slice(3), "the feed reads the Kanban's lighter view and asks for no jobs").toEqual([
+      false,
+      "kanban",
+    ]);
+    for (const id of ["c", "tip", "panel", "crumb"])
+      expect(document.getElementById(id)!.classList.contains("off")).toBe(true);
     expect(mount, "the view's chunks load beside the snapshot, not behind it").toHaveBeenCalledTimes(1);
     expect(marked()).toBe(false);
-    expect(document.getElementById("root")!.style.visibility, "the page's empty counts are not painted ahead of the snapshot").toBe("hidden");
+    expect(
+      document.getElementById("root")!.style.visibility,
+      "the page's empty counts are not painted ahead of the snapshot",
+    ).toBe("hidden");
 
     (await hud()).set({ tree: { states: ["ready"], subs: {}, children: {} } });
     frame();
@@ -218,8 +248,10 @@ describe("the page's boot", () => {
 
   it("asks for the page, the view's chunk and the card models before the feed is built, so their fetches run beside it", async () => {
     history.replaceState(null, "", "/?view=kanban");
-    const built: number[] = [], note = () => built.push(feeds.calls.length);
-    const mount = vi.fn(note), preload = vi.fn(note);
+    const built: number[] = [],
+      note = () => built.push(feeds.calls.length);
+    const mount = vi.fn(note),
+      preload = vi.fn(note);
     views.load.mockImplementation(note);
     const { boot } = await import("./boot");
     boot(mount, preload);
@@ -255,7 +287,10 @@ describe("the page's boot", () => {
 
   it("waits for the Admin's choice before a bare address builds the Star Map or reads the board, and falls back to the default when the server is silent", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {})),
+    );
     history.replaceState(null, "", "/");
     const { boot } = await import("./boot");
     boot(vi.fn(), vi.fn());
@@ -269,7 +304,10 @@ describe("the page's boot", () => {
   });
 
   it("opens a bare address on the view the Admin chose, with no Star Map built", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ prefs: { opensOn: "kanban" } }))));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ prefs: { opensOn: "kanban" } }))),
+    );
     history.replaceState(null, "", "/");
     const { boot } = await import("./boot");
     const preload = vi.fn();

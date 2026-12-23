@@ -35,7 +35,9 @@ describe("Orb", () => {
 
 describe("StepStar", () => {
   it("draws a step with no run behind it in the slate, not the Star Map's near-black track, so an Idle row's strip reads", () => {
-    const html = renderToStaticMarkup(createElement("svg", null, createElement(StepStar, { x: 5, y: 5, r: 4, status: "not_started" })));
+    const html = renderToStaticMarkup(
+      createElement("svg", null, createElement(StepStar, { x: 5, y: 5, r: 4, status: "not_started" })),
+    );
     expect(html).toContain('stroke="var(--slate)"');
     expect(html).toContain('stroke-opacity="0.8"');
     expect(html).not.toContain(DAG_COLOR.not_started);
@@ -43,14 +45,27 @@ describe("StepStar", () => {
 });
 
 describe("row cells", () => {
-  const row = (r: Partial<Row>) => ({ phase: "idle", steps: {}, facts: {}, ...r, name: "x", job: { name: "x", status: "succeeded" } }) as unknown as Row;
-  const text = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el).replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+  const row = (r: Partial<Row>) =>
+    ({
+      phase: "idle",
+      steps: {},
+      facts: {},
+      ...r,
+      name: "x",
+      job: { name: "x", status: "succeeded" },
+    }) as unknown as Row;
+  const text = (el: ReturnType<typeof createElement>) =>
+    renderToStaticMarkup(el)
+      .replace(/<[^>]+>/g, "|")
+      .replace(/\|+/g, "|");
   it("gives a running row its elapsed time, then steps done and running", () => {
     const r = row({ phase: "running", startedAt: 1000, steps: { a: "succeeded", b: "running", c: "not_started" } });
     expect(text(createElement(RunCells, { r, now: 1060 }))).toBe("|1m 0s|1/3 done| · 1 running|");
   });
   it("gives a queued row a waiting elapsed cell and a queued progress cell", () => {
-    expect(text(createElement(RunCells, { r: row({ phase: "queued", steps: { a: "not_started" } }), now: 0 }))).toBe("|waiting|queued|");
+    expect(text(createElement(RunCells, { r: row({ phase: "queued", steps: { a: "not_started" } }), now: 0 }))).toBe(
+      "|waiting|queued|",
+    );
   });
   it("gives an Idle row its last result, when it ended, and its runs and failure share over 24h", () => {
     const facts = { runCount: 12, failureShare: 0.25 } as Row["facts"];
@@ -62,12 +77,21 @@ describe("row cells", () => {
 });
 
 describe("the tooltip on each state indicator a DAG row draws", () => {
-  it.each([["running", "running"], ["queued", "queued"], ["ok", "healthy"], ["failed", "last run failed"], ["idle", "never run"]] as const)("names a %s dot", (phase, title) => {
+  it.each([
+    ["running", "running"],
+    ["queued", "queued"],
+    ["ok", "healthy"],
+    ["failed", "last run failed"],
+    ["idle", "never run"],
+  ] as const)("names a %s dot", (phase, title) => {
     expect(renderToStaticMarkup(createElement(Orb, { phase }))).toContain(`title="${title}"`);
   });
 
   it("names each step star in a row's strip with its status, and an agent step as one", () => {
-    const steps = [{ name: "lint", depends: [], last: [] }, { name: "plan", depends: ["lint"], last: [], kind: "agent" }];
+    const steps = [
+      { name: "lint", depends: [], last: [] },
+      { name: "plan", depends: ["lint"], last: [], kind: "agent" },
+    ];
     const r = { job: { steps }, steps: { lint: "succeeded", plan: "not_started" } } as unknown as Row;
     const html = renderToStaticMarkup(createElement(Strip, { r }));
 
@@ -76,8 +100,15 @@ describe("the tooltip on each state indicator a DAG row draws", () => {
   });
 
   it("names a Board tie by what it does on the board", () => {
-    const t = { kind: "cue", text: "on ci.red", note: "a failing run; the task lands in Ready", color: "var(--agent)" } as const;
+    const t = {
+      kind: "cue",
+      text: "on ci.red",
+      note: "a failing run; the task lands in Ready",
+      color: "var(--agent)",
+    } as const;
 
-    expect(renderToStaticMarkup(createElement(TieChip, { t }))).toContain('title="a failing run; the task lands in Ready"');
+    expect(renderToStaticMarkup(createElement(TieChip, { t }))).toContain(
+      'title="a failing run; the task lands in Ready"',
+    );
   });
 });

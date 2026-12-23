@@ -4,24 +4,42 @@ import { merge } from "./sky";
 import type { RawTask, Snapshot } from "../api";
 
 const task = (extra: Partial<RawTask> = {}): RawTask => ({
-  id: "PROJ-7", title: "Draw <flows>", state: "in_progress", model: "standard", effort: "high", labels: ["size-3"], description: "Draw the flow.", ...extra,
+  id: "PROJ-7",
+  title: "Draw <flows>",
+  state: "in_progress",
+  model: "standard",
+  effort: "high",
+  labels: ["size-3"],
+  description: "Draw the flow.",
+  ...extra,
 });
 const sky = (tasks: RawTask[]) =>
   merge({
     graphs: ["board"],
-    flows: [{ name: "board", agents: tasks, machine: { states: [{ id: "in_progress", name: "In Progress", initial: true, final: false }], transitions: [], ledger: {} } }],
+    flows: [
+      {
+        name: "board",
+        agents: tasks,
+        machine: {
+          states: [{ id: "in_progress", name: "In Progress", initial: true, final: false }],
+          transitions: [],
+          ledger: {},
+        },
+      },
+    ],
     dags: [],
     settled: {},
     error: null,
     now: 0,
   } as Snapshot);
-const panel = (o: RawTask, search = "") => taskPanel(o, sky([o]), (id) => (id === "in_progress" ? "In Progress" : id), search);
+const panel = (o: RawTask, search = "") =>
+  taskPanel(o, sky([o]), (id) => (id === "in_progress" ? "In Progress" : id), search);
 
 describe("the task panel", () => {
   it("links a wait on one criterion to the task that holds it", () => {
     const html = panel(task({ dependencies: ["PROJ-1#2"] }));
 
-    expect(html).toContain("task=PROJ-1\"");
+    expect(html).toContain('task=PROJ-1"');
     expect(html).toContain("PROJ-1#2");
   });
 
@@ -45,14 +63,22 @@ describe("the task panel", () => {
   });
 
   it("keeps the page's other parameters on its Kanban link", () => {
-    expect(panel(task(), "?demo&view=star-map")).toContain('<a href="?demo&amp;view=kanban&amp;task=PROJ-7">Open on board ↗</a>');
+    expect(panel(task(), "?demo&view=star-map")).toContain(
+      '<a href="?demo&amp;view=kanban&amp;task=PROJ-7">Open on board ↗</a>',
+    );
   });
 
   it("links each pull request by its number", () => {
-    const html = panel(task({ prs: ["https://github.com/acme/widgets/pull/1750", "https://github.com/acme/widgets/pull/1751/"] }));
+    const html = panel(
+      task({ prs: ["https://github.com/acme/widgets/pull/1750", "https://github.com/acme/widgets/pull/1751/"] }),
+    );
 
-    expect(html).toContain('<a href="https://github.com/acme/widgets/pull/1750" target="_blank" rel="noopener">#1750</a>');
-    expect(html).toContain('<a href="https://github.com/acme/widgets/pull/1751/" target="_blank" rel="noopener">#1751</a>');
+    expect(html).toContain(
+      '<a href="https://github.com/acme/widgets/pull/1750" target="_blank" rel="noopener">#1750</a>',
+    );
+    expect(html).toContain(
+      '<a href="https://github.com/acme/widgets/pull/1751/" target="_blank" rel="noopener">#1751</a>',
+    );
   });
 
   it("says so when the task has no dependencies or pull request", () => {
@@ -65,7 +91,12 @@ describe("the task panel", () => {
 
 describe("runner", () => {
   it("names the runner a DAG's instance prefix points at, and capitalises an unknown one", () => {
-    expect(["temporal/nightly", "github/ci", "woodpecker/push", "dagu/x", "airflow/y"].map(runner)).toEqual(["Temporal", "GitHub", "Woodpecker", "Dagu", "Airflow"]);
+    expect(["temporal/nightly", "github/ci", "woodpecker/push", "dagu/x", "airflow/y"].map(runner)).toEqual([
+      "Temporal",
+      "GitHub",
+      "Woodpecker",
+      "Dagu",
+      "Airflow",
+    ]);
   });
 });
-

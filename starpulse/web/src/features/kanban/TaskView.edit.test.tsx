@@ -18,24 +18,36 @@ describe("editing one section at a time", () => {
   };
   const wrote = async (fetcher: ReturnType<typeof stubWriter>) => {
     await vi.waitFor(() => expect(fetcher).toHaveBeenCalled());
-    await act(async () => { await fetcher.mock.results[0].value; });
+    await act(async () => {
+      await fetcher.mock.results[0].value;
+    });
     return JSON.parse(String(fetcher.mock.calls[0][1]?.body));
   };
   const q = <T extends Element>(host: ParentNode, selector: string) => host.querySelector<T>(selector);
-  const click = (el: Element | null) => { expect(el, "element to click").toBeTruthy(); act(() => (el as HTMLElement).click()); };
+  const click = (el: Element | null) => {
+    expect(el, "element to click").toBeTruthy();
+    act(() => (el as HTMLElement).click());
+  };
   const type = (el: Element | null, value: string) => {
     expect(el, "field to type into").toBeTruthy();
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-    act(() => { setter.call(el, value); el!.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => {
+      setter.call(el, value);
+      el!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
   };
-  const key = async (name: string, init: KeyboardEventInit = {}) => act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init })); });
+  const key = async (name: string, init: KeyboardEventInit = {}) =>
+    act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init }));
+    });
   const open = (host: HTMLElement) => host.querySelectorAll(".sec.on, .tvhead .on");
   const pen = (host: HTMLElement, name: string) => q<HTMLButtonElement>(host, `button.pen[aria-label="Edit ${name}"]`);
 
   it("puts a ✎ Edit beside each section heading, the title and Details", () => {
     const host = taskView();
 
-    for (const name of ["description", "acceptance criteria", "implementation plan", "notes", "title", "details"]) expect(pen(host, name), name).toBeTruthy();
+    for (const name of ["description", "acceptance criteria", "implementation plan", "notes", "title", "details"])
+      expect(pen(host, name), name).toBeTruthy();
     expect(q(host, ".tvhead .editbtn")).toBeNull();
   });
 
@@ -48,7 +60,9 @@ describe("editing one section at a time", () => {
     const editor = q<HTMLTextAreaElement>(host, '.sec.on textarea[aria-label="Description"]');
     expect(editor?.readOnly).toBe(false);
     expect(q(host, ".sec.on")?.textContent).toContain("Ctrl+Enter saves · Esc cancels");
-    expect([...host.querySelectorAll(".sec.on button")].map((b) => b.textContent)).toEqual(expect.arrayContaining(["Cancel", "Save"]));
+    expect([...host.querySelectorAll(".sec.on button")].map((b) => b.textContent)).toEqual(
+      expect.arrayContaining(["Cancel", "Save"]),
+    );
     expect(host.textContent).toContain("Write the test");
     expect(pen(host, "description")).toBeNull();
     expect(pen(host, "notes")).toBeTruthy();
@@ -78,7 +92,9 @@ describe("editing one section at a time", () => {
     expect(q(host, ".sec.on .md h4")?.textContent).toBe("Heading");
     expect(q(host, ".sec.on textarea")).toBeNull();
     click([...host.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === "Write") ?? null);
-    expect(q<HTMLTextAreaElement>(host, '.sec.on textarea[aria-label="Description"]')?.value).toBe("## Heading\n\nbody text");
+    expect(q<HTMLTextAreaElement>(host, '.sec.on textarea[aria-label="Description"]')?.value).toBe(
+      "## Heading\n\nbody text",
+    );
   });
 
   it("adds and removes a checklist row in the editor, and Cancel restores the list", () => {
@@ -87,11 +103,17 @@ describe("editing one section at a time", () => {
     click(pen(host, "acceptance criteria"));
     const rows = () => host.querySelectorAll(".sec.on .item textarea");
     expect(rows()).toHaveLength(2);
-    click([...host.querySelectorAll<HTMLElement>(".sec.on button.add")].find((b) => b.textContent === "+ Add criterion") ?? null);
+    click(
+      [...host.querySelectorAll<HTMLElement>(".sec.on button.add")].find((b) => b.textContent === "+ Add criterion") ??
+        null,
+    );
     expect(rows()).toHaveLength(3);
     type(rows()[2], "a third gate");
     click(q(host, '.sec.on button[aria-label="Remove Acceptance criteria #1"]'));
-    expect([...rows()].map((r) => (r as HTMLTextAreaElement).value)).toEqual(["make lint-changed passes", "a third gate"]);
+    expect([...rows()].map((r) => (r as HTMLTextAreaElement).value)).toEqual([
+      "make lint-changed passes",
+      "a third gate",
+    ]);
     click([...host.querySelectorAll<HTMLElement>(".sec.on button")].find((b) => b.textContent === "Cancel") ?? null);
 
     expect(open(host)).toHaveLength(0);
@@ -114,7 +136,9 @@ describe("editing one section at a time", () => {
     expect(open(host)).toHaveLength(0);
     expect(q(host, ".toast")?.textContent).toBe("✓ Saved description");
     expect(host.textContent).toContain("a better description");
-    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ description: "a better description" }), ["description"]);
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ description: "a better description" }), [
+      "description",
+    ]);
   });
 
   it("plan: rewriting an existing plan asks why and sends the reason with the plan; any other section asks nothing", async () => {
@@ -129,7 +153,10 @@ describe("editing one section at a time", () => {
     const reason = q<HTMLInputElement>(host, 'input[aria-label="Reason for revising the plan"]');
     expect(reason).toBeTruthy();
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    act(() => { setter.call(reason, "scope grew"); reason!.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => {
+      setter.call(reason, "scope grew");
+      reason!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     await key("Enter", { ctrlKey: true });
 
     expect((await wrote(fetcher)).changes).toEqual({ plan: "1. Write the test\n2. Ship it", planReason: "scope grew" });
@@ -144,9 +171,20 @@ describe("editing one section at a time", () => {
     expect(q(host, ".tvhead")?.textContent).toContain("Ctrl+Enter saves · Esc cancels");
     click(pen(host, "details"));
     expect(open(host)).toHaveLength(1);
-    expect([...host.querySelectorAll(".sec.on select")].map((x) => x.getAttribute("aria-label"))).toEqual(["Kind", "Size", "Area", "Tier", "Model", "Effort", "Milestone"]);
+    expect([...host.querySelectorAll(".sec.on select")].map((x) => x.getAttribute("aria-label"))).toEqual([
+      "Kind",
+      "Size",
+      "Area",
+      "Tier",
+      "Model",
+      "Effort",
+      "Milestone",
+    ]);
     const milestone = q<HTMLSelectElement>(host, '.sec.on select[aria-label="Milestone"]')!;
-    act(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(milestone, "m-90"); milestone.dispatchEvent(new Event("change", { bubbles: true })); });
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(milestone, "m-90");
+      milestone.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     await key("Enter", { ctrlKey: true });
 
     expect((await wrote(fetcher)).changes).toEqual({ milestone: "m-90" });
@@ -164,29 +202,46 @@ describe("editing one section at a time", () => {
 
     click(pen(host, "details"));
     const tier = q<HTMLSelectElement>(host, '.sec.on select[aria-label="Tier"]')!;
-    expect([...tier.options].map((o) => [o.value, o.textContent])).toEqual([["", "derived"], ["regression", "regression"]]);
+    expect([...tier.options].map((o) => [o.value, o.textContent])).toEqual([
+      ["", "derived"],
+      ["regression", "regression"],
+    ]);
     expect(tier.value).toBe("");
-    act(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(tier, "regression"); tier.dispatchEvent(new Event("change", { bubbles: true })); });
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(tier, "regression");
+      tier.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     await key("Enter", { ctrlKey: true });
 
     expect((await wrote(fetcher)).changes).toEqual({ tier: "regression" });
   });
 
-  const inRail =(host: HTMLElement) => [...host.querySelectorAll(".tvrail .props tr")].map((tr) => [tr.children[0].textContent, tr.children[1].textContent]);
+  const inRail = (host: HTMLElement) =>
+    [...host.querySelectorAll(".tvrail .props tr")].map((tr) => [
+      tr.children[0].textContent,
+      tr.children[1].textContent,
+    ]);
   const typeLabel = (host: HTMLElement, value: string) => {
     const input = q<HTMLInputElement>(host, 'input[aria-label="Add label"]');
     expect(input, "Add label input").toBeTruthy();
-    act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input!.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     return input!;
   };
   describe("a claimed task", () => {
     const SESSION = "https://claude.ai/code/session_01Jmhc2v6DBEqAVMUDLntcfT";
     const claimed = { ...props().task, assignee: SESSION, model: "deep", effort: "low" };
     const record = () => ({ ...props().record!, model: "deep" as const, effort: "low" as const });
-    const select = (host: HTMLElement, label: string) => q<HTMLSelectElement>(host, `.sec.on select[aria-label="${label}"]`)!;
+    const select = (host: HTMLElement, label: string) =>
+      q<HTMLSelectElement>(host, `.sec.on select[aria-label="${label}"]`)!;
     const choose = (host: HTMLElement, label: string, value: string) => {
       const field = select(host, label);
-      act(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(field, value); field.dispatchEvent(new Event("change", { bubbles: true })); });
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(field, value);
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      });
     };
 
     it("draws the model and effort, not the session, before its record loads", () => {
@@ -204,7 +259,14 @@ describe("editing one section at a time", () => {
 
       expect([select(host, "Model").value, select(host, "Effort").value]).toEqual(["deep", "low"]);
       expect([...select(host, "Model").options].map((o) => o.value)).toEqual(["", "standard", "deep"]);
-      expect([...select(host, "Effort").options].map((o) => o.value)).toEqual(["", "low", "medium", "high", "xhigh", "max"]);
+      expect([...select(host, "Effort").options].map((o) => o.value)).toEqual([
+        "",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+      ]);
     });
 
     it("saves the model and effort and nothing of the assignee", async () => {
@@ -220,16 +282,33 @@ describe("editing one section at a time", () => {
     });
   });
 
-  const labelled = { ...props().record!, labels: ["area-starpulse", "follow-up", "needs-review"], kind: "execute" as const, size: 5 as const, type: "story" };
+  const labelled = {
+    ...props().record!,
+    labels: ["area-starpulse", "follow-up", "needs-review"],
+    kind: "execute" as const,
+    size: 5 as const,
+    type: "story",
+  };
 
   it("details: a row per field, area from its label, and no area label among the chips", () => {
     const host = taskView({ record: labelled });
 
     expect(inRail(host)).toEqual([
-      ["kind", "execute"], ["size", "5"], ["area", "starpulse"], ["tier", "bug"],
-      ["model", "standard"], ["effort", "high"], ["type", "story"], ["labels", "follow-upneeds-review"], ["milestone", "m-89"], ["created", "15m ago"],
+      ["kind", "execute"],
+      ["size", "5"],
+      ["area", "starpulse"],
+      ["tier", "bug"],
+      ["model", "standard"],
+      ["effort", "high"],
+      ["type", "story"],
+      ["labels", "follow-upneeds-review"],
+      ["milestone", "m-89"],
+      ["created", "15m ago"],
     ]);
-    expect([...host.querySelectorAll(".tvrail .props .chip")].map((c) => c.textContent)).toEqual(["follow-up", "needs-review"]);
+    expect([...host.querySelectorAll(".tvrail .props .chip")].map((c) => c.textContent)).toEqual([
+      "follow-up",
+      "needs-review",
+    ]);
   });
 
   it("details: editing a field saves that field, beside the labels", async () => {
@@ -238,7 +317,10 @@ describe("editing one section at a time", () => {
 
     click(pen(host, "details"));
     const size = q<HTMLSelectElement>(host, '.sec.on select[aria-label="Size"]')!;
-    act(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(size, "8"); size.dispatchEvent(new Event("change", { bubbles: true })); });
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(size, "8");
+      size.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     click(q(host, 'button[aria-label="Remove follow-up"]'));
     typeLabel(host, "audit");
     await key("Enter", { ctrlKey: true });
@@ -259,7 +341,12 @@ describe("editing one section at a time", () => {
   });
 
   it("label refused: the board's refusal text draws under Add label, not in the banner", async () => {
-    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ error: "label \"audit\" is not on the board's list", skill: "" }), { status: 409 }));
+    const fetcher = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ error: 'label "audit" is not on the board\'s list', skill: "" }), {
+          status: 409,
+        }),
+    );
     stubWrites(fetcher);
     const host = taskView({ record: labelled });
 
@@ -279,10 +366,16 @@ describe("editing one section at a time", () => {
 
     click(pen(host, "details"));
     const input = typeLabel(host, "audit");
-    act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
 
     expect(input.value).toBe("");
-    expect([...host.querySelectorAll(".sec.on .chip")].map((c) => c.textContent?.replace("×", ""))).toEqual(["follow-up", "needs-review", "audit"]);
+    expect([...host.querySelectorAll(".sec.on .chip")].map((c) => c.textContent?.replace("×", ""))).toEqual([
+      "follow-up",
+      "needs-review",
+      "audit",
+    ]);
   });
 
   it("cancels the open editor on Escape, and a second Escape closes the modal", async () => {
@@ -320,7 +413,8 @@ describe("editing one section at a time", () => {
     }
   });
 
-  const box = (host: HTMLElement, n: number) => q<HTMLInputElement>(host, `input[aria-label="Acceptance criteria #${n} done"]`);
+  const box = (host: HTMLElement, n: number) =>
+    q<HTMLInputElement>(host, `input[aria-label="Acceptance criteria #${n} done"]`);
 
   it("changes and writes nothing when a criterion's row or box is clicked in the read view, the box still showing its state", () => {
     const fetcher = stubWriter();

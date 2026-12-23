@@ -3,7 +3,8 @@ import { whenShown } from "./shown";
 
 describe("work only a shown canvas needs", () => {
   it("runs at once while shown", () => {
-    const run = vi.fn(), w = whenShown(run);
+    const run = vi.fn(),
+      w = whenShown(run);
 
     w.request();
     w.request();
@@ -12,7 +13,8 @@ describe("work only a shown canvas needs", () => {
   });
 
   it("skips every request while hidden and runs once when shown again", () => {
-    const run = vi.fn(), w = whenShown(run);
+    const run = vi.fn(),
+      w = whenShown(run);
     w.show(false);
 
     w.request();
@@ -24,7 +26,8 @@ describe("work only a shown canvas needs", () => {
   });
 
   it("runs nothing on show when nothing was skipped", () => {
-    const run = vi.fn(), w = whenShown(run);
+    const run = vi.fn(),
+      w = whenShown(run);
     w.show(false);
     w.show(true);
 
@@ -32,7 +35,8 @@ describe("work only a shown canvas needs", () => {
   });
 
   it("settles a skipped request on demand, once, while still hidden", () => {
-    const run = vi.fn(), w = whenShown(run);
+    const run = vi.fn(),
+      w = whenShown(run);
     w.show(false);
     w.request();
 

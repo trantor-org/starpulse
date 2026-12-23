@@ -10,7 +10,8 @@ import { sseBody } from "../../tests/sseBody";
 import type { TaskSummary, TaskSummaryPage } from "../../api";
 
 const LIST = "/api/tasks?limit=250";
-const roles = (s: string) => ({ ready: "ready", working: "working", waiting: "waiting", review: "review", attention: "attention" })[s];
+const roles = (s: string) =>
+  ({ ready: "ready", working: "working", waiting: "waiting", review: "review", attention: "attention" })[s];
 const closed = ["done"];
 
 let host: HTMLElement, slot: HTMLElement;
@@ -25,25 +26,40 @@ const click = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent("c
 const rows = () => [...slot.querySelectorAll<HTMLElement>(".lb-row .id")].map((r) => r.textContent);
 
 type Card = Partial<TaskSummary> | null;
-const change = (position: number, id: string, over: Card, event: unknown = null) => ({ position, id, event, card: over === null ? null : listed(id, over) });
+const change = (position: number, id: string, over: Card, event: unknown = null) => ({
+  position,
+  id,
+  event,
+  card: over === null ? null : listed(id, over),
+});
 
 /** The server: the list read answers `page`, and each tasks stream is a body the test pushes `next` frames into. */
 function server(pages: Record<string, TaskSummaryPage> = {}) {
   const calls: string[] = [];
   let send: ((change: unknown) => void) | undefined, close: (() => void) | undefined;
   const state = { page: tasksPage(), gone: false, fail: false };
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    calls.push(url);
-    if (url.startsWith(LIST)) return state.fail ? new Response("{}", { status: 503 }) : Response.json(pages[url] ?? state.page);
-    if (state.gone) { state.gone = false; return new Response("{}", { status: 410 }); }
-    const open = sseBody();
-    send = open.send;
-    close = open.close;
-    return open.response;
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.startsWith(LIST))
+        return state.fail ? new Response("{}", { status: 503 }) : Response.json(pages[url] ?? state.page);
+      if (state.gone) {
+        state.gone = false;
+        return new Response("{}", { status: 410 });
+      }
+      const open = sseBody();
+      send = open.send;
+      close = open.close;
+      return open.response;
+    }),
+  );
   const push = async (c: unknown) => {
     await vi.waitFor(() => expect(send).toBeDefined());
-    await act(async () => { send!(c); await Promise.resolve(); });
+    await act(async () => {
+      send!(c);
+      await Promise.resolve();
+    });
   };
   const reads = () => calls.filter((u) => u.startsWith(LIST));
   const streams = () => calls.filter((u) => u.startsWith("/api/tasks?from="));
@@ -52,14 +68,25 @@ function server(pages: Record<string, TaskSummaryPage> = {}) {
 
 /** requestAnimationFrame under the test's hand: `frame(ms)` runs what is queued with a clock that moved `ms` since the last. */
 function clock() {
-  let queue: FrameRequestCallback[] = [], now = 0;
+  let queue: FrameRequestCallback[] = [],
+    now = 0;
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => queue.push(cb));
-  vi.stubGlobal("cancelAnimationFrame", () => { queue = []; });
-  return (ms: number) => act(() => { now += ms; const run = queue; queue = []; run.forEach((cb) => cb(now)); });
+  vi.stubGlobal("cancelAnimationFrame", () => {
+    queue = [];
+  });
+  return (ms: number) =>
+    act(() => {
+      now += ms;
+      const run = queue;
+      queue = [];
+      run.forEach((cb) => cb(now));
+    });
 }
 
 let api: ReturnType<typeof server>, frame: ReturnType<typeof clock>;
-const view = (known: readonly string[] | null = closed) => <Clusters roleOf={roles} open={vi.fn()} blockersSlot={slot} closed={known} names={{ review: "Review" }} />;
+const view = (known: readonly string[] | null = closed) => (
+  <Clusters roleOf={roles} open={vi.fn()} blockersSlot={slot} closed={known} names={{ review: "Review" }} />
+);
 const mount = async (known?: readonly string[] | null) => {
   slot = document.body.appendChild(document.createElement("section"));
   const mounted = await mountAsync(view(known));
@@ -71,10 +98,17 @@ const start = async (pages?: Record<string, TaskSummaryPage>) => {
   frame = clock();
   await mount();
 };
-const settle = () => { frame(0); frame(10_000); frame(10_000); };
+const settle = () => {
+  frame(0);
+  frame(10_000);
+  frame(10_000);
+};
 const drawn = (text: string) => vi.waitFor(() => expect(crumb()).toContain(text));
 
-afterEach(() => { slot.remove(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  slot.remove();
+  vi.unstubAllGlobals();
+});
 
 describe("the Clusters view reads the task list", () => {
   it("draws the linked open tasks of one list read and follows the stream from its position, reading no view", async () => {
@@ -174,7 +208,16 @@ describe("the Clusters view follows the Tasks stream", () => {
 
   it("leaves the chart alone for a machine move and a task that links to nothing", async () => {
     const was = outlines();
-    await api.push(change(2, "TASK-13", null, { task: "TASK-13", machine: "qa", event: "RED", from: "a", to: "b", at: "2026-12-16T00:00:00Z" }));
+    await api.push(
+      change(2, "TASK-13", null, {
+        task: "TASK-13",
+        machine: "qa",
+        event: "RED",
+        from: "a",
+        to: "b",
+        at: "2026-12-16T00:00:00Z",
+      }),
+    );
     await api.push(change(3, "TASK-99", { dependencies: waitsOn("TASK-40") }));
     await drawn("10 open · 6 linked");
     settle();

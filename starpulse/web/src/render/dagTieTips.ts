@@ -12,14 +12,19 @@ interface Ctx {
 }
 
 /** A tied DAG's status as the tooltip names it: its last run's, a failed one standing until the next green run clears it. */
-export const tieStatus = (d: TiedJob | undefined) => (d?.status === "failed" ? "failed · unresolved" : (d?.status ?? ""));
+export const tieStatus = (d: TiedJob | undefined) =>
+  d?.status === "failed" ? "failed · unresolved" : (d?.status ?? "");
 
 /** When a tied DAG's last run ended, as its tooltip words it: the time, with the date when that was not today. */
-export const lastRunText = (sec: number, now: number, mode: ClockMode) => `last run ${sameDay(sec, now) ? clockHm(sec, mode) : fmtAt(sec, mode)} MST`;
+export const lastRunText = (sec: number, now: number, mode: ClockMode) =>
+  `last run ${sameDay(sec, now) ? clockHm(sec, mode) : fmtAt(sec, mode)} MST`;
 
 /** A hangar's tooltip: the DAGs it holds with their status. */
 export function pivotTip(h: Pick<Pivot, "state" | "orbs">, { sky, stateName }: Ctx): string {
-  const rows = h.orbs.map((o) => `${esc(o.label)} <span class="k">${o.primary?.kind === "cue" ? "cued by" : "writes"} ${esc(o.primary?.event ?? "")} · ${esc(tieStatus(sky.dagBy[o.dag]))}</span>`);
+  const rows = h.orbs.map(
+    (o) =>
+      `${esc(o.label)} <span class="k">${o.primary?.kind === "cue" ? "cued by" : "writes"} ${esc(o.primary?.event ?? "")} · ${esc(tieStatus(sky.dagBy[o.dag]))}</span>`,
+  );
   return `<div class="k">DAGs that act on ${esc(stateName(h.state))}</div><div class="n">DAGs · ${esc(stateName(h.state))}</div>${rows.join("<br>")}`;
 }
 

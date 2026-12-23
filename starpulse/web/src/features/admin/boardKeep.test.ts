@@ -5,7 +5,8 @@ import { BoardKeepStore } from "./boardKeep";
 const NOON_PHOENIX = Date.UTC(2026, 10, 26, 19, 0) / 1000; // 12:00 America/Phoenix on 2026-11-26
 const MIDNIGHT_PHOENIX = Date.UTC(2026, 10, 26, 7, 0) / 1000;
 
-const answering = (status: number, body: object = {}) => vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+const answering = (status: number, body: object = {}) =>
+  vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
 describe("keptSince", () => {
   it("is America/Phoenix midnight for Until midnight, and the next day's once the clock passes it", () => {
@@ -33,18 +34,26 @@ describe("BoardKeepStore", () => {
     const fetcher = answering(200);
     const store = new BoardKeepStore(fetcher);
     await store.pick("kanban", "midnight");
-    expect(fetcher).toHaveBeenCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ board: { kanban: { keep: "midnight" } } }) });
+    expect(fetcher).toHaveBeenCalledWith("/api/admin", {
+      method: "PUT",
+      body: JSON.stringify({ board: { kanban: { keep: "midnight" } } }),
+    });
     expect(store.keeps().kanban).toEqual({ keep: "midnight", hours: 24 });
     expect(store.keeps().starmap).toEqual(KEEP_DEFAULT);
     expect(store.get().outcome).toEqual({ kind: "saved" });
   });
 
   it("leaves a refused value in the field and the held keep unchanged, then clears the refusal on a valid value", async () => {
-    const refusing = answering(422, { error: "invalid request: board.kanban.hours: Input should be greater than or equal to 1" });
+    const refusing = answering(422, {
+      error: "invalid request: board.kanban.hours: Input should be greater than or equal to 1",
+    });
     const store = new BoardKeepStore(refusing);
     store.edit("kanban", "0");
     await store.commit("kanban");
-    expect(store.get().outcome).toEqual({ kind: "refused", reason: 'board.kanban.hours must be a number of hours from 1 to 720; got "0".' });
+    expect(store.get().outcome).toEqual({
+      kind: "refused",
+      reason: 'board.kanban.hours must be a number of hours from 1 to 720; got "0".',
+    });
     expect(store.get().drafts.kanban).toBe("0");
     expect(store.keeps().kanban.hours).toBe(24);
 
@@ -61,7 +70,10 @@ describe("BoardKeepStore", () => {
     const store = new BoardKeepStore(fetcher);
     store.edit("starmap", "abc");
     await store.commit("starmap");
-    expect(fetcher).toHaveBeenCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ board: { starmap: { keep: "hours", hours: "abc" } } }) });
+    expect(fetcher).toHaveBeenCalledWith("/api/admin", {
+      method: "PUT",
+      body: JSON.stringify({ board: { starmap: { keep: "hours", hours: "abc" } } }),
+    });
   });
 
   it("sends nothing for a field left as the server holds it", async () => {

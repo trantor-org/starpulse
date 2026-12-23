@@ -5,7 +5,9 @@ export function Card({ title, id, children }: { title: string; id?: string; chil
   return (
     <section className="away card">
       <h3>{title}</h3>
-      <div className="body" id={id}>{children}</div>
+      <div className="body" id={id}>
+        {children}
+      </div>
     </section>
   );
 }

@@ -47,8 +47,14 @@ export function composeHud(sky: Sky, clock: ClockMode, { link, lastAt, updating 
     tree: sky.tree,
     stats: `live · ${stamp(sky.now, clock)} MST`,
     states: board.machine.states.map((s) => ({ id: s.id, name: s.name, count: stateCount(sky, s.id) })),
-    counts: Object.fromEntries(Object.values(sky.flows).map((f) => [f.name, f.name === "board" ? f.agents.length : countOn(sky, f.name)])),
-    hostCounts: Object.fromEntries(Object.entries(sky.tree.subs).flatMap(([state, flows]) => flows.map((f) => [`${state}/${f}`, countOn(sky, f, state)]))),
+    counts: Object.fromEntries(
+      Object.values(sky.flows).map((f) => [f.name, f.name === "board" ? f.agents.length : countOn(sky, f.name)]),
+    ),
+    hostCounts: Object.fromEntries(
+      Object.entries(sky.tree.subs).flatMap(([state, flows]) =>
+        flows.map((f) => [`${state}/${f}`, countOn(sky, f, state)]),
+      ),
+    ),
     dags: sky.dags.map((d) => d.name),
     // the jobs sit in the sky once the page has asked for them; the data the Jobs view draws is that sky's, and null until then
     ...(dagData && cards ? { dagData: dagData(sky), jobsRead: sky.jobsRead, cards } : {}),
@@ -68,12 +74,21 @@ export function composeHud(sky: Sky, clock: ClockMode, { link, lastAt, updating 
  * changed keeps the reference of each part of it that did not (a card by its id), so the views draw what changed and not all they hold. */
 export function writeHud(hud: HudStore, next: Partial<HudState>) {
   const now = hud.get() as unknown as Record<string, unknown>;
-  const changed = Object.fromEntries(Object.entries(next).map(([k, v]): [string, unknown] => [k, k === "cards" ? reuse(now.cards as KanbanTask[], v as KanbanTask[], (c) => c.id) : reuse(now[k], v)]).filter(([k, v]) => v !== now[k]));
+  const changed = Object.fromEntries(
+    Object.entries(next)
+      .map(([k, v]): [string, unknown] => [
+        k,
+        k === "cards" ? reuse(now.cards as KanbanTask[], v as KanbanTask[], (c) => c.id) : reuse(now[k], v),
+      ])
+      .filter(([k, v]) => v !== now[k]),
+  );
   if (Object.keys(changed).length) hud.set(changed);
 }
 
 /** Every quarter second: the navigator's moving machines, written only when they change. */
 export function beatHud(hud: HudStore, events: Move[], now: number) {
-  const moving = [...new Set(events.filter((e) => e.from && e.at <= now && now - e.at < TRAVEL).map((e) => e.machine))].sort();
+  const moving = [
+    ...new Set(events.filter((e) => e.from && e.at <= now && now - e.at < TRAVEL).map((e) => e.machine)),
+  ].sort();
   if (moving.join() !== hud.get().moving.join()) hud.set({ moving });
 }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the web checks (typecheck, lint, vitest, build) at once and fail when any does.
+# Run the web checks (typecheck, lint, format, vitest, build) at once and fail when any does.
 #
 #   check.sh                       the whole suite and both builds: `pnpm run check`, the nightly job
 #   check.sh --changed FILE...     the gate: FILE are the change's repo-root paths; vitest runs only the tests that
@@ -45,10 +45,11 @@ fi
 dir=$(mktemp -d) || exit 1
 trap 'rm -rf "$dir"' EXIT
 pids=
-for name in typecheck lint test build; do
+for name in typecheck lint format test build; do
   case $name in
     typecheck) cmd="pnpm run typecheck" ;;
     lint) cmd="pnpm run lint" ;;
+    format) cmd="pnpm run format:check" ;;
     test) cmd=$test_cmd ;;
     build) cmd=$build ;;
   esac
@@ -61,7 +62,7 @@ done
 wait $pids
 
 failed=0
-for name in typecheck lint test build; do
+for name in typecheck lint format test build; do
   status=$(cat "$dir/$name.status")
   echo "=== $name: exit $status ==="
   cat "$dir/$name.log"

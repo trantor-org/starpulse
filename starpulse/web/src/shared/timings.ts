@@ -17,13 +17,20 @@ export function report(name: Timing, ms: number) {
 
 // a hidden page draws no frame, so a timing that spans one would count time nobody waited
 let hidden = -Infinity;
-if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") hidden = performance.now(); });
+if (typeof document !== "undefined")
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") hidden = performance.now();
+  });
 
 /** Reports `name` at the second frame from now, the one showing the input's result, timed from `since`, the input; not
  *  when the page was hidden in between. */
 export function timeToPaint(name: Timing, since = performance.now()) {
   if (!collector()) return;
-  requestAnimationFrame(() => requestAnimationFrame(() => { if (hidden < since) report(name, performance.now() - since); }));
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (hidden < since) report(name, performance.now() - since);
+    }),
+  );
 }
 
 /** Hands `to` the reports held so far and every later one. */

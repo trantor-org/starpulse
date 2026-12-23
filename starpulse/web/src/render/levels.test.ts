@@ -1,27 +1,62 @@
 import { describe, expect, it } from "vitest";
-import { BOARD, hostOf, pathKey, pathTo, startPath, taskKicker, taskTraits, topFlow, topOf, tree, type Level, type Path } from "./levels";
+import {
+  BOARD,
+  hostOf,
+  pathKey,
+  pathTo,
+  startPath,
+  taskKicker,
+  taskTraits,
+  topFlow,
+  topOf,
+  tree,
+  type Level,
+  type Path,
+} from "./levels";
 import { held } from "../tests/ledgerOf";
 import type { Machine, Snapshot } from "../api";
 
-const machine = (ids: string[], submachines: Machine["submachines"] = [], source?: string) => held({
-  ...(source ? { source } : {}),
-  states: ids.map((id, i) => ({ id, name: id.replace(/_/g, " "), initial: i === 0, final: false })),
-  transitions: [],
-  submachines,
-});
+const machine = (ids: string[], submachines: Machine["submachines"] = [], source?: string) =>
+  held({
+    ...(source ? { source } : {}),
+    states: ids.map((id, i) => ({ id, name: id.replace(/_/g, " "), initial: i === 0, final: false })),
+    transitions: [],
+    submachines,
+  });
 // The live shape: the Board opens In Progress into the delivery machine, which opens pr_opened into CR triage.
 const SNAP: Snapshot = {
   graphs: ["board", "in-progress", "triaging-cr-reviews", "auditing-docs", "graph-traversal", "runs"],
   flows: [
-    { name: "board", agents: [], machine: machine(["ready", "in_progress", "review"], [
-      { state: "in_progress", machine: "in-progress", exits: {}, parent: "board", when: "" },
-    ]) },
-    { name: "in-progress", agents: [], machine: machine(["worktree_ready", "pr_opened"], [
-      { state: "pr_opened", machine: "triaging-cr-reviews", exits: {}, parent: "in-progress", when: "a PR is open" },
-    ]) },
+    {
+      name: "board",
+      agents: [],
+      machine: machine(
+        ["ready", "in_progress", "review"],
+        [{ state: "in_progress", machine: "in-progress", exits: {}, parent: "board", when: "" }],
+      ),
+    },
+    {
+      name: "in-progress",
+      agents: [],
+      machine: machine(
+        ["worktree_ready", "pr_opened"],
+        [
+          {
+            state: "pr_opened",
+            machine: "triaging-cr-reviews",
+            exits: {},
+            parent: "in-progress",
+            when: "a PR is open",
+          },
+        ],
+      ),
+    },
     { name: "triaging-cr-reviews", agents: [], machine: machine(["fetch", "done"]) },
   ],
-  dags: [], settled: {}, error: null, now: 0,
+  dags: [],
+  settled: {},
+  error: null,
+  now: 0,
 };
 const T = tree(SNAP);
 const IN_PROGRESS: Path = [...BOARD, { kind: "state", id: "in_progress" }];
@@ -30,7 +65,9 @@ const DELIVERY: Path = [...IN_PROGRESS, { kind: "machine", flow: "in-progress" }
 describe("the level tree", () => {
   it("opens the Board's sub-flow and every skill machine under the sub-flow's state, and a child under its parent", () => {
     expect(T.subs).toEqual({ in_progress: ["in-progress", "auditing-docs", "graph-traversal"] });
-    expect(T.children).toEqual({ "in-progress": [{ state: "pr_opened", machine: "triaging-cr-reviews", when: "a PR is open" }] });
+    expect(T.children).toEqual({
+      "in-progress": [{ state: "pr_opened", machine: "triaging-cr-reviews", when: "a PR is open" }],
+    });
   });
 
   it("finds the path down to any machine", () => {
@@ -92,15 +129,25 @@ describe("one flow under several Board states", () => {
   const shared: Snapshot = {
     graphs: ["board", "in-progress", "ci", "runs"],
     flows: [
-      { name: "board", agents: [], machine: machine(["ready", "in_progress", "review"], [
-        { state: "in_progress", machine: "in-progress", exits: {}, parent: "board", when: "" },
-        { state: "in_progress", machine: "ci", exits: {}, parent: "board", when: "a PR is open" },
-        { state: "review", machine: "ci", exits: {}, parent: "board", when: "a PR is open" },
-      ]) },
+      {
+        name: "board",
+        agents: [],
+        machine: machine(
+          ["ready", "in_progress", "review"],
+          [
+            { state: "in_progress", machine: "in-progress", exits: {}, parent: "board", when: "" },
+            { state: "in_progress", machine: "ci", exits: {}, parent: "board", when: "a PR is open" },
+            { state: "review", machine: "ci", exits: {}, parent: "board", when: "a PR is open" },
+          ],
+        ),
+      },
       { name: "in-progress", agents: [], machine: machine(["worktree_ready"]) },
       { name: "ci", agents: [], machine: machine(["opened", "running"]) },
     ],
-    dags: [], settled: {}, error: null, now: 0,
+    dags: [],
+    settled: {},
+    error: null,
+    now: 0,
   };
   const S = tree(shared);
   const under = (state: string): Path => [...BOARD, { kind: "state", id: state }, { kind: "machine", flow: "ci" }];
@@ -143,20 +190,44 @@ describe("the machine drawn across a level's top", () => {
 
 describe("machines entered from the top, each a level of its own", () => {
   // The server's derivation (machine_ties.py): In Progress is the top, audit is entered from it, scan from audit, lint from scan.
-  const derived = (name: string, parent: string | null, chain: string[]) => ({ name, agents: [], machine: machine(["a", "b"]), parent, chain, depth: parent === null ? 0 : chain.length + 1, nested: [], ties: [], last: null, stuck: null });
+  const derived = (name: string, parent: string | null, chain: string[]) => ({
+    name,
+    agents: [],
+    machine: machine(["a", "b"]),
+    parent,
+    chain,
+    depth: parent === null ? 0 : chain.length + 1,
+    nested: [],
+    ties: [],
+    last: null,
+    stuck: null,
+  });
   const deep: Snapshot = {
     graphs: ["board", "in-progress", "audit", "scan", "lint", "runs"],
     flows: [
-      { name: "board", agents: [], machine: machine(["ready", "in_progress"], [{ state: "in_progress", machine: "in-progress", exits: {}, parent: "board", when: "" }]) },
+      {
+        name: "board",
+        agents: [],
+        machine: machine(
+          ["ready", "in_progress"],
+          [{ state: "in_progress", machine: "in-progress", exits: {}, parent: "board", when: "" }],
+        ),
+      },
       derived("in-progress", null, []),
       derived("audit", "in-progress", []),
       derived("scan", "audit", ["audit"]),
       derived("lint", "scan", ["audit", "scan"]),
     ],
-    dags: [], settled: {}, error: null, now: 0,
+    dags: [],
+    settled: {},
+    error: null,
+    now: 0,
   };
   const D = tree(deep);
-  const down = (...flows: string[]): Path => [...IN_PROGRESS, ...flows.map((flow): Level => ({ kind: "machine", flow }))];
+  const down = (...flows: string[]): Path => [
+    ...IN_PROGRESS,
+    ...flows.map((flow): Level => ({ kind: "machine", flow })),
+  ];
 
   it("opens one level per machine above it, and the top machine is the state level itself", () => {
     expect(pathTo(D, "in-progress")).toEqual(IN_PROGRESS);
@@ -166,7 +237,12 @@ describe("machines entered from the top, each a level of its own", () => {
   });
 
   it("names the machine on top at each level", () => {
-    expect([IN_PROGRESS, down("audit"), down("audit", "scan", "lint"), BOARD].map((p) => topFlow(D.subs, p))).toEqual(["in-progress", "audit", "lint", null]);
+    expect([IN_PROGRESS, down("audit"), down("audit", "scan", "lint"), BOARD].map((p) => topFlow(D.subs, p))).toEqual([
+      "in-progress",
+      "audit",
+      "lint",
+      null,
+    ]);
   });
 
   it("reopens a cached deep path while its chain still holds, and the Board when it does not", () => {
@@ -183,7 +259,9 @@ describe("machines entered from the top, each a level of its own", () => {
   });
 
   it("reads `open=` on a demo page, whose address is a file under a folder, not a graph name", () => {
-    expect(startPath("/starpulse-demo/pr-1/starpulse.html", "", null, D, { open: "scan" })).toEqual(down("audit", "scan"));
+    expect(startPath("/starpulse-demo/pr-1/starpulse.html", "", null, D, { open: "scan" })).toEqual(
+      down("audit", "scan"),
+    );
   });
 });
 

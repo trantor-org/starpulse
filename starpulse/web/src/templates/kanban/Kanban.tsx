@@ -1,16 +1,98 @@
 // The Kanban view: the Board's open tasks as six columns of milestone buckets, with drag and modal moves and sessions started from a card.
 // Its host (host/kanban.ts) answers what it draws; this draws it and keeps the operator's Interaction state.
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useDeferredValue, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useDeferredValue,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import {
-  ArchiveDialog, CLOSED, ChoiceMenu, MilestoneOutline, NewTaskAction, PHONE, DetailCache, SearchClear,
-  TaskView, Viewport, ViewportRow, WarnConfirm, actorFault, ago, applySuggestion, archiveDialogKey, browserStorage, canDrag, ciTone, clearFilters,
-  codeParts, dropAsks, fetchWhole, filtersActive, frozenNote, hideMilestone, hideTask, judgedBy,
-  linkedTask, loadPrefs, mergeRows, modelsOf, offBoardTask, pageBuild, postFreeze, recordOf, runsOn, savePrefs, sessionChip, sessionNickname, show,
-  showAll, stackStep, standingOf, startLane, startable, targets, timeToPaint, toggleFold, unstacked, useKanbanBoard, useScrollRest, useViewActive, warnsOf,
-  withRecordPulls, withoutFilters, laneTotal,
-  type Asking, type Claiming, type Failed, type Harnesses, type HudState, type KanbanTask, type MoveStore, type PhaseAt, type Pick,
-  type Prefs, type Pull, type Refusal, type Roles, type Stack, type StackEvent, type StackOpen, type StartStore, type Target, type TaskWhole, type TaskRecord,
+  ArchiveDialog,
+  CLOSED,
+  ChoiceMenu,
+  MilestoneOutline,
+  NewTaskAction,
+  PHONE,
+  DetailCache,
+  SearchClear,
+  TaskView,
+  Viewport,
+  ViewportRow,
+  WarnConfirm,
+  actorFault,
+  ago,
+  applySuggestion,
+  archiveDialogKey,
+  browserStorage,
+  canDrag,
+  ciTone,
+  clearFilters,
+  codeParts,
+  dropAsks,
+  fetchWhole,
+  filtersActive,
+  frozenNote,
+  hideMilestone,
+  hideTask,
+  judgedBy,
+  linkedTask,
+  loadPrefs,
+  mergeRows,
+  modelsOf,
+  offBoardTask,
+  pageBuild,
+  postFreeze,
+  recordOf,
+  runsOn,
+  savePrefs,
+  sessionChip,
+  sessionNickname,
+  show,
+  showAll,
+  stackStep,
+  standingOf,
+  startLane,
+  startable,
+  targets,
+  timeToPaint,
+  toggleFold,
+  unstacked,
+  useKanbanBoard,
+  useScrollRest,
+  useViewActive,
+  warnsOf,
+  withRecordPulls,
+  withoutFilters,
+  laneTotal,
+  type Asking,
+  type Claiming,
+  type Failed,
+  type Harnesses,
+  type HudState,
+  type KanbanTask,
+  type MoveStore,
+  type PhaseAt,
+  type Pick,
+  type Prefs,
+  type Pull,
+  type Refusal,
+  type Roles,
+  type Stack,
+  type StackEvent,
+  type StackOpen,
+  type StartStore,
+  type Target,
+  type TaskWhole,
+  type TaskRecord,
 } from "../../host/kanban";
 
 /** A milestone's header: the key the snapshot carries, or the bucket for tasks with none. */
@@ -24,11 +106,17 @@ const agentText = (model?: string, effort?: string) => [model, effort].filter(Bo
 const shortAssignee = (a: string) => sessionNickname(a) ?? a.replace(/^@/, "");
 /** A card draws this many PR chips; the rest fold into one `+N` chip whose hover lists them. */
 const SHOWN_PRS = 3;
-const checksClass = (p: Pull) => (p.merged ? "merged" : p.closed ? "closed" : p.checks === "failing" ? "fail" : p.checks);
+const checksClass = (p: Pull) =>
+  p.merged ? "merged" : p.closed ? "closed" : p.checks === "failing" ? "fail" : p.checks;
 const pullClass = (p: Pull) => `${checksClass(p)}${p.conflicting && !p.merged && !p.closed ? " conflict" : ""}`;
 const pullState = (p: Pull) =>
-  [p.merged ? "merged" : p.closed ? "closed" : `checks ${p.checks}`, p.conflicting && !p.merged && !p.closed && "merge conflict", p.threads && `${p.threads} open review threads`]
-    .filter(Boolean).join(", ") + (p.stale ? " (not read yet)" : "");
+  [
+    p.merged ? "merged" : p.closed ? "closed" : `checks ${p.checks}`,
+    p.conflicting && !p.merged && !p.closed && "merge conflict",
+    p.threads && `${p.threads} open review threads`,
+  ]
+    .filter(Boolean)
+    .join(", ") + (p.stale ? " (not read yet)" : "");
 /** The `+N` chip's state: the worst among the PRs it hides, so a failure or conflict past the third still shows. */
 const RANK = ["fail", "pending", "pass", "none", "merged", "closed"];
 const worstClass = (pulls: Pull[]) => {
@@ -49,7 +137,10 @@ function PullChips({ pulls }: { pulls: Pull[] }) {
         </span>
       ))}
       {rest.length > 0 && (
-        <span className={`pr more ${worstClass(rest)}`} title={rest.map((p) => `#${p.number} ${pullState(p)}`).join("\n")}>
+        <span
+          className={`pr more ${worstClass(rest)}`}
+          title={rest.map((p) => `#${p.number} ${pullState(p)}`).join("\n")}
+        >
           +{rest.length}
         </span>
       )}
@@ -72,14 +163,37 @@ const Reason = ({ text }: { text: string }) => (
 );
 
 /** The writer's or the guard's refusal, with the skill that satisfies it, on the card that was refused. */
-function RefusalNote({ refusal, names, dismiss }: { refusal: Refusal; names: Record<string, string>; dismiss: () => void }) {
+function RefusalNote({
+  refusal,
+  names,
+  dismiss,
+}: {
+  refusal: Refusal;
+  names: Record<string, string>;
+  dismiss: () => void;
+}) {
   return (
     <div className="refusal">
-      <div className="k">Move to {names[refusal.to] ?? refusal.to} refused · stayed in {names[refusal.from] ?? refusal.from}</div>
+      <div className="k">
+        Move to {names[refusal.to] ?? refusal.to} refused · stayed in {names[refusal.from] ?? refusal.from}
+      </div>
       <Reason text={refusal.reason} />
       <div className="via">
-        {refusal.skill && <>Satisfied by&nbsp;<span className="skill">{refusal.skill}</span></>}
-        <button className="dismiss" onClick={(e) => { e.stopPropagation(); dismiss(); }} onPointerDown={(e) => e.stopPropagation()}>dismiss</button>
+        {refusal.skill && (
+          <>
+            Satisfied by&nbsp;<span className="skill">{refusal.skill}</span>
+          </>
+        )}
+        <button
+          className="dismiss"
+          onClick={(e) => {
+            e.stopPropagation();
+            dismiss();
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          dismiss
+        </button>
       </div>
     </div>
   );
@@ -93,7 +207,16 @@ function StartNote({ failed, names, dismiss }: { failed: Failed; names: Record<s
       <div className="k">Session did not start · back in {lane}</div>
       <Reason text={failed.reason} />
       <div className="via">
-        <button className="dismiss" onClick={(e) => { e.stopPropagation(); dismiss(); }} onPointerDown={stop}>dismiss</button>
+        <button
+          className="dismiss"
+          onClick={(e) => {
+            e.stopPropagation();
+            dismiss();
+          }}
+          onPointerDown={stop}
+        >
+          dismiss
+        </button>
       </div>
     </div>
   );
@@ -103,78 +226,252 @@ function StartNote({ failed, names, dismiss }: { failed: Failed; names: Record<s
 export type Chain = "self" | "alone" | "holds" | "waits";
 
 /** A task card; compact keeps the id, pull request, title and machine line and drops the footer of dependencies, assignee and time in the lane. */
-export function Card({ task, holds = 0, chain, under = false, links, cross, onCross, now, marks, names, roles, compact = false, onOpen, onPress, onPlay, onHover, dismiss, dismissStart, style }: {
-  task: KanbanTask; holds?: number; chain?: Chain;
+export function Card({
+  task,
+  holds = 0,
+  chain,
+  under = false,
+  links,
+  cross,
+  onCross,
+  now,
+  marks,
+  names,
+  roles,
+  compact = false,
+  onOpen,
+  onPress,
+  onPlay,
+  onHover,
+  dismiss,
+  dismissStart,
+  style,
+}: {
+  task: KanbanTask;
+  holds?: number;
+  chain?: Chain;
   /** Whether this card sits under a stack's top card, and while that stack is unstacked the open tasks it waits on. */
-  under?: boolean; links?: string[];
+  under?: boolean;
+  links?: string[];
   /** The Waiting blockers in other milestones, each drawn as a link badge in the footer that opens that task through `onCross`. */
-  cross?: KanbanTask[]; onCross?: (id: string) => void; now: number; marks: Marks; names: Record<string, string>; roles: Roles; compact?: boolean; onOpen: () => void; onPress?: (e: React.PointerEvent<HTMLDivElement>) => void;
-  onPlay?: () => void; onHover?: (on: boolean) => void; dismiss: () => void; dismissStart?: () => void; style?: CSSProperties;
+  cross?: KanbanTask[];
+  onCross?: (id: string) => void;
+  now: number;
+  marks: Marks;
+  names: Record<string, string>;
+  roles: Roles;
+  compact?: boolean;
+  onOpen: () => void;
+  onPress?: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onPlay?: () => void;
+  onHover?: (on: boolean) => void;
+  dismiss: () => void;
+  dismissStart?: () => void;
+  style?: CSSProperties;
 }) {
-  const live = task.live, claim = marks.claim, fault = actorFault(task.pauseReason);
+  const live = task.live,
+    claim = marks.claim,
+    fault = actorFault(task.pauseReason);
   const playing = onPlay && !claim && startLane(task, roles);
-  const cls = ["card", chain && `chain-${chain}`, under && "under", task.frozen && "frozen", compact && "compact", playing && "startable", marks.saving && "saving", (marks.refusal || marks.failed) && "bad", marks.lifted && "ghost", claim && "claiming"].filter(Boolean).join(" ");
-  const session = sessionChip(task, now), total = claim || marks.saving ? null : laneTotal(task, now, roles);
+  const cls = [
+    "card",
+    chain && `chain-${chain}`,
+    under && "under",
+    task.frozen && "frozen",
+    compact && "compact",
+    playing && "startable",
+    marks.saving && "saving",
+    (marks.refusal || marks.failed) && "bad",
+    marks.lifted && "ghost",
+    claim && "claiming",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const session = sessionChip(task, now),
+    total = claim || marks.saving ? null : laneTotal(task, now, roles);
   const working = roles.working ? task.moves[roles.working] : undefined;
   const guard = working?.allowed === false ? working.reason : "";
   return (
-    <div className={cls} role="button" tabIndex={0} data-id={task.id} style={style} title={task.frozen ? frozenNote(task.frozen) : chain === "self" ? "outlined: Waiting tasks it holds and open tasks it waits on" : undefined} onClick={onOpen} onPointerDown={onPress}
-      onPointerEnter={onHover && (() => onHover(true))} onPointerLeave={onHover && (() => onHover(false))}
-      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}>
+    <div
+      className={cls}
+      role="button"
+      tabIndex={0}
+      data-id={task.id}
+      style={style}
+      title={
+        task.frozen
+          ? frozenNote(task.frozen)
+          : chain === "self"
+            ? "outlined: Waiting tasks it holds and open tasks it waits on"
+            : undefined
+      }
+      onClick={onOpen}
+      onPointerDown={onPress}
+      onPointerEnter={onHover && (() => onHover(true))}
+      onPointerLeave={onHover && (() => onHover(false))}
+      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}
+    >
       <div className="top">
-        <span className="id">{task.id}</span>{task.frozen && <span className="ice" role="img" aria-label={frozenNote(task.frozen)} title={frozenNote(task.frozen)}>❄</span>}<PullChips pulls={task.prs} />
+        <span className="id">{task.id}</span>
+        {task.frozen && (
+          <span className="ice" role="img" aria-label={frozenNote(task.frozen)} title={frozenNote(task.frozen)}>
+            ❄
+          </span>
+        )}
+        <PullChips pulls={task.prs} />
       </div>
-      {task.openParks?.map((p) => <div key={p.id} className="inc" title={`Parked by ${p.source}`}><span className="nw">⚡ incident</span> · <span className="nw">{p.id}</span></div>)}
-      {links && links.length > 0 && <div className="uw"><span className="nw">⧗ waits on</span>{" "}{links.map((id, i) => <Fragment key={id}>{i > 0 && ", "}<span className="nw">{id}</span></Fragment>)}</div>}
+      {task.openParks?.map((p) => (
+        <div key={p.id} className="inc" title={`Parked by ${p.source}`}>
+          <span className="nw">⚡ incident</span> · <span className="nw">{p.id}</span>
+        </div>
+      ))}
+      {links && links.length > 0 && (
+        <div className="uw">
+          <span className="nw">⧗ waits on</span>{" "}
+          {links.map((id, i) => (
+            <Fragment key={id}>
+              {i > 0 && ", "}
+              <span className="nw">{id}</span>
+            </Fragment>
+          ))}
+        </div>
+      )}
       <div className="t">{task.title}</div>
-      {fault && <span className="fault" title={fault}>actor error</span>}
+      {fault && (
+        <span className="fault" title={fault}>
+          actor error
+        </span>
+      )}
       {claim ? (
         <div className="mach sess">
-          <span className="p" /><b>session</b><span className="s">· {claim.phase === "starting" ? "starting" : "waiting for claim"}</span>
+          <span className="p" />
+          <b>session</b>
+          <span className="s">· {claim.phase === "starting" ? "starting" : "waiting for claim"}</span>
         </div>
       ) : task.phase && task.lane === roles.working ? (
         <PhaseTrack at={task.phase} hot={now - task.phase.at < HOT_S} />
-      ) : live && (
-        <div className={`mach${now - live.at < HOT_S ? " hot" : ""}`}>
-          <span className={["p", live.source && "mapped", live.machine === "ci" && ciTone(live.state) !== "phase" && ciTone(live.state)].filter(Boolean).join(" ")} title={[live.source ? `mapped from ${live.source}` : `on the ${live.machine} machine`, now - live.at < HOT_S && "moved now"].filter(Boolean).join(", ")} /><b>{live.machine}</b>{live.skill && <span className="s skill" title="The skill this phase runs">· {live.skill}</span>}<span className="s">· {live.state.replace(/_/g, " ")}</span><span className="ago">{ago(now - live.at)}</span>
-        </div>
+      ) : (
+        live && (
+          <div className={`mach${now - live.at < HOT_S ? " hot" : ""}`}>
+            <span
+              className={[
+                "p",
+                live.source && "mapped",
+                live.machine === "ci" && ciTone(live.state) !== "phase" && ciTone(live.state),
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              title={[
+                live.source ? `mapped from ${live.source}` : `on the ${live.machine} machine`,
+                now - live.at < HOT_S && "moved now",
+              ]
+                .filter(Boolean)
+                .join(", ")}
+            />
+            <b>{live.machine}</b>
+            {live.skill && (
+              <span className="s skill" title="The skill this phase runs">
+                · {live.skill}
+              </span>
+            )}
+            <span className="s">· {live.state.replace(/_/g, " ")}</span>
+            <span className="ago">{ago(now - live.at)}</span>
+          </div>
+        )
       )}
       {task.lane === roles.verifying && (
         <div className="mach verifying" title="Merged; its post-merge QA waits on the deploy apply and the pin move">
-          <span className="p" /><b>QA</b><span className="s">· {(task.machines.find((m) => m.machine === "verify")?.state ?? live?.state ?? "merged").replace(/_/g, " ")}</span>
+          <span className="p" />
+          <b>QA</b>
+          <span className="s">
+            · {(task.machines.find((m) => m.machine === "verify")?.state ?? live?.state ?? "merged").replace(/_/g, " ")}
+          </span>
         </div>
       )}
       {!compact && (
         <div className="foot">
-          {holds > 0 && <span className="holds" title={`holds ${holds} Waiting task${holds === 1 ? "" : "s"}`}>⛓{holds}</span>}
-          {task.waitsOn?.map((w) => <span key={w} className="who sess" title="The Waiting task resumes when this event arrives.">awaiting {w}</span>)}
-          {task.openDeps > 0 && <span className="dep" title={`${task.openDeps} open ${task.openDeps === 1 ? "dependency" : "dependencies"}`}>⧗{task.openDeps}</span>}
+          {holds > 0 && (
+            <span className="holds" title={`holds ${holds} Waiting task${holds === 1 ? "" : "s"}`}>
+              ⛓{holds}
+            </span>
+          )}
+          {task.waitsOn?.map((w) => (
+            <span key={w} className="who sess" title="The Waiting task resumes when this event arrives.">
+              awaiting {w}
+            </span>
+          ))}
+          {task.openDeps > 0 && (
+            <span
+              className="dep"
+              title={`${task.openDeps} open ${task.openDeps === 1 ? "dependency" : "dependencies"}`}
+            >
+              ⧗{task.openDeps}
+            </span>
+          )}
           {cross?.map((d) => (
             // a button of its own on the card: it opens the blocker, so the click, press and keys that would open or lift the card stop here
-            <button key={d.id} className="xm" title={`Waits on ${d.id} in ${d.milestone || "No milestone"} (Waiting): open it`}
-              onClick={(e) => { e.stopPropagation(); onCross?.(d.id); }} onPointerDown={stop}
-              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.stopPropagation()}>
+            <button
+              key={d.id}
+              className="xm"
+              title={`Waits on ${d.id} in ${d.milestone || "No milestone"} (Waiting): open it`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onCross?.(d.id);
+              }}
+              onPointerDown={stop}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.stopPropagation()}
+            >
               ↗ <span className="nw">{d.milestone || "no milestone"}</span> · <span className="nw">{d.id}</span>
             </button>
           ))}
           {/* one box holds the footer's right end, so a time that wraps off the assignee's line stays on the right */}
           <span className="end">
             <span className="who">{task.assignee ? shortAssignee(task.assignee) : "unassigned"}</span>
-            {session && (session.kind === "awaiting"
-              ? <span className="who sess" title="The task actor holds the session until this event ends the wait.">awaiting {session.what}</span>
-              : session.kind === "idle"
-              ? <span className="who sess" title={`The holder session finished its last turn ${session.age} ago and has not started another.`}>session idle {session.age}</span>
-              : <span className="who sess unknown" title="No running session with a transcript holds this task.">session unknown</span>)}
-            {total && <span className={`worked ${total.tone}`.trim()} title={`${names[task.lane] ?? task.lane} ${total.text} in total over ${total.stays} stay${total.stays === 1 ? "" : "s"}${total.budget ? `, budget ${total.budget}` : ""}`}>{total.text}</span>}
+            {session &&
+              (session.kind === "awaiting" ? (
+                <span className="who sess" title="The task actor holds the session until this event ends the wait.">
+                  awaiting {session.what}
+                </span>
+              ) : session.kind === "idle" ? (
+                <span
+                  className="who sess"
+                  title={`The holder session finished its last turn ${session.age} ago and has not started another.`}
+                >
+                  session idle {session.age}
+                </span>
+              ) : (
+                <span className="who sess unknown" title="No running session with a transcript holds this task.">
+                  session unknown
+                </span>
+              ))}
+            {total && (
+              <span
+                className={`worked ${total.tone}`.trim()}
+                title={`${names[task.lane] ?? task.lane} ${total.text} in total over ${total.stays} stay${total.stays === 1 ? "" : "s"}${total.budget ? `, budget ${total.budget}` : ""}`}
+              >
+                {total.text}
+              </span>
+            )}
           </span>
         </div>
       )}
       {playing && (
         // a full-height strip on the card's right edge, so a near miss lands on the card and opens the task
-        <button className="play edge" title={guard || "Start a session"} aria-label={`Start ${task.id}`} disabled={!startable(task, roles)}
-          onClick={(e) => { e.stopPropagation(); onPlay(); }} onPointerDown={stop}
+        <button
+          className="play edge"
+          title={guard || "Start a session"}
+          aria-label={`Start ${task.id}`}
+          disabled={!startable(task, roles)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onPlay();
+          }}
+          onPointerDown={stop}
           // only the keys that would open the card stop here: the question ▶ asks still answers 1, 2 and Esc while ▶ keeps focus
-          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.stopPropagation()}>▶</button>
+          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.stopPropagation()}
+        >
+          ▶
+        </button>
       )}
       {marks.refusal && <RefusalNote refusal={marks.refusal} names={names} dismiss={dismiss} />}
       {marks.failed && <StartNote failed={marks.failed} names={names} dismiss={dismissStart ?? dismiss} />}
@@ -192,8 +489,13 @@ const along = (k: number, n: number) => (n > 1 ? (k / (n - 1)) * 100 : 50);
  * from the left while the one it replaces tears down under it. A skill phase machine's rail is the Star Map's phase colour and a submachine's its ray colour.
  */
 function PhaseTrack({ at, hot }: { at: PhaseAt; hot: boolean }) {
-  const machine = at.chain[at.chain.length - 1], phase = at.chain.length === 1, n = at.track.length;
-  const i = Math.max(0, at.track.findIndex((s) => s.id === at.state));
+  const machine = at.chain[at.chain.length - 1],
+    phase = at.chain.length === 1,
+    n = at.track.length;
+  const i = Math.max(
+    0,
+    at.track.findIndex((s) => s.id === at.state),
+  );
   const cur: Rail = { machine, phase, i, states: at.track };
   // the rail drawn last render: a new step streaks the glide to it, a new machine sends the old rail out
   const [was, setWas] = useState(cur);
@@ -207,7 +509,8 @@ function PhaseTrack({ at, hot }: { at: PhaseAt; hot: boolean }) {
       setLeaving(was);
       setGlide(0.3);
     } else {
-      const from = along(was.i, n), to = along(i, n);
+      const from = along(was.i, n),
+        to = along(i, n);
       setStreak((s) => ({ from, to, n: (s?.n ?? 0) + 1 }));
       setGlide(Math.max(0.25, (1.6 * Math.abs(to - from)) / 100));
     }
@@ -220,21 +523,55 @@ function PhaseTrack({ at, hot }: { at: PhaseAt; hot: boolean }) {
   const rail = (r: Rail, cls: "on" | "out") => (
     <div key={`${r.machine}-${cls}`} className={`trk ${cls}${r.phase ? " phase" : ""}`}>
       <span className="ln" />
-      {r.states.map((s, j) => <span key={s.id} title={s.name} className={`st${s.final ? " fin" : ""}${j < r.i ? " past" : ""}`} style={{ left: `${along(j, r.states.length)}%`, "--k": j } as CSSProperties} />)}
-      {cls === "on" && <>
-        {streak && <span key={streak.n} className={`sk${streak.to < streak.from ? " back" : ""}`} style={{ left: `${Math.min(streak.from, streak.to)}%`, width: `${Math.abs(streak.to - streak.from)}%`, animationDuration: `${glide + 0.4}s` }} />}
-        <span className={`mk${hot ? " hot" : ""}`} style={{ left: `${along(r.i, n)}%`, transitionDuration: `${glide}s` }} />
-      </>}
+      {r.states.map((s, j) => (
+        <span
+          key={s.id}
+          title={s.name}
+          className={`st${s.final ? " fin" : ""}${j < r.i ? " past" : ""}`}
+          style={{ left: `${along(j, r.states.length)}%`, "--k": j } as CSSProperties}
+        />
+      ))}
+      {cls === "on" && (
+        <>
+          {streak && (
+            <span
+              key={streak.n}
+              className={`sk${streak.to < streak.from ? " back" : ""}`}
+              style={{
+                left: `${Math.min(streak.from, streak.to)}%`,
+                width: `${Math.abs(streak.to - streak.from)}%`,
+                animationDuration: `${glide + 0.4}s`,
+              }}
+            />
+          )}
+          <span
+            className={`mk${hot ? " hot" : ""}`}
+            style={{ left: `${along(r.i, n)}%`, transitionDuration: `${glide}s` }}
+          />
+        </>
+      )}
     </div>
   );
   return (
     <div className="ph" title={`${at.chain.join(" › ")} · ${at.state.replace(/_/g, " ")}`}>
       <div className="chain">
         {at.chain.map((m, k) => {
-          const named = k === 0 && m === at.skill, cls = [k === at.chain.length - 1 && "cur", named && "skill"].filter(Boolean).join(" ");
-          return <Fragment key={m}>{k > 0 && <span className="sep">›</span>}<b className={cls || undefined} title={named ? "The skill this phase runs" : undefined}>{m}</b></Fragment>;
+          const named = k === 0 && m === at.skill,
+            cls = [k === at.chain.length - 1 && "cur", named && "skill"].filter(Boolean).join(" ");
+          return (
+            <Fragment key={m}>
+              {k > 0 && <span className="sep">›</span>}
+              <b className={cls || undefined} title={named ? "The skill this phase runs" : undefined}>
+                {m}
+              </b>
+            </Fragment>
+          );
         })}
-        {at.skill && at.skill !== at.chain[0] && <span className="s skill" title="The skill this phase runs">· {at.skill}</span>}
+        {at.skill && at.skill !== at.chain[0] && (
+          <span className="s skill" title="The skill this phase runs">
+            · {at.skill}
+          </span>
+        )}
         <span className="s">· {at.state.replace(/_/g, " ")}</span>
       </div>
       <div className="rail">
@@ -251,7 +588,8 @@ const same = (a: unknown, b: unknown) => {
   if (a === b) return true;
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => x === b[i]);
   if (a && b && typeof a === "object" && typeof b === "object") {
-    const x = a as Record<string, unknown>, y = b as Record<string, unknown>;
+    const x = a as Record<string, unknown>,
+      y = b as Record<string, unknown>;
     return Object.keys({ ...x, ...y }).every((k) => x[k] === y[k]);
   }
   return false;
@@ -263,13 +601,16 @@ const stamp = (t: KanbanTask, now: number, roles: Roles) =>
  * A card redraws when something it shows changes. Its handlers are rebuilt on every board render yet act on the same task through stable stores,
  * so only whether one is set counts, and a tick of the clock redraws only the cards whose stamp text moved.
  */
-const BoardCard = memo(Card, (before, after) =>
-  stamp(before.task, before.now, before.roles) === stamp(after.task, after.now, after.roles) &&
-  Object.keys({ ...before, ...after }).every((k) => {
-    const key = k as keyof typeof before;
-    if (key === "now") return true;
-    return HANDLERS.has(k) ? !before[key] === !after[key] : same(before[key], after[key]);
-  }));
+const BoardCard = memo(
+  Card,
+  (before, after) =>
+    stamp(before.task, before.now, before.roles) === stamp(after.task, after.now, after.roles) &&
+    Object.keys({ ...before, ...after }).every((k) => {
+      const key = k as keyof typeof before;
+      if (key === "now") return true;
+      return HANDLERS.has(k) ? !before[key] === !after[key] : same(before[key], after[key]);
+    }),
+);
 
 type DrawCard = (task: KanbanTask, extra?: { under?: boolean; links?: string[] }) => ReactNode;
 
@@ -277,20 +618,44 @@ type DrawCard = (task: KanbanTask, extra?: { under?: boolean; links?: string[] }
  * One Waiting stack. Folded, the top card is whole and one or two card edges peek below it; unstacked, the cards under it open downward,
  * pushing what is below, each saying what it waits on. The rest are always drawn so the unfold can animate; the style hides them folded.
  */
-export function StackView({ stack, state, onEvent, card }: { stack: Stack; state: StackOpen; onEvent: (e: StackEvent) => void; card: DrawCard }) {
-  const open = unstacked(state), under = stack.members.slice(1);
+export function StackView({
+  stack,
+  state,
+  onEvent,
+  card,
+}: {
+  stack: Stack;
+  state: StackOpen;
+  onEvent: (e: StackEvent) => void;
+  card: DrawCard;
+}) {
+  const open = unstacked(state),
+    under = stack.members.slice(1);
   return (
-    <div className={`stack${open ? " open" : ""}`} style={{ "--peek": `${Math.min(2, under.length) * 5}px` } as CSSProperties}
-      onPointerEnter={() => onEvent("enter")} onPointerLeave={() => onEvent("leave")} onFocus={() => onEvent("focus")}
+    <div
+      className={`stack${open ? " open" : ""}`}
+      style={{ "--peek": `${Math.min(2, under.length) * 5}px` } as CSSProperties}
+      onPointerEnter={() => onEvent("enter")}
+      onPointerLeave={() => onEvent("leave")}
+      onFocus={() => onEvent("focus")}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && onEvent("blur")}
-      onKeyDown={(e) => e.key === "Escape" && onEvent("escape")}>
-      {under.slice(0, 2).map((t, i) => <div key={t.id} className="edge" style={{ "--i": i } as CSSProperties} />)}
+      onKeyDown={(e) => e.key === "Escape" && onEvent("escape")}
+    >
+      {under.slice(0, 2).map((t, i) => (
+        <div key={t.id} className="edge" style={{ "--i": i } as CSSProperties} />
+      ))}
       <div className="spine" />
-      {stack.hiddenTop && <div className="hiddentop" title={`${stack.hiddenTop} holds this stack and the filters hide it`}>↑ {stack.hiddenTop} hidden by filters</div>}
+      {stack.hiddenTop && (
+        <div className="hiddentop" title={`${stack.hiddenTop} holds this stack and the filters hide it`}>
+          ↑ {stack.hiddenTop} hidden by filters
+        </div>
+      )}
       {card(stack.top)}
-      <div className="rest"><div className="restin">
-        {under.map((t) => card(t, { under: true, links: open ? stack.links.get(t.id) : undefined }))}
-      </div></div>
+      <div className="rest">
+        <div className="restin">
+          {under.map((t) => card(t, { under: true, links: open ? stack.links.get(t.id) : undefined }))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -315,7 +680,13 @@ function OpenStack({ stack, card, enabled }: { stack: Stack; card: DrawCard; ena
 
 /** A bucket's Waiting stacks: a task with nothing stacked under it is a plain card. */
 export function Stacks({ stacks, card, enabled }: { stacks: Stack[]; card: DrawCard; enabled: boolean }) {
-  return <>{stacks.map((s) => (s.members.length > 1 ? <OpenStack key={s.top.id} stack={s} card={card} enabled={enabled} /> : card(s.top)))}</>;
+  return (
+    <>
+      {stacks.map((s) =>
+        s.members.length > 1 ? <OpenStack key={s.top.id} stack={s} card={card} enabled={enabled} /> : card(s.top),
+      )}
+    </>
+  );
 }
 
 /** The Waiting stack in the task modal: its members top first, each opening its own task. */
@@ -323,25 +694,53 @@ export function StackList({ stack, id, open }: { stack: Stack; id: string; open:
   return (
     <>
       {stack.members.map((t, i) => (
-        <div key={t.id}>{i ? "↳ " : "▣ "}{t.id === id ? <b>{t.id}</b> : <button onClick={() => open(t.id)} title={t.title}>{t.id}</button>}</div>
+        <div key={t.id}>
+          {i ? "↳ " : "▣ "}
+          {t.id === id ? (
+            <b>{t.id}</b>
+          ) : (
+            <button onClick={() => open(t.id)} title={t.title}>
+              {t.id}
+            </button>
+          )}
+        </div>
       ))}
     </>
   );
 }
 
 /** The Waiting column's strip: the tasks at the bottom of its chains, most held first, each opening its card. */
-export function HeldBy({ blockers: held, roles, open, hover }: {
-  blockers: { task: KanbanTask; holds: number }[]; roles: Roles; open: (id: string) => void; hover?: (id: string | null) => void;
+export function HeldBy({
+  blockers: held,
+  roles,
+  open,
+  hover,
+}: {
+  blockers: { task: KanbanTask; holds: number }[];
+  roles: Roles;
+  open: (id: string) => void;
+  hover?: (id: string | null) => void;
 }) {
   if (!held.length) return null;
   return (
     <div className="heldby">
-      <span className="k" title="The tasks every Waiting chain ends at; finishing one releases the Waiting tasks it holds">Held by</span>
+      <span
+        className="k"
+        title="The tasks every Waiting chain ends at; finishing one releases the Waiting tasks it holds"
+      >
+        Held by
+      </span>
       {held.slice(0, 3).map(({ task, holds }) => (
-        <button key={task.id} className={`hb${task.lane === roles.attention ? " nh" : ""}`} onClick={() => open(task.id)}
-          onPointerEnter={hover && (() => hover(task.id))} onPointerLeave={hover && (() => hover(null))}
-          title={`${task.title} · ${task.lane.replace(/_/g, " ")} · holds ${holds} Waiting task${holds === 1 ? "" : "s"}`}>
-          {task.id}<b>⛓{holds}</b>
+        <button
+          key={task.id}
+          className={`hb${task.lane === roles.attention ? " nh" : ""}`}
+          onClick={() => open(task.id)}
+          onPointerEnter={hover && (() => hover(task.id))}
+          onPointerLeave={hover && (() => hover(null))}
+          title={`${task.title} · ${task.lane.replace(/_/g, " ")} · holds ${holds} Waiting task${holds === 1 ? "" : "s"}`}
+        >
+          {task.id}
+          <b>⛓{holds}</b>
         </button>
       ))}
       {held.length > 3 && <span className="more">+{held.length - 3} more</span>}
@@ -357,10 +756,50 @@ const reloadOnto = (id: string) => {
   location.reload();
 };
 
-function Modal({ drawn, task: streamed, tasks, records, stack, names, roles, marks, now, milestones, close, open, hide, archive, freeze, starMap, move, start, dismiss, dismissStart, saved }: {
-  task: KanbanTask; tasks: KanbanTask[]; records: DetailCache; stack?: ReactNode; names: Record<string, string>; roles: Roles; marks: Marks; now: number; milestones: string[];
-  drawn: (id: string, whole: boolean) => void; close: () => void; open: (id: string) => void; hide: () => void; archive: () => void; freeze: (reason: string | null) => void; starMap: () => void;
-  move: (to: string) => void; start: () => void; dismiss: () => void; dismissStart: () => void; saved: (record: TaskRecord) => void;
+function Modal({
+  drawn,
+  task: streamed,
+  tasks,
+  records,
+  stack,
+  names,
+  roles,
+  marks,
+  now,
+  milestones,
+  close,
+  open,
+  hide,
+  archive,
+  freeze,
+  starMap,
+  move,
+  start,
+  dismiss,
+  dismissStart,
+  saved,
+}: {
+  task: KanbanTask;
+  tasks: KanbanTask[];
+  records: DetailCache;
+  stack?: ReactNode;
+  names: Record<string, string>;
+  roles: Roles;
+  marks: Marks;
+  now: number;
+  milestones: string[];
+  drawn: (id: string, whole: boolean) => void;
+  close: () => void;
+  open: (id: string) => void;
+  hide: () => void;
+  archive: () => void;
+  freeze: (reason: string | null) => void;
+  starMap: () => void;
+  move: (to: string) => void;
+  start: () => void;
+  dismiss: () => void;
+  dismissStart: () => void;
+  saved: (record: TaskRecord) => void;
 }) {
   // the snapshot's entry lacks the plan, notes, checks and the board's guards, and holds only some machine rows: the task's record read
   // answers all of them, its moves, spend, milestone and docs at once. One read ahead draws at once; otherwise the entry draws until it lands
@@ -387,7 +826,10 @@ function Modal({ drawn, task: streamed, tasks, records, stack, names, roles, mar
     let current = true;
     // a held read is awaited even once it has landed, since it may have landed after this render initialized `read`;
     // one read ahead that failed is read once more rather than shown, the click's own read is not
-    const ahead = held && !usedHeld.current ? held.read.then((w) => w ?? (held.clicked ? null : fetchWhole(streamed.id))) : fetchWhole(streamed.id);
+    const ahead =
+      held && !usedHeld.current
+        ? held.read.then((w) => w ?? (held.clicked ? null : fetchWhole(streamed.id)))
+        : fetchWhole(streamed.id);
     usedHeld.current = true;
     // a click's read serves the one modal it opened: a later open reads again, a failed one too
     if (held?.clicked) records.forget(streamed.id);
@@ -400,17 +842,24 @@ function Modal({ drawn, task: streamed, tasks, records, stack, names, roles, mar
         readLane.current = streamed.lane;
         setRead((had) => ({ whole: { ...w, spend: w.spend ?? had?.whole.spend ?? null }, lane: streamed.lane }));
         const next = recordOf(w.task, { done, waiting });
-        if (adopt) { recordRead.current = attempt; setRecord(next); }
+        if (adopt) {
+          recordRead.current = attempt;
+          setRecord(next);
+        }
         // nothing edits the Start Criteria, so they follow the task's lane while the edit base stays
         else setRecord((had) => had && { ...had, start_criteria: next.start_criteria });
       }
       // a failed re-read in the same lane leaves what is drawn; in another it leaves the menu unjudged, so it is shown
       setFailed(!w && (adopt || readLane.current !== streamed.lane));
     });
-    return () => { current = false; };
+    return () => {
+      current = false;
+    };
   }, [held, records, streamed.id, streamed.lane, attempt, saves, done, waiting]);
   const whole = record !== null;
-  useEffect(() => { if (whole || failed) drawn(streamed.id, whole); }, [whole, failed, drawn, streamed.id]);
+  useEffect(() => {
+    if (whole || failed) drawn(streamed.id, whole);
+  }, [whole, failed, drawn, streamed.id]);
   // the snapshot's moves leave the board's guards unjudged: the menu offers the verdicts read for this lane
   const task = read && read.lane === streamed.lane ? judgedBy(streamed, standingOf(read.whole.moves)) : streamed;
   const full = useMemo(() => {
@@ -418,35 +867,98 @@ function Modal({ drawn, task: streamed, tasks, records, stack, names, roles, mar
     return record ? withRecordPulls(withRows, record, roles) : withRows;
   }, [task, read, record, roles]);
   return (
-      <TaskView task={full} tasks={tasks} record={record} detail={read?.whole.task ?? null} spend={read ? read.whole.spend : failed ? null : undefined} reading={reading} linked={read?.whole} stack={stack} lane={names[task.lane] ?? task.lane} names={names} roles={roles} now={now} open={open}
-        milestones={milestones} saving={!!marks.saving} claiming={!!marks.claim}
-        refusal={marks.refusal && <RefusalNote refusal={marks.refusal} names={names} dismiss={dismiss} />}
-        startNote={marks.failed && <StartNote failed={marks.failed} names={names} dismiss={dismissStart} />}
-        readNote={outdated
-          ? <div className="editrefusal" role="alert"><b>The board was updated since this page loaded.</b> Reload reopens this task on the new board; an unsaved edit is lost. <button className="hidebtn" onClick={() => reloadOnto(task.id)}>Reload</button></div>
-          : failed && <div className="editrefusal" role="alert"><b>The full record could not be read.</b> <button className="hidebtn" onClick={() => {
-          setFailed(false);
-          setReading(true);
-          setAttempt((n) => n + 1);
-        }}>Retry</button></div>}
-        close={close} hide={hide} archive={archive} freeze={freeze} starMap={starMap} move={move} start={start}
-        onSaved={(next) => { setRecord(next); setSaves((n) => n + 1); saved(next); }} />
+    <TaskView
+      task={full}
+      tasks={tasks}
+      record={record}
+      detail={read?.whole.task ?? null}
+      spend={read ? read.whole.spend : failed ? null : undefined}
+      reading={reading}
+      linked={read?.whole}
+      stack={stack}
+      lane={names[task.lane] ?? task.lane}
+      names={names}
+      roles={roles}
+      now={now}
+      open={open}
+      milestones={milestones}
+      saving={!!marks.saving}
+      claiming={!!marks.claim}
+      refusal={marks.refusal && <RefusalNote refusal={marks.refusal} names={names} dismiss={dismiss} />}
+      startNote={marks.failed && <StartNote failed={marks.failed} names={names} dismiss={dismissStart} />}
+      readNote={
+        outdated ? (
+          <div className="editrefusal" role="alert">
+            <b>The board was updated since this page loaded.</b> Reload reopens this task on the new board; an unsaved
+            edit is lost.{" "}
+            <button className="hidebtn" onClick={() => reloadOnto(task.id)}>
+              Reload
+            </button>
+          </div>
+        ) : (
+          failed && (
+            <div className="editrefusal" role="alert">
+              <b>The full record could not be read.</b>{" "}
+              <button
+                className="hidebtn"
+                onClick={() => {
+                  setFailed(false);
+                  setReading(true);
+                  setAttempt((n) => n + 1);
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          )
+        )
+      }
+      close={close}
+      hide={hide}
+      archive={archive}
+      freeze={freeze}
+      starMap={starMap}
+      move={move}
+      start={start}
+      onSaved={(next) => {
+        setRecord(next);
+        setSaves((n) => n + 1);
+        saved(next);
+      }}
+    />
   );
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** One row of the question's choices: a segmented control, each option disabled with its reason when it cannot be picked. */
-function Segments({ label, options, value, set }: {
-  label: string; options: { value: string; text: string; reason?: string }[]; value: string; set: (v: string) => void;
+function Segments({
+  label,
+  options,
+  value,
+  set,
+}: {
+  label: string;
+  options: { value: string; text: string; reason?: string }[];
+  value: string;
+  set: (v: string) => void;
 }) {
   return (
     <div className="row">
       <span className="lb">{label}</span>
       <span className="seg" role="radiogroup" aria-label={label}>
         {options.map((o) => (
-          <button key={o.value} role="radio" aria-checked={o.value === value} className={o.value === value ? "on" : undefined}
-            disabled={!!o.reason} title={o.reason} onClick={() => set(o.value)}>{o.text}</button>
+          <button
+            key={o.value}
+            role="radio"
+            aria-checked={o.value === value}
+            className={o.value === value ? "on" : undefined}
+            disabled={!!o.reason}
+            title={o.reason}
+            onClick={() => set(o.value)}
+          >
+            {o.text}
+          </button>
         ))}
       </span>
     </div>
@@ -455,44 +967,90 @@ function Segments({ label, options, value, set }: {
 
 /** How a move to In progress starts: a session on a picked harness, tier and effort (1), or the task worked by hand (2). The picks sit on one label/value grid and the answers on one footer
  *  row, as the confirmation box lays its own out. */
-export function StartQuestion({ asking, harnesses, names, canStart, pick, start, manual, cancel }: {
-  asking: Asking; harnesses: Harnesses; names: Record<string, string>; canStart: boolean; pick: (change: Partial<Pick>) => void;
-  start: () => void; manual: () => void; cancel: () => void;
+export function StartQuestion({
+  asking,
+  harnesses,
+  names,
+  canStart,
+  pick,
+  start,
+  manual,
+  cancel,
+}: {
+  asking: Asking;
+  harnesses: Harnesses;
+  names: Record<string, string>;
+  canStart: boolean;
+  pick: (change: Partial<Pick>) => void;
+  start: () => void;
+  manual: () => void;
+  cancel: () => void;
 }) {
   const { task, pick: p } = asking;
   const harness = harnesses.harnesses.find((h) => h.name === p.harness);
   const efforts = harness?.tiers[p.tier]?.efforts ?? [];
-  const was = agentText(task.model, task.effort), picked = agentText(p.tier, p.effort);
+  const was = agentText(task.model, task.effort),
+    picked = agentText(p.tier, p.effort);
   return (
     <div id="kbm" onClick={(e) => e.target === e.currentTarget && cancel()}>
       <div className="modal ask" role="dialog" aria-label={`Start ${task.id}`}>
-        <div className="k">{task.id} · {names[task.lane] ?? task.lane} → {names[asking.working] ?? asking.working}</div>
+        <div className="k">
+          {task.id} · {names[task.lane] ?? task.lane} → {names[asking.working] ?? asking.working}
+        </div>
         <h2>{task.title}</h2>
         <div className="sh">Session</div>
         <div className={`opt${canStart ? "" : " off"}`}>
           {harnesses.harnesses.length > 1 && (
-            <Segments label="Harness" value={p.harness} set={(harness) => pick({ harness })}
-              options={harnesses.harnesses.map((h) => ({ value: h.name, text: h.label, reason: h.sessions ? undefined : h.reason || "runs no sessions" }))} />
+            <Segments
+              label="Harness"
+              value={p.harness}
+              set={(harness) => pick({ harness })}
+              options={harnesses.harnesses.map((h) => ({
+                value: h.name,
+                text: h.label,
+                reason: h.sessions ? undefined : h.reason || "runs no sessions",
+              }))}
+            />
           )}
           {harness && (
             <>
-              <Segments label="Model" value={p.tier} set={(tier) => pick({ tier })}
-                options={modelsOf(harness, harnesses).map((t) => ({ value: t, text: capital(t) }))} />
+              <Segments
+                label="Model"
+                value={p.tier}
+                set={(tier) => pick({ tier })}
+                options={modelsOf(harness, harnesses).map((t) => ({ value: t, text: capital(t) }))}
+              />
               <div className="row">
                 <span className="lb">Effort</span>
                 {efforts.length ? (
                   <span className="seg" role="radiogroup" aria-label="Effort">
                     {efforts.map((e) => (
-                      <button key={e} role="radio" aria-checked={e === p.effort} className={e === p.effort ? "on" : undefined} onClick={() => pick({ effort: e })}>{capital(e)}</button>
+                      <button
+                        key={e}
+                        role="radio"
+                        aria-checked={e === p.effort}
+                        className={e === p.effort ? "on" : undefined}
+                        onClick={() => pick({ effort: e })}
+                      >
+                        {capital(e)}
+                      </button>
                     ))}
                   </span>
-                ) : <span className="none">none for this model</span>}
+                ) : (
+                  <span className="none">none for this model</span>
+                )}
               </div>
-              <div className="row"><span className="lb">Runs</span><span className="runs">{runsOn(p, harnesses).replace(/^runs /, "")}</span></div>
+              <div className="row">
+                <span className="lb">Runs</span>
+                <span className="runs">{runsOn(p, harnesses).replace(/^runs /, "")}</span>
+              </div>
               {picked !== was && (
                 <div className="row">
                   <span className="lb">Task</span>
-                  <span>{picked}<span className="was">was {was || "unassigned"} · saved on start</span></span>
+                  <span>
+                    {picked}
+                    <span className="was">was {was || "unassigned"} · saved on start</span>
+                  </span>
                 </div>
               )}
             </>
@@ -500,14 +1058,20 @@ export function StartQuestion({ asking, harnesses, names, canStart, pick, start,
           {!harness && <span className="none wide">No configured harness can open a session here.</span>}
         </div>
         <p className="note">
-          <b>Start session</b> opens a Remote Control session; its agent claims the task, and the card waits in In progress until it does.
-          {" "}<b>Work it manually</b> moves it through the board writer; no session starts.
+          <b>Start session</b> opens a Remote Control session; its agent claims the task, and the card waits in In
+          progress until it does. <b>Work it manually</b> moves it through the board writer; no session starts.
         </p>
         <div className="afoot">
-          <button className="cancel" onClick={cancel}>Cancel <kbd>Esc</kbd></button>
+          <button className="cancel" onClick={cancel}>
+            Cancel <kbd>Esc</kbd>
+          </button>
           <span className="sp" />
-          <button className="manual" onClick={manual}>Work it manually <kbd>2</kbd></button>
-          <button className="startbtn" disabled={!canStart} onClick={start}>▶ Start session <kbd>1</kbd></button>
+          <button className="manual" onClick={manual}>
+            Work it manually <kbd>2</kbd>
+          </button>
+          <button className="startbtn" disabled={!canStart} onClick={start}>
+            ▶ Start session <kbd>1</kbd>
+          </button>
         </div>
       </div>
     </div>
@@ -515,7 +1079,17 @@ export function StartQuestion({ asking, harnesses, names, canStart, pick, start,
 }
 
 /** The Hidden chip's menu: what is hidden, each to show back, or all at once. */
-function HiddenMenu({ prefs, tasks, set, close }: { prefs: Prefs; tasks: KanbanTask[]; set: (p: Prefs) => void; close: () => void }) {
+function HiddenMenu({
+  prefs,
+  tasks,
+  set,
+  close,
+}: {
+  prefs: Prefs;
+  tasks: KanbanTask[];
+  set: (p: Prefs) => void;
+  close: () => void;
+}) {
   const title = (id: string) => tasks.find((t) => t.id === id)?.title ?? "";
   const count = (m: string) => tasks.filter((t) => t.milestone === m).length;
   return (
@@ -524,13 +1098,28 @@ function HiddenMenu({ prefs, tasks, set, close }: { prefs: Prefs; tasks: KanbanT
       <div className="menu" role="menu">
         {prefs.hiddenMilestones.size > 0 && <div className="hd">Hidden milestones</div>}
         {[...prefs.hiddenMilestones].map((m) => (
-          <button key={m} role="menuitem" onClick={() => set(show(prefs, "milestone", m))}>{milestoneName(m)}<span>{count(m)} · show</span></button>
+          <button key={m} role="menuitem" onClick={() => set(show(prefs, "milestone", m))}>
+            {milestoneName(m)}
+            <span>{count(m)} · show</span>
+          </button>
         ))}
         {prefs.hiddenTasks.size > 0 && <div className="hd">Hidden tasks</div>}
         {[...prefs.hiddenTasks].map((id) => (
-          <button key={id} role="menuitem" onClick={() => set(show(prefs, "task", id))}>{id} <em className="tt">{title(id)}</em><span>show</span></button>
+          <button key={id} role="menuitem" onClick={() => set(show(prefs, "task", id))}>
+            {id} <em className="tt">{title(id)}</em>
+            <span>show</span>
+          </button>
         ))}
-        <button role="menuitem" className="all" onClick={() => { set(showAll(prefs)); close(); }}>Show all</button>
+        <button
+          role="menuitem"
+          className="all"
+          onClick={() => {
+            set(showAll(prefs));
+            close();
+          }}
+        >
+          Show all
+        </button>
       </div>
     </>
   );
@@ -539,20 +1128,47 @@ function HiddenMenu({ prefs, tasks, set, close }: { prefs: Prefs; tasks: KanbanT
 /** Each declared state type's mark: a column header says what kind of state the machine declares it, whatever the state is called. */
 const TYPE_MARKS: Record<string, ReactNode> = {
   initial: <path className="f" d="M3.3 2.2v5.6L8 5z" />,
-  ready: <><circle cx="5" cy="5" r="3.8" /><path d="M5 2.9v2.3l1.5 1" /></>,
+  ready: (
+    <>
+      <circle cx="5" cy="5" r="3.8" />
+      <path d="M5 2.9v2.3l1.5 1" />
+    </>
+  ),
   working: <circle className="f" cx="5" cy="5" r="3" />,
   waiting: <circle className="f" cx="5" cy="5" r="1.4" />,
-  review: <><circle cx="5" cy="5" r="3.8" /><path d="M5 2.9v2.3l1.5 1" /></>,
-  attention: <><circle className="f" cx="5" cy="3.2" r="1.7" /><path className="f" d="M1.8 9.2c.3-2.1 1.6-3.3 3.2-3.3s2.9 1.2 3.2 3.3z" /></>,
-  done: <><circle cx="5" cy="5" r="3.8" /><path d="M3.2 5.1l1.3 1.3 2.4-2.6" /></>,
-  final: <><circle cx="5" cy="5" r="3.8" /><path d="M3.2 5.1l1.3 1.3 2.4-2.6" /></>,
+  review: (
+    <>
+      <circle cx="5" cy="5" r="3.8" />
+      <path d="M5 2.9v2.3l1.5 1" />
+    </>
+  ),
+  attention: (
+    <>
+      <circle className="f" cx="5" cy="3.2" r="1.7" />
+      <path className="f" d="M1.8 9.2c.3-2.1 1.6-3.3 3.2-3.3s2.9 1.2 3.2 3.3z" />
+    </>
+  ),
+  done: (
+    <>
+      <circle cx="5" cy="5" r="3.8" />
+      <path d="M3.2 5.1l1.3 1.3 2.4-2.6" />
+    </>
+  ),
+  final: (
+    <>
+      <circle cx="5" cy="5" r="3.8" />
+      <path d="M3.2 5.1l1.3 1.3 2.4-2.6" />
+    </>
+  ),
 };
 
 function TypeGlyph({ type }: { type?: string | null }) {
-  const known = type && type in TYPE_MARKS ? type : null, name = known ? `Type: ${known}` : "No declared type";
+  const known = type && type in TYPE_MARKS ? type : null,
+    name = known ? `Type: ${known}` : "No declared type";
   return (
     <svg className="rg" data-type={known ?? "none"} viewBox="0 0 10 10" role="img" aria-label={name}>
-      <title>{name}</title>{known ? TYPE_MARKS[known] : <circle className="f" cx="5" cy="5" r="1.4" />}
+      <title>{name}</title>
+      {known ? TYPE_MARKS[known] : <circle className="f" cx="5" cy="5" r="1.4" />}
     </svg>
   );
 }
@@ -597,7 +1213,19 @@ class OpenTask {
 
 /**
  * The open task's modal, drawn by `draw`; a Done task the snapshot leaves out opens from its record, and any other with no card opens no modal. */
-function ModalHost({ store, cards, roles, records, draw }: { store: OpenTask; cards: KanbanTask[]; roles: Roles; records: DetailCache; draw: (task: KanbanTask) => ReactNode }) {
+function ModalHost({
+  store,
+  cards,
+  roles,
+  records,
+  draw,
+}: {
+  store: OpenTask;
+  cards: KanbanTask[];
+  roles: Roles;
+  records: DetailCache;
+  draw: (task: KanbanTask) => ReactNode;
+}) {
   const id = useSyncExternalStore(store.subscribe, store.get);
   const card = cards.find((t) => t.id === id);
   const [offBoard, setOffBoard] = useState<{ id: string; task: KanbanTask | null; active: boolean } | null>(null);
@@ -612,9 +1240,15 @@ function ModalHost({ store, cards, roles, records, draw }: { store: OpenTask; ca
       const detail = whole?.task ?? null;
       const record = detail && recordOf(detail, roles);
       const task = record && offBoardTask(missing, record, roles, detail?.dependencies);
-      setOffBoard({ id: missing, task, active: !!record && !task && (record.status ?? "").toLowerCase() !== "archived" });
+      setOffBoard({
+        id: missing,
+        task,
+        active: !!record && !task && (record.status ?? "").toLowerCase() !== "archived",
+      });
     });
-    return () => { current = false; };
+    return () => {
+      current = false;
+    };
   }, [missing, roles, records]);
   if (missing === null && offBoard) setOffBoard(null);
   const settled = offBoard && offBoard.id === missing ? offBoard : null;
@@ -623,7 +1257,9 @@ function ModalHost({ store, cards, roles, records, draw }: { store: OpenTask; ca
   const task = card ?? settled?.task ?? held;
   if (task !== shown) setShown(task);
   // an open that drew no modal is timed no longer: its card may arrive long after
-  useEffect(() => { if (settled && !task) store.drawn(settled.id, false); }, [settled, task, store]);
+  useEffect(() => {
+    if (settled && !task) store.drawn(settled.id, false);
+  }, [settled, task, store]);
   const modal = useMemo(() => task && draw(task), [task, draw]);
   return task ? <div className="mh">{modal}</div> : null;
 }
@@ -637,8 +1273,27 @@ const LIFT_PX = 5;
  * `searchSlot` is the navigator's search slot, where the text search draws; `onQuery` hears what it holds.
  * `outlineSlot` is the navigator's outline slot, where the milestone outline draws and sets the Milestone filter.
  */
-function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineSlot, onQuery, opening = null, modalOnly = false, records: adopted }: {
-  hud: HudState; moves: MoveStore; starts: StartStore; compact: boolean; starMap: (lane: string) => void; searchSlot: HTMLElement | null; outlineSlot: HTMLElement | null; onQuery?: (query: string) => void;
+function KanbanView({
+  hud,
+  moves,
+  starts,
+  compact,
+  starMap,
+  searchSlot,
+  outlineSlot,
+  onQuery,
+  opening = null,
+  modalOnly = false,
+  records: adopted,
+}: {
+  hud: HudState;
+  moves: MoveStore;
+  starts: StartStore;
+  compact: boolean;
+  starMap: (lane: string) => void;
+  searchSlot: HTMLElement | null;
+  outlineSlot: HTMLElement | null;
+  onQuery?: (query: string) => void;
   opening?: { id: string } | null;
   /** Draws the dialogs alone, for a view that opens a task's modal over itself: the Clusters view's leaf click. */
   modalOnly?: boolean;
@@ -660,7 +1315,12 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
   const [typing, setTyping] = useState(false);
   const [pick, setPick] = useState(0);
   const [now, setNow] = useState(() => Date.now() / 1000);
-  const [lift, setLift] = useState<{ id: string; kinds: Record<string, Target>; over: string | null; w: number } | null>(null);
+  const [lift, setLift] = useState<{
+    id: string;
+    kinds: Record<string, Target>;
+    over: string | null;
+    w: number;
+  } | null>(null);
   const [bounced, setBounced] = useState<string | null>(null);
   const [edited, setEdited] = useState<Record<string, { record: TaskRecord; source: KanbanTask[] }>>({});
   // an archived card leaves its column at once; the next snapshot agrees
@@ -683,7 +1343,10 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
     const tick = () => setNow(Date.now() / 1000);
     const catchUp = setTimeout(tick, 0); // the stamps stood still while the view was away
     const timer = setInterval(tick, 30_000);
-    return () => { clearTimeout(catchUp); clearInterval(timer); };
+    return () => {
+      clearTimeout(catchUp);
+      clearInterval(timer);
+    };
   }, [active]);
   // a scrolling column stands its cards aside, so those passing under a still pointer do not light
   useScrollRest(columns, ".body");
@@ -697,18 +1360,21 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
     if (clean !== location.search) history.replaceState(null, "", `${location.pathname}${clean}`);
   }, [loaded]);
   /** Answer the start question: a held card flies from its drop point to where the answer puts it, or shakes back on Escape. */
-  const answer = useCallback((key: string) => {
-    const asked = starts.get().asking;
-    if (!starts.key(key)) return false;
-    if (held && asked?.task.id === held.id) {
-      if (key === "Escape") {
-        setBounced(held.id);
-        setTimeout(() => setBounced(null), 650);
-      } else dropRect.current = { id: held.id, rect: held.rect };
-    }
-    setHeld(null);
-    return true;
-  }, [starts, held]);
+  const answer = useCallback(
+    (key: string) => {
+      const asked = starts.get().asking;
+      if (!starts.key(key)) return false;
+      if (held && asked?.task.id === held.id) {
+        if (key === "Escape") {
+          setBounced(held.id);
+          setTimeout(() => setBounced(null), 650);
+        } else dropRect.current = { id: held.id, rect: held.rect };
+      }
+      setHeld(null);
+      return true;
+    },
+    [starts, held],
+  );
   /** Answer the warn-and-confirm box: a held card flies to the target lane on Confirm, or shakes back home on Cancel, which returns focus to it. */
   const settleWarn = (confirmed: boolean) => {
     const asked = moved.asking;
@@ -724,7 +1390,9 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
     if (confirmed) void moves.confirm();
     else {
       moves.cancel();
-      requestAnimationFrame(() => document.querySelector<HTMLElement>(`#cols .card[data-id="${asked.task.id}"]`)?.focus());
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>(`#cols .card[data-id="${asked.task.id}"]`)?.focus(),
+      );
     }
   };
   // a card held for a question goes home when the box closes without an answer, such as a card the stream moved; not while the question is still being read
@@ -754,8 +1422,31 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
   const { roles } = hud;
   const [unheldOnly, setUnheldOnly] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
-  const { cards, unheldCount, view, holds, blockers, chain, lanes, suggestions, assignees, milestones, outline, stackWith } =
-    useKanbanBoard({ hud, moved, started, edited, gone, prefs, unheldOnly, hovered, dragging: lift !== null, drawBoard });
+  const {
+    cards,
+    unheldCount,
+    view,
+    holds,
+    blockers,
+    chain,
+    lanes,
+    suggestions,
+    assignees,
+    milestones,
+    outline,
+    stackWith,
+  } = useKanbanBoard({
+    hud,
+    moved,
+    started,
+    edited,
+    gone,
+    prefs,
+    unheldOnly,
+    hovered,
+    dragging: lift !== null,
+    drawBoard,
+  });
   // the filter ends with the last unheld task, so the next one to lapse does not arrive on a board already filtered
   if (unheldOnly && unheldCount === 0) setUnheldOnly(false);
   // each click is a new object, so the same task clicked twice opens it twice; a task with no card opens no modal
@@ -770,7 +1461,15 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
     const timer = setTimeout(() => setToast(null), 4200);
     return () => clearTimeout(timer);
   }, [toast]);
-  const marksOf = useCallback((id: string): Marks => ({ saving: moved.pending[id]?.saving, refusal: moved.refused[id], claim: started.claiming[id], failed: started.failed[id] }), [moved, started]);
+  const marksOf = useCallback(
+    (id: string): Marks => ({
+      saving: moved.pending[id]?.saving,
+      refusal: moved.refused[id],
+      claim: started.claiming[id],
+      failed: started.failed[id],
+    }),
+    [moved, started],
+  );
   const at = Math.min(pick, suggestions.length - 1);
   const choose = (label: string) => {
     setPrefs((p) => ({ ...p, query: applySuggestion(p.query, label) }));
@@ -788,9 +1487,22 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
     }
   };
   const chip = (name: MenuName, label: string, value: string | null, text: string) => (
-    <span className={`fchip${value !== null ? " set" : ""}`} role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={menu === name}
-      onClick={() => setMenu((m) => (m === name ? null : name))} onKeyDown={(e) => e.key === "Enter" && setMenu((m) => (m === name ? null : name))}>
-      {label}{value !== null && <>: <b>{text}</b></>} ▾
+    <span
+      className={`fchip${value !== null ? " set" : ""}`}
+      role="button"
+      tabIndex={0}
+      aria-haspopup="menu"
+      aria-expanded={menu === name}
+      onClick={() => setMenu((m) => (m === name ? null : name))}
+      onKeyDown={(e) => e.key === "Enter" && setMenu((m) => (m === name ? null : name))}
+    >
+      {label}
+      {value !== null && (
+        <>
+          : <b>{text}</b>
+        </>
+      )}{" "}
+      ▾
     </span>
   );
 
@@ -806,12 +1518,16 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
     el.style.transform = `translate(${landed.rect.left - at.left}px,${landed.rect.top - at.top}px)`;
     if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       el.style.animation = "kb-arrive 2.4s ease-out";
-      el.addEventListener("animationend", (e) => { if (e.animationName === "kb-arrive") el.style.animation = ""; });
+      el.addEventListener("animationend", (e) => {
+        if (e.animationName === "kb-arrive") el.style.animation = "";
+      });
     }
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      el.style.transition = "transform .18s ease-out";
-      el.style.transform = "";
-    }));
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        el.style.transition = "transform .18s ease-out";
+        el.style.transform = "";
+      }),
+    );
   }, [moved.pending, started.claiming]);
   useLayoutEffect(() => {
     if (!lift || !ghost.current || !press.current) return;
@@ -823,9 +1539,19 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
   const begin = (t: KanbanTask) => (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest(".refusal") || window.matchMedia?.(PHONE).matches) return;
     const box = e.currentTarget.getBoundingClientRect();
-    const p: Press = { task: t, kinds: targets(t, lanes), x: e.clientX, y: e.clientY, dx: e.clientX - box.left, dy: e.clientY - box.top, w: box.width, lifted: false };
+    const p: Press = {
+      task: t,
+      kinds: targets(t, lanes),
+      x: e.clientX,
+      y: e.clientY,
+      dx: e.clientX - box.left,
+      dy: e.clientY - box.top,
+      w: box.width,
+      lifted: false,
+    };
     press.current = p;
-    const overOf = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>(".col")?.dataset.lane ?? null;
+    const overOf = (x: number, y: number) =>
+      document.elementFromPoint(x, y)?.closest<HTMLElement>(".col")?.dataset.lane ?? null;
     const end = () => {
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerup", onUp);
@@ -859,7 +1585,8 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
       setLift((l) => (l && l.over !== over ? { ...l, over } : l));
     };
     const onUp = (u: PointerEvent) => {
-      const was = p.lifted, rect = ghost.current?.getBoundingClientRect();
+      const was = p.lifted,
+        rect = ghost.current?.getBoundingClientRect();
       end();
       if (!was) return;
       // the click that follows a drag must not open the card
@@ -893,7 +1620,9 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
     addEventListener("pointercancel", cancel);
     addEventListener("keydown", onKey);
   };
-  useEffect(() => { onQuery?.(prefs.query); }, [onQuery, prefs.query]);
+  useEffect(() => {
+    onQuery?.(prefs.query);
+  }, [onQuery, prefs.query]);
   const lifted = lift ? cards.find((t) => t.id === lift.id) : undefined;
   const heldTask = held ? cards.find((t) => t.id === held.id) : undefined;
   // the Detail is asked for on the click, so the read does not wait for the modal's first render
@@ -903,170 +1632,472 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
     setOpen(t.id);
   };
   const drawCard: DrawCard = (t, extra) => (
-    <BoardCard key={t.id} task={t} holds={holds.get(t.id)} chain={chain?.(t.id)} cross={view.cross.get(t.id)} onCross={setOpen} {...extra} now={now} names={hud.names} roles={roles} compact={compact} marks={{ ...marksOf(t.id), lifted: lift?.id === t.id || held?.id === t.id }}
+    <BoardCard
+      key={t.id}
+      task={t}
+      holds={holds.get(t.id)}
+      chain={chain?.(t.id)}
+      cross={view.cross.get(t.id)}
+      onCross={setOpen}
+      {...extra}
+      now={now}
+      names={hud.names}
+      roles={roles}
+      compact={compact}
+      marks={{ ...marksOf(t.id), lifted: lift?.id === t.id || held?.id === t.id }}
       style={bounced === t.id ? { animation: "kb-shake .65s" } : undefined}
-      onOpen={openCard(t)} onPress={canDrag(t.id, started) && !t.frozen ? begin(t) : undefined} onPlay={() => starts.ask(t, "play", roles)}
-      onHover={(on) => { setHovered((h) => (on ? t.id : h === t.id ? null : h)); }}
-      dismiss={() => moves.dismiss(t.id)} dismissStart={() => starts.dismiss(t.id)} />
+      onOpen={openCard(t)}
+      onPress={canDrag(t.id, started) && !t.frozen ? begin(t) : undefined}
+      onPlay={() => starts.ask(t, "play", roles)}
+      onHover={(on) => {
+        setHovered((h) => (on ? t.id : h === t.id ? null : h));
+      }}
+      dismiss={() => moves.dismiss(t.id)}
+      dismissStart={() => starts.dismiss(t.id)}
+    />
   );
   // phone width: the lane showing, the working lane first as the lane a phone is most often opened to check, else the board's first
   const [phoneLane, setPhoneLane] = useState<string | null>(null);
   const wanted = phoneLane ?? roles.working;
   const shownLane = view.columns.some((c) => c.id === wanted) ? wanted : view.columns[0]?.id;
   // the same function until something the modal draws changes: a board render that changes nothing the modal shows must not draw it
-  const drawModal = useCallback((task: KanbanTask) => {
-    const taskStack = stackWith(task.id);
-    return <Modal key={task.id} drawn={openTask.drawn} task={task} tasks={cards} records={records} open={setOpen} stack={taskStack && <StackList stack={taskStack} id={task.id} open={setOpen} />} names={hud.names} roles={roles} marks={marksOf(task.id)} now={now}
-    milestones={milestones.map((o) => o.value).filter(Boolean)} close={() => setOpen(null)}
-    hide={() => { setPrefs((p) => hideTask(p, task.id)); setOpen(null); }} archive={() => setArchiving(task)} freeze={(reason) => void postFreeze(task.id, reason).then((r) => setToast(r.ok ? { text: `${task.id} ${reason === null ? "unfreeze" : "freeze"} requested`, sub: "the task actor applies it" } : { text: `${task.id} not changed`, sub: r.reason }))} starMap={() => starMap(task.lane)}
-    move={(to) => { if (!dropAsks(task, to, roles)) return void moves.drop(task, to); starts.ask(task, "modal", roles); setOpen(null); }}
-    start={() => { starts.ask(task, "modal", roles); setOpen(null); }}
-    dismiss={() => moves.dismiss(task.id)} dismissStart={() => starts.dismiss(task.id)}
-    saved={(record) => { records.forget(task.id); setEdited((all) => ({ ...all, [task.id]: { record, source: hud.cards } })); }} />;
-  }, [openTask, stackWith, moves, starts, records, setOpen, hud.cards, hud.names, cards, roles, marksOf, now, milestones, starMap, setPrefs, setArchiving, setToast, setEdited]);
+  const drawModal = useCallback(
+    (task: KanbanTask) => {
+      const taskStack = stackWith(task.id);
+      return (
+        <Modal
+          key={task.id}
+          drawn={openTask.drawn}
+          task={task}
+          tasks={cards}
+          records={records}
+          open={setOpen}
+          stack={taskStack && <StackList stack={taskStack} id={task.id} open={setOpen} />}
+          names={hud.names}
+          roles={roles}
+          marks={marksOf(task.id)}
+          now={now}
+          milestones={milestones.map((o) => o.value).filter(Boolean)}
+          close={() => setOpen(null)}
+          hide={() => {
+            setPrefs((p) => hideTask(p, task.id));
+            setOpen(null);
+          }}
+          archive={() => setArchiving(task)}
+          freeze={(reason) =>
+            void postFreeze(task.id, reason).then((r) =>
+              setToast(
+                r.ok
+                  ? {
+                      text: `${task.id} ${reason === null ? "unfreeze" : "freeze"} requested`,
+                      sub: "the task actor applies it",
+                    }
+                  : { text: `${task.id} not changed`, sub: r.reason },
+              ),
+            )
+          }
+          starMap={() => starMap(task.lane)}
+          move={(to) => {
+            if (!dropAsks(task, to, roles)) return void moves.drop(task, to);
+            starts.ask(task, "modal", roles);
+            setOpen(null);
+          }}
+          start={() => {
+            starts.ask(task, "modal", roles);
+            setOpen(null);
+          }}
+          dismiss={() => moves.dismiss(task.id)}
+          dismissStart={() => starts.dismiss(task.id)}
+          saved={(record) => {
+            records.forget(task.id);
+            setEdited((all) => ({ ...all, [task.id]: { record, source: hud.cards } }));
+          }}
+        />
+      );
+    },
+    [
+      openTask,
+      stackWith,
+      moves,
+      starts,
+      records,
+      setOpen,
+      hud.cards,
+      hud.names,
+      cards,
+      roles,
+      marksOf,
+      now,
+      milestones,
+      starMap,
+      setPrefs,
+      setArchiving,
+      setToast,
+      setEdited,
+    ],
+  );
   return (
     <main id={modalOnly ? "kbm-host" : "kb"} className={compact ? "compact" : undefined}>
-      {!modalOnly && (<>
-      <header><span className="title">Kanban</span><span className="count">{view.shown} open · {hud.doneCount} done</span></header>
-      {active && searchSlot && createPortal(
-        <div className="fw">
-          <input id="kbq" ref={searchBox} type="text" value={prefs.query} placeholder="id, title or label…" aria-label="Filter tasks by id, title or label" autoComplete="off" spellCheck={false}
-            onChange={(e) => { setPrefs((p) => ({ ...p, query: e.target.value })); setPick(0); }}
-            onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} onKeyDown={onSearchKey} />
-          <SearchClear input={searchBox} value={prefs.query} clear={() => { setPrefs((p) => ({ ...p, query: "" })); setPick(0); }} />
-          {typing && suggestions.length > 0 && (
-            <div className="menu sug" role="listbox" aria-label="Labels">
-              <div className="hd">Filter by label</div>
-              {suggestions.map((s, i) => (
-                <button key={s.label} role="option" aria-selected={i === at} className={i === at ? "on" : undefined}
-                  onMouseDown={(e) => e.preventDefault()} onClick={() => choose(s.label)}>{s.label}<span>{s.count}</span></button>
-              ))}
+      {!modalOnly && (
+        <>
+          <header>
+            <span className="title">Kanban</span>
+            <span className="count">
+              {view.shown} open · {hud.doneCount} done
+            </span>
+          </header>
+          {active &&
+            searchSlot &&
+            createPortal(
+              <div className="fw">
+                <input
+                  id="kbq"
+                  ref={searchBox}
+                  type="text"
+                  value={prefs.query}
+                  placeholder="id, title or label…"
+                  aria-label="Filter tasks by id, title or label"
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => {
+                    setPrefs((p) => ({ ...p, query: e.target.value }));
+                    setPick(0);
+                  }}
+                  onFocus={() => setTyping(true)}
+                  onBlur={() => setTyping(false)}
+                  onKeyDown={onSearchKey}
+                />
+                <SearchClear
+                  input={searchBox}
+                  value={prefs.query}
+                  clear={() => {
+                    setPrefs((p) => ({ ...p, query: "" }));
+                    setPick(0);
+                  }}
+                />
+                {typing && suggestions.length > 0 && (
+                  <div className="menu sug" role="listbox" aria-label="Labels">
+                    <div className="hd">Filter by label</div>
+                    {suggestions.map((s, i) => (
+                      <button
+                        key={s.label}
+                        role="option"
+                        aria-selected={i === at}
+                        className={i === at ? "on" : undefined}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => choose(s.label)}
+                      >
+                        {s.label}
+                        <span>{s.count}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>,
+              searchSlot,
+            )}
+          {active &&
+            outlineSlot &&
+            createPortal(
+              <MilestoneOutline
+                rows={outline}
+                chosen={prefs.milestone}
+                choose={(milestone) => setPrefs((p) => ({ ...p, milestone }))}
+              />,
+              outlineSlot,
+            )}
+          <div className="filters">
+            <div className="fw">
+              {chip(
+                "assignee",
+                "Assignee",
+                prefs.assignee,
+                prefs.assignee ? shortAssignee(prefs.assignee) : "unassigned",
+              )}
+              {menu === "assignee" && (
+                <ChoiceMenu
+                  title="Assignee"
+                  options={assignees}
+                  value={prefs.assignee}
+                  name={(v) => (v ? shortAssignee(v) : "unassigned")}
+                  set={(assignee) => setPrefs((p) => ({ ...p, assignee }))}
+                  close={() => setMenu(null)}
+                />
+              )}
+            </div>
+            <div className="fw">
+              {chip("milestone", "Milestone", prefs.milestone, milestoneName(prefs.milestone ?? ""))}
+              {menu === "milestone" && (
+                <ChoiceMenu
+                  title="Milestone"
+                  options={milestones}
+                  value={prefs.milestone}
+                  name={milestoneName}
+                  set={(milestone) => setPrefs((p) => ({ ...p, milestone }))}
+                  close={() => setMenu(null)}
+                />
+              )}
+            </div>
+            {filtersActive(prefs) && (
+              <button className="clear" onClick={() => setPrefs(clearFilters)}>
+                clear
+              </button>
+            )}
+            {view.hidden > 0 && (
+              <div className="fw">
+                <span
+                  className="fchip set"
+                  role="button"
+                  tabIndex={0}
+                  aria-haspopup="menu"
+                  aria-expanded={menu === "hidden"}
+                  onClick={() => setMenu((m) => (m === "hidden" ? null : "hidden"))}
+                  onKeyDown={(e) => e.key === "Enter" && setMenu((m) => (m === "hidden" ? null : "hidden"))}
+                >
+                  Hidden: <b>{view.hidden}</b> ▾
+                </span>
+                {menu === "hidden" && (
+                  <HiddenMenu prefs={prefs} tasks={cards} set={setPrefs} close={() => setMenu(null)} />
+                )}
+              </div>
+            )}
+            <div className="rt">
+              <span className="shown">
+                {view.shown} of {view.total} tasks
+              </span>
+              <span className="nt">
+                <NewTaskAction
+                  lane={hud.names[lanes[0]] ?? lanes[0]}
+                  milestones={milestones.map((o) => o.value).filter(Boolean)}
+                  created={(id) => setToast({ text: `${id} created`, sub: `in ${hud.names[lanes[0]] ?? lanes[0]}` })}
+                />
+              </span>
+            </div>
+          </div>
+          <div className="lanes" role="tablist" aria-label="Lanes">
+            {view.columns.map((col) => (
+              <button
+                key={col.id}
+                role="tab"
+                data-lane={col.id}
+                data-role={col.role}
+                aria-selected={col.id === shownLane}
+                title={col.name}
+                onClick={() => setPhoneLane(col.id)}
+              >
+                <TypeGlyph type={hud.types?.[col.id]} />
+                <span className="c">{col.count}</span>
+                <span className="nm">{col.name}</span>
+              </button>
+            ))}
+          </div>
+          <div id="cols" ref={columns} style={{ "--cols": view.columns.length } as CSSProperties}>
+            {drawBoard &&
+              view.columns.map((col) => {
+                let row = 0;
+                const target = lift?.kinds[col.id];
+                const inChain = chain
+                  ? col.buckets
+                      .flatMap((b) => b.tasks)
+                      .filter((t) => chain(t.id) === "holds" || chain(t.id) === "waits").length
+                  : 0;
+                const colCls = [
+                  "col",
+                  col.id === shownLane && "on",
+                  target && target.kind !== "here" && target.kind,
+                  lift?.over === col.id && target?.kind !== "here" && "over",
+                ]
+                  .filter(Boolean)
+                  .join(" ");
+                return (
+                  <section key={col.id} className={colCls} data-lane={col.id} data-role={col.role}>
+                    <h2>
+                      <TypeGlyph type={hud.types?.[col.id]} />
+                      <span className="nm" title={col.name}>
+                        {col.name}
+                      </span>
+                      <span className="c">{col.count}</span>
+                      {col.id === roles.working && unheldCount > 0 && (
+                        <button
+                          className={`uh${unheldOnly ? " on" : ""}`}
+                          aria-pressed={unheldOnly}
+                          title={
+                            unheldOnly
+                              ? "Show every In Progress task"
+                              : "Show only the In Progress tasks no session holds"
+                          }
+                          onClick={() => setUnheldOnly((v) => !v)}
+                        >
+                          {unheldCount} unheld
+                        </button>
+                      )}
+                      {inChain > 0 && (
+                        <span
+                          className="cc"
+                          title={`${inChain} of this column's tasks are in the hovered task's chain`}
+                        >
+                          ⛓{inChain}
+                        </span>
+                      )}
+                      {target && target.kind !== "here" && (
+                        <span className="hint">
+                          {target.kind === "ok"
+                            ? "drop"
+                            : target.kind === "guard"
+                              ? `guarded · ${target.skill || "refused"}`
+                              : "no transition"}
+                        </span>
+                      )}
+                    </h2>
+                    {target?.kind === "guard" && (
+                      <div className="why">
+                        <Reason text={target.reason} />
+                      </div>
+                    )}
+                    {col.id === roles.waiting && !lift && (
+                      <HeldBy blockers={blockers} roles={roles} open={(id) => setOpen(id)} hover={setHovered} />
+                    )}
+                    <Viewport className="body">
+                      {col.buckets.length === 0 && <div className="empty">no tasks</div>}
+                      {col.buckets.map((b) => (
+                        <div key={b.milestone} className={`bucket${b.folded ? " folded" : ""}`}>
+                          <div
+                            className="bh"
+                            role="button"
+                            tabIndex={0}
+                            title={milestoneName(b.milestone)}
+                            aria-expanded={!b.folded}
+                            onClick={() => setPrefs((p) => toggleFold(p, b.milestone))}
+                            onKeyDown={(e) =>
+                              (e.key === "Enter" || e.key === " ") &&
+                              (e.preventDefault(), setPrefs((p) => toggleFold(p, b.milestone)))
+                            }
+                          >
+                            <span className="tw">▾</span>
+                            <span className="bn">{milestoneName(b.milestone)}</span>
+                            <span className="c">{b.tasks.length}</span>
+                            <button
+                              className="hide"
+                              title="Hide this milestone"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPrefs((p) => hideMilestone(p, b.milestone));
+                              }}
+                            >
+                              hide
+                            </button>
+                          </div>
+                          {!b.folded &&
+                            (b.stacks.length > 0
+                              ? b.stacks.map((s) => {
+                                  const at = row++;
+                                  return (
+                                    <ViewportRow key={s.top.id} initial={at < 12} estimate={96}>
+                                      {s.members.length > 1 ? (
+                                        <OpenStack stack={s} card={drawCard} enabled={!lift} />
+                                      ) : (
+                                        drawCard(s.top)
+                                      )}
+                                    </ViewportRow>
+                                  );
+                                })
+                              : b.tasks.map((t) => {
+                                  const at = row++;
+                                  return (
+                                    <ViewportRow key={t.id} initial={at < 12} estimate={96}>
+                                      {drawCard(t)}
+                                    </ViewportRow>
+                                  );
+                                }))}
+                        </div>
+                      ))}
+                    </Viewport>
+                  </section>
+                );
+              })}
+          </div>
+          {lifted && (
+            <div ref={ghost} className="lift">
+              <Card
+                task={lifted}
+                now={now}
+                names={hud.names}
+                roles={roles}
+                compact={compact}
+                marks={{}}
+                onOpen={() => {}}
+                dismiss={() => {}}
+                style={{ width: lift?.w }}
+              />
             </div>
           )}
-        </div>,
-        searchSlot,
-      )}
-      {active && outlineSlot && createPortal(<MilestoneOutline rows={outline} chosen={prefs.milestone} choose={(milestone) => setPrefs((p) => ({ ...p, milestone }))} />, outlineSlot)}
-      <div className="filters">
-        <div className="fw">
-          {chip("assignee", "Assignee", prefs.assignee, prefs.assignee ? shortAssignee(prefs.assignee) : "unassigned")}
-          {menu === "assignee" && (
-            <ChoiceMenu title="Assignee" options={assignees} value={prefs.assignee} name={(v) => (v ? shortAssignee(v) : "unassigned")}
-              set={(assignee) => setPrefs((p) => ({ ...p, assignee }))} close={() => setMenu(null)} />
+          {held && heldTask && (
+            <div className="lift" style={{ left: held.rect.left, top: held.rect.top }}>
+              <Card
+                task={heldTask}
+                now={now}
+                names={hud.names}
+                roles={roles}
+                compact={compact}
+                marks={{}}
+                onOpen={() => {}}
+                dismiss={() => {}}
+                style={{ width: held.w }}
+              />
+            </div>
           )}
-        </div>
-        <div className="fw">
-          {chip("milestone", "Milestone", prefs.milestone, milestoneName(prefs.milestone ?? ""))}
-          {menu === "milestone" && (
-            <ChoiceMenu title="Milestone" options={milestones} value={prefs.milestone} name={milestoneName}
-              set={(milestone) => setPrefs((p) => ({ ...p, milestone }))} close={() => setMenu(null)} />
-          )}
-        </div>
-        {filtersActive(prefs) && <button className="clear" onClick={() => setPrefs(clearFilters)}>clear</button>}
-        {view.hidden > 0 && (
-          <div className="fw">
-            <span className="fchip set" role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={menu === "hidden"}
-              onClick={() => setMenu((m) => (m === "hidden" ? null : "hidden"))} onKeyDown={(e) => e.key === "Enter" && setMenu((m) => (m === "hidden" ? null : "hidden"))}>
-              Hidden: <b>{view.hidden}</b> ▾
-            </span>
-            {menu === "hidden" && <HiddenMenu prefs={prefs} tasks={cards} set={setPrefs} close={() => setMenu(null)} />}
-          </div>
-        )}
-        <div className="rt">
-          <span className="shown">{view.shown} of {view.total} tasks</span>
-          <span className="nt">
-            <NewTaskAction lane={hud.names[lanes[0]] ?? lanes[0]}
-              milestones={milestones.map((o) => o.value).filter(Boolean)}
-              created={(id) => setToast({ text: `${id} created`, sub: `in ${hud.names[lanes[0]] ?? lanes[0]}` })} />
-          </span>
-        </div>
-      </div>
-      <div className="lanes" role="tablist" aria-label="Lanes">
-        {view.columns.map((col) => (
-          <button key={col.id} role="tab" data-lane={col.id} data-role={col.role} aria-selected={col.id === shownLane} title={col.name} onClick={() => setPhoneLane(col.id)}>
-            <TypeGlyph type={hud.types?.[col.id]} /><span className="c">{col.count}</span><span className="nm">{col.name}</span>
-          </button>
-        ))}
-      </div>
-      <div id="cols" ref={columns} style={{ "--cols": view.columns.length } as CSSProperties}>
-        {drawBoard && view.columns.map((col) => {
-          let row = 0;
-          const target = lift?.kinds[col.id];
-          const inChain = chain ? col.buckets.flatMap((b) => b.tasks).filter((t) => chain(t.id) === "holds" || chain(t.id) === "waits").length : 0;
-          const colCls = ["col", col.id === shownLane && "on", target && target.kind !== "here" && target.kind, lift?.over === col.id && target?.kind !== "here" && "over"].filter(Boolean).join(" ");
-          return (
-            <section key={col.id} className={colCls} data-lane={col.id} data-role={col.role}>
-              <h2><TypeGlyph type={hud.types?.[col.id]} /><span className="nm" title={col.name}>{col.name}</span><span className="c">{col.count}</span>
-                {col.id === roles.working && unheldCount > 0 && (
-                  <button className={`uh${unheldOnly ? " on" : ""}`} aria-pressed={unheldOnly} title={unheldOnly ? "Show every In Progress task" : "Show only the In Progress tasks no session holds"}
-                    onClick={() => setUnheldOnly((v) => !v)}>{unheldCount} unheld</button>
-                )}
-                {inChain > 0 && <span className="cc" title={`${inChain} of this column's tasks are in the hovered task's chain`}>⛓{inChain}</span>}
-                {target && target.kind !== "here" && (
-                  <span className="hint">{target.kind === "ok" ? "drop" : target.kind === "guard" ? `guarded · ${target.skill || "refused"}` : "no transition"}</span>
-                )}
-              </h2>
-              {target?.kind === "guard" && <div className="why"><Reason text={target.reason} /></div>}
-              {col.id === roles.waiting && !lift && <HeldBy blockers={blockers} roles={roles} open={(id) => setOpen(id)} hover={setHovered} />}
-              <Viewport className="body">
-                {col.buckets.length === 0 && <div className="empty">no tasks</div>}
-                {col.buckets.map((b) => (
-                  <div key={b.milestone} className={`bucket${b.folded ? " folded" : ""}`}>
-                    <div className="bh" role="button" tabIndex={0} title={milestoneName(b.milestone)} aria-expanded={!b.folded}
-                      onClick={() => setPrefs((p) => toggleFold(p, b.milestone))} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setPrefs((p) => toggleFold(p, b.milestone)))}>
-                      <span className="tw">▾</span><span className="bn">{milestoneName(b.milestone)}</span><span className="c">{b.tasks.length}</span>
-                      <button className="hide" title="Hide this milestone" onClick={(e) => { e.stopPropagation(); setPrefs((p) => hideMilestone(p, b.milestone)); }}>hide</button>
-                    </div>
-                    {!b.folded && (b.stacks.length > 0
-                      ? b.stacks.map((s) => {
-                        const at = row++;
-                        return <ViewportRow key={s.top.id} initial={at < 12} estimate={96}>
-                          {s.members.length > 1 ? <OpenStack stack={s} card={drawCard} enabled={!lift} /> : drawCard(s.top)}
-                        </ViewportRow>;
-                      })
-                      : b.tasks.map((t) => {
-                        const at = row++;
-                        return <ViewportRow key={t.id} initial={at < 12} estimate={96}>{drawCard(t)}</ViewportRow>;
-                      }))}
-                  </div>
-                ))}
-              </Viewport>
-            </section>
-          );
-        })}
-      </div>
-      {lifted && (
-        <div ref={ghost} className="lift">
-          <Card task={lifted} now={now} names={hud.names} roles={roles} compact={compact} marks={{}} onOpen={() => {}} dismiss={() => {}} style={{ width: lift?.w }} />
-        </div>
+        </>
       )}
-      {held && heldTask && (
-        <div className="lift" style={{ left: held.rect.left, top: held.rect.top }}>
-          <Card task={heldTask} now={now} names={hud.names} roles={roles} compact={compact} marks={{}} onOpen={() => {}} dismiss={() => {}} style={{ width: held.w }} />
-        </div>
-      )}
-      </>)}
       {active && started.asking && (
-        <StartQuestion asking={started.asking} harnesses={started.harnesses} names={hud.names} canStart={starts.canStart()} pick={(change) => starts.pick(change)}
-          start={() => answer("1")} manual={() => answer("2")} cancel={() => answer("Escape")} />
+        <StartQuestion
+          asking={started.asking}
+          harnesses={started.harnesses}
+          names={hud.names}
+          canStart={starts.canStart()}
+          pick={(change) => starts.pick(change)}
+          start={() => answer("1")}
+          manual={() => answer("2")}
+          cancel={() => answer("Escape")}
+        />
       )}
-      {active && (
-        <ModalHost store={openTask} cards={cards} roles={roles} records={records} draw={drawModal} />
-      )}
+      {active && <ModalHost store={openTask} cards={cards} roles={roles} records={records} draw={drawModal} />}
       {active && archiveTask && (
-        <ArchiveDialog key={archiveDialogKey(archiveTask.id)} task={archiveTask} roles={hud.roles} lane={hud.names[archiveTask.lane] ?? archiveTask.lane} close={() => setArchiving(null)}
+        <ArchiveDialog
+          key={archiveDialogKey(archiveTask.id)}
+          task={archiveTask}
+          roles={hud.roles}
+          lane={hud.names[archiveTask.lane] ?? archiveTask.lane}
+          close={() => setArchiving(null)}
           archived={(reason) => {
             setGone((ids) => new Set(ids).add(archiveTask.id));
             setArchiving(null);
             setOpen(null);
-            setToast({ text: `${archiveTask.id} archived`, sub: reason ? "reason saved as a task comment" : "no reason given" });
-          }} />
+            setToast({
+              text: `${archiveTask.id} archived`,
+              sub: reason ? "reason saved as a task comment" : "no reason given",
+            });
+          }}
+        />
       )}
       {active && moved.asking && (
-        <WarnConfirm key={moved.asking.task.id} task={moved.asking.task} from={hud.names[moved.asking.task.lane] ?? moved.asking.task.lane} to={hud.names[moved.asking.to] ?? moved.asking.to}
-          warnings={moved.asking.warnings} busy={moved.asking.busy} refused={moved.asking.refused} cancel={() => settleWarn(false)} confirm={() => settleWarn(true)} />
+        <WarnConfirm
+          key={moved.asking.task.id}
+          task={moved.asking.task}
+          from={hud.names[moved.asking.task.lane] ?? moved.asking.task.lane}
+          to={hud.names[moved.asking.to] ?? moved.asking.to}
+          warnings={moved.asking.warnings}
+          busy={moved.asking.busy}
+          refused={moved.asking.refused}
+          cancel={() => settleWarn(false)}
+          confirm={() => settleWarn(true)}
+        />
       )}
-      {toast && <div id="ef-toast" role="status">{toast.text}<span>  ·  {toast.sub}</span></div>}
+      {toast && (
+        <div id="ef-toast" role="status">
+          {toast.text}
+          <span> · {toast.sub}</span>
+        </div>
+      )}
     </main>
   );
 }
@@ -1075,5 +2106,8 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
 const SHOWN = ["cards", "derived", "names", "roles", "types", "milestoneDone", "doneCount"] as const;
 
 /** `KanbanView`, drawn again only when a field it shows or another prop changes, so an event that moves no card draws none. */
-export const Kanban = memo(KanbanView, ({ hud: before, ...a }, { hud: after, ...b }) =>
-  SHOWN.every((k) => before[k] === after[k]) && (Object.keys(a) as (keyof typeof a)[]).every((k) => a[k] === b[k]));
+export const Kanban = memo(
+  KanbanView,
+  ({ hud: before, ...a }, { hud: after, ...b }) =>
+    SHOWN.every((k) => before[k] === after[k]) && (Object.keys(a) as (keyof typeof a)[]).every((k) => a[k] === b[k]),
+);

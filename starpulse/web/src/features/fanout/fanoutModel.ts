@@ -27,7 +27,8 @@ export interface PoolRow {
 }
 
 export function poolRows(pools: Pool[] | undefined): PoolRow[] {
-  const list = pools ?? [], labels = labelled(list.map((p) => p.name));
+  const list = pools ?? [],
+    labels = labelled(list.map((p) => p.name));
   return list.map((pool, i) => ({
     name: pool.name,
     label: labels[i],

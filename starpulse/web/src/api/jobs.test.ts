@@ -5,15 +5,54 @@ import golden from "../tests/jobsDerived.json";
 import built from "../tests/jobsRows.json";
 import type { Dag, JobRow, JobsChange, Jobs } from ".";
 
-const job = (name: string, startUrl = ""): Dag => ({ name, status: "succeeded", runId: "r", startedAt: "", finishedAt: "", schedule: [], rerun: null, steps: [], startUrl });
-const stateful = (name: string): Jobs["items"][number] => ({ ...job(name), phase: "ok", note: "", stepStatus: {}, step: "", runStartedAt: "", runCount: 0, failureShare: null });
+const job = (name: string, startUrl = ""): Dag => ({
+  name,
+  status: "succeeded",
+  runId: "r",
+  startedAt: "",
+  finishedAt: "",
+  schedule: [],
+  rerun: null,
+  steps: [],
+  startUrl,
+});
+const stateful = (name: string): Jobs["items"][number] => ({
+  ...job(name),
+  phase: "ok",
+  note: "",
+  stepStatus: {},
+  step: "",
+  runStartedAt: "",
+  runCount: 0,
+  failureShare: null,
+});
 const modelOf = (...names: string[]) => jobsData({ now: 0, dags: names.map((n) => job(n)) }).model;
 
 const sse = (...frames: [string, unknown][]) =>
-  new Response(new ReadableStream({ start(c) { for (const [event, data] of frames) c.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); c.close(); } }), { headers: { "content-type": "text/event-stream" } });
+  new Response(
+    new ReadableStream({
+      start(c) {
+        for (const [event, data] of frames)
+          c.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        c.close();
+      },
+    }),
+    { headers: { "content-type": "text/event-stream" } },
+  );
 
 describe("the jobs read", () => {
-  const listed = (over: Partial<Jobs> = {}): Jobs => ({ position: 7, items: [stateful("temporal/nightly")], total: 1, workflows: ["temporal/nightly"], tied: [], error: null, domains: [], cues: [], pools: [], ...over });
+  const listed = (over: Partial<Jobs> = {}): Jobs => ({
+    position: 7,
+    items: [stateful("temporal/nightly")],
+    total: 1,
+    workflows: ["temporal/nightly"],
+    tied: [],
+    error: null,
+    domains: [],
+    cues: [],
+    pools: [],
+    ...over,
+  });
 
   it("is one GET of /api/jobs: the position, then each job's row", async () => {
     const get = vi.fn(async () => Response.json(listed()));
@@ -24,7 +63,13 @@ describe("the jobs read", () => {
   });
 
   it("asks again for every job when the page held fewer than the server lists", async () => {
-    const get = vi.fn(async (url: string) => Response.json(url.endsWith("500") ? listed({ total: 2 }) : listed({ position: 9, items: [stateful("a/x"), stateful("a/y")], total: 2 })));
+    const get = vi.fn(async (url: string) =>
+      Response.json(
+        url.endsWith("500")
+          ? listed({ total: 2 })
+          : listed({ position: 9, items: [stateful("a/x"), stateful("a/y")], total: 2 }),
+      ),
+    );
     const jobs = await readJobs(get);
     expect(get.mock.calls.map((c) => c[0])).toEqual(["/api/jobs?limit=500", "/api/jobs?limit=2"]);
     expect(jobs).toMatchObject({ position: 9, model: { rows: [{ name: "a/x" }, { name: "a/y" }] } });
@@ -42,51 +87,109 @@ describe("the jobs read", () => {
   });
 
   it("draws each job's row from what the job states, placing it in its domain and the panes", async () => {
-    const stated = (name: string, over: object) => ({ ...stateful(name), phase: "idle", ...over }) as Jobs["items"][number];
+    const stated = (name: string, over: object) =>
+      ({ ...stateful(name), phase: "idle", ...over }) as Jobs["items"][number];
     const busy = stated("woodpecker/ci", {
-      phase: "running", note: "TASK-9 · build · attempt 2", stepStatus: { build: "running" }, schedule: ["0 * * * *"], startedAt: "2026-11-24T01:00:00Z",
-      step: "build", runStartedAt: "2026-11-25T01:00:00", runCount: 4, failureShare: 0.5,
+      phase: "running",
+      note: "TASK-9 · build · attempt 2",
+      stepStatus: { build: "running" },
+      schedule: ["0 * * * *"],
+      startedAt: "2026-11-24T01:00:00Z",
+      step: "build",
+      runStartedAt: "2026-11-25T01:00:00",
+      runCount: 4,
+      failureShare: 0.5,
     });
     const broke = stated("woodpecker/lint", { phase: "failed", finishedAt: "2026-11-24T01:05:00+00:00" });
-    const domains = [{ name: "Delivery", dags: [{ name: "woodpecker/ci" }], processes: [{ name: "CI", dags: [{ name: "woodpecker/ci" }] }] }, { name: "Ops", dags: [{ name: "woodpecker/lint" }] }];
+    const domains = [
+      {
+        name: "Delivery",
+        dags: [{ name: "woodpecker/ci" }],
+        processes: [{ name: "CI", dags: [{ name: "woodpecker/ci" }] }],
+      },
+      { name: "Ops", dags: [{ name: "woodpecker/lint" }] },
+    ];
 
-    const { model } = (await readJobs(async () => Response.json(listed({ items: [busy, broke, stated("runs/never", {})], total: 3, domains }))))!;
+    const { model } = (await readJobs(async () =>
+      Response.json(listed({ items: [busy, broke, stated("runs/never", {})], total: 3, domains })),
+    ))!;
 
     const [ci, lint, idle] = model.rows;
-    expect([ci.domain, ci.process, ci.group, ci.phase, ci.note, ci.steps]).toEqual(["Delivery", "CI", "woodpecker", "running", "TASK-9 · build · attempt 2", { build: "running" }]);
-    expect([ci.startedAt, ci.step, ci.facts.schedule, ci.facts.runCount, ci.facts.failureShare]).toEqual([Date.parse("2026-11-25T01:00:00Z") / 1000, "build", "0 * * * *", 4, 0.5]);
-    expect([lint.domain, lint.process, lint.finishedAt, lint.facts.schedule]).toEqual(["Ops", null, Date.parse("2026-11-24T01:05:00Z") / 1000, "manual"]);
+    expect([ci.domain, ci.process, ci.group, ci.phase, ci.note, ci.steps]).toEqual([
+      "Delivery",
+      "CI",
+      "woodpecker",
+      "running",
+      "TASK-9 · build · attempt 2",
+      { build: "running" },
+    ]);
+    expect([ci.startedAt, ci.step, ci.facts.schedule, ci.facts.runCount, ci.facts.failureShare]).toEqual([
+      Date.parse("2026-11-25T01:00:00Z") / 1000,
+      "build",
+      "0 * * * *",
+      4,
+      0.5,
+    ]);
+    expect([lint.domain, lint.process, lint.finishedAt, lint.facts.schedule]).toEqual([
+      "Ops",
+      null,
+      Date.parse("2026-11-24T01:05:00Z") / 1000,
+      "manual",
+    ]);
     expect([idle.domain, idle.startedAt, idle.finishedAt, idle.step]).toEqual(["Other", 0, 0, ""]);
     expect(model.panes).toEqual({ processing: ["woodpecker/ci"], idle: ["runs/never", "woodpecker/lint"] });
-    expect(model.domainCounts).toEqual([{ domain: "Delivery", count: 1 }, { domain: "Ops", count: 1 }, { domain: "Other", count: 1 }]);
+    expect(model.domainCounts).toEqual([
+      { domain: "Delivery", count: 1 },
+      { domain: "Ops", count: 1 },
+      { domain: "Other", count: 1 },
+    ]);
   });
 
   it("builds from listed jobs the rows the server's stream sends for them", async () => {
     const items = built.jobs as unknown as Jobs["items"];
-    const { model } = (await readJobs(async () => Response.json(listed({ items, total: items.length, domains: built.domains }))))!;
+    const { model } = (await readJobs(async () =>
+      Response.json(listed({ items, total: items.length, domains: built.domains })),
+    ))!;
     expect(model.rows.map((row) => ({ ...row, job: undefined }))).toEqual(built.rows);
   });
 });
 
 describe("the jobs event stream", () => {
   it("opens GET /api/jobs from the position the read returned and hands over the rows of each change", async () => {
-    const changeOf = (error: string | null, ...names: string[]): JobsChange => ({ position: 8, rows: modelOf(...names).rows, pools: [], error });
+    const changeOf = (error: string | null, ...names: string[]): JobsChange => ({
+      position: 8,
+      rows: modelOf(...names).rows,
+      pools: [],
+      error,
+    });
     const post = vi.fn(async () => sse(["next", changeOf(null, "a")], ["next", changeOf("x: refused", "a", "b")]));
     const seen: [string[], string | null][] = [];
-    const ended = new Promise<string>((done) => followJobs(7, { jobs: (c) => seen.push([c.rows.map((r) => r.name), c.error]), end: done }, post));
+    const ended = new Promise<string>((done) =>
+      followJobs(7, { jobs: (c) => seen.push([c.rows.map((r) => r.name), c.error]), end: done }, post),
+    );
     expect(await ended).toBe("closed");
-    expect(post.mock.calls[0]).toEqual(["/api/jobs?from=7", { headers: { accept: "text/event-stream" }, signal: expect.any(AbortSignal) }]);
-    expect(seen).toEqual([[["a"], null], [["a", "b"], "x: refused"]]);
+    expect(post.mock.calls[0]).toEqual([
+      "/api/jobs?from=7",
+      { headers: { accept: "text/event-stream" }, signal: expect.any(AbortSignal) },
+    ]);
+    expect(seen).toEqual([
+      [["a"], null],
+      [["a", "b"], "x: refused"],
+    ]);
   });
 
   it("says reread when the position is no longer held", async () => {
-    const ended = new Promise<string>((done) => followJobs(1, { jobs: () => {}, end: done }, async () => new Response("{}", { status: 410 })));
+    const ended = new Promise<string>((done) =>
+      followJobs(1, { jobs: () => {}, end: done }, async () => new Response("{}", { status: 410 })),
+    );
     expect(await ended).toBe("reread");
   });
 
   it("stops handing over once closed", async () => {
     const seen: unknown[] = [];
-    const run = followJobs(1, { jobs: (c) => seen.push(c), end: () => {} }, async () => sse(["next", { position: 2, rows: [], pools: [], error: null }]));
+    const run = followJobs(1, { jobs: (c) => seen.push(c), end: () => {} }, async () =>
+      sse(["next", { position: 2, rows: [], pools: [], error: null }]),
+    );
     run.close();
     await new Promise((r) => setTimeout(r, 20));
     expect(seen).toEqual([]);
@@ -94,7 +197,14 @@ describe("the jobs event stream", () => {
 
   it("cancels its body when a frame does not parse, and ends the follow as closed", async () => {
     let cancelled = false;
-    const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("event: next\ndata: {oops\n\n")); }, cancel() { cancelled = true; } });
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode("event: next\ndata: {oops\n\n"));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
     const ended = await new Promise((end) => followJobs(1, { jobs: () => {}, end }, async () => new Response(body)));
     expect(ended).toBe("closed");
     expect(cancelled).toBe(true);
@@ -109,12 +219,28 @@ describe("the Jobs model a change leaves", () => {
   });
 
   it("is the model a fresh read answers, after each change of a scripted run of changes is folded in", () => {
-    const row = (name: string, phase: JobRow["phase"], startedAt = 0): JobRow => ({ ...rows[0], name, group: name.split("/")[0], phase, startedAt });
+    const row = (name: string, phase: JobRow["phase"], startedAt = 0): JobRow => ({
+      ...rows[0],
+      name,
+      group: name.split("/")[0],
+      phase,
+      startedAt,
+    });
     const start = { ...modelOf("runs/a", "woodpecker/b"), pools: [] };
     const script: JobsChange[] = [
       { position: 1, rows: [row("runs/a", "running", 5)], pools: [], error: null },
-      { position: 2, rows: [row("runs/c", "ok")], pools: [{ name: "runs/default", cap: 2, running: 1, queued: 0 }], error: null },
-      { position: 3, rows: [row("runs/a", "ok"), row("woodpecker/b", "queued")], pools: [], error: "woodpecker: refused" },
+      {
+        position: 2,
+        rows: [row("runs/c", "ok")],
+        pools: [{ name: "runs/default", cap: 2, running: 1, queued: 0 }],
+        error: null,
+      },
+      {
+        position: 3,
+        rows: [row("runs/a", "ok"), row("woodpecker/b", "queued")],
+        pools: [],
+        error: "woodpecker: refused",
+      },
     ];
     const kept = (all: JobRow[]) => all.map((r) => [r.name, r.phase]);
 
@@ -122,7 +248,13 @@ describe("the Jobs model a change leaves", () => {
 
     const finalRows = [row("runs/a", "ok"), row("woodpecker/b", "queued"), row("runs/c", "ok")];
     expect(kept(folded.rows)).toEqual(kept(finalRows));
-    expect(folded).toEqual({ ...start, rows: finalRows, ...jobsDerived(finalRows), pools: [], error: "woodpecker: refused" });
+    expect(folded).toEqual({
+      ...start,
+      rows: finalRows,
+      ...jobsDerived(finalRows),
+      pools: [],
+      error: "woodpecker: refused",
+    });
     expect(folded.panes).toEqual({ processing: ["woodpecker/b"], idle: ["runs/a", "runs/c"] });
   });
 });

@@ -6,7 +6,8 @@ afterEach(() => vi.useRealTimers());
 
 describe("work split into tasks", () => {
   it("builds and applies in two later tasks, none in the caller's", () => {
-    const log: string[] = [], later = staged();
+    const log: string[] = [],
+      later = staged();
 
     later(() => (log.push("build"), () => log.push("apply")));
     expect(log).toEqual([]);
@@ -18,7 +19,8 @@ describe("work split into tasks", () => {
   });
 
   it("drops an older chain a newer call overtakes, before and between its tasks", () => {
-    const log: string[] = [], later = staged();
+    const log: string[] = [],
+      later = staged();
 
     later(() => (log.push("build 1"), () => log.push("apply 1")));
     later(() => (log.push("build 2"), () => log.push("apply 2")));
@@ -30,7 +32,8 @@ describe("work split into tasks", () => {
   });
 
   it("runs nothing once cancelled", () => {
-    const run = vi.fn(), later = staged();
+    const run = vi.fn(),
+      later = staged();
 
     later(() => run);
     later.cancel();

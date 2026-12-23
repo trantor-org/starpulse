@@ -8,7 +8,12 @@ import { ADMIN_DEFAULTS } from "../features/admin/adminPrefs";
 import { BoardKeepStore } from "../features/admin/boardKeep";
 import { jobsData } from "../tests/jobsFixtures";
 
-const stream = vi.hoisted(() => ({ opened: [] as unknown[], snapshot: null as null | ((s: Snapshot) => void), close: vi.fn(), wantJobs: vi.fn() }));
+const stream = vi.hoisted(() => ({
+  opened: [] as unknown[],
+  snapshot: null as null | ((s: Snapshot) => void),
+  close: vi.fn(),
+  wantJobs: vi.fn(),
+}));
 vi.mock("../api/stream", async (original) => ({
   ...(await original<typeof import("../api/stream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void }, _post: unknown, _watch: unknown, view: unknown) => {
@@ -18,18 +23,56 @@ vi.mock("../api/stream", async (original) => ({
   },
 }));
 
-const machine = held({ states: ["ready", "in_progress"].map((id, i) => ({ id, name: id, initial: i === 0, final: false })), transitions: [] });
+const machine = held({
+  states: ["ready", "in_progress"].map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
+  transitions: [],
+});
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
 const snap = (jobsRead?: boolean): Snapshot => ({
   graphs: ["board"],
   flows: [{ name: "board", agents: [task("TASK-1", "ready")], machine }],
-  dags: [{ name: "temporal/deliver", status: "succeeded", runId: "r1", startedAt: "", finishedAt: "2026-10-11T00:00:00Z", schedule: [], rerun: null, startUrl: "", steps: [] }],
+  dags: [
+    {
+      name: "temporal/deliver",
+      status: "succeeded",
+      runId: "r1",
+      startedAt: "",
+      finishedAt: "2026-10-11T00:00:00Z",
+      schedule: [],
+      rerun: null,
+      startUrl: "",
+      steps: [],
+    },
+  ],
   domains: [{ name: "Delivery", dags: [{ name: "temporal/deliver" }] }],
   cues: [],
   settled: {},
   error: null,
   now: 1_700_000_000,
-  ...(jobsRead === undefined ? {} : { jobsRead, ...(jobsRead && { jobs: jobsData({ now: 0, dags: [{ name: "temporal/deliver", status: "succeeded", runId: "r1", startedAt: "", finishedAt: "2026-10-11T00:00:00Z", schedule: [], rerun: null, startUrl: "", steps: [] }], domains: [{ name: "Delivery", dags: [{ name: "temporal/deliver" }] }] }).model }) }),
+  ...(jobsRead === undefined
+    ? {}
+    : {
+        jobsRead,
+        ...(jobsRead && {
+          jobs: jobsData({
+            now: 0,
+            dags: [
+              {
+                name: "temporal/deliver",
+                status: "succeeded",
+                runId: "r1",
+                startedAt: "",
+                finishedAt: "2026-10-11T00:00:00Z",
+                schedule: [],
+                rerun: null,
+                startUrl: "",
+                steps: [],
+              },
+            ],
+            domains: [{ name: "Delivery", dags: [{ name: "temporal/deliver" }] }],
+          }).model,
+        }),
+      }),
 });
 
 beforeEach(() => {

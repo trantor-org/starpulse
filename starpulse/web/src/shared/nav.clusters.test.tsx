@@ -24,7 +24,10 @@ vi.mock("../render/renderer", async (original) => ({
 let host: HTMLDivElement, root: Root;
 const q = (sel: string) => host.querySelector<HTMLElement>(sel);
 const views = () => [...host.querySelectorAll<HTMLElement>("#nav section.views:not(.admin-sec) .node")];
-const settle = () => act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r)); });
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r));
+  });
 
 const start = async (search: string) => {
   history.replaceState(null, "", `/${search}`);
@@ -35,13 +38,28 @@ const start = async (search: string) => {
   root = createRoot(host);
   performance.mark(BOARD_DRAWN); // a page past its first frame: the navigator is filled
   await act(async () => root.render(<App />));
-  act(() => stores[0].set({ tree: { states: ["ready"], subs: {}, children: {} }, roles: LIFECYCLE_ROLES, cards: [card("TASK-12", "ready")] }));
+  act(() =>
+    stores[0].set({
+      tree: { states: ["ready"], subs: {}, children: {} },
+      roles: LIFECYCLE_ROLES,
+      cards: [card("TASK-12", "ready")],
+    }),
+  );
   await settle();
 };
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/tasks?limit=250" ? new Response(JSON.stringify(tasksPage()), { status: 200 }) : url.startsWith("/api/tasks/") ? new Response(JSON.stringify(detailOf(record)), { status: 200 }) : new Response("{}", { status: 200 }))));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url === "/api/tasks?limit=250"
+        ? new Response(JSON.stringify(tasksPage()), { status: 200 })
+        : url.startsWith("/api/tasks/")
+          ? new Response(JSON.stringify(detailOf(record)), { status: 200 })
+          : new Response("{}", { status: 200 }),
+    ),
+  );
   localStorage.clear();
   stores.length = 0;
 });
@@ -94,21 +112,37 @@ describe("the Clusters view's navigator", () => {
     await settle();
 
     expect(q("#q")).toBeNull();
-    expect([...host.querySelectorAll("#nav .leaderboard .lb-row .id")].map((e) => e.textContent)).toEqual(["TASK-10", "TASK-11", "TASK-20"]);
+    expect([...host.querySelectorAll("#nav .leaderboard .lb-row .id")].map((e) => e.textContent)).toEqual([
+      "TASK-10",
+      "TASK-11",
+      "TASK-20",
+    ]);
     expect(q("#rail")).toBeNull();
     expect(host.textContent).not.toContain("Open incidents");
   });
 
   it("lights a hovered row's chain in the chart", async () => {
     await start("?view=clusters");
-    await act(async () => void host.querySelectorAll("#nav .lb-row")[1].dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
+    await act(
+      async () =>
+        void host.querySelectorAll("#nav .lb-row")[1].dispatchEvent(new PointerEvent("pointerover", { bubbles: true })),
+    );
 
-    expect([...host.querySelectorAll('#cl .star.hot')].map((e) => e.getAttribute("data-id"))).toEqual(["TASK-11"]);
+    expect([...host.querySelectorAll("#cl .star.hot")].map((e) => e.getAttribute("data-id"))).toEqual(["TASK-11"]);
   });
 
   it("removes an incident's sector when its owner closes while drawn", async () => {
     const tasks = sseBody();
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/tasks?limit=250" ? Response.json(tasksPage()) : url.startsWith("/api/tasks?from=") ? tasks.response : new Response("{}", { status: 200 }))));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === "/api/tasks?limit=250"
+          ? Response.json(tasksPage())
+          : url.startsWith("/api/tasks?from=")
+            ? tasks.response
+            : new Response("{}", { status: 200 }),
+      ),
+    );
     await start("?view=clusters");
     act(() => stores[0].set({ cards: [card("TASK-20", "review", { labels: ["incident"] })] }));
     await settle();
@@ -116,7 +150,14 @@ describe("the Clusters view's navigator", () => {
 
     // the owner closes: the Board's stream moves its card, and the Tasks stream shows the chart a state change, which it derives again
     act(() => stores[0].set({ cards: [card("TASK-20", LIFECYCLE_ROLES.done!, { labels: ["incident"] })] }));
-    await act(async () => tasks.send({ position: 2, id: "TASK-20", event: null, card: listed("TASK-20", { state: LIFECYCLE_ROLES.done! }) }));
+    await act(async () =>
+      tasks.send({
+        position: 2,
+        id: "TASK-20",
+        event: null,
+        card: listed("TASK-20", { state: LIFECYCLE_ROLES.done! }),
+      }),
+    );
     await settle();
 
     expect(q('#cl .star[data-id="TASK-20"]')).toBeNull();

@@ -69,7 +69,8 @@ describe("wheelFactor", () => {
 
 describe("refitView", () => {
   const level = { w: 2400, h: 400, box: [0, 0, 2400, 400] as [number, number, number, number] };
-  const open = fitLevel(level, 1420, 1000), folded = fitLevel(level, 1618, 1000);
+  const open = fitLevel(level, 1420, 1000),
+    folded = fitLevel(level, 1618, 1000);
 
   it("moves a view sitting at the fit to the new fit, whether the canvas widened or narrowed", () => {
     expect(refitView(open, open, folded)).toEqual(folded);

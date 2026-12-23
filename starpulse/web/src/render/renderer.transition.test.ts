@@ -27,12 +27,24 @@ vi.mock("./fonts", () => ({ loadFonts: () => Promise.resolve(), loadLateFonts: (
 const NOW = 1_700_000_000;
 const machine = held({
   states: ["ready", "review", "done"].map((id, i) => ({ id, name: id, initial: i === 0, final: id === "done" })),
-  transitions: [{ source: "ready", target: "review", event: "PR_OPENED" }, { source: "review", target: "done", event: "MERGED" }],
+  transitions: [
+    { source: "ready", target: "review", event: "PR_OPENED" },
+    { source: "review", target: "done", event: "MERGED" },
+  ],
   writers: { MERGED: [{ actor: "ci/apply", trigger: "schedule" }] },
   dagActors: ["ci/apply"],
 });
 const apply: Dag = {
-  name: "ci/apply", status: "succeeded", runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", pool: "ci/main", steps: [],
+  name: "ci/apply",
+  status: "succeeded",
+  runId: "",
+  startedAt: "",
+  finishedAt: "",
+  schedule: [],
+  rerun: null,
+  startUrl: "",
+  pool: "ci/main",
+  steps: [],
 };
 const snap = laidOut({
   graphs: ["board"],
@@ -84,7 +96,9 @@ describe("a click on what the Board only names", () => {
   /** The Board drawn from `snap`, with a way to read it, hover a screen point and click one. */
   async function drawn() {
     const { renderer } = await import("./renderer");
-    const cv = document.getElementById("c") as HTMLCanvasElement, tip = document.getElementById("tip")!, panel = document.getElementById("panel")!;
+    const cv = document.getElementById("c") as HTMLCanvasElement,
+      tip = document.getElementById("tip")!,
+      panel = document.getElementById("panel")!;
     stubContext(cv);
     const r = renderer(cv, new HudStore(), { tip, panel });
     r.start();
@@ -92,7 +106,12 @@ describe("a click on what the Board only names", () => {
     push.snapshot!(snap);
     await vi.advanceTimersByTimeAsync(2000);
     const probe = () => (window as unknown as { flowProbe: () => Probe }).flowProbe();
-    const pointer = (at: { x: number; y: number }) => ({ clientX: at.x + cv.getBoundingClientRect().left, clientY: at.y, button: 0, bubbles: true });
+    const pointer = (at: { x: number; y: number }) => ({
+      clientX: at.x + cv.getBoundingClientRect().left,
+      clientY: at.y,
+      button: 0,
+      bubbles: true,
+    });
     const hover = async (at: { x: number; y: number }) => {
       cv.dispatchEvent(new MouseEvent("mousemove", pointer(at)));
       await vi.advanceTimersByTimeAsync(500);
@@ -122,8 +141,13 @@ describe("a click on what the Board only names", () => {
 
   it("names a hangar's DAGs and their status on hover, offers no click and stays on the Board when clicked", async () => {
     const { r, panel, probe, hover, click } = await drawn();
-    const [hangar] = push.ties!.pivots, state = probe().states.find((s) => s.id === hangar.state)!, k = probe().fit;
-    const name = { x: state.x + ((hangar.box[0] + hangar.box[2]) / 2 - hangar.c.x) * k, y: state.y + ((hangar.box[1] + hangar.box[3]) / 2 - hangar.c.y) * k };
+    const [hangar] = push.ties!.pivots,
+      state = probe().states.find((s) => s.id === hangar.state)!,
+      k = probe().fit;
+    const name = {
+      x: state.x + ((hangar.box[0] + hangar.box[2]) / 2 - hangar.c.x) * k,
+      y: state.y + ((hangar.box[1] + hangar.box[3]) / 2 - hangar.c.y) * k,
+    };
 
     const card = await hover(name);
     expect(card).toContain("DAGs that act on");

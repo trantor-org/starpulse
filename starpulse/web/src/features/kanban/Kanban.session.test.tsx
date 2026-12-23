@@ -17,7 +17,20 @@ let host: HTMLDivElement, root: Root;
 const draw = (cards: KanbanTask[]) => {
   const hud = { cards, names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
   const moves = new MoveStore(async () => ({ ok: true }) as never);
-  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} onQuery={() => {}} />));
+  act(() =>
+    root.render(
+      <Kanban
+        hud={hud}
+        moves={moves}
+        starts={new StartStore((async () => ({})) as never, moves)}
+        compact={false}
+        starMap={() => {}}
+        searchSlot={null}
+        outlineSlot={null}
+        onQuery={() => {}}
+      />,
+    ),
+  );
 };
 const turn = (agoS: number) => new Date((NOW - agoS) * 1000).toISOString();
 const sess = (id: string) => host.querySelector<HTMLElement>(`.card[data-id=${id}] .who.sess`);
@@ -29,8 +42,14 @@ beforeEach(() => {
 describe("a working card's session activity", () => {
   it("draws how long an idle session has sat idle, a distinct unknown, and nothing while it works", () => {
     draw([
-      card("TASK-1", "in_progress", { assignee: "@agent-a", sessionActivity: { state: "idle", last_turn_at: turn(9 * 3600) } }),
-      card("TASK-2", "in_progress", { assignee: "@agent-b", sessionActivity: { state: "working", last_turn_at: turn(5) } }),
+      card("TASK-1", "in_progress", {
+        assignee: "@agent-a",
+        sessionActivity: { state: "idle", last_turn_at: turn(9 * 3600) },
+      }),
+      card("TASK-2", "in_progress", {
+        assignee: "@agent-b",
+        sessionActivity: { state: "working", last_turn_at: turn(5) },
+      }),
       card("TASK-3", "in_progress", { assignee: "@agent-c", sessionActivity: { state: "unknown" } }),
       card("TASK-4", "in_progress", { assignee: "@agent-d" }),
     ]);
@@ -43,10 +62,25 @@ describe("a working card's session activity", () => {
 
   it("draws the event a task awaits in place of idle or unknown, never over a working session", () => {
     draw([
-      card("TASK-1", "in_progress", { assignee: "@agent-a", sessionActivity: { state: "idle", last_turn_at: turn(60) }, awaiting: { event: "checks", pr: 7 } }),
-      card("TASK-2", "in_progress", { assignee: "@agent-b", sessionActivity: { state: "unknown" }, awaiting: { event: "deliver machine" } }),
-      card("TASK-3", "in_progress", { assignee: "@agent-c", sessionActivity: { state: "working", last_turn_at: turn(5) }, awaiting: { event: "checks", pr: 7 } }),
-      card("TASK-4", "in_progress", { assignee: "@agent-d", sessionActivity: { state: "idle", last_turn_at: turn(120) } }),
+      card("TASK-1", "in_progress", {
+        assignee: "@agent-a",
+        sessionActivity: { state: "idle", last_turn_at: turn(60) },
+        awaiting: { event: "checks", pr: 7 },
+      }),
+      card("TASK-2", "in_progress", {
+        assignee: "@agent-b",
+        sessionActivity: { state: "unknown" },
+        awaiting: { event: "deliver machine" },
+      }),
+      card("TASK-3", "in_progress", {
+        assignee: "@agent-c",
+        sessionActivity: { state: "working", last_turn_at: turn(5) },
+        awaiting: { event: "checks", pr: 7 },
+      }),
+      card("TASK-4", "in_progress", {
+        assignee: "@agent-d",
+        sessionActivity: { state: "idle", last_turn_at: turn(120) },
+      }),
     ]);
 
     expect(sess("TASK-1")?.textContent).toBe("awaiting checks on #7");

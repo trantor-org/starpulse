@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN, DISTINCT, REFUSE_DE, ROLES, SLATE, WARN_DE, bgRefusal, build, closest, fromBase16, rampFrom, resolve } from "./scheme";
+import {
+  BUILTIN,
+  DISTINCT,
+  REFUSE_DE,
+  ROLES,
+  SLATE,
+  WARN_DE,
+  bgRefusal,
+  build,
+  closest,
+  fromBase16,
+  rampFrom,
+  resolve,
+} from "./scheme";
 import { hex, lch } from "./color";
 
 const HEX = /^#[0-9a-f]{6}$/;
@@ -55,9 +68,17 @@ base17: "ff88ff"
 
 describe("built-in packs", () => {
   it("ships the nine packs and Slate", () => {
-    expect(Object.keys(BUILTIN).sort()).toEqual(
-      ["catppuccin", "everforest", "flexoki", "gruvbox", "nord", "rosepine", "solarized", "starpulse", "tokyonight"],
-    );
+    expect(Object.keys(BUILTIN).sort()).toEqual([
+      "catppuccin",
+      "everforest",
+      "flexoki",
+      "gruvbox",
+      "nord",
+      "rosepine",
+      "solarized",
+      "starpulse",
+      "tokyonight",
+    ]);
     expect(Object.keys(SLATE).length).toBe(9);
   });
 
@@ -102,12 +123,13 @@ describe("fromBase16", () => {
   });
 
   it("refuses a file that is not a base16 or base24 scheme", () => {
-    expect(() => fromBase16("name: nothing\nbase00: \"000000\"")).toThrow(/Not a base16 or base24 scheme/);
+    expect(() => fromBase16('name: nothing\nbase00: "000000"')).toThrow(/Not a base16 or base24 scheme/);
   });
 });
 
 describe("the dE gate", () => {
-  const spread = () => Object.fromEntries(DISTINCT.map((k, i) => [k, hex([0.7, 0.14, i * 40])])) as Record<string, string>;
+  const spread = () =>
+    Object.fromEntries(DISTINCT.map((k, i) => [k, hex([0.7, 0.14, i * 40])])) as Record<string, string>;
 
   it("refuses two statuses closer than REFUSE_DE", () => {
     const t = spread();

@@ -15,30 +15,58 @@ import { mount } from "../../tests/mount";
 const drawn: string[] = [];
 vi.mock("./start", async (actual) => {
   const start = await actual<typeof import("./start")>();
-  return { ...start, startLane: vi.fn((...a: Parameters<typeof start.startLane>) => (drawn.push("card"), start.startLane(...a))) };
+  return {
+    ...start,
+    startLane: vi.fn((...a: Parameters<typeof start.startLane>) => (drawn.push("card"), start.startLane(...a))),
+  };
 });
 vi.mock("../../host/derive", async (actual) => {
   const model = await actual<typeof import("../../host/derive")>();
-  return { ...model, layout: vi.fn((...a: Parameters<typeof model.layout>) => (drawn.push("layout"), model.layout(...a))) };
+  return {
+    ...model,
+    layout: vi.fn((...a: Parameters<typeof model.layout>) => (drawn.push("layout"), model.layout(...a))),
+  };
 });
 vi.mock("./TaskView", async (actual) => {
   const view = await actual<typeof import("./TaskView")>();
-  return { ...view, TaskView: vi.fn((...a: Parameters<typeof view.TaskView>) => (drawn.push("modal"), view.TaskView(...a))) };
+  return {
+    ...view,
+    TaskView: vi.fn((...a: Parameters<typeof view.TaskView>) => (drawn.push("modal"), view.TaskView(...a))),
+  };
 });
 
-const hud = { cards: [card("TASK-1"), card("TASK-2"), card("TASK-3")], names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
+const hud = {
+  cards: [card("TASK-1"), card("TASK-2"), card("TASK-3")],
+  names: {},
+  roles: LIFECYCLE_ROLES,
+} as unknown as HudState;
 
 let host: HTMLDivElement, root: Root;
 const draw = (search: string, state: HudState = hud) => {
   history.replaceState(null, "", `/${search}`);
   const moves = new MoveStore(async () => ({ ok: true }) as never);
-  act(() => root.render(<Kanban hud={state} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+  act(() =>
+    root.render(
+      <Kanban
+        hud={state}
+        moves={moves}
+        starts={new StartStore((async () => ({})) as never, moves)}
+        compact={false}
+        starMap={() => {}}
+        searchSlot={null}
+        outlineSlot={null}
+      />,
+    ),
+  );
 };
 
 beforeEach(() => {
   localStorage.clear();
   drawn.length = 0;
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })),
+  );
   ({ host, root } = mount(null));
 });
 afterEach(() => {
@@ -86,12 +114,30 @@ describe("a Kanban opened on a direct task link", () => {
     expect(drawn.includes("card")).toBe(true);
   });
 
-  const record = { title: "An older task", status: "Done", priority: "", labels: [], milestone: "m-1", dependencies: [], description: "", plan: "", notes: "", acceptanceCriteria: [], definitionOfDone: [] };
+  const record = {
+    title: "An older task",
+    status: "Done",
+    priority: "",
+    labels: [],
+    milestone: "m-1",
+    dependencies: [],
+    description: "",
+    plan: "",
+    notes: "",
+    acceptanceCriteria: [],
+    definitionOfDone: [],
+  };
   const answering = async (answer: object | null) => {
-    const fetcher = vi.fn(async (_url: string) => ({ ok: answer !== null, status: answer ? 200 : 404, json: async () => wholeOf(detailOf(answer ?? {})) }));
+    const fetcher = vi.fn(async (_url: string) => ({
+      ok: answer !== null,
+      status: answer ? 200 : 404,
+      json: async () => wholeOf(detailOf(answer ?? {})),
+    }));
     vi.stubGlobal("fetch", fetcher);
     draw("?view=kanban&task=TASK-9");
-    await act(async () => { await new Promise((done) => setTimeout(done)); });
+    await act(async () => {
+      await new Promise((done) => setTimeout(done));
+    });
     return fetcher.mock.calls.map(([url]) => url);
   };
 
@@ -105,7 +151,9 @@ describe("a Kanban opened on a direct task link", () => {
     const asked = await answering({ ...record, description: "the Detail's description" });
     expect(host.querySelector("[role=dialog]")?.getAttribute("aria-busy")).toBe("false");
     expect(host.querySelector(".mh")?.textContent).toContain("the Detail's description");
-    expect(asked.filter((url) => /^\/(api\/(tasks|milestones|docs)|graphql)/.test(url))).toEqual(["/api/tasks/TASK-9/record"]);
+    expect(asked.filter((url) => /^\/(api\/(tasks|milestones|docs)|graphql)/.test(url))).toEqual([
+      "/api/tasks/TASK-9/record",
+    ]);
   });
 
   it("opens nothing for an id the board has no record of", async () => {

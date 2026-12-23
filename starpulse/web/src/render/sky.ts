@@ -5,7 +5,25 @@ import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
 import { boardRoles } from "./palette";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
-import type { BoardLevel, Cue, Dag, FlowSnapshot, HarnessSession, JobsModel, OutlineRow, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, TiedJob, Writer } from "../api";
+import type {
+  BoardLevel,
+  Cue,
+  Dag,
+  FlowSnapshot,
+  HarnessSession,
+  JobsModel,
+  OutlineRow,
+  Pool,
+  ProgressModel,
+  Pull,
+  RawTask,
+  Roles,
+  ReviewLevel,
+  Settled,
+  Snapshot,
+  TiedJob,
+  Writer,
+} from "../api";
 
 /** Seconds one move takes to cross its path, the arrival rings, and a finished DAG's flare. */
 export const TRAVEL = 3;
@@ -86,7 +104,19 @@ const EMPTY: FlowSnapshot = { name: "board", machine: { states: [], transitions:
 /** A machine's task with what the Board knows of it (title, model, effort, labels, dependencies, pull requests) laid over the machine's own place for it. */
 const joined = (a: RawTask, board: Map<string, RawTask>): RawTask => {
   const b = board.get(a.task ?? a.id);
-  return b ? { ...a, title: b.title, model: b.model || a.model, effort: b.effort, labels: b.labels, dependencies: b.dependencies, incident_parks: b.incident_parks, prs: b.prs, runs: b.runs } : a;
+  return b
+    ? {
+        ...a,
+        title: b.title,
+        model: b.model || a.model,
+        effort: b.effort,
+        labels: b.labels,
+        dependencies: b.dependencies,
+        incident_parks: b.incident_parks,
+        prs: b.prs,
+        runs: b.runs,
+      }
+    : a;
 };
 
 /**
@@ -95,7 +125,11 @@ const joined = (a: RawTask, board: Map<string, RawTask>): RawTask => {
  */
 export function hosted(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string, host?: string): RawTask[] {
   const agents = sky.flows[flow]?.agents ?? [];
-  if (host === undefined || (flow !== "ci" && Object.values(sky.tree.subs).filter((fs) => fs.includes(flow)).length < 2)) return agents;
+  if (
+    host === undefined ||
+    (flow !== "ci" && Object.values(sky.tree.subs).filter((fs) => fs.includes(flow)).length < 2)
+  )
+    return agents;
   const state = boardStates(sky.board);
   return agents.filter((a) => state.get(a.task ?? a.id) === host);
 }
@@ -114,7 +148,8 @@ function boardStates(board: FlowSnapshot): Map<string, string> {
 }
 
 /** Local midnight today, in epoch seconds. */
-export const midnight = (now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
+export const midnight = (now = new Date()) =>
+  new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
 
 /** A Board state tasks enter the Board through: its initial state. */
 export const entry = (s: { initial: boolean }) => s.initial;
@@ -124,14 +159,27 @@ export const daily = (s: { initial: boolean; final: boolean; role?: string | nul
 
 /** The tasks created since `since` on each starting state, and those settled since then on the terminal state each settled in. */
 function arrivals(board: FlowSnapshot, settled: Record<string, Settled>, since: number): Record<string, RawTask[]> {
-  const out: Record<string, RawTask[]> = {}, dot = (id: string, { title, model, effort }: { title: string; model: string; effort?: string }, state: string): RawTask => ({ id, title, model, effort, state, today: true });
+  const out: Record<string, RawTask[]> = {},
+    dot = (
+      id: string,
+      { title, model, effort }: { title: string; model: string; effort?: string },
+      state: string,
+    ): RawTask => ({ id, title, model, effort, state, today: true });
   const settledDots = Object.entries(settled);
   for (const s of board.machine.states.filter(daily)) {
     const list = s.initial
-      ? [...board.agents.filter((a) => (a.created ?? -Infinity) >= since).map((a) => dot(a.id, a, s.id)),
-          ...settledDots.filter(([, e]) => (e.created ?? -Infinity) >= since).map(([id, e]) => dot(id, e, s.id))]
-      : [...board.agents.filter((a) => a.state === s.id && (a.entered ?? -Infinity) >= since).map((a) => dot(a.id, a, s.id)),
-          ...settledDots.filter(([, e]) => e.state === s.id && (e.at ?? -Infinity) >= since).map(([id, e]) => dot(id, e, s.id))];
+      ? [
+          ...board.agents.filter((a) => (a.created ?? -Infinity) >= since).map((a) => dot(a.id, a, s.id)),
+          ...settledDots.filter(([, e]) => (e.created ?? -Infinity) >= since).map(([id, e]) => dot(id, e, s.id)),
+        ]
+      : [
+          ...board.agents
+            .filter((a) => a.state === s.id && (a.entered ?? -Infinity) >= since)
+            .map((a) => dot(a.id, a, s.id)),
+          ...settledDots
+            .filter(([, e]) => e.state === s.id && (e.at ?? -Infinity) >= since)
+            .map(([id, e]) => dot(id, e, s.id)),
+        ];
     if (list.length) out[s.id] = list;
   }
   return out;
@@ -158,15 +206,25 @@ export function newestByTask(agents: Iterable<RawTask>): Map<string, RawTask> {
 }
 
 /** A task's rows down the phase machines declared from `root`: its newest row in `root`, then in the newest machine linked on that row's state and so on down, never a machine already on the way or `root` again. `root` records only some phase moves, so a task whose row there names no phase with a row (or has none) takes whichever phase holds its newest row; null for a task with no row anywhere. */
-export function descend(flows: Sky["flows"], id: string, root: string): { chain: string[]; machine: string; row: RawTask } | null {
-  const newest = (machine: string) => (flows[machine] ? newestRows(flows[machine]).get(id) ?? null : null);
+export function descend(
+  flows: Sky["flows"],
+  id: string,
+  root: string,
+): { chain: string[]; machine: string; row: RawTask } | null {
+  const newest = (machine: string) => (flows[machine] ? (newestRows(flows[machine]).get(id) ?? null) : null);
   const chain: string[] = [];
   const down = (from: string, at?: RawTask | null) => {
-    const links = (flows[from]?.machine.submachines ?? []).filter((l) => (!at || l.state === at.state) && l.machine !== root && !chain.includes(l.machine));
+    const links = (flows[from]?.machine.submachines ?? []).filter(
+      (l) => (!at || l.state === at.state) && l.machine !== root && !chain.includes(l.machine),
+    );
     const inner = links.map((l) => ({ machine: l.machine, row: newest(l.machine) }));
-    return inner.reduce<(typeof inner)[number] | null>((n, c) => (c.row && (!n || (c.row.active ?? 0) > (n.row?.active ?? 0)) ? c : n), null);
+    return inner.reduce<(typeof inner)[number] | null>(
+      (n, c) => (c.row && (!n || (c.row.active ?? 0) > (n.row?.active ?? 0)) ? c : n),
+      null,
+    );
   };
-  let machine = root, row = newest(machine);
+  let machine = root,
+    row = newest(machine);
   for (let next = down(machine, row) ?? down(machine); next?.row; next = down(machine, row)) {
     ({ machine, row } = next);
     chain.push(machine);
@@ -177,25 +235,44 @@ export function descend(flows: Sky["flows"], id: string, root: string): { chain:
 export function merge(raw: Snapshot, since = midnight()): Sky {
   const snap = mocked(raw);
   const boardTasks = new Map((snap.flows.find((f) => f.name === "board")?.agents ?? []).map((a) => [a.id, a]));
-  const flows = Object.fromEntries(snap.flows.map((f) => [f.name, f.name === "board" ? f : { ...f, agents: f.agents.map((a) => joined(a, boardTasks)) }]));
-  const board = flows.board ?? EMPTY, t = tree(snap);
+  const flows = Object.fromEntries(
+    snap.flows.map((f) => [
+      f.name,
+      f.name === "board" ? f : { ...f, agents: f.agents.map((a) => joined(a, boardTasks)) },
+    ]),
+  );
+  const board = flows.board ?? EMPTY,
+    t = tree(snap);
   boardRoles(snap.roles ?? {}, board.machine.states);
   // the writers the Star Map draws on a Board path are the ones that are no DAG; a DAG's own are on the DAGs view
   const actors = new Set([...(board.machine.dagActors ?? []), ...snap.dags.map((d) => d.name)]);
-  const child: Sky["child"] = {}, latest: Sky["latest"] = {}, steps: Sky["steps"] = {}, active: Record<string, number> = {};
+  const child: Sky["child"] = {},
+    latest: Sky["latest"] = {},
+    steps: Sky["steps"] = {},
+    active: Record<string, number> = {};
   // a Review task never moves on ci, so its card reads the ci machine only where a link opens it under Review
   const opensCi = (state: string) => !!board.machine.submachines?.some((l) => l.state === state && l.machine === "ci");
-  const quiet = new Set(board.agents.filter((a) => a.state === snap.roles?.review && !opensCi(a.state)).map((a) => a.id));
+  const quiet = new Set(
+    board.agents.filter((a) => a.state === snap.roles?.review && !opensCi(a.state)).map((a) => a.id),
+  );
   for (const f of Object.values(flows))
     if (f.name !== "board")
       for (const a of f.agents)
-        if (a.task && !a.phaseOnly && !(f.name === "ci" && quiet.has(a.task)) && (active[a.task] === undefined || (a.active ?? 0) > active[a.task])) [active[a.task], latest[a.task]] = [a.active ?? 0, { flow: f.name, state: a.state, at: a.active ?? 0 }];
+        if (
+          a.task &&
+          !a.phaseOnly &&
+          !(f.name === "ci" && quiet.has(a.task)) &&
+          (active[a.task] === undefined || (a.active ?? 0) > active[a.task])
+        )
+          [active[a.task], latest[a.task]] = [a.active ?? 0, { flow: f.name, state: a.state, at: a.active ?? 0 }];
   // a task's step is the deepest declared phase machine it is in under its Board state, never a machine no link opens (the harness session machine)
   for (const a of board.agents) {
-    const root = board.machine.submachines?.find((l) => l.state === a.state)?.machine, at = root && descend(flows, a.id, root);
+    const root = board.machine.submachines?.find((l) => l.state === a.state)?.machine,
+      at = root && descend(flows, a.id, root);
     if (at) steps[a.id] = { flow: at.machine, state: at.row.state, at: at.row.active ?? 0 };
   }
-  for (const [parent, kids] of Object.entries(t.children)) for (const c of kids) (child[parent] ??= {})[c.state] = { machine: c.machine, when: c.when && `while ${c.when}` };
+  for (const [parent, kids] of Object.entries(t.children))
+    for (const c of kids) (child[parent] ??= {})[c.state] = { machine: c.machine, when: c.when && `while ${c.when}` };
   return {
     now: snap.now,
     flows,
@@ -205,8 +282,14 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     jobsRead: snap.jobsRead !== false,
     pools: snap.pools ?? [],
     dagBy: Object.fromEntries([...(snap.tied ?? []), ...snap.dags].map((d) => [d.name, d])),
-    writers: Object.fromEntries(Object.entries(board.machine.writers ?? {}).map(([event, ws]) => [event, ws.filter((w) => !actors.has(w.actor))])),
-    launches: Object.entries(board.machine.launches ?? {}).map(([dag, l]) => ({ dag, skill: l.skill, machine: l.machine })),
+    writers: Object.fromEntries(
+      Object.entries(board.machine.writers ?? {}).map(([event, ws]) => [event, ws.filter((w) => !actors.has(w.actor))]),
+    ),
+    launches: Object.entries(board.machine.launches ?? {}).map(([dag, l]) => ({
+      dag,
+      skill: l.skill,
+      machine: l.machine,
+    })),
     cues: snap.cues ?? [],
     roles: snap.roles ?? {},
     layout: snap.layout ?? [],
@@ -231,10 +314,13 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
 
 /** Whether `a` has left the Star Map: it entered a terminal Board state before the point the Star Map's keep names. A task the server gave no time for stays. */
 export const stale = (sky: Pick<Sky, "board" | "now" | "keeps">, a: RawTask): boolean =>
-  !!a.entered && a.entered < keptSince((sky.keeps ?? KEEPS_DEFAULT).starmap, sky.now) && !!sky.board.machine.states.find((s) => s.id === a.state)?.final;
+  !!a.entered &&
+  a.entered < keptSince((sky.keeps ?? KEEPS_DEFAULT).starmap, sky.now) &&
+  !!sky.board.machine.states.find((s) => s.id === a.state)?.final;
 
 /** The tasks archived today, counted on the final state when that is not the Done state: an archived task leaves the board, so no dot draws it, and it never counts as Done. */
-const archivedHere = (sky: Sky, sid: string) => (sid === sky.roles.final && sid !== sky.roles.done ? sky.archivedToday : 0);
+const archivedHere = (sky: Sky, sid: string) =>
+  sid === sky.roles.final && sid !== sky.roles.done ? sky.archivedToday : 0;
 
 /** How many tasks arrived on a daily Board state since local midnight: the dots drawn there, and on the final state the tasks archived. */
 export const todayCount = (sky: Sky, sid: string) => (sky.today[sid] ?? []).length + archivedHere(sky, sid);
@@ -248,7 +334,8 @@ export function stateCount(sky: Sky, sid: string): number {
 }
 
 /** How a Board state's count reads: `n`, or on a starting or terminal state `N today`, with every task drawn first when some did not arrive today. */
-export const countText = (n: number, today?: number) => (today === undefined ? `${n}` : n > today ? `${n} · ${today} today` : `${today} today`);
+export const countText = (n: number, today?: number) =>
+  today === undefined ? `${n}` : n > today ? `${n} · ${today} today` : `${today} today`;
 
 /** One step a task takes: from null is where it was first seen. */
 export interface Move {
@@ -290,14 +377,17 @@ export class Moves {
   observe(S: Sky, t: number, skew: number | null = null) {
     if (this.prev?.reading) this.resync(); // the Board the server finished reading is placed as a page load, not moved onto from a partial one
     if (S.now !== this.clock.now) this.clock = { now: S.now, off: t - S.now };
-    const off = skew === null ? this.clock.off : -skew, prev = this.prev, add = (m: Move, key: string) => {
-      if (m.at >= t - HOUR) this.events.push(m);
-      this.last[key] = Math.max(this.last[key] ?? -Infinity, m.at);
-    };
+    const off = skew === null ? this.clock.off : -skew,
+      prev = this.prev,
+      add = (m: Move, key: string) => {
+        if (m.at >= t - HOUR) this.events.push(m);
+        this.last[key] = Math.max(this.last[key] ?? -Infinity, m.at);
+      };
     // a move waits for the task's last one to land, but never more than one travel: a burst shows its latest state, not a replay
     const queue = (key: string) => Math.min(Math.max(t, (this.last[key] ?? -Infinity) + TRAVEL), t + TRAVEL);
     // a load shows where the sky already stands: nothing in it plays
-    const loading = !prev, horizon = t - HOUR - off;
+    const loading = !prev,
+      horizon = t - HOUR - off;
     for (const f of Object.values(S.flows)) {
       if (f.name === "board") continue;
       let was: Map<string, RawTask> | undefined;
@@ -316,7 +406,17 @@ export class Moves {
           const id = `${f.name}|${s.id}|${st.at}|${st.event}`;
           if (this.seen.has(id)) return;
           this.seen.add(id);
-          add({ machine: f.name, task: s.id, at: queue(s.id), event: st.event, to: st.state, from: i ? trail[i - 1].state : (before?.state ?? null) }, s.id);
+          add(
+            {
+              machine: f.name,
+              task: s.id,
+              at: queue(s.id),
+              event: st.event,
+              to: st.state,
+              from: i ? trail[i - 1].state : (before?.state ?? null),
+            },
+            s.id,
+          );
         });
       }
     }
@@ -325,7 +425,9 @@ export class Moves {
       for (const a of S.board.agents) {
         const from = was[a.id] ?? null;
         if (from === a.state) continue;
-        const event = from ? (S.board.machine.transitions.find((x) => x.source === from && x.target === a.state)?.event ?? "MOVE") : "CREATE";
+        const event = from
+          ? (S.board.machine.transitions.find((x) => x.source === from && x.target === a.state)?.event ?? "MOVE")
+          : "CREATE";
         add({ machine: "board", task: a.id, at: queue(a.id), event, from, to: a.state }, a.id);
       }
     }

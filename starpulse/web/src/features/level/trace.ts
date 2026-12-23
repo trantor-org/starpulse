@@ -56,12 +56,17 @@ interface Step {
  */
 function runOf(steps: Step[], finals: Set<string>, now: number, total: number): Run {
   const moves = steps.filter((s): s is Step & { from: string; to: string } => !!s.from && !!s.to && s.from !== s.to);
-  const stay: Record<string, number> = {}, visits: Record<string, number> = {}, seen = new Set(moves.length ? [moves[0].from] : []);
-  let loops = 0, end = now, ended = false;
+  const stay: Record<string, number> = {},
+    visits: Record<string, number> = {},
+    seen = new Set(moves.length ? [moves[0].from] : []);
+  let loops = 0,
+    end = now,
+    ended = false;
   const hops = moves.map((s, i): Hop => {
     if (seen.has(s.to)) loops++;
     seen.add(s.to);
-    const last = i === moves.length - 1, until = moves[i + 1]?.at ?? (finals.has(s.to) ? s.at : now);
+    const last = i === moves.length - 1,
+      until = moves[i + 1]?.at ?? (finals.has(s.to) ? s.at : now);
     stay[s.to] = (stay[s.to] ?? 0) + (until - s.at);
     visits[s.to] = (visits[s.to] ?? 0) + 1;
     if (last && finals.has(s.to)) [end, ended] = [s.at, true];
@@ -73,11 +78,16 @@ function runOf(steps: Step[], finals: Set<string>, now: number, total: number): 
 const finalsOf = (m: Machine) => new Set(m.states.filter((s) => s.final).map((s) => s.id));
 
 /** A lane name from the history (`In Progress`) as the Board state it names. */
-const laneId = (board: Machine, name: string) => board.states.find((s) => s.id === name || s.name.toLowerCase() === name.toLowerCase())?.id;
+const laneId = (board: Machine, name: string) =>
+  board.states.find((s) => s.id === name || s.name.toLowerCase() === name.toLowerCase())?.id;
 
 /** A task's run through the Board: its lane changes, the first from `new`. */
 export function laneRun(path: LaneStep[], board: Machine, now: number): Run {
-  const steps = path.map((r): Step => ({ at: r.at, from: r.from === null ? "new" : laneId(board, r.from), to: laneId(board, r.to) }));
+  const steps = path.map((r): Step => ({
+    at: r.at,
+    from: r.from === null ? "new" : laneId(board, r.from),
+    to: laneId(board, r.to),
+  }));
   return runOf(steps, finalsOf(board), now, steps.filter((s) => s.from !== s.to).length);
 }
 
@@ -90,7 +100,10 @@ export function machineRun(path: MachineStep[], machine: Machine, total: number,
 
 /** A stay in its two largest units. */
 export function fmtDur(secs: number): string {
-  const s = Math.max(0, secs), m = Math.round(s / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  const s = Math.max(0, secs),
+    m = Math.round(s / 60),
+    h = Math.floor(m / 60),
+    d = Math.floor(h / 24);
   return d >= 2 ? `${d}d ${h % 24}h` : h ? `${h}h ${m % 60}m` : s >= 60 ? `${m}m` : `${Math.round(s)}s`;
 }
 
@@ -138,7 +151,12 @@ interface Box {
   y0: number;
   y1: number;
 }
-const boxAt = (x: number, y: number, w: number, h: number): Box => ({ x0: x - w / 2, x1: x + w / 2, y0: y - h / 2, y1: y + h / 2 });
+const boxAt = (x: number, y: number, w: number, h: number): Box => ({
+  x0: x - w / 2,
+  x1: x + w / 2,
+  y0: y - h / 2,
+  y1: y + h / 2,
+});
 
 /** A path's numbers sit at its middle, or slide along it to the nearest spot clear of the others' numbers, the times and the state names. */
 const SLIDE = [0.5, 0.4, 0.6, 0.32, 0.68, 0.25, 0.75, 0.18, 0.82];
@@ -148,38 +166,67 @@ const SLIDE = [0.5, 0.4, 0.6, 0.32, 0.68, 0.25, 0.75, 0.18, 0.82];
  * reads as its own stroke), the time at each visited state on the side of it away from its name, and the spot for each route's numbers. `K` is
  * the zoom the level is drawn at: type and pads are a fixed size on screen.
  */
-export function layout(run: Run, places: Record<string, Place>, edgeOf: (from: string, to: string) => Lit | null, board: boolean, K: number): Layout {
+export function layout(
+  run: Run,
+  places: Record<string, Place>,
+  edgeOf: (from: string, to: string) => Lit | null,
+  board: boolean,
+  K: number,
+): Layout {
   const routes = new Map<string, Route>();
   for (const h of run.hops) {
-    const a = places[h.from], b = places[h.to];
+    const a = places[h.from],
+      b = places[h.to];
     if (!a || !b) continue;
     const key = `${h.from}>${h.to}`;
     if (!routes.has(key)) {
-      const e = edgeOf(h.from, h.to), off = !e;
-      const curve = e ?? { p0: a, c: { x: (a.x + b.x) / 2 - (b.y - a.y) * 0.28, y: (a.y + b.y) / 2 + (b.x - a.x) * 0.28 }, p1: b };
-      const L = Math.hypot(curve.p1.x - curve.p0.x, curve.p1.y - curve.p0.y) || 1, flush = board && !off;
-      routes.set(key, { from: a, to: b, curve, off, nums: [], t0: flush ? 0 : Math.min(0.4, (a.r + 2) / L), t1: flush ? 1 : 1 - Math.min(0.4, (b.r + 4) / L), badge: curve.c });
+      const e = edgeOf(h.from, h.to),
+        off = !e;
+      const curve = e ?? {
+        p0: a,
+        c: { x: (a.x + b.x) / 2 - (b.y - a.y) * 0.28, y: (a.y + b.y) / 2 + (b.x - a.x) * 0.28 },
+        p1: b,
+      };
+      const L = Math.hypot(curve.p1.x - curve.p0.x, curve.p1.y - curve.p0.y) || 1,
+        flush = board && !off;
+      routes.set(key, {
+        from: a,
+        to: b,
+        curve,
+        off,
+        nums: [],
+        t0: flush ? 0 : Math.min(0.4, (a.r + 2) / L),
+        t1: flush ? 1 : 1 - Math.min(0.4, (b.r + 4) / L),
+        badge: curve.c,
+      });
     }
     const route = routes.get(key)!;
     route.nums.push(h.n);
   }
   const taken: Box[] = Object.values(places).map((s) => boxAt(s.lab.x, s.lab.y, textW(s.name, 13) / K, 18 / K));
-  const clash = (b: Box) => taken.some((o) => b.x0 < o.x1 + 4 / K && b.x1 > o.x0 - 4 / K && b.y0 < o.y1 + 4 / K && b.y1 > o.y0 - 4 / K);
+  const clash = (b: Box) =>
+    taken.some((o) => b.x0 < o.x1 + 4 / K && b.x1 > o.x0 - 4 / K && b.y0 < o.y1 + 4 / K && b.y1 > o.y0 - 4 / K);
   const pills: Pill[] = [];
   for (const [id, secs] of Object.entries(run.stay)) {
     const s = places[id];
     if (!s) continue;
-    const n = run.visits[id], text = `${fmtDur(secs)}${n > 1 ? ` · ${n}×` : ""}`, w = textW(text, 10.5) / K + 12 / K, h = 17 / K;
+    const n = run.visits[id],
+      text = `${fmtDur(secs)}${n > 1 ? ` · ${n}×` : ""}`,
+      w = textW(text, 10.5) / K + 12 / K,
+      h = 17 / K;
     // the time sits on the side away from the state's name, or the other side if that is taken
-    const sides = s.lab.y < s.y ? [1, -1] : [-1, 1], at = (d: number) => s.y + d * (s.R + 16 / K);
+    const sides = s.lab.y < s.y ? [1, -1] : [-1, 1],
+      at = (d: number) => s.y + d * (s.R + 16 / K);
     const y = sides.map(at).find((v) => !clash(boxAt(s.x, v, w, h))) ?? at(sides[0]);
     taken.push(boxAt(s.x, y, w, h));
     pills.push({ place: s, x: s.x, y, text });
   }
   for (const r of routes.values()) {
-    const w = Math.max(16, textW(r.nums.join(" · "), 10.5) + 10) / K, h = 16 / K;
+    const w = Math.max(16, textW(r.nums.join(" · "), 10.5) + 10) / K,
+      h = 16 / K;
     const spots = SLIDE.map((t) => bez(r.curve.p0, r.curve.c, r.curve.p1, t));
-    const [lo, hi] = r.curve.shown ?? [-Infinity, Infinity], seen = spots.filter((q) => q.x >= lo && q.x <= hi);
+    const [lo, hi] = r.curve.shown ?? [-Infinity, Infinity],
+      seen = spots.filter((q) => q.x >= lo && q.x <= hi);
     r.badge = seen.find((q) => !clash(boxAt(q.x, q.y, w, h))) ?? seen[0] ?? spots[0];
     taken.push(boxAt(r.badge.x, r.badge.y, w, h));
   }
@@ -198,9 +245,14 @@ type Hovered = { kind: string; o: unknown } | null;
 /** The task a hover rests on, when it rests on one. */
 export function subjectOf(h: Hovered): Subject | null {
   const o = h?.o as { id: string; flow: string } | undefined;
-  return h?.kind === "task" ? { kind: "task", id: o!.id } : h?.kind === "mtask" ? { kind: "mtask", id: o!.id, flow: o!.flow } : null;
+  return h?.kind === "task"
+    ? { kind: "task", id: o!.id }
+    : h?.kind === "mtask"
+      ? { kind: "mtask", id: o!.id, flow: o!.flow }
+      : null;
 }
-const same = (a: Subject, b: Subject | null) => !!b && a.kind === b.kind && a.id === b.id && (a.kind === "task" || a.flow === (b as typeof a).flow);
+const same = (a: Subject, b: Subject | null) =>
+  !!b && a.kind === b.kind && a.id === b.id && (a.kind === "task" || a.flow === (b as typeof a).flow);
 
 /**
  * What a hover and a pin trace. Only a pinned subject veils the level, so a hover alone highlights, and the veil holds from the click while the
@@ -225,7 +277,8 @@ const plural = (n: number, w: string) => `<b>${n}</b> ${w}${n === 1 ? "" : "s"}`
 
 export function traceCard(head: CardHead, run: Run | "loading" | "unavailable", clock: ClockMode = "24"): string {
   const top = `<div class="k">${esc(head.kind)}</div><div class="n">${esc(head.id)}</div>${esc(head.title)}`;
-  if (typeof run === "string") return `${top}<div class="k">${run === "loading" ? "tracing its path…" : "history unavailable"}</div>`;
+  if (typeof run === "string")
+    return `${top}<div class="k">${run === "loading" ? "tracing its path…" : "history unavailable"}</div>`;
   return `${top}<div class="stats"><span>${plural(run.total, "step")}</span><span>${plural(run.loops, "loop")}</span><span><b>${fmtDur(run.end - run.start)}</b> ${run.live ? "so far" : "start to end"}</span></div>
     <div class="k">since ${fmtAt(run.start, clock)} MST</div>${run.live ? `<div class="fc">forecast · <i>Proposal D, not built</i> · e.g. 71% reach ${esc(head.goal)}, ~1d 6h left</div>` : ""}`;
 }
@@ -233,5 +286,8 @@ export function traceCard(head: CardHead, run: Run | "loading" | "unavailable", 
 /** The pinned panel's table: every hop with when it happened and how long the run stayed where it landed. */
 export const traceTable = (run: Run, name: (id: string) => string, clock: ClockMode = "24"): string =>
   `<div class="k" style="margin-top:12px">path · ${run.total} steps · ${run.loops} loops · ${fmtDur(run.end - run.start)}</div><table class="trace">${run.hops
-    .map((h) => `<tr><td>${h.n}</td><td>${fmtAt(h.at, clock)}</td><td>${esc(name(h.from))} → ${esc(name(h.to))}</td><td>${fmtDur(h.stay)}</td></tr>`)
+    .map(
+      (h) =>
+        `<tr><td>${h.n}</td><td>${fmtAt(h.at, clock)}</td><td>${esc(name(h.from))} → ${esc(name(h.to))}</td><td>${fmtDur(h.stay)}</td></tr>`,
+    )
     .join("")}</table>`;

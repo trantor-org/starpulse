@@ -43,7 +43,9 @@ export function inputGoal(input: ScrollInput, goal: number, view: View, max: num
 /** The thumb's track and the thumb on it, null when nothing scrolls. */
 export function thumbOf(content: number, view: View, scroll: number, max: number): Thumb | null {
   if (!max) return null;
-  const y0 = 4, y1 = view.h - 6, th = Math.max(MIN_THUMB, ((y1 - y0) * view.h) / content);
+  const y0 = 4,
+    y1 = view.h - 6,
+    th = Math.max(MIN_THUMB, ((y1 - y0) * view.h) / content);
   return { y0, y1, th, ty: y0 + ((y1 - y0 - th) * scroll) / max };
 }
 
@@ -53,7 +55,11 @@ export function dragTo(t: Thumb, g0: number, dy: number, max: number): number {
 }
 
 /** Where each row sits at this scroll, and which of them show: a row partly in view does. */
-export function windowOf(rows: readonly { h: number }[], scroll: number, view: View): { ys: number[]; inView: number[] } {
+export function windowOf(
+  rows: readonly { h: number }[],
+  scroll: number,
+  view: View,
+): { ys: number[]; inView: number[] } {
   let y = -scroll;
   const ys = rows.map((r) => {
     const at = y;

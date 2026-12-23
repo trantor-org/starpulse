@@ -34,8 +34,17 @@ export function frameLoop(opts: {
   /** The wait in ms before each frame is requested; none by default. */
   pace?(): number;
 }): FrameLoop {
-  const { draw, animating, idle, request = (cb) => requestAnimationFrame(cb), cancel = (id) => cancelAnimationFrame(id), pace = () => 0 } = opts;
-  let id = 0, wait: ReturnType<typeof setTimeout> | undefined, stopped = false;
+  const {
+    draw,
+    animating,
+    idle,
+    request = (cb) => requestAnimationFrame(cb),
+    cancel = (id) => cancelAnimationFrame(id),
+    pace = () => 0,
+  } = opts;
+  let id = 0,
+    wait: ReturnType<typeof setTimeout> | undefined,
+    stopped = false;
   const schedule = (ms: number) => {
     if (ms <= 0) id = request(step);
     else
@@ -89,7 +98,8 @@ export interface Motion {
 const MOVE_S = Math.max(TRAVEL + PULSE, FLARE);
 
 // a queued run also puts a job in the `running` phase and moves nothing, so its steps say whether one runs
-const running = (d: Motion["dags"][number]) => d.status === "running" || (d.phase === "running" && Object.values(d.stepStatus ?? {}).includes("running"));
+const running = (d: Motion["dags"][number]) =>
+  d.status === "running" || (d.phase === "running" && Object.values(d.stepStatus ?? {}).includes("running"));
 
 /** Motion that needs the display's pace: a task move in flight or queued, a fly-to, a transition, a hovered flow line. */
 const driven = (m: Motion) => m.flying || m.transitioning || !!m.onLine || m.moves.some((e) => m.now - e.at < MOVE_S);

@@ -16,20 +16,73 @@ export { ArchiveDialog } from "../features/kanban/ArchiveConfirm";
 export { archiveDialogKey } from "../features/kanban/archive";
 export { postFreeze } from "../features/kanban/freeze";
 export {
-  CLOSED, actorFault, applySuggestion, ciTone, clearFilters, filtersActive, hideMilestone, hideTask, offBoardTask, sessionChip, show, showAll,
-  stackStep, toggleFold, unstacked, withRecordPulls, laneTotal,
-  type KanbanTask, type PhaseAt, type Prefs, type Stack, type StackEvent, type StackOpen,
+  CLOSED,
+  actorFault,
+  applySuggestion,
+  ciTone,
+  clearFilters,
+  filtersActive,
+  hideMilestone,
+  hideTask,
+  offBoardTask,
+  sessionChip,
+  show,
+  showAll,
+  stackStep,
+  toggleFold,
+  unstacked,
+  withRecordPulls,
+  laneTotal,
+  type KanbanTask,
+  type PhaseAt,
+  type Prefs,
+  type Stack,
+  type StackEvent,
+  type StackOpen,
 } from "../features/kanban/kanbanModel";
 export { linkedTask, loadPrefs, savePrefs, withoutFilters } from "../features/kanban/kanbanPrefs";
 export { timeToPaint } from "../shared/timings";
 export { MilestoneOutline } from "../features/kanban/MilestoneOutline";
-export { codeParts, judgedBy, standingOf, targets, warnsOf, type MoveStore, type Refusal, type Target } from "../features/kanban/move";
+export {
+  codeParts,
+  judgedBy,
+  standingOf,
+  targets,
+  warnsOf,
+  type MoveStore,
+  type Refusal,
+  type Target,
+} from "../features/kanban/move";
 export { NewTaskAction } from "../features/kanban/NewTask";
 export { sessionNickname } from "../features/kanban/nickname";
 export { KANBAN_READS } from "../api/kanbanReads";
-export { canDrag, dropAsks, modelsOf, runsOn, startLane, startable, type Asking, type Claiming, type Failed, type Harnesses, type Pick, type StartStore } from "../features/kanban/start";
+export {
+  canDrag,
+  dropAsks,
+  modelsOf,
+  runsOn,
+  startLane,
+  startable,
+  type Asking,
+  type Claiming,
+  type Failed,
+  type Harnesses,
+  type Pick,
+  type StartStore,
+} from "../features/kanban/start";
 export { TaskView } from "../features/kanban/TaskView";
-export { READ_AHEAD_MS, DetailCache, fetchDetail, fetchRecord, fetchWhole, mergeRows, recordOf, type TaskDetail, type TaskRecord, type TaskWhole } from "../features/kanban/taskViewModel";
+export {
+  READ_AHEAD_MS,
+  DetailCache,
+  fetchDetail,
+  fetchRecord,
+  fetchWhole,
+  mergeRows,
+  recordOf,
+  type TaskDetail,
+  type TaskRecord,
+  type TaskWhole,
+} from "../features/kanban/taskViewModel";
 export { WarnConfirm } from "../features/kanban/WarnConfirm";
 export { ChoiceMenu } from "../shared/ChoiceMenu";
 export { ago } from "../shared/clock";
@@ -60,29 +113,69 @@ export interface BoardAsked {
   drawBoard: boolean;
 }
 
-export function useKanbanBoard({ hud, moved, started, edited, gone, prefs, unheldOnly, hovered, dragging, drawBoard }: BoardAsked) {
+export function useKanbanBoard({
+  hud,
+  moved,
+  started,
+  edited,
+  gone,
+  prefs,
+  unheldOnly,
+  hovered,
+  dragging,
+  drawBoard,
+}: BoardAsked) {
   const { roles } = hud;
-  const cards = useMemo(() => withoutArchived(placeClaims(place(hud.cards, moved), started, roles).map((card) => {
-    const saved = edited[card.id];
-    return saved?.source === hud.cards ? applyTaskRecord(card, saved.record) : card;
-  }), gone), [edited, gone, hud.cards, moved, started, roles]);
+  const cards = useMemo(
+    () =>
+      withoutArchived(
+        placeClaims(place(hud.cards, moved), started, roles).map((card) => {
+          const saved = edited[card.id];
+          return saved?.source === hud.cards ? applyTaskRecord(card, saved.record) : card;
+        }),
+        gone,
+      ),
+    [edited, gone, hud.cards, moved, started, roles],
+  );
   const unheldCount = unheldShown(cards, roles, prefs).length;
   const only = unheldOnly && unheldCount > 0;
-  const lane = useMemo(() => (only ? cards.filter((t) => t.lane !== roles.working || unheld(t, roles)) : cards), [cards, roles, only]);
+  const lane = useMemo(
+    () => (only ? cards.filter((t) => t.lane !== roles.working || unheld(t, roles)) : cards),
+    [cards, roles, only],
+  );
   // the derived values of the cards as the server last sent them, so an optimistic move leaves them; the board-only narrowing waits for the board's own render: a direct link's modal draws without it
   const derived = hud.derived ?? NO_DERIVED;
-  const view = useMemo(() => (drawBoard ? layout(lane, hud.names, roles, prefs, derived) : NO_BOARD), [drawBoard, lane, hud.names, roles, prefs, derived]);
+  const view = useMemo(
+    () => (drawBoard ? layout(lane, hud.names, roles, prefs, derived) : NO_BOARD),
+    [drawBoard, lane, hud.names, roles, prefs, derived],
+  );
   const holds = useMemo(() => new Map(Object.entries(derived.holds)), [derived]);
   const blockers = useMemo(() => {
     const open = new Map(cards.map((t) => [t.id, t]));
     return derived.holders.flatMap(({ id, holds: n }) => (open.has(id) ? [{ task: open.get(id)!, holds: n }] : []));
   }, [cards, derived]);
-  const chain = useMemo(() => (hovered && !dragging ? chainRole(cards, hovered, roles) : null), [cards, hovered, dragging, roles]);
+  const chain = useMemo(
+    () => (hovered && !dragging ? chainRole(cards, hovered, roles) : null),
+    [cards, hovered, dragging, roles],
+  );
   const lanes = useMemo(() => columnsOf(roles), [roles]);
   const suggestions = useMemo(() => matchingLabels(derived.options.labels, prefs.query), [derived, prefs.query]);
   const { assignees, milestones } = derived.options;
   const { outline } = derived;
   /** The stack the drawn card `id` sits in, when it has company. */
   const stackWith = useCallback((id: string) => stackOf(view, id), [view]);
-  return { cards, unheldCount, view, holds, blockers, chain, lanes, suggestions, assignees, milestones, outline, stackWith };
+  return {
+    cards,
+    unheldCount,
+    view,
+    holds,
+    blockers,
+    chain,
+    lanes,
+    suggestions,
+    assignees,
+    milestones,
+    outline,
+    stackWith,
+  };
 }

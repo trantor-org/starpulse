@@ -7,13 +7,24 @@ import type { RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 import { BOARD } from "./levels";
 
-const push = vi.hoisted(() => ({ handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }, wantTrace: null as unknown as (t: string) => void, wantRows: null as unknown as (m: string) => void }));
+const push = vi.hoisted(() => ({
+  handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void },
+  wantTrace: null as unknown as (t: string) => void,
+  wantRows: null as unknown as (m: string) => void,
+}));
 
 vi.mock("../api/stream", async (original) => ({
   ...(await original<typeof import("../api/stream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
-    return { close: vi.fn(), wantJobs: vi.fn(), wantRows: push.wantRows, view: vi.fn(), wantProgress: vi.fn(), wantTrace: push.wantTrace };
+    return {
+      close: vi.fn(),
+      wantJobs: vi.fn(),
+      wantRows: push.wantRows,
+      view: vi.fn(),
+      wantProgress: vi.fn(),
+      wantTrace: push.wantTrace,
+    };
   },
 }));
 vi.mock("./fonts", () => ({
@@ -25,17 +36,46 @@ const machine = (ids: string[]) => {
   return held({ states, transitions: [] });
 };
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
-const place = (id: string, x: number) => ({ id, x, y: 320, r: 40, R: 90, lines: [{ text: id, size: 13, y: -2, sub: false }, { text: "1", size: 11, y: 13, sub: true }] });
+const place = (id: string, x: number) => ({
+  id,
+  x,
+  y: 320,
+  r: 40,
+  R: 90,
+  lines: [
+    { text: id, size: 13, y: -2, sub: false },
+    { text: "1", size: 11, y: 13, sub: true },
+  ],
+});
 /** A Board whose Review state opens the ci machine, with one task in Review. */
 const SNAP = {
   graphs: ["board", "ci"],
   flows: [
-    { name: "board", agents: [task("TASK-1", "review")], machine: { ...machine(["ready", "review"]), submachines: [{ state: "review", machine: "ci", when: "" }] } },
+    {
+      name: "board",
+      agents: [task("TASK-1", "review")],
+      machine: { ...machine(["ready", "review"]), submachines: [{ state: "review", machine: "ci", when: "" }] },
+    },
     { name: "ci", parent: null, agents: [], machine: machine(["opened", "passing"]) },
   ],
   roles: { ready: "ready", review: "review" },
-  dags: [], domains: [], cues: [], settled: {}, error: null, now: 1_700_000_000,
-  layout: [{ lines: 1, shape: 1400 / 900, width: 1000, height: 640, zoom: 1, states: [place("ready", 250), place("review", 750)], paths: [] }],
+  dags: [],
+  domains: [],
+  cues: [],
+  settled: {},
+  error: null,
+  now: 1_700_000_000,
+  layout: [
+    {
+      lines: 1,
+      shape: 1400 / 900,
+      width: 1000,
+      height: 640,
+      zoom: 1,
+      states: [place("ready", 250), place("review", 750)],
+      paths: [],
+    },
+  ],
 } as unknown as Snapshot;
 
 function stubContext(cv: HTMLCanvasElement) {
@@ -63,7 +103,9 @@ describe("the Star Map's later reads", () => {
     fetches.length = 0;
     vi.stubGlobal("fetch", (url: string) => {
       fetches.push(String(url));
-      return Promise.resolve(Response.json({ position: 1, items: [{ machine: "ci", state: "passing", steps: 2, active: 1 }] }));
+      return Promise.resolve(
+        Response.json({ position: 1, items: [{ machine: "ci", state: "passing", steps: 2, active: 1 }] }),
+      );
     });
     document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 200 });
@@ -86,7 +128,10 @@ describe("the Star Map's later reads", () => {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     stubContext(cv);
-    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
+    const r = renderer(cv, new HudStore(), {
+      tip: document.getElementById("tip")!,
+      panel: document.getElementById("panel")!,
+    });
     r.start();
     await vi.advanceTimersByTimeAsync(0);
     push.handlers!.snapshot(sky);
@@ -122,23 +167,34 @@ describe("the Star Map's later reads", () => {
   const BOARD_LANES = ["new", "ready", "in_progress", "needs_attention", "review", "done"];
   const flows = (agents: RawTask[]) => {
     const board = machine(BOARD_LANES);
-    return [{ name: "board", agents, machine: { ...board, states: board.states.map((s) => ({ ...s, final: s.id === "done" })) } }];
+    return [
+      {
+        name: "board",
+        agents,
+        machine: { ...board, states: board.states.map((s) => ({ ...s, final: s.id === "done" })) },
+      },
+    ];
   };
   /** A Board of six lanes holding `agents` and `settled`, with the lane path of each task in `lanePaths`. */
-  const lanes = (over: object) => ({
-    ...SNAP,
-    flows: flows([]),
-    layout: [{ ...SNAP.layout![0], states: BOARD_LANES.map((id, i) => place(id, 100 + 160 * i)) }],
-    ...over,
-  }) as unknown as Snapshot;
+  const lanes = (over: object) =>
+    ({
+      ...SNAP,
+      flows: flows([]),
+      layout: [{ ...SNAP.layout![0], states: BOARD_LANES.map((id, i) => place(id, 100 + 160 * i)) }],
+      ...over,
+    }) as unknown as Snapshot;
   const step = (state: string, at: number) => ({ state, event: `to_${state}`, at });
-  const hopsIn = (panel: HTMLElement) => [...panel.querySelectorAll("#trace-slot table.trace tr")].map((row) => row.querySelectorAll("td")[2].textContent);
+  const hopsIn = (panel: HTMLElement) =>
+    [...panel.querySelectorAll("#trace-slot table.trace tr")].map((row) => row.querySelectorAll("td")[2].textContent);
 
   /** Hovers the dot of `id`, hands over `after` as the trace read's snapshot, and answers the tip's text before clicking the dot. */
   async function trace(before: Snapshot, after: Snapshot, id: string) {
     const r = await open(before);
-    const cv = document.getElementById("c") as HTMLCanvasElement, tip = document.getElementById("tip")!;
-    const dot = (window as unknown as { flowProbe: () => { tasks: { id: string; x: number; y: number }[] } }).flowProbe().tasks.find((t) => t.id === id)!;
+    const cv = document.getElementById("c") as HTMLCanvasElement,
+      tip = document.getElementById("tip")!;
+    const dot = (window as unknown as { flowProbe: () => { tasks: { id: string; x: number; y: number }[] } })
+      .flowProbe()
+      .tasks.find((t) => t.id === id)!;
     const pointer = { clientX: dot.x + cv.getBoundingClientRect().left, clientY: dot.y, bubbles: true };
     cv.dispatchEvent(new MouseEvent("mousemove", pointer));
     await vi.advanceTimersByTimeAsync(100);
@@ -155,23 +211,45 @@ describe("the Star Map's later reads", () => {
   it("traces every lane change of a settled task's lane path once it is read", async () => {
     const at = Math.floor(Date.now() / 1000);
     const sky = lanes({ settled: { "TASK-9": { state: "done", at, created: at - 500, title: "Finished" } } });
-    const path = ["ready", "in_progress", "needs_attention", "in_progress", "review", "done"].map((state, i) => step(state, at - 500 + 100 * i));
+    const path = ["ready", "in_progress", "needs_attention", "in_progress", "review", "done"].map((state, i) =>
+      step(state, at - 500 + 100 * i),
+    );
     const { r, card, panel } = await trace(sky, { ...sky, lanePaths: { "TASK-9": path } }, "TASK-9");
 
     expect(card).toContain("5 steps");
     expect(card).toContain("1 loop");
-    expect(hopsIn(panel)).toEqual(["ready → in_progress", "in_progress → needs_attention", "needs_attention → in_progress", "in_progress → review", "review → done"]);
+    expect(hopsIn(panel)).toEqual([
+      "ready → in_progress",
+      "in_progress → needs_attention",
+      "needs_attention → in_progress",
+      "in_progress → review",
+      "review → done",
+    ]);
     r.stop();
   });
 
   it("traces every lane change of an open card, and a move the card holds past the path it read", async () => {
-    const card = (state: string, previous: string, entered: number) => ({ ...task("TASK-2", state), previous, entered });
-    const path = ["ready", "in_progress", "needs_attention", "in_progress"].map((state, i) => step(state, 1_699_999_000 + 100 * i));
+    const card = (state: string, previous: string, entered: number) => ({
+      ...task("TASK-2", state),
+      previous,
+      entered,
+    });
+    const path = ["ready", "in_progress", "needs_attention", "in_progress"].map((state, i) =>
+      step(state, 1_699_999_000 + 100 * i),
+    );
     const sky = lanes({ flows: flows([card("in_progress", "needs_attention", 1_699_999_300)]) });
     const { r, panel } = await trace(sky, { ...sky, lanePaths: { "TASK-2": path } }, "TASK-2");
-    expect(hopsIn(panel)).toEqual(["ready → in_progress", "in_progress → needs_attention", "needs_attention → in_progress"]);
+    expect(hopsIn(panel)).toEqual([
+      "ready → in_progress",
+      "in_progress → needs_attention",
+      "needs_attention → in_progress",
+    ]);
 
-    push.handlers!.snapshot({ ...sky, flows: flows([card("review", "in_progress", 1_699_999_400)]), lanePaths: { "TASK-2": path } } as unknown as Snapshot);
+    push.handlers!.snapshot({
+      ...sky,
+      flows: flows([card("review", "in_progress", 1_699_999_400)]),
+      lanePaths: { "TASK-2": path },
+    } as unknown as Snapshot);
     await vi.advanceTimersByTimeAsync(500);
     expect(hopsIn(panel).slice(3)).toEqual(["in_progress → review"]);
 
@@ -210,15 +288,31 @@ describe("the Star Map's later reads", () => {
   /** The Board's task in Review is also in the ci machine its state opens, whose ledger runs across the top of the Review level. */
   const ledgerSnap = {
     ...SNAP,
-    flows: [SNAP.flows[0], { ...SNAP.flows[1], agents: [{ ...task("TASK-1", "passing"), task: "TASK-1", active: 1_699_999_900, steps: 1, trail: [{ state: "passing", event: "PASS", at: 1_699_999_900 }] }] }],
+    flows: [
+      SNAP.flows[0],
+      {
+        ...SNAP.flows[1],
+        agents: [
+          {
+            ...task("TASK-1", "passing"),
+            task: "TASK-1",
+            active: 1_699_999_900,
+            steps: 1,
+            trail: [{ state: "passing", event: "PASS", at: 1_699_999_900 }],
+          },
+        ],
+      },
+    ],
   } as unknown as Snapshot;
 
   it("is not drawn again by a later snapshot once the map has moved to another level", async () => {
     const r = await open(ledgerSnap);
-    const cv = document.getElementById("c") as HTMLCanvasElement, panel = document.getElementById("panel")!;
+    const cv = document.getElementById("c") as HTMLCanvasElement,
+      panel = document.getElementById("panel")!;
     r.go([...BOARD, { kind: "state", id: "review" }]);
     await vi.advanceTimersByTimeAsync(2500);
-    const probe = () => (window as unknown as { flowProbe: () => { targets: { name: string; x: number; y: number }[] } }).flowProbe();
+    const probe = () =>
+      (window as unknown as { flowProbe: () => { targets: { name: string; x: number; y: number }[] } }).flowProbe();
     probe(); // the ledger's drawing loads on its first use
     await vi.dynamicImportSettled();
     await vi.advanceTimersByTimeAsync(500);

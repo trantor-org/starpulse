@@ -7,10 +7,31 @@ import type { DagData } from "./dagsModel";
 import { jobsData } from "../../tests/jobsFixtures";
 import { Dags } from "./Dags";
 
-const running = { runId: "r1", status: "running" as const, startedAt: "1970-01-01T00:55:00Z", step: "fix", stepStartedAt: "", steps: { fix: "running" as const } };
+const running = {
+  runId: "r1",
+  status: "running" as const,
+  startedAt: "1970-01-01T00:55:00Z",
+  step: "fix",
+  stepStartedAt: "",
+  steps: { fix: "running" as const },
+};
 const data: DagData = jobsData({
   now: 3600,
-  dags: [{ name: "runs/deploy", status: "succeeded", runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [{ name: "fix", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }], pool: "", active: [running] }],
+  dags: [
+    {
+      name: "runs/deploy",
+      status: "succeeded",
+      runId: "",
+      startedAt: "",
+      finishedAt: "",
+      schedule: [],
+      rerun: null,
+      startUrl: "",
+      steps: [{ name: "fix", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }],
+      pool: "",
+      active: [running],
+    },
+  ],
   domains: [{ name: "Ops", dags: [{ name: "runs/deploy" }] }],
 });
 
@@ -32,7 +53,14 @@ const last = () => host.querySelector(".num")?.textContent;
 
 describe("the DAGs view when it is left", () => {
   it("stops counting a run's seconds, and counts them again once it is shown and live", async () => {
-    const draw = (on: boolean) => act(async () => root.render(<Kept on={on}><Dags data={data} /></Kept>));
+    const draw = (on: boolean) =>
+      act(async () =>
+        root.render(
+          <Kept on={on}>
+            <Dags data={data} />
+          </Kept>,
+        ),
+      );
     await draw(true);
     const before = last();
     await act(async () => void vi.advanceTimersByTime(3_000));

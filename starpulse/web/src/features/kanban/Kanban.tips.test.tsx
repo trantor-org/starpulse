@@ -6,12 +6,49 @@ import type { Pull } from "../../api/types.gen";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 
 const base: KanbanTask = {
-  id: "PROJ-1", title: "T", lane: "ready", milestone: "m-1", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "",
-  live: null, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
+  id: "PROJ-1",
+  title: "T",
+  lane: "ready",
+  milestone: "m-1",
+  labels: [],
+  assignee: "",
+  dependencies: [],
+  openDeps: 0,
+  prs: [],
+  pauseReason: "",
+  live: null,
+  moves: {},
+  entered: 0,
+  created: null,
+  workableSince: null,
+  machines: [],
 };
 const draw = (over: Partial<KanbanTask> = {}, holds = 0, now = 1000, chain?: "self" | "holds" | "waits") =>
-  renderToStaticMarkup(<Card task={{ ...base, ...over }} holds={holds} chain={chain} now={now} marks={{}} names={{}} roles={LIFECYCLE_ROLES} onOpen={() => {}} dismiss={() => {}} />);
-const pull = (over: Partial<Pull> = {}): Pull => ({ number: 7, repo: "o/r", url: "http://pr/7", checks: "pass", merged: false, merge_sha: null, merged_at: null, threads: 0, stale: false, ...over });
+  renderToStaticMarkup(
+    <Card
+      task={{ ...base, ...over }}
+      holds={holds}
+      chain={chain}
+      now={now}
+      marks={{}}
+      names={{}}
+      roles={LIFECYCLE_ROLES}
+      onOpen={() => {}}
+      dismiss={() => {}}
+    />,
+  );
+const pull = (over: Partial<Pull> = {}): Pull => ({
+  number: 7,
+  repo: "o/r",
+  url: "http://pr/7",
+  checks: "pass",
+  merged: false,
+  merge_sha: null,
+  merged_at: null,
+  threads: 0,
+  stale: false,
+  ...over,
+});
 
 describe("the tooltip on each state indicator a card draws", () => {
   it.each([
@@ -26,11 +63,15 @@ describe("the tooltip on each state indicator a card draws", () => {
   });
 
   it("names a card on a lifecycle machine", () => {
-    expect(draw({ live: { machine: "in-progress", state: "red_proven", at: 0 } })).toContain('<span class="p" title="on the in-progress machine"></span>');
+    expect(draw({ live: { machine: "in-progress", state: "red_proven", at: 0 } })).toContain(
+      '<span class="p" title="on the in-progress machine"></span>',
+    );
   });
 
   it("names a card on a mapped machine and its source", () => {
-    expect(draw({ live: { machine: "ci", state: "running", at: 0, source: "GitHub" } })).toContain('title="mapped from GitHub"');
+    expect(draw({ live: { machine: "ci", state: "running", at: 0, source: "GitHub" } })).toContain(
+      'title="mapped from GitHub"',
+    );
   });
 
   it("says a card moved now while its machine event is fresh, and not once it is old", () => {

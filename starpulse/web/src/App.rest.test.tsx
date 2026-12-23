@@ -11,11 +11,18 @@ import { BOARD_DRAWN } from "./shared/boardMark";
 import { LIFECYCLE_ROLES } from "./tests/lifecycleRoles";
 
 vi.mock("./api/reload", () => ({ reloadWhenIdle: vi.fn(() => () => {}) }));
-vi.mock("./render/renderer", () => ({ renderer: () => ({ start: vi.fn(), stop: vi.fn(), show: vi.fn(), follow: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("./render/renderer", () => ({
+  renderer: () => ({ start: vi.fn(), stop: vi.fn(), show: vi.fn(), follow: vi.fn(), refresh: vi.fn() }),
+}));
 
 const page = readFileSync(new NodeURL("../index.html", import.meta.url), "utf8");
 const frames = page.slice(page.indexOf("<body>") + 6, page.indexOf('<script type="module"'));
-const STATUS = { enabled: true, harness: "claude-code", sampledAt: null, dimensions: [{ name: "cpu", use: 41, limit: 80 }] };
+const STATUS = {
+  enabled: true,
+  harness: "claude-code",
+  sampledAt: null,
+  dimensions: [{ name: "cpu", use: 41, limit: 80 }],
+};
 /** The Kanban's list and detail reads of an empty board, which the feed reads whatever view the page shows. */
 const EMPTY: Record<string, unknown> = {
   "/api/board": { taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, views: {} },
@@ -24,13 +31,27 @@ const EMPTY: Record<string, unknown> = {
   "/api/machines/board": { name: "board", states: [], transitions: [], children: [], parents: [] },
   "/api/sessions": { position: 7, items: [] },
 };
-const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: Date.now() / 1000 };
+const HEALTH = {
+  components: [{ name: "board", ready: true, detail: "" }],
+  build: "b1",
+  restarting: false,
+  at: Date.now() / 1000,
+};
 
 /** An event stream the test sends `next` frames on. jsdom has no streams, so its body is the reader the page takes. */
 function events() {
-  const frames: Uint8Array[] = [], waiting: ((r: ReadableStreamReadResult<Uint8Array>) => void)[] = [];
-  const read = () => new Promise<ReadableStreamReadResult<Uint8Array>>((r) => (frames.length ? r({ done: false, value: frames.shift()! }) : waiting.push(r)));
-  const response = { ok: true, status: 200, json: async () => ({}), body: { getReader: () => ({ read, cancel: async () => {}, releaseLock: () => {} }) } } as unknown as Response;
+  const frames: Uint8Array[] = [],
+    waiting: ((r: ReadableStreamReadResult<Uint8Array>) => void)[] = [];
+  const read = () =>
+    new Promise<ReadableStreamReadResult<Uint8Array>>((r) =>
+      frames.length ? r({ done: false, value: frames.shift()! }) : waiting.push(r),
+    );
+  const response = {
+    ok: true,
+    status: 200,
+    json: async () => ({}),
+    body: { getReader: () => ({ read, cancel: async () => {}, releaseLock: () => {} }) },
+  } as unknown as Response;
   const send = (data: unknown) => {
     const value = new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`);
     const reader = waiting.shift();
@@ -44,7 +65,14 @@ let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.resetModules();
-  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   localStorage.clear();
   history.replaceState(null, "", "/?view=admin");
   document.body.innerHTML = frames;
@@ -59,17 +87,23 @@ afterEach(() => {
 
 describe("the Admin page's scheduler and health", () => {
   it("draws the Autopilot card from /api/scheduler and follows /api/health, with no request to /graphql", async () => {
-    const health = events(), scheduler = events(), one = events(), asked: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      asked.push(String(url));
-      if (url === "/api/health") return health.response;
-      const read = url.replace(/completeTime=[^&]*/, "completeTime="); // the day's instant differs by run
-      if (read in EMPTY) return Response.json(EMPTY[read]);
-      if (url === "/api/stream?from=7" || url === "/api/stream?from=7&sessions=true") return one.response;
-      if (url === "/api/scheduler?from=1") return scheduler.response;
-      if (url === "/api/scheduler") return new Response(JSON.stringify({ position: 1, status: STATUS }));
-      return new Response("{}", { status: 503 });
-    }));
+    const health = events(),
+      scheduler = events(),
+      one = events(),
+      asked: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        asked.push(String(url));
+        if (url === "/api/health") return health.response;
+        const read = url.replace(/completeTime=[^&]*/, "completeTime="); // the day's instant differs by run
+        if (read in EMPTY) return Response.json(EMPTY[read]);
+        if (url === "/api/stream?from=7" || url === "/api/stream?from=7&sessions=true") return one.response;
+        if (url === "/api/scheduler?from=1") return scheduler.response;
+        if (url === "/api/scheduler") return new Response(JSON.stringify({ position: 1, status: STATUS }));
+        return new Response("{}", { status: 503 });
+      }),
+    );
     const { boot } = await import("./boot");
     const { App } = await import("./App");
     const { pageBuild } = await import("./api/pageBuild");
@@ -77,7 +111,11 @@ describe("the Admin page's scheduler and health", () => {
     root = createRoot(document.getElementById("root")!);
     await act(async () => root.render(<App />));
 
-    await vi.waitFor(() => expect(document.querySelector('[role="switch"][aria-label="Autopilot"]')?.getAttribute("aria-checked")).toBe("true"));
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="switch"][aria-label="Autopilot"]')?.getAttribute("aria-checked")).toBe(
+        "true",
+      ),
+    );
     await vi.waitFor(() => expect(asked).toContain("/api/scheduler?from=1"));
     // the health stream until the Board is drawn, then the page's one stream
     await vi.waitFor(() => expect(asked.some((url) => url.startsWith("/api/stream?"))).toBe(true));
@@ -86,7 +124,11 @@ describe("the Admin page's scheduler and health", () => {
     await vi.waitFor(() => expect(pageBuild.outdated()).toBe(true));
 
     scheduler.send({ ...STATUS, enabled: false });
-    await vi.waitFor(() => expect(document.querySelector('[role="switch"][aria-label="Autopilot"]')?.getAttribute("aria-checked")).toBe("false"));
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="switch"][aria-label="Autopilot"]')?.getAttribute("aria-checked")).toBe(
+        "false",
+      ),
+    );
     expect(asked.filter((url) => url.includes("graphql"))).toEqual([]);
   });
 });

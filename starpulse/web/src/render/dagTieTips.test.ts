@@ -3,26 +3,53 @@ import { lastRunText, pivotTip, tieStatus, tieTip, type TipSky } from "./dagTieT
 import type { Anchor, Orbiter } from "./dagTies";
 import type { Dag } from "../api";
 
-const dag = (name: string, status: Dag["status"]): Dag => ({ name, status, runId: "r", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [] });
+const dag = (name: string, status: Dag["status"]): Dag => ({
+  name,
+  status,
+  runId: "r",
+  startedAt: "",
+  finishedAt: "",
+  schedule: [],
+  rerun: null,
+  startUrl: "",
+  steps: [],
+});
 const sky = {
-  dagBy: { "temporal/main-follow": { ...dag("temporal/main-follow", "running"), finishedAt: "2026-10-07T16:12:00Z" }, "temporal/apply-on-merge": dag("temporal/apply-on-merge", "failed"), "temporal/backlog-sweep": dag("temporal/backlog-sweep", "succeeded") },
+  dagBy: {
+    "temporal/main-follow": { ...dag("temporal/main-follow", "running"), finishedAt: "2026-10-07T16:12:00Z" },
+    "temporal/apply-on-merge": dag("temporal/apply-on-merge", "failed"),
+    "temporal/backlog-sweep": dag("temporal/backlog-sweep", "succeeded"),
+  },
   cues: [{ dag: "temporal/apply-on-merge", event: "MERGED", on: "each merge", resolves: "forced", state: "done" }],
   board: { machine: { transitions: [{ source: "review", target: "done", event: "MERGED" }] } },
 } as unknown as TipSky;
 const anchor = (kind: Anchor["kind"], event: string) => ({ kind, event, state: "done" }) as Anchor;
-const orb = (name: string, ...anchors: Anchor[]) => ({ dag: `temporal/${name}`, label: name, anchors, primary: anchors[0], subs: [] }) as unknown as Orbiter;
+const orb = (name: string, ...anchors: Anchor[]) =>
+  ({ dag: `temporal/${name}`, label: name, anchors, primary: anchors[0], subs: [] }) as unknown as Orbiter;
 const stateName = (id: string) => ({ done: "Done" })[id as "done"] ?? id;
 const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 describe("a tied DAG's status", () => {
   it("is running while it runs, failed · unresolved after a failed run, and its status otherwise", () => {
-    expect([sky.dagBy["temporal/main-follow"], sky.dagBy["temporal/apply-on-merge"], sky.dagBy["temporal/backlog-sweep"]].map(tieStatus)).toEqual(["running", "failed · unresolved", "succeeded"]);
+    expect(
+      [
+        sky.dagBy["temporal/main-follow"],
+        sky.dagBy["temporal/apply-on-merge"],
+        sky.dagBy["temporal/backlog-sweep"],
+      ].map(tieStatus),
+    ).toEqual(["running", "failed · unresolved", "succeeded"]);
     expect(tieStatus(undefined)).toBe("");
   });
 });
 
 describe("a hangar's tooltip", () => {
-  const html = pivotTip({ state: "done", orbs: [orb("main-follow", anchor("write", "MERGED")), orb("apply-on-merge", anchor("cue", "MERGED"))] }, { sky, stateName });
+  const html = pivotTip(
+    {
+      state: "done",
+      orbs: [orb("main-follow", anchor("write", "MERGED")), orb("apply-on-merge", anchor("cue", "MERGED"))],
+    },
+    { sky, stateName },
+  );
 
   it("heads the card with the state its DAGs act on and offers no click", () => {
     expect(plain(html)).toContain("DAGs that act on Done DAGs · Done");
@@ -52,21 +79,30 @@ describe("an orbiter's tooltip", () => {
   });
 
   it("names the machine it writes the states of and its last run", () => {
-    const o = { ...orb("main-follow", anchor("write", "MERGED")), subs: [{ flow: "investigating", x: 0, y: 0 }] } as Orbiter;
+    const o = {
+      ...orb("main-follow", anchor("write", "MERGED")),
+      subs: [{ flow: "investigating", x: 0, y: 0 }],
+    } as Orbiter;
     const html = plain(tieTip(o, { ...ctx, last: () => "last run 09:12 MST" }));
     expect(html).toContain("writes the states of investigating");
     expect(html).toContain("last run 09:12 MST");
   });
 
   it("names the date of a last run older than today, in Arizona days, and only the time of today's", () => {
-    const at = (iso: string) => Date.parse(iso) / 1000, now = at("2026-10-07T20:00:00Z");
-    const card = (ran: string) => plain(tieTip(orb("main-follow", anchor("write", "MERGED")), { ...ctx, last: () => lastRunText(at(ran), now, "24") }));
+    const at = (iso: string) => Date.parse(iso) / 1000,
+      now = at("2026-10-07T20:00:00Z");
+    const card = (ran: string) =>
+      plain(
+        tieTip(orb("main-follow", anchor("write", "MERGED")), { ...ctx, last: () => lastRunText(at(ran), now, "24") }),
+      );
     expect(card("2026-10-07T16:12:00Z")).toContain("last run 09:12 MST");
     expect(card("2026-10-04T16:12:00Z")).toContain("last run Oct 4, 09:12 MST");
     expect(card("2026-10-07T06:59:00Z")).toContain("last run Oct 6, 23:59 MST"); // the same UTC day as now
   });
 
   it("escapes a DAG name", () => {
-    expect(tieTip({ ...orb("x", anchor("write", "MERGED")), dag: "temporal/<b>" } as Orbiter, ctx)).toContain("temporal/&lt;b&gt;");
+    expect(tieTip({ ...orb("x", anchor("write", "MERGED")), dag: "temporal/<b>" } as Orbiter, ctx)).toContain(
+      "temporal/&lt;b&gt;",
+    );
   });
 });

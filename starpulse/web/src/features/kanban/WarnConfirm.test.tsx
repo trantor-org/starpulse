@@ -4,14 +4,42 @@ import { WarnConfirm, type WarnConfirmProps } from "./WarnConfirm";
 import type { KanbanTask } from "./kanbanModel";
 
 const task: KanbanTask = {
-  id: "TASK-9", title: "Redraw the view", lane: "in_progress", milestone: "m-89", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [],
-  pauseReason: "", live: null, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
+  id: "TASK-9",
+  title: "Redraw the view",
+  lane: "in_progress",
+  milestone: "m-89",
+  labels: [],
+  assignee: "",
+  dependencies: [],
+  openDeps: 0,
+  prs: [],
+  pauseReason: "",
+  live: null,
+  moves: {},
+  entered: 0,
+  created: null,
+  workableSince: null,
+  machines: [],
 };
 const ONE = [{ reason: "Review needs every Acceptance Criterion checked: verify each gate", skill: "" }];
-const TWO = [{ reason: "Review needs a ready pull request: run `starpulse command run ready`", skill: "deliver" }, ...ONE];
-const draw = (over: Partial<WarnConfirmProps> = {}) => renderToStaticMarkup(
-  <WarnConfirm task={task} from="In Progress" to="Review" warnings={TWO} busy={false} refused={null} cancel={() => {}} confirm={() => {}} {...over} />,
-);
+const TWO = [
+  { reason: "Review needs a ready pull request: run `starpulse command run ready`", skill: "deliver" },
+  ...ONE,
+];
+const draw = (over: Partial<WarnConfirmProps> = {}) =>
+  renderToStaticMarkup(
+    <WarnConfirm
+      task={task}
+      from="In Progress"
+      to="Review"
+      warnings={TWO}
+      busy={false}
+      refused={null}
+      cancel={() => {}}
+      confirm={() => {}}
+      {...over}
+    />,
+  );
 
 describe("the warn-and-confirm box", () => {
   it("names the move and lists every broken rule with Cancel and Confirm", () => {

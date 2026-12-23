@@ -10,16 +10,38 @@ import { MoveStore } from "./move";
 import { StartStore } from "./start";
 import { card } from "../../tests/cards";
 
-const LANES = { ready: "Ready", waiting: "Waiting", in_progress: "In Progress", review: "Review", needs_attention: "Needs attention", done: "Done" };
-const board = (cards: KanbanTask[], names: Record<string, string> = LANES) => ({ cards, names, roles: names === LANES ? LIFECYCLE_ROLES : { lanes: Object.keys(names) }, settled: [] }) as unknown as HudState;
+const LANES = {
+  ready: "Ready",
+  waiting: "Waiting",
+  in_progress: "In Progress",
+  review: "Review",
+  needs_attention: "Needs attention",
+  done: "Done",
+};
+const board = (cards: KanbanTask[], names: Record<string, string> = LANES) =>
+  ({
+    cards,
+    names,
+    roles: names === LANES ? LIFECYCLE_ROLES : { lanes: Object.keys(names) },
+    settled: [],
+  }) as unknown as HudState;
 
 let host: HTMLDivElement, root: Root, post: ReturnType<typeof vi.fn>;
 const show = (hud: HudState) => {
   const moves = new MoveStore(post as never);
-  act(() => root.render(
-    <Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false}
-      starMap={() => {}} searchSlot={null} outlineSlot={null} />,
-  ));
+  act(() =>
+    root.render(
+      <Kanban
+        hud={hud}
+        moves={moves}
+        starts={new StartStore((async () => ({})) as never, moves)}
+        compact={false}
+        starMap={() => {}}
+        searchSlot={null}
+        outlineSlot={null}
+      />,
+    ),
+  );
 };
 const tabs = () => [...host.querySelectorAll<HTMLElement>("#kb .lanes [role=tab]")];
 const shown = () => [...host.querySelectorAll<HTMLElement>("#cols .col.on")].map((c) => c.dataset.lane);
@@ -28,7 +50,14 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   history.replaceState(null, "", "/");
-  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   Element.prototype.scrollIntoView = () => {};
   post = vi.fn(async () => ({ ok: true }));
   host = document.body.appendChild(document.createElement("div"));
@@ -47,7 +76,12 @@ describe("the Kanban lane strip", () => {
     show(board(cards));
 
     expect(tabs().map((t) => [t.dataset.lane, t.querySelector(".c")?.textContent])).toEqual([
-      ["ready", "2"], ["waiting", "0"], ["in_progress", "1"], ["review", "1"], ["verifying", "0"], ["needs_attention", "0"],
+      ["ready", "2"],
+      ["waiting", "0"],
+      ["in_progress", "1"],
+      ["review", "1"],
+      ["verifying", "0"],
+      ["needs_attention", "0"],
     ]);
   });
 
@@ -55,7 +89,11 @@ describe("the Kanban lane strip", () => {
     show(board(cards));
 
     expect(shown()).toEqual(["in_progress"]);
-    expect(tabs().filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.dataset.lane)).toEqual(["in_progress"]);
+    expect(
+      tabs()
+        .filter((t) => t.getAttribute("aria-selected") === "true")
+        .map((t) => t.dataset.lane),
+    ).toEqual(["in_progress"]);
   });
 
   it("opens on the first column when the board has no In Progress lane", () => {
@@ -75,10 +113,18 @@ describe("the Kanban lane strip", () => {
   it("shows the lane whose tab is tapped", () => {
     show(board(cards));
 
-    act(() => tabs().find((t) => t.dataset.lane === "review")!.click());
+    act(() =>
+      tabs()
+        .find((t) => t.dataset.lane === "review")!
+        .click(),
+    );
 
     expect(shown()).toEqual(["review"]);
-    expect(tabs().filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.dataset.lane)).toEqual(["review"]);
+    expect(
+      tabs()
+        .filter((t) => t.getAttribute("aria-selected") === "true")
+        .map((t) => t.dataset.lane),
+    ).toEqual(["review"]);
   });
 });
 
@@ -96,7 +142,12 @@ describe("a pointer drag on a Kanban card", () => {
     fire(window, "pointerup", 120, 10);
     await act(async () => {});
   };
-  const phone = (narrow: boolean) => vi.stubGlobal("matchMedia", (query: string) => ({ matches: narrow && query === "(max-width: 900px)", addEventListener() {}, removeEventListener() {} }));
+  const phone = (narrow: boolean) =>
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: narrow && query === "(max-width: 900px)",
+      addEventListener() {},
+      removeEventListener() {},
+    }));
 
   it("starts no move and sends no write at 900px and narrower, so the lane scrolls under a finger", async () => {
     phone(true);

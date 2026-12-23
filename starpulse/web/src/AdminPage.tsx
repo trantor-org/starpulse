@@ -13,7 +13,11 @@ export function AdminPage({ store, theme, board }: { store: AdminStore; theme: T
   const [quiet] = useState(() => new QuietHoursStore());
   const [scheduler] = useState(() => new SchedulerStore());
   return (
-    <Admin store={store} board={board} theme={<ThemeCard theme={theme} />}
-      scheduler={(clock) => <SchedulerCard store={scheduler} quiet={quiet} clock={clock} />} />
+    <Admin
+      store={store}
+      board={board}
+      theme={<ThemeCard theme={theme} />}
+      scheduler={(clock) => <SchedulerCard store={scheduler} quiet={quiet} clock={clock} />}
+    />
   );
 }

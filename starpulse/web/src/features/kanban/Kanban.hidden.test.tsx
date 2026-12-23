@@ -15,11 +15,22 @@ let host: HTMLDivElement, search: HTMLDivElement, outline: HTMLDivElement, root:
 /** The Kanban inside the keep-alive App wraps it in, over the navigator's slots, which sit outside the view. */
 const render = (on: boolean) => {
   const moves = new MoveStore(async () => ({ ok: true }) as never);
-  act(() => root.render(
-    <Kept on={on}>
-      <Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={search} outlineSlot={outline} onQuery={() => {}} />
-    </Kept>,
-  ));
+  act(() =>
+    root.render(
+      <Kept on={on}>
+        <Kanban
+          hud={hud}
+          moves={moves}
+          starts={new StartStore((async () => ({})) as never, moves)}
+          compact={false}
+          starMap={() => {}}
+          searchSlot={search}
+          outlineSlot={outline}
+          onQuery={() => {}}
+        />
+      </Kept>,
+    ),
+  );
 };
 
 beforeEach(() => {
@@ -47,7 +58,9 @@ describe("a Kanban left behind by the view switch", () => {
 
     render(true);
     expect(search.querySelector("#kbq")).toBeNull();
-    await act(async () => { for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); });
+    await act(async () => {
+      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+    });
     expect(search.querySelector("#kbq")).not.toBeNull();
   });
 });

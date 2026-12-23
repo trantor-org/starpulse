@@ -3,10 +3,20 @@ import { describe, expect, it } from "vitest";
 import { NewTaskAction, NewTaskForm, type NewTaskFormProps } from "./NewTask";
 import { EMPTY_DRAFT } from "./newTaskModel";
 
-const draw = (over: Partial<NewTaskFormProps> = {}) => renderToStaticMarkup(
-  <NewTaskForm draft={EMPTY_DRAFT} busy={false} refused={null} lane="To Do" milestones={["m-1"]}
-    change={() => {}} cancel={() => {}} submit={() => {}} {...over} />,
-);
+const draw = (over: Partial<NewTaskFormProps> = {}) =>
+  renderToStaticMarkup(
+    <NewTaskForm
+      draft={EMPTY_DRAFT}
+      busy={false}
+      refused={null}
+      lane="To Do"
+      milestones={["m-1"]}
+      change={() => {}}
+      cancel={() => {}}
+      submit={() => {}}
+      {...over}
+    />,
+  );
 
 describe("the New task form", () => {
   it("is a dialog like the task view, with every field a new task takes, landing in the starting lane", () => {
@@ -14,7 +24,27 @@ describe("the New task form", () => {
 
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-label="New task"');
-    for (const field of ["Title", "Kind", "Size", "Model", "Effort", "Priority", "Labels", "Milestone", "Dependencies", "Outcome", "Why", "Current state", "Scope", "Out of scope", "Stop conditions", "Rollback", "Blast radius reach", "Blast radius note", "Acceptance criterion #1"]) {
+    for (const field of [
+      "Title",
+      "Kind",
+      "Size",
+      "Model",
+      "Effort",
+      "Priority",
+      "Labels",
+      "Milestone",
+      "Dependencies",
+      "Outcome",
+      "Why",
+      "Current state",
+      "Scope",
+      "Out of scope",
+      "Stop conditions",
+      "Rollback",
+      "Blast radius reach",
+      "Blast radius note",
+      "Acceptance criterion #1",
+    ]) {
       expect(html).toContain(`aria-label="${field}"`);
     }
     expect(html).toContain("Lands in To Do");
@@ -24,7 +54,13 @@ describe("the New task form", () => {
 
   it("offers each model and effort as its own select, unset leaving the board's default", () => {
     const html = draw();
-    const options = (label: string) => [...html.split(`aria-label="${label}"`)[1].split("</select>")[0].matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
+    const options = (label: string) =>
+      [
+        ...html
+          .split(`aria-label="${label}"`)[1]
+          .split("</select>")[0]
+          .matchAll(/<option value="([^"]*)"/g),
+      ].map((m) => m[1]);
 
     expect(options("Model")).toEqual(["", "standard", "deep"]);
     expect(options("Effort")).toEqual(["", "low", "medium", "high", "xhigh", "max"]);
@@ -32,13 +68,33 @@ describe("the New task form", () => {
 
   it("lays out like the task view: the sections in order in the main column, the properties in the rail", () => {
     const [main, rail] = draw().split('<div class="tvcol tvrail">');
-    const at = ["Outcome", "Why", "Current state", "Scope", "Out of scope", "Stop conditions", "Rollback", "Blast radius reach", "Acceptance criterion #1"]
-      .map((label) => main.indexOf(`aria-label="${label}"`));
+    const at = [
+      "Outcome",
+      "Why",
+      "Current state",
+      "Scope",
+      "Out of scope",
+      "Stop conditions",
+      "Rollback",
+      "Blast radius reach",
+      "Acceptance criterion #1",
+    ].map((label) => main.indexOf(`aria-label="${label}"`));
 
     expect(main).toContain('<div class="tvcol tvleft">');
     expect(at[0]).toBeGreaterThan(-1);
     expect(at).toEqual([...at].sort((a, b) => a - b));
-    for (const field of ["Kind", "Size", "Model", "Effort", "Priority", "Impact", "Urgency", "Labels", "Milestone", "Dependencies"]) {
+    for (const field of [
+      "Kind",
+      "Size",
+      "Model",
+      "Effort",
+      "Priority",
+      "Impact",
+      "Urgency",
+      "Labels",
+      "Milestone",
+      "Dependencies",
+    ]) {
       expect(rail).toContain(`aria-label="${field}"`);
     }
   });
@@ -71,7 +127,13 @@ describe("the New task form", () => {
   });
 
   it("keeps the whole draft and shows the board's reason after a refusal", () => {
-    const draft = { ...EMPTY_DRAFT, title: "Write the docs", outcome: "Every lane", labels: "docs, ui", acceptanceCriteria: ["Names every lane"] };
+    const draft = {
+      ...EMPTY_DRAFT,
+      title: "Write the docs",
+      outcome: "Every lane",
+      labels: "docs, ui",
+      acceptanceCriteria: ["Names every lane"],
+    };
     const html = draw({ draft, refused: "the board is read-only" });
 
     expect(html).toContain("Write the docs");
@@ -96,12 +158,16 @@ describe("the New task form", () => {
 
 describe("a refusal naming a template section", () => {
   it("shows beside that field, not beside another", () => {
-    const html = draw({ refused: "The description is not readable: expected heading `Why`, found `Current State` (line 3)" });
+    const html = draw({
+      refused: "The description is not readable: expected heading `Why`, found `Current State` (line 3)",
+    });
     const why = html.slice(html.indexOf('aria-label="Why"'), html.indexOf('aria-label="Current state"'));
 
     expect(why).toContain("expected heading `Why`");
     expect(why).toContain('aria-describedby="nt-why-err"');
-    expect(html.slice(html.indexOf('aria-label="Outcome"'), html.indexOf('aria-label="Why"'))).not.toContain("expected heading");
+    expect(html.slice(html.indexOf('aria-label="Outcome"'), html.indexOf('aria-label="Why"'))).not.toContain(
+      "expected heading",
+    );
   });
 });
 

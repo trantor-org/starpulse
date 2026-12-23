@@ -22,8 +22,10 @@ function takeEarlyList(): Early {
 
 /** The listed tasks and the stream position of the first page, from which a follow misses no change; null when the server refuses a page. */
 export async function readTasks(get: Post = apiFetch): Promise<{ position: number; items: TaskSummary[] } | null> {
-  const signal = AbortSignal.timeout(READ_TIMEOUT_MS), items: TaskSummary[] = [];
-  let position: number | undefined, cursor = "";
+  const signal = AbortSignal.timeout(READ_TIMEOUT_MS),
+    items: TaskSummary[] = [];
+  let position: number | undefined,
+    cursor = "";
   const ahead = takeEarlyList();
   do {
     const url = cursor ? `${CLUSTERS_TASKS_URL}&cursor=${encodeURIComponent(cursor)}` : CLUSTERS_TASKS_URL;

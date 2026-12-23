@@ -25,8 +25,23 @@ describe("a Waiting task's card", () => {
     const cards = [{ ...card("TASK-1", LIFECYCLE_ROLES.waiting!), waitsOn: ["starpulse.deploy.applied"] }];
     const hud = { cards, names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
     const moves = new MoveStore(async () => ({ ok: true }) as never);
-    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} onQuery={() => {}} />));
+    act(() =>
+      root.render(
+        <Kanban
+          hud={hud}
+          moves={moves}
+          starts={new StartStore((async () => ({})) as never, moves)}
+          compact={false}
+          starMap={() => {}}
+          searchSlot={null}
+          outlineSlot={null}
+          onQuery={() => {}}
+        />,
+      ),
+    );
 
-    expect(host.querySelector(".card[data-id=TASK-1] .foot")!.textContent).toContain("awaiting starpulse.deploy.applied");
+    expect(host.querySelector(".card[data-id=TASK-1] .foot")!.textContent).toContain(
+      "awaiting starpulse.deploy.applied",
+    );
   });
 });
