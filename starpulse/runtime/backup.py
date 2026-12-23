@@ -17,6 +17,7 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import quote
 
+from starpulse.event_log.location import sqlite_file
 from starpulse.event_log.opening import database_url
 from starpulse.runtime.config import discover, load
 
@@ -109,18 +110,20 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         path = discover(args.config)
-        url = database_url(load(path).database_url, path.parent if path else Path.cwd())
+        url = database_url(load(path, adapters=False).database_url, path.parent if path else Path.cwd())
     except (OSError, ValueError) as exc:
         print(f"backup: config unreadable: {exc}", file=sys.stderr)
         return 1
-    if not url.startswith("sqlite:///"):
+    try:
+        db = sqlite_file(url)
+    except ValueError:
         print("backup: the store is not SQLite; use your database's own backup", file=sys.stderr)
         return 2
 
     args.to.mkdir(parents=True, exist_ok=True)
     out = args.to / f"{PREFIX}{time.strftime('%Y%m%dT%H%M%S')}{SUFFIX}"
     try:
-        lock_s = snapshot(Path(url.removeprefix("sqlite:///")), out)
+        lock_s = snapshot(db, out)
     except (OSError, sqlite3.Error) as exc:
         print(f"backup failed: {exc}", file=sys.stderr)
         return 1
