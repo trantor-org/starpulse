@@ -83,8 +83,6 @@ class _Fields(TypedDict, total=False):
     startCriteria: StartCriteria
     #: What a park for the operator asks: what happened, the blocker, two to five options and the question.
     ask: OperatorAsk | None
-    #: Where a park's work stands and its next step.
-    checkpoint: Checkpoint | None
     milestone: str
     source: str
     adrNeeded: str

@@ -230,7 +230,6 @@ def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
         "finalSummary": _section(_FINAL_SUMMARY, body),
         "needsAttention": _section(_NEEDS_ATTENTION, body),
         "ask": frontmatter.get("ask") or None,
-        "checkpoint": None,
         "comments": comments,
         "assignee": assignee_of(frontmatter),
         "session": assignee_of(frontmatter) or _session(notes, comments),
@@ -473,9 +472,9 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
         frontmatter[_MARKS[field]] = value
         if not value:
             del frontmatter[_MARKS[field]]
-    elif field in ("ask", "checkpoint"):
+    elif field == "ask":
         if value:
-            frontmatter[field] = _checked_ask(value) if field == "ask" else dict(value)
+            frontmatter[field] = _checked_ask(value)
         else:
             frontmatter.pop(field, None)
     elif field == "startCriteria":
@@ -604,7 +603,6 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "finalSummary": row["final_summary"],
         "needsAttention": _asked(row["ask"]),
         "ask": row["ask"],
-        "checkpoint": None,
         "comments": comments,
         "assignee": row["assignee"],
         "session": row["assignee"] or _session(row["notes"], comments),
@@ -639,7 +637,7 @@ def _front_of(record: Mapping[str, Any]) -> dict:
     if record.get("uuid"):
         frontmatter["uuid"] = record["uuid"]
     spelled = _Spelled.verbatim(record["status"])
-    for field in (*_SCALARS, *ALLOWED, "status", *_MARKS, "frozen", "startCriteria", "ask", "checkpoint", *_LISTS):
+    for field in (*_SCALARS, *ALLOWED, "status", *_MARKS, "frozen", "startCriteria", "ask", *_LISTS):
         if record.get(field) and (
             field != "tier" or record[field] == OVERRIDE
         ):  # any other tier is derived, not stored

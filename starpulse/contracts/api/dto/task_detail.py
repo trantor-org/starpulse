@@ -20,7 +20,6 @@ from starpulse.contracts.api.dto.task_graph import (
 )
 from starpulse.contracts.api.dto.task_list import TaskFields
 from starpulse.contracts.harness import Harness, HolderId, SessionId
-from starpulse.contracts.tool_arguments import Checkpoint
 
 
 class PullRequest(PullRequestCard):
@@ -148,7 +147,6 @@ class TaskDetail(TaskFields):
     causedBy: str
     dependencyNeeds: list[str]
     seed: TaskSeed | None = Field(..., description="The red run that reopened the task; null for none. Read only.")
-    checkpoint: Checkpoint | None = Field(None, description="Always null: a park's note is a comment.")
     model: str | None = Field(
         ..., description="The model the Task itself names, null for none; a list draws the board's default for those."
     )

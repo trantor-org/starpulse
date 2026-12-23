@@ -256,7 +256,7 @@ class WriteMixin:
 
     def _note_hold(self: TaskActor, agent: dict[str, Any], reasons: tuple[str, ...], prefix: str = HELD) -> None:
         """Comment the hold's reasons on the task under `prefix`, once until they change: a lane change or a restart
-        clears `_tried`, so a comment that is already the task's newest is not written again."""
+        clears `tries`, so a comment that is already the task's newest is not written again."""
         name, sent = agent["id"], (agent["state"], "hold", reasons)
         if self._was_tried(name, sent):
             return

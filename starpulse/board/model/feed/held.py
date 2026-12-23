@@ -166,13 +166,14 @@ class HeldSnapshot:
     def retire(self) -> None:
         """Store that no writer folds from here on, as the last delta this writer stores, so a stream open tells its page
         the Board is stale until a writer stores again (`snapshot` is the first delta a started writer stores). Runs on the thread that stops the writer, which the
-        held snapshot's own thread may not outlive; a crash stores none."""
+        held snapshot's own thread may not outlive; a crash stores none. The changes a failed save left go first, so the
+        store does not take `stale` for one of them sent again."""
         with self._storing:
             if self._store is None or self._retired:
                 return
             self._retired = True
             try:
-                self._store.save([("stale", {"at": self._clock()})])
+                self._store.save([*self._unsaved, ("stale", {"at": self._clock()})])
             except Exception:
                 logger.exception("StarPulse: the held snapshot could not store that its writer stopped")
 

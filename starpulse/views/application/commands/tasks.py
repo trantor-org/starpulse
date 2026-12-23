@@ -1034,8 +1034,7 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """Do what the fields `request` changes say: `TaskPatchRequest` lists each."""
     feed, board, changes = onto.feed, onto.board, request.changes
     who, comment = who_of(request), request.comment or ""
-    # `checkpoint` is what a client from before `parkNote` sends; the field takes no new value
-    if note := changes.pop("parkNote", None) or changes.pop("checkpoint", None):
+    if note := changes.pop("parkNote", None):
         with noting(task, note_text(note)):
             return _patched(request, task, onto)
     if "frozen" in changes:
