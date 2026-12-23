@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import _REAP, _STARTED, _unpinned_why, logger
 from starpulse.actor.model import derivation
-from starpulse.board.model.writes import Written
 from starpulse.event_log.kept import keep_entry, load_map
 
 if TYPE_CHECKING:  # annotation only
@@ -168,14 +167,13 @@ class EndingsMixin:
             if (
                 self._feed.roles.keyed(row.get("status")) == self._port.roles.waiting
             ):  # the record, which the feed may trail
-                written = Written(True, name)  # a hibernated session sleeps: its task still names it
-            else:
-                written = self._apply(
-                    name,
-                    {"assignee": ""},
-                    "",
-                    again=lambda: self.harness_event(name, derivation.SESSION_ENDED, session=session),
-                )
+                return  # a hibernated session sleeps: its task still names it and keeps its link
+            written = self._apply(
+                name,
+                {"assignee": ""},
+                "",
+                again=lambda: self.harness_event(name, derivation.SESSION_ENDED, session=session),
+            )
         if written.ok:
             self._hold(name, None)
         else:

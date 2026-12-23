@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from starpulse.board.adapters.native import DEFAULT_PATH
 from starpulse.board.model.view import AGENT
 from starpulse.cli import agent_wire
 from starpulse.cli.lane_api import writer_of
@@ -82,7 +83,7 @@ def write_instance(base: Path, config_file: str = "starpulse.toml") -> Generator
     `base` is the directory the config's relative paths are read from.
     """
     config = load(base / config_file)
-    board = base / str(config.board.get("path", "backlog"))
+    board = base / str(config.board.get("path", DEFAULT_PATH))
     stream, feed, placed = assembled(config, base)
     stop = StopEvent()
     placed.follow(stop)

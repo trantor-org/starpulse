@@ -216,7 +216,8 @@ class Supervisor:
         self._control = Control(control, self) if control is not None else None
 
     def _delay(self, failures: int) -> float:
-        return min(self._longest_delay, self._first_delay * 2 ** (failures - 1)) if failures else 0.0
+        # 1023 is the largest power of two a float holds; `failures` has no bound of its own.
+        return min(self._longest_delay, self._first_delay * 2 ** min(failures - 1, 1023)) if failures else 0.0
 
     def tick(self, now: float) -> None:
         """Note each child that exited and start each one that is due, at monotonic time `now`."""
