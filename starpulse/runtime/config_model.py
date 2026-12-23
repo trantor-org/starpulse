@@ -533,7 +533,7 @@ class ConfigFile(_Table):
         description=(
             "The label prefix marking a task as the owner of the alert the rest of the label names, such as "
             "`alert-owner-`; `/metrics` then carries `starpulse_alert_owner_task`, and the task actor starts a Ready one "
-            "itself, past the session cap, after 08:00 MST when it turns Ready from 23:00. Unset: neither."
+            "itself, past the session cap. Unset: neither."
         ),
     )
     harness: str = Field(

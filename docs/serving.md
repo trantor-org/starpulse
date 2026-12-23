@@ -148,7 +148,8 @@ log to the NATS server above. It reads `board:lanes`, `machine:events` and `runs
 which it saves after each entry the server acknowledged; a restart resumes at the first entry not published. A first start
 has no checkpoint and starts at the newest entry, so a subscriber is given the latest state and never the history. The
 server being down, or its store deleted, only delays an entry: the bridge declares the stream `starpulse-<board>` again
-(`starpulse.<board>.>`, file storage, the newest 100 messages per subject) and retries until the entry lands. Delivery is
+(`starpulse.<board>.>`, file storage, the newest 100 messages per subject, each for 90 days; a subscriber to a subject
+whose newest message is older is replayed nothing) and retries until the entry lands. Delivery is
 at least once: each message carries its entry's event id as `Nats-Msg-Id`, which the stream drops a repeat of within its
 duplicate window, and a subscriber that must not act twice dedupes on the `event_id` in the body.
 
@@ -816,7 +817,7 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 - `faro_url` (text): The Grafana Faro collector the page sends its web vitals and its own timings to: an absolute URL, or a path on the page's own origin that a proxy forwards. Unset: the page sends nothing.
 - `start_sessions` (true or false, default `true`): false: this server starts and resumes no session, through `session_start_url` or the built-in starter. Set it on a copy of another server's store, whose held tasks it would otherwise resume.
 - `start_stored_adapters` (true or false, default `true`): false: `serve` starts none of the stored adapters, the ones the Admin API enables in the store, and binds none of their ports; their rows stay as they are. Set it on a copy of another server's store, which would otherwise take that server's ports and telemetry. Restart `serve` after changing it.
-- `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; `/metrics` then carries `starpulse_alert_owner_task`, and the task actor starts a Ready one itself, past the session cap, after 08:00 MST when it turns Ready from 23:00. Unset: neither.
+- `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; `/metrics` then carries `starpulse_alert_owner_task`, and the task actor starts a Ready one itself, past the session cap. Unset: neither.
 - `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude-code` is the only one that ships.
 - `harnesses_file` (text): A file, relative to this one, that declares the tiers and per-harness models.
 - `pull_requests` (true or false, default `true`): `serve` keeps a pull request store, current from the lifecycle events and GitHub's webhook deliveries, that the task detail's `prs`, the `pull` query, the `ci` trail and `[release]` read. false never updates it: no event is applied, tasks carry no PR state, and those answer only from rows the database already holds. Set it on a second instance beside one that reads the same repositories, so one store is kept.

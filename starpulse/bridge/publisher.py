@@ -27,6 +27,8 @@ __all__ = ["Publisher", "Unavailable"]
 
 #: Messages kept per subject: the newest events of a task or pull request, which is what a late subscriber starts from.
 PER_SUBJECT = 100
+#: How long the stream keeps a message: a subject whose newest event is older replays nothing to a late subscriber.
+TOPIC_MAX_AGE_S = 90 * 24 * 3600.0
 _TIMEOUT_S = 5.0
 T = TypeVar("T")
 logger = logging.getLogger(__name__)
@@ -69,13 +71,18 @@ class Publisher:
         consumers: Sequence[ConsumerConfig] = (),
         retired: Sequence[str] = (),
     ) -> None:
-        """A `work_queue` stream keeps each message until a consumer acknowledges it, instead of the newest `PER_SUBJECT`.
+        """A `work_queue` stream keeps each message until a consumer acknowledges it, instead of the newest `PER_SUBJECT`
+        for up to `TOPIC_MAX_AGE_S`.
 
         A `config` (`bridge.durable.stream_config`) replaces both, and its `consumers` are created each time the stream is
         declared, so they exist before the first publish, and the `retired` ones are deleted.
         """
         self._url = url
-        kept = {"retention": RetentionPolicy.WORK_QUEUE} if work_queue else {"max_msgs_per_subject": PER_SUBJECT}
+        kept = (
+            {"retention": RetentionPolicy.WORK_QUEUE}
+            if work_queue
+            else {"max_msgs_per_subject": PER_SUBJECT, "max_age": TOPIC_MAX_AGE_S}
+        )
         self._config = config or StreamConfig(name=stream, subjects=subjects, storage=StorageType.FILE, **kept)
         self._consumers, self._retired = consumers, retired
         self._loop = asyncio.new_event_loop()
