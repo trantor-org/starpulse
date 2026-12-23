@@ -34,7 +34,7 @@ class Reader:
             raise RuntimeError(f"reader {name}: the event log has no stream attached")
         self.name = name
         self._inbox = log.stream.subscribe(name, [subject_of(stream) for stream in streams], live=live)
-        self._held: list[Received] = []  # what `catch_up` or `catch_up_batches` was given and has not handled
+        self._held: list[Received] = []  # what `catch_up` was given and has not handled
         self._traced: set[type[Exception]] = set()  # exception types whose traceback `run` has logged
         self._suppressed: Counter[type[Exception]] = Counter()  # repeats since the last summary
 
@@ -55,20 +55,6 @@ class Reader:
             held = self._held[0]
             handle(entry_of(held.body, held.sequence))
             self._held.pop(0).ack()
-
-    def catch_up_batches(self, handle: Callable[[list[Entry]], None]) -> None:
-        """Pass `handle` each batch of entries that has arrived, in stream order, then return; a batch is acked once
-        `handle` returned. A batch `handle` raised on is kept for the next call to hand again first, so no later batch
-        is handled before it."""
-        while True:
-            if not self._held:
-                self._held = self._batch(wait=False)
-            if not self._held:
-                return
-            handle([entry_of(received.body, received.sequence) for received in self._held])
-            held, self._held = self._held, []
-            for received in held:
-                received.ack()
 
     def _note_failure(self, exc: Exception, entry: Entry) -> None:
         """Log the first failure of each exception type with its traceback; count the repeats for the batch summary,

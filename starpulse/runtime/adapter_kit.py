@@ -64,14 +64,14 @@ class _AdapterKit:
         """What `produce` returned, parsed as the contract."""
         return [self._model.model_validate(record) for record in self.produce()]
 
-    def test_the_adapter_produces_records(self) -> None:
+    def test_the_adapter_produces_records(self) -> None:  # noqa: V105 -- pytest runs it
         assert self.produce(), "the adapter produced no records, so nothing is checked"
 
     def test_every_record_follows_its_contract_and_json_schema(self) -> None:
         for record in self.records():
             jsonschema.validate(record.model_dump(mode="json", by_alias=True), SCHEMAS[self._name])
 
-    def test_the_branch_examples_map_to_the_task_keys_they_declare(self) -> None:
+    def test_the_branch_examples_map_to_the_task_keys_they_declare(self) -> None:  # noqa: V105 -- pytest runs it
         assert any(key for key in self.branches.values()) and None in self.branches.values(), (
             "declare a branch that names a task and one that names none"
         )
@@ -95,7 +95,7 @@ class MachineEventsAdapterKit(_AdapterKit):
         drawn = {name: {t["event"] for t in machine["transitions"]} for name, machine in self.machines.items()}
         assert [(e.machine, e.event) for e in self.records() if e.event not in drawn.get(e.machine, ())] == []
 
-    def test_starpulse_places_every_task_an_event_moved(self) -> None:
+    def test_starpulse_places_every_task_an_event_moved(self) -> None:  # noqa: V105 -- pytest runs it
         placer = Placer(self.machines, self.keys)
         events = [e for e in self.records() if e.task]
         agents: dict[tuple[str, str], dict] = {}
@@ -173,7 +173,7 @@ class RunEventsAdapterKit(_AdapterKit):
         rows = fold(Rows(), [{**entry, "instance": "kit"} for entry in entries])
         return sorted(job_rows.dags_of(rows, now), key=lambda dag: dag["name"])
 
-    def test_every_run_the_scheduler_shows_has_an_event(self) -> None:
+    def test_every_run_the_scheduler_shows_has_an_event(self) -> None:  # noqa: V105 -- pytest runs it
         recorded = {(entry["workflow"], entry["run_id"]) for entry in self.produce() if entry.get("run_id")}
         shown = {
             (dag["name"], run_id)
@@ -183,7 +183,7 @@ class RunEventsAdapterKit(_AdapterKit):
         }
         assert shown <= recorded, f"the scheduler shows runs no event recorded: {sorted(shown - recorded)}"
 
-    def test_the_events_fold_to_the_jobs_the_scheduler_report_draws(self) -> None:
+    def test_the_events_fold_to_the_jobs_the_scheduler_report_draws(self) -> None:  # noqa: V105 -- pytest runs it
         emitted = self.produce()
         now = max(entry["time"] for entry in emitted)
         report = job_rows.report_entries("kit", self.reported(), "", now)
