@@ -1,8 +1,12 @@
 //! What the writer and the context crates share: the words of a refused write, why a write stopped, and a time as a
 //! column holds it.
 
+mod json;
+pub mod outbox;
 pub mod refusal;
 pub mod time;
+
+pub use json::{from_text, to_text};
 
 use refusal::Invalid;
 use serde_json::Value;

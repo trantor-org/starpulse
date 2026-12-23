@@ -5,15 +5,17 @@ A record read here is the whole one the adapter writes. Saving it keeps those va
 they amount to (`translated`) to the pull store, in one transaction. A record's `said` is the verdict the events
 projected, None until one says something, and its `verdict` the one the pull store holds, which every reader judges."""
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
+import _starpulse_pulls
 from sqlalchemy import Engine, Select, select, tuple_
 
 from starpulse.event_log.tables import github_pulls, pull_requests
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import SavePulls
-from starpulse.github.model.verdict import checks_verdict, current
+from starpulse.github.model.verdict import current
 from starpulse.pulls.adapters.outbound.pulls import INSERTS, PullStore
 
 __all__ = ["GitHubPulls", "check_standings", "last_standing"]
@@ -54,80 +56,37 @@ class GitHubPulls(PullStore):
         said = fields.pop("verdict", None)
         return current(identity | fields | {"said": said, "detail": row.get("detail")})
 
-    def _stored_row(self, db: Any, record: Mapping[str, Any]) -> Any:
-        """The stored `(state, fields, detail)` of the record's pull request, None when there is none."""
-        query = select(pull_requests.c.state, github_pulls.c.fields, github_pulls.c.detail)
-        return db.execute(
-            query.join_from(pull_requests, github_pulls).where(*_of(record["repo"], record["number"]))
-        ).first()
+    @staticmethod
+    def _sent(record: Mapping[str, Any]) -> dict[str, Any]:
+        """A record as Pulls' rules read it, the writer's and this process's alike."""
+        return {
+            "repo": record["repo"],
+            "number": record["number"],
+            "state": record["state"],
+            "updatedAt": record["updatedAt"],
+            "fields": {name: record[name] for name in _FIELDS} | {name: record.get(name) for name in _LATER},
+            "detail": record.get("detail"),
+        }
+
+    def _stored_row(self, db: Any, record: Mapping[str, Any]) -> str | None:
+        """What the store holds of the record's pull request, as JSON text, None when it holds nothing."""
+        columns = [pull_requests.c[name] for name in ("state", "updated_on", "verdict")]
+        query = select(*columns, github_pulls.c.fields, github_pulls.c.detail).join_from(pull_requests, github_pulls)
+        row = db.execute(query.where(*_of(record["repo"], record["number"]))).mappings().first()
+        return None if row is None else json.dumps(dict(row))
 
     def _admitted(self, db: Any, record: dict[str, Any]) -> dict[str, Any] | None:
-        """`record` as it may be saved, or None when it would undo a pull request's end. A merged record never changes
-        state, whichever writer saves: a read begun before the merge, or an event or job entry built from the record
-        before it, lands after it. A closed one goes back to open only for a write no older than the close (a reopen).
-        A ready one goes back to draft only for a write no older than the ready event. A write older than the stored
-        record of the same head keeps its required checks and `fetchedAt`: a read begun while Validate ran, saved after
-        the job result event, must not put the check back to pending. A record with no rollup, or an older one than the
-        stored, keeps the stored one: a `pr-checks` rollup event writes it, and so does a read that sees every required
-        check of its head pass (a `passed` rollup at the read's start), which a stored `pending` or other-head rollup, or
-        an older `failing` one, never outvotes a second time; a snapshot taken before a rollup never does. A read of the
-        rollup's head begun before the rollup passed it never leaves a required check unposted: the push's read can land
-        after the rollup, which names the new head before the record holds it, and no later rollup event comes to settle
-        them. An open record's `checks` are its head's rollup (`checks_verdict`), whatever the record says."""
-        row = {name: record[name] for name in ("repo", "number", "state", "updatedAt", *_FIELDS)}
-        row |= {name: record.get(name) for name in _LATER} | {"detail": record.get("detail")}
-        if (held := self._stored_row(db, row)) is not None:
-            guarded = self._guarded(held.state, held.fields, row)
-            if guarded is None:
-                return None
-            row = guarded
-        checks = checks_verdict(row["state"], row["checks"], row["headRefOid"], row["rollup"], row["requiredChecks"])
-        return row | {"checks": checks}
-
-    @staticmethod
-    def _guarded(state: str, stored: Mapping[str, Any], row: dict[str, Any]) -> dict[str, Any] | None:
-        fetched = stored["fetchedAt"]
-        if row["said"] is None:  # a writer that never saw the verdict leaves it as it was
-            row = row | {"said": stored.get("verdict")}
-        rollup = stored.get("rollup")
-        if row["rollup"] is None or (rollup or {}).get("at", 0) > row["rollup"].get("at", 0):
-            row = row | {"rollup": rollup}
-        rolled = row["rollup"] or {}
-
-        def settled(checks: list[dict[str, Any]], fetched_at: float) -> list[dict[str, Any]]:
-            if (
-                rolled.get("state") != "passed"
-                or rolled.get("sha") != row["headRefOid"]
-                or fetched_at >= rolled.get("at", 0)
-            ):
-                return checks
-            return [{**c, "result": "pass"} if c["result"] in {"pending", "missing"} else c for c in checks]
-
-        row = row | {"requiredChecks": settled(row["requiredChecks"], row["fetchedAt"])}
-        if state == "MERGED":
-            return row if row["state"] == "MERGED" else None
-        if state == "OPEN" and not stored["isDraft"] and row["isDraft"] and row["fetchedAt"] < fetched:
-            return None  # a read begun while the PR was draft, saved after the ready event
-        if state == "CLOSED" and row["state"] == "OPEN" and row["fetchedAt"] < fetched:
+        """`record` as Pulls' rules let it be saved, None when it would undo a pull request's end."""
+        judged = _starpulse_pulls.admitted(json.dumps(self._sent(record)), self._stored_row(db, record))
+        if judged is None:
             return None
-        if stored["headRefOid"] == row["headRefOid"] and row["fetchedAt"] < fetched:
-            return row | {"requiredChecks": settled(stored["requiredChecks"], fetched), "fetchedAt": fetched}
-        return row
+        sent = json.loads(judged)
+        return {name: sent[name] for name in ("repo", "number", "state", "updatedAt", "detail")} | sent["fields"]
 
     def _persist(self, records: list[dict[str, Any]]) -> list[tuple[str, int]]:
         """The store's writer makes the save where this process routes to one: it judges `_admitted`'s rules itself, so each
         record goes as the adapter read it, and answers the (repository, number) of each it kept."""
-        pulls = [
-            {
-                "repo": record["repo"],
-                "number": record["number"],
-                "state": record["state"],
-                "updatedAt": record["updatedAt"],
-                "fields": {name: record[name] for name in _FIELDS} | {name: record.get(name) for name in _LATER},
-                "detail": record.get("detail"),
-            }
-            for record in records
-        ]
+        pulls = [self._sent(record) for record in records]
         if (kept := send(self._engine.url.database, SavePulls(pulls=pulls))) is None:
             return super()._persist(records)
         return [(repo, number) for repo, number in kept]
@@ -143,12 +102,7 @@ class GitHubPulls(PullStore):
         return values
 
     def _same(self, db: Any, record: dict[str, Any]) -> bool:
-        held = self._stored_row(db, record)
-        return (
-            held is not None
-            and (held.fields, held.detail) == (self._values(record), record["detail"])
-            and super()._same(db, record)
-        )
+        return _starpulse_pulls.unchanged(json.dumps(self._sent(record)), self._stored_row(db, record))
 
     def _write(self, db: Any, records: list[dict[str, Any]]) -> None:
         super()._write(db, records)

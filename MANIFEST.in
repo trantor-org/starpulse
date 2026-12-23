@@ -12,6 +12,10 @@ include starpulse/history/extension/Cargo.toml
 graft starpulse/history/extension/src
 include starpulse/history/write_rules/Cargo.toml
 graft starpulse/history/write_rules/src
+include starpulse/pulls/verdicts/Cargo.toml
+graft starpulse/pulls/verdicts/src
+include starpulse/pulls/write_rules/Cargo.toml
+graft starpulse/pulls/write_rules/src
 include starpulse/event_log/writer/engine/Cargo.toml
 graft starpulse/event_log/writer/engine/src
 include rust/writer/Cargo.toml rust/writer/build.rs

@@ -1,15 +1,12 @@
-//! A pull request's save and a card's pull requests: the twin of `GitHubPulls.save` (`github/adapters/outbound/
-//! pull_store.py`, with `github/model/verdict.py`) and of `card_fields.store_prs`. A save keeps the row of the pull store
-//! and the adapter's working values together, points the links naming it at the row, and queues the change for the
-//! drain; a record the store holds as it is writes and announces nothing.
+//! A pull request's save and a card's pull requests. A save keeps the row of the pull store and the forge adapter's
+//! working values together, points the links naming it at the row, and queues the change for the drain; a record the
+//! store holds as it is writes and announces nothing. Python judges a save it writes itself through the same rules.
 
 use rusqlite::{OptionalExtension, Transaction, params};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use starpulse_engine::{Stop, from_text, outbox, to_text};
 use uuid::Uuid;
-
-use crate::events;
-use crate::writes::{Stop, from_text, to_text};
 
 /// The working values a record always holds, and those one saved before they were kept may lack, as the adapter names
 /// them; `said` is kept under `verdict`.
@@ -36,9 +33,9 @@ const LATER: [&str; 5] = [
 
 /// One pull request as the adapter reads it: its `fields` are every name of `FIELDS` and `LATER`, and `detail` its changed
 /// files and CI trail, or null.
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Pull {
+pub struct Pull {
     repo: String,
     number: i64,
     state: String,
@@ -48,8 +45,10 @@ pub(crate) struct Pull {
     detail: Value,
 }
 
-/// What a stored pull request holds beside its state.
-struct Held {
+/// What a stored pull request holds.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Held {
     state: String,
     updated_on: String,
     verdict: Value,
@@ -58,16 +57,20 @@ struct Held {
 }
 
 /// Save `pulls` and answer the `[repo, number]` of each the store did not hold as it was sent.
-pub(crate) fn save(transaction: &Transaction, pulls: &[Pull]) -> Result<Value, Stop> {
-    let mut admitted = Vec::new();
+///
+/// # Errors
+///
+/// Fails on a record that names no working value, or when the store refuses a row.
+pub fn save(transaction: &Transaction, pulls: &[Pull]) -> Result<Value, Stop> {
+    let mut allowed = Vec::new();
     for pull in pulls {
-        if let Some(pull) = admit(transaction, pull)? {
-            admitted.push(pull);
+        if let Some(pull) = admitted(pull, held(transaction, &pull.repo, pull.number)?.as_ref())? {
+            allowed.push(pull);
         }
     }
     let mut changed = Vec::new();
-    for pull in admitted {
-        if !same(transaction, &pull)? {
+    for pull in allowed {
+        if !unchanged(&pull, held(transaction, &pull.repo, pull.number)?.as_ref())? {
             changed.push(pull);
         }
     }
@@ -85,12 +88,16 @@ pub(crate) fn save(transaction: &Transaction, pulls: &[Pull]) -> Result<Value, S
         attach(transaction, &pull.repo, pull.number)?;
     }
     let id = format!("pulls:changes:{}", Uuid::now_v7().simple());
-    events::queue(transaction, "pulls:changes", &id, &json!({ "pulls": keys }))?;
+    outbox::queue(transaction, "pulls:changes", &id, &json!({ "pulls": keys }))?;
     Ok(Value::Array(keys))
 }
 
 /// Set the pull requests each task's row holds (`prs`, by task key).
-pub(crate) fn store_cards(transaction: &Transaction, prs: &Map<String, Value>) -> Result<(), Stop> {
+///
+/// # Errors
+///
+/// Fails when the store refuses a row.
+pub fn store_cards(transaction: &Transaction, prs: &Map<String, Value>) -> Result<(), Stop> {
     let mut update = transaction.prepare_cached("UPDATE tasks SET prs = ?1 WHERE key = ?2")?;
     for (task, found) in prs {
         update.execute(params![to_text(found), task])?;
@@ -98,8 +105,8 @@ pub(crate) fn store_cards(transaction: &Transaction, prs: &Map<String, Value>) -
     Ok(())
 }
 
-fn field<'p>(pull: &'p Pull, name: &str) -> &'p Value {
-    pull.fields.get(name).unwrap_or(&Value::Null)
+fn field<'f>(fields: &'f Map<String, Value>, name: &str) -> &'f Value {
+    fields.get(name).unwrap_or(&Value::Null)
 }
 
 fn number(value: &Value) -> f64 {
@@ -130,28 +137,32 @@ fn held(transaction: &Transaction, repo: &str, number: i64) -> Result<Option<Hel
         .optional()?)
 }
 
-/// `pull` as it may be saved, none when it would undo a pull request's end: a merged record never changes state, a
-/// closed one reopens only for a read no older than the close, a ready one goes back to draft only for a write no older
-/// than the ready event, and a write older than the stored record of the same head keeps its required checks, read time
-/// and rollup.
-fn admit(transaction: &Transaction, pull: &Pull) -> Result<Option<Pull>, Stop> {
+/// `pull` as it may be saved over `held`, none when it would undo a pull request's end: a merged record never changes
+/// state, a closed one reopens only for a read no older than the close, a ready one goes back to draft only for a write
+/// no older than the ready event, and a write older than the stored record of the same head keeps its required checks,
+/// read time and rollup.
+///
+/// # Errors
+///
+/// Fails on a record that names no working value.
+pub fn admitted(pull: &Pull, held: Option<&Held>) -> Result<Option<Pull>, Stop> {
     for name in FIELDS.iter().chain(&LATER) {
         if !pull.fields.contains_key(*name) {
             return Err(Stop::Malformed(format!("a pull request names no {name}")));
         }
     }
     let mut row = pull.clone();
-    if let Some(stored) = held(transaction, &pull.repo, pull.number)?
-        && !guard(&stored, &mut row)
+    if let Some(stored) = held
+        && !guard(stored, &mut row)
     {
         return Ok(None);
     }
     let checks = checks_verdict(
         &row.state,
-        field(&row, "checks"),
-        field(&row, "headRefOid"),
-        field(&row, "rollup"),
-        field(&row, "requiredChecks"),
+        field(&row.fields, "checks"),
+        field(&row.fields, "headRefOid"),
+        field(&row.fields, "rollup"),
+        field(&row.fields, "requiredChecks"),
     );
     row.fields.insert("checks".to_owned(), checks);
     Ok(Some(row))
@@ -161,19 +172,24 @@ fn admit(transaction: &Transaction, pull: &Pull) -> Result<Option<Pull>, Stop> {
 fn guard(stored: &Held, row: &mut Pull) -> bool {
     let kept = &stored.fields;
     let fetched = kept.get("fetchedAt").map_or(0.0, number);
-    if field(row, "said").is_null() {
+    if field(&row.fields, "said").is_null() {
         let said = kept.get("verdict").cloned().unwrap_or(Value::Null);
         row.fields.insert("said".to_owned(), said);
     }
     let rollup = kept.get("rollup").cloned().unwrap_or(Value::Null);
     let later = number(rollup.get("at").unwrap_or(&Value::Null));
-    if field(row, "rollup").is_null()
-        || later > number(field(row, "rollup").get("at").unwrap_or(&Value::Null))
+    if field(&row.fields, "rollup").is_null()
+        || later
+            > number(
+                field(&row.fields, "rollup")
+                    .get("at")
+                    .unwrap_or(&Value::Null),
+            )
     {
         row.fields.insert("rollup".to_owned(), rollup);
     }
-    let rolled = field(row, "rollup").clone();
-    let head = field(row, "headRefOid").clone();
+    let rolled = field(&row.fields, "rollup").clone();
+    let head = field(&row.fields, "headRefOid").clone();
     let settled = |checks: &Value, fetched_at: f64| -> Value {
         let passed = text(&rolled, "state") == Some("passed")
             && rolled.get("sha").unwrap_or(&Value::Null) == &head
@@ -195,8 +211,8 @@ fn guard(stored: &Held, row: &mut Pull) -> bool {
             _ => checks.clone(),
         }
     };
-    let read_at = number(field(row, "fetchedAt"));
-    let required = settled(field(row, "requiredChecks"), read_at);
+    let read_at = number(field(&row.fields, "fetchedAt"));
+    let required = settled(field(&row.fields, "requiredChecks"), read_at);
     row.fields.insert("requiredChecks".to_owned(), required);
     let draft = |fields: &Map<String, Value>| {
         fields
@@ -222,7 +238,8 @@ fn guard(stored: &Held, row: &mut Pull) -> bool {
 /// The one checks status of a pull request: as stored once it is merged or closed; while open, the result of the
 /// `pr-checks` rollup of its current head, `pending` with one of another head, and with none the stored checks' own
 /// failure.
-fn checks_verdict(
+#[must_use]
+pub fn checks_verdict(
     state: &str,
     checks: &Value,
     head: &Value,
@@ -254,26 +271,30 @@ fn checks_verdict(
 }
 
 /// The verdict record of `pull`: the one its events projected (`said`), else the one its fields seed. A merge is final.
-fn verdict(pull: &Pull) -> Result<Value, Stop> {
-    let said = field(pull, "said");
+///
+/// # Errors
+///
+/// Fails on a record whose state, thread count or draft flag does not read.
+pub fn verdict(state: &str, fields: &Map<String, Value>) -> Result<Value, Stop> {
+    let said = field(fields, "said");
     if said.as_object().is_none_or(Map::is_empty) {
-        return seeded(pull);
+        return seeded(state, fields);
     }
     let branch = match text(said, "branch") {
         Some(branch) if !branch.is_empty() => json!(branch),
-        _ => match field(pull, "headRefName") {
+        _ => match field(fields, "headRefName") {
             Value::String(name) if !name.is_empty() => json!(name),
             _ => json!(""),
         },
     };
     let mut verdict = said.clone();
     if text(said, "state") != Some("merged") {
-        verdict["state"] = json!(pull.state.to_lowercase());
-        verdict["draft"] = field(pull, "isDraft").clone();
-        verdict["merged_at"] = field(pull, "mergedAt").clone();
-        verdict["merge_commit"] = json!(text_or_blank(field(pull, "mergeSha")));
+        verdict["state"] = json!(state.to_lowercase());
+        verdict["draft"] = field(fields, "isDraft").clone();
+        verdict["merged_at"] = field(fields, "mergedAt").clone();
+        verdict["merge_commit"] = json!(text_or_blank(field(fields, "mergeSha")));
     }
-    verdict["base"] = field(pull, "baseRefName").clone();
+    verdict["base"] = field(fields, "baseRefName").clone();
     verdict["branch"] = branch;
     Ok(verdict)
 }
@@ -284,19 +305,19 @@ fn text_or_blank(value: &Value) -> &str {
 
 /// The verdict of a record no event has judged yet: its checks are its head's rollup, and a failure is settled once no
 /// required check is pending.
-fn seeded(pull: &Pull) -> Result<Value, Stop> {
-    let state = match pull.state.as_str() {
+fn seeded(state: &str, fields: &Map<String, Value>) -> Result<Value, Stop> {
+    let named = match state {
         "OPEN" => "open",
         "CLOSED" => "closed",
         "MERGED" => "merged",
         other => return Err(Stop::Malformed(format!("a pull request is {other}"))),
     };
-    let required = field(pull, "requiredChecks");
+    let required = field(fields, "requiredChecks");
     let checks = match checks_verdict(
-        &pull.state,
-        field(pull, "checks"),
-        field(pull, "headRefOid"),
-        field(pull, "rollup"),
+        state,
+        field(fields, "checks"),
+        field(fields, "headRefOid"),
+        field(fields, "rollup"),
         required,
     )
     .as_str()
@@ -310,39 +331,39 @@ fn seeded(pull: &Pull) -> Result<Value, Stop> {
             .iter()
             .any(|check| text(check, "result") == Some("pending"))
     });
-    let conflict = match field(pull, "mergeable").as_str() {
+    let conflict = match field(fields, "mergeable").as_str() {
         Some("MERGEABLE") => "mergeable",
         Some("CONFLICTING") => "conflicted",
         _ => "unknown",
     };
-    let unresolved = field(pull, "threads");
+    let unresolved = field(fields, "threads");
     if !unresolved.is_i64() && !unresolved.is_u64() {
         return Err(Stop::Malformed(
             "a pull request's threads is no count".into(),
         ));
     }
-    let draft = field(pull, "isDraft");
+    let draft = field(fields, "isDraft");
     if !draft.is_boolean() {
         return Err(Stop::Malformed(
             "a pull request's isDraft is no flag".into(),
         ));
     }
-    let branch = match field(pull, "headRefName") {
+    let branch = match field(fields, "headRefName") {
         Value::String(name) => name.as_str(),
         _ => "",
     };
     Ok(json!({
-        "state": state,
+        "state": named,
         "draft": draft,
-        "head": field(pull, "headRefOid"),
+        "head": field(fields, "headRefOid"),
         "branch": branch,
-        "base": field(pull, "baseRefName"),
+        "base": field(fields, "baseRefName"),
         "checks": checks,
         "settled": checks == "passed" || (checks == "failed" && !pending),
         "conflict": conflict,
         "unresolved": unresolved,
-        "merge_commit": text_or_blank(field(pull, "mergeSha")),
-        "merged_at": field(pull, "mergedAt"),
+        "merge_commit": text_or_blank(field(fields, "mergeSha")),
+        "merged_at": field(fields, "mergedAt"),
     }))
 }
 
@@ -351,7 +372,7 @@ fn values(pull: &Pull) -> Map<String, Value> {
     let mut values = Map::new();
     for name in FIELDS.iter().chain(&LATER) {
         let key = if *name == "said" { "verdict" } else { name };
-        values.insert((*key).to_owned(), field(pull, name).clone());
+        values.insert((*key).to_owned(), field(&pull.fields, name).clone());
     }
     values
 }
@@ -373,15 +394,22 @@ fn equal(left: &Value, right: &Value) -> bool {
     }
 }
 
-/// Whether the store already holds `pull` as it is: a save of it would change nothing.
-fn same(transaction: &Transaction, pull: &Pull) -> Result<bool, Stop> {
-    let Some(stored) = held(transaction, &pull.repo, pull.number)? else {
+/// Whether `held` already is `pull`: a save of it would change nothing.
+///
+/// # Errors
+///
+/// Fails on a record no verdict reads from.
+pub fn unchanged(pull: &Pull, held: Option<&Held>) -> Result<bool, Stop> {
+    let Some(stored) = held else {
         return Ok(false);
     };
     Ok(stored.state == pull.state
         && stored.updated_on == pull.updated_at
-        && equal(&stored.verdict, &verdict(pull)?)
-        && equal(&Value::Object(stored.fields), &Value::Object(values(pull)))
+        && equal(&stored.verdict, &verdict(&pull.state, &pull.fields)?)
+        && equal(
+            &Value::Object(stored.fields.clone()),
+            &Value::Object(values(pull)),
+        )
         && equal(&stored.detail, &pull.detail))
 }
 
@@ -398,7 +426,7 @@ fn write(transaction: &Transaction, pull: &Pull) -> Result<(), Stop> {
             pull.number,
             pull.state,
             pull.updated_at,
-            to_text(&verdict(pull)?),
+            to_text(&verdict(&pull.state, &pull.fields)?),
         ])?;
     let id: String = transaction
         .prepare_cached("SELECT id FROM pull_requests WHERE repo = ?1 AND number = ?2")?

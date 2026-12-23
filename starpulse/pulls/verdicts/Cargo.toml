@@ -1,0 +1,20 @@
+[package]
+name = "starpulse-pulls-verdicts"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Pulls' write rules as a Python module, for the saves Python writes and the verdict of a record it reads.
+[lib]
+name = "_starpulse_pulls"
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py315"] }
+serde = "1.0.230"
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+starpulse-engine = { path = "../../event_log/writer/engine" }
+starpulse-pulls = { path = "../write_rules" }

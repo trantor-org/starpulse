@@ -1,6 +1,6 @@
 """The CI machine: a pull request's pushes, check results, re-runs, conflicts and merges, as GitHub moves them.
 
-StarPulse ships this one machine and only observes it: `machines/ci.yaml` declares `source: GitHub`, so the page
+StarPulse ships this one machine and only observes it: `pulls/ci.yaml` declares `source: GitHub`, so the page
 draws it apart from a machine StarPulse's own actors move. The config's `[ci]` table attaches it to Board states.
 """
 

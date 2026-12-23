@@ -7,9 +7,9 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     for file in [
         "schemas/machine.schema.json",
-        "machines/ci.yaml",
+        "pulls/ci.yaml",
         "actor/task-actor.yaml",
-        "machines/pull-request.yaml",
+        "pulls/pull-request.yaml",
         "board/milestone.yaml",
     ] {
         let source = PathBuf::from("../../starpulse").join(file);

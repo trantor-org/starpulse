@@ -19,3 +19,4 @@ target/
 /_starpulse_board*.so
 /_starpulse_history*.so
 /_starpulse_layout*.so
+/_starpulse_pulls*.so

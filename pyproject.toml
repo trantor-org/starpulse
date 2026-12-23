@@ -51,7 +51,7 @@ dev = [
 
 # deptry reads `starpulse` imports as the project's own.
 [tool.deptry]
-known_first_party = ["starpulse", "_starpulse_board", "_starpulse_history", "_starpulse_layout"]
+known_first_party = ["starpulse", "_starpulse_board", "_starpulse_history", "_starpulse_layout", "_starpulse_pulls"]
 
 [build-system]
 requires = ["setuptools>=75", "setuptools-rust>=1.14"]
@@ -86,6 +86,14 @@ binding = "PyO3"
 py-limited-api = "auto"
 debug = false
 
+# Pulls' write rules (starpulse/pulls/verdicts over pulls/write_rules), for the saves Python writes.
+[[tool.setuptools-rust.ext-modules]]
+target = "_starpulse_pulls"
+path = "starpulse/pulls/verdicts/Cargo.toml"
+binding = "PyO3"
+py-limited-api = "auto"
+debug = false
+
 # The store's writer (rust/writer), a program installed beside the interpreter: `starpulse worker writer` becomes it.
 [[tool.setuptools-rust.bins]]
 target = "starpulse-writer"
@@ -99,11 +107,11 @@ py-limited-api = "cp315"
 where = ["."]
 include = ["starpulse*"]
 # A crate's folder inside a context is a Cargo crate, not a package: its compiled module is the extension above.
-exclude = ["starpulse.views.tile*", "starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.history.extension*", "starpulse.history.write_rules*", "starpulse.event_log.writer.engine*"]
+exclude = ["starpulse.views.tile*", "starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.history.extension*", "starpulse.history.write_rules*", "starpulse.event_log.writer.engine*", "starpulse.pulls.verdicts*", "starpulse.pulls.write_rules*"]
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
-starpulse = ["static/**/*", "schemas/*.schema.json", "machines/*.yaml", "board/*.schema.json", "board/*.yaml", "actor/*.yaml", "skills/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
+starpulse = ["static/**/*", "schemas/*.schema.json", "machines/*.yaml", "board/*.schema.json", "board/*.yaml", "actor/*.yaml", "pulls/*.yaml", "skills/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
 
 [tool.setuptools.exclude-package-data]
 # the web build writes it beside the schemas, and include-package-data would ship it: `schemas` is a namespace package
@@ -113,6 +121,7 @@ starpulse = ["static/**/*", "schemas/*.schema.json", "machines/*.yaml", "board/*
 "starpulse.board" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
 "starpulse.event_log.writer" = ["engine/*", "engine/**/*"]
 "starpulse.history" = ["extension/*", "extension/**/*", "write_rules/*", "write_rules/**/*"]
+"starpulse.pulls" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
 
 # A consumer installs this package from its directory, non-editable, at one version. uv rebuilds such an install only
 # when a cache key changes and defaults to pyproject.toml alone, so a bump to a newer source left an installed copy
@@ -129,6 +138,7 @@ cache-keys = [
     { file = "starpulse/board/*.schema.json" },
     { file = "starpulse/board/*.yaml" },
     { file = "starpulse/actor/*.yaml" },
+    { file = "starpulse/pulls/*.yaml" },
     { file = "starpulse/skills/**/*" },
     { file = "Cargo.toml" },
     { file = "Cargo.lock" },
@@ -144,6 +154,10 @@ cache-keys = [
     { file = "starpulse/history/extension/src/**/*.rs" },
     { file = "starpulse/history/write_rules/Cargo.toml" },
     { file = "starpulse/history/write_rules/src/**/*.rs" },
+    { file = "starpulse/pulls/verdicts/Cargo.toml" },
+    { file = "starpulse/pulls/verdicts/src/**/*.rs" },
+    { file = "starpulse/pulls/write_rules/Cargo.toml" },
+    { file = "starpulse/pulls/write_rules/src/**/*.rs" },
     { file = "rust/writer/Cargo.toml" },
     { file = "rust/writer/build.rs" },
     { file = "rust/writer/src/**/*.rs" },
