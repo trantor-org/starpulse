@@ -82,6 +82,7 @@ class ActorFacts:
             return (self._actor._read(name) or {}).get("dependencyNeeds") or ()
         except Exception as error:
             logger.warning("task actor: cannot read the dependency needs of %s: %s", name, error)
+            self.unsettled()  # the read can succeed with no fact of the task changing: the next start derives it again
             return ()
 
     def unfinished(self, name: str) -> tuple[str, ...]:

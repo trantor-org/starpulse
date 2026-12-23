@@ -186,6 +186,7 @@ class StartupMixin:
             self._read_pulls_of(keys, missed, observed)
         elif entry.stream == fact_streams.TASKS and not missed:
             self._count_write(entry)  # the feed's delta derives it
+            self._touch_completed(fields["task"], observed)  # but no delta derives a completed task
         elif not missed:
             return  # the feed's deltas and the policy follower handle one published while the actor runs
         elif entry.stream == fact_streams.TASKS:
@@ -209,16 +210,21 @@ class StartupMixin:
                 touched |= self._holding("pin_held")  # a pull request no task cites may be a pin bump
             self.touch(self._webhooks(touched, "pull request store saved"), observed)
 
+    def _touch_completed(self: TaskActor, task: str, observed: float) -> None:
+        with self._lock:
+            if self._feed.is_archived(name := self._feed.current_id(task)):
+                self.touch([TaskTouched(name, Trigger.ON_SUBSTATE_CHANGE, "record")], observed)
+
     def _task_written(self: TaskActor, task: str, observed: float) -> None:
         """Derive a task written while the actor was down, and each task that depends on it."""
         with self._lock:
             name = self._feed.current_id(task)
-            events = []
             if self._feed.task(name, lean=True) is None:
                 self._forget(name)
             else:
                 self._unsettle([name])
-                events = [TaskTouched(name, Trigger.ON_SUBSTATE_CHANGE, "record")]
+            # a completed task is not open, yet its derivation carries out its move request
+            events = [TaskTouched(name, Trigger.ON_SUBSTATE_CHANGE, "record")]
             self.touch(events + self._dependency_touched(self._dependents(name), name), observed)
 
     def _unhandled(self: TaskActor, kind: str, name: str, error: Exception) -> None:
