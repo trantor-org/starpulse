@@ -856,7 +856,7 @@ names stop matching.
 
 - `port` (whole number, 1 or more, default `4222`): The port the server listens on, on localhost only.
 - `store_dir` (text): Where JetStream keeps its streams. Default: `starpulse-nats` beside the config.
-- `sessions_dir` (text): Where `board_subscribe` and `register_session` record each session's inbox socket and token, and where `serve` reads them. Default: `starpulse-sessions` beside the config, which a CLI run from another checkout than the served one does not share; name a state path when they differ.
+- `sessions_dir` (text): Where `board_subscribe` and `session_inbox.register` record each session's inbox socket and token, and where `serve` reads them. Default: `starpulse-sessions` beside the config, which a CLI run from another checkout than the served one does not share; name a state path when they differ.
 - `board` (text, default `"default"`): The `<board>` token of the subjects the bridge publishes, `starpulse.<board>.<entity>.<id>.<event>`.
 - `subscriptions` (table of `SubscriptionRulesFile` table): The subjects a session subscribes to, by the `kind` field of the task it holds, `[bridge.subscriptions.<kind>]`. A task whose kind has no table, or that names no kind, takes the `default` table's, or nothing without one; a session leaving the task drops the task's subjects.
 - `topics` (table of `IncidentTopicFile` table): The topics `board_incident` posts an incident to, `incident.<topic>.<key>`, each naming a shared thing tasks use, `[bridge.topics.<topic>]`: an open of an undeclared topic is refused. The board parks only the finder's task on the owner; a subscribed session judges its own hold. `global` (the board itself) is the one whose finder publishes straight to NATS and the one that pauses admission.

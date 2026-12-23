@@ -255,7 +255,7 @@ class BridgeFile(_Table):
     sessions_dir: str | None = Field(
         default=None,
         description=(
-            "Where `board_subscribe` and `register_session` record each session's inbox socket and token, and "
+            "Where `board_subscribe` and `session_inbox.register` record each session's inbox socket and token, and "
             "where `serve` reads them. Default: `starpulse-sessions` beside the config, which a CLI run from "
             "another checkout than the served one does not share; name a state path when they differ."
         ),
