@@ -124,8 +124,8 @@ export function kanbanReads(ask: Ask) {
   /** The machines read, each with the links a child's record names that its own omits (the CI machine's, which the server attaches), the Board's with the workflows that write to any. */
   function machines(): GraphMachine[] {
     if (built) return built;
-    // the Board's first, then by name, whichever read answered first
-    const names = [...drawn.keys()].sort((a, b) => Number(b === "board") - Number(a === "board") || a.localeCompare(b));
+    // the Board's first, then by name, whichever read answered first; a plain compare, as `localeCompare` builds a collator on its first call
+    const names = [...drawn.keys()].sort((a, b) => Number(b === "board") - Number(a === "board") || (a < b ? -1 : a > b ? 1 : 0));
     const held = new Map(names.map((name) => [name, drawn.get(name)!]));
     for (const name of names) {
       const { parents } = records.get(name)!;
