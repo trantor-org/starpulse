@@ -35,15 +35,11 @@ from starpulse.bridge.subscriptions import parse_rules
 from starpulse.cli.project import Project, ProjectError, parse_project
 from starpulse.contracts.analytics import Analytics, AnalyticsError, parse_analytics
 from starpulse.contracts.classification import ALLOWED
-from starpulse.contracts.github_config import GitHub, GitHubConfigError, parse_github
+from starpulse.contracts.github_config import GitHub
 from starpulse.event_log.location import database_url
-from starpulse.harness.model.claude_code_config import (
-    OTLP_PORT,
-    ClaudeCode,
-    ClaudeCodeError,
-    parse_claude_code,
-)
+from starpulse.harness.model.claude_code_config import OTLP_PORT, ClaudeCode
 from starpulse.harness.model.harnesses import Harnesses, load_harnesses
+from starpulse.intake.catalog import parse_claude_code, parse_github
 from starpulse.intake.rows import enabled as enabled_adapters
 from starpulse.pulls.model.pins import Repo
 from starpulse.runs.model.config import Producer, RunsInstance
@@ -338,7 +334,7 @@ def _claude_code(raw: object) -> ClaudeCode | None:
     """The Claude Code adapter a stored row configures, or None when none is enabled; a refusal is a `ConfigError`."""
     try:
         return parse_claude_code(raw)
-    except ClaudeCodeError as exc:
+    except ValueError as exc:
         raise ConfigError(str(exc)) from exc
 
 
@@ -348,7 +344,7 @@ def _github(raw: object) -> GitHub | None:
         return None
     try:
         return parse_github(raw)
-    except GitHubConfigError as exc:
+    except ValueError as exc:
         raise ConfigError(str(exc)) from exc
 
 

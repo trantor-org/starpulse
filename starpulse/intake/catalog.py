@@ -1,19 +1,44 @@
 """The kinds of adapter an install can configure: how each one's settings are read."""
 
+import json
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from functools import partial
+from typing import Any, cast
 
-from starpulse.contracts.github_config import parse_github
-from starpulse.harness.model.claude_code_config import ClaudeCodeError, check_patterns, parse_claude_code
+import _starpulse_intake
 
-__all__ = ["CATALOG", "Kind"]
+from starpulse.contracts.github_config import GitHub, github_of
+from starpulse.harness.model.claude_code_config import ClaudeCode, ClaudeCodeError, check_patterns, claude_code_of
+
+__all__ = ["CATALOG", "Kind", "parse_claude_code", "parse_github"]
+
+logger = logging.getLogger(__name__)
 
 
-def _no_settings(raw: Any) -> None:
-    """The `job` and `deploy` adapters take no settings: they ride the receiver the other adapters open."""
-    if raw:
-        raise ValueError(f"unknown key(s) {', '.join(sorted(raw))}; this adapter takes no settings")
+def _judged(adapter: str, raw: Any) -> None:
+    """Raise a `ValueError` naming the key to fix when the kind `adapter` cannot run `raw` (`starpulse-intake`)."""
+    if fault := _starpulse_intake.settings_fault(adapter, json.dumps(raw)):
+        raise ValueError(fault)
+
+
+def parse_github(raw: object) -> GitHub:
+    """The `github` settings of an enabled row; the caller passes none for a config without one."""
+    _judged("github", raw)
+    return github_of(raw)
+
+
+def parse_claude_code(raw: object) -> ClaudeCode | None:
+    """The `claude_code` settings, or `None` for none."""
+    if raw is None:
+        return None
+    _judged("claude_code", raw)
+    settings = cast("dict[str, object]", raw)  # the rules accept an object alone
+    check_patterns(settings)
+    if "port" in settings:
+        logger.warning("claude_code: port is deprecated and ignored; release 0.7.0 removes it")
+    return claude_code_of(raw)
 
 
 def _any(raw: Any) -> str:
@@ -43,6 +68,6 @@ class Kind:
 CATALOG: dict[str, Kind] = {
     "github": Kind(parse_github),
     "claude_code": Kind(parse_claude_code, readable=_patterns),
-    "job": Kind(_no_settings),
-    "deploy": Kind(_no_settings),
+    "job": Kind(partial(_judged, "job")),
+    "deploy": Kind(partial(_judged, "deploy")),
 }

@@ -852,7 +852,7 @@ def _scheduler(direct: Callable[[], Mapping[str, Any]]) -> Callable[[], PutSched
 def _preferences_row(db: Connection) -> UiPreferences:
     columns = [ui_preferences.c[name] for name in UiPreferences.model_fields]
     row = db.execute(select(*columns).where(ui_preferences.c.slot == _ONE_ROW)).mappings().first()
-    return UiPreferences() if row is None else UiPreferences.model_validate(dict(row))
+    return UiPreferences() if row is None else UiPreferences.judged(dict(row))
 
 
 def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: str) -> tuple[int | None, bool]:

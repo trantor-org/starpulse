@@ -1,0 +1,18 @@
+[package]
+name = "starpulse-intake-verdicts"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Intake's write rules as a Python module.
+[lib]
+name = "_starpulse_intake"
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py315"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+starpulse-intake = { path = "../write_rules" }

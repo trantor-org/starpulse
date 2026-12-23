@@ -14,22 +14,20 @@ log; without one no adapter runs. Every key is optional.
   the command's hash is kept.
 """
 
-import logging
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from starpulse.contracts.task_keys import TaskKeys
 
-__all__ = ["OTLP_PORT", "ClaudeCode", "ClaudeCodeError", "check_patterns", "parse_claude_code"]
+__all__ = ["OTLP_PORT", "ClaudeCode", "ClaudeCodeError", "check_patterns", "claude_code_of"]
 
 #: The OTLP/HTTP port, where the receiver listens for `claude_code` alone.
 OTLP_PORT = 4318
-_KEYS = {"host", "port", "key", "branch", "key_format", "redactor"}
-logger = logging.getLogger(__name__)
 
 
 class ClaudeCodeError(ValueError):
-    """The table cannot be read; the message names the key to fix."""
+    """A pattern of the settings cannot be read; the message names the key to fix."""
 
 
 @dataclass(frozen=True)
@@ -53,33 +51,15 @@ class ClaudeCode:
         )
 
 
-def _text(raw: dict[str, object], key: str, default: str | None) -> str | None:
-    value = raw.get(key, default)
-    if value is not default and (not isinstance(value, str) or not value):
-        raise ClaudeCodeError(f"claude_code: {key} must be a non-empty string")
-    return value  # type: ignore[return-value]
-
-
-def parse_claude_code(raw: object) -> ClaudeCode | None:
-    """The `claude_code` settings, or `None` for none; each refusal names the key to fix."""
-    if raw is None:
-        return None
-    if not isinstance(raw, dict):
-        raise ClaudeCodeError("claude_code settings must be an object")
-    if unknown := sorted(raw.keys() - _KEYS):
-        raise ClaudeCodeError(f"claude_code: unknown key(s) {', '.join(unknown)}; known: {', '.join(sorted(_KEYS))}")
-    defaults = ClaudeCode()
-    if "port" in raw:
-        logger.warning("claude_code: port is deprecated and ignored; release 0.7.0 removes it")
-    table = ClaudeCode(
-        host=str(_text(raw, "host", defaults.host)),
-        key=_text(raw, "key", None),
-        branch=_text(raw, "branch", None),
-        key_format=_text(raw, "key_format", None),
-        redactor=_text(raw, "redactor", None),
+def claude_code_of(raw: Any) -> ClaudeCode:
+    """The settings `raw` holds, which the intake rules accepted (`starpulse.intake.catalog.parse_claude_code`)."""
+    return ClaudeCode(
+        host=raw.get("host", ClaudeCode.host),
+        key=raw.get("key"),
+        branch=raw.get("branch"),
+        key_format=raw.get("key_format"),
+        redactor=raw.get("redactor"),
     )
-    check_patterns(raw)
-    return table
 
 
 def check_patterns(raw: dict[str, object]) -> None:

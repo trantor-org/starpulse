@@ -1,9 +1,9 @@
 //! What the writer says of a write its rules do not allow, and Python's spelling of a value in those words.
 
-use std::fmt::Write as _;
-
 use serde::Serialize;
 use serde_json::Value;
+
+pub use starpulse_contracts::quoted;
 
 /// A write judged and refused: nothing of it was kept. `code` is the API's code for the refusal.
 #[derive(Debug, Serialize)]
@@ -77,32 +77,4 @@ pub fn repr(value: &Value) -> String {
             format!("{{{}}}", entries.join(", "))
         }
     }
-}
-
-#[must_use]
-pub fn quoted(text: &str) -> String {
-    let quote = if text.contains('\'') && !text.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
-    let mut written = String::from(quote);
-    for letter in text.chars() {
-        match letter {
-            '\\' => written.push_str("\\\\"),
-            '\n' => written.push_str("\\n"),
-            '\r' => written.push_str("\\r"),
-            '\t' => written.push_str("\\t"),
-            _ if letter == quote => {
-                written.push('\\');
-                written.push(letter);
-            }
-            _ if letter.is_control() => {
-                write!(written, "\\x{:02x}", u32::from(letter)).expect("a String takes any text");
-            }
-            _ => written.push(letter),
-        }
-    }
-    written.push(quote);
-    written
 }

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ValidationError
 
 from starpulse.board.adapters.display_settings import DisplaySettings
-from starpulse.contracts.api.dto.admin import Admin, BoardKeeps, DoneKeep, Prefs, Theme
+from starpulse.contracts.api.dto.admin import Admin, BoardKeeps, Prefs, Theme
 from starpulse.contracts.api.dto.errors import (
     AdminUsage,
     HarnessesUsage,
@@ -21,7 +21,7 @@ from starpulse.contracts.api.dto.errors import (
 )
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.requests import HarnessesRequest
-from starpulse.contracts.settings import UiPreferences
+from starpulse.contracts.settings import PreferencesRefused, UiPreferences
 from starpulse.event_log.writer.client import WriteInvalid
 from starpulse.harness.adapters.outbound.harness_settings import CannotStart, HarnessSettings
 from starpulse.harness.model.harnesses import HarnessError
@@ -67,13 +67,16 @@ def _set_scheduler(request: Admin, runtime: Runtime | Remote) -> None:
 
 def _kept(store: DisplaySettings) -> tuple[Prefs, Theme, BoardKeeps]:
     kept = store.read()
+    prefs = {"scale": kept.scale, "motion": kept.motion, "opensOn": kept.opens_on}
+    prefs |= {"density": kept.density, "clock": kept.clock}
+    keeps = {
+        "starmap": {"keep": kept.starmap_keep, "hours": kept.starmap_hours},
+        "kanban": {"keep": kept.kanban_keep, "hours": kept.kanban_hours},
+    }
     return (
-        Prefs(scale=kept.scale, motion=kept.motion, opensOn=kept.opens_on, density=kept.density, clock=kept.clock),
+        Prefs.model_validate(prefs),
         Theme(pack=kept.theme_pack, background=kept.theme_background, imported=kept.theme_imported),
-        BoardKeeps(
-            starmap=DoneKeep(keep=kept.starmap_keep, hours=kept.starmap_hours),
-            kanban=DoneKeep(keep=kept.kanban_keep, hours=kept.kanban_hours),
-        ),
+        BoardKeeps.model_validate(keeps),
     )
 
 
@@ -123,12 +126,12 @@ def _display(request: Admin) -> dict[str, Any]:
 
 
 def _keep(store: DisplaySettings, patch: dict[str, Any], *, judge_only: bool) -> None:
-    """`DisplaySettings.patch`, its refusal raised as the 422 of the row's model."""
+    """`DisplaySettings.patch`, its refusal raised as the 422 of the row."""
     try:
         store.patch(patch, judge_only=judge_only)
     except ValidationError as error:
         raise invalid(error, UiPreferences) from error
-    except WriteInvalid as refused:
+    except (PreferencesRefused, WriteInvalid) as refused:
         raise InvalidBody(detail=refused.faults, model=UiPreferences.__name__).refused() from refused
 
 
