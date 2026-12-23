@@ -82,6 +82,40 @@ impl Node {
             .map(|(_, value)| value)
     }
 
+    /// The node of a value already read from JSON, which the YAML reader would not all take back as given; it has no
+    /// line in a text.
+    pub(crate) fn from_json(value: &Value) -> Self {
+        let kind = match value {
+            Value::Null => Kind::Null,
+            Value::Bool(flag) => Kind::Bool(*flag),
+            Value::Number(number) => number.as_i64().map_or_else(
+                || Kind::Float(number.as_f64().unwrap_or(f64::NAN)),
+                Kind::Int,
+            ),
+            Value::String(text) => Kind::Str(text.clone()),
+            Value::Array(items) => Kind::Seq(items.iter().map(Self::from_json).collect()),
+            Value::Object(entries) => Kind::Map(
+                entries
+                    .iter()
+                    .map(|(key, value)| {
+                        let key = Self::from_json(&Value::String(key.clone()));
+                        (key, Self::from_json(value))
+                    })
+                    .collect(),
+            ),
+        };
+        let spelled = match &kind {
+            Kind::Str(text) => Some(text.clone()),
+            _ => None,
+        };
+        Self {
+            line: 1,
+            kind,
+            spelled,
+            mark: 0,
+        }
+    }
+
     /// The value as JSON; a date, or a key that is no string, has no JSON form and reads as null or is left out.
     pub(crate) fn to_json(&self) -> Value {
         match &self.kind {

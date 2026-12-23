@@ -43,7 +43,7 @@ def machine_of(name: str, source: Path = SOURCE) -> str | None:
 def _check_machines(source: Path) -> None:
     """Refuse the bundle when a skill names a missing machine or a machine the compiler refuses."""
     # imported here: a read verb loads this module and must not pull in the machine compiler
-    from starpulse.machine_engine.adapters.machine_loader import load_machine
+    from starpulse.machine_engine.adapters.machine_files import load_machine
 
     for name in names(source):
         file = machine_of(name, source)

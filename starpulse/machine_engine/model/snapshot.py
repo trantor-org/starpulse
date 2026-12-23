@@ -8,7 +8,7 @@ import dataclasses
 from collections.abc import Sequence
 from typing import Any
 
-lazy from starpulse.machine_engine.model.machine_definition import writers_of
+lazy from starpulse.machine_engine.model.compiled import writers_of
 
 __all__ = ["describe", "is_workflow", "writers"]
 

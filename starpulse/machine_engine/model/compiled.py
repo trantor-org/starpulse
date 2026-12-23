@@ -1,4 +1,4 @@
-"""Compile a YAML machine definition to a `Machine` class.
+"""A compiled machine: what `machine_engine`'s rules make of a YAML definition.
 
 A machine is declared in YAML and validated against `machine.schema.json`, the
 published schema. States carry `initial` or `final`, or a `role` (`ready`, `waiting`, `working`, `review`, `attention`, `done`; each optional) that `role_of` answers by state, so code reads roles and never a deployment's state names; each event lists
@@ -28,16 +28,18 @@ A definition the compiler refuses names its fault: not exactly one initial state
 state, a state no route from the initial state reaches, a transition out of a final state, a non-final state with no
 outgoing transition, or a non-final state with no path to a final state.
 
-The compiled class is a `runner.Machine`, so `machine_engine`'s paths, replay and guard replay run on it.
+The crate in `machine_engine/rules` compiles and refuses a definition; this wraps its tables as a `runner.Machine`, so
+`machine_engine`'s paths, replay and guard replay run on it.
 """
 
+import json
 import logging
-import re
-from collections import deque
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from _starpulse_machines import compiled
 
 from starpulse.contracts.store_rows import MachineStateRole
 from starpulse.machine_engine.model.runner import Machine, State, Transition, field_matches, machine_class
@@ -87,10 +89,6 @@ WAIT_FACTS = (
     "criteria_met",
     "owner_stale",
     "overdue",
-)
-#: Words that open a sentence, never a command: an agent trigger of a final event opening with one is prose no mapper matches.
-PROSE_HEADS = frozenset(
-    {"a", "an", "the", "each", "every", "any", "its", "their", "this", "that", "after", "before", "when", "once", "on"}
 )
 
 
@@ -176,114 +174,50 @@ def role_of(compiled: Compiled, state: str) -> str | None:
 
 
 def compile_document(document: dict[str, Any], path: Path) -> Compiled:
-    """Compile a machine `document` the schema has accepted; `path` names it in errors."""
-    states, bindings = _compile(document, path)
+    """Compile a machine `document`; `path` names it in errors."""
+    answer = json.loads(compiled(json.dumps(document)))
+    if "error" in answer:
+        raise MachineDefinitionError(f"{path}: {answer['error']}", path)
+    tables = answer["tables"]
+    states = _states(tables["states"])
     writers = {
-        event: tuple(Writer(**writer) for writer in declared) for event, declared in document.get("writers", {}).items()
+        event: tuple(Writer(**writer) for writer in tables["writers"][event]) for event in document.get("writers", {})
     }
-    if unknown := sorted(writers.keys() - document["events"].keys()):
-        raise MachineDefinitionError(f"{path}: writers name events the machine lacks: {unknown}", path)
-    if prose := _prose_exits(document, writers):
-        raise MachineDefinitionError(
-            f"{path}: agent writers of final events must name a command or tool, not prose: {prose}", path
-        )
-    cues = tuple(Cue(**cue) for cue in document.get("cues", ()))
-    if unknown := sorted({cue.event for cue in cues} - document["events"].keys()):
-        raise MachineDefinitionError(f"{path}: cues name events the machine lacks: {unknown}", path)
-    star = document.get("star_map", {})
-    named = {*star.get("starts", ()), *star.get("labels", ()), *([star["round"]] if "round" in star else [])}
-    if unknown := sorted(named - document["events"].keys()):
-        raise MachineDefinitionError(f"{path}: star_map names events the machine lacks: {unknown}", path)
-    if unknown := sorted(set(star.get("starts", {}).values()) - document["states"].keys()):
-        raise MachineDefinitionError(f"{path}: star_map names lenses the machine lacks: {unknown}", path)
-    _check(list(states.values()), path)
-    machine = machine_class(document["name"], list(states.values()))
+    machine = machine_class(tables["name"], states)
     machine.writers = writers
     machine.citations = _citations(document["events"])
-    machine.source = document.get("source")
-    roles = {name: declared_role(state) for name, state in document["states"].items()}
+    machine.source = tables["source"]
+    roles = {state["id"]: state["role"] for state in tables["states"]}
     machine.roles = roles
-    machine.hidden = frozenset(name for name, state in document["states"].items() if state.get("hidden"))
-    labels = {name: state.get("label", name) for name, state in document["states"].items()}
-    aliases = {old: name for name, state in document["states"].items() for old in state.get("aliases", ())}
-    priorities = {name: state.get("priority", 0) for name, state in document["states"].items()}
-    machine.priorities = priorities
-    drawing = {key: document[key] for key in DRAWING if key in document}
+    machine.hidden = frozenset(tables["hidden"])
+    machine.priorities = tables["priorities"]
     return Compiled(
-        document["name"],
+        tables["name"],
         machine,
-        bindings,
+        tables["bindings"],
         writers,
-        cues,
-        drawing,
+        tuple(Cue(**cue) for cue in document.get("cues", ())),
+        {key: document[key] for key in DRAWING if key in document},
         roles=roles,
         hidden=machine.hidden,
-        labels=labels,
-        aliases=aliases,
-        priorities=priorities,
-        policy=document.get("policy", {}),
-        sles={name: state["sle"] for name, state in document["states"].items() if "sle" in state},
+        labels=tables["labels"],
+        aliases=tables["aliases"],
+        priorities=tables["priorities"],
+        policy=tables["policy"],
+        sles=tables["sles"],
     )
 
 
-def _compile(document: dict[str, Any], path: Path) -> tuple[dict[str, State], dict[str, str]]:
-    """The states, with their transitions, and the bindings of one machine file."""
-    declared = document["states"]
-    if sum(bool(state.get("initial")) for state in declared.values()) != 1:
-        raise MachineDefinitionError(f"{path}: a machine needs exactly one initial state", path)
-    named = [old for state in declared.values() for old in state.get("aliases", ())]
-    if len(named) != len(set(named)) or any(
-        state.get("initial") and state.get("aliases") for state in declared.values()
-    ):
-        raise MachineDefinitionError(f"{path}: an alias names one non-initial state, once", path)
-    if unknown := {event for event in document.get("bindings", {}).values() if event not in document["events"]}:
-        raise MachineDefinitionError(f"{path}: bindings name events the machine lacks: {sorted(unknown)}", path)
-
-    states = {
-        name: State(name, initial=bool(state.get("initial")), final=bool(state.get("final")))
-        for name, state in declared.items()
-    }
-    bindings = dict(document.get("bindings", {}))
-    for event, transitions in document["events"].items():
-        for transition in transitions:
-            sources = _sources(transition)
-            for name in (*sources, transition["to"]):
-                if name not in declared:
-                    raise MachineDefinitionError(f"{path}: event {event} names undeclared state {name!r}", path)
-            guards = {key: transition[key]["when"] for key in ("if", "unless") if key in transition}
-            for source in sources:
-                states[source].transitions.append(
-                    Transition(states[source], states[transition["to"]], event, guards.get("if"), guards.get("unless"))
-                )
-
-    return states, bindings
-
-
-def _check(states: list[State], path: Path) -> None:
-    """Refuse a definition with an unreachable state, a transition out of a final state, a dead end, or no way to finish."""
-    initial = next(state for state in states if state.initial)
-    reached = {initial}
-    queue = deque([initial])
-    while queue:
-        for transition in queue.popleft().transitions:
-            if transition.target not in reached:
-                reached.add(transition.target)
-                queue.append(transition.target)
-    if unreachable := [state.id for state in states if state not in reached]:
-        raise MachineDefinitionError(
-            f"{path}: unreachable states, no route from the initial state: {unreachable}", path
+def _states(tables: list[dict[str, Any]]) -> list[State]:
+    """The crate's state tables as states, each holding the transitions that leave it."""
+    states = {row["id"]: State(row["id"], initial=row["initial"], final=row["final"]) for row in tables}
+    for row in tables:
+        source = states[row["id"]]
+        source.transitions.extend(
+            Transition(source, states[move["to"]], move["event"], move["if"], move["unless"])
+            for move in row["transitions"]
         )
-    if leaving := [state.id for state in states if state.final and state.transitions]:
-        raise MachineDefinitionError(f"{path}: transitions leave final states: {leaving}", path)
-    if stuck := [state.id for state in states if not state.final and not state.transitions]:
-        raise MachineDefinitionError(f"{path}: states with no outgoing transition: {stuck}", path)
-    finishing = {state for state in states if state.final}
-    while finishing and (
-        more := {s for s in states if s not in finishing and any(t.target in finishing for t in s.transitions)}
-    ):
-        finishing |= more
-    if finishing and (unfinished := [state.id for state in states if state not in finishing]):
-        raise MachineDefinitionError(f"{path}: states with no path to a final state: {unfinished}", path)
+    return list(states.values())
 
 
 def _citations(events: Mapping[str, Any]) -> dict[tuple[str, str, str], Mapping[str, str]]:
@@ -295,22 +229,6 @@ def _citations(events: Mapping[str, Any]) -> dict[tuple[str, str, str], Mapping[
         if "cite" in transition
         for source in _sources(transition)
     }
-
-
-def _prose_exits(document: Mapping[str, Any], writers: Mapping[str, tuple[Writer, ...]]) -> dict[str, list[str]]:
-    """Each event into a final state whose `agent` writer's trigger opens with a word of prose, not a command or tool."""
-    finals = {name for name, state in document["states"].items() if state.get("final")}
-    exits = {event for event, transitions in document["events"].items() if any(t["to"] in finals for t in transitions)}
-    prose = {
-        event: [w.trigger for w in writers.get(event, ()) if w.actor == "agent" and _is_prose(w.trigger)]
-        for event in sorted(exits)
-    }
-    return {event: triggers for event, triggers in prose.items() if triggers}
-
-
-def _is_prose(trigger: str) -> bool:
-    head = trigger.split(maxsplit=1)[0] if trigger.strip() else ""
-    return head.lower() in PROSE_HEADS or not re.fullmatch(r"[\w./-]+", head)
 
 
 def _sources(transition: Mapping[str, Any]) -> list[str]:

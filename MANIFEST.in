@@ -24,6 +24,11 @@ include starpulse/intake/verdicts/Cargo.toml
 graft starpulse/intake/verdicts/src
 include starpulse/intake/write_rules/Cargo.toml
 graft starpulse/intake/write_rules/src
+include starpulse/machine_engine/machine.schema.json
+include starpulse/machine_engine/extension/Cargo.toml
+graft starpulse/machine_engine/extension/src
+include starpulse/machine_engine/rules/Cargo.toml starpulse/machine_engine/rules/build.rs
+graft starpulse/machine_engine/rules/src
 include starpulse/pulls/verdicts/Cargo.toml
 graft starpulse/pulls/verdicts/src
 include starpulse/pulls/write_rules/Cargo.toml

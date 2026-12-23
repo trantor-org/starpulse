@@ -4,7 +4,7 @@ from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # annotation only
-    from starpulse.machine_engine.model.machine_definition import Writer
+    from starpulse.machine_engine.model.compiled import Writer
 
 from starpulse.contracts.legacy_lanes import ARCHIVED, COMPLETED
 lazy from starpulse.contracts.adapters import Move

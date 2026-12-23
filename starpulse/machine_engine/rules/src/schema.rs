@@ -9,6 +9,7 @@ use fancy_regex::Regex;
 use serde_json::Value;
 
 use crate::yaml::{Kind, Node};
+use starpulse_contracts::{quoted, repr};
 
 /// A key or an index on the way from the document to a value in it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -193,26 +194,28 @@ impl<'s> Judge<'s> {
         let items = instance.items();
         let properties = instance.entries().len();
         let (broken, words) = match keyword {
-            "type" => (
-                !has_type(schema, instance),
-                format!("is not of type {rule}"),
-            ),
+            "type" => (!has_type(schema, instance), {
+                let types = rule
+                    .as_array()
+                    .map_or(std::slice::from_ref(rule), Vec::as_slice);
+                format!("is not of type {}", each(types))
+            }),
             "enum" => {
                 let among = rule.as_array().expect("enum lists values");
                 (
                     text.is_none() || !among.contains(&shown),
-                    format!("is not one of {rule}"),
+                    format!("is not one of {}", repr(rule)),
                 )
             }
             "pattern" => {
                 let pattern = rule.as_str().expect("a pattern is text");
                 let missed =
                     text.is_some_and(|text| !compiled(pattern).is_match(text).unwrap_or(false));
-                (missed, format!("does not match {pattern:?}"))
+                (missed, format!("does not match {}", quoted(pattern)))
             }
             "minLength" => {
                 let short = text.is_some_and(|text| text.chars().count() < number(rule));
-                (short, "is too short".to_owned())
+                (short, shortfall(rule, "is too short"))
             }
             "minimum" => {
                 let least = rule.as_f64().expect("a minimum is a number");
@@ -221,11 +224,11 @@ impl<'s> Judge<'s> {
                     Kind::Float(value) => value < least,
                     _ => false,
                 };
-                (below, format!("is less than the minimum of {rule}"))
+                (below, format!("is less than the minimum of {}", repr(rule)))
             }
             "minItems" => {
                 let short = is_type(instance, "array") && items.len() < number(rule);
-                (short, "is too short".to_owned())
+                (short, shortfall(rule, "is too short"))
             }
             "uniqueItems" => {
                 let mut earlier = items.iter().enumerate();
@@ -238,21 +241,25 @@ impl<'s> Judge<'s> {
             }
             "minProperties" => {
                 let few = is_type(instance, "object") && properties < number(rule);
-                (few, "does not have enough properties".to_owned())
+                (few, shortfall(rule, "does not have enough properties"))
             }
             "maxProperties" => (
                 properties > number(rule),
-                "has too many properties".to_owned(),
+                if number(rule) == 0 {
+                    "is expected to be empty".to_owned()
+                } else {
+                    "has too many properties".to_owned()
+                },
             ),
             "not" => (
                 self.faults_of(rule, instance).is_empty(),
-                format!("should not be valid under {rule}"),
+                format!("should not be valid under {}", repr(rule)),
             ),
             unknown => {
-                panic!("machine.schema.json uses {unknown}, which the writer does not judge")
+                panic!("machine.schema.json uses {unknown}, which the crate does not judge")
             }
         };
-        broken.then(|| format!("{shown} {words}"))
+        broken.then(|| format!("{} {words}", repr(&shown)))
     }
 
     fn required(&mut self, schema: &Value, rule: &Value, instance: &Node, path: &[Step]) {
@@ -262,7 +269,7 @@ impl<'s> Judge<'s> {
         let names = rule.as_array().expect("required lists names");
         for name in names.iter().filter_map(Value::as_str) {
             if instance.get(name).is_none() {
-                let message = format!("{name:?} is a required property");
+                let message = format!("{} is a required property", quoted(name));
                 self.refuse(schema, "required", instance, path, message);
             }
         }
@@ -294,10 +301,12 @@ impl<'s> Judge<'s> {
                 self.descend(rule, value, path, Step::Key(name));
             }
         } else if !extra.is_empty() {
-            let names: Vec<Value> = extra.iter().map(|(key, _)| key.to_json()).collect();
+            let mut names: Vec<Value> = extra.iter().map(|(key, _)| key.to_json()).collect();
+            names.sort_by_key(|name| name.as_str().map_or_else(|| repr(name), str::to_owned));
+            let verb = if names.len() == 1 { "was" } else { "were" };
             let message = format!(
-                "Additional properties are not allowed: {}",
-                Value::from(names)
+                "Additional properties are not allowed ({} {verb} unexpected)",
+                each(&names)
             );
             self.refuse(schema, "additionalProperties", instance, path, message);
         }
@@ -305,24 +314,47 @@ impl<'s> Judge<'s> {
 
     fn one_of(&mut self, schema: &Value, rule: &'s Value, instance: &Node, path: &[Step]) {
         let mut context = Vec::new();
-        let mut valid = 0;
+        let mut valid = Vec::new();
         for alternative in rule.as_array().expect("oneOf lists schemas") {
             let faults = self.faults_of(alternative, instance);
-            valid += usize::from(faults.is_empty());
+            if faults.is_empty() {
+                valid.push(alternative);
+            }
             context.extend(faults);
         }
-        if valid == 1 {
+        if valid.len() == 1 {
             return;
         }
-        let message = format!(
-            "{} is not valid under exactly one of the given schemas",
-            instance.to_json()
-        );
+        let shown = repr(&instance.to_json());
+        let message = if valid.is_empty() {
+            format!("{shown} is not valid under any of the given schemas")
+        } else {
+            // as `jsonschema` lists them: the first that took it goes last
+            valid.rotate_left(1);
+            let each: Vec<String> = valid.iter().map(|schema| repr(schema)).collect();
+            format!("{shown} is valid under each of {}", each.join(", "))
+        };
         self.refuse(schema, "oneOf", instance, path, message);
-        if let Some(refused) = self.faults.last_mut().filter(|_| valid == 0) {
+        if let Some(refused) = self.faults.last_mut().filter(|_| valid.is_empty()) {
             refused.context = context;
         }
     }
+}
+
+/// Each value as Python writes it, comma separated.
+fn each(values: &[Value]) -> String {
+    let written: Vec<String> = values.iter().map(repr).collect();
+    written.join(", ")
+}
+
+/// The words for a value holding fewer than `rule` asks, which `jsonschema` words apart when it asks for one.
+fn shortfall(rule: &Value, words: &str) -> String {
+    let words = if number(rule) == 1 {
+        "should be non-empty"
+    } else {
+        words
+    };
+    words.to_owned()
 }
 
 /// The fault of `instance` to report, the one `jsonschema.exceptions.best_match` picks.

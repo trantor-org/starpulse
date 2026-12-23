@@ -74,7 +74,7 @@ from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.state_roles import StateRoles
 lazy from starpulse.board.adapters import policy_store  # it imports the event log, and with it pydantic
 lazy from starpulse.event_log.readmodel.read_model import ReadModel  # it imports the models of every context
-lazy from starpulse.machine_engine.adapters.machine_loader import read_document
+lazy from starpulse.machine_engine.adapters.machine_files import read_document
 
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed

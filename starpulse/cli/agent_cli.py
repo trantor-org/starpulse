@@ -35,8 +35,8 @@ lazy from starpulse.actor.adapters.inbound.task_actor import ACTOR
 lazy from starpulse.board.adapters import project_machines
 lazy from starpulse.board.model.writes import ENGINE_WRITERS
 lazy from starpulse.cli import doctor, skill_install
-lazy from starpulse.machine_engine.adapters.machine_loader import load_machine
-lazy from starpulse.machine_engine.model.machine_definition import MachineDefinitionError, refuse_unlisted
+lazy from starpulse.machine_engine.adapters.machine_files import load_machine
+lazy from starpulse.machine_engine.model.compiled import MachineDefinitionError, refuse_unlisted
 lazy from starpulse.runtime.config import ConfigError, discover, load
 lazy from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
 

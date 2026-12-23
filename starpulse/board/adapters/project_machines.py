@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from starpulse.machine_engine.model.machine_definition import Compiled
+    from starpulse.machine_engine.model.compiled import Compiled
     from starpulse.machine_engine.model.workflow_names import Qualify
 lazy from starpulse.event_log.watch import open_directory_watch
-lazy from starpulse.machine_engine.adapters.machine_loader import load_machine, read_shared
+lazy from starpulse.machine_engine.adapters.machine_files import load_machine, read_shared
 lazy from starpulse.machine_engine.model.snapshot import describe, is_workflow, writers
 
 __all__ = ["DIRECTORY", "Watched", "documents", "draw", "load"]
@@ -97,7 +97,7 @@ def draw(flows: Mapping[str, Compiled], qualify: Qualify, workflows: Collection[
     `qualify` names the launching workflows as the page does. With `workflows` listed, a machine whose writers name
     another is refused by that name.
     """
-    from starpulse.machine_engine.model.machine_definition import refuse_unlisted
+    from starpulse.machine_engine.model.compiled import refuse_unlisted
 
     if workflows:
         for name, compiled in flows.items():

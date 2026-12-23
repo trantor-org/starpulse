@@ -17,7 +17,7 @@ from starpulse.contracts.adapters import TaskKeys
 from starpulse.contracts.pull_urls import NO_FORGE, Changes
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
-from starpulse.machine_engine.model.machine_definition import Writer
+from starpulse.machine_engine.model.compiled import Writer
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack

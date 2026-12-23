@@ -4,7 +4,7 @@ A milestone's move names no task: its run is the milestone's key, so a binding o
 task (ADR "A StarPulse Install Behaves Through Named Policies of Bindings on Two Hook Points").
 """
 
-from starpulse.machine_engine.adapters.machine_loader import load_machine, packaged
+from starpulse.machine_engine.adapters.machine_files import load_machine, packaged
 from starpulse.machine_engine.model.snapshot import describe
 
 __all__ = ["CLOSED", "MILESTONE", "MILESTONE_MACHINES", "OPENED", "TASKLESS"]

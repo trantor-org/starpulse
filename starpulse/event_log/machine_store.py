@@ -27,8 +27,8 @@ from starpulse.event_log.store.machine_registry import (
     StrandedTasks,
     version_hashes,
 )
-from starpulse.machine_engine.adapters.machine_loader import validate
-from starpulse.machine_engine.model.machine_definition import MachineDefinitionError, compile_document
+from starpulse.machine_engine.adapters.machine_files import validate
+from starpulse.machine_engine.model.compiled import MachineDefinitionError, compile_document
 
 __all__ = ["MachineStore", "MissingMachine", "RefusedRetire"]
 

@@ -25,7 +25,7 @@ from starpulse.event_log.machine_store import MachineStore, MissingMachine, Refu
 from starpulse.event_log.store import StaleVersion
 from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks, active_versions
 from starpulse.event_log.store.state_rows import keyed_ids, rows_of, with_ids
-from starpulse.machine_engine.model.machine_definition import MachineDefinitionError
+from starpulse.machine_engine.model.compiled import MachineDefinitionError
 from starpulse.views.application.commands.guard import batched, checked_query
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.machine_ledger import machine_ledger

@@ -1,12 +1,11 @@
-//! Copies the packaged machine schema and files into `OUT_DIR` for `include_str!`: cargo records a file rustc reads from
-//! the checkout by its absolute path, so a shared target compiled the writer again once that checkout was removed.
+//! Copies the packaged machine files into `OUT_DIR` for `include_str!`: cargo records a file rustc reads from the
+//! checkout by its absolute path, so a shared target compiled the writer again once that checkout was removed.
 
 use std::{env, fs, path::PathBuf};
 
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     for file in [
-        "schemas/machine.schema.json",
         "pulls/ci.yaml",
         "actor/task-actor.yaml",
         "pulls/pull-request.yaml",

@@ -23,7 +23,9 @@ def _newest(snapshot: dict[str, Any], flow: str, task: str) -> dict[str, Any] | 
     return max(rows, key=lambda a: a.get("active") or 0, default=None)
 
 
-def _holding(snapshot: dict[str, Any], links: list[dict[str, Any]], task: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
+def _holding(
+    snapshot: dict[str, Any], links: list[dict[str, Any]], task: str
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
     """The link among `links` whose submachine holds `task` in its newest row, and that row."""
     held = [(link, row) for link in links if (row := _newest(snapshot, link["machine"], task))]
     return max(held, key=lambda pair: pair[1].get("active") or 0, default=None)
@@ -41,7 +43,9 @@ def phase_of(agent: dict[str, Any], snapshot: dict[str, Any]) -> tuple[str | Non
         return None, None, None
     row = _newest(snapshot, machine["name"], agent["id"])
     links = [link for link in machine["machine"].get("submachines", []) if link["machine"] != machine["name"]]
-    held = _holding(snapshot, [link for link in links if row and link["state"] == row["state"]], agent["id"]) or _holding(snapshot, links, agent["id"])
+    held = _holding(
+        snapshot, [link for link in links if row and link["state"] == row["state"]], agent["id"]
+    ) or _holding(snapshot, links, agent["id"])
     if held is None:
         return (row["state"], None, None) if row else (None, None, None)
     link, held_row = held

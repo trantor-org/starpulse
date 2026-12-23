@@ -1,5 +1,4 @@
 //! `starpulse-writer <store file>`: the program `starpulse worker writer` becomes, on the socket `serve` holds for it.
-//! `starpulse-writer --machines` reads machine files instead and touches no store.
 //!
 //! It stops on `SIGTERM`, and, supervised, when its stdin pipe from `serve` closes, which `serve` dying by any signal
 //! does. `starpulse-writer --judge` answers one policy request on stdin and ends, for the rules' parity tests.
@@ -29,7 +28,7 @@ mod unix {
     use std::sync::atomic::AtomicBool;
 
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM, SIGUSR2};
-    use starpulse_writer::{Relay, Store, describe, judge, serve};
+    use starpulse_writer::{Relay, Store, judge, serve};
 
     /// Names the descriptor of the socket `serve` holds (`starpulse.runtime.hold.WRITER_FD_ENV`).
     const LISTEN_FD_ENV: &str = "STARPULSE_WRITER_FD";
@@ -41,14 +40,10 @@ mod unix {
         let database = PathBuf::from(
             env::args_os()
                 .nth(1)
-                .ok_or("usage: starpulse-writer <store file> | --judge | --machines")?,
+                .ok_or("usage: starpulse-writer <store file> | --judge")?,
         );
         if database.as_os_str() == "--judge" {
             println!("{}", judge(&io::read_to_string(io::stdin())?)?);
-            return Ok(());
-        }
-        if database.as_os_str() == "--machines" {
-            println!("{}", describe(&io::read_to_string(io::stdin())?)?);
             return Ok(());
         }
         let handed: RawFd = env::var(LISTEN_FD_ENV)

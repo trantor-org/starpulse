@@ -1,16 +1,15 @@
-//! A machine file loaded, checked and compiled to its tables: the twin of `machine_engine/adapters/machine_loader.py`
-//! and of `machine_engine/model/machine_definition.py`. The page's drawing keys, cues and citations are checked and dropped.
+//! A machine's text loaded, checked and compiled to its tables. The page's drawing keys, cues and citations are
+//! checked here and read from the document by their callers.
 
-use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::path::Path;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::schema::{self, Step};
 use crate::yaml::{self, Kind, Node};
+use starpulse_contracts::repr;
 
 static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!(concat!(
@@ -33,7 +32,7 @@ pub struct Refused {
     pub line: Option<u64>,
 }
 
-fn refused(error: impl Into<String>) -> Refused {
+pub(crate) fn refused(error: impl Into<String>) -> Refused {
     Refused {
         error: error.into(),
         line: None,
@@ -56,7 +55,7 @@ impl From<yaml::Fault> for Refused {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Transition {
     pub event: String,
     pub to: String,
@@ -65,11 +64,12 @@ pub struct Transition {
     pub unless: Option<Value>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct State {
     pub id: String,
+    #[serde(default)]
     pub initial: bool,
-    #[serde(rename = "final")]
+    #[serde(rename = "final", default)]
     pub terminal: bool,
     pub role: Option<String>,
     /// The transitions that leave it, in declaration order.
@@ -131,8 +131,8 @@ fn key(name: &str) -> Step {
     Step::Key(name.to_owned())
 }
 
-/// The document `text` holds, checked against the schema.
-fn document(text: &str) -> Result<Node, Refused> {
+/// The document `text` holds as written, and as composed, which keeps each value's line.
+fn loaded(text: &str) -> Result<(Node, Option<Node>), Refused> {
     // Python reads a file with universal newlines
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let composed = yaml::compose(&text)?;
@@ -146,7 +146,23 @@ fn document(text: &str) -> Result<Node, Refused> {
         },
     };
     spell_on(&mut document);
-    let line = |path: &[Step]| line_of(composed.as_ref(), path);
+    Ok((document, composed))
+}
+
+/// The document `text` holds, checked against the schema.
+pub(crate) fn document(text: &str) -> Result<Node, Refused> {
+    let (document, composed) = loaded(text)?;
+    checked(document, composed.as_ref())
+}
+
+/// The document a parsed JSON `value` holds, checked against the schema.
+pub(crate) fn document_json(value: &Value) -> Result<Node, Refused> {
+    checked(Node::from_json(value), None)
+}
+
+/// `document` when the schema takes it; `composed` is the text it was read from, where there is one.
+fn checked(document: Node, composed: Option<&Node>) -> Result<Node, Refused> {
+    let line = |path: &[Step]| line_of(composed, path);
     if document.get("subflows").is_some() {
         return Err(at(
             line(&[key("subflows")]),
@@ -163,7 +179,10 @@ fn document(text: &str) -> Result<Node, Refused> {
     if let Some(first) = watching.first() {
         return Err(at(
             line(&[key("states"), key(first), key("waits")]),
-            format!("states {watching:?} declare `waits:`, which the policy DB holds as watches"),
+            format!(
+                "states {} declare `waits:`, which the policy DB holds as watches (the `board-watches` policy)",
+                listed(&watching)
+            ),
         ));
     }
     if let Some(fault) = schema::refusal(&SCHEMA, &document) {
@@ -243,6 +262,11 @@ fn names(node: &Node) -> Vec<&str> {
     }
 }
 
+/// The names as a list, the way a refusal prints them.
+fn listed(names: &[&str]) -> String {
+    repr(&json!(names))
+}
+
 fn prose(trigger: &str) -> bool {
     let head = trigger.split_whitespace().next().unwrap_or_default();
     let lowered = head.to_lowercase();
@@ -296,19 +320,22 @@ fn check(states: &[State]) -> Result<(), Refused> {
     let unreachable = ids(&|at, _| !reached.contains(&at));
     if !unreachable.is_empty() {
         return Err(refused(format!(
-            "unreachable states, no route from the initial state: {unreachable:?}"
+            "unreachable states, no route from the initial state: {}",
+            listed(&unreachable)
         )));
     }
     let leaving = ids(&|_, state| state.terminal && !state.transitions.is_empty());
     if !leaving.is_empty() {
         return Err(refused(format!(
-            "transitions leave final states: {leaving:?}"
+            "transitions leave final states: {}",
+            listed(&leaving)
         )));
     }
     let stuck = ids(&|_, state| !state.terminal && state.transitions.is_empty());
     if !stuck.is_empty() {
         return Err(refused(format!(
-            "states with no outgoing transition: {stuck:?}"
+            "states with no outgoing transition: {}",
+            listed(&stuck)
         )));
     }
     let finals = states
@@ -320,22 +347,37 @@ fn check(states: &[State]) -> Result<(), Refused> {
     let unfinished = ids(&|at, _| !finishing.contains(&at));
     if !finishing.is_empty() && !unfinished.is_empty() {
         return Err(refused(format!(
-            "states with no path to a final state: {unfinished:?}"
+            "states with no path to a final state: {}",
+            listed(&unfinished)
         )));
     }
     Ok(())
 }
 
 impl Machine {
-    /// Load, check and compile the machine file at `path`.
-    pub fn load(path: &Path) -> Result<Self, Refused> {
-        let text = fs::read_to_string(path).map_err(|error| refused(error.to_string()))?;
-        Self::parse(&text)
+    /// Check and compile the machine `text` declares.
+    ///
+    /// # Errors
+    /// Why `text` is no machine.
+    pub fn parse(text: &str) -> Result<Self, Refused> {
+        Self::compile(&document(text)?)
     }
 
-    /// Check and compile the machine `text` declares.
-    pub(crate) fn parse(text: &str) -> Result<Self, Refused> {
-        Self::compile(&document(text)?)
+    /// Check and compile the machine a parsed JSON `document` declares.
+    ///
+    /// # Errors
+    /// Why `document` is no machine.
+    pub fn parse_json(document: &Value) -> Result<Self, Refused> {
+        Self::compile(&document_json(document)?)
+    }
+
+    /// Compile a JSON `document` without the schema: a caller's it has already accepted, or a stored version an older
+    /// schema accepted.
+    ///
+    /// # Errors
+    /// Why `document` is no machine.
+    pub fn accepted(document: &Value) -> Result<Self, Refused> {
+        Self::compile(&Node::from_json(document))
     }
 
     fn compile(document: &Node) -> Result<Self, Refused> {
@@ -364,9 +406,17 @@ impl Machine {
             .map(|(adapter, event)| (adapter.to_owned(), event.to_json()))
             .collect();
         let is_listed = |bound: &Value| bound.as_str().is_some_and(|event| known.contains(event));
-        if let Some(unknown) = bindings.values().find(|bound| !is_listed(bound)) {
+        let mut unbound: Vec<&str> = bindings
+            .values()
+            .filter(|bound| !is_listed(bound))
+            .filter_map(Value::as_str)
+            .collect();
+        if !unbound.is_empty() {
+            unbound.sort_unstable();
+            unbound.dedup();
             return Err(refused(format!(
-                "bindings name events the machine lacks: {unknown}"
+                "bindings name events the machine lacks: {}",
+                listed(&unbound)
             )));
         }
 
@@ -404,7 +454,7 @@ impl Machine {
                     .find(|name| !places.contains_key(**name))
                 {
                     return Err(refused(format!(
-                        "event {event} names undeclared state {name:?}"
+                        "event {event} names undeclared state '{name}'"
                     )));
                 }
                 let guard = |name: &str| {
@@ -431,7 +481,8 @@ impl Machine {
                 Ok(())
             } else {
                 Err(refused(format!(
-                    "{what} name events the machine lacks: {unknown:?}"
+                    "{what} name events the machine lacks: {}",
+                    listed(&unknown)
                 )))
             }
         };
@@ -455,17 +506,24 @@ impl Machine {
             .iter()
             .flat_map(|state| &state.transitions)
             .filter(|t| finals.contains(t.to.as_str()));
-        for exit in exits {
-            let declared = writers.get(&exit.event).map_or(&[][..], Vec::as_slice);
-            if let Some(writer) = declared
-                .iter()
-                .find(|writer| writer.actor == "agent" && prose(&writer.trigger))
-            {
-                return Err(refused(format!(
-                    "agent writers of final events must name a command or tool, not prose: {}: {:?}",
-                    exit.event, writer.trigger
-                )));
-            }
+        let exits: BTreeSet<&str> = exits.map(|exit| exit.event.as_str()).collect();
+        let prosaic: Vec<String> = exits
+            .into_iter()
+            .filter_map(|event| {
+                let declared = writers.get(event).map_or(&[][..], Vec::as_slice);
+                let triggers: Vec<&str> = declared
+                    .iter()
+                    .filter(|writer| writer.actor == "agent" && prose(&writer.trigger))
+                    .map(|writer| writer.trigger.as_str())
+                    .collect();
+                (!triggers.is_empty()).then(|| format!("'{event}': {}", listed(&triggers)))
+            })
+            .collect();
+        if !prosaic.is_empty() {
+            return Err(refused(format!(
+                "agent writers of final events must name a command or tool, not prose: {{{}}}",
+                prosaic.join(", ")
+            )));
         }
         let cues = document.get("cues").map_or(&[][..], Node::items);
         lacking(&mut cues.iter().map(|cue| text(cue, "event")), "cues")?;
@@ -484,7 +542,8 @@ impl Machine {
                 .find(|lens| !places.contains_key(lens))
             {
                 return Err(refused(format!(
-                    "star_map names lenses the machine lacks: {lens:?}"
+                    "star_map names lenses the machine lacks: {}",
+                    listed(&[lens])
                 )));
             }
         }

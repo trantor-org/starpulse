@@ -28,8 +28,8 @@ from starpulse.event_log.held import forget
 from starpulse.event_log.store import state_rows
 from starpulse.event_log.store.event_store import EventStore, NewEvent, StaleVersion, StoredEvent
 from starpulse.event_log.store.tables import TASK_MACHINE, machine_active, machine_versions, machines
-from starpulse.machine_engine.adapters.machine_loader import validate
-from starpulse.machine_engine.model.machine_definition import MachineDefinitionError, compile_document
+from starpulse.machine_engine.adapters.machine_files import validate
+from starpulse.machine_engine.model.compiled import MachineDefinitionError, compile_document
 from starpulse.machine_engine.model.machine_namespace import definition_of
 
 _A, _V, _M = f'"{machine_active.name}"', f'"{machine_versions.name}"', f'"{machines.name}"'
