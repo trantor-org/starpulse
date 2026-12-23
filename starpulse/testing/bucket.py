@@ -1,5 +1,6 @@
 """An in-memory `Bucket`: a watch is handed each change as it is put, on the putting thread."""
 
+import threading
 import time
 import weakref
 from collections.abc import Callable, Collection
@@ -70,13 +71,31 @@ class FakeBucket:
         after: int | None = None,
         held: Collection[str] = (),
     ) -> None:
+        # Registered before the read, so no write is missed; one made before the kept entries are handed waits for them.
+        waiting: list[Changes] | None = []
+        lock = threading.Lock()
+
+        def change(changes: Changes) -> None:
+            with lock:
+                if waiting is not None:
+                    waiting.append(changes)
+                    return
+            handle(changes)
+
+        watcher = (keys, change)
+        self._watchers.append(watcher)
+        stop.listen(lambda: watcher in self._watchers and self._watchers.remove(watcher))
         first: dict[str, bytes | None] = dict(self.entries(keys))
         if after is not None:
             first = {key: value for key, value in first.items() if self._numbered.get(key, 0) > after}
         handle(first | {key: None for key in held if key not in self.kept})
-        watcher = (keys, handle)
-        self._watchers.append(watcher)
-        stop.listen(lambda: watcher in self._watchers and self._watchers.remove(watcher))
+        while True:
+            with lock:
+                if not waiting:
+                    waiting = None
+                    return
+                late = waiting.pop(0)
+            handle(late)
 
     def _tell(self, changes: Changes) -> None:
         for keys, handle in list(self._watchers):
