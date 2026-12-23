@@ -75,17 +75,17 @@ impl Waits {
 /// Why the need `TASK-N#K` names no criterion still to be checked.
 fn open_criterion(db: &Connection, need: &str) -> rusqlite::Result<Option<Value>> {
     let (name, number) = need.split_once('#').unwrap_or((need, ""));
-    let place = number
+    let numbered = number
         .bytes()
         .all(|digit| digit.is_ascii_digit())
         .then(|| number.parse::<i64>().ok())
         .flatten()
-        .filter(|place| *place > 0);
-    let checked: Option<bool> = match (place, board::found(db, name)?) {
-        (Some(place), Some(id)) => db
+        .filter(|numbered| *numbered > 0);
+    let checked: Option<bool> = match (numbered, board::found(db, name)?) {
+        (Some(numbered), Some(id)) => db
             .query_row(
-                "SELECT checked FROM task_criteria WHERE task_id = ?1 AND kind = 'ac' ORDER BY n LIMIT 1 OFFSET ?2",
-                params![id, place - 1],
+                "SELECT checked FROM task_criteria WHERE task_id = ?1 AND kind = 'ac' AND n = ?2",
+                params![id, numbered],
                 |row| row.get(0),
             )
             .optional()?,

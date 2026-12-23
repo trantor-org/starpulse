@@ -1115,9 +1115,9 @@ def early(facts: TaskFacts, agent: Agent, needs: Sequence[str] | None = None) ->
 
 
 def checked(facts: TaskFacts, dependency: str, numbers: list[int]) -> bool:
-    """Whether every criterion `numbers` names (1-based) of `dependency` is checked."""
-    ticks = tuple(criterion["checked"] for criterion in (facts.task(dependency) or {}).get("criteria", ()))
-    return all(0 < number <= len(ticks) and ticks[number - 1] for number in numbers)
+    """Whether `dependency` has every criterion `numbers` names, each checked."""
+    ticks = {criterion["n"]: criterion["checked"] for criterion in (facts.task(dependency) or {}).get("criteria", ())}
+    return all(ticks.get(number, False) for number in numbers)
 
 
 def stale(facts: TaskFacts, agent: Agent) -> dict[str, list[str]]:
