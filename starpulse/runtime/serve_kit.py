@@ -74,6 +74,7 @@ class NullBoard(NativeBoard):
     def __init__(self, **fields: Any) -> None:
         self.keys, self.waits, self.source = None, {}, "the events instances forward"
         self.roles = StateRoles.of_statuses(DEFAULT_STATUSES)
+        self._milestone_log = None
         for name, answer in _NULL.items():
             setattr(self, f"_{name}", answer)
         vars(self).update(fields)

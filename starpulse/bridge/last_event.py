@@ -31,7 +31,7 @@ def readable(subject: str) -> bool:
         return False
     if parts[2] != "pr":
         return len(parts) == 5
-    return parts[3].isdigit() and (len(parts) == 5 or parts[4] == "checks")
+    return parts[3].isdecimal() and (len(parts) == 5 or parts[4] == "checks")
 
 
 def _parts(subject: str) -> tuple[str, str, str]:

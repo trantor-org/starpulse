@@ -146,9 +146,10 @@ class JetStreamBucket(Publisher):
                     await js.delete_consumer(stream, consumer.name)
             finally:
                 await subscription.unsubscribe()
+            newest = {message.subject: message for message in messages}  # a write during the read follows the older one
             return {
-                message.subject.removeprefix(prefix): message.data
-                for message in messages
+                subject.removeprefix(prefix): message.data
+                for subject, message in newest.items()
                 if (message.headers or {}).get("KV-Operation") not in _GONE
             }
 

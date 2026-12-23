@@ -5,6 +5,7 @@ import asyncio
 from collections.abc import Mapping
 
 import nats
+from nats.aio.client import Client
 from nats.errors import TimeoutError as NatsTimeoutError
 from nats.js.errors import NoStreamResponseError, NotFoundError
 
@@ -15,6 +16,12 @@ TIMEOUT_S = 5
 MSG_ID = "Nats-Msg-Id"
 
 
+async def _connect(port: int) -> Client:
+    # nats-py retries a refused first connection for two minutes, whatever `allow_reconnect` says
+    opening = nats.connect(f"nats://127.0.0.1:{port}", connect_timeout=TIMEOUT_S, allow_reconnect=False)
+    return await asyncio.wait_for(opening, TIMEOUT_S)
+
+
 def publish_incident(port: int, board: str, subject: str, body: bytes) -> None:
     """Publish the incident to the server on `port`, wait for its stream to acknowledge storing it, then send an empty
     wake on `board`'s wake subject over the same connection, so the delivery pass it starts finds the incident; flushed,
@@ -23,7 +30,7 @@ def publish_incident(port: int, board: str, subject: str, body: bytes) -> None:
     stream that holds the subject and refuses or does not acknowledge the incident."""
 
     async def send() -> None:
-        client = await nats.connect(f"nats://127.0.0.1:{port}", connect_timeout=TIMEOUT_S, allow_reconnect=False)
+        client = await _connect(port)
         try:
             stream = client.jetstream()
             try:
@@ -50,7 +57,7 @@ def publish_direct(port: int, subject: str, body: bytes, msg_id: str, headers: M
     the bridge's later publish of the same `msg_id`. Raises as `publish_incident` does."""
 
     async def send() -> None:
-        client = await nats.connect(f"nats://127.0.0.1:{port}", connect_timeout=TIMEOUT_S, allow_reconnect=False)
+        client = await _connect(port)
         try:
             await client.publish(subject, body, headers={**headers, MSG_ID: msg_id})
             await client.flush(timeout=TIMEOUT_S)
