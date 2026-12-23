@@ -16,16 +16,12 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.writes import AGENT, COMMENT_CAP, HELD, Written, locked, moved_by
-from starpulse.event_log import incident_requests
-from starpulse.event_log.incident_scope import token
 from starpulse.machine_engine.model.runner import field_matches
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
     from starpulse.contracts.operator_ask import OperatorAsk
 
-#: The incident type of a refused exit from Needs attention, keyed by the task.
-EXIT_INCIDENT = "lane_exit"
 #: How many of a hold's reasons its comment lists; the rest are counted.
 HOLD_REASONS_LISTED = 3
 
@@ -185,7 +181,7 @@ class WriteMixin:
 
     def _barred(self: TaskActor, name: str, source: str, target: str, event: str, session: str) -> bool:
         """Whether the guard refuses the move (`_bars`). A refused exit is a bug of its caller, so it is logged as an
-        error naming the caller and raised as an incident, and the task keeps its lane."""
+        error naming the caller, and the task keeps its lane."""
         if not self._bars(name, source, target, event):
             return False
         edge = (event or self._event_into(source, target, "") or "").partition(":")[0]
@@ -201,18 +197,6 @@ class WriteMixin:
             caller,
         )
         self._memory.keep(name, move_refused=True)
-        if self._state is not None:
-            key = token(name)
-            incident_requests.request(
-                self._state,
-                f"incident.{EXIT_INCIDENT}.{key}",
-                {
-                    "type": EXIT_INCIDENT,
-                    "key": key,
-                    "owner": "",
-                    "finder": ACTOR,
-                },
-            )
         return True
 
     def _apply(

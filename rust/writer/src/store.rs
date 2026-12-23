@@ -26,6 +26,8 @@ const WAL_SIZE_LIMIT: u32 = 64 * 1024 * 1024;
 
 /// How long a batch takes writes, from when it holds the lock: one that has not joined by then waits for the next.
 const BATCH_WORK: Duration = Duration::from_millis(8);
+/// Overrides `BATCH_WORK`, in milliseconds, for a test that needs its writes in one batch however slow the host is.
+const BATCH_WORK_ENV: &str = "STARPULSE_WRITER_BATCH_WORK_MS";
 
 /// What a caller is told, as one line of JSON.
 #[derive(Debug, Serialize)]
@@ -195,6 +197,7 @@ pub struct Store {
     rules: Cache,
     /// The machines events have been placed on.
     machines: Machines,
+    batch_work: Duration,
 }
 
 impl Store {
@@ -220,6 +223,10 @@ impl Store {
             connection,
             reader,
             rules: None,
+            batch_work: std::env::var(BATCH_WORK_ENV)
+                .ok()
+                .and_then(|ms| ms.parse().ok())
+                .map_or(BATCH_WORK, Duration::from_millis),
             machines: Machines::default(),
         })
     }
@@ -330,7 +337,7 @@ impl Store {
                 Ok(Value::Null)
             });
             made.push((queued.caller, result, waited, started));
-            if lost.is_none() && locked.elapsed() < BATCH_WORK {
+            if lost.is_none() && locked.elapsed() < self.batch_work {
                 joining = next()?;
             }
         }
