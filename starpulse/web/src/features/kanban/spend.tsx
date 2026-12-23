@@ -9,8 +9,8 @@ export function compactWte(wte: number): string {
   return String(Math.round(wte));
 }
 
-const PHASES = ["setup", "implement", "qa", "deliver", "review_fix"];
-const PHASE_NAME: Record<string, string> = { setup: "Setup", implement: "Implement", qa: "QA", deliver: "Deliver", review_fix: "Review fix" };
+const PHASES = ["setup", "discovery", "implement", "qa", "deliver", "review_fix"];
+const PHASE_NAME: Record<string, string> = { setup: "Setup", discovery: "Discovery", implement: "Implement", qa: "QA", deliver: "Deliver", review_fix: "Review fix" };
 
 /** The task's phases in lifecycle order. */
 export const phasesOf = (rows: SpendPhase[], task: string): SpendPhase[] =>
@@ -26,6 +26,13 @@ const models = (r: SpendPhase): string => {
   return [own.join(", "), background.length > 0 ? `background: ${background.join(", ")}` : ""].filter(Boolean).map((part) => ` · ${part}`).join("");
 };
 
+/** `1 step`, `3 steps`. */
+export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** A phase's grey line: its steps, the sessions bound to the task (the read counts them on Setup alone), its compactions, then its models. */
+const greyLine = (r: SpendPhase): string =>
+  [plural(r.steps, "step"), r.sessions != null && plural(r.sessions, "session"), r.compactions > 0 && plural(r.compactions, "compaction")].filter(Boolean).join(" · ") + models(r);
+
 /** The Spend section's lines, the same in every state so the rail holds one height from its first frame: the total line, then a row per lifecycle phase, a ghost under each while the read is `pending`. */
 function SpendFrame({ head, rows = [], pending }: { head: ReactNode; rows?: SpendPhase[]; pending?: boolean }) {
   const top = Math.max(...rows.map((r) => r.wte), 1);
@@ -33,7 +40,7 @@ function SpendFrame({ head, rows = [], pending }: { head: ReactNode; rows?: Spen
     <div className="spend-total">{head}</div>
     {PHASES.map((phase) => {
       const r = rows.find((row) => row.phase === phase);
-      const sub = r && `${r.steps} step${r.steps === 1 ? "" : "s"}${r.compactions > 0 ? ` · ${r.compactions} compaction${r.compactions === 1 ? "" : "s"}` : ""}${models(r)}`;
+      const sub = r && greyLine(r);
       return <div className="spend-row" key={phase} data-phase={phase}>
         <span className="ph">{PHASE_NAME[phase]}</span>
         <span className="bar">{r && <i style={{ width: `${Math.max((r.wte / top) * 100, 2)}%` }} />}</span>

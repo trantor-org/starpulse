@@ -6,7 +6,7 @@ import type { SpendPhase } from "../../api";
 import { SpendRail, SpendRows, compactWte, phasesOf } from "./spend";
 
 const phase = (over: Partial<SpendPhase>): SpendPhase => ({
-  task: "TASK-1", phase: "implement", steps: 3, input: 0, output: 0, cache_read: 0, cache_write: 0, wte: 1000,
+  task: "TASK-1", phase: "implement", sessions: null, steps: 3, input: 0, output: 0, cache_read: 0, cache_write: 0, wte: 1000,
   compactions: 0, models: ["claude-sonnet-5-5"], background_models: [], kind: "execute", size: 3,
   task_wte: 2500, norm_wte: null, above_norm: false, phase_norm_wte: null, norm_profile: null, no_norm_reason: null, phase_above_norm: false, overcounted: false, ...over,
 });
@@ -42,6 +42,20 @@ describe("spend", () => {
   it("keeps one task's phases in lifecycle order", () => {
     const rows = [phase({ phase: "deliver" }), phase({ task: "TASK-2" }), phase({ phase: "setup" })];
     expect(phasesOf(rows, "TASK-1").map((r) => r.phase)).toEqual(["setup", "deliver"]);
+  });
+
+  it("draws a row for each of the six phases in lifecycle order", async () => {
+    const seeded = ["review_fix", "qa", "discovery", "deliver", "implement", "setup"].map((name) => phase({ phase: name }));
+    await draw(<SpendRail task="TASK-1" spend={seeded} />);
+    const drawn = [...document.body.querySelectorAll(".spend-row")].filter((row) => row.querySelector(".v")?.textContent === "1.0K");
+    expect(drawn.map((row) => row.querySelector(".ph")?.textContent)).toEqual(["Setup", "Discovery", "Implement", "QA", "Deliver", "Review fix"]);
+  });
+
+  it.each([[8, "3 steps · 8 sessions · sonnet-5-5"], [1, "3 steps · 1 session · sonnet-5-5"]])("counts a task's %i bound sessions on Setup's grey line, after its steps", async (sessions, line) => {
+    await draw(<SpendRail task="TASK-1" spend={[phase({ phase: "setup", sessions }), phase({})]} />);
+    const sub = (name: string) => document.body.querySelector(`[data-phase="${name}"] .sub`)?.textContent;
+    expect(sub("setup")).toBe(line);
+    expect(sub("implement")).toBe("3 steps · sonnet-5-5");
   });
 
   it("flags a task far above its norm and names each phase with its steps, compactions and models", async () => {
