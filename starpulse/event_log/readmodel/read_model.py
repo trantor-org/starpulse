@@ -343,10 +343,12 @@ class ReadModel:
         """The ids of Tasks, archived or not, whose row draws a pull request open, in id order."""
         return self._ids(queries.drawing_open_prs())
 
-    def assignees(self) -> list[str]:
-        """Every id a task is held under."""
-        with self._reading() as db:
-            return list(db.exec_driver_sql("SELECT DISTINCT assignee FROM tasks WHERE assignee <> ''").scalars())
+    def assignees(self, done: str, since: float, selection: hot_sql.Selection) -> list[str]:
+        """Every id a Task `selection` keeps is held under."""
+        sql, bound = hot_sql.holders(selection)
+        with self._selecting(selection) as db:
+            found = db.exec_driver_sql(sql, {**bound, "since": stored(since), **hot_sql.done_params(done)})
+            return list(found.scalars())
 
     def stored_prs(self, ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         """The pull requests each of `ids` holds (`store_prs`), by task id; a task with no row is left out."""

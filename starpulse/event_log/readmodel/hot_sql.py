@@ -467,6 +467,13 @@ def count(selection: Selection) -> tuple[str, dict[str, Any]]:
     return f"SELECT {counts}", params
 
 
+def holders(selection: Selection) -> tuple[str, dict[str, Any]]:
+    """Every id a Task `selection` keeps is held under: the SQL and the parameters it binds, as `count`'s."""
+    where, params = _selected(selection)
+    where.append(f"{_column('assignee')} <> ''")
+    return f"SELECT DISTINCT {_column('assignee')} FROM {_T} WHERE {' AND '.join(where)}", params
+
+
 #: A criterion whole, as `listed` reads it.
 _CRITERION: Shape = (("kind", "kind", None), ("text", "text", None), ("checked", "checked", None))
 
