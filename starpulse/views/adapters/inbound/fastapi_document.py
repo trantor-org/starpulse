@@ -9,6 +9,8 @@ from starpulse.views.adapters.inbound.api import intake, metrics
 from starpulse.views.adapters.inbound.api.routing import api_routes
 from starpulse.views.adapters.inbound.asgi_app import PageApp
 
+__all__ = ["render"]
+
 OPENAPI = Path(__file__).parents[3] / "schemas" / "openapi.json"
 
 

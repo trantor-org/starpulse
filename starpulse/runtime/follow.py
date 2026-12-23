@@ -30,6 +30,8 @@ from starpulse.bridge.durable import events_stream_name
 from starpulse.event_log.stream import SUBJECT_PREFIX
 from starpulse.runtime.config import load
 
+__all__ = ["Entry", "Outcome", "follow"]
+
 logger = logging.getLogger(__name__)
 
 # Beats per ack deadline: a missed beat or two does not let the entry be delivered again.

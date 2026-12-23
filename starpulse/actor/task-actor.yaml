@@ -8,3 +8,5 @@ states:
 events:
   ACTOR_FAULT_UNMOVED:
     - {from: faulted, to: faulted}
+writers:
+  ACTOR_FAULT_UNMOVED: [{actor: starpulse/task-actor, trigger: "a task actor failure that moved no task"}]

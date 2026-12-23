@@ -13,6 +13,8 @@ from starpulse.bridge.publisher import Unavailable, log_nats_error
 from starpulse.contracts.adapters import CloudEvent
 from starpulse.event_log import link_events, session_end_requests, start_intents
 
+__all__ = ["WAIT_S", "ask", "session_end"]
+
 #: How long the actor has to answer before the ask is unconfirmed.
 WAIT_S = 10.0
 _SERVER_S = 5.0

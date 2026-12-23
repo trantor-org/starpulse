@@ -436,7 +436,9 @@ def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None 
     naming the instance (`follow_resync`), which every run event pushed under the instance's name sends
     (`CloudEventsIngest.write`): a start its starter posts, a close the server's completion callback."""
     instance = getattr(runs, "instance", None) or ""
-    poller = Poller(runs, get, url, keys_of(runs), held=lambda: run_history.unsettled(log.engine, instance))
+    poller = Poller(
+        runs, get, url, keys_of(runs), held=lambda: {run for _, run in run_history.unsettled(log.engine, instance)}
+    )
     one_read = threading.Lock()
 
     def relist() -> None:

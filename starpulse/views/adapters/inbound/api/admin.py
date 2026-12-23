@@ -19,6 +19,7 @@ from starlette.requests import Request
 from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.adapters import AdapterConfig, AdapterConfigs, AdapterDocument
 from starpulse.contracts.api.dto.admin import Admin
+from starpulse.contracts.api.dto.errors import NoAdapterConfig, NoScheduler
 from starpulse.views.adapters.inbound.api.answering import answers, client, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import model_body, returned, whole
@@ -61,6 +62,7 @@ def routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "Admin's settings: autopilot, the scheduler's harness, quiet hours and limits, pauses, theme and prefs",
                 BODIES["admin"],
+                bare=NoScheduler,
             ),
         ),
         WriteRoute(
@@ -69,7 +71,11 @@ def routes(api: Api) -> list[ApiRoute]:
             returned("admin", change),
             op=Op("Change any of Admin's settings, naming only those; it answers them all", BODIES["admin"], Admin),
         ),
-        ReadRoute("/admin/adapters", adapters, op=Op("Every adapter and whether it runs", BODIES["adapters"])),
+        ReadRoute(
+            "/admin/adapters",
+            adapters,
+            op=Op("Every adapter and whether it runs", BODIES["adapters"], bare=NoAdapterConfig),
+        ),
         ReadRoute("/admin/adapters/{name}", adapter, op=Op("One adapter's settings", BODIES["adapter"])),
         WriteRoute(
             "/admin/adapters/{name}",

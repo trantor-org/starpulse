@@ -23,6 +23,8 @@ lazy from starpulse.event_log import claude_sessions
 lazy from starpulse.runtime.config import ConfigError, load
 lazy from starpulse.sessions.adapters.outbound import claude_code_notify
 
+__all__ = ["register", "subscribed"]
+
 
 def bridge(args: argparse.Namespace) -> Any:
     """The config's `[bridge]`, refused when the config is unreadable."""

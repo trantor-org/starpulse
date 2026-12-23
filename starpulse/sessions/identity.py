@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from starpulse.sessions.harness import ADAPTERS, configured
 from starpulse.sessions.ports.identity import SessionIdentity
 
+__all__ = ["same_session"]
+
 _identity: SessionIdentity | None = None
 
 

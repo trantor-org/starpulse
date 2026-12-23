@@ -4,7 +4,8 @@ A machine an adapter feeds stores only the fields its adapter declares: the Clou
 `data` holds another, so a change that stores a new field fails until the adapter declares it, with its reader. A dotted
 field (`alerts.labels`) narrows inside one: the Grafana receiver and the CloudEvents ingest drop what is left undeclared. A machine
 named by no adapter is written in-process (the task actor, hooks, an agent's `event emit`) and checks nothing here;
-`tests/unit/intake/test_adapter_declarations.py` fails a machine of the repository that is in neither list.
+`tests/unit/intake/test_adapter_declarations.py` fails a machine of the repository that is neither named here nor
+declares `writers:`.
 """
 
 from collections.abc import Mapping

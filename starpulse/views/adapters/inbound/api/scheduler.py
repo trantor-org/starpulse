@@ -56,6 +56,7 @@ def routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "The scheduler's status at a stream position",
                 BODIES["scheduler"],
+                bare=NoScheduler,
                 extra=(
                     (
                         "200",

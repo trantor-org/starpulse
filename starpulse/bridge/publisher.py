@@ -23,6 +23,8 @@ from nats.js.errors import BadRequestError, NoStreamResponseError, NotFoundError
 
 from starpulse.event_log.stream import Unavailable
 
+__all__ = ["Publisher", "Unavailable"]
+
 #: Messages kept per subject: the newest events of a task or pull request, which is what a late subscriber starts from.
 PER_SUBJECT = 100
 _TIMEOUT_S = 5.0

@@ -290,14 +290,16 @@ def stored_job_names(engine: Engine) -> list[str]:
         ]
 
 
-def unsettled(engine: Engine, instance: str) -> set[str]:
-    """The ids of the runs of `instance` the Run read model holds as not over."""
+def unsettled(engine: Engine, instance: str) -> dict[tuple[str, str], float | None]:
+    """The start of each run of `instance` the Run read model holds as not over, by its `(workflow, run_id)`."""
     marks = ",".join("?" * len(UNSETTLED))
+    columns = ("workflow", "run_id", "started_on")
     with engine.connect() as db:
         found = db.exec_driver_sql(
-            f"SELECT run_id FROM runs WHERE instance = ? AND status IN ({marks})", (instance, *sorted(UNSETTLED))
+            f"SELECT {', '.join(columns)} FROM runs WHERE instance = ? AND status IN ({marks})",
+            (instance, *sorted(UNSETTLED)),
         )
-        return {row[0] for row in found}
+        return {(row[0], row[1]): _stored(row, columns)["started_on"] for row in found}
 
 
 #: The statuses of a run that is not over, spelled out for the planner to match `ix_runs_unsettled`.

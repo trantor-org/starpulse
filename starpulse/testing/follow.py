@@ -8,6 +8,8 @@ from typing import Any
 
 from starpulse.runtime.follow import Entry, Handler, Outcome
 
+__all__ = ["ScriptedFollow"]
+
 
 def _matches(pattern: str, subject: str) -> bool:
     wanted, found = pattern.split("."), subject.split(".")

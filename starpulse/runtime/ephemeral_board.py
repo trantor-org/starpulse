@@ -15,6 +15,8 @@ from typing import Any
 
 from starpulse.runtime.write_instance import WriteInstance, write_instance
 
+__all__ = ["EphemeralBoard", "EphemeralBoardError", "TaskSeed", "ephemeral_board"]
+
 #: The description a seed with none of its own is created from.
 DEFAULT_DESCRIPTION = """## Outcome
 

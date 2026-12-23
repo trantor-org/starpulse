@@ -39,6 +39,8 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
+__all__ = ["run"]
+
 logger = logging.getLogger(__name__)
 
 

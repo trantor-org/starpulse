@@ -1,0 +1,488 @@
+{
+  "top_level": [
+    "__init__",
+    "__main__",
+    "actor",
+    "board",
+    "bridge",
+    "cli",
+    "contracts",
+    "event_log",
+    "github",
+    "harness",
+    "history",
+    "intake",
+    "machine_engine",
+    "machines",
+    "pulls",
+    "runs",
+    "runtime",
+    "scheduler",
+    "schemas",
+    "sessions",
+    "skills",
+    "testing",
+    "views",
+    "web",
+    "yaml_load"
+  ],
+  "modules": {
+    "starpulse.actor.adapters.inbound.actor_metrics": [
+      "AWAIT_MISSES_METRIC",
+      "ActorMetrics",
+      "BUCKETS_S",
+      "CHANGES_METRIC",
+      "DERIVE_METRIC",
+      "HANDOFF_METRIC",
+      "HOOK_SINCE_METRIC",
+      "IDLE_HOLDERS_METRIC",
+      "IDLE_SINCE_METRIC",
+      "LATENCY_METRIC",
+      "LOCK_BLOCKED_METRIC",
+      "LOCK_HOLD_METRIC",
+      "MERGED_WAITING_METRIC",
+      "MERGE_BOARD_WRITE_METRIC",
+      "MERGE_LOCK_WAIT_METRIC",
+      "MERGE_MOVE_METRIC",
+      "MERGE_RECEIPT_LOCK_METRIC",
+      "OTHER_REFUSAL",
+      "PARK_RELEASE_BUCKETS_S",
+      "PARK_RELEASE_METRIC",
+      "PIN_HELD_METRIC",
+      "PROJECTION_METRIC",
+      "READY_METRIC",
+      "READ_ERRORS_METRIC",
+      "RECEIPT_DONE_METRIC",
+      "RECOVERY_FINISHED_METRIC",
+      "REFUSALS_METRIC",
+      "SLOW_BUCKETS_S",
+      "TOUCH_METRIC"
+    ],
+    "starpulse.actor.adapters.inbound.task_actor": [
+      "ACTOR",
+      "ATTENTION_QUESTION",
+      "TaskActor",
+      "guards_of",
+      "moves_of"
+    ],
+    "starpulse.board": [
+      "BoardFeed",
+      "CommitKeys",
+      "Followed",
+      "NativeBoard",
+      "NativeScan",
+      "Resumable",
+      "Written"
+    ],
+    "starpulse.board.model.markdown": [
+      "render"
+    ],
+    "starpulse.board.model.plain_text": [
+      "render"
+    ],
+    "starpulse.board.model.view": [
+      "read_lane"
+    ],
+    "starpulse.bridge.consumers": [
+      "Consumers"
+    ],
+    "starpulse.bridge.delivery": [
+      "Event"
+    ],
+    "starpulse.bridge.ingest": [
+      "Producer"
+    ],
+    "starpulse.bridge.link_ask": [
+      "WAIT_S",
+      "ask",
+      "session_end"
+    ],
+    "starpulse.bridge.publisher": [
+      "Publisher",
+      "Unavailable"
+    ],
+    "starpulse.bridge.subjects": [
+      "subject_for"
+    ],
+    "starpulse.bridge.subscriber": [
+      "Subscriber"
+    ],
+    "starpulse.bridge.subscriptions": [
+      "expand",
+      "parse_rules"
+    ],
+    "starpulse.bridge.worker": [
+      "run"
+    ],
+    "starpulse.cli.agent_subscribe": [
+      "register",
+      "subscribed"
+    ],
+    "starpulse.cli.agent_wire": [
+      "CliError",
+      "auth",
+      "delete",
+      "get",
+      "get_pages",
+      "patch",
+      "post",
+      "put_keyed",
+      "server_url"
+    ],
+    "starpulse.cli.board_tools": [
+      "import_mermaid",
+      "machine_lanes",
+      "machine_trail",
+      "records_of_session",
+      "search",
+      "tools",
+      "trace",
+      "validate"
+    ],
+    "starpulse.cli.lane_api": [
+      "ApiTool",
+      "api_request",
+      "api_tools",
+      "send",
+      "writer_of"
+    ],
+    "starpulse.cli.lane_mcp": [
+      "Caller",
+      "LaneTools",
+      "LocalTool",
+      "caller_of",
+      "command_tools",
+      "lane_server",
+      "served_fingerprint",
+      "served_lanes",
+      "shared_server"
+    ],
+    "starpulse.contracts": [
+      "ActiveRun",
+      "BoardTask",
+      "BridgeMessage",
+      "CONTRACTS",
+      "ChangeRef",
+      "CloudEvent",
+      "CommitRef",
+      "Dag",
+      "EVENT_STREAMS",
+      "LaneEvent",
+      "LinkRequest",
+      "MachineEvent",
+      "Move",
+      "PipelineEvent",
+      "PipelineRef",
+      "Pool",
+      "RecentRun",
+      "RunEvent",
+      "RunEventsSink",
+      "RunStatus",
+      "SCHEMAS",
+      "SessionEndRequest",
+      "SessionRef",
+      "StartFailedError",
+      "StartIntent",
+      "Step",
+      "TaskKeys",
+      "TestRef",
+      "VerdictEvent"
+    ],
+    "starpulse.event_log": [
+      "Entry",
+      "EventLog",
+      "store_tables"
+    ],
+    "starpulse.event_log.link_events": [
+      "REFUSED"
+    ],
+    "starpulse.event_log.session_end_requests": [
+      "END",
+      "KEEP"
+    ],
+    "starpulse.github.adapters.outbound.github": [
+      "GitHubAdapter"
+    ],
+    "starpulse.github.model.keeps": [
+      "KEEPS"
+    ],
+    "starpulse.harness": [
+      "ASSISTANT_RESPONSE",
+      "BRANCH",
+      "Harness",
+      "HarnessError",
+      "Harnesses",
+      "LogEvent",
+      "SKILL_ACTIVATED",
+      "TOOL_RESULT",
+      "Tier",
+      "USER_PROMPT",
+      "load_harnesses",
+      "parse",
+      "parse_harnesses",
+      "paths",
+      "receiver"
+    ],
+    "starpulse.history": [
+      "HistoryStore",
+      "machine_steps"
+    ],
+    "starpulse.intake.declaration": [
+      "Kept",
+      "project"
+    ],
+    "starpulse.intake.envelope": [
+      "decode",
+      "encode"
+    ],
+    "starpulse.intake.port": [
+      "Adapter",
+      "Admits",
+      "Delivery",
+      "Event",
+      "Halted",
+      "PermanentError",
+      "Refusal",
+      "RetryPolicy"
+    ],
+    "starpulse.intake.stored": [
+      "FIELDS",
+      "STORED"
+    ],
+    "starpulse.machine_engine": [
+      "Accepted",
+      "Bypass",
+      "Compiled",
+      "Cue",
+      "Diagram",
+      "Edge",
+      "Incomplete",
+      "Machine",
+      "MachineDefinitionError",
+      "Path",
+      "Qualify",
+      "RunningMachine",
+      "State",
+      "Step",
+      "TraceViolation",
+      "Transition",
+      "Verdict",
+      "Writer",
+      "bypasses",
+      "conform",
+      "describe",
+      "dominators",
+      "draft_machine",
+      "dump",
+      "fitness",
+      "is_workflow",
+      "load_machine",
+      "machine_class",
+      "parse",
+      "qualifier",
+      "refuse_unlisted",
+      "replay",
+      "role_of",
+      "runs",
+      "shortest_paths",
+      "simple_paths",
+      "validate",
+      "writers",
+      "writers_of"
+    ],
+    "starpulse.machine_engine.model.board_lanes": [
+      "ARCHIVED",
+      "COMPLETED",
+      "DEFAULT_STATUSES",
+      "board_machine",
+      "board_moves",
+      "done_lanes",
+      "lane_id",
+      "status_key"
+    ],
+    "starpulse.pulls.adapters.outbound.pulls": [
+      "HOLD_WINDOW",
+      "PullStore",
+      "WRITE_METRIC",
+      "stored_head",
+      "stored_updated_at"
+    ],
+    "starpulse.runs": [
+      "RunsInstance"
+    ],
+    "starpulse.runtime.adapter_kit": [
+      "MachineEventsAdapterKit",
+      "RunEventsAdapterKit",
+      "RunsAdapterKit",
+      "assembled",
+      "next_event",
+      "serve",
+      "subscribe",
+      "task",
+      "url"
+    ],
+    "starpulse.runtime.assembly": [
+      "declared",
+      "documents",
+      "history_store"
+    ],
+    "starpulse.runtime.closure": [
+      "restarts_serve"
+    ],
+    "starpulse.runtime.config": [
+      "Config",
+      "ConfigError",
+      "MemoryLimit",
+      "discover",
+      "load",
+      "runs_adapter"
+    ],
+    "starpulse.runtime.ephemeral_board": [
+      "EphemeralBoard",
+      "EphemeralBoardError",
+      "TaskSeed",
+      "ephemeral_board"
+    ],
+    "starpulse.runtime.follow": [
+      "Entry",
+      "Outcome",
+      "follow"
+    ],
+    "starpulse.runtime.machine_files": [
+      "REFUSED",
+      "STRANDED",
+      "export_definitions",
+      "import_definitions",
+      "main"
+    ],
+    "starpulse.runtime.nats_server": [
+      "BridgeError",
+      "DEFAULT_PORT",
+      "ensure_binary",
+      "server_command"
+    ],
+    "starpulse.runtime.placed": [
+      "Placed",
+      "assembled"
+    ],
+    "starpulse.runtime.rehearse": [
+      "stop"
+    ],
+    "starpulse.runtime.serve_events": [
+      "CRASHED",
+      "READY",
+      "await_event"
+    ],
+    "starpulse.runtime.session_delivery": [
+      "line_for"
+    ],
+    "starpulse.runtime.write_instance": [
+      "WriteInstance",
+      "write_instance"
+    ],
+    "starpulse.sessions": [
+      "SHELLS",
+      "SHELL_OTHER",
+      "SHELL_READ",
+      "SHELL_SEARCH",
+      "TOOL_OTHER",
+      "activities"
+    ],
+    "starpulse.sessions.identity": [
+      "same_session"
+    ],
+    "starpulse.testing": [
+      "HANG_GUARD_S",
+      "until"
+    ],
+    "starpulse.testing.contracts": [
+      "created_size",
+      "listed",
+      "policy_names"
+    ],
+    "starpulse.testing.declared_board": [
+      "DeclaredBoard",
+      "declared_board"
+    ],
+    "starpulse.testing.event_log": [
+      "migrated",
+      "publish_machine_event",
+      "retire",
+      "scratch_log"
+    ],
+    "starpulse.testing.follow": [
+      "ScriptedFollow"
+    ],
+    "starpulse.testing.history": [
+      "lane_history"
+    ],
+    "starpulse.testing.incidents": [
+      "filed_incident"
+    ],
+    "starpulse.testing.ingest": [
+      "applying",
+      "pipeline_change"
+    ],
+    "starpulse.testing.machines": [
+      "active",
+      "digests",
+      "document",
+      "hidden",
+      "lanes",
+      "shared_document",
+      "table"
+    ],
+    "starpulse.testing.memory_stream": [
+      "appended",
+      "streamed"
+    ],
+    "starpulse.testing.policies": [
+      "fresh_config",
+      "written"
+    ],
+    "starpulse.testing.policy": [
+      "Policy",
+      "SPENT_NUDGE",
+      "SPENT_RESUME",
+      "ask_text",
+      "broken",
+      "created_refusal",
+      "filled",
+      "guards",
+      "policy",
+      "refusal",
+      "standing",
+      "standing_without_markdown"
+    ],
+    "starpulse.testing.review": [
+      "review_after_push"
+    ],
+    "starpulse.testing.served": [
+      "LANES",
+      "Served",
+      "served_board",
+      "served_policies"
+    ],
+    "starpulse.testing.sessions": [
+      "registered_socket"
+    ],
+    "starpulse.testing.subjects": [
+      "payload",
+      "token"
+    ],
+    "starpulse.views.adapters.inbound.fastapi_document": [
+      "render"
+    ],
+    "starpulse.views.adapters.outbound.request_durations": [
+      "CALLERS"
+    ],
+    "starpulse.views.application.commands.policies": [
+      "put_policy"
+    ],
+    "starpulse.views.application.commands.tasks": [
+      "Onto",
+      "create_task",
+      "patch_task"
+    ]
+  }
+}

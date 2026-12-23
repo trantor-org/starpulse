@@ -156,8 +156,9 @@ class Op(NamedTuple):
     """One method of one route: what it does, the model of the request body (a media type for a body no model
     describes), the models of its answer and its query names (`repeated` those a request may name more than once); `headers` the request
     headers the route requires, `required` the query names it requires, `status` the codes the handler answers
-    success with, `extra` the answers beside those, each a status, a media type and what the answer means, and
-    `description` what the route's document shows beyond its summary."""
+    success with, `extra` the answers beside those, each a status, a media type and what the answer means,
+    `description` what the route's document shows beyond its summary, and `bare` the refusal a request naming nothing
+    is answered on a board with no optional service."""
 
     summary: str
     body: Any = None
@@ -169,6 +170,7 @@ class Op(NamedTuple):
     status: tuple[str, ...] = ("200",)
     extra: tuple[tuple[Any, ...], ...] = ()
     description: str = ""
+    bare: type[ApiError] | None = None
 
 
 #: Pydantic leaves a bound on a number union under its own name; JSON Schema names it like this.

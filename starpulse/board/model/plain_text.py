@@ -8,6 +8,8 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+__all__ = ["render"]
+
 _STAMP = "%Y-%m-%d %H:%M"
 _RULE = "-" * 50
 

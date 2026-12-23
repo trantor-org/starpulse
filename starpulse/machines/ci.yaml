@@ -29,3 +29,13 @@ events:
     - {from: [opened, running, passing, failing, conflicting, merged, closed], to: opened}
   CLOSED:
     - {from: [opened, running, passing, failing, conflicting], to: closed}
+writers:
+  PUSHED: [{actor: github, trigger: "the pull request store's CI trail"}]
+  CHECKS_PASSED: [{actor: github, trigger: "the pull request store's CI trail"}]
+  CHECKS_FAILED: [{actor: github, trigger: "the pull request store's CI trail"}]
+  RERUN: [{actor: github, trigger: "the pull request store's CI trail"}]
+  CONFLICTED: [{actor: github, trigger: "the pull request store's CI trail"}]
+  REBASED: [{actor: github, trigger: "the pull request store's CI trail"}]
+  MERGED: [{actor: github, trigger: "the pull request store's CI trail"}]
+  PR_OPENED: [{actor: github, trigger: "the pull request store's CI trail"}]
+  CLOSED: [{actor: github, trigger: "the pull request store's CI trail"}]

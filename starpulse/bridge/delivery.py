@@ -26,6 +26,8 @@ from starpulse.event_log.stream import Lag
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 from starpulse.harness.model.harness import SESSION_EVENTS
 
+__all__ = ["Event"]
+
 logger = logging.getLogger(__name__)
 
 _BATCH = 100

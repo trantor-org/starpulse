@@ -42,6 +42,8 @@ from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.machines import known_machines
 from starpulse.views.model.machine_shape import Documents
 
+__all__ = ["put_policy"]
+
 
 def _declared(machines: Mapping[str, Mapping[str, Any]]) -> Documents:
     """Described machines in the shape of declared documents."""

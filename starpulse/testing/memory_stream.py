@@ -22,6 +22,8 @@ from starpulse.event_log.stream import SUBJECT_PREFIX, Lag, Received, Rejected, 
 from starpulse.event_log.tables import event_outbox
 from starpulse.event_log.wake import StopEvent
 
+__all__ = ["appended", "streamed"]
+
 
 class Message(NamedTuple):
     subject: str

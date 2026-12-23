@@ -24,6 +24,8 @@ from starpulse.bridge.subjects import CLAIMS, GLOBAL_INCIDENTS, INCIDENT, LANES,
 from starpulse.bridge.subscriptions import DEFAULT, EXPLICIT, Rules, Subscription, covers, expand
 from starpulse.event_log.event_log import Entry
 
+__all__ = ["Subscriber"]
+
 OPENED = "PR_OPENED"
 
 DISPATCHED = "SESSION_DISPATCHED"

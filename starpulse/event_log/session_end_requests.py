@@ -16,6 +16,8 @@ from starpulse.event_log.wake import StopEvent
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import EventLog
 
+__all__ = ["END", "KEEP"]
+
 STREAM = "task:session-ends"
 #: The CloudEvents `type` of the signal, which carries `task`, `idle` and, once the operator wrote, `operator_at` in `data`.
 EVENT = "session-end-requested"

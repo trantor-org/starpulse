@@ -15,7 +15,7 @@ import threading
 import time
 import urllib.parse
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -74,7 +74,8 @@ def headers() -> dict[str, str]:
 
 
 def get(url: str):
-    """The JSON the server at `url` answers; a failure to reach it, or a refusal, raises `OSError`."""
+    """The JSON the server at `url` answers; a failure to reach it, or a refusal, raises `OSError`, a 404 as
+    `FileNotFoundError`."""
     try:
         return (
             httpx2.request("GET", url, headers=headers(), timeout=_TIMEOUT, follow_redirects=True)
@@ -82,7 +83,8 @@ def get(url: str):
             .json()
         )
     except httpx2.HTTPError as exc:
-        raise OSError(str(exc)) from exc
+        gone = isinstance(exc, httpx2.HTTPStatusError) and exc.response.status_code == 404
+        raise (FileNotFoundError if gone else OSError)(str(exc)) from exc
 
 
 def _iso(epoch: int | None) -> str:
@@ -150,7 +152,7 @@ class Poller:
         url: str,
         keys: TaskKeys,
         clock: Callable[[], float] = time.time,
-        unsettled: Callable[[], Collection[str]] = tuple,
+        unsettled: Callable[[], Mapping[tuple[str, str], float | None]] = dict,
     ) -> None:
         self.sink, self.fetch, self.keys, self.unsettled = sink, fetch, keys, unsettled
         self.emitted = Emitted(sink, clock)
@@ -253,24 +255,30 @@ class Poller:
 
     def _stale(self, listed: list[dict]) -> list[dict]:
         """The pipelines the Run History holds as not over that `listed` no longer names, as the server reports them now:
-        one that closed while the stream or the worker was down, and left the newest listed before a read saw it. One the
-        server no longer has stays held."""
-        found, named = [], {p["number"] for p in listed}
-        for number in sorted(self.unsettled(), key=int):
-            if int(number) in named:
-                continue
-            try:
-                pipe = self._api(f"{self._id()}/pipelines/{number}")
-            except OSError:
-                logger.warning("woodpecker: pipeline %s is held unsettled and the server did not give it", number)
-                continue
-            self.seen[(pipe["number"], pipe["status"])] = pipe
-            found.append(pipe)
+        one that closed while the stream or the worker was down, and left the newest listed before a read saw it. A held
+        run the server no longer has, or whose number it reports under another event, is closed."""
+        found, events = [], {p["number"]: p["event"] for p in listed}
+        for (workflow, run_id), began in self.unsettled().items():
+            number = int(run_id)
+            if number not in events:
+                try:
+                    pipe = self._api(f"{self._id()}/pipelines/{number}")
+                except FileNotFoundError:
+                    events[number] = None
+                except OSError:
+                    logger.warning("woodpecker: pipeline %s is held unsettled and the server did not give it", number)
+                    continue
+                else:
+                    self.seen[(number, pipe["status"])] = pipe
+                    events[number] = pipe["event"]
+                    found.append(pipe)
+            if events[number] != workflow:
+                self.emitted.close(workflow, run_id, began)
         return found
 
     def listing(self) -> list[dict]:
         """One workflow per pipeline event with its running pipelines and its newest closed ones, and the closing of each
-        pipeline the Run History holds as not over that the newest listed no longer names."""
+        pipeline the Run History holds as not over that the newest listed no longer names or the server dropped."""
         pipes = self._api(f"{self._id()}/pipelines?perPage={PIPELINE_LIMIT}")
         pipes = [*pipes, *self._stale(pipes)]
         events = [*EVENTS, *sorted({p["event"] for p in pipes} - set(EVENTS))]

@@ -284,7 +284,7 @@ class DeriveMixin:
             self._try(name, sent)
             changes = derivation.stale(self._port, agent) if fact.startswith("deps_done") else {}
             if fact == "criteria_met":
-                changes = {"startCriteria": start_criteria.released(agent["start_criteria"], evidence)}
+                changes = {"startCriteria": start_criteria.released(agent["start_criteria"])}
             answered = fact == "deps_unresolved" and agent.get("ask") and not derivation.unanswered(agent)
             if (
                 idle or answered

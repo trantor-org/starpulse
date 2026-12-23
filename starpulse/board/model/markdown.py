@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:  # annotation only: a native board loads no pydantic model
     from starpulse.contracts.operator_ask import OperatorAsk
 
+__all__ = ["render"]
+
 Record = Mapping[str, Any]
 
 #: The one-line fields under the title, as `- Label: value`, by record field. A list is comma-separated.

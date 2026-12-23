@@ -23,12 +23,14 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import psutil
+lazy import httpx2
 
 from starpulse.runtime.hold import REHEARSE_ENV, STACKS_ENV
 
 # importing the config module costs most of a second, which the parent pays while `migrate` already runs
 lazy from starpulse.runtime.config import load
-lazy import httpx2
+
+__all__ = ["stop"]
 
 #: Seconds the whole rehearsal may take unless `--budget` says otherwise.
 BUDGET_S = 120.0
