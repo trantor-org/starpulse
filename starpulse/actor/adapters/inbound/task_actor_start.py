@@ -333,7 +333,7 @@ class StartMixin:
         if owner is None:
             if not self._room(name, _PICK, keep=True):
                 return
-        elif not self._owner_due(name, owner, row["at"]):
+        elif not self._owner_due(name, owner):
             return
         if self._attempt(name, lambda: session_start(name, "Start", ""), lambda: self._send_pick(name)):
             if owner is not None:

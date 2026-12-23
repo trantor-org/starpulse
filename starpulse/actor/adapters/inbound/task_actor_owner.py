@@ -1,6 +1,5 @@
-"""The start of a Ready alert owner task: the actor's own, past the session cap, after its overnight or usage wait."""
+"""The start of a Ready alert owner task: the actor's own, past the session cap, after its usage wait."""
 
-from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.model import derivation
@@ -8,18 +7,6 @@ from starpulse.event_log import start_requests
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-
-#: The operator's hours: an owner task that turns Ready from `_NIGHT` waits for `_MORNING`.
-_NIGHT, _MORNING = 23, 8
-
-
-def _morning_after(at: float) -> float | None:
-    """When the overnight wait of a start wanted at `at` ends, None for one wanted by day."""
-    local = datetime.fromtimestamp(at, derivation.PHOENIX)
-    if _MORNING <= local.hour < _NIGHT:
-        return None
-    morning = local.replace(hour=_MORNING, minute=0, second=0, microsecond=0)
-    return (morning if local.hour < _MORNING else morning + timedelta(days=1)).timestamp()
 
 
 def waits_on_its_sender(row: dict[str, Any]) -> bool:
@@ -50,15 +37,12 @@ class OwnerStartMixin:
         start_requests.wait(self._state, name, {"verb": "pick", "at": self._wall(), "slot": False, "dimension": ""})
         self._queue(name, lambda: self._send_pick(name))
 
-    def _owner_due(self: TaskActor, name: str, agent: dict[str, Any], wanted: float) -> bool:
-        """Whether the owner start wanted at `wanted` may be sent now; one that may not is left waiting, or withdrawn
+    def _owner_due(self: TaskActor, name: str, agent: dict[str, Any]) -> bool:
+        """Whether the waiting owner start may be sent now; one that may not is left waiting, or withdrawn
         once the task left Ready or this visit already had its session."""
         stale = agent["state"] != self._feed.roles.ready or agent.get("frozen")
         if stale or self._memory.of(name).get("owner_started") == derivation.entered(agent):
             self._stop_waiting(name)
-            return False
-        if (morning := _morning_after(wanted)) is not None and morning > self._wall():
-            self._owe(name, "owner", lambda: self._send_pick(name), morning - self._wall())
             return False
         refused = None if self._capacity is None else self._capacity.refused(name, slot=False)
         return refused is None or refused[0] != "accounts"  # `capacity_changed` sends it once an account has room
