@@ -126,6 +126,8 @@ class DeadlinesMixin:
             return
         hours = round(shared.PHASE_IDLE_S / 3600)
         entered = datetime.fromtimestamp(since, _FREEZE_ZONE).strftime("%Y-%m-%d %H:%M %Z")
+        self._phase_fired[name] = due  # a park that does not land must not arm this past deadline again
+        self._memory.keep(name, stuck=True)  # the bound holds in an open turn, so the park waits for none
         self._fail_start(
             name,
             f"no phase-final event in {hours} h since it entered its {phase} phase at {entered}",
@@ -148,8 +150,8 @@ class DeadlinesMixin:
         """Time the phase of a working task from when it entered it; a task out of the working lane has none."""
         if agent["state"] != self._feed.roles.working or not self._feed.phase_machine or not derivation.entered(agent):
             self._deadlines.cancel(_PHASE + name)  # a task with no entry time has no phase to time
-        else:
-            self._deadlines.arm(_PHASE + name, self._phase_entry(agent)[1] + shared.PHASE_IDLE_S)
+        elif (due := self._phase_entry(agent)[1] + shared.PHASE_IDLE_S) != self._phase_fired.get(name):
+            self._deadlines.arm(_PHASE + name, due)
 
     def _arm_silence(self: TaskActor, name: str, agent: dict[str, Any]) -> None:
         """Check a working task's session for silence one `SILENCE_S` after it entered the lane, unless a check after that

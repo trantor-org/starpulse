@@ -292,7 +292,7 @@ class TaskActor(
         self._init_until_event(pins, board_repo, latest, latest_sha)
         self._init_phases(advance, sequences)
         self._open = Index(store.rev)
-        self._init_pull_reads(store, awaits, owner_source, forge)
+        self._init_pull_reads(store, awaits, owner_source)
         self._init_derive(started, deployed)
         self._init_holder_idle(resume, background_at, log, requests)
         self._init_start(alive)
@@ -367,6 +367,8 @@ class TaskActor(
         self._pressure = Pressure()
         #: The start each task needed and could not have, until its row parks the task: the park waits on a board that may be locked.
         self._start_failures: dict[str, StartFailure] = {}
+        #: The phase deadline each task's park was last tried at; the next start tries it again.
+        self._phase_fired: dict[str, float] = {}
         #: The settle each task heard while the board could not read it, which its next read replays onto its record.
         self._unread_settles: dict[str, list[Any]] = {}
         #: Open tasks still to watch and derive on the watches a policy write left.

@@ -56,7 +56,7 @@ _ASKS = (
     "pr_merged_unfinished",
 )
 #: The facts that park a task whose holder or start failed, on an ask typed likewise that an earlier answer never settles.
-_FAILURE_ASKS = ("start_failed", "session_lost_spent", "settled_idle_spent")
+_FAILURE_ASKS = ("start_failed", "session_lost_spent")
 #: The only facts a frozen task's lane waits on: the requests to freeze or lift the freeze.
 _FREEZES = ("freeze_requested", "unfreeze_requested")
 #: The requests that end a task, which outrank every other wait.
@@ -256,8 +256,6 @@ class DeriveMixin:
             if fact in _SESSION_STAYS:  # a session row that keeps the lane carries its effect out and the pass goes on
                 self._session_row(fact, agent, evidence)
                 continue
-            if fact == "settled_idle_spent" and not self._still_idle(name, agent["state"]):
-                continue  # a holder at work is not parked: the end of its busy hold settles it again
             if fact == "move_requested":
                 event = f"{event}:{derivation.requested_lane(self._port, agent)}"  # the edge's own id, in the lookup and the History
                 target = self._moves.get((agent["state"], event))
@@ -276,6 +274,8 @@ class DeriveMixin:
             mid_turn = self._memory.has(name, "turn_open") and not self._memory.has(name, "stuck")
             if target == self._feed.roles.attention and fact != "move_requested" and mid_turn:
                 continue  # the operator is asked once the holder's turn ends
+            if fact == "pr_ready" and target == agent["state"]:
+                continue  # the enqueue holds no lane and writes nothing: later rows run, and keep their tried mark
             sent = (agent["state"], event, evidence, digest)
             if self._was_tried(name, sent):
                 if reserved:
@@ -351,18 +351,14 @@ class DeriveMixin:
                     if fact in _START_FACTS
                     else f"{name} lost its session with no progress"
                     if fact == "session_lost_spent"
-                    else f"{name} was nudged with no progress"
-                    if fact == "settled_idle_spent"
                     else ""
                 ),
                 ask=ask if target == self._feed.roles.attention else None,
                 lifts_ask=idle,
             ):
-                if fact in ("settled_idle_spent", "session_lost_spent"):
+                if fact == "session_lost_spent":
                     self._memory.keep(name, resumes=None, lost=None, resume_held=None, unreachable=None)
-                    if fact == "settled_idle_spent":
-                        self._memory.keep(name, settle_answered=[evidence[0], evidence[2]])
-                    if fact == "session_lost_spent" and (heard := self._session_of(name)):
+                    if heard := self._session_of(name):
                         self._memory.keep(name, lost_answered=heard.seq)
                 if fact in _START_FACTS:  # the start's failure is answered: the scheduler's record of it is taken back
                     failure = self._start_failures.pop(name, None)

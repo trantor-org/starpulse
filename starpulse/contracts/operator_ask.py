@@ -22,7 +22,7 @@ __all__ = [
     "unasked",
 ]
 
-#: How the blocker of the task actor's ask for a holder still idle after its one nudge opens.
+#: How the blocker of the task actor's ask for a holder still silent after its one nudge opens.
 SPENT_NUDGE = "it settled idle again after its one nudge"
 #: The blocker of its ask for a holder whose session ended again after its one resume with no progress.
 SPENT_RESUME = "its session ended again after its one resume with no progress"

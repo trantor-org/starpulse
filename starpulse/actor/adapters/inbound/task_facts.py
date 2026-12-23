@@ -280,9 +280,6 @@ class ActorFacts:
     def refusal(self, name: str) -> str:
         return self._actor._memory.of(name).get("refused") or ""
 
-    def asking(self, name: str) -> bool:
-        return self._actor._asking(name)
-
     def nudged_at(self, name: str) -> float | None:
         return self._actor._memory.of(name).get("nudged")
 

@@ -443,6 +443,7 @@
     "starpulse.testing.policy": [
       "Policy",
       "SPENT_NUDGE",
+      "SPENT_REFUSAL",
       "SPENT_RESUME",
       "ask_text",
       "broken",
