@@ -279,9 +279,9 @@ def _spend(api: Api, task: str) -> list[dict[str, Any]] | None:
     return from_json(body)["spend"]
 
 
-def routes(api: Api) -> list[ApiRoute]:
-    feed, board, services = api.feed, api.board, api.services
-    assign, create = board.assign, board.create
+def onto_of(api: Api) -> Onto:
+    """What the task writes of `api` are made on and judged against."""
+    services = api.services
 
     def cited(task: str) -> list[dict[str, Any]]:
         return stored_record(api, task)[1].get("record", {}).get("pulls", [])
@@ -295,9 +295,9 @@ def routes(api: Api) -> list[ApiRoute]:
     def started(task: str) -> bool:
         return started_by(api.history.engine, task)
 
-    onto = Onto(
-        feed,
-        board,
+    return Onto(
+        api.feed,
+        api.board,
         landed,
         started,
         opened,
@@ -306,6 +306,12 @@ def routes(api: Api) -> list[ApiRoute]:
         services.live,
         services.tell_holder,
     )
+
+
+def routes(api: Api) -> list[ApiRoute]:
+    feed, board, services = api.feed, api.board, api.services
+    assign, create = board.assign, board.create
+    onto = onto_of(api)
 
     def restart(request: Request) -> object:
         task = feed.locate(request.path_params["id"])[0]

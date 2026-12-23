@@ -3,21 +3,27 @@
 """The Task as `/api/v1` answers it: `BASIC`, what a list draws, and `FULL`, which adds everything the Task owns. A
 record's UUID is `id` beside its `key`, a reference is that of the linked record, and a time ends in `On`."""
 
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, ConfigDict, Field, JsonValue
+from pydantic import AwareDatetime, ConfigDict, Field, JsonValue, model_validator
 from pydantic.alias_generators import to_camel
+from pydantic.config import JsonDict
+from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.api.dto.pages import TaskRow
+from starpulse.contracts.api.dto.requests import CreateRequest, PatchChangesV1, TaskPatchRequest
 from starpulse.contracts.api.dto.task import Awaiting, Frozen
 from starpulse.contracts.api.dto.task_detail import NumberedCriterion
+from starpulse.contracts.api.dto.task_fields import EditBase
 from starpulse.contracts.api.dto.task_graph import PullRequestCard, StateTime
 from starpulse.contracts.api.dto.transitions import SpendPhase
 from starpulse.contracts.harness import Harness, HolderId, SessionId
 
 View = Literal["BASIC", "FULL"]
+#: The mark of a field the server sets: no write takes it.
+_SET: JsonDict = {"readOnly": True}
 
 
 class DependencyV1(_Api):
@@ -40,34 +46,37 @@ class TaskSummaryRelV1(_Api):
 class TaskSummaryV1(_Api):
     """The `BASIC` view of a Task."""
 
-    id: UUID = Field(..., description="The identity a rename never changes.")
-    key: str
+    id: UUID = Field(..., description="The identity a rename never changes.", json_schema_extra=_SET)
+    key: str = Field(..., json_schema_extra=_SET)
     title: str
-    state: str = Field(..., description="The lane, lower-cased, spaces as `_`.")
-    previousLane: str | None
-    assignee: str = Field(..., description="The session holding the Task, empty for none.")
-    milestoneId: UUID | None
+    state: str = Field(..., description="The lane, lower-cased, spaces as `_`.", json_schema_extra=_SET)
+    previousLane: str | None = Field(..., json_schema_extra=_SET)
+    assignee: str = Field(..., description="The session holding the Task, empty for none.", json_schema_extra=_SET)
+    milestoneId: UUID | None = Field(..., json_schema_extra=_SET)
     tier: str
     type: str
     size: int | None
-    followsId: UUID | None
+    followsId: UUID | None = Field(..., json_schema_extra=_SET)
     source: str
     model: str | None
     effort: str | None
     labels: list[str]
     dependencies: list[DependencyV1]
-    createdOn: AwareDatetime
-    enteredOn: AwareDatetime = Field(..., description="When the Task entered its lane.")
-    updatedOn: AwareDatetime
-    workable: bool
-    awaiting: Awaiting | None
-    frozen: Frozen | None
+    createdOn: AwareDatetime = Field(..., json_schema_extra=_SET)
+    enteredOn: AwareDatetime = Field(..., description="When the Task entered its lane.", json_schema_extra=_SET)
+    updatedOn: AwareDatetime = Field(..., json_schema_extra=_SET)
+    workable: bool = Field(..., json_schema_extra=_SET)
+    awaiting: Awaiting | None = Field(..., json_schema_extra=_SET)
+    frozen: Frozen | None = Field(..., json_schema_extra=_SET)
     startCriteria: list[JsonValue]
-    pauseReason: str
-    stateTime: StateTime = Field(..., description="The closed stays in the lane the Task is in now.")
-    completedOn: AwareDatetime | None
-    archivedOn: AwareDatetime | None
-    rel: TaskSummaryRelV1
+    pauseReason: str = Field(..., json_schema_extra=_SET)
+    stateTime: StateTime = Field(
+        ..., description="The closed stays in the lane the Task is in now.", json_schema_extra=_SET
+    )
+    completedOn: AwareDatetime | None = Field(..., json_schema_extra=_SET)
+    archivedOn: AwareDatetime | None = Field(..., json_schema_extra=_SET)
+    etag: str = Field(..., description="Covers the fields a caller can edit.", json_schema_extra=_SET)
+    rel: TaskSummaryRelV1 = Field(..., json_schema_extra=_SET)
 
 
 class TaskCommentV1(_Api):
@@ -117,13 +126,15 @@ class TaskOwnedV1(_Api):
     notes: str
     plan: str
     finalSummary: str
-    comments: list[TaskCommentV1] = Field(..., description="Oldest first.")
+    comments: list[TaskCommentV1] = Field(..., description="Oldest first.", json_schema_extra=_SET)
     references: list[str]
     documentation: list[str]
-    criteria: list[NumberedCriterion]
+    criteria: list[NumberedCriterion] = Field(..., json_schema_extra=_SET)
     definitionOfDone: list[NumberedCriterion]
-    stateTimes: dict[str, StateTime] = Field(..., description="By lane, the closed stays the Task made there.")
-    planRevisions: int
+    stateTimes: dict[str, StateTime] = Field(
+        ..., description="By lane, the closed stays the Task made there.", json_schema_extra=_SET
+    )
+    planRevisions: int = Field(..., json_schema_extra=_SET)
     rel: TaskOwnedRelV1
 
 
@@ -135,6 +146,62 @@ class TaskDetailV1(TaskSummaryV1, TaskOwnedV1):
     """The `FULL` view of a Task."""
 
     rel: TaskDetailRelV1
+
+
+class TaskWrittenV1(TaskSummaryV1):
+    """What a task write answers: the `BASIC` view, the lane rules an operator's move broke, and what a create asked for
+    beside the task that could not be done."""
+
+    warnings: list[str] = Field([], json_schema_extra=_SET)
+    unblocked: dict[str, str] | None = Field(
+        None, description="Each task `blocks` named that was not made to wait, and why.", json_schema_extra=_SET
+    )
+    unheld: str | None = Field(
+        None,
+        description="Why a `claim` did not reach the task actor: the task is filed and no session holds it.",
+        json_schema_extra=_SET,
+    )
+
+
+def _refuse_unversioned(data: Any) -> Any:
+    if isinstance(data, dict) and (old := sorted({"base", "request_key", "move_to"} & data.keys())):
+        raise ValueError(f"/api/v1 takes no {', '.join(old)}")
+    return data
+
+
+class TaskPatchRequestV1(TaskPatchRequest):
+    """`PATCH /api/v1/tasks/{id}`: the fields that change. An edit of a field sends back the `etag` it read and is
+    refused 409 when a field a caller can edit changed since. A wait named alone with no `etag` parks the task on it.
+    """
+
+    base: SkipJsonSchema[EditBase] = Field(default_factory=EditBase)
+    request_key: SkipJsonSchema[None] = None
+    etag: str | None = Field(None, description="The etag the caller read; 409 ABORTED when the record changed since.")
+    # fewer keys than the parent's, every one optional, so a reader of the parent's type reads a subset
+    changes: PatchChangesV1 = Field(default_factory=dict)  # ty: ignore[incompatible-attribute-override]
+    requestId: str | None = Field(
+        None,
+        min_length=1,
+        max_length=128,
+        description="The client's key for this send: an edit sent again with it answers the first send's answer.",
+    )
+    move_to: str | None = Field(
+        None, alias="moveTo", description="The lane the task actor is asked to move the task to."
+    )
+
+    unversioned = model_validator(mode="before")(_refuse_unversioned)
+
+
+class CreateRequestV1(CreateRequest):
+    """`POST /api/v1/tasks`: create one task, as `POST /api/tasks` does."""
+
+    request_key: SkipJsonSchema[None] = None
+    requestId: str | None = Field(
+        None,
+        min_length=1,
+        max_length=128,
+        description="The client's key for this send: a create sent again with it answers the first send's answer.",
+    )
 
 
 class TasksV1(_Api):

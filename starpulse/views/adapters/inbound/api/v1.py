@@ -6,6 +6,8 @@
 - `GET /api/v1/tasks/{id}`: one task by UUID or key (`view`).
 - `GET /api/v1/tasks/{id}/rows` (`pageSize`, `pageToken`, `filter`), `/moves` and `/spend`: its machine rows with their
   trails a page at a time, the verdict on each move and its spend by phase.
+- `POST /api/v1/tasks` creates a task and `PATCH /api/v1/tasks/{id}` edits one, over the `etag` read; each answers the
+  task's `BASIC` view, 202 while the task actor still has to act, and lands once per `requestId`.
 - `POST /api/v1/tasks/{id}:start` and `:restart` hand the request to the task actor and answer 202.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
@@ -41,9 +43,11 @@ from starpulse.contracts.api.dto.v1 import (
     TaskHandedV1,
 )
 from starpulse.contracts.api.dto.v1_tasks import (
+    CreateRequestV1,
     MachineTaskListRequestV1,
     TaskChangeV1,
     TaskListRequestV1,
+    TaskPatchRequestV1,
     TaskReadRequestV1,
     TaskSpendV1,
     TaskStreamRequestV1,
@@ -54,14 +58,22 @@ from starpulse.views.adapters.inbound.api import board, scheduler, sessions
 from starpulse.views.adapters.inbound.api.answering import answers, client, on_worker, query, seams
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.tasks import held_spend, history_key, made_by, moves, stream_position
-from starpulse.views.adapters.inbound.api.writing import returned, whole
+from starpulse.views.adapters.inbound.api.tasks import (
+    held_spend,
+    history_key,
+    made_by,
+    moves,
+    onto_of,
+    stream_position,
+)
+from starpulse.views.adapters.inbound.api.writing import encoded, returned, whole
 from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.guard import checked_query, held_task
 from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.restarts import ask_restart
 from starpulse.views.application.commands.settings import put_harnesses
-from starpulse.views.application.commands.tasks import located
+from starpulse.views.application.commands.tasks import Into, located
+from starpulse.views.application.commands.tasks_v1 import Answer, create_task_v1, edit_task_v1
 from starpulse.views.application.queries.machine_rows import task_rows
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.task_list_v1 import TaskChangesV1, TaskViews
@@ -305,6 +317,19 @@ def _order(row: dict[str, Any]) -> tuple[str, str]:
 def routes(api: Api) -> list[ApiRoute]:
     settings = api.services.harness_settings
     feed, services, assign = api.feed, api.services, api.board.assign
+    onto = onto_of(api)
+    into = Into(api.board.create, feed, api.board, services.dispatch, services.entrypoint, services.live)
+
+    def view(task: str) -> bytes:
+        with feed.pinned_rows():
+            return _views(api).one(task, "BASIC")
+
+    def create(request: Request) -> Answer:
+        return create_task_v1(client(request), whole(request), into, view)
+
+    def edit(request: Request) -> Answer:
+        task = feed.locate(request.path_params["id"])[0]
+        return edit_task_v1(client(request), whole(request), task, onto, view)
 
     def start(request: Request) -> TaskHandedV1:
         task = feed.locate(request.path_params["id"])[0]
@@ -372,6 +397,24 @@ def routes(api: Api) -> list[ApiRoute]:
             task_read,
             frozenset(TaskReadRequestV1.model_fields),
             op=Op("A task by its UUID or key, an archived one's too, in the BASIC or FULL view", BODIES["v1_task"]),
+        ),
+        WriteRoute(
+            "/v1/tasks",
+            ("POST",),
+            encoded(create),
+            op=Op("Create a task", BODIES["v1_task_written"], CreateRequestV1, status=("201", "202")),
+        ),
+        WriteRoute(
+            "/v1/tasks/{id:path}",
+            ("PATCH",),
+            encoded(edit),
+            op=Op(
+                "Change the fields named of a task, over the etag read: edit, reopen, complete, retire, park, or "
+                "ask for a freeze or unfreeze",
+                BODIES["v1_task_written"],
+                TaskPatchRequestV1,
+                status=("200", "202"),
+            ),
         ),
         ReadRoute(
             "/v1/tasks/{id}/rows",

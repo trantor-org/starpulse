@@ -101,6 +101,16 @@ class NoBase(BadRequest):
         return f"the edit has no base for {self.field}"
 
 
+class NoEtag(BadRequest):
+    """A `/api/v1` edit of a field that does not send back the `etag` it read."""
+
+    code: Literal["no_etag"] = "no_etag"
+    field: str
+
+    def _message(self) -> str:
+        return f"the edit of {self.field} sends no etag"
+
+
 class EmptyPatch(BadRequest):
     """A patch with no change and no comment."""
 
@@ -1402,6 +1412,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         ReasonWithoutDone,
         NotEditable,
         NoBase,
+        NoEtag,
         EmptyPatch,
         ReopenWithOthers,
         NeedsTaskIds,

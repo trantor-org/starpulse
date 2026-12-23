@@ -60,7 +60,14 @@ from starpulse.contracts.api.dto.v1 import (
     SessionV1,
     TaskHandedV1,
 )
-from starpulse.contracts.api.dto.v1_tasks import MachineTaskPageV1, TaskDetailV1, TaskSpendV1, TaskSummaryV1, TasksV1
+from starpulse.contracts.api.dto.v1_tasks import (
+    MachineTaskPageV1,
+    TaskDetailV1,
+    TaskSpendV1,
+    TaskSummaryV1,
+    TasksV1,
+    TaskWrittenV1,
+)
 
 
 def _one_of(name: str, models: Sequence[type[ApiError]]) -> type[BaseModel]:
@@ -112,6 +119,7 @@ BODIES: dict[str, Any] = {
     "v1_task_start": TaskHandedV1,
     "v1_task_restart": TaskHandedV1,
     "v1_tasks": TasksV1,
+    "v1_task_written": TaskWrittenV1,
     "v1_task": TaskDetailV1 | TaskSummaryV1,
     "v1_task_rows": MachineTaskPageV1,
     "v1_task_spend": TaskSpendV1,

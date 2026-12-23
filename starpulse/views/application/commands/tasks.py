@@ -35,6 +35,7 @@ from starpulse.contracts.api.dto.errors import (
     NoBase,
     NoBlocks,
     NoDispatchEvents,
+    NoEtag,
     NoRecord,
     NotEditable,
     OnlyDoneReopens,
@@ -72,6 +73,7 @@ from starpulse.contracts.api.dto.results import (
     TasksBatched,
 )
 from starpulse.contracts.api.dto.task_fields import LandedRequest
+from starpulse.contracts.api.dto.v1_tasks import TaskPatchRequestV1
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.pull_urls import pull_url
 from starpulse.contracts.task_events import FrozenRequest, SeedCleared, SeedReopened
@@ -115,7 +117,7 @@ from starpulse.views.application.commands.replays import Replays, again_since
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
 
-__all__ = ["Onto", "create_task", "patch_task"]
+__all__ = ["Into", "Onto", "apply_edit", "create_one", "create_task", "patch_task"]
 
 logger = logging.getLogger(__name__)
 
@@ -293,6 +295,16 @@ def _field_refusal(
     return None
 
 
+def _etag_refusal(task: str, etag: str | None, fields: Mapping[str, Any], current: Mapping[str, Any]) -> Refusal | None:
+    """The refusal of a `/api/v1` edit of `fields`; `edit_task_v1` has already compared the etag it names."""
+    for field in fields:
+        if field not in current:
+            return NotEditable(task=task, field=field).refused()
+    if etag is None and fields:
+        return NoEtag(field=next(iter(fields))).refused()
+    return None
+
+
 def _answer_refusal(task: str, answer: Mapping[str, Any] | None, current: Mapping[str, Any]) -> Refusal | None:
     """The refusal of an answer that names an ask the task no longer stores: it must not meet the ask that replaced it."""
     stored = [
@@ -464,7 +476,11 @@ def _edited(
             for field, value in changes.items()
             if field not in (_APPEND_NOTES, _PLAN_REASON, _ANSWER, _SEED_REOPENED)
         }
-        if refused := _field_refusal(task, fields, current, base, feed.roles):
+        if isinstance(request, TaskPatchRequestV1):
+            refused = _etag_refusal(task, request.etag, fields, current)
+        else:
+            refused = _field_refusal(task, fields, current, base, feed.roles)
+        if refused:
             raise refused
         todo = _changed(
             fields,
@@ -488,6 +504,10 @@ def _edited(
             # the task actor writes the move, so a session hears now what the board's rules say of it
             if session_asks:
                 taken(board.judge(task, {**todo, "status": request_to}, comment, actor=TASK_ACTOR))
+        warned: tuple[str, ...] = ()
+        if isinstance(request, TaskPatchRequestV1) and asked and asked.kind == "move" and who.actor == OPERATOR:
+            # the task actor writes the move, so the operator hears now which lane rules it breaks
+            warned = board.judge(task, {**todo, "status": asked.lane}, comment, actor=OPERATOR).warnings
         if not todo and not comment.strip() and not noted(task):
             return Edited(task=task, changed=[])
         write_steps.step("load")
@@ -497,6 +517,8 @@ def _edited(
                 feed, task, who, lambda: _edited_seeded(seed, asked, board.edit, task, todo, comment, who.actor)
             )
         reply = _edit_reply(task, todo, written)
+        if warned:
+            reply.warnings = [*warned, *(reply.warnings or [])]
         # a change sent is not a change stored: a scope the write leaves as it was is not named
         if "startCriteria" in reply.changed and (board.read(task) or {}).get("startCriteria") == current.get(
             "startCriteria"
@@ -660,7 +682,7 @@ def _create_details(request: CreateSpec) -> dict[str, Any]:
     return details
 
 
-class _Into(NamedTuple):
+class Into(NamedTuple):
     """What a create files into, and what its `claim` is held to and published through."""
 
     create: Callable[..., Written]
@@ -671,7 +693,7 @@ class _Into(NamedTuple):
     live: Live | None
 
 
-def _claim_check(spec: CreateRequest, into: _Into) -> Callable[[], Refusal | None]:
+def _claim_check(spec: CreateRequest, into: Into) -> Callable[[], Refusal | None]:
     """Judge `spec`'s claim as far as needs no store, its session's entrypoint and liveness included, and return the rest
     of the check for the write: why the session may not file a task as held by it, asked before the create so a refused
     one leaves no task."""
@@ -683,7 +705,7 @@ def _claim_check(spec: CreateRequest, into: _Into) -> Callable[[], Refusal | Non
     return lambda: holding_refusal(feed, NEW_TASK, session)
 
 
-def _claim_barred(spec: CreateRequest, session: str, into: _Into) -> Refusal | None:
+def _claim_barred(spec: CreateRequest, session: str, into: Into) -> Refusal | None:
     """Why `spec`'s claim is refused for a reason that needs no store."""
     if into.feed is None or into.dispatch is None:
         return NoDispatchEvents(claim=True).refused()
@@ -717,7 +739,7 @@ def _sent_before(
 
 def _filed(
     spec: CreateRequest,
-    into: _Into,
+    into: Into,
     new: list[str],
     reach: list[str],
     cohort: bool,
@@ -776,7 +798,7 @@ def _filed(
     return written.output
 
 
-def _settled(spec: CreateRequest, task: str, into: _Into, waits: Mapping[str, str] | None = None) -> Created:
+def _settled(spec: CreateRequest, task: str, into: Into, waits: Mapping[str, str] | None = None) -> Created:
     """`task`, filed for `spec`, added to the dependencies of each task its `blocks` names, and its `claim` published;
     what could not be done is named under `unblocked` and `unheld`. With `waits`, the store's writer made the blocked
     tasks wait in the create's own write, and `waits` names the ones it could not."""
@@ -799,7 +821,7 @@ def _settled(spec: CreateRequest, task: str, into: _Into, waits: Mapping[str, st
     return Created(task=task, **left)
 
 
-def _by_writer(specs: Sequence[CreateRequest], into: _Into, replays: Replays | None) -> list[Created | Refusal] | None:
+def _by_writer(specs: Sequence[CreateRequest], into: Into, replays: Replays | None) -> list[Created | Refusal] | None:
     """`_creates` with the store's writer filing them; None when this process files them itself."""
     board, feed = into.board, into.feed
     if board is None or feed is None or board.filing() is None:
@@ -836,7 +858,7 @@ def _by_writer(specs: Sequence[CreateRequest], into: _Into, replays: Replays | N
     return made
 
 
-def _creates(specs: Sequence[CreateRequest], into: _Into, replays: Replays | None) -> list[Created | Refusal]:
+def _creates(specs: Sequence[CreateRequest], into: Into, replays: Replays | None) -> list[Created | Refusal]:
     """File `specs` in one write transaction under one write lock, each in a savepoint of it, so a refused one leaves the
     others filed, then do each filed one's `blocks` and `claim` once it commits: per spec, in order, its answer or its
     refusal. A `dependsOnNew` position names an earlier spec's task, and a session claims one task of them.
@@ -912,7 +934,7 @@ def _patches(patches: Sequence[BatchPatch], onto: Onto) -> list[Any]:
 
     def one(at: int) -> BaseModel:
         with _one_write(onto.board):  # a refused patch undoes its writes alone
-            return _patch(patches[at], tasks[at], held)
+            return apply_edit(patches[at], tasks[at], held)
 
     with ExitStack() as locks:
         locks.enter_context(EDIT_LOCK)
@@ -929,7 +951,7 @@ def _patches(patches: Sequence[BatchPatch], onto: Onto) -> list[Any]:
     return answers
 
 
-def _batched(request: TaskBatchRequest, into: _Into, onto: Onto) -> TasksBatched:
+def _batched(request: TaskBatchRequest, into: Into, onto: Onto) -> TasksBatched:
     made = _creates(request.creates, into, _FILED) if request.creates else []  # no creates take no write lock
     creates = [one.model if isinstance(one, Refusal) else one for one in made]
     return TasksBatched(creates=creates, patches=_patches(request.patches, onto))
@@ -972,8 +994,13 @@ def create_task(
 
     The card appears in its column when the board adapter next reports the task, not on this answer.
     """
-    into = _Into(create, feed, board, dispatch, entrypoint, live)
-    return _CREATES.run(request.request_key, lambda: _created(_creates([request], into, None)[0]))
+    into = Into(create, feed, board, dispatch, entrypoint, live)
+    return _CREATES.run(request.request_key, lambda: create_one(request, into))
+
+
+def create_one(request: CreateRequest, into: Into) -> Created:
+    """File the one task `request` names, as `create_task` does; raises its refusal."""
+    return _created(_creates([request], into, None)[0])
 
 
 class Onto(NamedTuple):
@@ -999,7 +1026,7 @@ def _reopens(request: TaskPatchRequest, feed: BoardFeed) -> bool:
     return request.reason is not None and status is not None and feed.roles.key_of(status) in back
 
 
-def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
+def apply_edit(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """`_patched` once per `request_key`: an edit sent again under it answers the first send's body."""
     return _PATCHES.run(request.request_key, lambda: _patched(request, task, onto))
 
@@ -1071,7 +1098,8 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     with _read_once(task, feed, board):
         # read before the write: the dependencies it adds are those the task did not wait on
         held = held_task(feed, task, lean=True) if "dependencies" in changes else None
-        if not others and field in _WAITS and field not in request.base and request.move_to is None:
+        unread = request.etag is None if isinstance(request, TaskPatchRequestV1) else field not in request.base
+        if not others and field in _WAITS and unread and request.move_to is None:
             wait = _WAITS[field]
             written = park_task(
                 task,
@@ -1129,7 +1157,7 @@ def write_tasks(
     `dependsOnNew` positions name the earlier creates whose new tasks it waits on, and it is refused when one of those
     was. A session claims one task of a batch.
     """
-    into = _Into(create, onto.feed, onto.board, onto.dispatch, onto.entrypoint, onto.live)
+    into = Into(create, onto.feed, onto.board, onto.dispatch, onto.entrypoint, onto.live)
     return _BATCHES.run(request.request_key, lambda: _batched(request, into, onto))
 
 
@@ -1140,4 +1168,4 @@ def write_tasks(
 )
 def patch_task(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """Change `task` as `PATCH /api/tasks/{id}` says: the body of what the changed fields do."""
-    return _patch(request, task, onto)
+    return apply_edit(request, task, onto)

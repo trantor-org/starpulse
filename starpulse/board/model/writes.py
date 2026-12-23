@@ -21,6 +21,7 @@ __all__ = [
     "awaiting",
     "chain_depth",
     "chained",
+    "handing",
     "lane_request",
     "moved_by",
     "moving_event",
@@ -104,6 +105,7 @@ _REQUESTING: ContextVar[LaneRequest | None] = ContextVar("lane_request", default
 _AWAITING: ContextVar[tuple[Mapping[str, list[str]], Callable[[dict[str, Any]], Exception]]] = ContextVar("awaited")
 _SETTLING: ContextVar[int | None] = ContextVar("lane_request_settled", default=None)
 _NOTING: ContextVar[tuple[str, str] | None] = ContextVar("park_note", default=None)
+_HANDING: ContextVar[list[LaneRequest] | None] = ContextVar("handed", default=None)
 
 
 @contextmanager
@@ -129,8 +131,21 @@ def wait_refusal(answer: dict[str, Any]) -> Exception:
 
 
 @contextmanager
+def handing() -> Generator[list[LaneRequest]]:
+    """Gather each request the writes inside make of the task actor."""
+    made: list[LaneRequest] = []
+    token = _HANDING.set(made)
+    try:
+        yield made
+    finally:
+        _HANDING.reset(token)
+
+
+@contextmanager
 def requesting(request: LaneRequest) -> Generator[None]:
     """Make the write inside the `request` it records."""
+    if (handed := _HANDING.get()) is not None:
+        handed.append(request)
     token = _REQUESTING.set(request)
     try:
         yield

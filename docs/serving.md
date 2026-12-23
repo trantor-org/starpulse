@@ -388,8 +388,9 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 ### Version 1
 
 `/api/v1` is served beside the unversioned routes and listed in the same document. It holds `GET /api/v1/board`, `/doctor`, `/health`,
-`/harnesses`, `/sessions`, `/scheduler`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves` and `/spend`, `PATCH /api/v1/harnesses`,
-and `POST /api/v1/tasks/{id}:start` and `:restart`; the other resources are under `/api` only. It follows
+`/harnesses`, `/sessions`, `/scheduler`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves` and `/spend`, `POST /api/v1/tasks`,
+`PATCH /api/v1/tasks/{id}` and `/api/v1/harnesses`, and `POST /api/v1/tasks/{id}:start` and `:restart`; the other resources
+are under `/api` only. It follows
 [Google's AIPs](https://google.aip.dev/), with named exceptions. Where it differs from the unversioned route:
 
 - `board` answers `{taskPrefix, roles}`, with no `views`.
@@ -419,6 +420,13 @@ and `POST /api/v1/tasks/{id}:start` and `:restart`; the other resources are unde
   `title`, `model`, `task`, `state` or `active` as the `sessions` filter does.
 - `tasks/{id}/moves` answers as the unversioned route does. `tasks/{id}/spend` answers `{items}` with each phase's names in
   camelCase (`cacheRead`, `backgroundModels`, `taskWte`).
+- A task carries an `etag` over the fields a caller can edit, so a comment or a lane move leaves it. An edit of a field
+  sends it back in `etag` where `/api` takes `base`: without it the edit is a 400 (`NO_ETAG`), and a stale one a 409
+  (`STALE_EDIT`). A wait named alone with no `etag` parks the task on it.
+- A task write answers the task's `BASIC` view: 201 for a create and 200 for an edit, or 202 while the task actor still has
+  to act, with the record not yet moved. An operator's move that breaks a lane rule adds `warnings`, and a create whose
+  `blocks` or `claim` could not be done names it in `unblocked` or `unheld`. The retry key is `requestId`, `move_to` is
+  `moveTo`, and an edit takes no `archived`.
 - A server that is not ready refuses `health` with reason `NOT_READY`, its `components` in the `metadata`.
 - `tasks/{id}:start` and `:restart` take the unversioned bodies and answer 202 `{id, key}` (the task's UUID and key) once the task
   actor has been handed the request. `:restart` refuses as `/restart` does, then the actor posts the checkpoint comment, stops the
