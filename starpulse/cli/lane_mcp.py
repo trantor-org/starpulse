@@ -23,7 +23,7 @@ import subprocess
 import threading
 import urllib.parse
 import uuid
-from collections.abc import Awaitable, Callable, Hashable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Hashable, Iterable, Mapping, Sequence
 from concurrent.futures import Future
 from functools import partial
 from pathlib import Path
@@ -50,7 +50,7 @@ lazy from starpulse.cli import agent_commands, agent_wire, board_tools
 lazy from starpulse.cli.agent_tasks import start_criteria
 lazy from starpulse.cli.lane_api import ApiTool, api_tools, missed, send, writer_of
 lazy from starpulse.cli.lane_scope import scope
-lazy from starpulse.cli.project import reserved
+lazy from starpulse.cli.project import Project, reserved
 lazy from starpulse.contracts.stopping import STOPPING
 lazy from starpulse.contracts.task_keys import native_keys
 lazy from starpulse.event_log.served_tools import fingerprint
@@ -122,6 +122,8 @@ class LaneTools:
         local: Mapping[str, LocalTool] | None = None,
         unread: bool = False,
         declared: Callable[[], Mapping[str, agent_commands.ServedTool]] = dict,
+        project: Callable[[], Project] = lambda: Project(),
+        api_names: Callable[[], Iterable[str]] = tuple,
     ) -> None:
         self.unread = unread  # the board could not be read, so these tools are a stopgap no caller keeps
         self._task, self._lanes, self._lane_of, self._write, self._skill_text = task, lanes, lane_of, write, skill_text
@@ -129,6 +131,8 @@ class LaneTools:
         self._declared = (
             declared  # read on each request, so an edit of the worktree's config is served as `command_run` reads it
         )
+        self._project = project
+        self._api_names = api_names  # every API tool's name, whatever the lane and the caller
         self._scoping = threading.Lock()  # calls run in threads, and a scope is a read, change and write of one file
         self._keying = threading.Lock()  # a call's key is read, set and cleared by overlapping calls
         self._unanswered: dict[str, str] = {}  # the `request_key` of each write sent and not answered, by its call
@@ -163,6 +167,31 @@ class LaneTools:
             return self._declared(), ""
         except agent_wire.CliError as exc:
             return {}, str(exc)
+
+    def always_loaded(self) -> frozenset[str]:
+        """The tools the project's config names to load up front. One name no session in any lane is served refuses the
+        whole list, with a warning; a config that cannot be read names none, and its declared tools' reading warns.
+        Lanes that cannot be read leave the list unchecked, so a passing fault of the board defers no tool."""
+        try:
+            project = self._project()
+        except agent_wire.CliError:
+            return frozenset()
+        named = frozenset(project.always_load)
+        unknown = named - project.tools.keys() - self._local.keys()
+        if unknown:
+            unknown -= set(self._api_names())
+            try:  # the lanes are read only for a name nothing else serves, which is an exit tool's or nobody's
+                lanes = self._lanes() if unknown else {}
+            except agent_wire.CliError:
+                return named
+            unknown -= {tool["name"] for lane in lanes.values() for tool in lane.get("exits", [])}
+            if unknown:
+                logging.getLogger(__name__).warning(
+                    "no tool is loaded up front: config: project.always_load: %s: no tool of that name is served",
+                    ", ".join(map(repr, sorted(unknown))),
+                )
+                return frozenset()
+        return named
 
     def runs_step(self, name: str) -> bool:
         """Whether a call of `name` may run a step as a process of its own, which a reload's exit of the server leaves
@@ -327,9 +356,11 @@ class _LaneTool(Tool):
     """One tool of the held lane: FastMCP lists it and routes its call to `LaneTools`, which validates and refuses."""
 
     lane: Any = Field(exclude=True)
+    upfront: bool = Field(False, exclude=True)
 
     def to_mcp_tool(self, **overrides: Any) -> Any:
-        return super().to_mcp_tool(**{"title": None, "_meta": None, **overrides})
+        meta = {"anthropic/alwaysLoad": True} if self.upfront else None
+        return super().to_mcp_tool(**{"title": None, "_meta": meta, **overrides})
 
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
         # off the event loop: a command step can run for minutes while the session calls other tools
@@ -383,13 +414,16 @@ class _LaneProvider(Provider):
         super().__init__()
         self._resolve = resolve
 
-    def _tool(self, lane: LaneTools, name: str, description: str, schema: Mapping[str, Any]) -> _LaneTool:
-        return _LaneTool(name=name, description=description, parameters=dict(schema), lane=lane)
+    def _tool(
+        self, lane: LaneTools, name: str, description: str, schema: Mapping[str, Any], upfront: bool = False
+    ) -> _LaneTool:
+        return _LaneTool(name=name, description=description, parameters=dict(schema), lane=lane, upfront=upfront)
 
     async def _list_tools(self) -> Sequence[Tool]:
         lane = await self._resolve()
         # off the event loop: listing reads the board, which this very loop serves when the server is the service's
-        return [self._tool(lane, *listed) for listed in await anyio.to_thread.run_sync(lane.listed)]
+        listed, upfront = await anyio.to_thread.run_sync(lambda: (lane.listed(), lane.always_loaded()))
+        return [self._tool(lane, *tool, upfront=tool[0] in upfront) for tool in listed]
 
     async def get_tasks(self) -> Sequence[FastMCPComponent]:
         """No tool runs as a background task, and a startup has no request to name a caller."""
@@ -783,10 +817,12 @@ def session_tools(
         moved = reads.activation() if reads.activation else None  # before the read: one activated during it reads again
         return reads.once(("lanes", moved), lambda: served_lanes(server), keep=reads.activation is not None)
 
-    def lane_api(lane: str | None) -> list[ApiTool]:
+    def built(worked: bool, held: bool) -> list[ApiTool]:
         api = reads.once("document", read_document)
-        worked, held = lane is not None and lanes().get(lane, {}).get("worked", True), task is not None
         return reads.once((worked, held), lambda: api_tools(api, worked, held=held))
+
+    def lane_api(lane: str | None) -> list[ApiTool]:
+        return built(lane is not None and lanes().get(lane, {}).get("worked", True), task is not None)
 
     writer = {"actor": "agent", **writer_of(environ)}
     return LaneTools(
@@ -801,6 +837,8 @@ def session_tools(
         lambda tool, arguments: send(server, tool, arguments, environ),
         local,
         declared=partial(agent_commands.declared_tools, root, environ) if root else dict,
+        project=partial(agent_commands.load_project, root) if root else Project,
+        api_names=lambda: (tool.name for tool in built(True, False)),
     )
 
 

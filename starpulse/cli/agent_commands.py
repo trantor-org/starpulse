@@ -208,17 +208,21 @@ def _schema(path: Path, key: str) -> dict[str, Any]:
     return schema
 
 
+def load_project(directory: Path) -> Project:
+    """The `[project]` table of `directory`'s `starpulse.toml`, the empty one when it has none."""
+    path = (directory / "starpulse.toml").resolve()
+    try:
+        return _load_project(path if path.is_file() else None)
+    except (OSError, ValueError) as exc:
+        raise CliError("refused", f"config: {exc}") from exc
+
+
 def declared_tools(directory: Path, env: Mapping[str, str]) -> dict[str, ServedTool]:
     """Each tool the `starpulse.toml` of `directory` declares, its schema read from the file it names beside the
     config. A call runs the argv there with no shell, behind the project's `prefix`, in `env` with `directory` as its
     `WORKSPACE`, and its `{input}` takes the arguments as JSON."""
     path = (directory / "starpulse.toml").resolve()
-    if not path.is_file():
-        return {}
-    try:
-        project = _load_project(path)
-    except (OSError, ValueError) as exc:
-        raise CliError("refused", f"config: {exc}") from exc
+    project = load_project(directory)
 
     def call(name: str, argv: tuple[str, ...], arguments: object) -> dict[str, Any]:
         given = json.dumps(arguments)
