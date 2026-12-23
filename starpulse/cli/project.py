@@ -7,6 +7,9 @@ does the step as the project's AGENTS.md says.
 
 A `tools` entry is a tool the MCP server serves the project's sessions: its description, the file holding the JSON
 Schema of its arguments and an argv whose one `{input}` placeholder takes those arguments as JSON.
+
+`always_load` names the tools, StarPulse's own or declared, the MCP server marks for a harness that defers tools to
+load up front.
 """
 
 import re
@@ -16,7 +19,7 @@ from dataclasses import dataclass, field
 
 __all__ = ["DeclaredTool", "Project", "ProjectError", "parse_project", "reserved"]
 
-_KEYS = {"commands", "pending", "prefix", "tools"}
+_KEYS = {"always_load", "commands", "pending", "prefix", "tools"}
 _NAME = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 _TOOL_KEYS = ("argv", "description", "schema")
 _TOOL_NAME = re.compile(r"[a-z][a-z0-9]*([_-][a-z0-9]+)*")
@@ -48,6 +51,8 @@ class Project:
     environment); none: a bare step."""
     tools: Mapping[str, DeclaredTool] = field(default_factory=dict)
     """Each declared tool, by the name it is served under."""
+    always_load: tuple[str, ...] = ()
+    """The tools marked to load up front, by served name."""
 
 
 def reserved(name: str) -> bool:
@@ -121,9 +126,13 @@ def parse_project(raw: object) -> Project:
     tools = raw.get("tools", {})
     if not isinstance(tools, dict):
         raise ProjectError("project.tools: must be a table")
+    always_load = raw.get("always_load", [])
+    if not isinstance(always_load, list) or not all(isinstance(name, str) for name in always_load):
+        raise ProjectError("project.always_load: a list of tool names")
     return Project(
         {name: _argv(name, argv) for name, argv in table.items()},
         pending,
         prefix,
         {name: _tool(name, declared) for name, declared in tools.items()},
+        tuple(always_load),
     )

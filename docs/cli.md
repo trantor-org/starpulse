@@ -133,6 +133,19 @@ by underscores or hyphens, and may not be a StarPulse tool's: `command_run`, `co
 that cannot be used serves the session no declared tool, and a call of one answers with the fault. A session with no
 worktree is served none.
 
+A project whose harness defers tool schemas may name the tools a session is given up front, StarPulse's own or its
+declared ones, by the names they are served under:
+
+```toml
+[project]
+always_load = ["command_run", "board_task", "run_tests"]
+```
+
+The server marks each named tool, and no other, with `"anthropic/alwaysLoad": true` in its tool list, which Claude Code
+reads; it marks only what the session's lane serves. The list is read from the worktree's `starpulse.toml` on each
+request. A name no tool of any lane has refuses the whole list: no tool is marked, and the server logs a warning naming
+the entry. A list that is not of names is a malformed table.
+
 The endpoint is opt-in per project (`mcpServers` in `.mcp.json`, named in `enabledMcpjsonServers`), so a project that does not name it
 sees no change. It is the service's own, so a service that is down serves no tool, `board_incident` included, so a board-down incident has no MCP path while the service is down. A project that sets `ENABLE_TOOL_SEARCH=true` defers the tool schemas: a session holds the tool names and
 fetches a schema on first use.
