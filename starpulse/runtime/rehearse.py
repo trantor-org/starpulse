@@ -44,6 +44,9 @@ STACKS_LEAD = 1 / 6
 
 Command = Callable[[Path, int], list[str]]
 
+#: Ports `free_port` has returned: a server not yet listening still owns its own.
+_handed_out: set[int] = set()
+
 
 def serve_command(config: Path, port: int) -> list[str]:
     """The `serve` a rehearsal starts: loopback only, on `port`."""
@@ -59,17 +62,18 @@ def store_url(database_url: str) -> str:
     return database_url if "://" in database_url else f"sqlite:///{Path(database_url).resolve()}"
 
 
-def free_port(*taken: int) -> int:
-    """A loopback port below the kernel's ephemeral range, which another process's `bind(0)` can take before `serve` binds, other than `taken`."""
+def free_port() -> int:
+    """A loopback port this process has not drawn before, below the kernel's ephemeral range, which another process's `bind(0)` can take before `serve` binds."""
     while True:
         port = random.randrange(20_000, 32_768)
-        if port in taken:
+        if port in _handed_out:
             continue
         with socket.socket() as probe:
             try:
                 probe.bind(("127.0.0.1", port))
             except OSError:
                 continue
+            _handed_out.add(port)
             return port
 
 
@@ -143,7 +147,7 @@ def rehearse(
                     migrating.kill()  # a no-op once it has exited
             if migrating.returncode:
                 return f"migrate exited {migrating.returncode}\n{tail(log)}"
-            port = free_port(nats_port)
+            port = free_port()
             stacks_after = max(0.0, deadline - time.monotonic() - budget * STACKS_LEAD)
             server = subprocess.Popen(
                 serve(config, port),
