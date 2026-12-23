@@ -12,7 +12,8 @@ each holder the `claim` subjects now named, so a claim list that grew reaches a 
 read model the holder is read from is projected on another tail and may not have folded the move yet, so a move into
 an open lane the read model's row does not show yet drops no session: a lagging row would read the holder as gone. After each
 lane move and each `reconcile`, `settle` takes the names of the sessions that still have a consumer, so the
-registrations of the sessions that ended, and those an older release left, are removed.
+registrations of the sessions that ended, and those an older release left, are removed, and with them the consumers
+nothing can deliver to.
 """
 
 import threading
@@ -23,6 +24,10 @@ from starpulse.bridge.delivery import session_event
 from starpulse.bridge.subjects import CLAIMS, GLOBAL_INCIDENTS, INCIDENT, LANES, MACHINE, pull_number, pull_of, token
 from starpulse.bridge.subscriptions import DEFAULT, EXPLICIT, Rules, Subscription, covers, expand
 from starpulse.event_log.event_log import Entry
+
+#: Takes the sessions with a consumer; answers those whose registration it just removed and those no registration
+#: reaches and no process runs.
+Settle = Callable[[Collection[str]], tuple[Collection[str], Collection[str]]]
 
 __all__ = ["Subscriber"]
 
@@ -56,7 +61,7 @@ class Subscriber:
         rules: Mapping[str, Rules],
         store: Store,
         feed: Callable[[], Any],
-        settle: Callable[[Collection[str]], None] | None = None,
+        settle: Settle | None = None,
         running: Callable[[str], bool] | None = None,
     ) -> None:
         self._board, self._rules, self._store, self._feed = board, rules, store, feed
@@ -196,8 +201,20 @@ class Subscriber:
             self._settled()
 
     def _settled(self) -> None:
-        if self._settle:
-            self._settle(self._store.sessions())
+        """Delete the consumer of each session whose registration was just removed, and of each no registration reaches
+        that holds no open task's subjects: one dispatched and not yet registered holds them."""
+        if not self._settle:
+            return
+        sessions = self._store.sessions()
+        removed, unreachable = self._settle(sessions)
+        for session, subscription in sessions.items():
+            gone = session in removed or session in unreachable and not self._holds_open(subscription)
+            if subscription.origins and gone:  # a consumer with no subscription is not a session's
+                self._put(session, Subscription())
+
+    def _holds_open(self, subscription: Subscription) -> bool:
+        rows = (self._feed().task(o, lean=True) for o in subscription.origins if o not in (EXPLICIT, DEFAULT))
+        return any(row and not self._feed().roles.finished(row.get("state")) for row in rows)
 
     def _moved(self, task: str, lane: str, claimant: str) -> None:
         """`claimant` is a landed claim's session: the holder, though the read model may not have folded the claim. A

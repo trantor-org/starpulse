@@ -559,21 +559,29 @@ def _routes(harness: SessionHarness, registration: Registration) -> bool:
     return harness.socket(registration.session) == registration.socket or harness.socket_runs(registration.socket)
 
 
-def forget_ended(registry: Registry, harness: SessionHarness) -> Callable[[Collection[str]], None]:
+def forget_ended(registry: Registry, harness: SessionHarness) -> Callable[[Collection[str]], tuple[set[str], set[str]]]:
     """Remove the registration of every session that is not running and is either named by no consumer in `names` or
     has lost its directory, so no resume can reach it: nothing is delivered to it, and a session that returns
     registers again at its next prompt, by the `session_register` hook. A registration whose socket a running process
     carries stays, whatever id the process holds yet. A routed copy whose session no longer runs on
-    its socket is removed too, so nothing puts it back."""
+    its socket is removed too, so nothing puts it back. Answers the registrations just removed, and the `names` no
+    registration reaches and no process runs."""
     kept = registry.routed()
 
-    def forget(names: Collection[str]) -> None:
+    alive = running(harness)
+
+    def reached(name: str) -> bool:
+        keys = [key for key in (name, harness.consumer_id(name)) if key]
+        return alive(name) or any(store.get(key) for store in (registry, kept) for key in keys)
+
+    def forget(names: Collection[str]) -> tuple[set[str], set[str]]:
         for key in kept.keys():
             copy = kept.get(key)
             if not (copy and _routes(harness, copy)):
                 kept.delete(key)
         wanted = set(names)
         wanted |= harness.consumer_ids(names)
+        removed = set()
         for key in registry.keys():
             registration = registry.get(key)
             if not (
@@ -588,6 +596,8 @@ def forget_ended(registry: Registry, harness: SessionHarness) -> Callable[[Colle
                     "registration %s removed: its session is not running and cannot be resumed for a consumer", key
                 )
                 registry.delete(key)
+                removed.add(key)
+        return removed, {name for name in names if not reached(name)}
 
     return forget
 
