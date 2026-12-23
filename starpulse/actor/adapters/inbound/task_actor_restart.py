@@ -196,12 +196,14 @@ class RestartMixin:
                 self._idle(name, "resume")
         except Exception as error:
             if start_requests.held_elsewhere(str(error)):
+                self._deadlines.cancel(_STARTED + name)  # refused, not lost: no start is on its way
                 logger.info("task actor: %s is not resumed, another session runs it: %s", name, error)
                 with self._lock:
                     self._memory.keep(name, resumed=None)  # no resume of this actor's: the holder's end is a new loss
                 return False
             if start_requests.transient(str(error)):
                 logger.warning("task actor: %s has no live session and its resume is tried again: %s", name, error)
+                self._deadlines.cancel(_STARTED + name)  # `again` arms its own
                 with self._lock:
                     self._memory.keep(name, resumed=None)
                 self._retry_later(name, again)
