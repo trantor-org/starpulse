@@ -122,10 +122,20 @@ class BoardChanges:
         with self._lock:
             self._head = max(self._head or 0, seq)
 
+    async def _state(self, js: Any) -> Any:
+        """The stream's state. One that ends before a position already seen was deleted and declared again: its end
+        replaces that position, and the next `head` follows it anew."""
+        head_before_ask = self._head  # a position that arrives while asking may pass the answer
+        state = (await js.stream_info(self._name)).state
+        if head_before_ask is not None and state.last_seq < head_before_ask:
+            with self._lock:
+                self._head, self._following = state.last_seq, False
+        return state
+
     async def _follow(self, js: Any) -> None:
         with self._lock:
             dropped = self._dropped
-        last = (await js.stream_info(self._name)).state.last_seq
+        last = (await self._state(js)).last_seq
         self._seen(last)
 
         async def receive(message: Any) -> None:
@@ -146,7 +156,7 @@ class BoardChanges:
             dropped = self._dropped
 
         async def subscribe(js: Any) -> Any:
-            state = (await js.stream_info(self._name)).state
+            state = await self._state(js)
             last = state.last_seq
             if after > last or after + 1 < state.first_seq:
                 return None

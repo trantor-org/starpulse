@@ -80,12 +80,11 @@ class WriteMixin:
         changes = {"status": target, **stale} | ({"ask": ask} if ask else {})
         judged_on = self._judged_on(name)  # read before another writer can save
         writer = {} if answer_refused is None else {"actor": AGENT}
-        refusal = self._judged(name, changes, comment, **writer)
+        refusal = self._judged(name, changes, comment, again, **writer)
         if answer_refused is not None and not refusal.ok:
             if locked(refusal.output):
                 note_unsettled()
                 self._untry(name)
-                self._owe(name, "derive", lambda: self._derive_overdue(name))
             else:
                 answer_refused(f"Close request refused: {refusal.output}")
             return False
@@ -213,11 +212,19 @@ class WriteMixin:
             name, (ACTOR, session, ""), lambda: self._edit_or_owe(name, changes, comment, over, again)
         )
 
-    def _judged(self: TaskActor, name: str, changes: Mapping[str, Any], comment: str, **writer: str) -> Written:
+    def _judged(
+        self: TaskActor,
+        name: str,
+        changes: Mapping[str, Any],
+        comment: str,
+        again: Callable[[], None] | None,
+        **writer: str,
+    ) -> Written:
         try:
-            return self._judge(name, changes, comment, **writer)
+            judged = self._judge(name, changes, comment, **writer)
         except Exception as error:  # a board that raises refuses like one that answers no
-            return Written(False, str(error))
+            judged = Written(False, str(error))
+        return self._owe_locked(name, judged, again)
 
     def _edit_or_owe(
         self: TaskActor,
@@ -227,13 +234,17 @@ class WriteMixin:
         over: str = "",
         again: Callable[[], None] | None = None,
     ) -> Written:
-        """The board's edit; one the database refused as locked is `transient`, a failure of the database and no refusal
-        of the change, and `Deadlines` runs `again` (the operation that failed) or derives the task again, when lane
-        facts rebuild it, once its retry delay passes."""
+        """The board's edit, a locked database's refusal of it owed again (`_owe_locked`)."""
         try:
             written = self._edit(name, changes, comment, actor=ACTOR, over=over)
         except Exception as error:  # a board that raises refuses like one that answers no
             written = Written(False, str(error))
+        return self._owe_locked(name, written, again)
+
+    def _owe_locked(self: TaskActor, name: str, written: Written, again: Callable[[], None] | None) -> Written:
+        """A judgement or edit the database refused as locked is `transient`, a failure of the database and no refusal
+        of the change, and `Deadlines` runs `again` (the operation that failed) or derives the task again, when lane
+        facts rebuild it, once its retry delay passes."""
         # a lock arrives raised, or as the refusal of the History append that met it
         if written.ok or not locked(written.output):
             return written
