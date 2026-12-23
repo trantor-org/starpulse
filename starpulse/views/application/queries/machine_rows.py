@@ -26,10 +26,15 @@ ROW = (*_FIELDS, ("trail", "trail", tuple((name, name, None) for name in ("state
 def rows_of_task(
     task: str, feed: BoardFeed, position: Callable[[], int], creation: Callable[[str], dict | None]
 ) -> bytes:
-    """`task`'s row on the board and on every machine it has one, each with every step the log holds of it and the rounds
-    of its machine the task finished, as a page; 404 for a task with no row that the board does not hold. A machine that
-    records no events keeps the steps its row holds. `creation` reads who made a Board task."""
+    """`task_rows` of `task` as a page at the stream position."""
     at = position()  # before the rows: a change after it is replayed, none is missed
+    return _page(at, to_json(task_rows(task, feed, creation)))
+
+
+def task_rows(task: str, feed: BoardFeed, creation: Callable[[str], dict | None]) -> list[dict[str, Any]]:
+    """`task`'s row on the board and on every machine it has one, each with every step the log holds of it and the rounds
+    of its machine the task finished; 404 for a task with no row that the board does not hold. A machine that records no
+    events keeps the steps its row holds. `creation` reads who made a Board task."""
     key, lane = feed.lane_of(task)
     rows, count = feed.machine_array(ROW, task=key)
     if not count and lane is None:
@@ -38,7 +43,7 @@ def rows_of_task(
     items = _with_trails(rows, logged, feed)
     if lane is not None:
         items.insert(0, _board_row(key, lane, logged.get(BOARD, []), creation(key)))
-    return _page(at, to_json(items))
+    return items
 
 
 def trail_rows(key: str, feed: BoardFeed) -> list[dict[str, Any]]:

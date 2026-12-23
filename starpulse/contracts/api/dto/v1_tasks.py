@@ -6,12 +6,15 @@ record's UUID is `id` beside its `key`, a reference is that of the linked record
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, JsonValue
+from pydantic import AwareDatetime, ConfigDict, Field, JsonValue
+from pydantic.alias_generators import to_camel
 
 from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.api.dto.pages import TaskRow
 from starpulse.contracts.api.dto.task import Awaiting, Frozen
 from starpulse.contracts.api.dto.task_detail import NumberedCriterion
 from starpulse.contracts.api.dto.task_graph import PullRequestCard, StateTime
+from starpulse.contracts.api.dto.transitions import SpendPhase
 from starpulse.contracts.harness import Harness, HolderId, SessionId
 
 View = Literal["BASIC", "FULL"]
@@ -162,6 +165,35 @@ class TaskChangeV1(_Api):
     id: UUID = Field(..., description="The Task's UUID.")
     event: TaskEventV1 | None
     card: TaskSummaryV1 | None = Field(..., description="Null when `event` is set, or when the Task left the list.")
+
+
+class MachineTaskPageV1(_Api):
+    """One page of a Task's machine rows, the Board's first, and the stream position they were read at."""
+
+    position: int = Field(..., description="The stream position the rows were read at.")
+    rows: list[TaskRow]
+    nextPageToken: str = Field(description="Empty on the last page.")
+    totalSize: int
+
+
+class MachineTaskListRequestV1(_Request):
+    """The query of `GET /api/v1/tasks/{id}/rows`."""
+
+    pageSize: int | None = Field(None, ge=1)
+    pageToken: str = ""
+    filter: str = ""
+
+
+class SpendPhaseV1(SpendPhase):
+    """One phase of one task: the tokens its steps burned, and the task's total against its cell's norm."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+class TaskSpendV1(_Api):
+    """A Task's tokens by phase."""
+
+    items: list[SpendPhaseV1]
 
 
 class TaskReadRequestV1(_Request):

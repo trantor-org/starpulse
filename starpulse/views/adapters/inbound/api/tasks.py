@@ -155,12 +155,17 @@ def machine_rows(feed: BoardFeed, task: str) -> list[dict[str, Any]]:
     return [{"machine": machine, **row} for machine, row in feed.machine_agents(None, task)]
 
 
+def made_by(api: Api, task: str) -> dict | None:
+    """Who made the Board task `task` and when, as its history holds it."""
+    return api.history.creation(history_key(task, api.feed))
+
+
 @answers("task_rows")
 def rows(request: Request) -> Encoded:
     api = seams(request)
-    creation = lambda task: api.history.creation(history_key(task, api.feed))  # noqa: E731
     with api.feed.pinned_rows():  # its reads check out one connection between them
-        page = rows_of_task(request.path_params["id"], api.feed, partial(stream_position, api), creation)
+        name = request.path_params["id"]
+        page = rows_of_task(name, api.feed, partial(stream_position, api), partial(made_by, api))
     return Encoded(page, None)
 
 
@@ -181,12 +186,17 @@ def moves(request: Request) -> TaskMoves:
         return TaskMoves.model_validate({"items": move_rows(api.feed.moves_of(key))})
 
 
-@answers("task_spend")
-def spend(request: Request) -> TaskSpend:
+def held_spend(request: Request) -> list[dict[str, Any]]:
+    """The spend by phase of the task the request's path names; 404 for none, 501 with no harness telemetry."""
     api, key = _held(request)
     if (phases := _spend(api, key)) is None:
         raise Unimplemented(error="this server collects no harness telemetry").refused()
-    return TaskSpend.model_validate({"items": phases})
+    return phases
+
+
+@answers("task_spend")
+def spend(request: Request) -> TaskSpend:
+    return TaskSpend.model_validate({"items": held_spend(request)})
 
 
 @answers("task_detail")

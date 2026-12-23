@@ -4,6 +4,8 @@
 - `GET /api/v1/tasks`: a page of the tasks (`view`, `pageSize`, `pageToken`, `filter`); with `Accept: text/event-stream`
   and `from`, each change past that position to a task the filter keeps.
 - `GET /api/v1/tasks/{id}`: one task by UUID or key (`view`).
+- `GET /api/v1/tasks/{id}/rows` (`pageSize`, `pageToken`, `filter`), `/moves` and `/spend`: its machine rows with their
+  trails a page at a time, the verdict on each move and its spend by phase.
 - `POST /api/v1/tasks/{id}:start` and `:restart` hand the request to the task actor and answer 202.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
@@ -11,12 +13,14 @@
 """
 
 import hashlib
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, get_args
 
 from opentelemetry import trace
 from pydantic import TypeAdapter
+from pydantic_core import to_json
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -37,9 +41,11 @@ from starpulse.contracts.api.dto.v1 import (
     TaskHandedV1,
 )
 from starpulse.contracts.api.dto.v1_tasks import (
+    MachineTaskListRequestV1,
     TaskChangeV1,
     TaskListRequestV1,
     TaskReadRequestV1,
+    TaskSpendV1,
     TaskStreamRequestV1,
     View,
 )
@@ -48,7 +54,7 @@ from starpulse.views.adapters.inbound.api import board, scheduler, sessions
 from starpulse.views.adapters.inbound.api.answering import answers, client, on_worker, query, seams
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.tasks import history_key, stream_position
+from starpulse.views.adapters.inbound.api.tasks import held_spend, history_key, made_by, moves, stream_position
 from starpulse.views.adapters.inbound.api.writing import returned, whole
 from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.guard import checked_query, held_task
@@ -56,9 +62,11 @@ from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.restarts import ask_restart
 from starpulse.views.application.commands.settings import put_harnesses
 from starpulse.views.application.commands.tasks import located
+from starpulse.views.application.queries.machine_rows import task_rows
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.task_list_v1 import TaskChangesV1, TaskViews
 from starpulse.views.model.encoding import encode
+from starpulse.views.model.machine_shape import BOARD
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
@@ -66,9 +74,12 @@ if TYPE_CHECKING:  # annotation only
 _tracer = trace.get_tracer("starpulse")
 #: A `pageToken`'s parts: the session and harness the page ended on, and its filter.
 _TOKEN = TypeAdapter(tuple[str, str, str])
-#: The most sessions a page holds, and how many when `pageSize` names none.
+#: The most sessions or machine rows a page holds, and how many when `pageSize` names none.
 _MAX_PAGE, _PAGE = 250, 50
 _SESSION_FIELDS = {"session": str, "harness": str, "taskId": str, "state": str, "lastTurnOn": datetime}
+_ROW_FIELDS = dict.fromkeys(("machine", "id", "title", "model", "task", "state"), str) | {"active": datetime}
+#: A machine rows `pageToken`'s parts: where `_row_order` puts the page's last row, and its filter.
+_ROW_TOKEN = TypeAdapter(tuple[bool, str, str, str])
 
 
 def _viewed(request: Request) -> dict[str, list[str]]:
@@ -113,6 +124,35 @@ def task_read(request: Request) -> Encoded:
         return Encoded(_views(api).one(key, asked.view), None)
 
 
+@answers("v1_task_rows")
+def task_rows_read(request: Request) -> Encoded:
+    api = seams(request)
+    asked = checked_query(MachineTaskListRequestV1, query(request))
+    groups = _parsed(asked.filter, _ROW_FIELDS)
+    after = page_place(asked.pageToken, asked.filter, _ROW_TOKEN)[:3] if asked.pageToken else None
+    position = stream_position(api)  # before the rows: a change after it is replayed, none is missed
+    with api.feed.pinned_rows():
+        found = task_rows(request.path_params["id"], api.feed, partial(made_by, api))
+    rows = sorted((row for row in found if _kept(row, groups, _row_meets)), key=_row_order)
+    page, token = _paged(rows, _row_order, after, asked.pageSize, asked.filter)
+    body = {"position": position, "rows": page, "nextPageToken": token, "totalSize": len(rows)}
+    return Encoded(to_json(body), None)
+
+
+def _row_order(row: dict[str, Any]) -> tuple[bool, str, str]:
+    """The Board's row first, then by machine."""
+    return row["machine"] != BOARD, row["machine"], row["id"]
+
+
+def _row_meets(row: dict[str, Any], term: Term) -> bool:
+    return holds(term, datetime.fromisoformat(row["active"]) if term.field == "active" else row.get(term.field))
+
+
+@answers("v1_task_spend")
+def task_spend(request: Request) -> TaskSpendV1:
+    return TaskSpendV1.model_validate({"items": held_spend(request)})
+
+
 @answers("v1_board")
 def board_read(request: Request) -> BoardReadV1:
     feed = seams(request).feed
@@ -153,12 +193,10 @@ def session_page(request: Request) -> SessionsV1:
     api = seams(request)
     asked = checked_query(SessionListRequestV1, query(request))
     groups = _filtered(api, asked.filter)
-    after = list(page_place(asked.pageToken, asked.filter, _TOKEN)[:2]) if asked.pageToken else None
+    after = page_place(asked.pageToken, asked.filter, _TOKEN)[:2] if asked.pageToken else None
     position = api.snapshots.position()  # before the rows, so no change made after the read is older than it
     rows = sorted(_rows(api, groups), key=_order)
-    rest = [row for row in rows if after is None or _order(row) > after]
-    page = rest[: min(asked.pageSize or _PAGE, _MAX_PAGE)]
-    token = page_token(tuple(_order(page[-1])), asked.filter) if len(rest) > len(page) else ""
+    page, token = _paged(rows, _order, after, asked.pageSize, asked.filter)
     return SessionsV1.model_validate(
         {"sessions": page, "nextPageToken": token, "totalSize": len(rows), "position": position}
     )
@@ -170,8 +208,8 @@ def session_changes(request: Request) -> Response:
     told: set[tuple[str, ...]] = set()  # sent as kept: each is sent once more when the filter drops it
 
     def render(row: dict[str, Any]) -> str | None:
-        session = tuple(_order(row))
-        if _kept(row, groups):
+        session = _order(row)
+        if _kept(row, groups, _meets):
             told.add(session)
         elif session in told:
             told.discard(session)
@@ -189,14 +227,28 @@ async def session_read(request: Request) -> Response:
     return await session_page(request)
 
 
-def _filtered(api: Api, text: str) -> list[list[Term]]:
-    """The terms of `text`, a task named by its key; raises its 400."""
+def _parsed(text: str, fields: Mapping[str, type]) -> list[list[Term]]:
+    """The terms of `text` over `fields`; raises its 400."""
     try:
-        groups = parse_filter(text, _SESSION_FIELDS)
-        if any(term.field == "taskId" and term.op in ("<", ">", "<=", ">=") for group in groups for term in group):
-            raise ValueError("taskId takes =, != or :")
+        return parse_filter(text, fields)
     except ValueError as fault:
         raise InvalidFilter(filter=text, fault=str(fault)).refused() from fault
+
+
+def _paged[Row](
+    rows: list[Row], order: Callable[[Row], tuple], after: tuple | None, size: int | None, text: str
+) -> tuple[list[Row], str]:
+    """The page of `rows`, sorted by `order`, that follows `after`, and the token of the next, empty on the last."""
+    rest = [row for row in rows if after is None or order(row) > after]
+    page = rest[: min(size or _PAGE, _MAX_PAGE)]
+    return page, page_token(order(page[-1]), text) if len(rest) > len(page) else ""
+
+
+def _filtered(api: Api, text: str) -> list[list[Term]]:
+    """The terms of `text`, a task named by its key; raises its 400."""
+    groups = _parsed(text, _SESSION_FIELDS)
+    if any(term.field == "taskId" and term.op in ("<", ">", "<=", ">=") for group in groups for term in group):
+        raise InvalidFilter(filter=text, fault="taskId takes =, != or :").refused()
     return [[_keyed(api, term) for term in group] for group in groups]
 
 
@@ -214,12 +266,12 @@ def _read(api: Api, groups: list[list[Term]]) -> list[dict[str, Any]]:
     only = next((group for group in groups if all(map(_names_task, group))), None)
     named = [term.value for group in ([only] if only else groups) for term in group if _names_task(term)]
     tasks = named if only else [None, *named]
-    found = {tuple(_order(row)): row for task in tasks for row in sessions.rows(api, task)}
+    found = {_order(row): row for task in tasks for row in sessions.rows(api, task)}
     return list(found.values())
 
 
 def _rows(api: Api, groups: list[list[Term]]) -> list[dict[str, Any]]:
-    return [_named(row) for row in _read(api, groups) if _kept(row, groups)]
+    return [_named(row) for row in _read(api, groups) if _kept(row, groups, _meets)]
 
 
 def _named(row: dict[str, Any]) -> dict[str, Any]:
@@ -233,8 +285,8 @@ def _named(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _kept(row: dict[str, Any], groups: list[list[Term]]) -> bool:
-    return all(any(_meets(row, term) for term in group) for group in groups)
+def _kept(row: dict[str, Any], groups: list[list[Term]], meets: Callable[[dict[str, Any], Term], bool]) -> bool:
+    return all(any(meets(row, term) for term in group) for group in groups)
 
 
 def _meets(row: dict[str, Any], term: Term) -> bool:
@@ -246,8 +298,8 @@ def _meets(row: dict[str, Any], term: Term) -> bool:
     return holds(term, row[term.field])
 
 
-def _order(row: dict[str, Any]) -> list[str]:
-    return [row["session"], row["harness"]]
+def _order(row: dict[str, Any]) -> tuple[str, str]:
+    return row["session"], row["harness"]
 
 
 def routes(api: Api) -> list[ApiRoute]:
@@ -321,6 +373,19 @@ def routes(api: Api) -> list[ApiRoute]:
             frozenset(TaskReadRequestV1.model_fields),
             op=Op("A task by its UUID or key, an archived one's too, in the BASIC or FULL view", BODIES["v1_task"]),
         ),
+        ReadRoute(
+            "/v1/tasks/{id}/rows",
+            task_rows_read,
+            frozenset(MachineTaskListRequestV1.model_fields),
+            op=Op(
+                "A page of a task's machine rows, each with every step the event log holds of it",
+                BODIES["v1_task_rows"],
+            ),
+        ),
+        ReadRoute(
+            "/v1/tasks/{id}/moves", moves, op=Op("The verdict on each column a task may move to", BODIES["task_moves"])
+        ),
+        ReadRoute("/v1/tasks/{id}/spend", task_spend, op=Op("A task's spend by phase", BODIES["v1_task_spend"])),
         ReadRoute("/v1/board", board_read, op=Op("The board's task prefix and state roles", BODIES["v1_board"])),
         ReadRoute("/v1/doctor", board.doctor, op=Op("The contract report", BODIES["doctor"])),
         ReadRoute(
