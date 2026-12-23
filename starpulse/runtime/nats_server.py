@@ -54,7 +54,7 @@ DEFAULT_PORT = 4222
 #: Where the store goes when `[bridge] store_dir` names none, beside the config like the history database.
 DEFAULT_STORE = "starpulse-nats"
 #: The `<board>` of the subjects the bridge publishes when `[bridge] board` names none.
-DEFAULT_BOARD = "trantor"
+DEFAULT_BOARD = "default"
 #: The command that resumes an ended session when none is configured; the session id and the events follow it.
 DEFAULT_RESUME = ("claude", "--bg", "--resume")
 #: The child's name in `serve`'s children, which its log lines and the closure name it by.

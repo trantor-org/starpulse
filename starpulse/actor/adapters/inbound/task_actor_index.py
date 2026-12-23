@@ -23,7 +23,7 @@ class Index:
         self.seen: dict[str, View] = {}
         self.by_pr: dict[str, set[str]] = {}
         self.dates: dict[str, tuple[str, ...]] = {}
-        self.pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int, bool]] = {}
+        self.pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int, bool, bool]] = {}
         #: Each task's row version as its last record change read it, with the digest of its memory there.
         self.memories: dict[str, tuple[int, str]] = {}
         self.store_rev = store_rev

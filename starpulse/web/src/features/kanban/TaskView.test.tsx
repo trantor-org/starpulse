@@ -610,7 +610,7 @@ describe("the Start Criteria section", () => {
   });
 
   it("draws an event subject once, breaking only after . _ or /", () => {
-    const subject = "starpulse.trantor.alert.StarPulse_Request_p95_Slow.resolved";
+    const subject = "starpulse.default.alert.StarPulse_Request_p95_Slow.resolved";
     const block = sectionOf(
       withCriteria([criterion({ id: subject, kind: "event", expr: subject, status: "pending" })]),
       "Start Criteria",
@@ -620,7 +620,7 @@ describe("the Start Criteria section", () => {
     expect(block).not.toContain('class="cid"');
     expect(block).toContain(`title="${subject}"`);
     expect(block).toContain(
-      "starpulse.<wbr/>trantor.<wbr/>alert.<wbr/>StarPulse_<wbr/>Request_<wbr/>p95_<wbr/>Slow.<wbr/>resolved",
+      "starpulse.<wbr/>default.<wbr/>alert.<wbr/>StarPulse_<wbr/>Request_<wbr/>p95_<wbr/>Slow.<wbr/>resolved",
     );
   });
 

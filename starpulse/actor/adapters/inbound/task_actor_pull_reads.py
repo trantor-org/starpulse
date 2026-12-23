@@ -8,7 +8,7 @@ from starpulse.actor.model import derivation
 from starpulse.actor.model.derivation import TERMINAL
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.history.adapters.outbound import sieve
-from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
+from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, landed
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -95,7 +95,8 @@ class PullReadsMixin:
         return any(self._open.pull_states.get(url) != self._pull_state(url) for url in tuple(self._open.by_pr))
 
     def _read_pulls(self: TaskActor) -> set[str]:
-        """The tasks linking a pull request whose state changed since it was last read."""
+        """The tasks linking a pull request whose state changed since it was last read, a merged one whose branch
+        another pull request has since carried to `main` among them."""
         touched: set[str] = set()
         for url, names in tuple(self._open.by_pr.items()):
             if self._open.pull_states.get(url) != (state := self._pull_state(url)):
@@ -144,10 +145,10 @@ class PullReadsMixin:
             and derivation.pr_closed_unmerged_complete(self._port, agent) is None
         )
 
-    def _pull_state(self: TaskActor, url: str) -> tuple[str, str | None, bool, str, str, str, str, int, bool]:
+    def _pull_state(self: TaskActor, url: str) -> tuple[str, str | None, bool, str, str, str, str, int, bool, bool]:
         record = self._record(url)
         if record is None:
-            return "", None, False, "", "", "", "", 0, False
+            return "", None, False, "", "", "", "", 0, False, False
         verdict = record["verdict"]
         return (
             record["state"],
@@ -159,6 +160,7 @@ class PullReadsMixin:
             record.get("updatedAt") or "",
             verdict["unresolved"],
             verdict["settled"],
+            record["state"] == "MERGED" and landed(self._store, record),
         )
 
     def _heads(self: TaskActor, agent: dict[str, Any]) -> dict[str, str]:
@@ -197,7 +199,7 @@ class PullReadsMixin:
         name = agent["id"]
         own = self._own_prs(agent)
         for url in own:
-            state, _, _, _, conflict, _, _, _, settled = self._pull_state(url)
+            state, _, _, _, conflict, _, _, _, settled, _ = self._pull_state(url)
             unjudged = self._unjudged(url) and not self.reads.unheard(url)  # an answer no event delivered ends no wait
             # a pending head, or a failure while a required check still runs, is a wait: its verdict is not settled
             if not state or state == "OPEN" and not settled and conflict != "conflicted" or unjudged:

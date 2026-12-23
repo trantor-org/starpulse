@@ -58,7 +58,7 @@ def event_subject(board: str, event: dict[str, Any]) -> str:
     """`event`'s subject: its source, type and task (its `subject`, else `data.task`, else `_`), each one subject token."""
     data = event.get("data")
     task = event.get("subject") or (data.get("task") if isinstance(data, dict) else "")
-    return ".".join([subject(board), *(token(part) or "_" for part in (event["source"], event["type"], task))])
+    return ".".join([subject(board), *(token(part) or "_" for part in (event["source"], event["type"], task or ""))])
 
 
 def filters(board: str, sources: Collection[str]) -> list[str]:
