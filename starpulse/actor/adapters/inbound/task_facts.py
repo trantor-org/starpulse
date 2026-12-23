@@ -150,22 +150,8 @@ class ActorFacts:
     def machine_task(self, phase: str, name: str) -> dict[str, Any] | None:
         return self._actor._feed.machine_task(phase, name)
 
-    def delivery_begun(self, name: str) -> bool:
-        feed = self._actor._feed
-        phase = feed.delivery_phase
-        if not phase or not (placed := feed.machine_task(phase, name)):
-            return False
-        # only a delivery run ships: a check run on its own moves the row too, and ships nothing
-        return any(
-            step["event"] == "DELIVER_STARTED" for step in placed.get("trail") or ()
-        )  # pinned past the trail's cap
-
     def delivering(self, name: str) -> bool:
         return self._actor._arm_run_end(name) or self._actor._commit_unpushed(name)
-
-    def holder_gone(self, name: str) -> bool:
-        holder = self._actor._holder(name)
-        return not holder or self._actor._session_gone(holder)
 
     def phases(self) -> list[str]:
         return sorted({phase for sequence in self._actor._sequences.values() for phase in sequence})
