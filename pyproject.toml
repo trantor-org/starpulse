@@ -61,6 +61,7 @@ known_first_party = [
     "_starpulse_layout",
     "_starpulse_pulls",
     "_starpulse_runs",
+    "_starpulse_scheduler",
     "_starpulse_sessions",
 ]
 
@@ -131,6 +132,14 @@ binding = "PyO3"
 py-limited-api = "auto"
 debug = false
 
+# Scheduler's settings rules (starpulse/scheduler/verdicts over scheduler/write_rules), for the setters Python judges.
+[[tool.setuptools-rust.ext-modules]]
+target = "_starpulse_scheduler"
+path = "starpulse/scheduler/verdicts/Cargo.toml"
+binding = "PyO3"
+py-limited-api = "auto"
+debug = false
+
 # Sessions' write rules (starpulse/sessions/extension over sessions/write_rules), for Python's bind and spend writes.
 [[tool.setuptools-rust.ext-modules]]
 target = "_starpulse_sessions"
@@ -152,7 +161,7 @@ py-limited-api = "cp315"
 where = ["."]
 include = ["starpulse*"]
 # A crate's folder inside a context is a Cargo crate, not a package: its compiled module is the extension above.
-exclude = ["starpulse.views.tile*", "starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.contracts.verdicts*", "starpulse.contracts.write_rules*", "starpulse.harness.verdicts*", "starpulse.harness.write_rules*", "starpulse.history.extension*", "starpulse.history.write_rules*", "starpulse.intake.verdicts*", "starpulse.intake.write_rules*", "starpulse.event_log.writer.engine*", "starpulse.pulls.verdicts*", "starpulse.pulls.write_rules*", "starpulse.runs.binding*", "starpulse.runs.write_rules*", "starpulse.sessions.extension*", "starpulse.sessions.write_rules*"]
+exclude = ["starpulse.views.tile*", "starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.contracts.verdicts*", "starpulse.contracts.write_rules*", "starpulse.harness.verdicts*", "starpulse.harness.write_rules*", "starpulse.history.extension*", "starpulse.history.write_rules*", "starpulse.intake.verdicts*", "starpulse.intake.write_rules*", "starpulse.event_log.writer.engine*", "starpulse.pulls.verdicts*", "starpulse.pulls.write_rules*", "starpulse.runs.binding*", "starpulse.runs.write_rules*", "starpulse.scheduler.verdicts*", "starpulse.scheduler.write_rules*", "starpulse.sessions.extension*", "starpulse.sessions.write_rules*"]
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
@@ -172,6 +181,7 @@ starpulse = ["static/**/*", "schemas/*.schema.json", "machines/*.yaml", "board/*
 "starpulse.history" = ["extension/*", "extension/**/*", "write_rules/*", "write_rules/**/*"]
 "starpulse.pulls" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
 "starpulse.runs" = ["binding/*", "binding/**/*", "write_rules/*", "write_rules/**/*"]
+"starpulse.scheduler" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
 
 # A consumer installs this package from its directory, non-editable, at one version. uv rebuilds such an install only
 # when a cache key changes and defaults to pyproject.toml alone, so a bump to a newer source left an installed copy
@@ -226,6 +236,10 @@ cache-keys = [
     { file = "starpulse/runs/binding/src/**/*.rs" },
     { file = "starpulse/runs/write_rules/Cargo.toml" },
     { file = "starpulse/runs/write_rules/src/**/*.rs" },
+    { file = "starpulse/scheduler/verdicts/Cargo.toml" },
+    { file = "starpulse/scheduler/verdicts/src/**/*.rs" },
+    { file = "starpulse/scheduler/write_rules/Cargo.toml" },
+    { file = "starpulse/scheduler/write_rules/src/**/*.rs" },
     { file = "starpulse/sessions/extension/Cargo.toml" },
     { file = "starpulse/sessions/extension/src/**/*.rs" },
     { file = "starpulse/sessions/write_rules/Cargo.toml" },

@@ -7,6 +7,7 @@ use starpulse_board::{board, guard, links, pattern, task_write};
 use starpulse_engine::refusal;
 use starpulse_harness::harness;
 use starpulse_runs::runs;
+use starpulse_scheduler::scheduler;
 
 mod activation;
 mod adapters;
@@ -26,7 +27,6 @@ mod preferences;
 mod relay;
 mod runner;
 mod save;
-mod scheduler;
 mod schema;
 mod server;
 mod store;

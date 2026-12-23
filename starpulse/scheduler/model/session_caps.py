@@ -1,20 +1,16 @@
 """The session caps an operator sets from StarPulse Admin: one column per harness of `scheduler_settings`, which override the
 `[scheduler]` limits in `starpulse.toml` until cleared. The loop reads them on every pass, so a change needs no restart."""
 
+import json
 import logging
+
+import _starpulse_scheduler
 
 from starpulse.contracts.harness import Harness
 from starpulse.event_log.event_log import EventLog
 from starpulse.scheduler.model.changes import record
 
 logger = logging.getLogger(__name__)
-
-_COLUMN = "session_cap_{}"
-
-
-def _cap(value: object) -> int | None:
-    """`value` when it is a whole number above zero, else None."""
-    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
 
 class SessionCapSetting:
@@ -39,9 +35,11 @@ class SessionCapSetting:
         old = self.get(harness)
 
         def columns() -> dict[str, object]:
-            if value is not None and _cap(value) is None:
-                raise ValueError(f"session cap must be a whole number above zero; got {value!r}")
-            return {_COLUMN.format(harness.name.lower()): value}
+            try:
+                cap = json.dumps(value, default=repr, allow_nan=False)
+            except ValueError:  # JSON has no form for a nan or an infinity
+                raise ValueError(_starpulse_scheduler.cap_refusal(repr(value))) from None
+            return json.loads(_starpulse_scheduler.session_cap(harness.value, cap))
 
         self.log.set_session_cap(harness, value, columns)
         record(self.log, "session_cap", old, value, harness=harness.value)

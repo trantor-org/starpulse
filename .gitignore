@@ -24,4 +24,5 @@ target/
 /_starpulse_layout*.so
 /_starpulse_pulls*.so
 /_starpulse_runs*.so
+/_starpulse_scheduler*.so
 /_starpulse_sessions*.so

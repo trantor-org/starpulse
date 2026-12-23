@@ -1,11 +1,10 @@
 //! The named writes, each a typed record. A record of another shape is refused before the store is touched; each write
 //! judges its rules in its own transaction, so a refusal keeps nothing.
 
-use rusqlite::{ToSql, Transaction, params_from_iter};
+use rusqlite::Transaction;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
-use uuid::Uuid;
 
 use crate::activation::{ActivateMachine, RetireMachine};
 use crate::create::CreateTasks;
@@ -20,7 +19,7 @@ use crate::task_write::TaskWrite;
 use crate::upkeep::{DeclareMachines, DropMachineRows, Prune, PutGeometry, SettleOutbox};
 use crate::{adapters, create, events, harness, history, links, preferences, runs, scheduler};
 
-pub(crate) use starpulse_engine::{Stop, from_text, to_text};
+pub(crate) use starpulse_engine::{Stop, from_text, to_text, upsert};
 use starpulse_pulls::pulls;
 
 #[derive(Deserialize)]
@@ -246,36 +245,6 @@ impl Write {
 
 fn typed<T: DeserializeOwned>(record: Value) -> Result<T, String> {
     serde_json::from_value(record).map_err(|error| error.to_string())
-}
-
-/// Insert the row `key` names with `columns` under a new id, or set only those columns of the row already there.
-pub(crate) fn upsert(
-    transaction: &Transaction,
-    table: &str,
-    key: &str,
-    value: &dyn ToSql,
-    columns: &[(&str, &dyn ToSql)],
-) -> rusqlite::Result<()> {
-    let names: String = columns.iter().flat_map(|&(name, _)| [", ", name]).collect();
-    let places = ", ?".repeat(columns.len());
-    let set: Vec<String> = columns
-        .iter()
-        .map(|(name, _)| format!("{name} = excluded.{name}"))
-        .collect();
-    let then = if set.is_empty() {
-        "NOTHING".to_owned()
-    } else {
-        format!("UPDATE SET {}", set.join(", "))
-    };
-    let statement = format!(
-        "INSERT INTO {table} (id, {key}{names}) VALUES (?, ?{places}) ON CONFLICT ({key}) DO {then}"
-    );
-    let id = Uuid::now_v7().to_string();
-    let values = [&id as &dyn ToSql, value]
-        .into_iter()
-        .chain(columns.iter().map(|(_, value)| *value));
-    transaction.execute(&statement, params_from_iter(values))?;
-    Ok(())
 }
 
 #[derive(Deserialize)]

@@ -2,22 +2,17 @@
 `[scheduler.limits]` in `starpulse.toml` until cleared, in `scheduler_settings`. The sampler reads them on every reading, so a change needs no
 restart."""
 
+import json
 import logging
-import math
 from collections.abc import Mapping
+
+import _starpulse_scheduler
 
 from starpulse.event_log.event_log import EventLog
 
 logger = logging.getLogger(__name__)
 
 NAMES = ("cpu", "memory")
-
-
-def _limit(value: object) -> float | None:
-    """`value` when it is a number above zero and at most a hundred percent, else None."""
-    if isinstance(value, bool) or not isinstance(value, int | float) or math.isnan(value):
-        return None
-    return value if 0 < value <= 100 else None
 
 
 class CapacityLimitSetting:
@@ -41,11 +36,14 @@ class CapacityLimitSetting:
         but cpu or memory, or a value but a number above zero and at most 100, raises ValueError and changes nothing."""
 
         def columns() -> dict[str, object]:
-            for name, value in changes.items():
-                if name not in NAMES:
-                    raise ValueError(f"{name} has no limit to set; only {' and '.join(NAMES)} do")
-                if value is not None and _limit(value) is None:
-                    raise ValueError(f"{name} limit must be a percent above 0 and at most 100; got {value!r}")
-            return {f"{name}_limit": value for name, value in changes.items()}
+            kept: dict[str, object] = {}
+            for name, value in changes.items():  # one at a time, so the first fault is the one named
+                sent = value if name in NAMES else None  # an unknown name is refused whatever it holds
+                try:
+                    limit = json.dumps({name: sent}, default=repr, allow_nan=False)
+                except ValueError:  # JSON has no form for a nan or an infinity
+                    raise ValueError(_starpulse_scheduler.limit_refusal(name, repr(value))) from None
+                kept |= json.loads(_starpulse_scheduler.limits(limit))
+            return kept
 
         self.log.set_limits(changes, columns)

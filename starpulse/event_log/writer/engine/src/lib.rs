@@ -4,9 +4,11 @@
 mod json;
 pub mod outbox;
 pub mod refusal;
+mod rows;
 pub mod time;
 
 pub use json::{cell, from_text, to_text};
+pub use rows::upsert;
 
 use refusal::Invalid;
 use serde_json::Value;
