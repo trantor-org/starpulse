@@ -95,6 +95,7 @@ lazy from starpulse.event_log.machine_store import MachineStore
 lazy from starpulse.event_log.migrate import StoreNotMigrated
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
+lazy from starpulse.event_log.store.machine_registry import BOARD_ACTIVATIONS
 lazy from starpulse.pulls.adapters.outbound.pulls import PullStore
 lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 
@@ -399,7 +400,8 @@ def serve_page(
         return json.loads(app.fastapi.rendered().body)
 
     recovered = partial(served_tools.retell, listen_port) if listen_port else lambda current: None
-    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp_app(document, served, recovered))
+    mcp = mcp_app(document, served, recovered, partial(log.signal_version, BOARD_ACTIVATIONS))
+    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp)
     gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it
     if listen_port:
         base_url = f"http://127.0.0.1:{port}"
