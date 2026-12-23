@@ -4,8 +4,17 @@ import importlib
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from starpulse.machine_engine.adapters.machine_loader import load_machine, validate
+    from starpulse.machine_engine.adapters.machine_files import load_machine, validate
     from starpulse.machine_engine.adapters.mermaid_import import Diagram, Edge, draft_machine, dump, parse
+    from starpulse.machine_engine.model.compiled import (
+        Compiled,
+        Cue,
+        MachineDefinitionError,
+        Writer,
+        refuse_unlisted,
+        role_of,
+        writers_of,
+    )
     from starpulse.machine_engine.model.graph import (
         Accepted,
         Bypass,
@@ -24,15 +33,6 @@ if TYPE_CHECKING:
         simple_paths,
     )
     from starpulse.machine_engine.model.graph import Violation as TraceViolation
-    from starpulse.machine_engine.model.machine_definition import (
-        Compiled,
-        Cue,
-        MachineDefinitionError,
-        Writer,
-        refuse_unlisted,
-        role_of,
-        writers_of,
-    )
     from starpulse.machine_engine.model.runner import Machine as RunningMachine
     from starpulse.machine_engine.model.runner import State, Transition, machine_class
     from starpulse.machine_engine.model.snapshot import describe, is_workflow, writers
@@ -41,8 +41,8 @@ if TYPE_CHECKING:
 #: Each name and the module that defines it. They load on first use, so importing one submodule of the context does not
 #: load the schema validator, the state-machine library or the database stack the others need.
 _EXPORTS = {
-    "load_machine": ("starpulse.machine_engine.adapters.machine_loader", "load_machine"),
-    "validate": ("starpulse.machine_engine.adapters.machine_loader", "validate"),
+    "load_machine": ("starpulse.machine_engine.adapters.machine_files", "load_machine"),
+    "validate": ("starpulse.machine_engine.adapters.machine_files", "validate"),
     "Diagram": ("starpulse.machine_engine.adapters.mermaid_import", "Diagram"),
     "Edge": ("starpulse.machine_engine.adapters.mermaid_import", "Edge"),
     "draft_machine": ("starpulse.machine_engine.adapters.mermaid_import", "draft_machine"),
@@ -64,13 +64,13 @@ _EXPORTS = {
     "shortest_paths": ("starpulse.machine_engine.model.graph", "shortest_paths"),
     "simple_paths": ("starpulse.machine_engine.model.graph", "simple_paths"),
     "TraceViolation": ("starpulse.machine_engine.model.graph", "Violation"),
-    "Compiled": ("starpulse.machine_engine.model.machine_definition", "Compiled"),
-    "Cue": ("starpulse.machine_engine.model.machine_definition", "Cue"),
-    "MachineDefinitionError": ("starpulse.machine_engine.model.machine_definition", "MachineDefinitionError"),
-    "Writer": ("starpulse.machine_engine.model.machine_definition", "Writer"),
-    "refuse_unlisted": ("starpulse.machine_engine.model.machine_definition", "refuse_unlisted"),
-    "role_of": ("starpulse.machine_engine.model.machine_definition", "role_of"),
-    "writers_of": ("starpulse.machine_engine.model.machine_definition", "writers_of"),
+    "Compiled": ("starpulse.machine_engine.model.compiled", "Compiled"),
+    "Cue": ("starpulse.machine_engine.model.compiled", "Cue"),
+    "MachineDefinitionError": ("starpulse.machine_engine.model.compiled", "MachineDefinitionError"),
+    "Writer": ("starpulse.machine_engine.model.compiled", "Writer"),
+    "refuse_unlisted": ("starpulse.machine_engine.model.compiled", "refuse_unlisted"),
+    "role_of": ("starpulse.machine_engine.model.compiled", "role_of"),
+    "writers_of": ("starpulse.machine_engine.model.compiled", "writers_of"),
     "Qualify": ("starpulse.machine_engine.model.workflow_names", "Qualify"),
     "RunningMachine": ("starpulse.machine_engine.model.runner", "Machine"),
     "State": ("starpulse.machine_engine.model.runner", "State"),

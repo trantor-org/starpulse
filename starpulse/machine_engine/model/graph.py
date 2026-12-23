@@ -1,7 +1,7 @@
 """Generated paths through a declared machine, and strict conformance of a trace to it.
 
 A machine is a `runner.Machine`, passed as a zero-argument factory: the class itself (what
-`machine_definition.load_machine` compiles a `.starpulse/machines/` file to), or a function that builds it around a
+`machine_files.load_machine` compiles a `.starpulse/machines/` file to), or a function that builds it around a
 fresh model when its guards read extended state. Every snapshot is reached by replaying events on a new instance, so
 guards run exactly as they would in use.
 

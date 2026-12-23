@@ -16,13 +16,16 @@ struct Held<'a, 't> {
     machines: Option<&'a mut Machines>,
 }
 
-impl Drawn for machines::Drawn {
+/// A compiled machine as History reads one.
+struct Placed(Rc<machines::Drawn>);
+
+impl Drawn for Placed {
     fn initial(&self) -> &str {
-        self.initial()
+        self.0.initial()
     }
 
     fn target(&self, current: Option<&str>, event: &str) -> Result<Option<String>, Stop> {
-        Ok(self.target(current, event).map(str::to_owned))
+        Ok(self.0.target(current, event).map(str::to_owned))
     }
 }
 
@@ -62,7 +65,7 @@ impl Store for Held<'_, '_> {
             return Ok(None);
         };
         let drawn = machines.history(self.transaction, name)?;
-        Ok(drawn.map(|drawn| drawn as Rc<dyn Drawn>))
+        Ok(drawn.map(|drawn| Rc::new(Placed(drawn)) as Rc<dyn Drawn>))
     }
 
     fn warn(&self, message: &str) {

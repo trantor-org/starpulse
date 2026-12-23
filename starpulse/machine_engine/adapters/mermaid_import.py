@@ -22,8 +22,8 @@ from typing import Any
 
 import yaml
 
-from starpulse.machine_engine.adapters.machine_loader import validate
-from starpulse.machine_engine.model.machine_definition import MachineDefinitionError
+from starpulse.machine_engine.adapters.machine_files import validate
+from starpulse.machine_engine.model.compiled import MachineDefinitionError
 
 __all__ = ["Diagram", "Edge", "draft_machine", "dump", "parse"]
 

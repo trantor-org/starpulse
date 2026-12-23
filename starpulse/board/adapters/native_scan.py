@@ -23,12 +23,12 @@ from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.yaml_load import load_yaml
 lazy from starpulse.contracts.adapters import BoardTask
 lazy from starpulse.contracts.operator_ask import pause_reason
-lazy from starpulse.machine_engine.adapters.machine_loader import load_machine
+lazy from starpulse.machine_engine.adapters.machine_files import load_machine
 lazy from starpulse.machine_engine.model.snapshot import describe
 
 if TYPE_CHECKING:
     from starpulse.contracts.adapters import Move
-    from starpulse.machine_engine.model.machine_definition import Compiled
+    from starpulse.machine_engine.model.compiled import Compiled
     from starpulse.machine_engine.model.workflow_names import Qualify
 
 logger = logging.getLogger(__name__)

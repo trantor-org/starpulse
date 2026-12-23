@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound.task_actor_shared import _STARTED, SETTLING, note_unsettled
 from starpulse.actor.model.derivation import Roles, SessionEvent, StartFailure
 from starpulse.board.model.writes import HELD, LaneRequest
-from starpulse.machine_engine.adapters.machine_loader import DEFAULT_SLE
+from starpulse.machine_engine.adapters.machine_files import DEFAULT_SLE
 from starpulse.pulls.adapters.outbound.pull_requests import landed, pull_record
 from starpulse.pulls.adapters.outbound.unfinished import work_left
 from starpulse.sessions.identity import same_session

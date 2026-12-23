@@ -21,7 +21,7 @@ from starpulse.contracts.writer import writer
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.readmodel.queries import MILESTONE_COUNTS
 from starpulse.event_log.tables import documents, milestones
-lazy from starpulse.board.adapters.milestone_machine import MILESTONE, OPENED  # it loads its machine, and jsonschema
+lazy from starpulse.board.adapters.milestone_machine import MILESTONE, OPENED  # it loads its machine
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.event_log import EventLog

@@ -3,7 +3,7 @@
 The machine is `harness/harness.yaml`, a file the Python engine and the store's writer both read.
 """
 
-from starpulse.machine_engine.adapters.machine_loader import load_machine, packaged, read_document
+from starpulse.machine_engine.adapters.machine_files import load_machine, packaged, read_document
 from starpulse.machine_engine.model.snapshot import describe
 
 _PATH = packaged("harness")

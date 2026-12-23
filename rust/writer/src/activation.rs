@@ -11,10 +11,10 @@ use uuid::Uuid;
 
 use crate::create::{mark_done, raise, touched};
 use crate::events;
-use crate::machine::Machine;
 use crate::refusal::{Invalid, repr};
 use crate::task_write::now;
 use crate::writes::{Stop, from_text, to_text};
+use starpulse_machine::Machine;
 
 /// The machine that moves tasks: the only one whose change carries tasks across, and one that cannot be retired.
 const BOARD: &str = "board";
@@ -55,7 +55,7 @@ impl ActivateMachine {
     pub(crate) fn apply(&self, transaction: &Transaction) -> Result<Value, Stop> {
         let name = self.document.get("name").and_then(Value::as_str);
         let name = name.ok_or_else(|| Stop::Malformed("a machine has a name".to_owned()))?;
-        let machine = Machine::parse(&to_text(&self.document))
+        let machine = Machine::parse_json(&Value::Object(self.document.clone()))
             .map_err(|refused| invalid("invalid_machine", format!("{name}: {}", refused.error)))?;
         let states = object(&self.document, "states");
         let held = active(transaction, name)?;

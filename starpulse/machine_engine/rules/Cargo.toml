@@ -1,0 +1,20 @@
+[package]
+name = "starpulse-machine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The machine rules: YAML reading, the schema, the compiler and the runner, linked by the writer program and by the
+# Python extension beside it.
+[lib]
+name = "starpulse_machine"
+
+[lints]
+workspace = true
+
+[dependencies]
+fancy-regex = "0.21.0"
+libyaml-safer = "0.3.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+starpulse-contracts = { path = "../../contracts/write_rules" }

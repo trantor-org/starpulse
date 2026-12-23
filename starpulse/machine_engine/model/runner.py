@@ -2,14 +2,19 @@
 
 A `Machine` subclass carries the `states` a definition declares. An instance sits in one state and takes the first
 transition of an event whose `when` field matches (`equals`, `in`, `exists`) hold for the facts sent with it; an
-event the state cannot take is ignored. A taken transition tells the machine's model, when it defines them:
-`on_transition(event)` and `on_<EVENT>()`.
+event the state cannot take is ignored. The crate in `machine_engine/rules` judges the guards and picks the
+transition. A taken transition tells the machine's model, when it defines them: `on_transition(event)` and
+`on_<EVENT>()`.
 """
 
+import json
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
+
+from _starpulse_machines import Runner
+from _starpulse_machines import field_matches as matches
 
 __all__ = ["Machine", "State", "Transition", "field_matches", "machine_class"]
 
@@ -35,23 +40,24 @@ class Transition:
     when: Mapping[str, Mapping[str, Any]] | None = None
     unless: Mapping[str, Mapping[str, Any]] | None = None
 
-    def allows(self, facts: Mapping[str, Any]) -> bool:
-        return (self.when is None or field_matches(self.when, facts)) and (
-            self.unless is None or not field_matches(self.unless, facts)
-        )
-
 
 def field_matches(when: Mapping[str, Mapping[str, Any]], fields: Mapping[str, Any]) -> bool:
     """Whether every field `when` lists matches `fields`: the grammar a guard's `when:` uses."""
-    return all(_holds(match, name in fields, fields.get(name)) for name, match in when.items())
+    return matches(json.dumps(when), _wire(when, fields))
 
 
-def _holds(match: Mapping[str, Any], present: bool, value: Any) -> bool:
-    if "exists" in match:
-        return present == match["exists"]
-    if not present:
-        return False
-    return value == match["equals"] if "equals" in match else value in match["in"]
+def _wire(named: Collection[str], facts: Mapping[str, Any]) -> str:
+    """The facts a guard names, as the JSON the crate reads: no other fact can change its verdict."""
+    return json.dumps({name: _spelled(facts[name]) for name in named if name in facts})
+
+
+def _spelled(fact: Any) -> Any:
+    """`fact`, or an empty object for one JSON cannot spell (NaN, an object): present, and equal to nothing."""
+    try:
+        json.dumps(fact, allow_nan=False)
+    except TypeError, ValueError:
+        return {}
+    return fact
 
 
 class Machine:
@@ -62,6 +68,8 @@ class Machine:
 
     states: tuple[State, ...] = ()
     states_map: Mapping[str, State] = {}
+    runner: Runner
+    guarded: frozenset[str] = frozenset()
     RESTS: Collection[str] = ()
     writers: Mapping[str, Any] = {}
     citations: Mapping[tuple[str, str, str], Mapping[str, str]] = {}
@@ -85,21 +93,34 @@ class Machine:
 
     def enabled_events(self, **facts: Any) -> list[str]:
         """The events the current state takes for `facts`, in declaration order."""
-        return list(
-            dict.fromkeys(t.event for t in self.states_map[self.current_state_value].transitions if t.allows(facts))
-        )
+        return self.runner.enabled_events(self.current_state_value, _wire(self.guarded, facts))
 
     def send(self, event: str, **facts: Any) -> None:
         """Take `event`'s first transition that `facts` allow; an event the state cannot take changes nothing."""
-        for transition in self.states_map[self.current_state_value].transitions:
-            if transition.event == event and transition.allows(facts):
-                self.current_state_value = transition.target.id
-                for name, args in (("on_transition", (event,)), (f"on_{event}", ())):
-                    if callback := getattr(self.model, name, None):
-                        callback(*args)
-                return
+        if (target := self.runner.send(self.current_state_value, event, _wire(self.guarded, facts))) is None:
+            return
+        self.current_state_value = target
+        for name, args in (("on_transition", (event,)), (f"on_{event}", ())):
+            if callback := getattr(self.model, name, None):
+                callback(*args)
 
 
 def machine_class(name: str, states: Sequence[State]) -> type[Machine]:
-    """The `Machine` subclass `name` that declares `states`."""
-    return type(name, (Machine,), {"states": tuple(states), "states_map": {state.id: state for state in states}})
+    """The `Machine` subclass `name` that declares `states`, with their transitions already in place."""
+    moves = [t for state in states for t in state.transitions]
+    table = [
+        {
+            "id": state.id,
+            "transitions": [
+                {"event": t.event, "to": t.target.id, "if": t.when, "unless": t.unless} for t in state.transitions
+            ],
+        }
+        for state in states
+    ]
+    declared = {
+        "states": tuple(states),
+        "states_map": {state.id: state for state in states},
+        "runner": Runner(json.dumps(table)),
+        "guarded": frozenset(field for t in moves for guard in (t.when, t.unless) if guard for field in guard),
+    }
+    return type(name, (Machine,), declared)

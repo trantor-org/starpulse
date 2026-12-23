@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.machine_engine.model.board_lanes import status_key
 
 if TYPE_CHECKING:
-    from starpulse.machine_engine.model.machine_definition import Compiled
+    from starpulse.machine_engine.model.compiled import Compiled
 
 __all__ = ["StateRoles", "spoken"]
 

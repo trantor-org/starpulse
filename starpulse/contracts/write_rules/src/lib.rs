@@ -1,6 +1,8 @@
-//! The write rules of the rows several contexts share.
+//! The write rules of the rows several contexts share, and Python's spelling of a value in a refusal's words.
 
 use std::fmt::Write as _;
+
+use serde_json::Value;
 
 pub mod preferences;
 
@@ -31,4 +33,29 @@ pub fn quoted(text: &str) -> String {
     }
     written.push(quote);
     written
+}
+
+/// `value` as Python's `repr` writes what JSON reads it into.
+pub fn repr(value: &Value) -> String {
+    match value {
+        Value::Null => "None".to_owned(),
+        Value::Bool(true) => "True".to_owned(),
+        Value::Bool(false) => "False".to_owned(),
+        Value::Number(number) => match number.as_f64() {
+            Some(float) if number.is_f64() => format!("{float:?}"),
+            _ => number.to_string(),
+        },
+        Value::String(text) => quoted(text),
+        Value::Array(items) => {
+            let items: Vec<String> = items.iter().map(repr).collect();
+            format!("[{}]", items.join(", "))
+        }
+        Value::Object(entries) => {
+            let entries: Vec<String> = entries
+                .iter()
+                .map(|(key, value)| format!("{}: {}", quoted(key), repr(value)))
+                .collect();
+            format!("{{{}}}", entries.join(", "))
+        }
+    }
 }

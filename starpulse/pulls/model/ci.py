@@ -6,7 +6,7 @@ draws it apart from a machine StarPulse's own actors move. The config's `[ci]` t
 
 from collections.abc import Collection, Mapping
 
-from starpulse.machine_engine.adapters.machine_loader import load_machine, packaged, read_shared
+from starpulse.machine_engine.adapters.machine_files import load_machine, packaged, read_shared
 from starpulse.machine_engine.model.snapshot import describe
 
 PATH = packaged("ci")

@@ -1,7 +1,7 @@
 """The task actor: a task advances itself on the facts its lane waits on.
 
 A machine state's `waits` name a fact kind and the event that leaves the state when the fact holds
-(`machine_definition.WAIT_FACTS`). The actor keeps a `PR -> tasks` and a `task -> dependents` index, so one change
+(`compiled.WAIT_FACTS`). The actor keeps a `PR -> tasks` and a `task -> dependents` index, so one change
 touches only the tasks naming it, and when a task's pull request state, its own lane or a dependency's changes it
 re-derives that task's waits and writes the first that holds through the board's task editor as `starpulse/task-actor`.
 The actor reads the board's rules and the machine's guards as facts first (`Board.judge`) and skips a move one does not

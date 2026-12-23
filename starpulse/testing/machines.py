@@ -7,7 +7,7 @@ from typing import Any
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.machine_store import MachineStore
 from starpulse.machine_engine import describe, load_machine
-from starpulse.machine_engine.adapters.machine_loader import read_document, read_shared
+from starpulse.machine_engine.adapters.machine_files import read_document, read_shared
 from starpulse.machine_engine.model.machine_namespace import definition_of
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.machine_engine.model.transitions import Table

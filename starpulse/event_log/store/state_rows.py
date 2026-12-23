@@ -17,7 +17,7 @@ from starpulse.event_log.machine_refs import declare, machine_id
 from starpulse.event_log.store.tables import machine_active, machine_states, machine_versions, machines
 from starpulse.machine_engine.model.state_roles import spoken
 lazy from starpulse.contracts.store_rows import MachineStateRow
-lazy from starpulse.machine_engine.model.machine_definition import MachineDefinitionError, declared_role
+lazy from starpulse.machine_engine.model.compiled import MachineDefinitionError, declared_role
 
 #: Folds rows into one: a row's step releases the GIL, so 28 rows took 123 ms beside 4 busy threads and one takes 9 ms.
 FOLD = {"sqlite": "group_concat", "postgresql": "string_agg"}
