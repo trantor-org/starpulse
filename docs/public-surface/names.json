@@ -374,6 +374,10 @@
     "starpulse.runtime.session_delivery": [
       "line_for"
     ],
+    "starpulse.runtime.session_inbox": [
+      "post_line",
+      "register"
+    ],
     "starpulse.runtime.write_instance": [
       "WriteInstance",
       "write_instance"
