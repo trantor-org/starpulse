@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { lensStates, progressRead, starRead } from "./starReads";
 import { kanbanReads, type Ask } from "./kanbanReads";
 import type { RawTask } from ".";
@@ -73,6 +73,16 @@ describe("the Star Map's read", () => {
     await starRead(ask, kanbanReads(ask), since);
 
     expect(asked.filter((url) => /\/rows/.test(url))).toEqual(["/api/machines/-/rows?open=true"]);
+  });
+
+  it("orders the machines the Board first then by name without a locale compare, whose first call builds a collator on a cold page", async () => {
+    const { ask } = fake();
+    const compared = vi.spyOn(String.prototype, "localeCompare");
+    const read = await starRead(ask, kanbanReads(ask), since);
+
+    expect(read.board.machines.map((m) => m.name)).toEqual(["board", "in-progress", "qa"]);
+    expect(compared).not.toHaveBeenCalled();
+    compared.mockRestore();
   });
 
   it("settles each done Task the finished and archived lists name once, and none the open list still holds", async () => {
