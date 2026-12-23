@@ -2,11 +2,14 @@
 admits nothing. Sessions already running continue, and the loop still finishes and settles them; only admission stops.
 """
 
+import json
 import logging
 from dataclasses import asdict, dataclass
 from datetime import datetime, time
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
+
+import _starpulse_scheduler
 
 from starpulse.event_log.event_log import EventLog
 from starpulse.scheduler.model.changes import record
@@ -32,33 +35,6 @@ class QuietHours:
         return start <= now < end if start < end else now >= start or now < end
 
 
-def _clock(value: object, key: str) -> str:
-    try:
-        if isinstance(value, str) and len(value) == 5 and value[2] == ":":
-            time.fromisoformat(value)
-            return value
-    except ValueError:
-        pass
-    raise ValueError(f"quiet hours {key} must be a time of day as HH:MM; got {value!r}")
-
-
-def parse(raw: object) -> QuietHours:
-    """`{"start": "HH:MM", "end": "HH:MM", "timezone": "<IANA zone>"}` as a window; a ValueError names what is wrong."""
-    if not isinstance(raw, dict) or raw.keys() != {"start", "end", "timezone"}:
-        raise ValueError('quiet hours take {"start": "HH:MM", "end": "HH:MM", "timezone": "<IANA zone>"}')
-    start, end = _clock(raw["start"], "start"), _clock(raw["end"], "end")
-    if start == end:
-        raise ValueError("quiet hours start and end must differ")
-    zone = raw["timezone"]
-    try:
-        ZoneInfo(zone)
-    except ZoneInfoNotFoundError, ValueError, TypeError:
-        raise ValueError(
-            f"quiet hours timezone must be an IANA zone name such as America/Phoenix; got {zone!r}"
-        ) from None
-    return QuietHours(start, end, zone)
-
-
 class QuietHoursSetting:
     """The window in the store, or none: with none, or one that cannot be read, the clock holds nothing back."""
 
@@ -81,12 +57,12 @@ class QuietHoursSetting:
         return None if quiet is None else asdict(quiet)
 
     def set(self, raw: object) -> None:
-        """Keep `raw` as the window, or with None clear it; a value `parse` refuses raises ValueError and changes nothing."""
+        """Keep `raw`, `{"start": "HH:MM", "end": "HH:MM", "timezone": "<IANA zone>"}`, as the window, or with None clear
+        it; anything else raises a ValueError naming what is wrong and changes nothing."""
         old = self.state()
 
         def columns() -> dict[str, str | None]:
-            window = {"start": None, "end": None, "timezone": None} if raw is None else asdict(parse(raw))
-            return {f"quiet_{name}": value for name, value in window.items()}
+            return json.loads(_starpulse_scheduler.quiet_hours(json.dumps(raw, default=repr)))
 
         self.log.set_quiet_hours(raw, columns)
         record(self.log, "quiet_hours", old, self.state())

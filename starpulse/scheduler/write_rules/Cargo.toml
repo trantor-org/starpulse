@@ -1,0 +1,18 @@
+[package]
+name = "starpulse-scheduler"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Scheduler's settings rules, linked by the writer program.
+[lib]
+name = "starpulse_scheduler"
+
+[lints]
+workspace = true
+
+[dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+starpulse-engine = { path = "../../event_log/writer/engine" }
+starpulse-harness = { path = "../../harness/write_rules" }

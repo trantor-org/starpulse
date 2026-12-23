@@ -38,6 +38,10 @@ include starpulse/runs/binding/Cargo.toml
 graft starpulse/runs/binding/src
 include starpulse/runs/write_rules/Cargo.toml
 graft starpulse/runs/write_rules/src
+include starpulse/scheduler/verdicts/Cargo.toml
+graft starpulse/scheduler/verdicts/src
+include starpulse/scheduler/write_rules/Cargo.toml
+graft starpulse/scheduler/write_rules/src
 include rust/writer/Cargo.toml rust/writer/build.rs
 graft rust/writer/src
 global-exclude __pycache__ *.pyc

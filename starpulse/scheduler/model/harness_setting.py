@@ -1,8 +1,11 @@
 """The scheduler's selected harness: the one it starts and whose session cap and credit pause apply."""
 
+import json
 import logging
 from collections.abc import Callable
 from typing import Any
+
+import _starpulse_scheduler
 
 from starpulse.contracts.harness import Harness
 from starpulse.event_log.event_log import EventLog
@@ -33,13 +36,8 @@ class HarnessSetting:
     def set(self, value: object) -> None:
         """Keep a harness name that can start sessions; anything else raises ValueError."""
 
-        def columns() -> dict[str, Harness]:
-            try:
-                name = Harness(value)
-            except ValueError:
-                raise ValueError(f"harness must be one of {', '.join(Harness)}") from None
-            if not self.can_start(name.value):
-                raise ValueError(f"harness must be one that can start sessions, not {name.value!r}")
-            return {"harness": name}
+        def columns() -> dict[str, str]:
+            named = value if isinstance(value, str) else None  # anything else is refused as no harness
+            return json.loads(_starpulse_scheduler.harness(json.dumps(named), self.can_start))
 
         self.log.set_harness(value, self.declared, columns)

@@ -1,4 +1,4 @@
-//! The scheduler settings, one row, and the rules of each of its setters: the twins of `starpulse/scheduler/model`.
+//! The scheduler settings, one row, and the rules of each of its setters, which the writer and Python both judge with.
 
 use std::fs::File;
 use std::io::Read;
@@ -7,11 +7,9 @@ use std::path::Path;
 use rusqlite::types::Value as Cell;
 use rusqlite::{OptionalExtension, Transaction};
 use serde_json::{Map, Value};
-use starpulse_engine::cell;
+use starpulse_engine::refusal::{Invalid, quoted, repr};
+use starpulse_engine::{Stop, cell, upsert};
 use starpulse_harness::harness::HARNESSES;
-
-use crate::refusal::{Invalid, quoted, repr};
-use crate::writes::{Stop, upsert};
 
 /// Where Python's `zoneinfo` looks for a zone.
 const ZONE_DIRS: [&str; 4] = [
@@ -30,7 +28,10 @@ fn column_of(harness: &str) -> &'static str {
 }
 
 /// The harness the scheduler starts sessions on.
-pub(crate) fn selected(transaction: &Transaction) -> rusqlite::Result<String> {
+///
+/// # Errors
+/// What the store answers when the row cannot be read.
+pub fn selected(transaction: &Transaction) -> rusqlite::Result<String> {
     let kept = transaction
         .query_row(
             "SELECT harness FROM scheduler_settings WHERE slot = 1",
@@ -43,7 +44,10 @@ pub(crate) fn selected(transaction: &Transaction) -> rusqlite::Result<String> {
 }
 
 /// Set `changes`, each a column its writer judged, leaving the others.
-pub(crate) fn put(transaction: &Transaction, changes: &Map<String, Value>) -> Result<(), Stop> {
+///
+/// # Errors
+/// What the store answers when the row cannot be written.
+pub fn put(transaction: &Transaction, changes: &Map<String, Value>) -> Result<(), Stop> {
     let cells: Vec<(&str, Cell)> = changes
         .iter()
         .map(|(column, value)| (column.as_str(), cell(value)))
@@ -89,7 +93,10 @@ fn known(harness: &Value) -> Result<&str, Invalid> {
 }
 
 /// The harness `value` names, which `can_start` must hold.
-pub(crate) fn harness(
+///
+/// # Errors
+/// A refusal for a name that is no harness or cannot start sessions, or what `can_start` failed with.
+pub fn harness(
     value: &Value,
     can_start: impl FnOnce(&str) -> rusqlite::Result<bool>,
 ) -> Result<Map<String, Value>, Stop> {
@@ -104,18 +111,26 @@ pub(crate) fn harness(
     Ok(Map::from_iter([("harness".to_owned(), Value::from(name))]))
 }
 
+/// The refusal of a session cap that `shown` spells.
+#[must_use]
+pub fn cap_refusal(shown: &str) -> Invalid {
+    Invalid::setting(format!(
+        "session cap must be a whole number above zero; got {shown}"
+    ))
+}
+
 fn whole_cap(value: &Value) -> Result<(), Invalid> {
     if value.as_i64().is_some_and(|cap| cap > 0) {
         return Ok(());
     }
-    Err(Invalid::setting(format!(
-        "session cap must be a whole number above zero; got {}",
-        repr(value)
-    )))
+    Err(cap_refusal(&repr(value)))
 }
 
 /// The change that keeps `cap` as `harness`'s, or with null clears it.
-pub(crate) fn session_cap(harness: &str, cap: &Value) -> Result<Map<String, Value>, Invalid> {
+///
+/// # Errors
+/// A refusal for a name that is no harness, or a cap that is not a whole number above zero.
+pub fn session_cap(harness: &str, cap: &Value) -> Result<Map<String, Value>, Invalid> {
     known(&Value::from(harness))?;
     if !cap.is_null() {
         whole_cap(cap)?;
@@ -126,6 +141,14 @@ pub(crate) fn session_cap(harness: &str, cap: &Value) -> Result<Map<String, Valu
     )]))
 }
 
+/// The refusal of a `name` limit that `shown` spells.
+#[must_use]
+pub fn limit_refusal(name: &str, shown: &str) -> Invalid {
+    Invalid::setting(format!(
+        "{name} limit must be a percent above 0 and at most 100; got {shown}"
+    ))
+}
+
 fn percent(name: &str, value: &Value) -> Result<(), Invalid> {
     if value
         .as_f64()
@@ -133,14 +156,14 @@ fn percent(name: &str, value: &Value) -> Result<(), Invalid> {
     {
         return Ok(());
     }
-    Err(Invalid::setting(format!(
-        "{name} limit must be a percent above 0 and at most 100; got {}",
-        repr(value)
-    )))
+    Err(limit_refusal(name, &repr(value)))
 }
 
 /// The changes that keep each of `limits`, or with null clear it.
-pub(crate) fn limits(limits: &Map<String, Value>) -> Result<Map<String, Value>, Invalid> {
+///
+/// # Errors
+/// A refusal for a name but cpu or memory, or a limit that is not a percent above 0.
+pub fn limits(limits: &Map<String, Value>) -> Result<Map<String, Value>, Invalid> {
     limits
         .iter()
         .map(|(name, value)| {
@@ -158,7 +181,10 @@ pub(crate) fn limits(limits: &Map<String, Value>) -> Result<Map<String, Value>, 
 }
 
 /// The changes that keep `window` as the quiet hours, or with null clear them.
-pub(crate) fn quiet_hours(window: &Value) -> Result<Map<String, Value>, Invalid> {
+///
+/// # Errors
+/// A refusal naming the part of the window that is not one.
+pub fn quiet_hours(window: &Value) -> Result<Map<String, Value>, Invalid> {
     const PARTS: [&str; 3] = ["start", "end", "timezone"];
     let columns = |of: &dyn Fn(&str) -> Value| {
         PARTS

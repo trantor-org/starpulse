@@ -172,7 +172,7 @@ class Remote:
         self._wake()
 
     def set_quiet_hours(self, raw: object) -> None:
-        """Keep the window (None clears it); a window `parse` refuses raises ValueError."""
+        """Keep the window (None clears it); anything but a window raises ValueError."""
         self._quiet_hours.set(raw)
         self._wake()
 
