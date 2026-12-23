@@ -81,6 +81,10 @@ by the event before it, or `CLAIMED` for the claim; `starpulse_in_progress_revie
 `starpulse_task_budget_total{kind,size,budget}` counts each task once, at the move that first takes it from the working lane
 to review or done: `budget` is `within` or `over` the `[board.time_budgets]` minutes of its kind and size, by all its
 working-lane seconds till then, or `none` for a cell with no budget. A park is no such move. Nothing is backfilled.
+`starpulse_task_attention_total{step}` counts each entry into the attention lane by the delivery step the task was in:
+`review` from the review lane, the last `machine:state` of the `deliver`, `pull-request` or `ci` machine from the
+working lane, else `(none)`. `starpulse_task_reached_total{flow,state}` counts, as a task reaches done, each state of
+those machines it reached since its last done. Nothing is backfilled.
 The open tasks are also exported one series each, labelled `task` and `lane` as `starpulse_alert_owner_task` is, so a task that is Done or
 Archived has none: `starpulse_board_task_info{task,lane,title,gate,held_by_person,waiting_on}` (1; a table joins the rest to it on `task`),
 `starpulse_board_task_{wait_seconds,age_seconds,waiting_depth,open_dependencies,dead_dependencies,downstream_points,waiting_behind,deepest_chain,sessions}`
