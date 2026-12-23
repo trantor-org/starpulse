@@ -65,43 +65,6 @@ def done_ids(snapshot: dict[str, Any]) -> set[str]:
     return done | {task_id for task_id, entry in snapshot["settled"].items() if _at(entry["state"], roles.done)}
 
 
-def _stored_pull(pull: dict[str, Any]) -> dict[str, Any] | None:
-    """A pull request as a task record stores it, in the shape a view reads: the page it names, and merged or closed by its
-    verdict `state` unless the record says so; one naming no page is dropped."""
-    if not pull.get("url"):
-        return None
-    state = pull.get("state")
-    return {"merged": state == "merged", "closed": state == "closed", "checks": "", **pull}
-
-
-def cold_agent(task_id: str, record: dict[str, Any], done: str, entered: float | None = None) -> dict[str, Any]:
-    """A cold done task as a snapshot agent, built from its board record (the task query's `record`) for a verb to view whole:
-    `entered` is when it entered its lane, and the record's stored pull requests ride as `pulls`."""
-    pulls = [row for pull in record.get("pulls", []) if (row := _stored_pull(pull))]
-    return {
-        "id": task_id,
-        "title": record["title"],
-        "state": done,
-        "milestone": record["milestone"],
-        "type": record["type"],
-        "impact": record.get("impact", ""),
-        "urgency": record.get("urgency", ""),
-        "source": record.get("source", ""),
-        "follows": record.get("follows", ""),
-        "labels": record["labels"],
-        **{field: record[field] for field in ALLOWED if record.get(field) is not None},
-        "model": record.get("model") or "",
-        "effort": record.get("effort") or "",
-        "dependencies": record["dependencies"],
-        "criteria": [{key: item[key] for key in ("n", "text", "checked")} for item in record["acceptanceCriteria"]],
-        "entered": entered,
-        "prs": [pull["url"] for pull in pulls],
-        "pulls": pulls,
-        "moves": {},
-        "description": record["description"],
-    }
-
-
 def skill_of(substate: str | None, flow: dict[str, Any] | None) -> dict[str, Any] | None:
     """The skill a held task is in: its machine's states in order, the state it holds, and the next edge its machine declares."""
     if flow is None:

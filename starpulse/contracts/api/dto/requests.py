@@ -213,8 +213,15 @@ class CreateSpec(_Request):
     task: str | None = None
     kind: Kind = Field(description="The kind of work the task is.")
     size: Size = Field(description="The task's size in points.")
-    model: Model | None = Field(None, description="The class of model the task's sessions run on.")
-    effort: Effort | None = Field(None, description="The effort the task's sessions run at.")
+    model: Model | None = Field(
+        None,
+        description="The class of model the task's sessions run on. "
+        "Leave it out: the board sets it from the task's kind and size.",
+    )
+    effort: Effort | None = Field(
+        None,
+        description="The effort the task's sessions run at. Leave it out: the board sets it from the task's kind and size.",
+    )
     skill: str | None = None
     labels: list[str] | None = None
     dependencies: list[str] | None = None
