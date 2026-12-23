@@ -27,9 +27,7 @@ A task's session event reaches a session only through a subscription naming that
 only a wildcard covers is acked with no line once the session heard one on its subject in the same words.
 
 A failing-checks line names the skill that answers it, `skill=starpulse:fix-checks`, so the woken session fixes its
-task's red check rather than waiting on the task actor's Review move, which only passing checks fire. A failing-checks
-event reporting the head and failed check (`data.sha`, `data.check`) the holder last heard on that subject is acked with
-no line: each check-run update re-emits it with only its unfinished list changed.
+task's red check rather than waiting on the task actor's Review move, which only passing checks fire.
 
 An `incident.<topic>.<key>` event, which the task actor publishes when it opens one (the board-down topic, `starpulse
 incident open` itself), is one line naming its owner task and finder and asking the session to judge whether it touches
@@ -285,34 +283,6 @@ def _new(events: list[Event], received: Collection[tuple[str, str]]) -> Iterator
             yield event
 
 
-def _failing_mark(event: Event) -> tuple[str, str, str] | None:
-    """The `(head, failed check, when it failed)` a failing-checks event reports, None for any other event."""
-    if not event.subject.endswith(".checks.failing"):
-        return None
-    try:
-        data = json.loads(event.body)["fields"]["data"]
-        return str(data["sha"]), str(data.get("check") or ""), str(data.get("at") or "")
-    except ValueError, KeyError, TypeError, AttributeError:
-        return None
-
-
-def _unrepeated(
-    events: list[Event], last: Mapping[str, tuple[str, str, str]]
-) -> tuple[list[Event], dict[str, tuple[str, str, str]]]:
-    """`events` less each failing-checks event reporting the failure the holder last heard on its subject (`_failing_mark`),
-    and the marks of the ones kept: each check-run update re-emits the event with only its unfinished list changed."""
-    marks: dict[str, tuple[str, str, str]] = {}
-    kept = []
-    for event in events:
-        mark = _failing_mark(event)
-        if mark is not None:
-            if mark == marks.get(event.subject, last.get(event.subject)):
-                continue
-            marks[event.subject] = mark
-        kept.append(event)
-    return kept, marks
-
-
 def _woke_by(subject: str) -> str:
     """`subject` less its stream and board, and a task's less the task: `task.holder_resume`, `incident.ci.wedged`."""
     parts = subject.split(".")
@@ -424,28 +394,25 @@ def route(
     other cause, across a restart too, is put back from that copy while the harness still reports its session on the
     same socket, else logged once. `roles` are the board machine's, which say where a task is worked and where its work is finished. `frozen` is
     whether a task is frozen: its session is halted, so its feedback waits unacked (the server redelivers it) until the
-    unfreeze resumes the session. A failing-checks event reporting the head, check and
-    failure time the session last heard on that subject is acked with no line too. So is a task's session event
+    unfreeze resumes the session. Acked with no line too is a task's session event
     (`tool_used`, `session_stopped`) that reached the consumer only through a wildcard: each is a turn with nothing to
     act on, and only a subscription naming the event asks for it. Before lines resume an ended session, `waking` is
     told that session's local id and what woke it, for the session the resume starts, and None once no new one can be:
     the resume failed, or reopened the session itself. `hand_over` (`handing`) takes the newest line of each subject of
     an ended task session in place of that resume: only the task actor starts a task's session."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
-    failed: dict[str, dict[str, tuple[str, str, str]]] = {}
     for session, heard in ((load(state, _HEARD_STATE) if state is not None else None) or {}).items():
         seen[session] = dict.fromkeys((subject, event_id) for subject, event_id in heard["seen"])
-        failed[session] = {subject: (sha, check, at) for subject, (sha, check, at) in heard["failed"].items()}
     kept = registry.routed()
 
     def keep_heard() -> None:
         for session in list(seen)[:-_SESSIONS_MAX]:
             del seen[session]
-            failed.pop(session, None)
         if state is None:
             return
         try:
-            keep(state, _HEARD_STATE, {key: {"seen": list(seen[key]), "failed": failed.get(key, {})} for key in seen})
+            # an earlier release reads `failed`, so a rollback still starts
+            keep(state, _HEARD_STATE, {key: {"seen": list(seen[key]), "failed": {}} for key in seen})
         except Exception:  # noqa: BLE001 - the lines are already sent; only a restart would send them again
             logger.warning("what the sessions heard was not kept", exc_info=True)
 
@@ -495,24 +462,18 @@ def route(
             if waiting and any(event.subject.startswith(INCIDENT) for event in sent) and waiting(session):
                 sent = [event for event in sent if not event.subject.startswith(INCIDENT)]
             held = [event for event in sent if _held(event, frozen)]
-            last = failed.setdefault(key, {})
-            sent, marks = _unrepeated([event for event in sent if event not in held], last)
+            sent = [event for event in sent if event not in held]
             lines = [dataclasses.replace(line_for(event), asked=_subscribed(event)) for event in sent]
-            before = (dict(received), dict(last))
+            before = dict(received)
 
             def remember() -> None:
-                last.update(marks)
-                for subject in list(last)[:-_SEEN_MAX]:
-                    del last[subject]
                 received.update(dict.fromkeys(seen_key for event in sent for seen_key in _seen_keys(event)))
                 for seen_key in list(received)[:-_SEEN_MAX]:
                     del received[seen_key]
 
             def forget() -> None:
                 received.clear()
-                received.update(before[0])
-                last.clear()
-                last.update(before[1])
+                received.update(before)
                 keep_heard()
 
             # a resume outlives this process: a restart mid-resume must not resend what its start prompt carries

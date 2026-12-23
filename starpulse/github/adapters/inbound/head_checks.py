@@ -252,15 +252,17 @@ class HeadChecks:
             ):  # a check posted again: the head's run restarted, so its failures are being redone
                 results.update({name: "pending" for name, seen in results.items() if seen == "failing"})
             state, unfinished = self._rollup(required, results)
-            verdict = (sha, state, all(results.get(name) in _FINAL for name in required))  # settled: all have finished
-            if verdict != self._told.get((repository, head.number)):
-                told[repository, head.number] = verdict
-                events.append(self._verdict(task, repository, head.number, verdict, key))
             refailed = (
                 state == "failing" and report is not None and report.state == "failing" and report.name in required
             )
             answer = (_failure(report.name, report.at) or key) if refailed and report is not None else ""
             mark = (sha, state, answer)
+            verdict = (sha, state, all(results.get(name) in _FINAL for name in required))  # settled: all have finished
+            if verdict != self._told.get((repository, head.number)):
+                told[repository, head.number] = verdict
+                # the failure this report names, else the one the head's rollup last did
+                failure = answer if refailed else last[2] if last and last[:2] == mark[:2] else ""
+                events.append(self._verdict(task, repository, head.number, verdict, key, failure))
             if last == mark or (last is not None and last[:2] == mark[:2] and not refailed):
                 continue
             rolled[repository, head.number] = mark
@@ -284,14 +286,22 @@ class HeadChecks:
         return Plan(events, settle)
 
     @staticmethod
-    def _verdict(task: str, repository: str, number: int, verdict: tuple[str, str, bool], key: str) -> dict[str, Any]:
-        """The head's checks verdict as a `pull-request` event; only a failure carries `settled`. The id names the
-        delivery's check too, so a head that fails again after a rerun is another event."""
+    def _verdict(
+        task: str, repository: str, number: int, verdict: tuple[str, str, bool], key: str, failure: str
+    ) -> dict[str, Any]:
+        """The head's checks verdict as a `pull-request` event; only a failure carries `settled`, and the `check` and
+        `at` of its `failure` (`_failure`), without which the wake line of a rerun that fails again reads like the first
+        one's. A failed verdict's id names that failure, so one sent again after a reload is dropped by the event log;
+        any other names the delivery's check, so a head that passes again after a rerun is another event."""
         sha, state, settled = verdict
         data = {"repository": repository, "pull_request": number, "key": sha}
         if state == "failing":
             data["settled"] = settled
-        return _event(_VERDICTS[state], task, (repository, number, sha, state, settled, key), data, PULL_MACHINE)
+            check, named, at = failure.rpartition("@")
+            if named:
+                data |= {"check": check, "at": at}
+        named_by = failure or key if state == "failing" else key
+        return _event(_VERDICTS[state], task, (repository, number, sha, state, settled, named_by), data, PULL_MACHINE)
 
     @staticmethod
     def _rollup(required: frozenset[str], seen: dict[str, str]) -> tuple[str, list[str]]:
