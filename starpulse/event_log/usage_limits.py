@@ -29,9 +29,11 @@ def stopped(state: Bucket) -> dict[str, dict[str, Any]]:
     return {task: row for task, row in kept.load_map(state, STOPPED).items() if isinstance(row, dict)}
 
 
-def settle(state: Bucket, task: str, at: float) -> None:
-    """Take `task`'s answered stop, heard at `at`, back: a stop heard again since, at another `at`, stays."""
-    kept.swap_entry(state, STOPPED, task, lambda row: None if isinstance(row, dict) and row.get("at") == at else row)
+def settle(state: Bucket, task: str, heard_by: float) -> None:
+    """Take back `task`'s answered stop, heard no later than `heard_by`: a stop heard again since stays."""
+    kept.swap_entry(
+        state, STOPPED, task, lambda row: None if isinstance(row, dict) and row.get("at", 0) <= heard_by else row
+    )
 
 
 def follow(heard: Callable[[], None], state: Bucket, stop: StopEvent) -> None:

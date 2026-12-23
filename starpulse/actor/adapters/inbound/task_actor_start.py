@@ -293,7 +293,7 @@ class StartMixin:
         with self._lock:
             now = self._feed.task(name, lean=True)
         if row is None:
-            self._stop_waiting(name)
+            self._stop_waiting(name, _LIMIT)  # a start written under another verb is its sender's
             return
         if now is None or now["state"] != self._feed.roles.working or now.get("frozen"):
             self._end_limit(name, state, row)
@@ -312,7 +312,7 @@ class StartMixin:
             self._end_limit(name, state, row)
 
     def _end_limit(self: TaskActor, name: str, state: Bucket, row: dict[str, Any]) -> None:
-        self._stop_waiting(name)
+        self._stop_waiting(name, _LIMIT)
         usage_limits.settle(state, name, row["at"])
 
     def _send_pick(self: TaskActor, name: str) -> None:
