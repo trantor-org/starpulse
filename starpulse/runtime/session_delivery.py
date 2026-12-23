@@ -65,7 +65,7 @@ from starpulse.bridge.subjects import GLOBAL_INCIDENTS, INCIDENT
 from starpulse.bridge.subscriptions import DEFAULT, EXPLICIT
 from starpulse.contracts.signals import CLAUDE_CODE
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import start_requests
+from starpulse.event_log import session_tasks, start_requests
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.kept import keep, load
@@ -81,6 +81,8 @@ from starpulse.sessions.ports.harness import SessionHarness
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only
+    from sqlalchemy import Engine
+
     from starpulse.board.model.board_feed import BoardFeed
 
 __all__ = ["line_for"]
@@ -326,6 +328,16 @@ def _woke_by(subject: str) -> str:
 def running(harness: SessionHarness) -> Callable[[str], bool]:
     """Whether the consumer `name` names, a local session id or a holder URL, has a running process."""
     return lambda name: harness.process(harness.consumer_id(name) or name) is not None
+
+
+def bound_task(engine: Engine, harness: SessionHarness) -> Callable[[str], str | None]:
+    """The task the session the consumer `name` names, a local session id or a holder URL, was bound to."""
+
+    def bound(name: str) -> str | None:
+        with engine.connect() as db:
+            return session_tasks.bound(db, harness.name, harness.consumer_id(name) or name)[0]
+
+    return bound
 
 
 def session_gone(harness: SessionHarness) -> Callable[[str], bool]:

@@ -127,6 +127,7 @@ def start(
     events: ingest.Request | None = None,
     running: Callable[[str], bool] | None = None,
     held: Callable[[str], bool] | None = None,
+    bound: Callable[[str], str | None] | None = None,
     *,
     state: Bucket,
     sources: Collection[str] = (),
@@ -135,13 +136,13 @@ def start(
     The board-down incidents it takes are asked of the task actor through `state` (`incident_requests`).
 
     `route` finds how to reach a session's consumer: with it, the events waiting on a consumer it knows are delivered
-    (`bridge.delivery`); `running` says whether a consumer's session runs, so a routeless one that does leaves delivery behind while `held` says an open task names it as holder. `settle` runs after each lane move and `reconcile`. `registered` runs when the delivery starts and each time a session registers. `events` applies what producers publish to the
+    (`bridge.delivery`); `running` says whether a consumer's session runs, so a routeless one that does leaves delivery behind while `held` says an open task names it as holder; `bound` is the task it was bound to, whose finish costs an ended session its explicit subscriptions. `settle` runs after each lane move and `reconcile`. `registered` runs when the delivery starts and each time a session registers. `events` applies what producers publish to the
     board's ingest (`bridge.ingest`), the NATS server filtering out every source but `sources` (none: every one); without it none is applied.
     """
     stream = f"starpulse-{board}"
     url = f"nats://127.0.0.1:{port}"
     publisher = Publisher(url, stream, stream_subjects(board))
-    subscriber = Subscriber(board, rules, Consumers(publisher, stream), feed, settle, running)
+    subscriber = Subscriber(board, rules, Consumers(publisher, stream), feed, settle, running, bound)
     delivery: Delivery | None = None
     mailbox: JetStreamMailbox | None = None
     if route:

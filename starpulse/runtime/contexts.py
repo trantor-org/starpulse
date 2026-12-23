@@ -300,6 +300,7 @@ def default_starters(
         from starpulse.pulls.adapters.outbound.pulls import stored_head
         from starpulse.runtime import buckets
         from starpulse.runtime.session_delivery import (
+            bound_task,
             exit_watcher,
             forget_ended,
             handing,
@@ -392,6 +393,7 @@ def default_starters(
             events,
             running(harness),
             lambda name: shared.peek() is None or held_by(name) is not None,
+            bound_task(log.engine, harness),
             state=state,
             sources=[producer.name for producer in config.producers],
         )

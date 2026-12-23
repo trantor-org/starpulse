@@ -48,7 +48,16 @@ from starpulse.board.adapters.native_scan import (
     BacklogConfig,
     _strings,
 )
-from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, TaskHistory, appended, judging, revises_plan
+from starpulse.board.adapters.task_history import (
+    ARCHIVED_PREFIX,
+    Judgement,
+    RuleRefused,
+    TaskHistory,
+    appended,
+    judging,
+    revises_plan,
+    writer_judges,
+)
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import start_criteria, write_steps
 from starpulse.board.model.judge import Judge
@@ -178,28 +187,38 @@ def _land(
     criteria = [item["text"] for item in _items(_CRITERIA, text)]
     frontmatter = dict(guard.entered(frontmatter, None if earlier is None else earlier[0], criteria))
     record = _record_in(_plain(frontmatter), text)
-    with _scanned():
-        judged = guard.verdict(
-            earlier,
-            frontmatter,
-            body,
-            actor,
-            audit=audit,
-            leaving=leaving,
-            ruleless=ruleless,
-            typed=_typed(record),
-        )
-    write_steps.step("guard")
-    if audit or not judged.ok:
-        return judged
+
+    def verdict() -> Written:
+        with _scanned():
+            return guard.verdict(
+                earlier,
+                frontmatter,
+                body,
+                actor,
+                audit=audit,
+                leaving=leaving,
+                ruleless=ruleless,
+                typed=_typed(record),
+            )
+
     judged_over = {
         "earlier": None if earlier is None else {"front": dict(earlier[0]), "body": earlier[1]},
         "after": {"front": _plain(frontmatter), "body": text},
         "typed": _typed(record),
         "ruleless": ruleless,
     }
+    # the store's writer judges what it saves, so a verdict here first would judge the write twice. The task actor's
+    # stays here: it counts a refusal by the rule it broke, which the writer does not name.
+    if audit or actor == TASK_ACTOR or not writer_judges():
+        judged = verdict()
+        write_steps.step("guard")
+        if audit or not judged.ok:
+            return judged
+        judgement = Judgement(judged_over, warnings=judged.warnings)
+    else:
+        judgement = Judgement(judged_over, pending=verdict)
     try:
-        with judging(judged_over):
+        with judging(judgement):
             _commit(
                 task,
                 record,
@@ -210,8 +229,10 @@ def _land(
             )
     except StaleVersion:
         return _STALE
+    except RuleRefused as refused:
+        return Written(False, str(refused), refused.skill)
     write_steps.step("land")
-    return judged
+    return Written(True, warnings=judgement.warnings)
 
 
 def _commit(task: str, record: dict, actor: str, before: dict | None, head: int | None, rehydrates: bool) -> None:
