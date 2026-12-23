@@ -21,6 +21,14 @@ use crate::writes::{Stop, Write};
 /// that the store stayed locked.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(25);
 
+/// `BUSY_TIMEOUT`, or the milliseconds a test names so it need not wait that long for a locked store's answer.
+fn busy_wait() -> Duration {
+    std::env::var("STARPULSE_WRITER_BUSY_MS")
+        .ok()
+        .and_then(|millis| millis.parse().ok())
+        .map_or(BUSY_TIMEOUT, Duration::from_millis)
+}
+
 /// The most the -wal file keeps after a checkpoint resets it; every connection to the store sets the same.
 const WAL_SIZE_LIMIT: u32 = 64 * 1024 * 1024;
 
@@ -205,7 +213,7 @@ impl Store {
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let connection = Connection::open_with_flags(path, flags)?;
-        connection.busy_timeout(BUSY_TIMEOUT)?;
+        connection.busy_timeout(busy_wait())?;
         connection.execute_batch(&format!(
             "PRAGMA synchronous=NORMAL; PRAGMA journal_size_limit={WAL_SIZE_LIMIT}; PRAGMA foreign_keys=ON"
         ))?;
@@ -215,10 +223,10 @@ impl Store {
         if let Err(error) = connection.execute_batch("PRAGMA optimize=0x10002") {
             eprintln!("starpulse-writer: the planner statistics were not refreshed: {error}");
         }
-        connection.busy_timeout(BUSY_TIMEOUT)?;
+        connection.busy_timeout(busy_wait())?;
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let reader = Connection::open_with_flags(path, flags)?;
-        reader.busy_timeout(BUSY_TIMEOUT)?;
+        reader.busy_timeout(busy_wait())?;
         Ok(Self {
             connection,
             reader,
