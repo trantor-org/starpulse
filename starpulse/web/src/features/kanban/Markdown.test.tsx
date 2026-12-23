@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setTaskPrefix } from "../../api/taskPrefix";
-import { Md, RepoBase } from "./Markdown";
+import { Md, RepoBase, warmMarkdown } from "./Markdown";
 import { CRITERIA_POINTER } from "./taskViewModel";
 
 type Props = Partial<Parameters<typeof Md>[0]>;
@@ -127,5 +127,17 @@ describe("Md", () => {
     expect(host.querySelector("em")?.textContent).toBe("soft");
     expect([link.getAttribute("href"), link.getAttribute("target"), link.getAttribute("rel")]).toEqual(["https://x.test/a", "_blank", "noopener"]);
     expect(host.innerHTML).not.toMatch(/onerror|javascript:|<script/i);
+  });
+});
+
+describe("warmMarkdown", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("parses and sanitizes a sample holding every block a task's text draws, so the parser is compiled before a first open", () => {
+    const sanitize = vi.spyOn(DOMPurify, "sanitize");
+    warmMarkdown();
+    expect(sanitize).toHaveBeenCalledTimes(1);
+    const html = String(sanitize.mock.calls[0][0]);
+    for (const tag of ["<h4", "<strong", "<code", "<a ", "<ul", "<blockquote", "<table", "<pre"]) expect(html).toContain(tag);
   });
 });

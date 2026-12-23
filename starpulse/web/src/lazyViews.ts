@@ -20,6 +20,7 @@ export function prefetchViews(): () => void {
   const go = () => {
     Object.values(load).forEach((l) => void l());
     warmBadgeGlyphs();
+    void import("./features/kanban/Markdown").then((m) => m.warmMarkdown());
   };
   if (typeof requestIdleCallback === "function") {
     const id = requestIdleCallback(go, { timeout: 2000 });
