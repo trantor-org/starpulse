@@ -1,4 +1,4 @@
-"""The machine a task actor's failure is drawn on: `machines/task-actor.yaml`, which says why, as the session machine is."""
+"""The machine a task actor's failure is drawn on: `actor/task-actor.yaml`, which says why, as the session machine is."""
 
 from starpulse.machine_engine.adapters.machine_loader import load_machine, packaged, read_document
 from starpulse.machine_engine.model.snapshot import describe
