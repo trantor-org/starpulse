@@ -28,7 +28,6 @@ mod save;
 mod scheduler;
 mod schema;
 mod server;
-mod sessions;
 mod store;
 mod upkeep;
 mod waits;

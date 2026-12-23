@@ -373,7 +373,7 @@ pub fn add_lane(
         let mut columns = rows.into_iter().next().unwrap_or_default().into_iter();
         let whole = columns.next().flatten();
         ids = columns.next().flatten().zip(columns.next().flatten());
-        Ok(whole)
+        Ok::<_, Stop>(whole)
     })?;
     let Some((machine, state)) = ids else {
         store.warn(&format!(

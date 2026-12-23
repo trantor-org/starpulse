@@ -159,11 +159,18 @@ A subject is `starpulse.<board>.<entity>.<id>.<event>`, `<board>` being `[bridge
 | `board:lanes` lane move | `starpulse.<board>.task.<task>.moved` |
 | `machine:events` naming a pull request | `starpulse.<board>.pr.<number>.<event>` |
 | `machine:events` of a task, no pull request | `starpulse.<board>.task.<task>.<event>` |
+| `machine:events` of the `pr-checks` machine's `CHECK_REPORTED` | `starpulse.<board>.pr.<number>.check.<name>` |
+| `machine:events` of the `pull-request` machine's `CHECKS_PENDING`, `CHECKS_PASSED` or `CHECKS_FAILED` | `starpulse.<board>.pr.<number>.checks.<pending\|passed\|failing>` |
 | `runs:pipelines` pipeline change | `starpulse.<board>.pipeline.<repository>-<number>.changed` |
+| `machine:events` of the `alert` machine's `FIRING` or `RESOLVED` | `starpulse.<board>.alert.<rule>.firing` and `.resolved` |
+| `machine:events` of the `alert-notice` machine's `NOTICE_RECEIVED` | `starpulse.<board>.alert-notice.<digest>.notice_received` |
+| `machine:events` of the `deploy` machine's `APPLIED` | `starpulse.<board>.deploy.<component>.applied` |
+| `machine:events` of the `job` machine's `SUCCEEDED` or `FAILED` | `starpulse.<board>.job.<job>.succeeded` and `.failed` |
+| `machine:events` of the `machine-definition` machine's `ACTIVATED` | `starpulse.<board>.machine-definition.<machine>.activated` |
 | `machine:events` of a board doc's archive | `starpulse.<board>.doc.<doc-N>.archived` |
 
 `<event>` is the machine event lowercased without a leading `PR_` (`PR_MERGED` and `MERGED` are both `merged`;
-`CHECKS_FAILED` is `checks_failed`). A pull request number is the event's `data.pr`, else the `/pull/<n>` in the `ci`
+`CHECKS_FAILED` is `checks_failed`), except on the two checks rows above. A pull request number is the event's `data.pr`, else the `/pull/<n>` in the `ci`
 machine's event id. A machine event of a run alone is published only for the run-keyed machines
 (`bridge/subjects.py` lists them), and every other stream is not published. A character of a token that
 NATS reads as structure (`.`, `*`, `>`, a space) becomes `_`. The body is JSON built through the `bridge-messages`

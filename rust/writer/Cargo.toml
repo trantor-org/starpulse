@@ -32,5 +32,6 @@ starpulse-engine = { path = "../../starpulse/event_log/writer/engine" }
 starpulse-history = { path = "../../starpulse/history/write_rules" }
 starpulse-intake = { path = "../../starpulse/intake/write_rules" }
 starpulse-pulls = { path = "../../starpulse/pulls/write_rules" }
+starpulse-sessions = { path = "../../starpulse/sessions/write_rules" }
 tokio = { version = "1.55.0", features = ["rt", "sync", "time"] }
 uuid = { version = "1.29.3", features = ["v5", "v7"] }

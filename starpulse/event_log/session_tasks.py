@@ -12,9 +12,9 @@ import time
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
+import _starpulse_sessions
 from pydantic import TypeAdapter
-from sqlalchemy import ColumnElement, Connection, Engine, bindparam, func, select, update
-from sqlalchemy.dialects import sqlite
+from sqlalchemy import ColumnElement, Connection, Engine, bindparam, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.contracts.harness import Harness, SessionId, holder_id
@@ -34,7 +34,6 @@ __all__ = [
     "links",
     "listed",
     "newest_dispatch",
-    "ran",
     "started",
     "waking",
     "waking_session",
@@ -124,25 +123,8 @@ def bind(
     )
     if send(engine.url.database, change) is not None:
         return
-    stored = task_uuid.of(task)
-    insert = sqlite.insert(session_tasks).values(
-        harness=harness_name,
-        session=session_id,
-        task_id=stored,
-        at=at,
-        reason=reason,
-        **newest,
-    )
     with engine.begin() as db:
-        db.execute(
-            insert.on_conflict_do_update(
-                index_elements=["harness", "session"],
-                set_={**newest, "reason": func.coalesce(session_tasks.c.reason, reason)},
-                where=session_tasks.c.task_id == stored,
-            )
-            if newest
-            else insert.on_conflict_do_nothing()
-        )
+        _starpulse_sessions.bind(db, change.model_dump_json())
 
 
 def bound(db: Connection, harness: str, session: str) -> tuple[str | None, float | None]:
@@ -154,15 +136,6 @@ def bound(db: Connection, harness: str, session: str) -> tuple[str | None, float
         )
     ).first()
     return (None, None) if row is None else (row.task, row.at and row.at.timestamp())
-
-
-def ran(db: Connection, harness: str, session: str, model: str, effort: str | None) -> None:
-    """Keep `model` and `effort`, the pair that did most of the main-thread work of `session` of `harness`, on its
-    binding."""
-    c = session_tasks.c
-    db.execute(
-        update(session_tasks).where(c.harness == harness, c.session == session).values(model=model, effort=effort)
-    )
 
 
 def _of(task: str | ColumnElement) -> Any:

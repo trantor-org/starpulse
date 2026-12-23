@@ -13,9 +13,9 @@ _REVIEW_REFUSED = "Review refused:"
 def checkpoint_comment(state: str, record: Mapping[str, Any]) -> tuple[str, str]:
     """A new checkpoint's id and the comment it opens, from the task's lane and record."""
     checkpoint = f"ckpt-{uuid.uuid4().hex[:8]}"
-    criteria = list(enumerate(record.get("acceptanceCriteria") or [], 1))
-    done = [f"#{n} {c['text']}" for n, c in criteria if c.get("checked")]
-    left = [f"#{n} {c['text']}" for n, c in criteria if not c.get("checked")]
+    criteria = record.get("acceptanceCriteria") or []
+    done = [f"#{c['n']} {c['text']}" for c in criteria if c.get("checked")]
+    left = [f"#{c['n']} {c['text']}" for c in criteria if not c.get("checked")]
     comments = [comment["text"] for comment in record.get("comments") or []]
     # A refusal that is still the latest comment is the word the resumed session has yet to act on.
     refusal = comments[-1] if comments and comments[-1].startswith(_REVIEW_REFUSED) else ""

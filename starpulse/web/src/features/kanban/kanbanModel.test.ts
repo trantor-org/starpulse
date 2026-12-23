@@ -229,7 +229,7 @@ describe("the cards drawn from a snapshot", () => {
   it("carry the numbered criteria and Definition of Done a snapshot entry keeps, and none it slimmed off", () => {
     const snap = snapshot();
     const [first] = snap.flows[0].agents;
-    snap.flows[0].agents[0] = { ...first, criteria: [{ text: "Ships", checked: true }], definition_of_done: [{ text: "Docs", checked: false }] };
+    snap.flows[0].agents[0] = { ...first, criteria: [{ n: 1, text: "Ships", checked: true }], definition_of_done: [{ n: 1, text: "Docs", checked: false }] };
 
     const [kept, slimmed] = kanbanTasks(merge(snap));
 

@@ -51,7 +51,16 @@ dev = [
 
 # deptry reads `starpulse` imports as the project's own.
 [tool.deptry]
-known_first_party = ["starpulse", "_starpulse_board", "_starpulse_contracts", "_starpulse_history", "_starpulse_intake", "_starpulse_layout", "_starpulse_pulls"]
+known_first_party = [
+    "starpulse",
+    "_starpulse_board",
+    "_starpulse_contracts",
+    "_starpulse_history",
+    "_starpulse_intake",
+    "_starpulse_layout",
+    "_starpulse_pulls",
+    "_starpulse_sessions",
+]
 
 [build-system]
 requires = ["setuptools>=75", "setuptools-rust>=1.14"]
@@ -107,6 +116,14 @@ binding = "PyO3"
 py-limited-api = "auto"
 debug = false
 
+# Sessions' write rules (starpulse/sessions/extension over sessions/write_rules), for Python's bind and spend writes.
+[[tool.setuptools-rust.ext-modules]]
+target = "_starpulse_sessions"
+path = "starpulse/sessions/extension/Cargo.toml"
+binding = "PyO3"
+py-limited-api = "auto"
+debug = false
+
 # The store's writer (rust/writer), a program installed beside the interpreter: `starpulse worker writer` becomes it.
 [[tool.setuptools-rust.bins]]
 target = "starpulse-writer"
@@ -120,7 +137,7 @@ py-limited-api = "cp315"
 where = ["."]
 include = ["starpulse*"]
 # A crate's folder inside a context is a Cargo crate, not a package: its compiled module is the extension above.
-exclude = ["starpulse.views.tile*", "starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.contracts.verdicts*", "starpulse.contracts.write_rules*", "starpulse.history.extension*", "starpulse.history.write_rules*", "starpulse.intake.verdicts*", "starpulse.intake.write_rules*", "starpulse.event_log.writer.engine*", "starpulse.pulls.verdicts*", "starpulse.pulls.write_rules*"]
+exclude = ["starpulse.views.tile*", "starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.contracts.verdicts*", "starpulse.contracts.write_rules*", "starpulse.history.extension*", "starpulse.history.write_rules*", "starpulse.intake.verdicts*", "starpulse.intake.write_rules*", "starpulse.event_log.writer.engine*", "starpulse.pulls.verdicts*", "starpulse.pulls.write_rules*", "starpulse.sessions.extension*", "starpulse.sessions.write_rules*"]
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
@@ -134,6 +151,7 @@ starpulse = ["static/**/*", "schemas/*.schema.json", "machines/*.yaml", "board/*
 "starpulse.board" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
 "starpulse.contracts" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
 "starpulse.intake" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
+"starpulse.sessions" = ["extension/*", "extension/**/*", "write_rules/*", "write_rules/**/*"]
 "starpulse.event_log.writer" = ["engine/*", "engine/**/*"]
 "starpulse.history" = ["extension/*", "extension/**/*", "write_rules/*", "write_rules/**/*"]
 "starpulse.pulls" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
@@ -181,6 +199,10 @@ cache-keys = [
     { file = "starpulse/pulls/verdicts/src/**/*.rs" },
     { file = "starpulse/pulls/write_rules/Cargo.toml" },
     { file = "starpulse/pulls/write_rules/src/**/*.rs" },
+    { file = "starpulse/sessions/extension/Cargo.toml" },
+    { file = "starpulse/sessions/extension/src/**/*.rs" },
+    { file = "starpulse/sessions/write_rules/Cargo.toml" },
+    { file = "starpulse/sessions/write_rules/src/**/*.rs" },
     { file = "rust/writer/Cargo.toml" },
     { file = "rust/writer/build.rs" },
     { file = "rust/writer/src/**/*.rs" },

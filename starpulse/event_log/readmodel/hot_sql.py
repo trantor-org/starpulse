@@ -188,9 +188,11 @@ def _text(name: str) -> str:
 def _card_criteria(shape: Shape) -> str:
     # rows already in key order: the aggregate's own ORDER BY sorts each card's again
     checked = "CASE WHEN anon_1.checked THEN json('true') ELSE json('false') END"
-    item = _keyed(shape, {"kind": "anon_1.kind", "text": "anon_1.text", "checked": checked}.__getitem__)
+    item = _keyed(
+        shape, {"kind": "anon_1.kind", "n": "anon_1.n", "text": "anon_1.text", "checked": checked}.__getitem__
+    )
     rows = (
-        f'SELECT "kind", "text", "checked" FROM "{criteria.name}" '
+        f'SELECT "kind", "n", "text", "checked" FROM "{criteria.name}" '
         f'WHERE "task_id" = {_column("uuid")} AND "kind" = \'ac\' ORDER BY "n"'
     )
     # `json` around the subquery: a newer SQLite does not carry the JSON mark out of one, and the list arrives as a string
@@ -481,7 +483,7 @@ def holders(selection: Selection) -> tuple[str, dict[str, Any]]:
 
 
 #: A criterion whole, as `listed` reads it.
-_CRITERION: Shape = (("kind", "kind", None), ("text", "text", None), ("checked", "checked", None))
+_CRITERION: Shape = (("kind", "kind", None), ("n", "n", None), ("text", "text", None), ("checked", "checked", None))
 
 
 def _in_ids(ids: Collection[str], params: dict[str, Any]) -> str:

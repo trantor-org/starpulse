@@ -254,8 +254,8 @@ def read_model_detail(
         "prs": list(dict.fromkeys(url for _, url in links)),
         "delivered": list(dict.fromkeys(url for role, url in links if role in DELIVERS)),
         "description": row["description"],
-        "criteria": [{"text": item["text"], "checked": item["checked"]} for item in acceptance],
-        "definition_of_done": [{"text": item["text"], "checked": item["checked"]} for item in done],
+        "criteria": [{key: item[key] for key in ("n", "text", "checked")} for item in acceptance],
+        "definition_of_done": [{key: item[key] for key in ("n", "text", "checked")} for item in done],
         "pause_reason": pause_reason(row.get("ask")) if waits_on_person else "",
     }
 

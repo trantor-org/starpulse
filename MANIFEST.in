@@ -24,6 +24,10 @@ include starpulse/pulls/verdicts/Cargo.toml
 graft starpulse/pulls/verdicts/src
 include starpulse/pulls/write_rules/Cargo.toml
 graft starpulse/pulls/write_rules/src
+include starpulse/sessions/extension/Cargo.toml
+graft starpulse/sessions/extension/src
+include starpulse/sessions/write_rules/Cargo.toml
+graft starpulse/sessions/write_rules/src
 include starpulse/event_log/writer/engine/Cargo.toml
 graft starpulse/event_log/writer/engine/src
 include rust/writer/Cargo.toml rust/writer/build.rs
