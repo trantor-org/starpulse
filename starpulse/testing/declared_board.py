@@ -9,11 +9,21 @@ from typing import Any, NamedTuple, cast
 import yaml
 from pydantic import BaseModel
 
+from starpulse.actor.adapters.inbound.task_actor import TaskActor, guards_of, moves_of
+from starpulse.board.adapters.holder_idle import started
+from starpulse.bridge.last_event import last_event_is
 from starpulse.contracts.api.dto.errors import Refusal
+from starpulse.contracts.api.dto.requests import MilestoneCreateRequest
+from starpulse.event_log import latest
 from starpulse.event_log.readmodel.read_model import ReadModel
+from starpulse.event_log.wake import StopEvent
 from starpulse.runtime.assembly import assemble, declared
+from starpulse.runtime.delivery_wiring import archiving, github_pulls
 from starpulse.runtime.placed import Placed
+from starpulse.testing import HANG_GUARD_S
+from starpulse.testing.bucket import FakeBucket
 from starpulse.testing.policies import fresh_config, written
+from starpulse.views.application.commands.milestones import create_milestone
 from starpulse.views.application.commands.tasks import Onto, create_task, patch_task
 
 __all__ = ["DeclaredBoard", "declared_board"]
@@ -50,12 +60,18 @@ def _answered(call: Callable[[], Any], ok: int) -> tuple[int, dict[str, Any]]:
 
 class DeclaredBoard(NamedTuple):
     """The board's seam: `create(body)` and `patch(path, body)` answer `(status, reply)`; `records()` reads each task
-    created; `judge(task, changes, comment)` is the verdict the task actor asks before a move."""
+    created; `judge(task, changes, comment)` is the verdict the task actor asks before a move; `milestone(title)` opens a
+    milestone and answers its key.
+
+    `run_actor(stop, **ports)` starts the task actor on this board as the server wires it, its moves judged and written
+    by the board's rules, and returns it once it has derived every open task; `ports` are its session keyword arguments."""
 
     create: Callable[[Mapping[str, Any]], tuple[int, dict[str, Any]]]
     patch: Callable[[str, Mapping[str, Any]], tuple[int, dict[str, Any]]]
     records: Callable[[], list[dict[str, Any]]]
     judge: Callable[..., Any]
+    run_actor: Callable[..., TaskActor]
+    milestone: Callable[[str], str]
 
 
 def declared_board(base: Path, host: Path, bindings: Sequence[Mapping[str, Any]]) -> DeclaredBoard:
@@ -99,4 +115,30 @@ def declared_board(base: Path, host: Path, bindings: Sequence[Mapping[str, Any]]
         placed.catch_up()
         return built.judge(task, changes, comment)
 
-    return DeclaredBoard(create, patch, records, judge)
+    def run_actor(stop: StopEvent, **ports: Any) -> TaskActor:
+        latest.use(FakeBucket)  # where the actor reads each task's session rows
+        edit, judged = archiving(built, feed.roles)
+        placed.feed = feed  # each write is folded and told to the actor, as the server's follower does
+        placed.follow(stop)
+        actor = TaskActor(
+            feed,
+            github_pulls(placed.log),
+            edit,
+            built.waits,
+            moves_of(feed.machines["board"]),
+            judged,
+            latest=lambda subject, since: last_event_is(placed.log.engine, subject, since),
+            started=lambda task: started(placed.log.engine, task),
+            read=built.read,
+            memories=feed.actor_memories,
+            guards=guards_of(feed.machines["board"]),
+            **ports,
+        )
+        actor.start(stop)
+        assert actor.ready.wait(HANG_GUARD_S), "the task actor never derived the board"
+        return actor
+
+    def milestone(title: str) -> str:
+        return str(create_milestone(MilestoneCreateRequest(title=title), built).key)
+
+    return DeclaredBoard(create, patch, records, judge, run_actor, milestone)

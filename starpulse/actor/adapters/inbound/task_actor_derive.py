@@ -288,6 +288,9 @@ class DeriveMixin:
                 idle or answered
             ):  # an answered question, or the actor's own that a wait, finish or cleared merge replaces, goes
                 changes = {"ask": None}
+            if fact == "deps_unresolved" and agent["dependencies"] and not derivation.unmet(self._port, agent):
+                # parked on criteria: no listed dependency holds the task, and one would be a second release gate
+                changes |= {"dependencies": [], "dependencyNeeds": []}
             if fact == "start_failed_board":
                 # one release gate: a dependency that still holds the task gates the park by itself, and one that no
                 # longer does is dropped, or it would release the task at once into the same fault

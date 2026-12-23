@@ -947,12 +947,15 @@ def answer_session(agent: Agent) -> str:
 def answer_recorded(facts: TaskFacts, agent: Agent) -> Held:
     """The answer a Needs attention task carries (`answer_key`), which a follow-up ask replaces. An answer the task
     already left the lane with moves nothing again, though a met criterion outlives the move. A `wait` answer never
-    resumes: an open dependency parks the task (`deps_unresolved`), else it stays."""
+    resumes: an open dependency, milestone or event wait parks the task (`deps_unresolved`), else it stays."""
     section = answer_key(agent)
-    waits = (start_criteria.answer_of(agent.get("start_criteria") or []) or {}).get("choice") == "wait"
-    if section is None or waits or facts.memory(agent["id"]).get("spent_answer") == section:
+    if section is None or _chose_wait(agent) or facts.memory(agent["id"]).get("spent_answer") == section:
         return None
     return section, f"{ANSWERED_NOTE} the question carries an answer."
+
+
+def _chose_wait(agent: Agent) -> bool:
+    return (start_criteria.answer_of(agent.get("start_criteria") or []) or {}).get("choice") == "wait"
 
 
 def deps_done_unasked(facts: TaskFacts, agent: Agent) -> Held:
@@ -1027,13 +1030,22 @@ def criteria_met(facts: TaskFacts, agent: Agent) -> Held:
 
 
 def deps_unresolved(facts: TaskFacts, agent: Agent) -> Held:
-    """The dependencies that are not done, when there are any. A task `pr_closed_unmerged` asks about is held by that
-    ask instead until an answer to it keeps the task open: waiting on a dependency would move it back out of Needs
-    attention, or out of reach of the settle that archives or closes it."""
-    open_ = unmet(facts, agent)
+    """The dependencies that are not done, when there are any, else what an answered `wait` waits on
+    (`_answered_waits`). A task `pr_closed_unmerged` asks about is held by that ask instead until an answer to it keeps
+    the task open: waiting on a dependency would move it back out of Needs attention, or out of reach of the settle
+    that archives or closes it."""
+    open_ = unmet(facts, agent) or _answered_waits(facts, agent)
     if not open_ or ((closed := pr_closed_unmerged(facts, agent)) and not _keeps_open(agent, closed[1])):
         return None
     return open_, f"Not done: {', '.join(open_)}."
+
+
+def _answered_waits(facts: TaskFacts, agent: Agent) -> tuple[str, ...]:
+    if agent["state"] != facts.roles.attention or not _chose_wait(agent):
+        return ()
+    if facts.memory(agent["id"]).get("spent_answer") == answer_key(agent):
+        return ()  # the task already left the lane with this answer
+    return tuple(each["subject"] for each in start_criteria.waits(agent["start_criteria"]) if each["subject"])
 
 
 def _keeps_open(agent: Agent, ask: OperatorAsk) -> bool:
