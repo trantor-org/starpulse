@@ -292,6 +292,23 @@ class PullStore:
             for record in sorted(found, key=lambda record: (record["repo"], record["number"]))
         ]
 
+    def carried(self, repo: str, branch: str, base: str) -> bool:
+        """Whether a merged pull request of `repo` took `branch` into `base`. The database filters and returns one row
+        at most: a task held on an integration branch asks this on every pass over its pull requests."""
+        with self._lock:
+            held = [record for (name, _), record in self._held.items() if name == repo and record["state"] == "MERGED"]
+        if any(record["verdict"]["base"] == base and record["verdict"]["branch"] == branch for record in held):
+            return True
+        columns = pull_requests.c
+        query = select(columns.number).where(
+            columns.repo == repo,
+            columns.state == "MERGED",
+            columns.verdict["base"].as_string() == base,
+            columns.verdict["branch"].as_string() == branch,
+        )
+        with connected(self._engine) as db:
+            return db.execute(query.limit(1)).first() is not None
+
     def cited(self, keys: Collection[tuple[str, int]]) -> dict[tuple[str, int], dict[str, Any]]:
         """The record of each (repository, number) of `keys` the store has, without its `body` and `detail`; those memory
         lacks are read together."""

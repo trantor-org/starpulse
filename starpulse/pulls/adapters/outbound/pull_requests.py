@@ -40,10 +40,7 @@ def landed(store: PullStore, record: dict[str, Any]) -> bool:
     """Whether a merged pull request's change is on `main`: it merged into `main`, or into a branch (a milestone's
     integration branch) that another merged pull request has since carried to `main`."""
     base = record["verdict"]["base"]
-    if base == DEFAULT_BASE:
-        return True
-    carriers = (found["verdict"] for found in store.find(repo=record["repo"], state="MERGED"))
-    return any(carrier["base"] == DEFAULT_BASE and carrier["branch"] == base for carrier in carriers)
+    return base == DEFAULT_BASE or store.carried(record["repo"], base, DEFAULT_BASE)
 
 
 def merged(store: PullStore, agent: dict[str, Any]) -> bool:

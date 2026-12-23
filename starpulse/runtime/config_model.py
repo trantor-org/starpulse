@@ -26,7 +26,7 @@ from starpulse.bridge.subjects import token
 from starpulse.bridge.subscriptions import parse_rules
 from starpulse.contracts.adapters import RefKind
 from starpulse.event_log.location import sqlite_file
-from starpulse.runtime.nats_server import DEFAULT_RESUME
+from starpulse.runtime.nats_server import DEFAULT_BOARD, DEFAULT_RESUME
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 from starpulse.views.model.writers import DEFAULT_WRITERS
 
@@ -261,7 +261,7 @@ class BridgeFile(_Table):
         ),
     )
     board: str = Field(
-        default="trantor",
+        default=DEFAULT_BOARD,
         pattern=r"^[A-Za-z0-9_-]+$",
         description="The `<board>` token of the subjects the bridge publishes, `starpulse.<board>.<entity>.<id>.<event>`.",
     )
