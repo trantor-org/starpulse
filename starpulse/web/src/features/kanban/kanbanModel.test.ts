@@ -352,15 +352,15 @@ describe("the cards drawn from a snapshot", () => {
     const [first] = snap.flows[0].agents;
     snap.flows[0].agents[0] = {
       ...first,
-      criteria: [{ n: 1, text: "Ships", checked: true }],
-      definition_of_done: [{ n: 1, text: "Docs", checked: false }],
+      criteria: [{ n: 2, text: "Ships", checked: true }],
+      definition_of_done: [{ n: 3, text: "Docs", checked: false }],
     };
 
     const [kept, slimmed] = kanbanTasks(merge(snap));
 
     expect(kept).toMatchObject({
-      acceptanceCriteria: [{ n: 1, text: "Ships", checked: true }],
-      definitionOfDone: [{ n: 1, text: "Docs", checked: false }],
+      acceptanceCriteria: [{ n: 2, text: "Ships", checked: true }],
+      definitionOfDone: [{ n: 3, text: "Docs", checked: false }],
     });
     expect(slimmed.acceptanceCriteria).toBeUndefined();
     expect(slimmed.definitionOfDone).toBeUndefined();
