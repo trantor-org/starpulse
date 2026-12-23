@@ -277,6 +277,8 @@ _PLAIN: dict[str, str] = {
     "type": _column("type"),
     "kind": _column("kind"),
     "size": _column("size"),
+    "planRevisions": _column("plan_revisions"),
+    "stateTimes": f"json({_column('state_times')})",
     "workable": f"json(CASE WHEN {_column('archived_on')} IS NULL AND ({_UNBLOCKED}) THEN 'true' ELSE 'false' END)",
     "created": iso_sql(_column("created_on")),
     "entered": iso_sql(_column("entered_on")),
