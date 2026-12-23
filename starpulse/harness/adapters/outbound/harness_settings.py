@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.settings import HarnessConfig
-from starpulse.harness.model.harnesses import HarnessError, Harnesses, parse_harnesses
+from starpulse.harness.model.harnesses import HarnessError, Harnesses
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.event_log import EventLog
@@ -58,7 +58,7 @@ class HarnessSettings:
             },
         }
         try:
-            return parse_harnesses(raw)
+            return Harnesses.parse(raw)
         except HarnessError as exc:
             logger.warning("harness settings: the kept config is invalid: %s", exc)
             return self.declared
@@ -82,7 +82,7 @@ class HarnessSettings:
             for harness in harnesses:
                 body = dict(harness)
                 kept["harnesses"][body.pop("name")] = body
-            left = parse_harnesses(kept)
+            left = Harnesses.parse(kept)
             if stands is not None and not left.can_start(chosen := stands()):
                 raise CannotStart(chosen)
             body = left.as_toml()["harnesses"]

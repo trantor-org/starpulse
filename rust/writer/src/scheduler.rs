@@ -8,12 +8,10 @@ use rusqlite::types::Value as Cell;
 use rusqlite::{OptionalExtension, Transaction};
 use serde_json::{Map, Value};
 use starpulse_engine::cell;
+use starpulse_harness::harness::HARNESSES;
 
 use crate::refusal::{Invalid, quoted, repr};
 use crate::writes::{Stop, upsert};
-
-/// The harnesses StarPulse knows, as `starpulse.contracts.store_values.Harness` lists them.
-pub(crate) const HARNESSES: [&str; 2] = ["claude-code", "cursor"];
 
 /// Where Python's `zoneinfo` looks for a zone.
 const ZONE_DIRS: [&str; 4] = [

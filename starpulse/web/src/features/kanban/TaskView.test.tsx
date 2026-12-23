@@ -47,8 +47,10 @@ describe("the task view in read mode", () => {
   });
 
   it("draws Edit and Archive", () => {
-    expect(draw()).toContain("Archive…");
-    expect(draw()).toContain("Edit");
+    const html = draw({ archive: () => {} });
+
+    expect(html).toContain("Archive…");
+    expect(html).toContain("Edit");
   });
 
   it("selects the regression override when the task stores it, else the derived option", () => {
@@ -100,55 +102,10 @@ describe("the task view's columns", () => {
 });
 
 describe("the task view's header", () => {
-  it("lists the Star Map greyed out, not as a link, at phone width", () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query === "(max-width: 900px)",
-      addEventListener() {},
-      removeEventListener() {},
-    }));
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const host = document.body.appendChild(document.createElement("div")),
-      root = createRoot(host);
-    try {
-      act(() => root.render(<TaskView {...props()} />));
-      const entry = [...host.querySelectorAll(".tvhead *")].find((e) => e.textContent === "Open in Star Map ↗")!;
-      expect(entry.tagName).toBe("SPAN");
-      expect(entry.getAttribute("aria-disabled")).toBe("true");
-      expect(host.querySelector('.tvhead a[href="/"]')).toBeNull();
-    } finally {
-      act(() => root.unmount());
-      host.remove();
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("draws the id as its copy button, then lane, Open in Star Map and the actions in one row, with the title below", () => {
+  it("draws the id as its copy button, with the title below the row", () => {
     const head = headOf(draw());
-    const at = (text: string) => head.indexOf(text);
 
-    for (const text of [
-      "TASK-9",
-      ">Ready<",
-      "Open in Star Map ↗",
-      "▶ Start session",
-      "Move to",
-      "Hide task",
-      "Archive…",
-      'aria-label="Close"',
-    ])
-      expect(at(text), text).toBeGreaterThan(-1);
-    const order = [
-      "TASK-9",
-      ">Ready<",
-      "Open in Star Map ↗",
-      "▶ Start session",
-      "Move to",
-      "Hide task",
-      "Archive…",
-      'aria-label="Close"',
-    ].map(at);
-    expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(at('data-field="title"')).toBeGreaterThan(at('aria-label="Close"'));
+    expect(head.indexOf('data-field="title"')).toBeGreaterThan(head.indexOf('aria-label="Close"'));
     expect(head).toMatch(/<button[^>]*class="tid"[^>]*aria-label="Copy TASK-9"[^>]*>TASK-9<\/button>/);
     expect(head).not.toContain("copybtn");
     expect(draw()).not.toContain('class="tvfoot"');
@@ -164,12 +121,12 @@ describe("the task view's header", () => {
   });
 
   it("draws the Move to menu with a row per column the task has a verdict for", () => {
-    const head = headOf(draw());
+    const rail = railOf(draw());
 
-    expect(head).toContain('aria-haspopup="menu"');
-    expect(head.match(/role="menuitem"/g)).toHaveLength(2);
-    expect(head).toContain("no review yet");
-    expect(head).toMatch(/class="mvmenu"[^>]*hidden=""/);
+    expect(rail).toContain('aria-haspopup="menu"');
+    expect(rail.match(/role="menuitem"/g)).toHaveLength(2);
+    expect(rail).toContain("no review yet");
+    expect(rail).toMatch(/class="mvmenu"[^>]*hidden=""/);
   });
 
   it("marks a lane the operator may override ⚠ with the count of rules the move breaks, and keeps ⊘ for a lane nobody may take", () => {
@@ -193,7 +150,7 @@ describe("the task view's header", () => {
       ...warns,
       actors: { operator: { ...warns.actors.operator, warnings: [{ reason: "a", skill: "" }] } },
     };
-    const head = headOf(
+    const rail = railOf(
       draw({
         task: {
           ...task,
@@ -202,9 +159,9 @@ describe("the task view's header", () => {
       }),
     );
 
-    expect(head).toMatch(/class="warn"[^>]*><span class="g">⚠<\/span>[^<]*<span class="n">· breaks 2 rules<\/span>/);
-    expect(head).toContain("· breaks 1 rule<");
-    expect(head).toMatch(/class="guard"[^>]*title="no writer"[^>]*><span class="g">⊘<\/span>/);
+    expect(rail).toMatch(/class="warn"[^>]*><span class="g">⚠<\/span>[^<]*<span class="n">· breaks 2 rules<\/span>/);
+    expect(rail).toContain("· breaks 1 rule<");
+    expect(rail).toMatch(/class="guard"[^>]*title="no writer"[^>]*><span class="g">⊘<\/span>/);
   });
 
   it("moves the task on the menu's Enter and closes the menu on Escape without closing the task", () => {
@@ -341,7 +298,7 @@ describe("the task view's right rail", () => {
 
   it("draws the lane and the time in it under Status, and leaves the time out when the board gave none", () => {
     expect(rows(draw(), "Status")).toMatch(
-      /class="tvlane sm" data-lane="ready" data-role="ready"><i><\/i>Ready<\/span><span class="k">for 5m<\/span>/,
+      /<button[^>]*data-lane="ready" data-role="ready"[^>]*><i><\/i>Ready<\/button>.*<\/div><span class="k">for 5m<\/span>/,
     );
     expect(rows(draw({ task: { ...task, entered: 0 } }), "Status")).not.toContain("for ");
   });
@@ -423,7 +380,7 @@ describe("the task view's right rail", () => {
 
     expect(html.indexOf("Depends on")).toBeLessThan(html.indexOf("Holds"));
     expect(html).toMatch(
-      /<button class="dep"><span class="id">TASK-1<\/span><span class="tt">title TASK-1<\/span><span class="tvlane sm" data-lane="done" data-role="done"><i><\/i>Done<\/span><\/button>/,
+      /<button class="dep"><span class="id">TASK-1<\/span><span class="tt">title TASK-1<\/span><span class="tvlane" data-lane="done" data-role="done"><i><\/i>Done<\/span><\/button>/,
     );
     expect(html).toContain("TASK-101");
   });
@@ -924,7 +881,7 @@ describe("the Move to menu under a moving pointer", () => {
       ),
     );
     try {
-      act(() => host.querySelector<HTMLButtonElement>('.mv button[aria-haspopup="menu"]')!.click());
+      act(() => host.querySelector<HTMLButtonElement>(".lanebtn")!.click());
       const rows = [...host.querySelectorAll<HTMLElement>('.mvmenu [role="menuitem"]')];
       const move = (row: HTMLElement) =>
         act(() => void row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })));

@@ -21,7 +21,6 @@ if TYPE_CHECKING:
         Harnesses,
         Tier,
         load_harnesses,
-        parse_harnesses,
     )
 
 #: Each name and the module that defines it. They load on first use, so importing one submodule of the context does not
@@ -32,7 +31,6 @@ _EXPORTS = {
     "Harnesses": ("starpulse.harness.model.harnesses", "Harnesses"),
     "Tier": ("starpulse.harness.model.harnesses", "Tier"),
     "load_harnesses": ("starpulse.harness.model.harnesses", "load_harnesses"),
-    "parse_harnesses": ("starpulse.harness.model.harnesses", "parse_harnesses"),
     "ASSISTANT_RESPONSE": ("starpulse.harness.adapters.inbound.otlp", "ASSISTANT_RESPONSE"),
     "BRANCH": ("starpulse.harness.adapters.inbound.otlp", "BRANCH"),
     "SKILL_ACTIVATED": ("starpulse.harness.adapters.inbound.otlp", "SKILL_ACTIVATED"),
@@ -57,7 +55,6 @@ __all__ = [
     "Tier",
     "load_harnesses",
     "parse",
-    "parse_harnesses",
     "paths",
     "receiver",
 ]

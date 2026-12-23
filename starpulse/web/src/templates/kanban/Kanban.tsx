@@ -50,6 +50,7 @@ import {
   modelsOf,
   offBoardTask,
   pageBuild,
+  FreezeDialog,
   postFreeze,
   recordOf,
   runsOn,
@@ -772,6 +773,7 @@ function Modal({
   hide,
   archive,
   freeze,
+  unfreeze,
   starMap,
   move,
   start,
@@ -793,7 +795,8 @@ function Modal({
   open: (id: string) => void;
   hide: () => void;
   archive: () => void;
-  freeze: (reason: string | null) => void;
+  freeze: () => void;
+  unfreeze: () => void;
   starMap: () => void;
   move: (to: string) => void;
   start: () => void;
@@ -917,6 +920,7 @@ function Modal({
       hide={hide}
       archive={archive}
       freeze={freeze}
+      unfreeze={unfreeze}
       starMap={starMap}
       move={move}
       start={start}
@@ -1325,6 +1329,7 @@ function KanbanView({
   const [edited, setEdited] = useState<Record<string, { record: TaskRecord; source: KanbanTask[] }>>({});
   // an archived card leaves its column at once; the next snapshot agrees
   const [archiveTask, setArchiving] = useState<KanbanTask | null>(null);
+  const [freezeTask, setFreezing] = useState<KanbanTask | null>(null);
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [toast, setToast] = useState<{ text: string; sub: string } | null>(null);
   const moved = useSyncExternalStore(moves.subscribe, moves.get);
@@ -1684,14 +1689,12 @@ function KanbanView({
             setOpen(null);
           }}
           archive={() => setArchiving(task)}
-          freeze={(reason) =>
-            void postFreeze(task.id, reason).then((r) =>
+          freeze={() => setFreezing(task)}
+          unfreeze={() =>
+            void postFreeze(task.id, null).then((r) =>
               setToast(
                 r.ok
-                  ? {
-                      text: `${task.id} ${reason === null ? "unfreeze" : "freeze"} requested`,
-                      sub: "the task actor applies it",
-                    }
+                  ? { text: `${task.id} unfreeze requested`, sub: "the task actor applies it" }
                   : { text: `${task.id} not changed`, sub: r.reason },
               ),
             )
@@ -2076,6 +2079,18 @@ function KanbanView({
               text: `${archiveTask.id} archived`,
               sub: reason ? "reason saved as a task comment" : "no reason given",
             });
+          }}
+        />
+      )}
+      {active && freezeTask && (
+        <FreezeDialog
+          key={`freeze-${freezeTask.id}`}
+          task={freezeTask}
+          lane={hud.names[freezeTask.lane] ?? freezeTask.lane}
+          close={() => setFreezing(null)}
+          frozen={() => {
+            setFreezing(null);
+            setToast({ text: `${freezeTask.id} freeze requested`, sub: "the task actor applies it" });
           }}
         />
       )}

@@ -5,14 +5,16 @@ harness-agnostic. This file says, per harness, whether it can start a session, t
 which tiers take an effort. Callers that start a session resolve the two here; the server hands the page `as_json()`.
 """
 
+import json
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from starpulse.contracts.harness import Harness as HarnessName
+# lazy: an editable install finds this module only with the checkout on the path, which `python -I` drops
+lazy import _starpulse_harness
 
-__all__ = ["Harness", "HarnessError", "Harnesses", "Tier", "load_harnesses", "parse_harnesses"]
+__all__ = ["Harness", "HarnessError", "Harnesses", "Tier", "load_harnesses"]
 
 
 class HarnessError(ValueError):
@@ -28,6 +30,10 @@ class Tier:
     """Optional per-effort model ids; when set, every effort must be named. Empty means use `model` for each."""
     run_efforts: dict[str, str] = field(default_factory=dict)
     """Optional per-effort session effort; when set, every effort must be named. Empty means run at the board effort."""
+
+    @classmethod
+    def of(cls, spec: dict[str, Any]) -> Tier:
+        return cls(spec["model"], tuple(spec["efforts"]), spec["models"] or {}, spec["run_efforts"] or {})
 
     def model_for(self, effort: str | None) -> str:
         """The model this effort runs: `models[effort]` when present, else `model`."""
@@ -70,6 +76,26 @@ class Harnesses:
     tiers: tuple[str, ...]
     harnesses: dict[str, Harness]
 
+    @classmethod
+    def parse(cls, raw: dict[str, Any]) -> Harnesses:
+        """The harnesses a config in the harness file's shape declares, or a `HarnessError` naming what is wrong."""
+        try:
+            # a TOML date crosses as its text, which the rule judges like any other value
+            config = json.loads(_starpulse_harness.parse(json.dumps(raw, default=str)))
+        except ValueError as exc:
+            raise HarnessError(str(exc)) from None
+        harnesses = {
+            row["harness"]: Harness(
+                row["harness"],
+                row["label"],
+                row["sessions"],
+                row["reason"],
+                {name: Tier.of(spec) for name, spec in row["tiers"].items()},
+            )
+            for row in config["harnesses"]
+        }
+        return cls(tuple(config["tiers"]), harnesses)
+
     def offered(self) -> frozenset[tuple[str, str | None]]:
         """Every `(tier, effort)` some harness offers."""
         return frozenset(agent for each in self.harnesses.values() for agent in each.agents())
@@ -95,7 +121,7 @@ class Harnesses:
         }
 
     def as_toml(self) -> dict[str, Any]:
-        """The config as the harness file holds it, which `parse_harnesses` reads back."""
+        """The config as the harness file holds it, which `parse` reads back."""
         body = self.as_json()
         return {
             "tiers": body["tiers"],
@@ -103,65 +129,6 @@ class Harnesses:
         }
 
 
-def _names(value: object) -> tuple[str, ...] | None:
-    ok = isinstance(value, list) and all(isinstance(item, str) and item for item in value)
-    return tuple(value) if ok else None  # pyright: ignore[reportArgumentType]
-
-
-def _known(name: object) -> str:
-    try:
-        return HarnessName(name).value
-    except ValueError:
-        raise HarnessError(f"harness {name!r} is not one of {', '.join(HarnessName)}") from None
-
-
-def _harness(name: str, raw: dict[str, Any], tiers: tuple[str, ...]) -> Harness:
-    sessions, reason = raw.get("sessions"), raw.get("reason")
-    if not sessions and not (isinstance(reason, str) and reason):
-        raise HarnessError(f"harness {name} cannot start a session, so it needs a reason")
-    declared = raw.get("tiers", {})
-    if tuple(declared) != tiers:
-        raise HarnessError(
-            f"harness {name} must define the tiers {', '.join(tiers)}, not {', '.join(declared) or 'none'}"
-        )
-    parsed = {}
-    for tier, spec in declared.items():
-        if not spec.get("model"):
-            raise HarnessError(f"harness {name} tier {tier} needs a model")
-        efforts = _names(spec.get("efforts", []))
-        if efforts is None:
-            raise HarnessError(f"harness {name} tier {tier} efforts must be a list of names")
-        models = _per_effort(name, tier, "models", spec.get("models"), efforts)
-        run_efforts = _per_effort(name, tier, "run_efforts", spec.get("run_efforts"), efforts)
-        parsed[tier] = Tier(spec["model"], efforts, models, run_efforts)
-    return Harness(name, raw.get("label", name), bool(sessions), reason, parsed)
-
-
-def _per_effort(harness: str, tier: str, key: str, raw: object, efforts: tuple[str, ...]) -> dict[str, str]:
-    """A per-effort table (`models` or `run_efforts`), or empty when the tier declares none."""
-    if raw is None:
-        return {}
-    if not isinstance(raw, dict) or not all(
-        isinstance(k, str) and isinstance(v, str) and k and v for k, v in raw.items()
-    ):
-        raise HarnessError(f"harness {harness} tier {tier} {key} must be a table of effort = name")
-    named = tuple(raw)
-    if set(named) != set(efforts):
-        raise HarnessError(
-            f"harness {harness} tier {tier} {key} must name each effort "
-            f"{', '.join(efforts) or 'none'}, not {', '.join(named) or 'none'}"
-        )
-    return {effort: raw[effort] for effort in efforts}
-
-
 def load_harnesses(path: Path) -> Harnesses:
     """The harnesses `path` declares, or a `HarnessError` naming what is wrong."""
-    return parse_harnesses(tomllib.loads(path.read_text()))
-
-
-def parse_harnesses(raw: dict[str, Any]) -> Harnesses:
-    """The harnesses a config in the harness file's shape declares, or a `HarnessError` naming what is wrong."""
-    if not (tiers := _names(raw.get("tiers"))):
-        raise HarnessError("tiers must be a non-empty list of names")
-    harnesses = {_known(name): _harness(name, spec, tiers) for name, spec in raw.get("harnesses", {}).items()}
-    return Harnesses(tiers, harnesses)
+    return Harnesses.parse(tomllib.loads(path.read_text()))

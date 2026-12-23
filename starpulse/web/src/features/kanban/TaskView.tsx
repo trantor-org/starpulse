@@ -6,6 +6,7 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  type ButtonHTMLAttributes,
   type MouseEvent,
   type ReactNode,
 } from "react";
@@ -40,11 +41,13 @@ import {
   fetchRecord,
   labelRuleError,
   menuKey,
+  MERGE_LABEL,
   metCount,
   onScrim,
   postComment,
   recordOf,
   saveSection,
+  saveTask,
   sessionOf,
   setArea,
   taskActivity,
@@ -100,8 +103,10 @@ export interface TaskViewProps {
   move: (to: string) => void;
   start: () => void;
   archive?: () => void;
-  /** Ask the task actor to freeze the task for a reason, or unfreeze it with `null`; absent where the page cannot write. */
-  freeze?: (reason: string | null) => void;
+  /** Open the dialog that asks why to freeze the task; absent where the page cannot write. */
+  freeze?: () => void;
+  /** Ask the task actor to unfreeze the task at once. */
+  unfreeze?: () => void;
   onSaved?: (record: TaskRecord, changed: TaskField[]) => void;
   /** The section whose editor starts open: a deterministic entry state for the self-contained preview and static render tests. */
   initialEditing?: Section;
@@ -206,18 +211,8 @@ const ChipList = ({ values }: { values: string[] }) =>
     <span className="k">—</span>
   );
 
-const LanePill = ({
-  lane,
-  role,
-  name,
-  small = false,
-}: {
-  lane: string;
-  role?: string;
-  name: string;
-  small?: boolean;
-}) => (
-  <span className={`tvlane${small ? " sm" : ""}`} data-lane={lane} data-role={role}>
+const LanePill = ({ lane, role, name }: { lane: string; role?: string; name: string }) => (
+  <span className="tvlane" data-lane={lane} data-role={role}>
     <i />
     {name}
   </span>
@@ -534,7 +529,7 @@ function OffBoardDep({
       <div className="dep off">
         <span className="id">{id}</span>
         <span className="tt">{record?.title}</span>
-        <LanePill lane="archived" role={roleOf(roles, "archived")} name="Archived" small />
+        <LanePill lane="archived" role={roleOf(roles, "archived")} name="Archived" />
       </div>
     );
   return (
@@ -567,7 +562,7 @@ function DepRows({
           {r.owner && "⚡ "}
           {r.title}
         </span>
-        <LanePill lane={r.lane} role={roleOf(roles, r.lane)} name={names[r.lane] ?? r.lane} small />
+        <LanePill lane={r.lane} role={roleOf(roles, r.lane)} name={names[r.lane] ?? r.lane} />
       </button>
     ),
   );
@@ -682,21 +677,43 @@ const STACKED = "(max-width: 1100px)";
 
 const SHUT: MenuState = { open: false, on: -1 };
 
-function MoveMenu({
-  items,
-  disabled,
-  move,
+interface MenuRow {
+  key: string;
+  body: ReactNode;
+  className?: string;
+  title?: string;
+  run: () => void;
+}
+
+/** A button and the menu under it: the arrow keys open it and step, Enter picks, and Escape or a press elsewhere closes the menu alone. */
+function Menu({
+  className,
+  heading,
+  rows,
+  disabled = false,
+  button,
+  children,
 }: {
-  items: { to: string; text: string; allowed: boolean; reason: string; breaks: number }[];
-  disabled: boolean;
-  move: (to: string) => void;
+  className: string;
+  heading?: string;
+  rows: MenuRow[];
+  disabled?: boolean;
+  button: ButtonHTMLAttributes<HTMLButtonElement> & { [data: `data-${string}`]: string | undefined };
+  children: ReactNode;
 }) {
   const [menu, setMenu] = useState<MenuState>(SHUT);
-  const enabled = items.map(() => !disabled);
+  const root = useRef<HTMLDivElement>(null);
+  const enabled = rows.map(() => !disabled);
   const pick = (i: number) => {
     setMenu(SHUT);
-    move(items[i].to);
+    rows[i].run();
   };
+  useEffect(() => {
+    if (!menu.open) return;
+    const onDown = (e: Event) => !root.current?.contains(e.target as Node) && setMenu(SHUT);
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [menu.open]);
   const onKeyDown = (e: React.KeyboardEvent) => {
     const step = menuKey(menu, e.key, enabled);
     if (!step.handled && step.state === menu) return;
@@ -708,44 +725,66 @@ function MoveMenu({
     if (step.pick !== null) pick(step.pick);
   };
   return (
-    <div className="mv" onKeyDown={onKeyDown}>
-      <div className="mvmenu" role="menu" hidden={!menu.open}>
-        {items.map((it, i) => (
+    <div ref={root} className="mv" onKeyDown={onKeyDown}>
+      <button
+        type="button"
+        {...button}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        disabled={disabled || !rows.length}
+        onClick={() => setMenu(menu.open ? SHUT : { open: true, on: 0 })}
+      >
+        {children}
+      </button>
+      {/* the button keeps the focus while the pointer picks, so the arrow keys still work and a dialog a row opens gives the focus back to it */}
+      <div className={className} role="menu" hidden={!menu.open} onMouseDown={(e) => e.preventDefault()}>
+        {heading && <div className="lb">{heading}</div>}
+        {rows.map((it, i) => (
           <div
-            key={it.to}
+            key={it.key}
             role="menuitem"
-            className={`${!it.allowed ? "guard" : it.breaks ? "warn" : "ok"}${i === menu.on ? " on" : ""}`}
+            className={[it.className, i === menu.on && "on"].filter(Boolean).join(" ")}
             aria-disabled={disabled}
-            title={it.allowed ? undefined : it.reason}
+            title={it.title}
             onMouseMove={() => setMenu((m) => (m.open && m.on === i ? m : { open: true, on: i }))}
             onClick={(e) => {
               e.stopPropagation();
               if (!disabled) pick(i);
             }}
           >
-            <span className="g">{!it.allowed ? "⊘" : it.breaks ? "⚠" : "→"}</span>
-            {it.text}
-            {it.breaks > 0 && (
-              <span className="n">
-                · breaks {it.breaks} {it.breaks === 1 ? "rule" : "rules"}
-              </span>
-            )}
+            {it.body}
           </div>
         ))}
       </div>
-      <button
-        className="mvbtn"
-        aria-haspopup="menu"
-        aria-expanded={menu.open}
-        disabled={disabled || !items.length}
-        title={disabled ? "Finish editing before moving this task" : items.length ? undefined : "no moves from here"}
-        onClick={() => setMenu(menu.open ? SHUT : { open: true, on: 0 })}
-      >
-        Move to
-      </button>
     </div>
   );
 }
+
+interface Offer {
+  to: string;
+  text: string;
+  allowed: boolean;
+  reason: string;
+  breaks: number;
+}
+
+const moveRow = (it: Offer, move: (to: string) => void): MenuRow => ({
+  key: it.to,
+  className: !it.allowed ? "guard" : it.breaks ? "warn" : "ok",
+  title: it.allowed ? undefined : it.reason,
+  run: () => move(it.to),
+  body: (
+    <>
+      <span className="g">{!it.allowed ? "⊘" : it.breaks ? "⚠" : "→"}</span>
+      {it.text}
+      {it.breaks > 0 && (
+        <span className="n">
+          · breaks {it.breaks} {it.breaks === 1 ? "rule" : "rules"}
+        </span>
+      )}
+    </>
+  ),
+});
 
 const fromSnapshot = (task: KanbanTask): TaskRecord => ({
   title: task.title,
@@ -907,8 +946,9 @@ export function TaskView(p: TaskViewProps) {
       if (action === "save") save();
       else cancel();
     };
-    addEventListener("keydown", onKey, true);
-    return () => removeEventListener("keydown", onKey, true);
+    // on the document, so a dialog opened over the open editor, which listens on the window, hears its keys first
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [cancel, editing, save]);
   useEffect(() => {
     if (!toast) return;
@@ -968,9 +1008,32 @@ export function TaskView(p: TaskViewProps) {
   const startVisible = startLane(p.task, roles) && !p.claiming;
   const working = roles.working ? p.task.moves[roles.working] : undefined;
   const unavailable = p.saving || writing;
+  const flagged = base.labels.includes(MERGE_LABEL);
+  const [flagging, setFlagging] = useState(false);
+  const refusal = useRef<HTMLDivElement>(null);
+  /** Ask for the merge, or take the request back: its own write of the labels alone, so an edit in progress stays open with what was typed. */
+  const toggleMerge = async () => {
+    if (unavailable || !canEdit) return;
+    const toggled = (labels: string[]) =>
+      flagged ? labels.filter((label) => label !== MERGE_LABEL) : [...new Set([...labels, MERGE_LABEL])];
+    const next = { ...base, labels: toggled(base.labels) };
+    setWriting(true);
+    setFlagging(true);
+    setWriteRefusal(null);
+    const result = await saveTask(p.task.id, base, next, {});
+    setWriting(false);
+    setFlagging(false);
+    if (result.ok) {
+      setBase(next);
+      setDraft((record) => ({ ...record, labels: toggled(record.labels) }));
+      p.onSaved?.(next, result.changed);
+    } else if ("reason" in result) {
+      setWriteRefusal({ reason: result.reason, skill: result.skill });
+      // where the columns stack the refusal is drawn under the whole rail, out of view of the button
+      requestAnimationFrame(() => refusal.current?.scrollIntoView({ block: "nearest" }));
+    }
+  };
   const [copied, setCopied] = useState(false);
-  const [freezing, setFreezing] = useState(false);
-  const [freezeWhy, setFreezeWhy] = useState("");
   const copy = () =>
     void copyToClipboard(p.task.id).then((ok) => {
       if (!ok) return;
@@ -1131,15 +1194,71 @@ export function TaskView(p: TaskViewProps) {
     </button>
   );
 
+  /** The lane's own action: Start session in Ready, Merge when ready in Review, none in any other lane. */
+  const action = startVisible ? (
+    <button
+      className="startbtn"
+      disabled={!startable(p.task, roles) || unavailable}
+      title={startable(p.task, roles) ? undefined : working?.reason}
+      onClick={p.start}
+    >
+      ▶ Start session
+    </button>
+  ) : (
+    p.task.lane === roles.review && (
+      // aria-disabled, not disabled, so the button keeps the focus while its save runs
+      <button
+        type="button"
+        className="startbtn"
+        aria-pressed={flagged}
+        aria-disabled={unavailable || !canEdit}
+        onClick={() => void toggleMerge()}
+      >
+        {flagged && "✓ "}Merge when ready
+      </button>
+    )
+  );
+  const more: MenuRow[] = [
+    { key: "hide", body: "Hide task", run: p.hide },
+    ...(p.task.frozen
+      ? p.unfreeze
+        ? [{ key: "unfreeze", body: "Unfreeze", className: "ice", run: p.unfreeze }]
+        : []
+      : p.freeze
+        ? [{ key: "freeze", body: "Freeze…", className: "ice", run: p.freeze }]
+        : []),
+    ...(p.archive ? [{ key: "archive", body: "Archive…", className: "danger", run: p.archive }] : []),
+  ];
+
   const rail = (
     <div key="rail" className="tvcol tvrail">
       {p.refusal}
       {p.startNote}
       <RailSection name="Status">
         <div className="row">
-          <LanePill lane={p.task.lane} role={roleOf(roles, p.task.lane)} name={p.lane} small />
+          <Menu
+            className="mvmenu"
+            heading="Move to"
+            rows={offered.map((it) => moveRow(it, p.move))}
+            disabled={unavailable}
+            button={{
+              className: "lanebtn",
+              "data-lane": p.task.lane,
+              "data-role": roleOf(roles, p.task.lane),
+              "aria-label": `${p.lane}, move to another lane`,
+              title: unavailable
+                ? "Finish editing before moving this task"
+                : offered.length
+                  ? undefined
+                  : "no moves from here",
+            }}
+          >
+            <i />
+            {p.lane}
+          </Menu>
           {p.task.entered > 0 && <span className="k">{`for ${ago(p.now - p.task.entered)}`}</span>}
         </div>
+        {p.task.frozen && <div className="frozenote">❄ {frozenNote(p.task.frozen)}</div>}
         {p.stack && (
           <table className="props">
             <tbody>
@@ -1357,88 +1476,36 @@ export function TaskView(p: TaskViewProps) {
         >
           <div className="tvhead">
             <div className="tvmeta">
-              {/* as wide as the id or "Copied", whichever is longer, so copying moves nothing after it */}
-              <button
-                type="button"
-                className={`tid${copied ? " ok" : ""}`}
-                style={{ minWidth: `calc(${Math.max(p.task.id.length, "Copied".length)} * (1ch + .02em))` }}
-                title={`Copy ${p.task.id}`}
-                aria-label={`Copy ${p.task.id}`}
-                onClick={copy}
-              >
-                {copied ? "Copied" : p.task.id}
-              </button>
-              <LanePill lane={p.task.lane} role={roleOf(roles, p.task.lane)} name={p.lane} />
-              {p.saving && <span className="k">saving</span>}
-              {p.task.frozen && <span className="frozenote">❄ {frozenNote(p.task.frozen)}</span>}
-              {phone ? (
-                <span className="off" aria-disabled="true" title="Star Map is desktop-only">
-                  Open in Star Map ↗
-                </span>
-              ) : (
-                <a
-                  href="/"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    p.starMap();
-                  }}
+              <div className="ident">
+                {/* as wide as the id or "Copied", whichever is longer, so copying moves nothing after it */}
+                <button
+                  type="button"
+                  className={`tid${copied ? " ok" : ""}`}
+                  style={{ minWidth: `calc(${Math.max(p.task.id.length, "Copied".length)} * (1ch + .02em))` }}
+                  title={`Copy ${p.task.id}`}
+                  aria-label={`Copy ${p.task.id}`}
+                  onClick={copy}
                 >
-                  Open in Star Map ↗
-                </a>
-              )}
-              <div className="acts">
-                {startVisible && (
-                  <button
-                    className="startbtn"
-                    disabled={!startable(p.task, roles) || unavailable}
-                    title={startable(p.task, roles) ? undefined : working?.reason}
-                    onClick={p.start}
+                  {copied ? "Copied" : p.task.id}
+                </button>
+                {(p.saving || flagging) && <span className="k">saving</span>}
+                {!phone && (
+                  <a
+                    href="/"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      p.starMap();
+                    }}
                   >
-                    ▶ Start session
-                  </button>
+                    Open in Star Map ↗
+                  </a>
                 )}
-                <MoveMenu items={offered} disabled={unavailable} move={p.move} />
-                <button className="hidebtn" onClick={p.hide}>
-                  Hide task
-                </button>
-                {p.freeze &&
-                  (p.task.frozen ? (
-                    <button className="frzbtn" onClick={() => p.freeze!(null)}>
-                      Unfreeze
-                    </button>
-                  ) : freezing ? (
-                    <form
-                      className="frzform"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        p.freeze!(freezeWhy.trim());
-                        setFreezing(false);
-                        setFreezeWhy("");
-                      }}
-                    >
-                      <input
-                        type="text"
-                        value={freezeWhy}
-                        placeholder="Why freeze it?"
-                        aria-label="Reason for freezing"
-                        autoFocus
-                        onChange={(e) => setFreezeWhy(e.currentTarget.value)}
-                      />
-                      <button type="submit" className="frzbtn" disabled={!freezeWhy.trim()}>
-                        Freeze
-                      </button>
-                      <button type="button" className="frzbtn" onClick={() => setFreezing(false)}>
-                        Cancel
-                      </button>
-                    </form>
-                  ) : (
-                    <button className="frzbtn" onClick={() => setFreezing(true)}>
-                      Freeze…
-                    </button>
-                  ))}
-                <button className="archbtn" onClick={p.archive}>
-                  Archive…
-                </button>
+              </div>
+              <div className="acts">
+                {!phone && action}
+                <Menu className="moremenu" rows={more} button={{ className: "dots", "aria-label": "More actions" }}>
+                  ⋯
+                </Menu>
                 <button className="tvx" onClick={p.close} aria-label="Close">
                   ✕
                 </button>
@@ -1456,25 +1523,26 @@ export function TaskView(p: TaskViewProps) {
               {pen("title")}
               {editing === "title" && bar}
             </div>
+            {phone && action && <div className="mainrow">{action}</div>}
           </div>
           {p.readNote && <div className="tvnote">{p.readNote}</div>}
           <div className="tvbody">
             {stacked && rail}
             <div key="left" className="tvcol tvleft">
+              {writeRefusal && (
+                <div ref={refusal} className="editrefusal" role="alert">
+                  <b>Save refused.</b> {writeRefusal.reason}
+                  {writeRefusal.skill && (
+                    <div>
+                      Required skill: <code>{writeRefusal.skill}</code>
+                    </div>
+                  )}
+                </div>
+              )}
               {readDoc ? (
                 <DocReader link={readDoc} milestone={milestone} back={() => setReading(null)} open={p.open} />
               ) : (
                 <>
-                  {writeRefusal && (
-                    <div className="editrefusal">
-                      <b>Save refused.</b> {writeRefusal.reason}
-                      {writeRefusal.skill && (
-                        <div>
-                          Required skill: <code>{writeRefusal.skill}</code>
-                        </div>
-                      )}
-                    </div>
-                  )}
                   {p.record
                     ? sec(
                         "description",

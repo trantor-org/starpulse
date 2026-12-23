@@ -1,0 +1,18 @@
+[package]
+name = "starpulse-harness-verdicts"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Harness's settings rule as a Python module, for Python's config parsing.
+[lib]
+name = "_starpulse_harness"
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py315"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+starpulse-harness = { path = "../write_rules" }

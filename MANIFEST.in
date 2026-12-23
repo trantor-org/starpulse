@@ -12,6 +12,10 @@ include starpulse/contracts/verdicts/Cargo.toml
 graft starpulse/contracts/verdicts/src
 include starpulse/contracts/write_rules/Cargo.toml
 graft starpulse/contracts/write_rules/src
+include starpulse/harness/verdicts/Cargo.toml
+graft starpulse/harness/verdicts/src
+include starpulse/harness/write_rules/Cargo.toml
+graft starpulse/harness/write_rules/src
 include starpulse/history/extension/Cargo.toml
 graft starpulse/history/extension/src
 include starpulse/history/write_rules/Cargo.toml

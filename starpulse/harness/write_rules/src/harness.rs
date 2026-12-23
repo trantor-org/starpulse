@@ -1,17 +1,35 @@
-//! The harness config, one row per harness: the twin of `parse_harnesses` in `starpulse/harness/model/harnesses.py` and
-//! of `HarnessSettings` beside it.
+//! The harness config, one row per harness: what a config must say, and the change of the kept one that
+//! `HarnessSettings` asks for.
 
 use std::collections::HashMap;
 
 use rusqlite::Transaction;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
+use starpulse_engine::refusal::{Invalid, quoted, truthy};
+use starpulse_engine::{Stop, from_text, to_text};
 use uuid::Uuid;
 
-use crate::refusal::{Invalid, quoted, truthy};
-use crate::scheduler::{self, HARNESSES};
-use crate::writes::{Stop, from_text, to_text};
+/// The harnesses StarPulse knows, as `starpulse.contracts.harness.Harness` lists them.
+pub const HARNESSES: [&str; 2] = ["claude-code", "cursor"];
+
+/// A config that parses: the tiers in order and one row per harness.
+#[derive(Serialize)]
+pub struct Config {
+    tiers: Vec<String>,
+    harnesses: Vec<Row>,
+}
+
+impl Config {
+    fn starts(&self, name: &str) -> bool {
+        self.harnesses
+            .iter()
+            .any(|row| row.harness == name && row.sessions)
+    }
+}
 
 /// One harness of a config that parses.
+#[derive(Serialize)]
 struct Row {
     harness: String,
     label: String,
@@ -125,19 +143,21 @@ fn row(name: &str, raw: &Value, tiers: &[&str]) -> Result<Row, String> {
     })
 }
 
-/// The rows a config in the harness file's shape declares, or what is wrong with it.
-fn parse(raw: &Value) -> Result<Vec<Row>, String> {
+/// The config a document in the harness file's shape declares, or what is wrong with it.
+pub fn parse(raw: &Value) -> Result<Config, String> {
     let tiers = raw
         .get("tiers")
         .and_then(names)
         .filter(|tiers| !tiers.is_empty())
         .ok_or("tiers must be a non-empty list of names")?;
     let none = Map::new();
-    let harnesses = raw
-        .get("harnesses")
-        .and_then(Value::as_object)
-        .unwrap_or(&none);
-    harnesses
+    let harnesses = match raw.get("harnesses") {
+        None => &none,
+        Some(value) => value
+            .as_object()
+            .ok_or("harnesses must be a table of harness = settings")?,
+    };
+    let rows: Result<Vec<Row>, String> = harnesses
         .iter()
         .map(|(name, spec)| {
             if !HARNESSES.contains(&name.as_str()) {
@@ -149,7 +169,11 @@ fn parse(raw: &Value) -> Result<Vec<Row>, String> {
             }
             row(name, spec, &tiers)
         })
-        .collect()
+        .collect();
+    Ok(Config {
+        tiers: tiers.iter().map(|&tier| tier.to_owned()).collect(),
+        harnesses: rows?,
+    })
 }
 
 /// The rows kept, in the harness file's shape; `None` while none is.
@@ -196,33 +220,28 @@ fn current(transaction: &Transaction, declared: &Value) -> rusqlite::Result<Valu
         .unwrap_or_else(|| declared.clone()))
 }
 
-fn starts(rows: &[Row], name: &str) -> bool {
-    rows.iter().any(|row| row.harness == name && row.sessions)
-}
-
 /// Whether a session can start on `name` under the config in force.
-pub(crate) fn can_start(
+pub fn can_start(
     transaction: &Transaction,
     declared: &Value,
     name: &str,
 ) -> rusqlite::Result<bool> {
     let current = current(transaction, declared)?;
-    Ok(parse(&current).is_ok_and(|rows| starts(&rows, name)))
+    Ok(parse(&current).is_ok_and(|config| config.starts(name)))
 }
 
 /// A change of the config in force: the tiers and each harness named replace its own, and the rest stand.
-pub(crate) struct Patch<'a> {
+pub struct Patch<'a> {
     pub tiers: Option<&'a Vec<Value>>,
     pub harnesses: &'a [Map<String, Value>],
+    /// The harness the scheduler is left on, when it must be one that can start sessions.
     pub selected: Option<&'a str>,
-    /// Whether the harness the scheduler is left on must be one that can start sessions.
-    pub judge_selected: bool,
     /// The config the file declares, which holds while none is kept.
     pub declared: &'a Value,
 }
 
 /// Keep the config `patch` leaves, when it parses and leaves the scheduler on a harness that starts sessions.
-pub(crate) fn patch(transaction: &Transaction, patch: &Patch) -> Result<(), Stop> {
+pub fn patch(transaction: &Transaction, patch: &Patch) -> Result<(), Stop> {
     let mut config = current(transaction, patch.declared)?;
     if let Some(tiers) = patch.tiers {
         config["tiers"] = Value::from(tiers.clone());
@@ -235,21 +254,17 @@ pub(crate) fn patch(transaction: &Transaction, patch: &Patch) -> Result<(), Stop
             .ok_or_else(|| Stop::Malformed("a harness has no name".to_owned()))?;
         config["harnesses"][name] = Value::Object(body);
     }
-    let rows = parse(&config).map_err(Invalid::setting)?;
-    if patch.judge_selected {
-        let chosen = match patch.selected {
-            Some(chosen) => chosen.to_owned(),
-            None => scheduler::selected(transaction)?,
-        };
-        if !starts(&rows, &chosen) {
-            let error = format!(
-                "the selected harness must be one that can start sessions, not {}",
-                quoted(&chosen)
-            );
-            let mut invalid = Invalid::new("selected_cannot_start", error);
-            invalid.chosen = Some(chosen);
-            return Err(invalid.into());
-        }
+    let parsed = parse(&config).map_err(Invalid::setting)?;
+    if let Some(chosen) = patch.selected
+        && !parsed.starts(chosen)
+    {
+        let error = format!(
+            "the selected harness must be one that can start sessions, not {}",
+            quoted(chosen)
+        );
+        let mut invalid = Invalid::new("selected_cannot_start", error);
+        invalid.chosen = Some(chosen.to_owned());
+        return Err(invalid.into());
     }
     // the rows are made again, so they read back in the order given; a harness already kept keeps its id
     let held = ids(transaction)?;
@@ -257,7 +272,7 @@ pub(crate) fn patch(transaction: &Transaction, patch: &Patch) -> Result<(), Stop
     let mut insert = transaction.prepare(
         "INSERT INTO harness_config (id, harness, label, sessions, reason, tiers) VALUES (?, ?, ?, ?, ?, ?)",
     )?;
-    for row in &rows {
+    for row in &parsed.harnesses {
         let id = held.get(&row.harness).cloned();
         insert.execute((
             id.unwrap_or_else(|| Uuid::now_v7().to_string()),

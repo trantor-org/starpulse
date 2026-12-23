@@ -1,0 +1,3 @@
+# The Rust extension's interface (starpulse/harness/verdicts/src/lib.rs), for the type checker: the module ships compiled.
+
+def parse(raw: str) -> str: ...
