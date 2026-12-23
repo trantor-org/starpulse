@@ -193,7 +193,8 @@ def _remapped(row: Row, event: StoredEvent) -> None:
 
 def note(event: StoredEvent) -> dict[str, Any]:
     """The comment a `CommentAdded` adds."""
-    return {"at": utc(event.at), "actor": event.actor, "text": event.payload["text"]}
+    kept = {"park_note": True} if event.payload.get("parkNote") else {}
+    return {"at": utc(event.at), "actor": event.actor, "text": event.payload["text"], **kept}
 
 
 def _comment(row: Row, event: StoredEvent) -> None:

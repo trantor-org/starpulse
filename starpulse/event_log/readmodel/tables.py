@@ -239,6 +239,8 @@ comments = Table(
     #: The stamp an imported comment carried from its task file; None for a comment that carried none.
     Column("created", String),
     UniqueConstraint("task_id", "n"),
+    #: Whether it is where a park left the work and its next step.
+    Column("park_note", Boolean, nullable=False, server_default=false()),
 )
 
 #: The `kind` of a dependency no incident parked the task on.

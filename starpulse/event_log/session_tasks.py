@@ -20,6 +20,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.contracts.harness import Harness, SessionId, holder_id
 from starpulse.event_log import kept
 from starpulse.event_log.bucket import Bucket
+from starpulse.event_log.pinned import connected
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.tables import session_tasks
@@ -203,7 +204,7 @@ def links(engine: Engine, task: str) -> list[dict[str, Any]]:
     """`{session, harness, boundAt, replaces, model, effort, reason}` of each session bound to `task`, oldest binding
     first; `replaces` is None for a holder with no session id, `model` and `effort` for a session whose telemetry gave
     none, `reason` for one the board drove no start of."""
-    with engine.connect() as db:
+    with connected(engine) as db:
         return [
             {
                 "session": row.session,

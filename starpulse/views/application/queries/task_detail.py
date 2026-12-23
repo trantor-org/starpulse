@@ -28,7 +28,7 @@ def move_rows(moves: Mapping[str, dict]) -> list[dict[str, Any]]:
 
 
 def owned_fields(record: Mapping[str, Any]) -> dict[str, Any]:
-    """The fields of `record` the Detail serves at its top: the text, links, checklists, comments, seed and park checkpoint,
+    """The fields of `record` the Detail serves at its top: the text, links, checklists, comments and seed,
     and the `model` and `effort` it names itself, never the default a card draws."""
     return {
         **{name: record.get(name) or "" for name in ("description", "notes", "plan", "finalSummary")},
@@ -39,12 +39,17 @@ def owned_fields(record: Mapping[str, Any]) -> dict[str, Any]:
             name: record.get(name) or "" for name in ("adrNeeded", "duplicateSearch", "duplicateResolution", "causedBy")
         },
         "seed": {"cleared": None, **seed} if (seed := record.get("seed")) else None,
-        "checkpoint": record.get("checkpoint") or None,
         **{name: record.get(name) or None for name in ("model", "effort")},
         "criteria": _numbered(record.get("acceptanceCriteria")),
         "definitionOfDone": _numbered(record.get("definitionOfDone")),
         "comments": [
-            {"n": n, "at": _written(each.get("created", "")), "actor": each.get("author", ""), "text": each["text"]}
+            {
+                "n": n,
+                "at": _written(each.get("created", "")),
+                "actor": each.get("author", ""),
+                "text": each["text"],
+                "parkNote": bool(each.get("parkNote")),
+            }
             for n, each in enumerate(record.get("comments") or [], start=1)
         ],
     }

@@ -50,6 +50,7 @@ from starpulse.contracts.api.dto.task_detail import TaskDetail
 from starpulse.contracts.api.dto.task_list import TaskChange, TaskCount
 from starpulse.contracts.api.dto.task_record import TaskRecordDoc, TaskRecordMilestone, TaskRecordRead
 from starpulse.event_log import session_tasks
+from starpulse.event_log.pinned import pin
 from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.event_log.stream import Unavailable
 from starpulse.views.adapters.inbound.api.answering import answers, client, query, seams
@@ -195,11 +196,13 @@ def detail(request: Request) -> TaskDetail:
 
 
 def _detail(api: Api, name: str) -> TaskDetail:
-    with api.feed.pinned_rows():  # the task's row and links are read once for every member
+    history = api.history
+    # the task's row and links are read once for every member, on one connection of each store, and no position is read
+    with api.feed.given_rows({}), pin(api.feed.engine), pin(history.engine):
         status, stored = board_record(api, name)  # `rel` reads the pulls itself
         if status != 200:
             raise reraised(status, stored)
-        key, record, feed, history = stored["key"], stored["record"], api.feed, api.history
+        key, record, feed = stored["key"], stored["record"], api.feed
         past = history_key(key, feed)
         own = history.own_facts(past)
         return TaskDetail.model_validate(

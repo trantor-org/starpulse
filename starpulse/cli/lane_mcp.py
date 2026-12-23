@@ -639,7 +639,7 @@ def exit_body(tool: Mapping[str, Any], task: str, lane: str | None, arguments: M
                 if ref
                 else {"startCriteria": [{**each, **added} for each in start_criteria([until])]}
             )
-            return {"changes": {**waits, "checkpoint": arguments["checkpoint"]}, "comment": arguments["reason"]}
+            return {"changes": {**waits, "parkNote": arguments["checkpoint"]}, "comment": arguments["reason"]}
         case "board_resume":
             return {"move_to": tool["to"], "comment": "Asked to resume."}
         case _:

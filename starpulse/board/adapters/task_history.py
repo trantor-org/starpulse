@@ -30,6 +30,7 @@ from starpulse.board.model.writes import (
     chain_depth,
     lane_request,
     moving_event,
+    noted,
     request_settled,
     seed_event,
     wait_refusal,
@@ -244,6 +245,15 @@ def _events(
     return events
 
 
+def _mark_note(events: list[Event]) -> None:
+    """Mark the park note among `events`: the last comment the write adds."""
+    for at in range(len(events) - 1, -1, -1):
+        kind, payload = events[at]
+        if kind == "CommentAdded":
+            events[at] = (kind, payload | {"parkNote": True})
+            return
+
+
 def _request_events() -> list[Event]:
     """The `LaneRequested` of the request the write is made for, the `LaneRequestSettled` of the one it answers and the typed seed Event it carries."""
     events: list[Event] = []
@@ -350,6 +360,8 @@ def appended(
         found = ([("Rehydrated", {})] if rehydrates and row["archived_on"] is not None else []) + _events(
             base, after, note, history.key_of
         )
+        if noted(task):
+            _mark_note(found)
         if write.reason and revises_plan(
             history.key_of(row["state"]), row["plan"], after.get("plan") or "", write.unstarted or ()
         ):

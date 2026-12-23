@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine
 
 from starpulse.event_log import session_tasks
+from starpulse.event_log.pinned import connected
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import epoch_sql, machine_events, machine_states, machines, micros_sql, task_spend
 from starpulse.event_log.tables import stored as stored_time
@@ -221,7 +222,7 @@ def totals_in(engine: Engine, tasks: Iterable[str], machine: str, state: str | N
     """The `seconds` and count of the closed `stays` each of `tasks` made in `state` on `machine`, zero for none."""
     found = {task: {"seconds": 0.0, "stays": 0} for task in tasks}
     params = {"tasks": json.dumps(list(found)), "machine": machine, "state": state}
-    with engine.connect() as db:
+    with connected(engine) as db:
         for task, seconds, count in db.exec_driver_sql(_IN_STATE, params):
             found[task] = {"seconds": seconds, "stays": count}
     return found

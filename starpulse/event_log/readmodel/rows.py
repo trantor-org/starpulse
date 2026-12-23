@@ -78,7 +78,7 @@ def _listing(table: Table, fields: tuple[str, ...], order: str) -> str:
 #: One statement for the Task, its criteria (`_criteria`) and, unless a write's lean read leaves them out, its comments
 #: (`_comments`): each a JSON array the read loads, in the order their own reads gave.
 _CRITERIA_OF = _listing(criteria, ("kind", "n", "text", "checked", "evidence"), '"kind", "n"')
-_COMMENTS_OF = _listing(comments, ("at", "actor", "text", "created"), '"n"')
+_COMMENTS_OF = _listing(comments, ("at", "actor", "text", "created", "park_note"), '"n"')
 _FROM = f' FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
 _TASK_LEAN = f'SELECT {_COLUMNS}, {_CRITERIA_OF} AS "_criteria"{_FROM}'
 _TASK = f'SELECT {_COLUMNS}, {_CRITERIA_OF} AS "_criteria", {_COMMENTS_OF} AS "_comments"{_FROM}'
@@ -90,9 +90,7 @@ _TASKS = f'SELECT {_COLUMNS} FROM "{tasks.name}" WHERE "key" {_LISTED}'
 _CRITERIA = (
     f'SELECT {fixed_sql.columns(criteria, "id")} FROM "{criteria.name}" WHERE "task_id" {{}} ORDER BY "kind", "n"'
 )
-_COMMENTS = (
-    f'SELECT "task_id", "at", "actor", "text", "created" FROM "{comments.name}" WHERE "task_id" {{}} ORDER BY "n"'
-)
+_COMMENTS = f'SELECT "task_id", "at", "actor", "text", "created", "park_note" FROM "{comments.name}" WHERE "task_id" {{}} ORDER BY "n"'
 _MANY = (_CRITERIA.format(_LISTED), _COMMENTS.format(_LISTED))
 _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindparam("uuid"))
 #: What a save runs, built once: building a statement costs more than running it, and a write pays it each time. A row
@@ -520,7 +518,10 @@ def _add_comments(db: Connection, listed: list[tuple[str, list[dict]]]) -> None:
     added = []
     for uuid, notes in listed:
         last = db.execute(_LAST_COMMENT, {"uuid": uuid}).scalar() or 0
-        added += [{"task_id": uuid, "n": last + n, "created": None} | note for n, note in enumerate(notes, 1)]
+        added += [
+            {"task_id": uuid, "n": last + n, "created": None, "park_note": False} | note
+            for n, note in enumerate(notes, 1)
+        ]
     if added:
         db.execute(_INSERT_COMMENTS, added)
 

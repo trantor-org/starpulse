@@ -36,6 +36,7 @@ from starpulse.event_log import machine_refs
 from starpulse.event_log.event_log import WAL_SIZE_LIMIT, queue_event, store_engine
 from starpulse.event_log.lane_import import Change
 from starpulse.event_log.migrate import require_migrated
+from starpulse.event_log.pinned import connected
 from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store.machine_registry import TASK_MACHINE
@@ -475,7 +476,7 @@ class HistoryStore:
 
     def own_facts(self, task: str) -> dict[str, Any]:
         """The task's `planRevisions` and `stateTimes`, from one read of its row."""
-        with self.engine.connect() as db:
+        with connected(self.engine) as db:
             revisions, times = rows.history_facts(db, task)
         return {"planRevisions": revisions, "stateTimes": times}
 

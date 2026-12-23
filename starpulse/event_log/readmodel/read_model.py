@@ -313,7 +313,8 @@ class ReadModel:
         if not uuids:
             return found
         with self._reading() as db:
-            for task, role, ref in db.execute(queries.LINKED, {"uuids": list(uuids), "roles": list(roles)}):
+            bound = (json.dumps(list(uuids)), json.dumps(list(roles)))
+            for task, role, ref in db.exec_driver_sql(hot_sql.LINKED, bound):
                 found.setdefault(task, []).append((role, ref))
         return found
 

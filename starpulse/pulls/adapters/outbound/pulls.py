@@ -5,15 +5,17 @@ verdict record is all a reader of this store gets."""
 import threading
 from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime, timedelta
+from functools import cached_property
 from itertools import batched
 from typing import Any
 
 from prometheus_client import CollectorRegistry, Histogram, generate_latest
-from sqlalchemy import Engine, Select, or_, select, tuple_
+from sqlalchemy import Engine, Select, bindparam, or_, select, tuple_
 from sqlalchemy.dialects import postgresql, sqlite
 
 from starpulse.event_log import changes
 from starpulse.event_log.migrate import require_migrated
+from starpulse.event_log.pinned import connected
 from starpulse.event_log.pull_links import attach
 from starpulse.event_log.tables import pull_requests
 
@@ -122,9 +124,15 @@ class PullStore:
             "detail": None,
         }
 
-    def _read(self, query: Any) -> list[dict[str, Any]]:
-        with self._engine.connect() as db:
-            return [self._record(row) for row in db.execute(query).mappings()]
+    @cached_property
+    def _point(self) -> Select:
+        """A pull request's row by its key, without its bulk; built once, since a Detail read asks it each time."""
+        columns = pull_requests.c
+        return self._query(False).where(columns.repo == bindparam("repo"), columns.number == bindparam("number"))
+
+    def _read(self, query: Any, bound: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        with connected(self._engine) as db:
+            return [self._record(row) for row in db.execute(query, bound).mappings()]
 
     def _hold(self, query: Any) -> None:
         """Take the rows `query` selects into memory, replacing each held record of the same repository and number."""
@@ -319,10 +327,11 @@ class PullStore:
             return looked
         if rows is None:
             filters = {"repo": repo, "number": number, "state": state}
-            query = self._query(detailed).where(
-                *(pull_requests.c[name] == value for name, value in filters.items() if value is not None)
-            )
-            rows = self._read(query)
+            if repo is not None and number is not None and state is None and not detailed:
+                rows = self._read(self._point, {"repo": repo, "number": number})
+            else:
+                wanted = (pull_requests.c[name] == value for name, value in filters.items() if value is not None)
+                rows = self._read(self._query(detailed).where(*wanted))
             if point:
                 with self._lock:
                     while len(self._looked) >= LOOKUPS_KEPT:

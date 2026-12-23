@@ -38,6 +38,7 @@ class CommentRow(_Row):
     actor: str
     text: str
     created: str | None
+    park_note: bool
 
 
 class CriterionRow(_Row):
