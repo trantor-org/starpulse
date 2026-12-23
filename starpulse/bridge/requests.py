@@ -13,7 +13,8 @@ reads per scrape (`metrics_of`), empty when nothing answers.
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Mapping
+from types import MappingProxyType
 from typing import Any
 
 import nats
@@ -120,14 +121,36 @@ def answer(board: str, subscriber: Subscriber, data: bytes) -> bytes:
     return json.dumps(reply).encode()
 
 
+def _with_body(callback: Callable[[bytes], None]) -> Callable[[Any], Awaitable[None]]:
+    async def receive(message: Any) -> None:
+        callback(message.data)
+
+    return receive
+
+
 def serve(
-    url: str, board: str, subscriber: Subscriber, stop: StopEvent, metrics: Callable[[], str] = lambda: ""
+    url: str,
+    board: str,
+    subscriber: Subscriber,
+    stop: StopEvent,
+    metrics: Callable[[], str] = lambda: "",
+    subject_callbacks: Mapping[str, Callable[[bytes], None]] = MappingProxyType({}),
 ) -> None:
-    """Answer requests until `stop` is set; a server that is down delays the start, and the client resubscribes on reconnect."""
-    asyncio.run(_serve(url, board, subscriber, stop, metrics))
+    """Answer requests until `stop` is set; a server that is down delays the start, and the client resubscribes on reconnect.
+
+    Each core subject of `subject_callbacks` is subscribed beside them, its callback given the body of every message.
+    """
+    asyncio.run(_serve(url, board, subscriber, stop, metrics, subject_callbacks))
 
 
-async def _serve(url: str, board: str, subscriber: Subscriber, stop: StopEvent, metrics: Callable[[], str]) -> None:
+async def _serve(
+    url: str,
+    board: str,
+    subscriber: Subscriber,
+    stop: StopEvent,
+    metrics: Callable[[], str],
+    subject_callbacks: Mapping[str, Callable[[bytes], None]],
+) -> None:
     loop = asyncio.get_running_loop()
 
     async def respond(msg: Any) -> None:
@@ -147,6 +170,8 @@ async def _serve(url: str, board: str, subscriber: Subscriber, stop: StopEvent, 
         return
     client = connecting.result()
     try:
+        for name, callback in subject_callbacks.items():
+            await client.subscribe(name, cb=_with_body(callback))
         await client.subscribe(subject(board), cb=respond)
         await client.subscribe(metrics_subject(board), cb=scrape)
         await stopped
