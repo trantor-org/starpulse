@@ -75,7 +75,8 @@ class SessionRowsMixin:
                 changes.update(lost=None, unreachable=None)  # a session at work answers a loss held for its start
                 self._stop_waiting(name)  # its process runs: no start waits
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
-                self._retries.owed.pop(name, None)
+                if self._retries.owed.pop(name, None):
+                    self._queue(name, lambda: self._send_handed(name))  # handed lines it owed, the start did not carry
             self._memory.keep(name, **changes)
             if event in _AT_WORK:
                 self._lift_start_ask(name)

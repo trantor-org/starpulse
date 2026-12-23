@@ -116,9 +116,6 @@ export const applyTaskRecord = (task: KanbanTask, record: TaskRecord): KanbanTas
   parks: task.parks?.filter((p) => record.dependencies.includes(p.id)),
 });
 
-const numbered = (items: { text: string; checked: boolean }[]) =>
-  items.map((item, i) => ({ n: i + 1, text: item.text, checked: item.checked }));
-
 /** What the operator chose to filter, fold or hide; each change returns a new value. */
 export interface Prefs {
   /** The search bar's text: words matched against id, title and labels, `label:<name>` against labels alone. */
@@ -488,8 +485,8 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
         workableSince: a.workable_since ?? null,
         machines: sessions.get(a.id) ?? [],
         phase: climb(sky, a.id),
-        ...(a.criteria ? { acceptanceCriteria: numbered(a.criteria) } : {}),
-        ...(a.definition_of_done ? { definitionOfDone: numbered(a.definition_of_done) } : {}),
+        ...(a.criteria ? { acceptanceCriteria: a.criteria } : {}),
+        ...(a.definition_of_done ? { definitionOfDone: a.definition_of_done } : {}),
       };
     });
 }
