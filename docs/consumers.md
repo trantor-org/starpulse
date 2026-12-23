@@ -121,6 +121,9 @@ await follow(config, "task.*.moved", "my-sink", handle, stop, deliver="new", bat
   consumer's `MaxAckPending`.
 - **`started`** runs once the durable exists, before the first fetch, for a catch-up pass whose events the durable then
   holds. `stop` (an `asyncio.Event`) ends the call after the batches in flight.
+- **`bound`** is told, each time the durable is bound and before `started`, whether it has delivered nothing yet and how
+  many seconds its stream keeps an entry. A catch-up pass can skip what the durable still holds: read only when the
+  durable is new, or has been away longer than that.
 - **A test** replaces `follow` with `starpulse.testing.follow.ScriptedFollow(entries)`, which delivers the scripted
   entries matching each subject and records the outcomes.
 - A new durable starts at the whole history (`deliver="all"`) or only at what follows (`"new"`).

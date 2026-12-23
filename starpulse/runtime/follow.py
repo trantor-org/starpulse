@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -68,12 +69,14 @@ async def follow(
     fetch_s: float = 5.0,
     retry_s: float = 15.0,
     started: Callable[[], Awaitable[object]] | None = None,
+    bound: Callable[[bool, float], object] | None = None,
 ) -> None:
     """Hand `handler` the entries of `subject`, up to `batch` at once and `concurrency` batches in flight, until `stop` is set.
 
     `config` is the StarPulse config file. `deliver` is where a new `durable` starts: the whole history or only what
     follows. An entry no handler settled after `max_deliver` deliveries is dropped. `started` runs once the durable
-    exists, before the first fetch, and a stop waits for the batches in flight.
+    exists, before the first fetch, and a stop waits for the batches in flight. `bound` is told, each time the durable
+    is bound, whether it has yet to deliver anything and how many seconds its stream keeps an entry.
     """
     bridge = load(config, adapters=False).bridge
     url, board = f"nats://127.0.0.1:{bridge.port}", bridge.board
@@ -103,12 +106,15 @@ async def follow(
         )
         # a durable that exists keeps the deadline it was made with, whatever `ack_wait_s` now says: beat inside that one
         try:
-            kept = (await subscription.consumer_info()).config.ack_wait
+            info = await subscription.consumer_info()
+            if bound:
+                max_age = (await client.jetstream().stream_info(stream)).config.max_age
+                bound(not (info.delivered and info.delivered.consumer_seq), max_age or math.inf)
         except BaseException:
             with contextlib.suppress(NatsError, OSError):  # the failure that ends this try is the one reported
                 await subscription.unsubscribe()
             raise
-        beat_s = min(ack_wait_s, kept or ack_wait_s) / BEATS
+        beat_s = min(ack_wait_s, info.config.ack_wait or ack_wait_s) / BEATS
         return subscription
 
     free, handling = asyncio.Semaphore(concurrency), set()

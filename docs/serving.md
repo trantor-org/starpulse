@@ -1283,7 +1283,7 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   stays; a new ask or a new answer holds it again. After the move the actor wakes a holder whose session still runs or cannot be read, and asks for a session through the `resume` start for a holder that ended, unless an open incident
   covers the task. An answer the holder's own session recorded, or one citing it as `<harness>:<session>#<turn>`, wakes nobody while that session's turn is open. When the session settles with the move unheard, the settle resumes it as any idle holder.
 - `owner_stale`: the task's `source` starts with `[board.actor] owner_source`, no open task lists it in `dependencies`, and `repo`'s `main` passes every required check (`MainGreen`: the head commit's required checks roll up to passed; a pass is cached per commit, any other read is retried after 60 seconds, and a failed read reads as not green). A red or pending `main` closes nothing, because the check logs do not say which failure signature `main` still hits. A Ready state maps it to `CLOSE`, and the closing note names the green commit.
-- `criteria_met`: an event the task is parked on arrived (below) and no dependency is open.
+- `criteria_met`: an event the task is parked on arrived (below) and no dependency is open. The move marks the `event` Start Criteria on that subject met, so no later answered `wait` parks on them.
 - `overdue`: a Waiting task is past its service level expectation, which the lane's state declares as
   `sle: {days, grace_days}` (default 7 and 2): `days` from the lane's `entered` time, or `grace_days` past the latest
   `expect_by` its Start Criteria declare (an ISO date or timestamp; one with no zone is UTC).

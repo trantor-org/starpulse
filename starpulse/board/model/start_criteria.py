@@ -9,7 +9,7 @@ another task and every other task in it is Done or Archived.
 
 import json
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING, Any
 
 import _starpulse_board
@@ -27,6 +27,7 @@ __all__ = [
     "commits",
     "expect_dates",
     "meet_answer",
+    "released",
     "spent",
     "stop_conditions",
     "stop_entries",
@@ -151,6 +152,12 @@ def waits(entries: _Entries) -> list[dict[str, Any]]:
 def spent(entries: _Entries) -> list[dict[str, Any]]:
     """The `milestone` entries marked met, which no park waits on again."""
     return [each | {"met": True} for each in entries if each["kind"] == MILESTONE]
+
+
+def released(entries: _Entries, heard: Collection[str]) -> list[dict[str, Any]]:
+    """The `event` entries, those on a `heard` subject marked met: the release they made closes their wait. All of them,
+    as a write replaces the held ones of their kind and gate."""
+    return [each | {"met": True} if each["subject"] in heard else each for each in entries if each["kind"] == EVENT]
 
 
 def subjects(entries: _Entries) -> tuple[str, ...]:
