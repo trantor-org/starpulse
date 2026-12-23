@@ -14,9 +14,9 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+import _starpulse_sessions
 from sqlalchemy import Connection, Engine
 
-from starpulse.event_log import session_tasks
 from starpulse.event_log.pinned import connected
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import epoch_sql, machine_events, machine_states, machines, micros_sql, task_spend
@@ -37,21 +37,9 @@ _POINT = ("model", "effort", *_TOTALS)
 def spend(db: Connection, steps: Iterable[Mapping[str, Any]], compactions: Iterable[tuple[str, float]] = ()) -> None:
     """Add each of `steps`, a Model step naming its task, to the event the task was at at its time, under its model and
     effort, and count each of `compactions`, the (task, time) of one in a session billed to the task, under no model or
-    effort. One before the task's first Stay is at no event and is dropped.
-
-    The events are looked up first, then one statement writes every row: on a connection that commits each statement the
-    write lock is held only inside that insert, and none is taken when there is nothing to add."""
-    _add(db, _rows(steps, compactions))
-
-
-def _add(db: Connection, found: list[dict[str, Any]]) -> None:
-    rows = [{"id": str(uuid.uuid7()), **row, "at": stored_time(row["at"])} for row in found]
-    if not rows:
-        return
-    events = db.exec_driver_sql(_AT, {"rows": json.dumps(rows)}).scalars().all()
-    held = [row | {"machine_event_id": event} for row, event in zip(rows, events, strict=True) if event is not None]
-    if held:
-        db.exec_driver_sql(_ADD, {"rows": json.dumps(held)})
+    effort. One before the task's first Stay is at no event and is dropped."""
+    if rows := _rows(steps, compactions):
+        _starpulse_sessions.add(db, AddSpend(id=str(uuid.uuid7()), steps=rows, ran=None).model_dump_json())
 
 
 def add_spend(
@@ -68,12 +56,10 @@ def add_spend(
     rows = _rows(steps, compactions)
     note = None if ran is None else dict(zip(("harness", "session", "model", "effort"), ran, strict=True))
     write = AddSpend(id=operation or str(uuid.uuid7()), steps=rows, ran=note)
-    if (rows or note) and send(engine.url.database, write) is not None:
+    if not (rows or note) or send(engine.url.database, write) is not None:
         return
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
-        _add(db, rows)
-        if ran is not None:
-            session_tasks.ran(db, *ran)
+        _starpulse_sessions.add(db, write.model_dump_json())
 
 
 def _rows(steps: Iterable[Mapping[str, Any]], compactions: Iterable[tuple[str, float]]) -> list[dict[str, Any]]:
@@ -132,23 +118,6 @@ def overcounted(engine: Engine, tasks: Iterable[str], before: float) -> set[str]
     params = {"tasks": json.dumps(list(dict.fromkeys(tasks))), "before": stored_time(before)}
     with engine.connect() as db:
         return {task for (task,) in db.exec_driver_sql(_OVERCOUNTED, params)}
-
-
-#: The newest event of each row's task that opens a Stay, at or before the row's time, in the order of `:rows`.
-_AT = (
-    f"SELECT (SELECT event.id FROM {machine_events.name} AS event "
-    f"WHERE event.task_id = {task_uuid.stored_sql("json_extract(asked.value, '$.task')")} "
-    "AND event.state_id IS NOT NULL AND event.occurred_on <= json_extract(asked.value, '$.at') "
-    "ORDER BY event.occurred_on DESC, event.seq DESC LIMIT 1) FROM json_each(:rows) AS asked ORDER BY asked.key"
-)
-_COLUMNS = ("id", "machine_event_id", "model", "effort", *_TOTALS)
-#: Adds every row of `:rows`; `WHERE true` keeps SQLite from reading `ON CONFLICT` as a join's.
-_ADD = (
-    f"INSERT INTO {task_spend.name} ({', '.join(_COLUMNS)}) "
-    f"SELECT {', '.join(f"json_extract(value, '$.{name}')" for name in _COLUMNS)} FROM json_each(:rows) WHERE true "
-    "ON CONFLICT (machine_event_id, model, effort) DO UPDATE SET "
-    + ", ".join(f"{name} = {name} + excluded.{name}" for name in _TOTALS)
-)
 
 
 #: The machine `:machine` names, and the name and key of the machine and state an event row holds.

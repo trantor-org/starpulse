@@ -98,10 +98,11 @@ def _check(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
     task, n = arguments["task"], arguments["n"]
     found = agent_wire.get_task(base, task)
     held = (found or {}).get("criteria") or []
-    if not 1 <= n <= len(held):
-        raise agent_wire.CliError("not_found", f"{task} has no acceptance criterion {n}: it has {len(held)}")
+    if all(item["n"] != n for item in held):
+        numbers = ", ".join(str(item["n"]) for item in held) or "none"
+        raise agent_wire.CliError("not_found", f"{task} has no acceptance criterion {n}: it has {numbers}")
     checked = arguments.get("checked", True)
-    changed = [{**item, "checked": checked} if place == n else item for place, item in enumerate(held, 1)]
+    changed = [{**item, "checked": checked} if item["n"] == n else item for item in held]
     return {
         "base": {"acceptanceCriteria": held},
         "changes": {"acceptanceCriteria": changed},

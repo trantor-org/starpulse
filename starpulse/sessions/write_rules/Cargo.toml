@@ -1,0 +1,18 @@
+[package]
+name = "starpulse-sessions"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The Sessions write rules, which the store's writer and Python judge with.
+[lib]
+name = "starpulse_sessions"
+
+[lints]
+workspace = true
+
+[dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+starpulse-engine = { path = "../../event_log/writer/engine" }
+uuid = { version = "1.29.3", features = ["v7"] }

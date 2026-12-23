@@ -1,0 +1,270 @@
+//! The task a session is bound to and what its Model requests spent. The writer and Python (`sessions/extension`) both
+//! write them through here: the caller's `Store` runs each statement on its own connection, so this crate opens no store.
+//! The writer keeps each spend write's id for a day, so one sent to it again adds nothing a second time.
+
+pub use rusqlite::types::Value;
+use rusqlite::{OptionalExtension, Transaction, params_from_iter};
+use serde::{Deserialize, Serialize};
+use starpulse_engine::{Stop, time, to_text};
+use uuid::Uuid;
+
+/// The caller's connection: inside its transaction, or one that commits each statement.
+pub trait Store {
+    type Error: From<Stop>;
+
+    /// Run `sql` with `params` bound to `?1` onwards: the rows it changed.
+    ///
+    /// # Errors
+    /// When the connection cannot run it.
+    fn run(&self, sql: &str, params: &[Value]) -> Result<usize, Self::Error>;
+
+    /// The first column of the first row `sql` reads, None for no row or a null.
+    ///
+    /// # Errors
+    /// When the connection cannot read it.
+    fn text(&self, sql: &str, params: &[Value]) -> Result<Option<String>, Self::Error>;
+}
+
+impl Store for Transaction<'_> {
+    type Error = Stop;
+
+    fn run(&self, sql: &str, params: &[Value]) -> Result<usize, Stop> {
+        Ok(self
+            .prepare_cached(sql)?
+            .execute(params_from_iter(params))?)
+    }
+
+    fn text(&self, sql: &str, params: &[Value]) -> Result<Option<String>, Stop> {
+        let mut statement = self.prepare_cached(sql)?;
+        let found = statement.query_row(params_from_iter(params), |row| row.get(0));
+        Ok(found.optional()?.flatten())
+    }
+}
+
+/// The newest dispatch a binding keeps: the session name it carried, the holder it replaced, whether it resumed a parked
+/// session, and when.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Dispatch {
+    #[serde(rename = "dispatch_name")]
+    name: Option<String>,
+    replaces: Option<String>,
+    rebind: bool,
+    #[serde(rename = "dispatched_on")]
+    at: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Binding {
+    harness: String,
+    session: String,
+    task: String,
+    at: f64,
+    reason: Option<String>,
+    dispatch: Option<Dispatch>,
+}
+
+/// The model and effort that did most of a session's main-thread work.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Ran {
+    harness: String,
+    session: String,
+    model: String,
+    effort: Option<String>,
+}
+
+/// One Model step, or one compaction, of a task at a time.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Step {
+    task: String,
+    at: f64,
+    model: String,
+    effort: String,
+    steps: i64,
+    background: i64,
+    compactions: i64,
+    input: i64,
+    output: i64,
+    cache_read: i64,
+    cache_write: i64,
+    wte: f64,
+    // The part of the totals above that was a session's opening step; a sender without them had none.
+    #[serde(default)]
+    opening_steps: i64,
+    #[serde(default)]
+    opening_input: i64,
+    #[serde(default)]
+    opening_output: i64,
+    #[serde(default)]
+    opening_cache_read: i64,
+    #[serde(default)]
+    opening_cache_write: i64,
+    #[serde(default)]
+    opening_wte: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spend {
+    /// Names the write, so one made again counts once.
+    id: String,
+    steps: Vec<Step>,
+    ran: Option<Ran>,
+}
+
+/// A step at the event its task was at, as the insert reads it.
+#[derive(Serialize)]
+struct Row<'a> {
+    id: String,
+    machine_event_id: String,
+    #[serde(flatten)]
+    step: &'a Step,
+}
+
+fn text(value: &str) -> Value {
+    Value::Text(value.to_owned())
+}
+
+/// `at` as a time column holds it.
+fn stored<S: Store>(store: &S, at: f64) -> Result<String, S::Error> {
+    time::stored_with(at, |seconds| {
+        store.text(
+            "SELECT strftime('%Y-%m-%d %H:%M:%S', ?1, 'unixepoch')",
+            &[Value::Integer(seconds)],
+        )
+    })
+}
+
+/// The UUID the task `key` names, the key itself for one no row holds.
+fn uuid_of<S: Store>(store: &S, key: &str) -> Result<String, S::Error> {
+    let found = store.text("SELECT id FROM tasks WHERE key = ?1", &[text(key)])?;
+    Ok(found.unwrap_or_else(|| key.to_owned()))
+}
+
+/// Bind the session to its task unless it is bound already; a dispatch is also the session's newest, which a session
+/// bound to the same task takes in place of its last. A session keeps the first reason given.
+///
+/// # Errors
+/// When the caller's store cannot run a statement.
+pub fn bind<S: Store>(store: &S, binding: &Binding) -> Result<(), S::Error> {
+    let mut params = vec![
+        Value::Text(Uuid::now_v7().to_string()),
+        text(&binding.harness),
+        text(&binding.session),
+        Value::Text(uuid_of(store, &binding.task)?),
+        Value::Text(stored(store, binding.at)?),
+        binding.reason.clone().into(),
+    ];
+    let Some(dispatch) = &binding.dispatch else {
+        store.run(
+            "INSERT INTO session_tasks (id, harness, session, task_id, at, reason) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING",
+            &params,
+        )?;
+        return Ok(());
+    };
+    let dispatched = dispatch.at.map(|at| stored(store, at)).transpose()?;
+    params.extend([
+        dispatch.name.clone().into(),
+        dispatch.replaces.clone().into(),
+        dispatch.rebind.into(),
+        dispatched.into(),
+    ]);
+    store.run(
+        "INSERT INTO session_tasks \
+         (id, harness, session, task_id, at, reason, dispatch_name, replaces, rebind, dispatched_on) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+         ON CONFLICT (harness, session) DO UPDATE SET dispatch_name = excluded.dispatch_name, \
+         replaces = excluded.replaces, rebind = excluded.rebind, dispatched_on = excluded.dispatched_on, \
+         reason = coalesce(session_tasks.reason, excluded.reason) WHERE session_tasks.task_id = ?4",
+        &params,
+    )?;
+    Ok(())
+}
+
+/// `add`, once for each `id`: answers whether the write counted, false for one whose `id` the store holds, which adds
+/// nothing. The caller's connection is inside a transaction, so the id is kept only with what it added.
+///
+/// # Errors
+/// When the caller's store cannot run a statement.
+pub fn spend<S: Store>(store: &S, spend: &Spend) -> Result<bool, S::Error> {
+    let fresh = store.run(
+        "INSERT INTO spend_writes (id, at) \
+         VALUES (?1, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') ON CONFLICT DO NOTHING",
+        &[text(&spend.id)],
+    )?;
+    if fresh == 0 {
+        return Ok(false);
+    }
+    store.run(
+        "DELETE FROM spend_writes WHERE at < strftime('%Y-%m-%d %H:%M:%f', 'now', '-1 day') || '000'",
+        &[],
+    )?;
+    add(store, spend)?;
+    Ok(true)
+}
+
+/// Add each step to the event its task was at at its time, under its model and effort; one before the task's first Stay
+/// is at no event and is dropped. `ran` is kept on its session's binding. One statement inserts every row, so a
+/// connection that commits each statement holds the write lock only inside it and keeps all of the rows or none.
+///
+/// # Errors
+/// When the caller's store cannot run a statement.
+pub fn add<S: Store>(store: &S, spend: &Spend) -> Result<(), S::Error> {
+    let mut rows = Vec::new();
+    for step in &spend.steps {
+        let at = Value::Text(stored(store, step.at)?);
+        let task = Value::Text(uuid_of(store, &step.task)?);
+        let event = store.text(
+            "SELECT id FROM machine_events WHERE task_id = ?1 AND state_id IS NOT NULL AND occurred_on <= ?2 \
+             ORDER BY occurred_on DESC, seq DESC LIMIT 1",
+            &[task, at],
+        )?;
+        rows.extend(event.map(|machine_event_id| Row {
+            id: Uuid::now_v7().to_string(),
+            machine_event_id,
+            step,
+        }));
+    }
+    if !rows.is_empty() {
+        // `WHERE true` keeps SQLite from reading `ON CONFLICT` as a join's.
+        store.run(
+            "INSERT INTO task_spend (id, machine_event_id, model, effort, steps, background, input, output, \
+             cache_read, cache_write, compactions, wte, opening_steps, opening_input, opening_output, \
+             opening_cache_read, opening_cache_write, opening_wte) \
+             SELECT value ->> 'id', value ->> 'machine_event_id', value ->> 'model', value ->> 'effort', \
+             value ->> 'steps', value ->> 'background', value ->> 'input', value ->> 'output', \
+             value ->> 'cache_read', value ->> 'cache_write', value ->> 'compactions', value ->> 'wte', \
+             value ->> 'opening_steps', value ->> 'opening_input', value ->> 'opening_output', \
+             value ->> 'opening_cache_read', value ->> 'opening_cache_write', value ->> 'opening_wte' \
+             FROM json_each(?1) WHERE true \
+             ON CONFLICT (machine_event_id, model, effort) DO UPDATE SET steps = steps + excluded.steps, \
+             background = background + excluded.background, input = input + excluded.input, \
+             output = output + excluded.output, cache_read = cache_read + excluded.cache_read, \
+             cache_write = cache_write + excluded.cache_write, \
+             compactions = compactions + excluded.compactions, wte = wte + excluded.wte, \
+             opening_steps = opening_steps + excluded.opening_steps, \
+             opening_input = opening_input + excluded.opening_input, \
+             opening_output = opening_output + excluded.opening_output, \
+             opening_cache_read = opening_cache_read + excluded.opening_cache_read, \
+             opening_cache_write = opening_cache_write + excluded.opening_cache_write, \
+             opening_wte = opening_wte + excluded.opening_wte",
+            &[Value::Text(to_text(&rows))],
+        )?;
+    }
+    if let Some(ran) = &spend.ran {
+        store.run(
+            "UPDATE session_tasks SET model = ?3, effort = ?4 WHERE harness = ?1 AND session = ?2",
+            &[
+                text(&ran.harness),
+                text(&ran.session),
+                text(&ran.model),
+                ran.effort.clone().into(),
+            ],
+        )?;
+    }
+    Ok(())
+}

@@ -8,7 +8,7 @@ from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema
 
 from starpulse.contracts.api._base import _Api
-from starpulse.contracts.api.dto.task import TaskCriterion
+from starpulse.contracts.api.dto.task import NumberedCriterion
 from starpulse.contracts.api.dto.task_graph import (
     GraphSessionActivity,
     Incident,
@@ -77,12 +77,6 @@ class SessionLink(_Api):
         "`holder_lost`, `host_boot`, `operator_answer`, `restart`, `usage_limit`, `policy`); null for a session the board "
         "drove no start of.",
     )
-
-
-class NumberedCriterion(TaskCriterion):
-    """A checklist item with the number the board gave it."""
-
-    n: int
 
 
 class TaskComment(_Api):

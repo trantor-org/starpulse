@@ -93,7 +93,7 @@ def cold_agent(task_id: str, record: dict[str, Any], done: str, entered: float |
         "model": record.get("model") or "",
         "effort": record.get("effort") or "",
         "dependencies": record["dependencies"],
-        "criteria": [{"text": item["text"], "checked": item["checked"]} for item in record["acceptanceCriteria"]],
+        "criteria": [{key: item[key] for key in ("n", "text", "checked")} for item in record["acceptanceCriteria"]],
         "entered": entered,
         "prs": [pull["url"] for pull in pulls],
         "pulls": pulls,

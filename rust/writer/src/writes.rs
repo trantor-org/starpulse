@@ -18,9 +18,7 @@ use crate::save::SaveTask;
 use crate::store::Cache;
 use crate::task_write::TaskWrite;
 use crate::upkeep::{DeclareMachines, DropMachineRows, Prune, PutGeometry, SettleOutbox};
-use crate::{
-    adapters, create, events, harness, history, links, preferences, runs, scheduler, sessions,
-};
+use crate::{adapters, create, events, harness, history, links, preferences, runs, scheduler};
 
 pub(crate) use starpulse_engine::{Stop, from_text, to_text};
 use starpulse_pulls::pulls;
@@ -53,8 +51,8 @@ pub(crate) enum Write {
     RecordLane(RecordLane),
     SavePulls(SavePulls),
     StoreCardPulls(StoreCardPulls),
-    BindSession(sessions::Binding),
-    AddSpend(AddSpend),
+    BindSession(starpulse_sessions::Binding),
+    AddSpend(starpulse_sessions::Spend),
     PutTaskLink(links::Put),
     RemoveTaskLink(links::Remove),
     CreateMilestone(Box<CreateMilestone>),
@@ -211,15 +209,9 @@ impl Write {
             }
             Self::SavePulls(record) => return pulls::save(transaction, &record.pulls),
             Self::StoreCardPulls(record) => pulls::store_cards(transaction, &record.prs),
-            Self::BindSession(record) => sessions::bind(transaction, record),
+            Self::BindSession(record) => starpulse_sessions::bind(transaction, record),
             Self::AddSpend(record) => {
-                return sessions::spend(
-                    transaction,
-                    &record.id,
-                    &record.steps,
-                    record.ran.as_ref(),
-                )
-                .map(Value::Bool);
+                return starpulse_sessions::spend(transaction, record).map(Value::Bool);
             }
             Self::PutTaskLink(record) => return links::put(transaction, record),
             Self::RemoveTaskLink(record) => return links::remove(transaction, record),
@@ -418,13 +410,4 @@ pub(crate) struct SavePulls {
 pub(crate) struct StoreCardPulls {
     /// Each task's card pull requests, by the task's key.
     prs: Map<String, Value>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct AddSpend {
-    /// Names the write, so one sent again after the writer went before answering counts once.
-    id: String,
-    steps: Vec<sessions::Step>,
-    ran: Option<sessions::Ran>,
 }

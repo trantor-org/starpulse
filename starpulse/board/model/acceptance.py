@@ -20,5 +20,5 @@ def resolved(criterion: Mapping[str, Any]) -> bool:
 
 
 def open_criteria(criteria: Iterable[Mapping[str, Any]]) -> list[tuple[int, str]]:
-    """Each open criterion as its 1-based number and text, in order."""
-    return [(number, str(item["text"])) for number, item in enumerate(criteria, start=1) if not resolved(item)]
+    """Each open criterion as its own number and text, in order."""
+    return [(item["n"], str(item["text"])) for item in criteria if not resolved(item)]

@@ -46,10 +46,10 @@ pub fn stored(transaction: &Transaction, at: f64) -> Result<String, Stop> {
 }
 
 /// `stored`, for a caller that formats the whole seconds on a connection of its own.
-pub fn stored_with(
+pub fn stored_with<E: From<Stop>>(
     at: f64,
-    whole: impl FnOnce(i64) -> Result<Option<String>, Stop>,
-) -> Result<String, Stop> {
+    whole: impl FnOnce(i64) -> Result<Option<String>, E>,
+) -> Result<String, E> {
     if at >= PAST_LATEST {
         return Ok("9999-12-31 23:59:59.999999".to_owned());
     }

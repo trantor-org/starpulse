@@ -58,6 +58,12 @@ class TaskCriterion(_Api):
     checked: bool
 
 
+class NumberedCriterion(TaskCriterion):
+    """A checklist item with the number the board gave it."""
+
+    n: int
+
+
 class TaskRun(_Api):
     """One scheduler run a task's id names, linked to the run's own page."""
 
@@ -192,10 +198,10 @@ class RawTask(_Api):
         default=None,
         description="The task key or pull request (`owner/name#N`) that caused a Board task; empty or absent when none.",
     )
-    criteria: list[TaskCriterion] | None = Field(
+    criteria: list[NumberedCriterion] | None = Field(
         default=None, description="A Board task's acceptance criteria in file order; absent off the Board."
     )
-    definition_of_done: list[TaskCriterion] | None = Field(
+    definition_of_done: list[NumberedCriterion] | None = Field(
         default=None, description="A Board task's Definition of Done items in file order; absent off the Board."
     )
     pause_reason: str | None = Field(
