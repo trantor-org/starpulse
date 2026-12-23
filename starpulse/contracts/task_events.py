@@ -221,6 +221,7 @@ class CriterionChecked(TypedDict):
 class CommentAdded(TypedDict):
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     text: str
+    parkNote: NotRequired[StrictBool]  # the comment is where a park left the work and its next step
 
 
 @with_config(_STRICT)

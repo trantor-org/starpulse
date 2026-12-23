@@ -103,6 +103,7 @@ class LaneRequest(NamedTuple):
 _REQUESTING: ContextVar[LaneRequest | None] = ContextVar("lane_request", default=None)
 _AWAITING: ContextVar[tuple[Mapping[str, list[str]], Callable[[dict[str, Any]], Exception]]] = ContextVar("awaited")
 _SETTLING: ContextVar[int | None] = ContextVar("lane_request_settled", default=None)
+_NOTING: ContextVar[tuple[str, str] | None] = ContextVar("park_note", default=None)
 
 
 @contextmanager
@@ -140,6 +141,22 @@ def requesting(request: LaneRequest) -> Generator[None]:
 def lane_request() -> LaneRequest | None:
     """The request `requesting` names, None outside one."""
     return _REQUESTING.get()
+
+
+@contextmanager
+def noting(task: str, text: str) -> Generator[None]:
+    """Make the write of `task` inside one that also leaves `text` as its last comment, marked as its park note."""
+    token = _NOTING.set((task, text))
+    try:
+        yield
+    finally:
+        _NOTING.reset(token)
+
+
+def noted(task: str) -> str | None:
+    """The park note `noting` names for `task`, None outside one."""
+    held = _NOTING.get()
+    return held[1] if held and held[0].casefold() == task.casefold() else None
 
 
 @contextmanager

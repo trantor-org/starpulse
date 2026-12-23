@@ -48,6 +48,11 @@ class Checkpoint(TypedDict):
     at: NotRequired[float]  # when the board stored it; a writer's own value is replaced
 
 
+def note_text(note: Checkpoint) -> str:
+    """The comment a park's note is left as."""
+    return f"Where the work stands: {note['state'].strip()}\n\nNext step: {note['next'].strip()}"
+
+
 class InvalidArguments(BaseModel):
     """A board tool call refused for its arguments. A caller that may hold an old tool list is also told the arguments
     `takes` that `where`, the refusing object, takes now."""
@@ -91,8 +96,8 @@ class ParkArguments(BaseModel):
         "first arrival releases the task; to ask the operator instead, use board_ask"
     )
     checkpoint: Checkpoint = Field(
-        description="where the work stands (`state`) and the next step (`next`), recorded on the task: the session that "
-        "resumes it may start fresh and reads this first"
+        description="where the work stands (`state`) and the next step (`next`), left as a comment on the task: the "
+        "session that resumes it may start fresh and reads this first"
     )
     commit: Annotated[Text | None, AfterValidator(_beside_a_deploy)] = Field(
         None,

@@ -164,7 +164,7 @@ def _recorded(text: str, comments: list[dict[str, str]]) -> bool:
     return bool(latest) and latest[-1] == text.strip()
 
 
-def _session(notes: str, comments: list[dict[str, str]]) -> str:
+def _session(notes: str, comments: list[dict[str, Any]]) -> str:
     """The link of the latest `**Session Link:**` line: the newest comment that has one, else the notes', else empty.
 
     A local-session line names its session UUID, not the word `local` that opens it.
@@ -536,6 +536,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
             "created": item.get("created") or _stamp_of(item["at"]),
             "text": item["text"],
             **({"author": item["actor"]} if item.get("actor") else {}),
+            **({"parkNote": True} if item.get("park_note") else {}),
         }
         for item in row["comments"]
     ]

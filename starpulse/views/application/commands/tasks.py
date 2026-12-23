@@ -1,7 +1,6 @@
 """The task records: read, edit, archive, restore, retire and create them."""
 
 import logging
-import time
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -23,6 +22,8 @@ from starpulse.board.model.writes import (
     Written,
     awaiting,
     chain_depth,
+    noted,
+    noting,
     requesting,
     seeding,
 )
@@ -74,6 +75,7 @@ from starpulse.contracts.api.dto.task_fields import LandedRequest
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.pull_urls import pull_url
 from starpulse.contracts.task_events import FrozenRequest, SeedCleared, SeedReopened
+from starpulse.contracts.tool_arguments import note_text
 from starpulse.contracts.writer import writer
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.views.application.commands.create_filing import NEW_TASK, Filed, file_by_writer
@@ -408,7 +410,7 @@ def _edited(
     that can only name a field to comment on sends the one it leaves as it is.
     """
     base, changes, comment = dict(request.base), request.changes, request.comment or ""
-    if not changes and not comment.strip():
+    if not changes and not comment.strip() and not noted(task):
         raise EmptyPatch().refused()
     who = who_of(request)
     # lean: judging the task's moves costs more than the rest of a write, and only a change of lane reads them
@@ -440,7 +442,7 @@ def _edited(
         closing = close_comment(request.reason or "", who.created_by)
         comment = "\n".join(filter(None, (closing, comment.strip())))
     if holder_refusal(feed, agent, task, who) is not None and not comment.strip():
-        comment = f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes))}"
+        comment = f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes)) or 'parkNote'}"
     write_steps.step("check")
     with EDIT_LOCK, board.one_row(task):  # read afresh: what the stale check compares is what the edit writes over
         write_steps.step("edit_lock")
@@ -478,7 +480,7 @@ def _edited(
             # the task actor writes the move, so a session hears now what the board's rules say of it
             if session_asks:
                 taken(board.judge(task, {**todo, "status": request_to}, comment, actor=TASK_ACTOR))
-        if not todo and not comment.strip():
+        if not todo and not comment.strip() and not noted(task):
             return Edited(task=task, changed=[])
         write_steps.step("load")
         seed = changes.get(_SEED_REOPENED)
@@ -1008,6 +1010,8 @@ def _commented(request: TaskPatchRequest, task: str, onto: Onto) -> Edited | Non
     comment = request.comment or ""
     if request.changes or request.reason is not None or request.move_to is not None or not comment.strip():
         return None
+    if noted(task):  # a park note is added by the edit, not by a comment alone
+        return None
     feed, who = onto.feed, who_of(request)
     with feed.recording_of(task):
         write_steps.step("lock")
@@ -1022,8 +1026,10 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """Do what the fields `request` changes say: `TaskPatchRequest` lists each."""
     feed, board, changes = onto.feed, onto.board, request.changes
     who, comment = who_of(request), request.comment or ""
-    if checkpoint := changes.get("checkpoint"):
-        changes["checkpoint"] = {**checkpoint, "at": time.time()}
+    # `checkpoint` is what a client from before `parkNote` sends; the field takes no new value
+    if note := changes.pop("parkNote", None) or changes.pop("checkpoint", None):
+        with noting(task, note_text(note)):
+            return _patched(request, task, onto)
     if "frozen" in changes:
         with _read_once(task, feed, board):
             return _freeze_requested(task, changes["frozen"], who, feed, board.edit, onto.started, onto.live)
@@ -1054,9 +1060,7 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
         return _restored(task, who, feed, board.restore)
     if (added := _commented(request, task, onto)) is not None:
         return added
-    # a park's checkpoint rides beside its one wait
-    waiting = {name: value for name, value in changes.items() if name != "checkpoint"}
-    ((field, value), *others) = list(waiting.items()) or [("", None)]
+    ((field, value), *others) = list(changes.items()) or [("", None)]
     with _read_once(task, feed, board):
         # read before the write: the dependencies it adds are those the task did not wait on
         held = held_task(feed, task, lean=True) if "dependencies" in changes else None
@@ -1072,8 +1076,6 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
                 board.read,
                 board.edit,
                 afresh=board.one_row,
-                checkpoint=changes.get("checkpoint"),
-                base={name: held for name, held in request.base.items() if name == "checkpoint"},
             )
         else:
             written = _edited(request, task, feed, board, started=onto.started, entrypoint=onto.entrypoint)

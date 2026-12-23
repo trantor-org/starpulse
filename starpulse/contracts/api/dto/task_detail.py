@@ -92,6 +92,7 @@ class TaskComment(_Api):
     at: AwareDatetime = Field(..., description="When it was written; the epoch for one that kept no time.")
     actor: str = Field(..., description="Who wrote it, empty for one that names none.")
     text: str
+    parkNote: bool = Field(..., description="Whether it is where a park left the work and its next step.")
 
 
 class TaskDetailRel(_Api):
@@ -153,9 +154,7 @@ class TaskDetail(TaskFields):
     causedBy: str
     dependencyNeeds: list[str]
     seed: TaskSeed | None = Field(..., description="The red run that reopened the task; null for none. Read only.")
-    checkpoint: Checkpoint | None = Field(
-        ..., description="Where its last park left the work and the next step; null for none."
-    )
+    checkpoint: Checkpoint | None = Field(None, description="Always null: a park's note is a comment.")
     model: str | None = Field(
         ..., description="The model the Task itself names, null for none; a list draws the board's default for those."
     )

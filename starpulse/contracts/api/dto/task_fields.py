@@ -143,6 +143,8 @@ class Changes(_Fields, total=False):
     #: The task or pull request that caused the task, or blank to clear it.
     causedBy: Annotated[str, AfterValidator(cause)] | Literal[""]
     appendNotes: str
+    #: Where the work stands and the next step, left as a comment marked as the task's park note.
+    parkNote: Checkpoint
     planReason: str
     answer: OperatorAnswer
     frozen: FrozenRequest | None

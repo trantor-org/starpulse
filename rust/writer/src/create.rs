@@ -915,7 +915,7 @@ fn edited(
         )?;
         depend(db, uuid, &target, n)?;
     }
-    add_comment(db, uuid, (&at, &item.actor, comment))?;
+    add_comment(db, uuid, (&at, &item.actor, comment), false)?;
     let version = touched(db, uuid, 2, &at, &item.by)?;
     mark_done(db, uuid)?;
     let mut names: Vec<String> = fields.keys().cloned().collect();
@@ -1033,16 +1033,17 @@ pub(crate) fn state_of(
     find()
 }
 
-/// Add `text` to the comments of the task `uuid`, numbered after the ones it holds.
+/// Add `text` to the comments of the task `uuid`, numbered after the ones it holds; `park_note` marks a park's note.
 pub(crate) fn add_comment(
     db: &Connection,
     uuid: &str,
     (at, actor, text): (&str, &str, &str),
+    park_note: bool,
 ) -> rusqlite::Result<()> {
     db.execute(
-        "INSERT INTO task_comments (task_id, n, at, actor, text, id) SELECT ?1, coalesce(max(n), 0) + 1, ?2, ?3, ?4, ?5 \
-         FROM task_comments WHERE task_id = ?1",
-        params![uuid, at, actor, text, Uuid::now_v7().to_string()],
+        "INSERT INTO task_comments (task_id, n, at, actor, text, id, park_note) \
+         SELECT ?1, coalesce(max(n), 0) + 1, ?2, ?3, ?4, ?5, ?6 FROM task_comments WHERE task_id = ?1",
+        params![uuid, at, actor, text, Uuid::now_v7().to_string(), park_note],
     )?;
     Ok(())
 }

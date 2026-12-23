@@ -51,7 +51,7 @@ pub(crate) struct SaveTask {
     /// The `(type, payload)` of each event the write appends, and the fields it sets.
     events: Vec<(String, Value)>,
     fields: Vec<String>,
-    /// The comments the events add, as `{at, actor, text}`.
+    /// The comments the events add, as `{at, actor, text}`, a park note with `park_note`.
     comments: Vec<Map<String, Value>>,
     /// Whether the criteria and dependency rows are saved from the row.
     children: bool,
@@ -273,7 +273,13 @@ impl SaveTask {
     fn add_comments(&self, db: &Transaction, uuid: &str) -> Result<(), Stop> {
         for note in &self.comments {
             let text = |name: &str| note[name].as_str().unwrap_or_default();
-            add_comment(db, uuid, (text("at"), text("actor"), text("text")))?;
+            let park_note = note.get("park_note").is_some_and(|mark| mark == true);
+            add_comment(
+                db,
+                uuid,
+                (text("at"), text("actor"), text("text")),
+                park_note,
+            )?;
         }
         Ok(())
     }

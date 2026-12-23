@@ -60,6 +60,7 @@ from starpulse.board.model.writes import (
     TASK_ACTOR,
     Written,
     lane_request,
+    noted,
 )
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import CARD_COLUMNS
@@ -340,6 +341,8 @@ def _editor(
         withdraws = bool(changes.get(start_criteria.WITHDRAW_ASK))
         clears_stops = bool(changes.get(start_criteria.CLEAR_STOPS))
         drops = changes.get(start_criteria.DROP_WAITS) or []
+        if note := noted(task):
+            texts = [*texts, note]
         changes = {
             field: value
             for field, value in changes.items()

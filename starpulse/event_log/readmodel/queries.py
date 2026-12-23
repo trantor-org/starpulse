@@ -228,18 +228,6 @@ def closed_referrers(source_prefix: str, refs: Collection[str], done: str) -> Se
     )
 
 
-#: The task, role and reference of each link of `roles` the tasks of `uuids` hold, oldest first: one seek of the links'
-#: unique natural-key index per task. Built once, so a read pays neither building the statement nor its cache key.
-LINKED = (
-    select(task_links.c.task_id, task_links.c.role, task_links.c.ref)
-    .where(
-        task_links.c.task_id.in_(bindparam("uuids", expanding=True)),
-        task_links.c.role.in_(bindparam("roles", expanding=True)),
-    )
-    .order_by(task_links.c.at, task_links.c.ref)
-)
-
-
 def cited() -> Select[Any]:
     """The unarchived Tasks with a `delivers` or `cites` link to any change, in id order."""
     return (

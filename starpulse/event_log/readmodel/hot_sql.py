@@ -114,6 +114,12 @@ def ready(only: bool = False) -> str:
 
 #: The stream position of the newest change, one seek on the `seq` index; null when no Task has one.
 POSITION = f"SELECT max({_column('seq')}) FROM {_T}"
+#: The task, role and reference of each link of the bound roles that the tasks of the bound UUIDs hold, oldest first,
+#: each list bound as one JSON array, so no read expands a parameter list: one seek of the links' index per task.
+LINKED = (
+    f'SELECT "task_id", "role", "ref" FROM {task_links.name} WHERE "task_id" IN (SELECT value FROM json_each(?)) '
+    'AND "role" IN (SELECT value FROM json_each(?)) ORDER BY "at", "ref"'
+)
 #: Every link of the Task with the bound UUID, of any role, oldest first.
 LINKS = f'SELECT "role", "ref", "requested_by", {epoch_sql('"at"')} AS "at" FROM "{task_links.name}" WHERE "task_id" = ? ORDER BY "at", "ref"'
 

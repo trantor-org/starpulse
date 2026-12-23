@@ -93,8 +93,8 @@ class ReadMethods:
     @contextmanager
     def given_rows(self, rows: Mapping[str, Mapping[str, Any]]) -> Generator[None]:
         """Within the block this thread answers each task of `rows` from the row given, for a write that has read it
-        already; every other row is loaded once, as in `pinned_rows`, with no connection held, since the write takes its
-        own. `repin` drops them all."""
+        already; every other row is loaded once, as in `pinned_rows`, with no connection held, since a write takes its
+        own, and no position read. `repin` drops them all."""
         if getattr(self._rows, "held", None) is not None:
             yield
             return
