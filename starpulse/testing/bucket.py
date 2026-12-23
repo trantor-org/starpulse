@@ -58,7 +58,7 @@ class FakeBucket:
     def entries(self, keys: str = ">", since: float | None = None) -> dict[str, bytes]:
         return {
             key: value
-            for key, value in self.kept.items()
+            for key, value in self.kept.copy().items()  # another thread may put while this reads
             if matches(keys, key) and (since is None or self.written.get(key, 0.0) >= since)
         }
 
