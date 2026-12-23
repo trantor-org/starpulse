@@ -56,7 +56,7 @@ from starpulse.history.adapters.outbound.stays import (
     totals_in,
 )
 from starpulse.history.adapters.outbound.stays import of_tasks as task_stays
-from starpulse.history.model.spend import time_in_phases, worked_at_finish
+from starpulse.history.model.spend import delivery_progress, time_in_phases, worked_at_finish
 from starpulse.machine_engine.model.transitions import Table as Transitions
 
 __all__ = ["HistoryStore", "machine_row", "machine_steps"]
@@ -444,6 +444,13 @@ class HistoryStore:
         facts = self._facts([task], *names).get(task, {})
         labels = {name: str(facts.get(name) or "unknown") for name in names}
         return labels | {"model": model or "unknown"}, seconds, silent, stepped, lenses
+
+    def delivery_progress(
+        self, task: str, at: float, machines: Collection[str], working: str, review: str, done: str
+    ) -> tuple[str | None, set[tuple[str, str]]]:
+        """The delivery step the task was in at its lane move at `at`, and the delivery states it has reached since its
+        last `done` (`spend.delivery_progress`)."""
+        return delivery_progress(self.trajectory(task), at, machines, working, review, done)
 
     def finish_time(
         self, task: str, at: float, working: str, ends: Collection[str | None]

@@ -220,6 +220,28 @@ def worked_at_finish(path: list[dict], at: float, working: str, ends: Collection
     return None
 
 
+def delivery_progress(
+    points: list[dict], at: float, machines: Collection[str], working: str, review: str, done: str
+) -> tuple[str | None, set[tuple[str, str]]]:
+    """Up to the lane move at `at` in a task's trajectory `points`: the delivery step the task was in, the last state a
+    machine of `machines` reached since the task last entered `working` from outside `review`, and each (machine, state)
+    reached since it last entered `done`."""
+    lane, step, reached = None, None, set()
+    for point in points:
+        if point["event"] is None:  # a lane move
+            if isclose(point["at"], at, rel_tol=0, abs_tol=1e-5):
+                break
+            if point["state"] == working and lane != review:
+                step = None
+            elif point["state"] == done:
+                reached = set()
+            lane = point["state"]
+        elif point["machine"] in machines and point["state"]:
+            step = f"{point['machine']}:{point['state']}"
+            reached.add((point["machine"], point["state"]))
+    return step, reached
+
+
 def time_in_phases(
     held: list[dict[str, Any]],
     machine: str,
