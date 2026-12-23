@@ -28,7 +28,7 @@ describe("the task view's Spend rail", () => {
     await act(async () => { root.render(<TaskView {...props({ task: own, spend: spend as never })} />); });
 
     expect(host.querySelector(".spend.skel")).toBeNull();
-    expect(pending.filter((c) => c === "spend-row")).toHaveLength(5);
+    expect(pending.filter((c) => c === "spend-row")).toHaveLength(6);
     expect(boxes(host)).toEqual(pending);
     act(() => root.unmount());
   });

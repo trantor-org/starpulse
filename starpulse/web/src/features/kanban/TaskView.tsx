@@ -11,7 +11,7 @@ import { DocReader, DocRows } from "./DocReader";
 import { Inline, Md, RepoBase } from "./Markdown";
 import { sessionNickname } from "./nickname";
 import { asOperator, warnsOf } from "./move";
-import { SpendRail } from "./spend";
+import { SpendRail, plural } from "./spend";
 import type { Incident, Pull, Roles } from "../../api";
 import { waitedKey } from "../../api/stream";
 import {
@@ -162,8 +162,6 @@ function Box({ children }: { children: ReactNode }) {
   });
   return <div ref={ref} className="box" onScroll={fade}>{children}</div>;
 }
-
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** The four counts the D10 interview defined, in the order they happen to a pull request. */
 function CiCounts({ c }: { c: Pick<CiPull, "runs" | "reruns" | "rebases" | "conflicts"> }) {
