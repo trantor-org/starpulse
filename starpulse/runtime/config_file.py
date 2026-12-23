@@ -19,6 +19,8 @@ def bridge_settings(path: Path | None) -> Bridge:
     validated, which a caller on a hot path (a session's turn end) accepts for the time the config model costs.
     Raises `OSError` or `ValueError` when the file cannot be read or parsed."""
     table = tomllib.loads(path.read_text()).get("bridge", {}) if path else {}
+    if not isinstance(table, dict):
+        raise ValueError(f"{path}: bridge is not a table")
     return Bridge(
         port=table.get("port", DEFAULT_PORT),
         board=table.get("board", DEFAULT_BOARD),
