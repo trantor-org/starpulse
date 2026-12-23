@@ -11,7 +11,7 @@ vi.mock("./features/kanban/Markdown", () => ({ warmMarkdown: vi.fn() }));
 
 afterEach(() => vi.restoreAllMocks());
 
-it("lays the badge glyphs out off screen once the views prefetch, then removes the probe", () => {
+it("lays the badge glyphs out off screen once the views prefetch, then removes the probe", async () => {
   vi.stubGlobal("requestIdleCallback", (go: () => void) => (go(), 1));
   const laidOut: string[] = [];
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
@@ -21,6 +21,7 @@ it("lays the badge glyphs out off screen once the views prefetch, then removes t
   prefetchViews();
   expect(laidOut.some((t) => t.includes("⌁") && t.includes("⧗") && t.includes("⛓"))).toBe(true);
   expect(document.body.children).toHaveLength(0);
+  await vi.dynamicImportSettled(); // a late warm-up would count against the next test
 });
 
 it("warms the Markdown parser once the views prefetch, so the first task open does not compile it", async () => {

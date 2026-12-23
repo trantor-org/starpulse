@@ -229,11 +229,11 @@ class Subscriber:
             and not self._feed().roles.finished(lane)
             and (row is None or bool(state) and state != self._feed().roles.keyed(lane))
         )
-        held = [] if behind else self._store.holding(token(task))
+        held = [] if behind else self._store.holding(task)
         dropping = [session for session in held if session != holder]
         for session in dropping:
             subscription = self._store.get(session)
-            subscription.drop(token(task))
+            subscription.drop(task)
             self._put(session, subscription)
         self._grant(holder, task, self._held(task, rules) if holder else [], incidents)
 
@@ -263,8 +263,8 @@ class Subscriber:
         if not session:
             return
         subscription = self._store.get(session)
-        changed = subscription.add(token(task), subjects)
+        changed = subscription.add(task, subjects)
         if incidents is not None:
-            changed |= subscription.replace_prefixed(token(task), INCIDENT, incidents)
+            changed |= subscription.replace_prefixed(task, INCIDENT, incidents)
         if changed:
             self._put(session, subscription)

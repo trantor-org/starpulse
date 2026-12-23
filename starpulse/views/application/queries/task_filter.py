@@ -64,11 +64,11 @@ def holding(selection: Selection, feed: BoardFeed) -> Selection:
 
 
 def _group(group: list[Term], feed: BoardFeed) -> list[Term]:
-    """The terms of one `OR` group as SQL takes them: an equality's values gathered into one list."""
+    """The terms of one `OR` group as SQL takes them: an `=` field's values gathered into one list, each `!=` alone."""
     fields = {term.field for term in group}
     if len(fields) > 1 and (reaching := [field for field in _REACHING if field in fields]):
         raise ValueError(f"{reaching[0]} joins by OR only with {reaching[0]}")
-    listed: dict[tuple[str, str], list[str]] = {}
+    listed: dict[str, list[str]] = {}
     out: list[Term] = []
     for field, op, value in group:
         if op not in _TAKES[field]:
@@ -83,8 +83,11 @@ def _group(group: list[Term], feed: BoardFeed) -> list[Term]:
             out.append(Term(field, op, _pull(feed, value)))
         else:
             held = feed.roles.keyed(value) if field == "state" else value
-            listed.setdefault((field, "!=" if op == "!=" else "="), []).append(held)
-    return out + [Term(field, op, values) for (field, op), values in listed.items()]
+            if op == "!=":
+                out.append(Term(field, op, [held]))
+            else:
+                listed.setdefault(field, []).append(held)
+    return out + [Term(field, "=", values) for field, values in listed.items()]
 
 
 def _flag(value: str) -> bool:
