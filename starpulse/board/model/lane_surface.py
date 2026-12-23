@@ -1,4 +1,4 @@
-"""What a lane lets its holder call: its typed exit tools, read off the Board machine's transitions and writers."""
+"""What a lane lets its holder call: its typed exit tools and whether a session works in it, read off the Board machine."""
 
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from starpulse.contracts.tool_arguments import NoArguments, ParkArguments, schema_of
+from starpulse.machine_engine.model.state_roles import StateRoles
 
 __all__ = ["ExitTool", "LaneSurface", "arguments_of", "lanes_of", "surface"]
 
@@ -60,5 +61,11 @@ def surface(machine: Mapping[str, Any], lane: str) -> LaneSurface:
 
 
 def lanes_of(machine: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """Each lane's surface as the JSON `/api/machines` serves, by lane name."""
-    return {state["id"]: asdict(surface(machine, state["id"])) for state in machine["states"]}
+    """Each lane's surface as the JSON `/api/machines` serves, by lane name. `worked` is false where no session works a
+    task: where it starts, where its work is done and where it is settled."""
+    roles = StateRoles.of_drawn(machine)
+    unworked = {roles.initial, roles.final, roles.done}
+    return {
+        lane: {**asdict(surface(machine, lane)), "worked": lane not in unworked}
+        for lane in (state["id"] for state in machine["states"])
+    }

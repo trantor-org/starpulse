@@ -190,10 +190,9 @@ class LaneTools:
     def _exits(self, lane: str | None) -> list[dict[str, Any]]:
         return self._lanes().get(lane, {}).get("exits", []) if lane else []
 
-    def _call_api(self, name: str, arguments: object) -> tuple[str | InvalidArguments, bool, bool]:
-        """The reply to an API tool's call, whether it is an error, and whether the write it made moved the task to
-        another lane, which rescopes the harness's tools."""
-        lane = self._lane_of()
+    def _call_api(self, name: str, arguments: object, lane: str | None) -> tuple[str | InvalidArguments, bool, bool]:
+        """The reply to an API tool's call made while the task is in `lane`, whether it is an error, and whether the write
+        it made moved the task to another lane, which rescopes the harness's tools."""
         api = self._api(lane)
         tool = next((tool for tool in api if tool.name == name), None)
         if tool is None:
@@ -303,15 +302,16 @@ class LaneTools:
                 return json.dumps(document), not document["ok"], False
             if fault:
                 return f"{name}: {fault}", True, False
-        tool = next((tool for tool in self._exits(self._lane_of()) if tool["name"] == name), None)
+        lane = self._lane_of()  # read for each call: the task actor moves a task between two of them
+        tool = next((tool for tool in self._exits(lane) if tool["name"] == name), None)
         if tool is None:
-            return self._call_api(name, arguments)
+            return self._call_api(name, arguments, lane)
         read = self._validated(name, arguments_of(name), arguments)
         if isinstance(read, InvalidArguments):
             return read, True, False
         # exit tools are listed only for a held task
         try:
-            body = exit_body(tool, cast(str, self._task), self._lane_of(), read)
+            body = exit_body(tool, cast(str, self._task), lane, read)
             status, reply = self._keyed(name, body, lambda: self._write(body))
         except agent_wire.CliError as exc:
             return json.dumps({"ok": False, "reason": str(exc), "skill": ""}), True, False
@@ -654,15 +654,6 @@ def _task_ref(task: str, until: str) -> str | None:
     return f"{prefix}-{named[1]}" if named else None
 
 
-def _unworked(base: str) -> set[str]:
-    """The lanes no session works a task in: where it starts, where its work is done and where it is settled."""
-    try:
-        roles = agent_wire.read_json(base, "/api/board")["roles"]
-    except agent_wire.CliError:
-        return set()
-    return {roles["initial"], roles["final"], roles["done"]} - {None}
-
-
 def lane_of(base: str, task: str, cut_off: threading.Event | None = None) -> str | None:
     """The lane the board holds `task` in, archived (a finished one) or not; None when it holds none or cannot be asked,
     which warns and sets `cut_off`, so the next board read tells the session its tools changed."""
@@ -708,13 +699,15 @@ def step_environment(caller: Caller, base: str, service: Mapping[str, str]) -> d
 
 class Reads:
     """What every session of one server reads or builds alike, done once however many ask together and, unless asked not
-    to, kept until the service restarts, which alone changes what it serves. Callers that ask while a read is under way
-    share its outcome; one that fails or comes back empty is not kept, so the next caller reads again."""
+    to, kept until the service restarts. The Board machine changes without one, so what is read off it is kept under
+    `activation`'s value, which moves at each activation of it. Callers that ask while a read is under way share its
+    outcome; one that fails or comes back empty is not kept, so the next caller reads again."""
 
-    def __init__(self) -> None:
+    def __init__(self, activation: Callable[[], Hashable] | None = None) -> None:
         self._kept: dict[Hashable, Future[Any]] = {}
         self._finding = threading.Lock()
         self.cut_off = threading.Event()  # a session was served the stopgap tools since the board was last read
+        self.activation = activation  # None: an activation goes unnoticed, so the Board machine's lanes are not kept
 
     def once[T](self, key: Hashable, read: Callable[[], T], *, keep: bool = True) -> T:
         with self._finding:
@@ -786,16 +779,19 @@ def session_tools(
         recovered(served_fingerprint(reads.once("document", read_document), board))
         reads.cut_off.clear()  # only once told: a failed read leaves the next caller to tell
 
+    def lanes() -> dict[str, Any]:
+        moved = reads.activation() if reads.activation else None  # before the read: one activated during it reads again
+        return reads.once(("lanes", moved), lambda: served_lanes(server), keep=reads.activation is not None)
+
     def lane_api(lane: str | None) -> list[ApiTool]:
         api = reads.once("document", read_document)
-        worked, held = lane is not None and lane not in _unworked(server), task is not None
+        worked, held = lane is not None and lanes().get(lane, {}).get("worked", True), task is not None
         return reads.once((worked, held), lambda: api_tools(api, worked, held=held))
 
     writer = {"actor": "agent", **writer_of(environ)}
     return LaneTools(
         task,
-        # a write changes the Board machine with no restart, so only callers asking together share the read
-        lambda: reads.once("lanes", lambda: served_lanes(server), keep=False),
+        lanes,
         lambda: lane_of(server, task, reads.cut_off) if task else None,
         # only an exit tool writes through this, and a session on no task is listed none
         lambda body: agent_wire.patch(server, f"/api/tasks/{task}", {**body, **writer}),
@@ -812,12 +808,13 @@ def mcp_app(
     document: Callable[[], Mapping[str, Any]],
     served: Callable[[str], None] = lambda fingerprint: None,
     recovered: Callable[[str], None] = lambda fingerprint: None,
+    activation: Callable[[], Hashable] | None = None,
 ) -> StarletteWithLifespan:
     """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of
     the service leaves a session nothing to reconnect. `document` is the OpenAPI document of the app it is mounted on,
     which its API tools are built from; `served` is told the fingerprint of the tools it serves, `recovered` again when a
-    board that could not be read can be."""
-    reads = Reads()
+    board that could not be read can be; `activation` moves at each activation of the Board machine."""
+    reads = Reads(activation)
     make = partial(session_tools, served=served, reads=reads, recovered=recovered, document=document)
     return shared_server(lambda caller, base: make(base, caller)).http_app(
         path="/mcp", stateless_http=True, host_origin_protection=False

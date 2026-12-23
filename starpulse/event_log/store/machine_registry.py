@@ -35,6 +35,8 @@ from starpulse.machine_engine.model.machine_namespace import definition_of
 _A, _V, _M = f'"{machine_active.name}"', f'"{machine_versions.name}"', f'"{machines.name}"'
 _JOINED = f'FROM {_A} JOIN {_V} ON {_V}."id" = {_A}."machine_version_id" JOIN {_M} ON {_M}."id" = {_A}."machine_id"'
 _ACTIVE_VERSION = f'SELECT {_V}."hash" {_JOINED} WHERE {_M}."name" = :machine'
+#: The signal of the Board machine's activations (`EventLog.signal_version`): it moves when another version is active.
+BOARD_ACTIVATIONS = _ACTIVE_VERSION.replace(":machine", "'board'")
 _ACTIVE_DEFINITIONS = f'SELECT {_M}."name", {_V}."document" {_JOINED} ORDER BY {_M}."name"'
 _ACTIVE_VERSIONS = f"""({_M}."name" || ' ' || {_V}."hash", '\n') {_JOINED}"""
 
