@@ -4,9 +4,10 @@ a SQLite store is read with the standard library alone and the database stack st
 import json
 import sqlite3
 from contextlib import closing
-from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+
+from starpulse.event_log.location import sqlite_file
 
 __all__ = ["enabled"]
 
@@ -19,7 +20,7 @@ def enabled(url: str) -> dict[str, dict[str, Any]]:
     It only reads: a store that is not there is not created."""
     if not url.startswith(_SQLITE):
         return _from_server(url)
-    path = Path(url.removeprefix(_SQLITE))
+    path = sqlite_file(url)
     if not path.is_file():
         return {}
     try:

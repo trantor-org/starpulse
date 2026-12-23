@@ -22,7 +22,10 @@ _SUBJECT = re.compile(r"(?:[A-Za-z0-9_-]+|\*)(?:\.(?:[A-Za-z0-9_-]+|\*))*(?:\.>)
 
 
 def overlaps(a: str, b: str) -> bool:
-    """Whether one message subject can match both `a` and `b`; NATS refuses a consumer whose filters do."""
+    """Whether one message subject can match both `a` and `b`.
+
+    NATS refuses a consumer only when one filter covers another, not when two partly overlap.
+    """
     for x, y in zip_longest(a.split("."), b.split(".")):
         if x == ">" or y == ">":
             return x is not None and y is not None
@@ -62,16 +65,16 @@ class Subscription:
         )
 
     def add(self, origin: str, subjects: list[str]) -> bool:
-        """Add `subjects` under `origin`, replacing each subject it held that overlaps one added; whether that changed.
+        """Add `subjects` under `origin`; whether that changed.
 
-        An explicit subject another one covers or is covered by stays until `remove`; `filters` leaves the covered one out.
+        Each held subject that overlaps one added is replaced, except an explicit one: it stays until `remove`, and
+        `filters` leaves a covered one out.
         """
-
-        def replaced(kept: str, new: str) -> bool:
-            return overlaps(kept, new) and (origin != EXPLICIT or not (covers(kept, new) or covers(new, kept)))
-
         held = self.origins.get(origin, set())
-        grown = {kept for kept in held if not any(replaced(kept, new) for new in subjects)} | set(subjects)
+        kept_on = (
+            held if origin == EXPLICIT else {kept for kept in held if not any(overlaps(kept, new) for new in subjects)}
+        )
+        grown = kept_on | set(subjects)
         if grown != held:
             self.origins[origin] = grown
         return grown != held
