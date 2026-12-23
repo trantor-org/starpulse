@@ -181,22 +181,18 @@ contract (`BridgeMessage`): `event_id`, `stream`, `at` and the entry's `fields` 
 The same thread keeps one durable consumer per session on the stream (`starpulse/bridge/consumers.py`), named for the
 session (`--session`, else `STARPULSE_SESSION`, as a token) and starting from the newest message of each subject. Its filter
 subjects are the session's subscription, and the origins of each subject ride in the consumer's metadata, so StarPulse
-keeps no table of them. Four things add subjects:
+keeps no table of them. Three things add subjects:
 
 - A move of a task: the session holding it (the task's assignee) gets the `claim` subjects of the `[bridge.subscriptions.<kind>]`
   table named for the task's `kind-*` label, with `{task}` the task id, and the `pr_opened` subjects of each pull
-  request the task already cites, so a session claiming after its PR opened still hears its conflict. A session that took subjects from the task and
+  request the task already cites, so a session claiming after its PR opened still hears its conflict. The holder of a task of any
+  kind also gets `incident.global.>` and the incident topics its table names. A session that took subjects from the task and
   no longer holds it, or whose task is done, completed or archived, drops them (a finished task keeps its assignee, so
   the lane decides). The bridge makes the same check for every task of every consumer once at start, so a consumer an
   older release left on a finished task's subjects loses them; a consumer left with none is
   deleted. A session whose process ended keeps its consumer while it holds a task, since the `resume` hook wakes it from it.
 - A `PR_OPENED` machine event naming a task and a pull request: the holder gets the kind's `pr_opened` subjects, with
   `{task}` and `{pr}`.
-- A session registering its inbox (`register_session`, run by the `session_register` hook at session start, each prompt
-  and stop): the bridge adds `incident.global.>` under the `default` origin, so a session started before a board-wide
-  incident opens receives it (an incident is published once, and a consumer made afterwards never sees it). The bridge drops it on the
-  session's `SESSION_ENDED` machine event, and at its start and each `reconcile` for a session not running, so an ended
-  session is never resumed for an incident. A bridge that is off or not answering skips it; the next registration adds it.
 - `board_subscribe`, which asks the bridge to add full subjects in one consumer write under the `explicit` origin until `board_unsubscribe
   <subject>`; a task change leaves it alone, until the session has ended and the task it was bound to is finished,
   whichever comes last: the bridge then removes its `explicit` subjects (at the `SESSION_ENDED`, at the task's finishing
@@ -208,7 +204,7 @@ keeps no table of them. Four things add subjects:
   Any other event only a wildcard covers wakes the session once per wording on its subject: a later one that reads the same is acked with no line.
 
 A task whose kind has no table, or that names no kind, takes `[bridge.subscriptions.default]`; with no `default` table,
-or a rule with no subject, it subscribes to nothing. A session left with no subject has no consumer.
+or a rule with no subject, it subscribes its holder to the incident topics alone. A session left with no subject has no consumer.
 A subject in a rule is relative to the board and may not name `starpulse`; `serve` refuses a rule naming a value its
 event does not know. `board_subscribe` and `board_unsubscribe` ask the running bridge on
 `starpulse-bridge.<board>.subscription`, and the bridge applies the change under the same lock as its own grants, so it
@@ -235,9 +231,9 @@ instead, while a `global` incident is open, the actor records its owner as a fur
 the open, when a task enters Waiting and at the actor's start), so the task waits on both. A task waiting on an event or a
 milestone keeps that wait and is released only once it and the owner have both cleared. Each other session subscribed to the topic hears the incident as one line naming the owner and
 finder, judges whether it touches its own work, and if it does works on to the step that needs the broken thing, then
-parks itself on the owner (`board_park` `until`). A session subscribes to `incident.global.>` always, to the topics
+parks itself on the owner (`board_park` `until`). A session subscribes to `incident.global.>` and to the topics
 its task kind's `[bridge.subscriptions.<kind>] topics` name while it holds the task, and to a topic it starts using
-(`board_subscribe`). The scheduler refuses every Ready task while a `global` incident is open, and admits while an
+(`board_subscribe`), so one that holds no task and asked for nothing hears no incident. The scheduler refuses every Ready task while a `global` incident is open, and admits while an
 incident of any other topic is.
 
 `requires` in a topic's table lists the ref kinds each open of it must cite (`requires = ["pipeline"]`): an open whose
@@ -266,9 +262,9 @@ hold every task but their owner and the tasks it depends on, whatever its lane. 
 A fix shipped by hand closes an incident as a delivered one does, once the owner's holder attaches it with a `delivers`
 Link: no title or branch pairs a pull request with the owner.
 
-A topic subscribes the sessions to its incidents: the bridge gives every registered session `incident.global.>`, and the
-holder of a claimed task each `incident.<topic>.>` its kind's rules name beside the task's own subjects, dropping them
-when the task leaves the working lane or finishes, so a session told of one incident is not woken by the next after it
+A topic subscribes the sessions to its incidents: the bridge gives the holder of a claimed task `incident.global.>` and
+each `incident.<topic>.>` its kind's rules name beside the task's own subjects, dropping them
+when the task finishes or passes to another session, so a session told of one incident is not woken by the next after it
 has moved on. The notifier posts one line per incident (known by its subject and owner task, a board-down one for six
 hours from the one heard). The line reads `incident.<topic>.<key>: task=<owner task> finder=<session> (<time>): judge
 whether it touches your work; if it does, work on to the step that needs it, then board_park until <owner task>`. A
@@ -850,7 +846,7 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 
 - `claim` (list of text): Subjects a session subscribes to when it claims a task of this kind, relative to the board and with the task as `{task}`: `task.{task}.>`.
 - `pr_opened` (list of text): Subjects the session holding the task adds when a pull request of the task opens, with `{task}` and the number `{pr}`: `pr.{pr}.>`.
-- `topics` (list of text): Incident topics the session holding a task of this kind subscribes to, `incident.<topic>.>` for each, beside `incident.global.>` every session holds: `ci`. Each is a `[bridge.topics.<topic>]` table.
+- `topics` (list of text): Incident topics the session holding a task of this kind subscribes to, `incident.<topic>.>` for each, beside `incident.global.>` every holder has: `ci`. Each is a `[bridge.topics.<topic>]` table.
 
 #### [bridge]
 

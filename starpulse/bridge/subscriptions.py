@@ -12,7 +12,6 @@ from starpulse.bridge.subjects import INCIDENT, token
 __all__ = ["expand", "parse_rules"]
 
 EXPLICIT = "explicit"
-DEFAULT = "default"
 
 #: The values a rule may name, by the event that fires it.
 CLAIM_VALUES = frozenset({"task"})

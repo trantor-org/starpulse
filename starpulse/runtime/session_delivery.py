@@ -62,7 +62,7 @@ from typing import TYPE_CHECKING
 
 from starpulse.bridge.delivery import Event, Route, session_event
 from starpulse.bridge.subjects import GLOBAL_INCIDENTS, INCIDENT
-from starpulse.bridge.subscriptions import DEFAULT, EXPLICIT
+from starpulse.bridge.subscriptions import EXPLICIT
 from starpulse.contracts.signals import CLAUDE_CODE
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import session_tasks, start_requests
@@ -232,11 +232,7 @@ def _unblocking(
     """A topic incident the session hears only through its tasks' kind `topics`, none of them In Progress with an open pull request."""
     if lane_of is None or working is None or open_pull is None or not event.subject.startswith(INCIDENT):
         return False
-    if (
-        event.subject.startswith(GLOBAL_INCIDENTS.removesuffix(">"))
-        or not event.origins
-        or event.origins & {EXPLICIT, DEFAULT}
-    ):
+    if event.subject.startswith(GLOBAL_INCIDENTS.removesuffix(">")) or not event.origins or EXPLICIT in event.origins:
         return False
     return not any(lane_of(task) in (working, "unknown") and open_pull(task) for task in event.origins)
 
@@ -383,7 +379,7 @@ def handing(
         if (board := feed()) is None:
             return False
         task = held_task(board, session)
-        for origin in () if task else sorted(set(origins) - {EXPLICIT, DEFAULT}):
+        for origin in () if task else sorted(set(origins) - {EXPLICIT}):
             if (row := board.task(origin, lean=True)) and not board.roles.finished(row["state"]):
                 task = row["id"]
                 break

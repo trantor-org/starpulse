@@ -14,7 +14,7 @@ from typing import Any
 INCIDENT_LABEL = "incident"
 
 GLOBAL = "global"
-"""The board-wide incident topic: it pauses admission, every session hears it, and its finder's CLI publishes it itself so
+"""The board-wide incident topic: it pauses admission, every task holder hears it, and its finder's CLI publishes it itself so
 it reaches the sessions while the board is down; the task actor publishes every other topic."""
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9_-]+")
