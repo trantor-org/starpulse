@@ -135,8 +135,8 @@ size_goal_wte = { 1 = 250000, 2 = 600000, 3 = 1000000, 5 = 2250000, 8 = 5000000 
 outlier_ratio = 3
 ```
 
-Blind spot: `setup` holds only the work before the build machine's first `discovery` Stay ends, so a task that
-never entered it reports none. A task with no labels has no norm. A finished `batch-umbrella` task (nothing files one now) is in no norm cell, so its fixed size-8 label leaves size 8's norm to the tasks that do
+Blind spot: a task with no WORKTREE_READY has only its sessions' opening steps in `setup`; the rest of the work
+before its first edit reads as `implement`. A task with no labels has no norm. A finished `batch-umbrella` task (nothing files one now) is in no norm cell, so its fixed size-8 label leaves size 8's norm to the tasks that do
 one job (90 of 116 size 8 execute tasks in 192 hours, median 1.29 M WTE against 3.81 M for the other 26, above size 5's
 2.72 M). It has no norm of its own, and `no_norm_reason` reads "no kind or size" for it. The per-member norm and the `members` record are gone; the
 event log still holds the `members` an older Event wrote, which the fold skips.
