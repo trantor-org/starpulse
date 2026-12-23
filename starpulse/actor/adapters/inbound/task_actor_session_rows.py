@@ -10,6 +10,7 @@ from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, STARTED
 from starpulse.board.model import start_criteria
 from starpulse.contracts.signals import QUIETED, trails
+from starpulse.event_log import usage_limits
 from starpulse.harness.model.harness import WOKE
 from starpulse.history.adapters.outbound import sieve
 
@@ -74,6 +75,8 @@ class SessionRowsMixin:
                 changes.update(resumed=None, release_due=None, revive=None, restarting=None, stuck=None)
                 changes.update(lost=None, unreachable=None)  # a session at work answers a loss held for its start
                 self._stop_waiting(name)  # its process runs: no start waits
+                if self._state is not None:
+                    usage_limits.settle(self._state, name, at)
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
                 if self._retries.owed.pop(name, None):
                     self._queue(name, lambda: self._send_handed(name))  # handed lines it owed, the start did not carry
