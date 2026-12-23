@@ -1,10 +1,12 @@
-"""`starpulse_bridge_published_total{entity,event}`: messages the bridge published.
+"""The bridge's series: the messages it published and the ones a consumer gave up on, both counted, and the consumers' lag.
 
 The bridge runs in the `contexts` child and the Page API serves `/metrics`: under `serve` prometheus_client keeps the
-counter in multiprocess mode, which the Page API sums. The consumers' lag is read at each scrape, so the bridge answers it
+counters in multiprocess mode, which the Page API sums. The consumers' lag is read at each scrape, so the bridge answers it
 over the Page API's request (`bridge.requests`).
 """
 
+import json
+import logging
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
@@ -12,6 +14,8 @@ from prometheus_client import CollectorRegistry, Counter, generate_latest
 from prometheus_client.core import GaugeMetricFamily
 
 from starpulse.event_log.stream import Lag, Unavailable
+
+logger = logging.getLogger(__name__)
 
 
 class Published:
@@ -32,6 +36,36 @@ class Published:
 
     def exposition(self) -> str:
         return generate_latest(self._registry).decode()
+
+
+def given_up_subject(stream: str) -> str:
+    """The core subject the server announces on when a consumer of `stream` fails a message until its last delivery."""
+    return f"$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.{stream}.*"
+
+
+class GivenUp:
+    """`starpulse_bridge_given_up_total{stream,consumer}`: messages a durable consumer failed until its last delivery."""
+
+    def __init__(self) -> None:
+        self._counter = Counter(
+            "starpulse_bridge_given_up",
+            "Messages a consumer failed until its last delivery, so it never handles them",
+            ["stream", "consumer"],
+            registry=CollectorRegistry(),
+        )
+
+    def count(self, advisory: bytes) -> None:
+        """Count and log the message one max-deliveries `advisory` of the server names."""
+        body = json.loads(advisory)
+        stream, consumer = body["stream"], body["consumer"]
+        logger.error(
+            "bridge: %s gave up on %s sequence %s after %s deliveries",
+            consumer,
+            stream,
+            body["stream_seq"],
+            body["deliveries"],
+        )
+        self._counter.labels(stream, consumer).inc()
 
 
 class Lagged(Protocol):
