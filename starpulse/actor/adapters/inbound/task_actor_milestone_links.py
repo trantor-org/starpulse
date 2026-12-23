@@ -60,6 +60,7 @@ class MilestoneLinksMixin:
         said += [f"No longer waits on {', '.join(sorted(gone))}, which left {milestone}."] if gone else []
         written = self._apply(name, changes, " ".join(said), again=lambda: self.link_milestone(milestone))
         if not written.ok:
+            self._memory.keep(name, **{LINKED: memory or None})  # nothing was written, so the next pass must see `gone`
             logger.warning("task actor: the milestone dependencies of %s were not written: %s", name, written.output)
             self._refused_by(written)
 

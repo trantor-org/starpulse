@@ -84,10 +84,11 @@ class StartMixin:
             self._capacity.release(name)
 
     def _stop_waiting(self: TaskActor, name: str, seen: str | None = "") -> None:
-        if self._capacity is None:
-            return
         try:
-            self._capacity.withdraw(name, seen)
+            if self._capacity is not None:
+                self._capacity.withdraw(name, seen)
+            elif self._state is not None:
+                start_requests.stop_waiting(self._state, name, seen)
             with self._lock:  # a memory write replaces the task's whole record
                 self._memory.keep(name, slot_wanted=None)
         except Exception as error:  # the next change of room finds the start no longer needed and takes it back
