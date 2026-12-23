@@ -1,6 +1,6 @@
 # `starpulse.testing` public modules
 
-- `starpulse.testing.follow`: `ScriptedFollow(entries)`, a `follow` that delivers scripted entries for a test of a consumer that needs no NATS server.
+- `starpulse.testing.follow`: `ScriptedFollow(entries, *, new, kept_s)`, a `follow` that delivers scripted entries for a test of a consumer that needs no NATS server.
 - `starpulse.testing`: `until(condition, within=)`, the one bounded wait a test makes on a condition, returning as soon as it holds, and `HANG_GUARD_S`, the bound it and a test's own waits keep.
 - `starpulse.testing.contracts`: `created_size(body)`, `listed(query)` and `policy_names(document)`, which hold a client's create body, task-list query or policy document to what the server validates and raise `ValueError` when it would refuse.
 - `starpulse.testing.declared_board`: `declared_board(base, host, bindings)`, the board `host/starpulse.toml` declares with the policy `bindings` as its rules, answering `create(body)` and `patch(path, body)` with the server's handlers and no HTTP, and `records()` of the tasks created.

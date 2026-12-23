@@ -1,6 +1,7 @@
 """A `follow` that delivers scripted entries, for a test of a consumer that needs no NATS server."""
 
 import asyncio
+import math
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -16,13 +17,14 @@ def _matches(pattern: str, subject: str) -> bool:
 
 
 class ScriptedFollow:
-    """Stands in for `follow`: each call runs `started`, hands its handler the scripted entries its subject matches, in
+    """Stands in for `follow`: each call tells `bound` of a durable that is `new` on a stream keeping an entry `kept_s`
+    seconds, runs `started`, hands its handler the scripted entries its subject matches, in
     batches of at most `batch`, records each outcome in `outcomes` as `(durable, event ids, outcome)`, its arguments in
     `calls` and returns.
     A raised exception is recorded as `RETRY`, as the real call settles it."""
 
-    def __init__(self, entries: Sequence[Entry]) -> None:
-        self.entries = list(entries)
+    def __init__(self, entries: Sequence[Entry], *, new: bool = False, kept_s: float = math.inf) -> None:
+        self.entries, self.new, self.kept_s = list(entries), new, kept_s
         self.outcomes: list[tuple[str, list[str], Outcome]] = []
         self.running = asyncio.Lock()  # one follow delivers at a time, so a consumer's handlers never overlap in a test
         self.calls: list[tuple[str, str, dict[str, Any]]] = []  # `(subject, durable, options)` of each follow
@@ -37,9 +39,12 @@ class ScriptedFollow:
         *,
         batch: int = 1,
         started: Callable[[], Awaitable[object]] | None = None,
+        bound: Callable[[bool, float], object] | None = None,
         **options: Any,
     ) -> None:
         self.calls.append((subject, durable, {"batch": batch, **options}))
+        if bound:
+            bound(self.new, self.kept_s)
         if started:
             await started()
         async with self.running:
