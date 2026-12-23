@@ -32,7 +32,7 @@ from starpulse.bridge.subjects import (
     subject_for,
     wake_subject,
 )
-from starpulse.bridge.subscriber import DISPATCHED, ENDED, Subscriber
+from starpulse.bridge.subscriber import DISPATCHED, ENDED, Settle, Subscriber
 from starpulse.bridge.subscriptions import Rules
 from starpulse.event_log import readers
 from starpulse.event_log.bucket import Bucket
@@ -121,7 +121,7 @@ def start(
     feed: Callable[[], Any],
     stop: StopEvent,
     route: Route | None = None,
-    settle: Callable[[Collection[str]], None] | None = None,
+    settle: Settle | None = None,
     registered: Callable[[], None] = lambda: None,
     events: ingest.Request | None = None,
     running: Callable[[str], bool] | None = None,
