@@ -58,7 +58,6 @@ from starpulse.contracts.api.dto.v1 import (
     SchedulerReadV1,
     SessionsV1,
     SessionV1,
-    TaskHandedV1,
 )
 from starpulse.contracts.api.dto.v1_tasks import (
     MachineTaskPageV1,
@@ -116,8 +115,8 @@ BODIES: dict[str, Any] = {
     "v1_session_change": SessionV1,
     "v1_scheduler": SchedulerReadV1,
     "v1_scheduler_change": SchedulerChangeV1,
-    "v1_task_start": TaskHandedV1,
-    "v1_task_restart": TaskHandedV1,
+    "v1_task_start": TaskSummaryV1,
+    "v1_task_restart": TaskSummaryV1,
     "v1_tasks": TasksV1,
     "v1_task_written": TaskWrittenV1,
     "v1_task": TaskDetailV1 | TaskSummaryV1,

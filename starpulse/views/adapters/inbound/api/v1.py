@@ -8,7 +8,8 @@
   trails a page at a time, the verdict on each move and its spend by phase.
 - `POST /api/v1/tasks` creates a task and `PATCH /api/v1/tasks/{id}` edits one, over the `etag` read; each answers the
   task's `BASIC` view, 202 while the task actor still has to act, and lands once per `requestId`.
-- `POST /api/v1/tasks/{id}:start` and `:restart` hand the request to the task actor and answer 202.
+- `POST /api/v1/tasks/{id}:start` and `:restart` hand the request to the task actor and answer 202 with the `BASIC`
+  view.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
@@ -40,7 +41,6 @@ from starpulse.contracts.api.dto.v1 import (
     SchedulerReadV1,
     SessionListRequestV1,
     SessionsV1,
-    TaskHandedV1,
 )
 from starpulse.contracts.api.dto.v1_tasks import (
     CreateRequestV1,
@@ -68,7 +68,7 @@ from starpulse.views.adapters.inbound.api.tasks import (
 )
 from starpulse.views.adapters.inbound.api.writing import encoded, returned, whole
 from starpulse.views.adapters.inbound.compression import Encoded
-from starpulse.views.application.commands.guard import checked_query, held_task
+from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.restarts import ask_restart
 from starpulse.views.application.commands.settings import put_harnesses
@@ -331,19 +331,18 @@ def routes(api: Api) -> list[ApiRoute]:
         task = feed.locate(request.path_params["id"])[0]
         return edit_task_v1(client(request), whole(request), task, onto, view)
 
-    def start(request: Request) -> TaskHandedV1:
+    def start(request: Request) -> Answer:
         task = feed.locate(request.path_params["id"])[0]
         sent, harnesses = whole(request), services.harness_config()
         start_task(client(request), sent, task, feed, assign, services.ask_start, harnesses, live=services.live)
-        agent = held_task(feed, task, lean=True)
-        assert agent is not None  # the start refuses a task the board does not hold
-        return TaskHandedV1(id=agent["uuid"], key=task)
+        return Answer(202, view(task))
 
-    def restart(request: Request) -> TaskHandedV1:
+    def restart(request: Request) -> Answer:
         task = feed.locate(request.path_params["id"])[0]
-        return ask_restart(
+        ask_restart(
             client(request), whole(request), task, feed, services.restarts, services.ask_restart, services.restart_asked
         )
+        return Answer(202, view(task))
 
     def change(request: Request) -> HarnessesV1:
         sent = whole(request)
@@ -355,7 +354,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/v1/tasks/{id:path}:start",
             ("POST",),
-            returned("v1_task_start", start, 202),
+            encoded(start),
             op=Op(
                 "Hand a task's session start to the task actor, which launches it and pins it as the holder",
                 BODIES["v1_task_start"],
@@ -366,7 +365,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/v1/tasks/{id:path}:restart",
             ("POST",),
-            returned("v1_task_restart", restart, 202),
+            encoded(restart),
             op=Op(
                 "Stop a task's idle session and resume it under its own id",
                 BODIES["v1_task_restart"],

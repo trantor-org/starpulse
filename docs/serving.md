@@ -428,8 +428,8 @@ are under `/api` only. It follows
   `blocks` or `claim` could not be done names it in `unblocked` or `unheld`. The retry key is `requestId`, `move_to` is
   `moveTo`, and an edit takes no `archived`.
 - A server that is not ready refuses `health` with reason `NOT_READY`, its `components` in the `metadata`.
-- `tasks/{id}:start` and `:restart` take the unversioned bodies and answer 202 `{id, key}` (the task's UUID and key) once the task
-  actor has been handed the request. `:restart` refuses as `/restart` does, then the actor posts the checkpoint comment, stops the
+- `tasks/{id}:start` and `:restart` take the unversioned bodies and answer 202 with the task's `BASIC` view and `etag` once the
+  task actor has been handed the request. `:restart` refuses as `/restart` does, then the actor posts the checkpoint comment, stops the
   session and resumes it; a session that turned busy or did not stop is said on the task, and one that did not resume moves it to
   Needs attention, or is said on the task in a lane that parks no failed start.
 
