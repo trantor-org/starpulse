@@ -551,7 +551,9 @@ A store already at the head needs no step. To roll back, release the earlier ver
 
 `MachineRegistry` (`starpulse/event_log/store/machine_registry.py`) keeps every machine definition ever
 activated in `machine_versions`, keyed by the hash of the whole compiled definition (writers and `migrations`
-included), and one active hash per machine in `machine_active`. Nothing prunes or rewrites either table.
+included), and one active hash per machine in `machine_active`. Nothing prunes or rewrites either table. A retire drops
+the active row and keeps the version it named in `machines.last_version_id`, which a retired machine's reads answer; one
+retired with none kept answers its newest version.
 
 - `MachineRegistry.append(...)` is `EventStore.append` for a command: it checks each State an Event names against the
   active `board` version and stamps the Event's `definition_hash`, so each Event names the version that

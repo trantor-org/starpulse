@@ -252,12 +252,13 @@ impl RetireMachine {
             return Err(invalid("refused_retire", error));
         }
         transaction.execute(
-            "DELETE FROM machine_active WHERE machine_id = (SELECT id FROM machines WHERE name = ?1)",
-            [name],
+            "UPDATE machines SET updated_by = ?2, last_version_id = \
+             (SELECT machine_version_id FROM machine_active WHERE machine_id = machines.id) WHERE name = ?1",
+            [name, &self.by],
         )?;
         transaction.execute(
-            "UPDATE machines SET updated_by = ?2 WHERE name = ?1",
-            [name, &self.by],
+            "DELETE FROM machine_active WHERE machine_id = (SELECT id FROM machines WHERE name = ?1)",
+            [name],
         )?;
         Ok(Value::Bool(true))
     }

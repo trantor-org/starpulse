@@ -47,6 +47,7 @@ class MachineActiveRow(_Row):
 class MachineRow(_Row):
     id: str
     name: str
+    last_version_id: str | None
     created_by: str
     updated_by: str
 
