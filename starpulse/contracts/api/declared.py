@@ -90,6 +90,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskSpendV1,
     TaskSummaryV1,
     TasksV1,
+    TasksWrittenV1,
     TaskWrittenV1,
 )
 from starpulse.contracts.writer import HEADER
@@ -150,6 +151,7 @@ BODIES: dict[str, Any] = {
     "v1_task_archive": TaskSummaryV1,
     "v1_tasks": TasksV1,
     "v1_task_written": TaskWrittenV1,
+    "v1_tasks_written": TasksWrittenV1,
     "v1_task": TaskDetailV1 | TaskSummaryV1,
     "v1_task_rows": MachineTaskPageV1,
     "v1_task_spend": TaskSpendV1,

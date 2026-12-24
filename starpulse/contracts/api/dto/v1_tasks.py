@@ -3,17 +3,24 @@
 """The Task as `/api/v1` answers it: `BASIC`, what a list draws, and `FULL`, which adds everything the Task owns. A
 record's UUID is `id` beside its `key`, a reference is that of the linked record, and a time ends in `On`."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, ConfigDict, Field, JsonValue, model_validator
+from pydantic import AfterValidator, AwareDatetime, ConfigDict, Field, JsonValue, NonNegativeInt, model_validator
 from pydantic.alias_generators import to_camel
 from pydantic.config import JsonDict
 from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.api.dto.pages import TaskRow
-from starpulse.contracts.api.dto.requests import CreateRequest, PatchChangesV1, TaskPatchRequest
+from starpulse.contracts.api.dto.requests import (
+    BATCH_MAX,
+    CreateRequest,
+    NonBlank,
+    PatchChangesV1,
+    TaskPatchRequest,
+    linked_backwards,
+)
 from starpulse.contracts.api.dto.task import Awaiting, Frozen
 from starpulse.contracts.api.dto.task_detail import NumberedCriterion
 from starpulse.contracts.api.dto.task_fields import EditBase
@@ -202,6 +209,51 @@ class CreateRequestV1(CreateRequest):
         max_length=128,
         description="The client's key for this send: a create sent again with it answers the first send's answer.",
     )
+
+
+class BatchCreateV1(CreateRequestV1):
+    """One create of a batch: what `POST /api/v1/tasks` takes, and the earlier creates of the batch it waits on."""
+
+    dependsOnNew: list[NonNegativeInt] = Field(
+        [],
+        description="The positions in `requests` of the earlier new tasks this one waits on, each below its own.",
+    )
+
+
+class BatchPatchV1(TaskPatchRequestV1):
+    """One edit of a batch: what `PATCH /api/v1/tasks/{id}` takes, for the task `task` names."""
+
+    task: NonBlank
+
+
+_BatchKey = Annotated[
+    str | None,
+    Field(
+        min_length=1,
+        max_length=128,
+        description="The client's key for this send: a batch sent again with it answers the first send's answer.",
+    ),
+]
+
+
+class BatchCreateRequestV1(_Request):
+    """`POST /api/v1/tasks:batchCreate`: the tasks to create, all of them or none."""
+
+    requests: Annotated[list[BatchCreateV1], AfterValidator(linked_backwards)] = Field(max_length=BATCH_MAX)
+    requestId: _BatchKey = None
+
+
+class BatchUpdateRequestV1(_Request):
+    """`POST /api/v1/tasks:batchUpdate`: the edits to make, all of them or none, each of a task of its own."""
+
+    requests: list[BatchPatchV1] = Field(max_length=BATCH_MAX)
+    requestId: _BatchKey = None
+
+
+class TasksWrittenV1(_Api):
+    """What a batch of task writes answers: each task's `BASIC` view, in the order of the requests."""
+
+    tasks: list[TaskWrittenV1]
 
 
 class TasksV1(_Api):

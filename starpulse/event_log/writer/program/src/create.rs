@@ -38,6 +38,9 @@ pub(crate) struct CreateTasks {
     working: Option<String>,
     blockable: Vec<String>,
     tasks: Vec<NewTask>,
+    /// Whether one refused task keeps every task of this write from being filed.
+    #[serde(default)]
+    all_or_none: bool,
 }
 
 /// One task to file. `row` holds its columns as the caller's fold makes them, `seed` its `TaskCreated` payload, and
@@ -201,7 +204,8 @@ impl CreateTasks {
         Ok(Judged { stamp, verdicts })
     }
 
-    /// File each task, answering per task `{task, again, unblocked}` or `{refused, ...}`.
+    /// File each task, answering per task `{task, again, unblocked}` or `{refused, ...}`. With `all_or_none`, a
+    /// refused one rolls back every task of the write, whatever the others answer.
     pub(crate) fn apply(
         &self,
         transaction: &Transaction,
@@ -224,6 +228,8 @@ impl CreateTasks {
             claimed: HashSet::new(),
         };
         let mut answers = Vec::new();
+        let mut refused = false;
+        transaction.execute_batch("SAVEPOINT cohort")?;
         for (item, judged) in self.tasks.iter().zip(verdicts) {
             let replayed = filing.replayed(item).is_some();
             transaction.execute_batch("SAVEPOINT filing")?;
@@ -240,6 +246,7 @@ impl CreateTasks {
                 }
                 Err(Refusal::Refused(answer)) => {
                     transaction.execute_batch("ROLLBACK TO filing")?;
+                    refused = true;
                     (None, answer)
                 }
                 Err(Refusal::Stop(stop)) => return Err(stop),
@@ -251,6 +258,10 @@ impl CreateTasks {
             filing.filed.push(key);
             answers.push(answer);
         }
+        if self.all_or_none && refused {
+            transaction.execute_batch("ROLLBACK TO cohort")?;
+        }
+        transaction.execute_batch("RELEASE cohort")?;
         Ok(Value::from(answers))
     }
 }

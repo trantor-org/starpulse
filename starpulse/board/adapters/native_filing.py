@@ -126,8 +126,11 @@ class Filing:
         said = str(answer.get("error") or f"{title}: the create was refused: {answer}")
         return Written(False, said, skill=answer.get("skill", ""))
 
-    def send(self, tasks: list[dict[str, Any]], since: float) -> list[dict[str, Any]] | None:
-        """What the writer answered for each of `tasks`, None when no writer holds the store."""
+    def send(
+        self, tasks: list[dict[str, Any]], since: float, *, all_or_none: bool = False
+    ) -> list[dict[str, Any]] | None:
+        """What the writer answered for each of `tasks`, None when no writer holds the store. With `all_or_none` a
+        refused one files none of them."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
         from starpulse.event_log.writer.writes import CreateTasks  # noqa: PLC0415 -- same
 
@@ -144,6 +147,7 @@ class Filing:
             working=roles.working,
             blockable=[lane for lane in blockable if lane],
             tasks=tasks,
+            all_or_none=all_or_none,
         )
         if (answer := client.send(engine.url.database, write)) is None:
             return None

@@ -1,6 +1,6 @@
 """The body each write route takes."""
 
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Protocol, Self
 
 from pydantic import (
     AfterValidator,
@@ -314,12 +314,17 @@ class BatchPatch(TaskPatchRequest):
     task: NonBlank
 
 
-def _linked_backwards(creates: list[BatchCreate]) -> list[BatchCreate]:
+class _Linked(Protocol):
+    dependsOnNew: list[int]
+
+
+def linked_backwards[C: _Linked](creates: list[C], info: ValidationInfo) -> list[C]:
+    """A batch's `creates`, each `dependsOnNew` of which names an earlier one of them, once."""
     for at, create in enumerate(creates):
         if any(position >= at for position in create.dependsOnNew):
-            raise ValueError(f"creates[{at}].dependsOnNew names a position not below its own, {at}")
+            raise ValueError(f"{info.field_name}[{at}].dependsOnNew names a position not below its own, {at}")
         if len(set(create.dependsOnNew)) != len(create.dependsOnNew):
-            raise ValueError(f"creates[{at}].dependsOnNew names a position twice")
+            raise ValueError(f"{info.field_name}[{at}].dependsOnNew names a position twice")
     return creates
 
 
@@ -332,7 +337,7 @@ def _some_write(patches: list[BatchPatch], info: ValidationInfo) -> list[BatchPa
 class TaskBatchRequest(_Request):
     """`POST /api/tasks/batch`: the `creates`, filed first in one write, then the `patches`, each answered on its own."""
 
-    creates: Annotated[list[BatchCreate], AfterValidator(_linked_backwards)] = Field([], max_length=BATCH_MAX)
+    creates: Annotated[list[BatchCreate], AfterValidator(linked_backwards)] = Field([], max_length=BATCH_MAX)
     patches: Annotated[list[BatchPatch], AfterValidator(_some_write)] = Field(
         [], max_length=BATCH_MAX, validate_default=True
     )

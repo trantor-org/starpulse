@@ -90,6 +90,7 @@ from starpulse.views.application.commands.guard import (
     held_task,
     holder_refusal,
     is_holder,
+    naming,
     not_held,
     record_written,
     taken,
@@ -117,7 +118,7 @@ from starpulse.views.application.commands.replays import Replays, again_since
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
 
-__all__ = ["Into", "Onto", "apply_edit", "create_one", "create_task", "patch_task"]
+__all__ = ["Into", "Onto", "apply_edit", "batch_of", "create_all", "create_one", "create_task", "patch_task"]
 
 logger = logging.getLogger(__name__)
 
@@ -821,7 +822,17 @@ def _settled(spec: CreateRequest, task: str, into: Into, waits: Mapping[str, str
     return Created(task=task, **left)
 
 
-def _by_writer(specs: Sequence[CreateRequest], into: Into, replays: Replays | None) -> list[Created | Refusal] | None:
+def _first_refused(answers: Sequence[object]) -> None:
+    """Raise the first refusal among a batch's `answers`, naming its item: the one a later refusal can follow from."""
+    for at, answer in enumerate(answers):
+        if isinstance(answer, Refusal):
+            with naming(at):
+                raise answer
+
+
+def _by_writer(
+    specs: Sequence[CreateRequest], into: Into, replays: Replays | None, all_or_none: bool
+) -> list[Created | Refusal] | None:
     """`_creates` with the store's writer filing them; None when this process files them itself."""
     board, feed = into.board, into.feed
     if board is None or feed is None or board.filing() is None:
@@ -838,11 +849,13 @@ def _by_writer(specs: Sequence[CreateRequest], into: Into, replays: Replays | No
             held = None if key is None else kept.get(key)
             sent.append(Filed(spec, who, writer(), chain_depth(), _create_details(spec), barred, held, repeats))
         try:
-            answers = file_by_writer(sent, board, feed, again_since())
+            answers = file_by_writer(sent, board, feed, again_since(), all_or_none=all_or_none)
         except OperationalError as error:
             raise _locked(error) from error
         if answers is None:
             return None
+        if all_or_none:  # before any key is kept: the writer filed none of them
+            _first_refused(answers)
         for key, answer in zip((one.spec.request_key for one in sent), answers, strict=True):
             if key is not None and not isinstance(answer, Refusal):
                 kept[key] = answer.task
@@ -858,14 +871,17 @@ def _by_writer(specs: Sequence[CreateRequest], into: Into, replays: Replays | No
     return made
 
 
-def _creates(specs: Sequence[CreateRequest], into: Into, replays: Replays | None) -> list[Created | Refusal]:
+def _creates(
+    specs: Sequence[CreateRequest], into: Into, replays: Replays | None, *, all_or_none: bool = False
+) -> list[Created | Refusal]:
     """File `specs` in one write transaction under one write lock, each in a savepoint of it, so a refused one leaves the
-    others filed, then do each filed one's `blocks` and `claim` once it commits: per spec, in order, its answer or its
-    refusal. A `dependsOnNew` position names an earlier spec's task, and a session claims one task of them.
+    others filed, or with `all_or_none` raises it and files none; then do each filed one's `blocks` and `claim` once it
+    commits: per spec, in order, its answer or its refusal. A `dependsOnNew` position names an earlier spec's task, and a
+    session claims one task of them.
 
     With `replays`, a spec's `request_key` an earlier send carried answers that send's task and files nothing more.
     A process that routes to the store's writer has it file them (`_by_writer`)."""
-    if (answers := _by_writer(specs, into, replays)) is not None:
+    if (answers := _by_writer(specs, into, replays, all_or_none)) is not None:
         return answers
     # before the write lock: a session question leaves the store, and every other write waits behind the lock's holder
     claims = [_claim_check(spec, into) if spec.claim else None for spec in specs]
@@ -907,6 +923,8 @@ def _creates(specs: Sequence[CreateRequest], into: Into, replays: Replays | None
                     replayed.add(at)
                 if spec.claim:
                     claimed.add(str(spec.session))
+            if all_or_none:  # inside the write, which the raise rolls back
+                _first_refused(filed)
     except OperationalError as error:
         raise _locked(error) from error
     return [
@@ -921,40 +939,52 @@ def _created(made: Created | Refusal) -> Created:
     return made
 
 
-def _patches(patches: Sequence[BatchPatch], onto: Onto) -> list[Any]:
-    """Run `patches` in one write transaction under one write lock, each in a savepoint of it, so a refused one leaves the
-    others written and a later one reads what an earlier one wrote: per patch, in order, its body or its refusal. The
-    edit lock and each patched task's recording lock are taken first, in the order a lone patch takes them before the
-    write lock, so no writer holding one waits on the batch for the other; a holder is told of a park once it commits."""
-    if not patches:
-        return []
-    tasks = [onto.feed.locate(patch.task)[0] for patch in patches]
+def create_all(specs: Sequence[CreateRequest], into: Into) -> list[Created]:
+    """File the tasks `specs` name as one write, as `create_task` files each: all of them, or the first refusal raised,
+    naming its item, which files none. A spec's `request_key` answers an earlier send's task."""
+    return [_created(made) for made in _creates(specs, into, _FILED, all_or_none=True)] if specs else []
+
+
+@contextmanager
+def batch_of(tasks: Sequence[str], onto: Onto) -> Generator[Onto]:
+    """The block that patches `tasks` as one batch, with the `onto` to patch them through. The edit lock and each task's
+    recording lock are taken first, in the order a lone patch takes them before the write lock, so no writer holding one
+    waits on the batch for the other. An edit whose `request_key` answered in a block that raises is forgotten, and a
+    holder is told of a park once the block ends."""
     told: list[tuple[str, str]] = []
-    held = onto._replace(tell=lambda task, why: told.append((task, why)))
-
-    def one(at: int) -> BaseModel:
-        with _one_write(onto.board):  # a refused patch undoes its writes alone
-            return apply_edit(patches[at], tasks[at], held)
-
     with ExitStack() as locks:
         locks.enter_context(EDIT_LOCK)
         for task in sorted(set(tasks)):
             locks.enter_context(onto.feed.recording_of(task))
         try:
-            with _PATCHES.scoped(), _one_write(onto.board):
-                answers = batched(range(len(patches)), one)
+            with _PATCHES.scoped():
+                yield onto._replace(tell=lambda task, why: told.append((task, why)))
         except OperationalError as error:
             raise _locked(error) from error
     if onto.tell is not None:
         for task, why in told:
             onto.tell(task, why)
-    return answers
+
+
+def _edit_each(edits: Sequence[BatchPatch], onto: Onto) -> list[Any]:
+    """Run `edits` in one write transaction under one write lock, each in a savepoint of it, so a refused one leaves the
+    others written and a later one reads what an earlier one wrote: in order, the body of each or its refusal."""
+    if not edits:
+        return []
+    tasks = [onto.feed.locate(edit.task)[0] for edit in edits]
+    with batch_of(tasks, onto) as held, _one_write(onto.board):
+
+        def one(at: int) -> BaseModel:
+            with _one_write(onto.board):  # a refused edit undoes its writes alone
+                return apply_edit(edits[at], tasks[at], held)
+
+        return batched(range(len(edits)), one)
 
 
 def _batched(request: TaskBatchRequest, into: Into, onto: Onto) -> TasksBatched:
     made = _creates(request.creates, into, _FILED) if request.creates else []  # no creates take no write lock
     creates = [one.model if isinstance(one, Refusal) else one for one in made]
-    return TasksBatched(creates=creates, patches=_patches(request.patches, onto))
+    return TasksBatched(creates=creates, patches=_edit_each(request.patches, onto))
 
 
 def _board_keys(
@@ -1150,7 +1180,7 @@ def write_tasks(
     create: Callable[..., Written],
 ) -> TasksBatched:
     """File `request.creates` in one write, then run each of `request.patches` as `PATCH /api/tasks/{id}` does in a
-    second (`_patches`): per item, in order, its route's body or the `error` that refused it. One refusal leaves the
+    second (`_edit_each`): per item, in order, its route's body or the `error` that refused it. One refusal leaves the
     others written.
 
     A board set to `cohort_milestone` refuses each create with no `milestone` in a batch of two or more; a create's

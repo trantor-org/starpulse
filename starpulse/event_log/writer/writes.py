@@ -5,6 +5,7 @@ the Python rules and applies the row it leaves itself."""
 import json
 import re
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, ClassVar
 
@@ -49,6 +50,7 @@ __all__ = [
     "StoreCardPulls",
     "UpdateMilestone",
     "Write",
+    "WriteTogether",
     "scheduler_row",
 ]
 
@@ -72,6 +74,8 @@ class Write(BaseModel):
 
     name: ClassVar[str]
     repeatable: ClassVar[bool] = False
+    #: What a caller that holds this write back is answered until it is made with the rest; None for one never held.
+    held: ClassVar[Any] = None
 
     def resent(self, answer: Any) -> Any:
         """The answer of a send repeated after the writer went before answering the first."""
@@ -242,10 +246,10 @@ class JudgeTaskWrite(Write):
 
 
 class CreateTasks(Write):
-    """File each of `tasks` in one transaction, each in a savepoint, so a refused one leaves the others: the writer draws
-    its key, checks it, judges it under the board rules and stores it. The answer, per task, is `{task, again}` or
-    `{refused, ...}`. `tasks` are the writer's `NewTask` records. It may be sent again: a task its session filed under
-    the title since `since` is answered instead of a second one."""
+    """File each of `tasks` in one transaction, each in a savepoint, so a refused one leaves the others, or with
+    `all_or_none` files none: the writer draws its key, checks it, judges it under the board rules and stores it. The
+    answer, per task, is `{task, again}` or `{refused, ...}`. `tasks` are the writer's `NewTask` records. It may be sent
+    again: a task its session filed under the title since `since` is answered instead of a second one."""
 
     name: ClassVar[str] = "create_tasks"
     repeatable: ClassVar[bool] = True
@@ -256,6 +260,8 @@ class CreateTasks(Write):
     working: str | None
     blockable: list[str]
     tasks: list[dict[str, Any]]
+    # sent only when set: the writer refuses a field it does not know
+    all_or_none: bool = Field(default=False, exclude_if=lambda off: not off)
 
 
 class SaveTask(Write):
@@ -266,6 +272,7 @@ class SaveTask(Write):
     `{version, warnings}`, or `{refused, ...}` for a wait the store refuses."""
 
     name: ClassVar[str] = "save_task"
+    held: ClassVar[Any] = {"warnings": []}
     board: dict[str, Any]
     task: str
     head: int
@@ -289,11 +296,24 @@ class SaveTask(Write):
     waits: dict[str, list[str]] = {}
 
 
+class WriteTogether(Write):
+    """Make each of `writes`, a `{write, record}` as its own request line holds it, in one transaction. The answer is
+    `{answers}`, or `{at, refused}` or `{at, invalid}` for the first one the store refuses, which keeps none of them."""
+
+    name: ClassVar[str] = "write_together"
+    writes: list[dict[str, Any]]
+
+    @classmethod
+    def of(cls, writes: Sequence[Write]) -> WriteTogether:
+        return cls(writes=[{"write": one.name, "record": one.model_dump(mode="json")} for one in writes])
+
+
 class CommentTask(Write):
     """Add each of `texts` to the comments of `task` as `actor`, reading nothing else of it. The answer is whether it
     did: an archived task or one with no row takes none. Never sent again, as a second send would add a second comment."""
 
     name: ClassVar[str] = "comment_task"
+    held: ClassVar[Any] = True
     task: str
     texts: list[str]
     actor: str
@@ -361,6 +381,7 @@ class RecordLane(Write):
 
     name: ClassVar[str] = "record_lane"
     repeatable: ClassVar[bool] = True
+    held: ClassVar[Any] = True
     event_id: str
     task: str
     status: str
