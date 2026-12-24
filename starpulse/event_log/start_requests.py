@@ -31,8 +31,10 @@ HANDED = "starts.handed"
 #: The starts that can wait for room, by the verb each carries.
 VERBS = ("resume", "revive", "restart", "launch", "policy", "pick", "limit", "ask")
 
+#: How a start refused for want of a Claude account says so (`claude_accounts.pick`).
+NO_ACCOUNT = "no Claude account has room"
 _TRANSIENT = re.compile(
-    r"did not answer|timed out|no Claude account has room|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
+    rf"did not answer|timed out|{NO_ACCOUNT}|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
     r"|has no \S.* yet|is not a session its harness confirms live",
     re.IGNORECASE,
 )
