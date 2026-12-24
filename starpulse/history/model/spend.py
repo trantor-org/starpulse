@@ -31,6 +31,7 @@ from math import inf, isclose
 from statistics import median
 from typing import Any
 
+from starpulse.contracts.classification import TIMED_PHASES
 from starpulse.history.model.cells import MIN_N, cell_of, profile_of
 
 __all__ = [
@@ -55,7 +56,7 @@ PEER_HOURS = 168.0
 #: How many times its cell's median a task's weighted tokens must reach to be flagged.
 FLAG_RATIO = 3
 #: The phases a task passes through, in order.
-PHASES = ("setup", "discovery", "implement", "qa", "deliver", "review_fix")
+PHASES = ("setup", "discovery", *TIMED_PHASES)
 #: The build states WORKTREE_READY enters; history recorded before `discovery` holds `worktree_ready`.
 _READY = ("discovery", "worktree_ready")
 #: The token classes a spend counts, each weighted in `wte`.
@@ -76,7 +77,7 @@ _STORED_NAME = {"cache_read": "cacheRead", "cache_write": "cacheWrite"}
 #: Each of `_COUNTED` with the name a Stay's pair holds it under, looked up once: a read totals every pair of a task.
 _READ = tuple((name, _STORED_NAME.get(name, name)) for name in _COUNTED)
 #: The phase machine's states that are a phase of their own.
-_OWN_PHASES = PHASES[3:]
+_OWN_PHASES = TIMED_PHASES[1:]
 #: The phases that put a task's norm in the phase medians: a task that ran neither takes its cell's whole-task median.
 #: Each also names the machine whose states `time_in_phases` times as its steps.
 _REVIEWED = ("qa", "deliver")

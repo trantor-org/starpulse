@@ -4,7 +4,8 @@
 the moves along each transition a machine declares (the board's lanes and every other machine's events), and
 `starpulse_task_lane_duration_seconds` and `starpulse_job_run_duration_seconds` the seconds a task stayed in a lane and a
 run took from its first event to its machine's final state. `starpulse_task_phase_seconds` is the In Progress seconds of
-each task reaching done, per phase, and `starpulse_task_phase_time_seconds` those seconds split by `time`: `silent`
+each task reaching done, per phase, its series for recently used models made at 0 at start, and
+`starpulse_task_phase_time_seconds` those seconds split by `time`: `silent`
 while its session's records left a silence (`session_activity.quiet`) with no job of it running in the background, else
 `working`. A task whose silences were not all kept observes no split. The jobs' intervals, from a settle that lists one
 running to the session's next settle, end or replacement, are kept in the `state` bucket until the task is done.
@@ -33,6 +34,7 @@ import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
+from itertools import product
 from typing import Any, get_args
 
 from prometheus_client import CollectorRegistry, Counter, Histogram
@@ -40,8 +42,8 @@ from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.alert_owner_metrics import escape_label
 from starpulse.board.adapters.holder_idle import waiting
-from starpulse.contracts.classification import Kind, Size, TaskType
-from starpulse.event_log import events, kept, lane_events, readers, session_activity
+from starpulse.contracts.classification import TIMED_PHASES, Kind, Size, TaskType
+from starpulse.event_log import events, kept, lane_events, readers, session_activity, session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.stream import Unavailable
@@ -71,13 +73,19 @@ JOB_SECONDS_HELP = (
 )
 PHASE_SECONDS_METRIC = "starpulse_task_phase_seconds"
 PHASE_SECONDS_HELP = (
-    "In Progress seconds of a task per phase, observed when it reaches done, by kind, size, effort and model."
+    "In Progress seconds of a task per phase, observed when it reaches done, by size, effort and model."
 )
 PHASE_TIME_METRIC = "starpulse_task_phase_time_seconds"
 PHASE_TIME_HELP = (
     "The seconds of starpulse_task_phase_seconds split by time: working while the holder's session sent records or ran "
     "a tool call or background job, else silent."
 )
+#: The task labels of the phase seconds; `phase_time` also answers the `kind` their split by time carries.
+_PHASE_LABELS = ("size", "effort", "model")
+#: A model's phase series are made at 0 while a session it ran was bound this many seconds ago or less.
+_SEEDED_S = 30 * 24 * 3600
+#: The efforts of those series: `xhigh` and `max` are too rare to be worth their samples.
+_SEEDED_EFFORTS = ("low", "medium", "high")
 BUDGET_METRIC = "starpulse_task_budget_total"
 BUDGET_HELP = (
     "Tasks first leaving the working lane for review or done, by kind, size and budget: within or over the cell's time "
@@ -159,7 +167,8 @@ class FlowAggregates:
     first takes a task from the working lane to review or done, its kind, size and working-lane seconds, else None,
     and `time_budget` the seconds a kind and size are budgeted. `background` holds the job intervals kept before; a task's are
     dropped at `done` or `final`. `delivery_progress` answers, for a task's move into `attention` or `done` at a time, its
-    delivery step and the delivery states it reached (`HistoryStore.delivery_progress`)."""
+    delivery step and the delivery states it reached (`HistoryStore.delivery_progress`). The phase seconds of `models`
+    are made at 0, per phase, declared size and `_SEEDED_EFFORTS`."""
 
     def __init__(
         self,
@@ -182,6 +191,7 @@ class FlowAggregates:
             None,
             set(),
         ),
+        models: Collection[str] = (),
     ) -> None:
         self._working, self._done, self._types, self._work = working, done, set(get_args(TaskType)), set(work)
         self._attention, self._progress = attention, delivery_progress
@@ -200,14 +210,16 @@ class FlowAggregates:
         job_hist = Histogram(
             JOB_SECONDS_METRIC, JOB_SECONDS_HELP, ["flow"], buckets=JOB_BOUNDS_S, registry=self.registry
         )
-        #: A series per phase and task labels, each made by its first observation.
+        #: A series per phase and task labels, those of `models` at 0, so an increase over one sees its first task.
         self._phase_hist = Histogram(
             PHASE_SECONDS_METRIC,
             PHASE_SECONDS_HELP,
-            ["phase", "kind", "size", "effort", "model"],
+            ["phase", *_PHASE_LABELS],
             buckets=PHASE_BOUNDS_S,
             registry=self.registry,
         )
+        for series in product(TIMED_PHASES, map(str, get_args(Size)), _SEEDED_EFFORTS, models):
+            self._phase_hist.labels(*series)
         self._split_hist = Histogram(
             PHASE_TIME_METRIC,
             PHASE_TIME_HELP,
@@ -301,7 +313,7 @@ class FlowAggregates:
                 self._done_types["" if not kind else kind if kind in self._types else OTHER_TYPE].inc()
                 labels, seconds, silent, stepped, lenses = timed or ({}, {}, None, {}, {})
                 for phase, spent in seconds.items():
-                    self._phase_hist.labels(phase=phase, **labels).observe(spent)
+                    self._phase_hist.labels(phase, *(labels[name] for name in _PHASE_LABELS)).observe(spent)
                     if silent is not None:
                         for split, part in (("working", spent - silent[phase]), ("silent", silent[phase])):
                             self._split_hist.labels(phase=phase, time=split, **labels).observe(part)
@@ -393,7 +405,8 @@ def start(
     activity and the background jobs in `state` after each batch that changed them, and once at start; the aggregates it
     counts in are returned.
     `lane_path` answers a task's recorded lane changes, `phase_time` (`HistoryStore.phase_time`) its time per phase and
-    step, of which a board naming no phase machine observes none, `finish_time` (`HistoryStore.finish_time`) its
+    step, of which a board naming no phase machine observes none; with one, each recently used model's phase series
+    are made at 0. `finish_time` (`HistoryStore.finish_time`) its
     time at the move that first finished it, and `delivery_progress` (`HistoryStore.delivery_progress`) its delivery steps."""
 
     def moved(task: str, at: float) -> tuple[str | None, float | None]:
@@ -442,6 +455,7 @@ def start(
         time_budget=feed.time_budget,
         attention=feed.roles.attention,
         delivery_progress=progressed,
+        models=session_tasks.models(log.engine, time.time() - _SEEDED_S) if feed.phase_machine else (),
     )
     written: dict[str, float] | None = None
     guard = threading.Lock()  # a thread reads each stream

@@ -33,6 +33,7 @@ __all__ = [
     "counts",
     "links",
     "listed",
+    "models",
     "newest_dispatch",
     "started",
     "waking",
@@ -171,6 +172,13 @@ def counts(engine: Engine, tasks: Collection[str]) -> dict[str, int]:
     with engine.connect() as db:
         held = db.exec_driver_sql(_COUNTS, {"tasks": json.dumps(list(found))}).scalar_one()
     return found | json.loads(held)
+
+
+def models(engine: Engine, since: float) -> list[str]:
+    """Each model the main work of a session bound since `since` ran on."""
+    c = session_tasks.c
+    with engine.connect() as db:
+        return list(db.scalars(select(c.model).where(c.at >= since, c.model != "").distinct()))
 
 
 def links(engine: Engine, task: str) -> list[dict[str, Any]]:
