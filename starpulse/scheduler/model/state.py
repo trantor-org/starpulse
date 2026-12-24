@@ -18,7 +18,7 @@ from starpulse.scheduler.model.capacity_limits import NAMES
 logger = logging.getLogger(__name__)
 
 INFLIGHT_KEY = "scheduler.inflight"
-STARTS_KEY = "scheduler.starts"
+STARTS_KEY = start_requests.STARTS  # the task actor drops a withdrawn pick's time from it
 SAMPLE_KEY = "scheduler.sample"
 #: Seconds a start record blocks another admission when in-flight restore missed.
 START_COOLDOWN = 15 * 60
@@ -61,12 +61,21 @@ class SchedulerState:
         if not isinstance(raw, dict):
             return {}
         try:
-            return {task: float(at) for task, at in raw.items()}
+            times = {task: float(at) for task, at in raw.items()}
         except TypeError, ValueError:
             return {}
+        self._written[STARTS_KEY] = json.dumps(times, sort_keys=True)
+        return times
 
-    def save_starts(self, rows: Mapping[str, float]) -> None:
-        self.save(STARTS_KEY, dict(rows))
+    def save_starts(self, rows: Mapping[str, float]) -> dict[str, float]:
+        """Keep `rows`, less each time another process dropped since the last read or write here, and answer them."""
+        stored = self.load(STARTS_KEY)
+        kept_times = dict(rows)
+        if isinstance(stored, dict):  # an unreadable bucket drops nothing
+            last = json.loads(self._written.get(STARTS_KEY, "{}"))
+            kept_times = {task: at for task, at in rows.items() if task in stored or last.get(task) != at}
+        self.save(STARTS_KEY, kept_times)
+        return kept_times
 
     def sample(self) -> tuple[list[dict[str, Any]], float] | None:
         raw = self.load(SAMPLE_KEY)

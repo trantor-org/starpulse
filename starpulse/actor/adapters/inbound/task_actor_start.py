@@ -181,6 +181,8 @@ class StartMixin:
         judged = row["verb"] == _ASK or waits_on_its_sender(row)
         if not judged and (refused := self._capacity.refused(name, row["slot"], at_once=row.get("at_once", False))):
             if _past_slots(row, refused):
+                if not row.get("unanswered"):
+                    start_requests.forget_start(self._state, name)  # nothing launched: no cooldown
                 self._stop_waiting(name, _PICK)  # picks never queue for a slot: the scheduler ranks it afresh
             else:
                 self._await_headroom(refused[0])
@@ -418,6 +420,8 @@ class StartMixin:
         try:
             start()
         except Exception as error:
+            if self._state is not None and getattr(error, "unanswered", False):
+                start_requests.mark_unanswered(self._state, name)
             if start_requests.transient(str(error)):
                 logger.warning("task actor: %s's session start is tried again: %s", name, error)
                 self._retry_later(name, again)

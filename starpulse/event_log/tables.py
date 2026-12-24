@@ -171,8 +171,8 @@ def task_key() -> ForeignKey:
 
 
 #: Events not yet acked by JetStream: a row is written in the transaction of the state change that raised the event
-#: and deleted once the stream acked its publish, so it holds only what is in flight. `seq` is the publish order and the
-#: cursor: `insert_event` and `queue_event` take the next one past every cursor it handed out, deleted rows included.
+#: and deleted once the stream acked its publish, so it holds only what is in flight. `seq` is the publish order: a new
+#: row takes one past the newest the table holds, so the numbering restarts once the outbox empties.
 event_outbox = Table(
     "event_outbox",
     metadata,

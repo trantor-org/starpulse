@@ -1233,7 +1233,8 @@ lists it with `reason` `start halted: <refusal>`, and one start tries again when
 The loop keeps a start's time before it sends the start, so a StarPulse restart while the session still launches does
 not start the task again inside the 15-minute start cooldown; a failed start drops that time unless its
 `StartFailedError` is `unanswered` (a start the service gave no answer to, timed out or unreadable), whose session may
-still be launching. A start or resume the service refused with HTTP 400 or 5xx (`StartFailedError.board_fault`: the board's own request or the service failed, not the task) parks the task in Waiting on the `board_fault_deploy` component's `applied` event, so the next such deploy resumes it; with none set, or any other failure parks it in Needs attention. A start or resume refused because another session holds the task (`is held by running session`) parks nothing, since the task is running; a Ready start so refused keeps its cooldown. A start the board or the session-start service did not answer (`did not answer`, or `timed out`) leaves its task Ready for the next admission; any other failed start is handed to the task actor, which moves the task to Needs attention with the reason.
+still be launching. A pick the task actor withdraws for want of a session slot, with no start sent and unanswered,
+drops that time too, so the task keeps its place for the next free slot. A start or resume the service refused with HTTP 400 or 5xx (`StartFailedError.board_fault`: the board's own request or the service failed, not the task) parks the task in Waiting on the `board_fault_deploy` component's `applied` event, so the next such deploy resumes it; with none set, or any other failure parks it in Needs attention. A start or resume refused because another session holds the task (`is held by running session`) parks nothing, since the task is running; a Ready start so refused keeps its cooldown. A start the board or the session-start service did not answer (`did not answer`, or `timed out`) leaves its task Ready for the next admission; any other failed start is handed to the task actor, which moves the task to Needs attention with the reason.
 
 A session starts through `session_start_url` when the config sets it; the loop's request is
 `POST <url>/start/<task>?harness=<selected harness>&mode=interactive&by=scheduler`, so the service can brief an unattended session
@@ -1330,25 +1331,25 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   closed unmerged stays. A state that parks work for a person may declare `waits: {pr_merged: MERGED}` to close a task
   whose delivery merged while it waited there. In the working lane a merge older than the task's latest entry (a
   reopened task) holds only when the task's `SeedReopened` event (a red post-merge check's reopen) has a `SeedCleared`
-  event after it, the reopening check's word that its failure cleared without a change, or when its holder's session settles on a newest comment
-  opening `No merge needed:`, the holder's word that the reopen left nothing to fix.
+  event after it, the reopening check's word that its failure cleared without a change, or when its holder's session
+  settles on a final summary recorded since the task entered the working lane, the holder's word that the reopen left
+  nothing to fix.
 - A park the task actor makes by itself stores a `stuck` mark, not an `ask`: the ask the operator reads and `lifted_by`,
   what lifts it with no answer (`pull_request` a ready pull request, `wait` a wait or a no-PR close, `work` the holder at
   work). Reads show the mark's ask as `ask`, so the card is the same; an agent's `ask` in the same words stays a question.
 - `pr_closed_unmerged`: `pr_terminal` holds and no cited pull request merged. A state that waits on it moves the task
   to Needs attention, asking whether to redeliver or archive it.
-  A task whose comments show an `Operator answer` after the last comment carrying an ask's question is not parked on it
-  again (`overdue`, `pr_failing`, `pr_closed_unmerged`); a different question parks it.
+  A task whose operator has recorded a typed answer to an ask is not parked on that ask again (`overdue`, `pr_failing`,
+  `pr_closed_unmerged`); a different question parks it.
   Outside Review it does not hold when each of the task's own closed pull requests was superseded: a dependency, or a
   task citing that pull request, delivered a later one in the same repository that is on `main`.
-- `pr_closed_unmerged_complete`: `pr_terminal` holds with no cited pull request merged, every acceptance criterion and
-  Definition of Done item is checked or struck through, and a task comment opens `No merge needed:` (the work landed
-  elsewhere or needed no merge)
-  or a final summary is recorded, so a finished task has nothing to ask. An `Operator answer` after the last ask outranks
-  the summary: at the task's session settle the newest one is the statement too, since a session that ended its turn on
-  the answer redelivered nothing. An answer whose recorded choice is archive,
-  redeliver or wait is not that statement. A checked task with none of these is a rejected change and keeps the
-  `pr_closed_unmerged` ask. A state that waits on it may declare an event that closes the task.
+- `pr_closed_unmerged_complete`: `pr_terminal` holds with no cited pull request merged, every acceptance criterion is
+  checked or struck through, and a final summary is recorded (the work landed elsewhere or needed no merge), so a
+  finished task has nothing to ask. The operator's typed answer to the ask outranks the summary: an answer whose choice
+  is `other` is the statement once the task's session settles, since a session that ended its turn on the answer
+  redelivered nothing, and an answer whose choice is archive, redeliver or wait is none. A checked task with no
+  statement is a rejected change and keeps the `pr_closed_unmerged` ask. A state that waits on it may declare an event
+  that closes the task.
 - `pr_merged_unfinished`: `pr_merged` holds and the actor finds work the merge leaves (the Modified Files left unmerged, or a pushed branch
   the forge reports, see `branches`), so a task whose planned pull request in another repo never opened does not close. The edit's
   comment names the merge proof and the work left. A state lists it before `pr_merged` and maps it to a move into
