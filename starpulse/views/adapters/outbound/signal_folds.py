@@ -152,7 +152,7 @@ class _Peers(NamedTuple):
     oldest entry, member tasks and rows, so a read looks its cell up and groups no peer."""
 
     held: Mapping[str, tuple[float, list[tuple[tuple[str, str], tuple[str, float]]]]]
-    cells: Mapping[Cell, tuple[float, Mapping[str, Mapping[str, Any]], Weighed]]
+    cells: Mapping[Cell, tuple[float, Mapping[str, Mapping[str, Any]], spend.CellPeers]]
 
 
 class SignalFolds:
@@ -191,6 +191,7 @@ class SignalFolds:
 
     def _take(self, changes: Changes) -> None:
         peers = dict(self._peers.held)
+        was = self._cell_of
         for key, value in changes.items():
             task = kept.entry_of(PEER_STATE, key)
             if value is None:
@@ -207,14 +208,18 @@ class SignalFolds:
             if cell:
                 members[cell].append(task)
         self._cell_of = of
+        touched = [kept.entry_of(PEER_STATE, key) for key in changes]
+        changed = {held.get(task) for task in touched for held in (was, of)}
         # swapped whole and never changed after, so a read on another thread sees one map
         self._peers = _Peers(
             peers,
             {
-                cell: (
+                cell: self._peers.cells[cell]
+                if cell not in changed
+                else (
                     min(peers[task][0] for task in tasks),
                     {task: {"kind": cell[0], "size": cell[1]} for task in tasks},
-                    dict(chain.from_iterable(peers[task][1] for task in tasks)),
+                    spend.CellPeers(cell, dict(chain.from_iterable(peers[task][1] for task in tasks))),
                 )
                 for cell, tasks in members.items()
             },
@@ -268,8 +273,10 @@ class SignalFolds:
     def _peers_in(known: _Peers, cell: Cell | None, since: float) -> tuple[Mapping[str, Mapping[str, Any]], Weighed]:
         """The peers of `cell` that entered a board state at or after `since`, and their rows: the cell's own entry unless
         the follower has not yet dropped one older."""
-        oldest, members, weighed = known.cells.get(cell, (since, {}, {})) if cell else (since, {}, {})
+        if (found := known.cells.get(cell) if cell else None) is None:
+            return {}, {}
+        oldest, members, weighed = found
         if oldest >= since:
             return members, weighed
         live = {peer: found for peer, found in members.items() if known.held[peer][0] >= since}
-        return live, dict(chain.from_iterable(known.held[peer][1] for peer in live))
+        return live, weighed.without(members.keys() - live.keys())
