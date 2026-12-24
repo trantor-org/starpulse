@@ -196,6 +196,12 @@ function server(reads: Record<string, unknown>) {
       if (url === "/api/health") return health.response;
       if (url === "/api/stream?from=7&sessions=true") return one.response;
       if (url === "/api/sessions") return answer(reads[url] ?? { position: 7, items: [] });
+      // every definition `reads` holds, as the one list answers them
+      if (url === "/api/v1/machines?view=FULL&pageSize=25")
+        return answer({
+          machines: Object.keys(reads).flatMap((path) => (/^\/api\/machines\/[\w-]+$/.test(path) ? [reads[path]] : [])),
+          nextPageToken: "",
+        });
       // the status rows of a listed Done task, which no test here gives one
       if (/^\/api\/machines\/\w+\/rows\?task=/.test(url)) return answer({ position: 7, items: [] });
       // PROJ-4's phase machine is one no step of its leads to, so its row places no phase

@@ -466,14 +466,14 @@ describe("openStream", () => {
         "/api/board",
         "/api/tasks?limit=250",
         `/api/tasks?completeTime=${(win.__earlyRead as { since: string }).since}&limit=250`,
-        "/api/machines/board",
-        "/api/machines/harness",
-        "/api/machines/ci",
+        "/api/v1/machines?view=FULL&pageSize=25",
       ],
       [],
       ["TASK-1:ready"],
       true,
     ]);
+    // the whole load, what follows the cards included, names no machine
+    expect(s.seen.filter((url) => /machines(?!.*\/rows)/.test(url))).toEqual([]);
     expect((globalThis as { __earlyRead?: unknown }).__earlyRead).toBeUndefined();
 
     s.end("tasks");

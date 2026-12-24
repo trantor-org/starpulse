@@ -49,9 +49,7 @@ const LISTS = (since: string) => [
   "/api/board",
   "/api/tasks?limit=250",
   `/api/tasks?completeTime=${since}&limit=250`,
-  "/api/machines/board",
-  "/api/machines/harness",
-  "/api/machines/ci",
+  "/api/v1/machines?view=FULL&pageSize=25",
 ];
 /** The Star Map's list reads, the one of every machine definition among them. */
 const STAR = (since: string) => [
