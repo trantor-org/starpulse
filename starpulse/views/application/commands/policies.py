@@ -24,6 +24,7 @@ from starpulse.contracts.api.dto.errors import (
     StaleEdit,
 )
 from starpulse.contracts.api.dto.policy_definition import (
+    AddCriterionAction,
     Binding,
     CreateTaskAction,
     Policy,
@@ -97,8 +98,9 @@ def _named(binding: Binding) -> Iterator[tuple[str, str | None, dict[PolicyEnd, 
     if isinstance(hook := binding.hook, TransitionHook):
         ends: dict[PolicyEnd, str | None] = {"from": hook.from_, "to": hook.to}
         yield hook.machine, hook.event, {end: state for end, state in ends.items() if state is not None}
-    if isinstance(action := binding.action, PostEventAction):
-        yield action.machine, action.event, {}
+    action = binding.action
+    if isinstance(action, PostEventAction | AddCriterionAction) and action.machine and action.event:  # no event
+        yield action.machine, action.event, {}  # for a criterion the word or a sign-off proves
 
 
 def _resolved(bindings: list[Binding], known: Documents, machines: MachineStore | None) -> list[StateRef]:

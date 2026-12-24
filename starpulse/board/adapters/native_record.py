@@ -24,7 +24,7 @@ from starpulse.board.adapters.native_scan import (
     assigned_fields,
 )
 from starpulse.board.model import start_criteria
-from starpulse.board.model.acceptance import proof_of, proven, worded
+from starpulse.board.model.acceptance import ADD_CRITERION, appended, proof_of, proven, worded
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.writes import FLAGGED, HELD, MERGE_EVIDENCE, OPERATOR
 from starpulse.contracts import routing
@@ -436,6 +436,16 @@ def _storing(frontmatter: Mapping[str, Any], changes: Mapping[str, Any]) -> Mapp
         return changes
     held = frontmatter.get("start_criteria") or []
     return {**changes, "startCriteria": start_criteria.written(held, changes.get("startCriteria"), ask)}
+
+
+def _adding(frontmatter: Mapping[str, Any], body: str, changes: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`changes` with the criterion `ADD_CRITERION` names written after those the task holds, read in this write so none
+    written since its caller read the task is dropped."""
+    if ADD_CRITERION not in changes:
+        return changes
+    rest = {key: value for key, value in changes.items() if key != ADD_CRITERION}
+    grown = appended(_proved(frontmatter, _items(_CRITERIA, body)), changes[ADD_CRITERION])
+    return rest if grown is None else {**rest, "acceptanceCriteria": grown}
 
 
 def _append_notes(body: str, text: str) -> str:

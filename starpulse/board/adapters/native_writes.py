@@ -18,6 +18,7 @@ from starpulse.board.adapters import item_uuid, native_docs
 from starpulse.board.adapters.native_record import (
     _FRONT_KEYS,
     _PLAN,
+    _adding,
     _apply,
     _column_values,
     _comment,
@@ -447,7 +448,9 @@ def _editor(
             leaving = guard.has_waiting(now) and target not in {"", guard.waiting, attention or ""}
             held_asks = start_criteria.asks(frontmatter.get("start_criteria") or [])
             listed, declared = _items(_CRITERIA, body), _pushbacks(frontmatter)
-            body = _apply(task, frontmatter, body, link(_storing(frontmatter, changes)), spelled)
+            body = _apply(
+                task, frontmatter, body, link(_storing(frontmatter, _adding(frontmatter, body, changes))), spelled
+            )
             if now == review and actor != OPERATOR and not actor.startswith("starpulse/"):
                 known = {item["text"] for item in listed}  # by text: a removal beside an addition counts as added
                 added = [item for item in _items(_CRITERIA, body) if item["text"] not in known]

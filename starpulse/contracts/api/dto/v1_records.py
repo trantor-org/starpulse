@@ -14,6 +14,7 @@ from starpulse.contracts.api.dto.dag import Domain, JobFacts, JobPhase
 from starpulse.contracts.api.dto.machine_definition import MachineLink, MachineNext, MachineRecord, MachineType
 from starpulse.contracts.api.dto.pages import MachineRow
 from starpulse.contracts.api.dto.policy_definition import (
+    AddCriterionAction,
     ClosePullRequestsAction,
     Condition,
     CreateTaskAction,
@@ -160,7 +161,8 @@ class BindingV1(_Api):
             | ClosePullRequestsActionV1
             | MergePullRequestsAction
             | RunCommandAction
-            | CreateTaskActionV1,
+            | CreateTaskActionV1
+            | AddCriterionAction,
             Field(discriminator="kind"),
         ]
         | None
