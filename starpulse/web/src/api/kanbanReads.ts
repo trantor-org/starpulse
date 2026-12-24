@@ -3,8 +3,8 @@
 import type {
   BoardRead,
   GraphMachine,
-  MachinePage,
   MachineRecord,
+  MachinesV1,
   MachineRowPage,
   MachineTaskPage,
   Milestones,
@@ -27,7 +27,7 @@ export const KANBAN_READS = {
   taskMoves: "/api/tasks/{id}/moves",
   taskRecord: "/api/tasks/{id}/record",
   milestones: "/api/milestones",
-  machines: "/api/machines",
+  machines: "/api/v1/machines",
   machine: "/api/machines/{name}",
   rows: "/api/machines/{name}/rows",
   sessions: "/api/sessions",
@@ -145,15 +145,18 @@ export function kanbanReads(ask: Ask) {
   /** `machines` as last built; a record read since voids it. */
   let built: GraphMachine[] | null = null;
 
+  const hold = (found: MachineRecord) => {
+    records.set(found.name, found);
+    drawn.set(found.name, machineOf(found));
+    built = null;
+  };
+
   const record = (name: string) => {
     let read = asked.get(name);
     if (!read) {
       read = ask<MachineRecord>(one(KANBAN_READS.machine, name)).then(
         (found) => {
-          if (!found) return;
-          records.set(name, found);
-          drawn.set(name, machineOf(found));
-          built = null;
+          if (found) hold(found);
         },
         () => void asked.delete(name), // asked again by the next change that names it
       );
@@ -339,8 +342,19 @@ export function kanbanReads(ask: Ask) {
       [event?.machine].filter((n): n is string => !!n && n !== "board" && !asked.has(n)),
     /** Reads every machine the board draws: the Jobs view names each one a job touches. */
     async every() {
-      const page = await ask<MachinePage>(`${KANBAN_READS.machines}?limit=${PAGE}`).catch(() => undefined);
-      await load([...(page?.items.map((m) => m.name) ?? []), ...status]);
+      // the server's largest page of definitions
+      const url = `${KANBAN_READS.machines}?view=FULL&pageSize=25`;
+      let token = "";
+      do {
+        const next = token ? `&pageToken=${encodeURIComponent(token)}` : "";
+        const page = await ask<MachinesV1>(url + next).catch(() => undefined);
+        // a list asked without `archived` holds definitions alone, no retired machine's row
+        for (const found of (page?.machines ?? []) as MachineRecord[]) {
+          hold(found);
+          asked.set(found.name, Promise.resolve());
+        }
+        token = page?.nextPageToken ?? "";
+      } while (token);
     },
   };
 }

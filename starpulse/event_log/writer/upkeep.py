@@ -1,5 +1,5 @@
 """The named writes of the store's upkeep: what a start repairs and a level's drawn layout. Those that
-delete the read model's rows are in `readmodel/upkeep.py`. Their twins are in `rust/writer/src/upkeep.rs`."""
+delete the read model's rows are in `readmodel/upkeep.py`. Their twins are in `program/src/upkeep.rs`."""
 
 from typing import Any, ClassVar
 

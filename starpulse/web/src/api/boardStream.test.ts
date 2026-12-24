@@ -197,7 +197,23 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   if (path === "/api/tasks" && query === "limit=250") return page(tasks.items.map(summary));
   if (path === "/api/milestones") return Response.json({ items: [], total: 0 });
   if (url === "/api/sessions") return page([]);
-  if (path === "/api/machines") return page(board.machines.map(({ name }) => ({ name })));
+  /** A machine's record, as both the list and the read by name answer it. */
+  const definition = (name: string) => {
+    const machine = board.machines.find((m) => m.name === name) as (typeof MACHINE & { record?: object }) | undefined;
+    return (
+      machine && {
+        name,
+        states: machine.states.map(({ name: label, ...s }) => ({ ...s, label })),
+        transitions: [],
+        children: [],
+        parents: [],
+        geometry: name === "board" ? { levels: [], review: null } : undefined,
+        ...machine.record,
+      }
+    );
+  };
+  if (path === "/api/v1/machines")
+    return Response.json({ machines: board.machines.map((m) => definition(m.name)), nextPageToken: "" });
   const [, name, rows] = /^\/api\/machines\/([^/]+)(\/rows)?$/.exec(path) ?? [];
   // as the server answers: `open=true` leaves a Done task out, `task=` keeps the tasks named alone
   const named = new URLSearchParams(query).getAll("task");
@@ -212,19 +228,8 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
       ),
     );
   if (name) {
-    const machine = board.machines.find((m) => m.name === name) as (typeof MACHINE & { record?: object }) | undefined;
-    const geometry = name === "board" ? { levels: [], review: null } : undefined;
-    return machine
-      ? Response.json({
-          name,
-          states: machine.states.map(({ name: label, ...s }) => ({ ...s, label })),
-          transitions: [],
-          children: [],
-          parents: [],
-          geometry,
-          ...machine.record,
-        })
-      : new Response("{}", { status: 404 });
+    const found = definition(name);
+    return found ? Response.json(found) : new Response("{}", { status: 404 });
   }
   return undefined;
 }

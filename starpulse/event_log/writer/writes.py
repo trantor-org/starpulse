@@ -1,5 +1,5 @@
 """The named writes of the store, each a typed record. A worker sends it to the writer, whose twin of it is in
-`rust/writer/src/writes.rs` and judges its rules there; a process that routes to no writer (an offline verb) judges with
+`program/src/writes.rs` and judges its rules there; a process that routes to no writer (an offline verb) judges with
 the Python rules and applies the row it leaves itself."""
 
 import json

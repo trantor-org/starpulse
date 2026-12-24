@@ -1,7 +1,7 @@
 """The event outbox: a row per event, written in the transaction of the state change that raised it (`insert_event`,
 `queue_event`), so the event is published once that transaction commits and never when it rolls back.
 
-The store's writer alone publishes them (`rust/writer`'s `relay`): each row right after its commit, and at its start the
+The store's writer alone publishes them (`writer/program`'s `relay`): each row right after its commit, and at its start the
 rows a crash left, under message ids by which the stream drops a copy published but not yet deleted. It deletes a row
 once the stream took it.
 """

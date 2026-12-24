@@ -70,11 +70,7 @@
       // the reads that name no task or milestone
       ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/machines/board", "/api/machines/harness", "/api/machines/ci"].forEach(early);
     } else {
-      ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/tasks?archiveTime=" + since + "&limit=250", "/api/machines/-/rows?open=true"].forEach(early);
-      // a machine's record is asked as soon as the list names it; a refused list is the stream's to report
-      early("/api/machines?limit=250").then(function (read) { return read.json(); }).then(function (page) {
-        page.items.forEach(function (machine) { early("/api/machines/" + encodeURIComponent(machine.name)); });
-      }).catch(function () {});
+      ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/tasks?archiveTime=" + since + "&limit=250", "/api/machines/-/rows?open=true", "/api/v1/machines?view=FULL&pageSize=25"].forEach(early);
       // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.
       // the limit a jobs read of the page has (READ_TIMEOUT_MS in src/api/jobs.ts), the read of JOBS_URL there, so one that never answers fails and is asked again
       window.__earlyRead.jobs = fetch("/api/jobs?limit=500", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);

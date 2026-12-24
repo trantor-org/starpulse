@@ -578,10 +578,10 @@ def _delivery_begun(facts: TaskFacts, name: str) -> bool:
     return any(step["event"] == "DELIVER_STARTED" for step in placed.get("trail") or ())
 
 
-def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
+def criteria_checked(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tuple[int, str] | None:
     """The criteria count when every criterion is checked or struck and the task ships no pull request: its phase
-    sequence has no `deliver`, or its delivery never began (no change to ship) and its holder's session settled, or ended
-    in Needs attention. A settle closes nothing while the task asks the operator (`operator_asked`).
+    sequence has no `deliver`, or its delivery never began (no change to ship) and its holder's session settled (or is
+    `ending` its turn), or ended in Needs attention. A settle closes nothing while the task asks the operator (`operator_asked`).
     A delivering task with criteria otherwise never closes here: its pull request or an archive does. A delivered
     pull request that has not ended holds it either way, except an open draft a no-`deliver` task cites, handed to a follow-up task. A task with no criteria (an audit signal) always needs that final summary and no pull request.
     A task citing none whose board reports work unfinished (a pushed branch the forge reports with commits not on the default branch) is held from Done
@@ -608,7 +608,7 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
         if _delivery_begun(facts, agent["id"]) or not (agent.get("final_summary") or "").strip():
             return None
         parked = agent["state"] == facts.roles.attention
-        settled = facts.settling(agent["id"]) and not operator_asked(facts, agent)
+        settled = (ending or facts.settling(agent["id"])) and not operator_asked(facts, agent)
         if not (settled or (parked and (not (held := facts.holder(agent["id"])) or facts.gone(held)))):
             return None
     shown = f"Every criterion is checked ({len(ticks)})" if ticks else "The task has no criteria"
@@ -1293,6 +1293,7 @@ def declared_exit(facts: TaskFacts, agent: Agent) -> bool:
         or bool(unmet(facts, agent))
         or pr_ready(facts, agent) is not None
         or facts.ended_unproved(agent) is False
+        or criteria_checked(facts, agent, ending=True) is not None  # the settle this stop brings closes it
         or _decided(agent, unresolved(agent.get("criteria", ())))
     )
 

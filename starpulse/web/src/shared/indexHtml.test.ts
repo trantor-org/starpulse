@@ -53,14 +53,14 @@ const LISTS = (since: string) => [
   "/api/machines/harness",
   "/api/machines/ci",
 ];
-/** The Star Map's list reads that name no machine, then the machine list; its machines' records follow the list's answer. */
+/** The Star Map's list reads, the one of every machine definition among them. */
 const STAR = (since: string) => [
   "/api/board",
   "/api/tasks?limit=250",
   `/api/tasks?completeTime=${since}&limit=250`,
   `/api/tasks?archiveTime=${since}&limit=250`,
   "/api/machines/-/rows?open=true",
-  "/api/machines?limit=250",
+  "/api/v1/machines?view=FULL&pageSize=25",
 ];
 
 type Early = Promise<{ ok: boolean; json: () => Promise<unknown> }>;
@@ -128,25 +128,6 @@ describe("index.html's early reads", () => {
     expect(win.__earlyRead!.name).toBe("star-map");
     expect(asked).toEqual([...STAR(win.__earlyRead!.since!), "/api/jobs?limit=500"].map((url) => ({ url })));
     expect(Date.now() - Date.parse(win.__earlyRead!.since!)).toBeLessThan(86_400_000 + 1000);
-  });
-
-  it("asks for each machine the list names once it answers, under the URL the stream reads it by", async () => {
-    const head = inline[0]!;
-    const win: { location: { search: string }; __boot: object; __earlyRead?: { urls: Record<string, Early> } } =
-      Object.assign({ location: { search: "?view=star-map" }, __boot: {} }, { addEventListener: () => {} });
-    new Function("window", "fetch", head)(win, (url: string) =>
-      Promise.resolve({
-        ok: true,
-        json: () =>
-          Promise.resolve(url === "/api/machines?limit=250" ? { items: [{ name: "board" }, { name: "qa" }] } : {}),
-      }),
-    );
-
-    await vi.waitFor(() =>
-      expect(Object.keys(win.__earlyRead!.urls)).toEqual(
-        expect.arrayContaining(["/api/machines/board", "/api/machines/qa"]),
-      ),
-    );
   });
 
   it("asks for the jobs beside the Star Map's read, parsed as it ends, and for none beside the Kanban's", async () => {

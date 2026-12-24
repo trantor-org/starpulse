@@ -39,6 +39,8 @@ include starpulse/sessions/write_rules/Cargo.toml
 graft starpulse/sessions/write_rules/src
 include starpulse/event_log/writer/engine/Cargo.toml
 graft starpulse/event_log/writer/engine/src
+include starpulse/event_log/writer/program/Cargo.toml starpulse/event_log/writer/program/build.rs
+graft starpulse/event_log/writer/program/src
 include starpulse/runs/binding/Cargo.toml
 graft starpulse/runs/binding/src
 include starpulse/runs/write_rules/Cargo.toml
@@ -47,6 +49,4 @@ include starpulse/scheduler/verdicts/Cargo.toml
 graft starpulse/scheduler/verdicts/src
 include starpulse/scheduler/write_rules/Cargo.toml
 graft starpulse/scheduler/write_rules/src
-include rust/writer/Cargo.toml rust/writer/build.rs
-graft rust/writer/src
 global-exclude __pycache__ *.pyc
