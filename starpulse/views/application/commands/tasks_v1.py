@@ -6,6 +6,7 @@ DELETE and `:undelete` archive and restore as an edit of `archived` does; having
 the `X-StarPulse-Writer` header."""
 
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from typing import Any, NamedTuple
 
 from pydantic_core import to_json
@@ -32,7 +33,7 @@ from starpulse.views.application.commands.guard import (
     writer_wait_refusal,
 )
 from starpulse.views.application.commands.replays import Replays
-from starpulse.views.application.commands.tasks import Into, Onto, apply_edit, batch_of, create_all, create_one
+from starpulse.views.application.commands.tasks import WAITS, Into, Onto, apply_edit, batch_of, create_all, create_one
 
 _CREATES = Replays()
 _EDITS = Replays()
@@ -113,8 +114,10 @@ def batch_create_v1(request: BatchCreateRequestV1, into: Into, view: View) -> An
 def _edit_one(request: TaskPatchRequestV1, task: str, onto: Onto) -> tuple[bool, list[str]]:
     """Edit `task` as `request` says, over its `etag`: whether the task actor still has to act, and the lane rules the
     edit broke."""
-    before = held_task(onto.feed, task, lean=True)
-    with handing() as asked, EDIT_LOCK:  # held to the write: two edits over one etag land once
+    # only a change to a wait parks, so no other edit reads the task ahead of its write
+    before = held_task(onto.feed, task, lean=True) if request.changes.keys() & WAITS.keys() else None
+    # held to the write: two edits over one etag land once
+    with handing() as asked, nullcontext() if request.etag is None else EDIT_LOCK:
         _unstale(request, task, onto)
         made = apply_edit(request, task, onto)
     # a park on a Waiting task is the wait itself; the task actor moves every other parked one

@@ -118,7 +118,7 @@ from starpulse.views.application.commands.replays import Replays, again_since
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
 
-__all__ = ["Into", "Onto", "apply_edit", "batch_of", "create_all", "create_one", "create_task", "patch_task"]
+__all__ = ["WAITS", "Into", "Onto", "apply_edit", "batch_of", "create_all", "create_one", "create_task", "patch_task"]
 
 logger = logging.getLogger(__name__)
 
@@ -172,7 +172,7 @@ _PATCHES = Replays()
 _BATCHES = Replays()
 
 #: The change that, named alone with no base, adds a wait to the task, by the park reason it is.
-_WAITS = {"dependencies": "untilTask", "ask": "operator", "startCriteria": "until"}
+WAITS = {"dependencies": "untilTask", "ask": "operator", "startCriteria": "until"}
 
 #: The edit change that adds a line to the task's notes rather than setting a record field.
 _APPEND_NOTES = "appendNotes"
@@ -1129,8 +1129,8 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
         # read before the write: the dependencies it adds are those the task did not wait on
         held = held_task(feed, task, lean=True) if "dependencies" in changes else None
         unread = request.etag is None if isinstance(request, TaskPatchRequestV1) else field not in request.base
-        if not others and field in _WAITS and unread and request.move_to is None:
-            wait = _WAITS[field]
+        if not others and field in WAITS and unread and request.move_to is None:
+            wait = WAITS[field]
             written = park_task(
                 task,
                 wait,

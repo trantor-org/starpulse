@@ -263,6 +263,7 @@ TAGS = {
     "tasks": "One task and every write that moves or edits tasks",
     "incidents": "Incident tasks, opened through the task actor",
     "machines": "The declared lifecycle machines",
+    "spend": "What completed tasks spent",
     "board": "The board's task prefix and state roles",
     "scheduler": "The scheduler's status",
     "harnesses": "The harnesses and their windows",
