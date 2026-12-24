@@ -25,8 +25,9 @@ class RunningSession:
 class SessionRestarts(Protocol):
     """What a restart of a held session asks of the host it runs on."""
 
-    def running(self, holder: str) -> RunningSession | None:
-        """The running process of the session a task's holder names; None when none runs."""
+    def running(self, holder: str, continuation: str) -> RunningSession | None:
+        """The running process of the conversation a task's holder names: the holder's own, else its `continuation`'s,
+        the id a branch or resume gave it; None when neither runs."""
         ...
 
     def stop(self, session: RunningSession) -> None:
