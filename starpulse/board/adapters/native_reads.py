@@ -14,6 +14,7 @@ from starpulse.board.adapters.native_record import _front_of, _live_criteria, _r
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model.judge import Judge
 from starpulse.contracts.doc_links import doc_id
+lazy from starpulse.contracts.operator_ask import pending
 
 #: How many tasks' standing verdicts `_standing` keeps, the oldest placed dropped first.
 _STANDING_KEPT = 512
@@ -90,6 +91,11 @@ def _archived_from(view: TaskView) -> Callable[[str], bool]:
     return archived
 
 
+def _shown(record: dict[str, Any]) -> dict[str, Any]:
+    """`record` as a reader takes it: a stuck task's `ask` is the one its mark holds."""
+    return record | {"ask": pending(record["ask"], record["stuck"])}
+
+
 def _served(
     view: TaskView,
     docs: DocIndex,
@@ -109,7 +115,7 @@ def _served(
         lane = row["state_key"]
         if not archived and row["archived"]:
             return None
-        record = _record_from(row, spelled)
+        record = _shown(_record_from(row, spelled))
         record["documentation"] = _documentation(docs.owned(row["uuid"]), record)
         return {**record, "start_criteria": [] if archived else _live_criteria(record, lane, done, waiting)}
 
@@ -132,7 +138,7 @@ def _served_many(
         owned = docs.owned_by([row["uuid"] for row in rows.values()])
         found = {}
         for task, row in rows.items():
-            record = _record_from(row, spelled)
+            record = _shown(_record_from(row, spelled))
             record["documentation"] = _documentation(owned.get(row["uuid"], []), record)
             found[task] = record | {"planRevisions": row["plan_revisions"], "stateTimes": row["state_times"]}
         return found

@@ -8,7 +8,7 @@ from starpulse.contracts.adapters import Move
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.machine import HeldNext
 from starpulse.contracts.classification import Kind, Size
-from starpulse.contracts.operator_ask import OperatorAsk
+from starpulse.contracts.operator_ask import OperatorAsk, StuckMark
 from starpulse.contracts.task_events import StartCriteria
 
 #: One trail step: `[state, event, dt]`, the first two indexes into the flow's `names`, `dt` the milliseconds since the
@@ -180,6 +180,11 @@ class RawTask(_Api):
     )
     ask: OperatorAsk | None = Field(
         default=None, description="What a park for the operator asks, as four fields; absent until a park asks."
+    )
+    stuck: StuckMark | None = Field(
+        default=None,
+        description="The mark the task actor put on a Board task whose holder it gave up on, `ask` then being the mark's "
+        "own; null or absent when the task is not stuck.",
     )
     source: str | None = Field(
         default=None,

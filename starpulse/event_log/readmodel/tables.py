@@ -69,6 +69,8 @@ tasks = Table(
     Column("start_criteria", JSON, nullable=False, server_default="[]"),
     #: What the Task's park for the operator asks (`starpulse.contracts.operator_ask.OperatorAsk`); null until one does.
     Column("ask", JSON, nullable=True),
+    #: The mark of a Task the task actor gave up on (`starpulse.contracts.operator_ask.StuckMark`); null otherwise.
+    Column("stuck", JSON, nullable=True),
     #: The Task's routing data (`starpulse.contracts.routing`), null until a create, an edit or
     #: a migration step sets it. `frozen` is set by the freeze Events alone.
     Column("impact", String, nullable=True),

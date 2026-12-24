@@ -16,11 +16,12 @@ from starpulse.board.model.acceptance import open_criteria as unresolved
 from starpulse.board.model.markdown import attention_ask, close_comment
 from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
 from starpulse.contracts.operator_ask import (
-    NO_PROGRESS,
     SPENT_NUDGE,
     SPENT_REFUSAL,
     SPENT_RESUME,
+    Lift,
     OperatorAsk,
+    StuckMark,
     render,
 )
 
@@ -52,7 +53,7 @@ DAY_S = 86_400.0
 PHOENIX = timezone(timedelta(hours=-7), "MST")
 
 Agent = dict[str, Any]
-Held = tuple[Any, str | OperatorAsk] | None
+Held = tuple[Any, str | OperatorAsk | StuckMark] | None
 
 
 class Roles(Protocol):
@@ -77,6 +78,8 @@ ONE_RESUME = 1
 #: Resumes a working holder gets in one phase with no phase-final event before its next loss parks the task, however
 #: much progress each session made, so a holder that keeps ending mid-phase is bounded.
 PHASE_RESUMES = 3
+#: What lifts the mark of a holder that made no progress: finished work, or a wait that replaces it.
+_NO_PROGRESS_LIFTS: tuple[Lift, ...] = ("pull_request", "wait")
 
 
 class SessionEvent(NamedTuple):
@@ -106,6 +109,8 @@ class StartFailure(NamedTuple):
     visit: tuple[str, float] | None = None
     #: A session could not start: the park's ask is kept, and the holder at work lifts it.
     unstarted: bool = False
+    #: What lifts the park's stuck mark with no operator answer.
+    lifted_by: tuple[Lift, ...] = ("pull_request",)
 
 
 class Dispatch(NamedTuple):
@@ -169,7 +174,6 @@ class TaskFacts(Protocol):
     def restarting(self, agent: Agent) -> bool: ...
     def same(self, held: str, session: str) -> bool: ...
     def gone(self, session: str) -> bool: ...
-    def start_bound(self) -> float: ...
     def idle_hooked(self) -> bool: ...
     def settle_answered(self, name: str) -> tuple[int, float]: ...
     def forget_nudges(self, name: str) -> None: ...
@@ -602,11 +606,15 @@ def question(agent: Agent) -> str:
     return render(ask) if (ask := agent.get("ask")) else ""
 
 
+def lifted_by(agent: Agent) -> Collection[str]:
+    """What lifts the task's stuck mark, empty for a task with none."""
+    return (agent.get("stuck") or {}).get("lifted_by", ())
+
+
 def no_progress_ask(agent: Agent) -> bool:
-    """Whether the task's stored ask is one of the actor's own for a holder that made no progress (`NO_PROGRESS`): a wait
-    or a no-PR close replaces it with no operator answer, as neither replaces an ask a session or the operator raised."""
-    ask = agent.get("ask")
-    return bool(ask) and ask["blocker"].startswith(NO_PROGRESS)
+    """Whether the task is stuck on a holder that made no progress: a wait or a no-PR close replaces its ask with no
+    operator answer, as neither replaces an ask a session or the operator raised."""
+    return "wait" in lifted_by(agent)
 
 
 def cleared_merge(facts: TaskFacts, agent: Agent) -> bool:
@@ -631,13 +639,9 @@ def asking(facts: TaskFacts, agent: Agent) -> OperatorAsk | None:
 
 def operator_asked(facts: TaskFacts, agent: Agent) -> bool:
     """Whether the task puts the operator an ask that finished work does not settle: its stored ask in Needs attention,
-    elsewhere the one it owes at its holder's turn end (`asking`). The actor's own failing-checks (`ATTENTION_QUESTION`)
-    and no-progress (`DEFAULT_OPTIONS`, `DEFAULT_ASK`) asks are settled by it."""
+    elsewhere the one it owes at its holder's turn end (`asking`). A stuck mark a ready pull request lifts is none."""
     ask = agent.get("ask") if agent["state"] == facts.roles.attention else asking(facts, agent)
-    if not ask:
-        return False
-    stalled = ask["question"] == DEFAULT_ASK and ask["options"] == list(DEFAULT_OPTIONS)
-    return not (ask["question"] == ATTENTION_QUESTION or stalled)
+    return bool(ask) and "pull_request" not in lifted_by(agent)
 
 
 def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
@@ -650,8 +654,7 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     request is not a draft. A delivery run not yet finished, or a commit it never pushed, holds the task: green checks can
     be an older head's. A task in Needs attention whose stored ask stays there, answered or not (the
     answer's resume moves it to In Progress, and a bounce to Review would race it),
-    unless its ask is the actor's own failing-checks or no-progress one (`operator_asked`): a ready delivered pull
-    request settles it."""
+    unless a ready pull request lifts its stuck mark (`operator_asked`)."""
     if operator_asked(facts, agent):
         return None
     parts = []
@@ -1148,7 +1151,8 @@ def undispatched(facts: TaskFacts, agent: Agent, session: str, rebind: bool) -> 
     holder = _holding(facts, name, session)
     if holder and not facts.same(holder, session):
         return f"{name} is held by {holder}"
-    if state == roles.attention and not rebind and unstarted_why(session, facts.start_bound()) in question(agent):
+    unstarted = facts.memory(name).get("unstarted") == session
+    if state == roles.attention and not rebind and unstarted and "work" in lifted_by(agent):
         key = answer_key(agent)
         if key is None or facts.same(session, answer_session(agent)):  # the replay, which an answer ends
             return f"{name} is parked for this session's unstarted dispatch until the operator answers, this its replay"
@@ -1209,6 +1213,11 @@ def park_ask(facts: TaskFacts, agent: Agent, failure: StartFailure) -> OperatorA
     return attention_ask(f"{agent['id']} {failure.what}", why, failure.options, failure.ask)
 
 
+def stuck_on(facts: TaskFacts, agent: Agent, failure: StartFailure) -> StuckMark:
+    """The stuck mark of a task parked for `failure`."""
+    return {"ask": park_ask(facts, agent, failure), "lifted_by": list(failure.lifted_by)}
+
+
 def _failure(facts: TaskFacts, agent: Agent) -> StartFailure | None:
     """The failure of a start the task needed, while the visit to its lane it was recorded in lasts."""
     failure = facts.start_failure(agent["id"])
@@ -1220,7 +1229,7 @@ def _failure(facts: TaskFacts, agent: Agent) -> StartFailure | None:
 def failed_start(facts: TaskFacts, agent: Agent) -> Held:
     """A start the task needed could not be made: it is parked in Needs attention with the reason and the question."""
     failure = _failure(facts, agent)
-    return None if failure is None else (failure.reason, park_ask(facts, agent, failure))
+    return None if failure is None else (failure.reason, stuck_on(facts, agent, failure))
 
 
 def failed_start_board(facts: TaskFacts, agent: Agent) -> Held:
@@ -1277,7 +1286,8 @@ def declared_exit(facts: TaskFacts, agent: Agent) -> bool:
 def refusal_spent(refused_at: float) -> StartFailure:
     """The failure of a holder that ended its turn again with no progress after its stop was refused at `refused_at`."""
     at = f"{datetime.fromtimestamp(refused_at, PHOENIX):%Y-%m-%d %H:%M %Z}"
-    return StartFailure(f"{SPENT_REFUSAL}: its stop was refused {at}", "made no progress after a refused stop")
+    why = f"{SPENT_REFUSAL}: its stop was refused {at}"
+    return StartFailure(why, "made no progress after a refused stop", lifted_by=_NO_PROGRESS_LIFTS)
 
 
 def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
@@ -1426,7 +1436,7 @@ def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
     if count >= ONE_RESUME:
         if operators:
             return None
-        spent = StartFailure(SPENT_RESUME, "keeps ending")
+        spent = StartFailure(SPENT_RESUME, "keeps ending", lifted_by=_NO_PROGRESS_LIFTS)
     return Lost(seq, operators, owed, unreachable, key, count, spent, boot)
 
 
@@ -1456,7 +1466,7 @@ def session_lost_spent(facts: TaskFacts, agent: Agent) -> Held:
     lost = lost_of(facts, agent)
     if lost is None or lost.spent is None:
         return None
-    return (lost.seq, "spent"), park_ask(facts, agent, lost.spent)
+    return (lost.seq, "spent"), stuck_on(facts, agent, lost.spent)
 
 
 def session_open(facts: TaskFacts, agent: Agent) -> Held:
@@ -1500,10 +1510,12 @@ def nudge_spent(facts: TaskFacts, agent: Agent, opened: list[tuple[int, str]]) -
             stalled(facts, name, "no criterion checked or struck through, phase event or new head followed") + refused,
             "has open criteria",
             f"Open: {listing}. Which will you resolve, strike through or rescope?",
+            lifted_by=("wait",),
         )
     return StartFailure(
         f"{stalled(facts, name, 'no phase event or new head followed')}; {facts.fault_seen(agent)}{refused}",
         "was nudged with no progress",
+        lifted_by=_NO_PROGRESS_LIFTS,
     )
 
 

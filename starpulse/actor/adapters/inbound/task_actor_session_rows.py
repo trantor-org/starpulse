@@ -2,7 +2,6 @@
 
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _RETRY, _STOPPED, SETTLING, _run_left, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import SessionEvent
@@ -96,33 +95,21 @@ class SessionRowsMixin:
         )
 
     def _lift_start_ask(self: TaskActor, name: str) -> None:
-        """Clear the ask of a start that failed, now that the task's holder is at work: it needs no operator answer, and
-        a task parked on it returns to In Progress. An ask that replaced it is kept."""
-        if not (asked := self._memory.of(name).get("start_ask")):
+        """Clear the mark of a start that failed, now that the task's holder is at work: it needs no operator answer, and
+        a task parked on it returns to In Progress. A mark or ask that replaced it is kept."""
+        if not self._memory.of(name).get("start_ask"):
             return
         agent = self._feed.task(name, lean=True)
         attention, working = self._feed.roles.attention, self._feed.roles.working
-        if (
-            agent is None
-            or working is None
-            or agent["state"] not in (attention, working)
-            or derivation.question(agent) != asked
-        ):
+        if agent is None or working is None or agent["state"] != attention or "work" not in derivation.lifted_by(agent):
             return
-        cleared: dict[str, Any] = {"ask": None, start_criteria.WITHDRAW_ASK: True}
-        comment = "The start that failed no longer matters: its holder is at work."
-        if agent["state"] == working:
-            written = self._apply(name, cleared, comment)
-            if not written.ok:  # the holder's next step tries again
-                logger.warning("task actor: the start ask of %s was not cleared: %s", name, written.output)
-                return
-        elif not (event := self._event_into(attention, working, "RESUME")) or not self._write(
+        if not (event := self._event_into(attention, working, "RESUME")) or not self._write(
             name,
             working,
-            comment,
+            "The start that failed no longer matters: its holder is at work.",
             self._clock(),
             agent["state"],
-            cleared,
+            {"ask": None, start_criteria.WITHDRAW_ASK: True},
             effects=[e for e in effects_of(self._feed.roles, agent["state"], "", working) if e != TELL_HOLDER],
             event=event,
             lifts_ask=True,
@@ -173,10 +160,6 @@ class SessionRowsMixin:
             self._pin(
                 name, session, "pin", again=lambda: self._adopt_started(name, session)
             )  # a held-up write is retried
-
-    @staticmethod
-    def _start_bound() -> float:
-        return shared._START_BOUND_S
 
     def harness_event(
         self: TaskActor,

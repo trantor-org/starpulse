@@ -19,7 +19,7 @@ from starpulse.board.model.feed.shared import (
 )
 from starpulse.board.model.view import skill_of
 from starpulse.contracts.classification import ALLOWED
-from starpulse.contracts.operator_ask import pause_reason
+from starpulse.contracts.operator_ask import pause_reason, pending
 from starpulse.contracts.pull_urls import link_url
 from starpulse.contracts.tiers import derived_tier
 from starpulse.event_log.readmodel.hot_sql import Shape
@@ -49,6 +49,7 @@ _UNREAD: dict[str, Any] = {
     **dict.fromkeys(ALLOWED),
     "start_criteria": [],
     "ask": None,
+    "stuck": None,
     "created_on": 0.0,
     "entered_on": 0.0,
     "updated_on": 0.0,
@@ -171,7 +172,8 @@ def summary_agent(
         "model": model or "",
         "effort": effort or "",
         "start_criteria": list(summary.get("start_criteria") or []),
-        "ask": summary.get("ask") or None,
+        "ask": pending(summary.get("ask"), summary.get("stuck")),
+        "stuck": summary.get("stuck") or None,
         "source": summary.get("source") or "",
         "follows": summary.get("follows") or "",
         "frozen": dict(summary["frozen"]) if summary.get("frozen") else None,
@@ -257,7 +259,7 @@ def read_model_detail(
         "description": row["description"],
         "criteria": [{key: item[key] for key in ("n", "text", "checked")} for item in acceptance],
         "definition_of_done": [{key: item[key] for key in ("n", "text", "checked")} for item in done],
-        "pause_reason": pause_reason(row.get("ask")) if waits_on_person else "",
+        "pause_reason": pause_reason(pending(row.get("ask"), row.get("stuck"))) if waits_on_person else "",
     }
 
 

@@ -290,6 +290,7 @@ _EDITABLE = [
     "actor_memory",
     "start_criteria",
     "ask",
+    "stuck",
     "description",
     "plan",
     "notes",
@@ -395,7 +396,7 @@ def _card_row(shape: Shape) -> tuple[str, list[str]]:
     columns = [
         _column("id"),
         f"CASE WHEN {live} THEN coalesce({_key_of(_column('state_id'))}, '') END",  # null: archived
-        f"CASE WHEN ({attention}) THEN nullif({_column('ask')}, '{{}}') END",
+        f"CASE WHEN ({attention}) THEN nullif(coalesce({_column('stuck')} -> '$.ask', {_column('ask')}), '{{}}') END",
         _column("assignee"),
         _column("kind"),
         _column("size"),

@@ -11,7 +11,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
 from starpulse.contracts.classification import Effort, Kind, Model, Priority, Size, TaskType
-from starpulse.contracts.operator_ask import OperatorAsk
+from starpulse.contracts.operator_ask import OperatorAsk, StuckMark
 from starpulse.contracts.routing import Level
 from starpulse.contracts.task_events import FrozenEdit, StartCriteria
 from starpulse.contracts.tiers import Override
@@ -46,6 +46,7 @@ class Task(BaseModel):
     final_summary: str
     needs_attention: str
     ask: OperatorAsk | None
+    stuck: StuckMark | None
     status: str
     assignee: str
     model: Model | None

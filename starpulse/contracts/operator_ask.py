@@ -12,8 +12,11 @@ __all__ = [
     "AUTOMATED_NOTICE",
     "OperatorAnswer",
     "OperatorAsk",
-    "NO_PROGRESS",
+    "Lift",
+    "pending",
     "RESTART_CHECKPOINT",
+    "StuckMark",
+    "STUCK_MARK",
     "SPENT_NUDGE",
     "SPENT_REFUSAL",
     "SPENT_RESUME",
@@ -28,8 +31,6 @@ SPENT_NUDGE = "it settled idle again after its one nudge"
 SPENT_RESUME = "its session ended again after its one resume with no progress"
 #: The blocker of its ask for a holder that ended a turn again, with no progress, after its stop was refused.
 SPENT_REFUSAL = "it ended its turn again with nothing declared and no progress"
-#: The blocker openings of the actor's no-progress asks: each asks only whether anyone is working on the task.
-NO_PROGRESS = (SPENT_NUDGE, SPENT_RESUME, SPENT_REFUSAL)
 
 
 def _one_line(text: str) -> str:
@@ -82,8 +83,27 @@ class OperatorAnswer(TypedDict):
     ask: NotRequired[OperatorAsk]
 
 
+#: What lifts a stuck mark with no operator answer: a ready pull request, a wait or a finish that replaces it, or the
+#: holder at work.
+Lift = Literal["pull_request", "wait", "work"]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class StuckMark(TypedDict):
+    """The mark of a task whose holder or work the task actor gave up on: what the operator reads and what lifts it."""
+
+    ask: OperatorAsk
+    lifted_by: list[Lift]
+
+
 ASK = TypeAdapter(OperatorAsk)
 ANSWER = TypeAdapter(OperatorAnswer)
+STUCK_MARK = TypeAdapter(StuckMark)
+
+
+def pending(ask: OperatorAsk | None, stuck: StuckMark | None) -> OperatorAsk | None:
+    """What a task puts to the operator: its stuck mark's ask, else the one a session or the operator raised."""
+    return stuck["ask"] if stuck else ask or None
 
 
 def render(ask: OperatorAsk) -> str:

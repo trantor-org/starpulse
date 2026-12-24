@@ -114,9 +114,10 @@ pub(crate) const TEXTS: [&str; 21] = [
     "final_summary",
 ];
 pub(crate) const NUMBERS: [&str; 2] = ["size", "plan_revisions"];
-pub(crate) const DOCUMENTS: [&str; 13] = [
+pub(crate) const DOCUMENTS: [&str; 14] = [
     "start_criteria",
     "ask",
+    "stuck",
     "frozen",
     "actor_memory",
     "aliases",
@@ -470,7 +471,10 @@ impl Filing<'_> {
         if record.get("startCriteria").is_some_and(truthy) {
             changes.insert("startCriteria".to_owned(), json!([]));
         }
-        if record.get("ask").is_some_and(truthy) {
+        if ["ask", "stuck"]
+            .iter()
+            .any(|field| record.get(*field).is_some_and(truthy))
+        {
             changes.insert("ask".to_owned(), Value::Null);
         }
         let write = TaskWrite::edit(&task.key, &item.actor, changes.clone(), &self.write.board);
@@ -898,8 +902,12 @@ fn edited(
         fields.insert("start_criteria".to_owned(), stored);
     }
     if changes.contains_key("ask") {
-        db.execute("UPDATE tasks SET ask = 'null' WHERE id = ?1", [uuid])?;
+        db.execute(
+            "UPDATE tasks SET ask = 'null', stuck = 'null' WHERE id = ?1",
+            [uuid],
+        )?;
         fields.insert("ask".to_owned(), Value::Null);
+        fields.insert("stuck".to_owned(), Value::Null);
     }
     if let Some(target) = dependencies
         .last()

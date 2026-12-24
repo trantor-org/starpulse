@@ -216,6 +216,13 @@ class AdapterConfigV1(AdapterConfig):
     etag: str = Field("", description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
 
 
+class AdapterConfigsV1(_Api):
+    """Every adapter the server knows, by name."""
+
+    items: list[AdapterConfigV1]
+    total: int
+
+
 class SessionV1(_Api):
     """A harness session and the task it works."""
 

@@ -33,6 +33,7 @@ from starpulse.sessions.checkpoint import refusal_of
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
+    from starpulse.contracts.operator_ask import Lift
     from starpulse.event_log.event_log import EventLog
 lazy from starpulse.sessions.identity import same_session
 
@@ -216,7 +217,7 @@ class HolderIdleMixin:
                 name, stuck=True
             )  # silent past every wait: its turn never ends, so the park waits for none
             failure = derivation.nudge_spent(self._port, agent, open_criteria(agent.get("criteria", ())))
-            self._fail_start(name, failure.reason, failure.what, failure.ask)
+            self._fail_start(name, failure.reason, failure.what, failure.ask, lifted_by=failure.lifted_by)
 
     def turn_end(self: TaskActor, stop: Mapping[str, Any]) -> dict[str, Any]:
         """The answer to a session ending its turn, from its `Stop` hook input: `declared`, else what is `missing` of the
@@ -254,7 +255,7 @@ class HolderIdleMixin:
             return True
         self._memory.keep(name, stuck=True)  # the turn is ending, and no second settle of it is heard
         failure = derivation.refusal_spent(refused[1])
-        self._fail_start(name, failure.reason, failure.what)
+        self._fail_start(name, failure.reason, failure.what, lifted_by=failure.lifted_by)
         return False
 
     def _nudge_key(self: TaskActor, agent: dict[str, Any]) -> tuple[Any, ...]:
@@ -431,15 +432,20 @@ class HolderIdleMixin:
         name: str,
         why: str,
         what: str = "was resumed with no progress",
-        ask: str = DEFAULT_ASK,
+        ask: str | None = None,
         options: Sequence[str] = DEFAULT_OPTIONS,
         board_fault: bool = False,
         unstarted: bool = False,
+        lifted_by: tuple[Lift, ...] | None = None,
     ) -> None:
         """Record the start `name` needed and could not have, and touch it: the `start_failed` row of its lane parks it."""
         agent = self._feed.task(name, lean=True)
         visit = None if agent is None else (agent["state"], derivation.entered(agent))
-        self._start_failures[name] = StartFailure(why, what, ask, tuple(options), board_fault, visit, unstarted)
+        if lifted_by is None:  # a start that never came, a question of the park's own, else the default ask
+            lifted_by = ("work",) if unstarted else () if ask else ("pull_request",)
+        self._start_failures[name] = StartFailure(
+            why, what, ask or DEFAULT_ASK, tuple(options), board_fault, visit, unstarted, lifted_by
+        )
         self.touch([TaskTouched(name, Trigger.ON_IDLE, "start failed")])
 
     def _carries_on(self: TaskActor, name: str, why: str) -> bool:
@@ -453,7 +459,8 @@ class HolderIdleMixin:
         return True
 
     def _keep_start_ask(self: TaskActor, name: str, reason: str) -> None:
-        """Keep the paragraph the board shows for a failed start's ask, so a later ask that replaces it is told apart."""
+        """Keep that a failed start parked `name`, with the paragraph the board shows for it: the holder at work lifts that
+        park's mark."""
         self._memory.keep(name, start_ask=reason)
 
     def touch_failed_starts(self: TaskActor) -> None:
@@ -471,7 +478,12 @@ class HolderIdleMixin:
                     carried.add(name)  # the task runs: nothing to park
                 else:
                     self._start_failures[name] = StartFailure(
-                        reason, "could not be started", *START_ASK, board_fault=name in faults, unstarted=True
+                        reason,
+                        "could not be started",
+                        *START_ASK,
+                        board_fault=name in faults,
+                        unstarted=True,
+                        lifted_by=("work",),
                     )
             self.touch([TaskTouched(name, Trigger.ON_IDLE, "start failed") for name in failed])
             for name in failed:
