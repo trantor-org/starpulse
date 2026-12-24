@@ -240,7 +240,7 @@ pub struct Verdict {
     pub ok: bool,
     pub message: String,
     pub skill: String,
-    pub(crate) rule: String,
+    pub rule: String,
     pub warnings: Vec<String>,
 }
 

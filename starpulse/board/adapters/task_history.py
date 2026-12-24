@@ -313,11 +313,12 @@ class Refused(Exception):
 
 
 class RuleRefused(Refused):
-    """A write the board's rules refuse, judged as it was committed; `skill` is the one the broken rule names."""
+    """A write the board's rules refuse, judged as it was committed; `skill` is the one the broken rule, keyed `rule`,
+    names."""
 
-    def __init__(self, message: str, skill: str) -> None:
+    def __init__(self, message: str, skill: str, rule: str) -> None:
         super().__init__(message)
-        self.skill = skill
+        self.skill, self.rule = skill, rule
 
 
 @dataclass
@@ -336,7 +337,7 @@ class Judgement:
             return
         self.pending = None
         if not (verdict := pending()).ok:
-            raise RuleRefused(verdict.output, verdict.skill)
+            raise RuleRefused(verdict.output, verdict.skill, verdict.rule)
         self.warnings = verdict.warnings
 
 
@@ -812,7 +813,7 @@ class TaskHistory:
             if refusal.code == "stale_version":
                 raise StaleVersion(str(refusal)) from refusal
             if refusal.code == "rule_refused" and judgement is not None and judgement.pending:
-                raise RuleRefused(str(refusal), refusal.skill) from refusal  # worded as the verdict left to it
+                raise RuleRefused(str(refusal), refusal.skill, refusal.rule) from refusal  # worded as that verdict
             raise Refused(f"{task}: {refusal}") from refusal
         if sent is None:  # no writer holds the store
             return False

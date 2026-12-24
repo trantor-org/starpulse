@@ -7,6 +7,7 @@ model refuses are `contracts.refusals`, which every tier reads."""
 from typing import Annotated, Any, ClassVar, Literal, Union
 
 from pydantic import Field, TypeAdapter
+from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.refusals import ApiError, InvalidBody, Refusal, Unprocessable
@@ -29,6 +30,8 @@ class SkillRefusal(ApiError):
 
     skill: str
     duplicateSearch: str | None = None
+    #: The key of the board rule the write broke, "" when no rule refused it; no response carries it.
+    rule: SkipJsonSchema[str] = Field("", exclude=True)
 
 
 class BadRequest(ApiError):

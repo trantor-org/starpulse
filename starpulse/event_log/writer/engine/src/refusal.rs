@@ -16,9 +16,12 @@ pub struct Invalid {
     /// The faults of a body, as Pydantic reports them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub faults: Vec<Value>,
-    /// The skill a broken board rule names.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub skill: String,
+    /// The skill a broken board rule names, boxed with `rule` so a refusal stays a small `Err`.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub skill: Box<str>,
+    /// The key of the broken board rule.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub rule: Box<str>,
 }
 
 impl Invalid {
@@ -28,7 +31,8 @@ impl Invalid {
             error: error.into(),
             chosen: None,
             faults: Vec::new(),
-            skill: String::new(),
+            skill: Box::default(),
+            rule: Box::default(),
         }
     }
 

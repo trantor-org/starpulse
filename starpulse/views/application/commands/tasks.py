@@ -792,7 +792,7 @@ def _filed(
                 ),
             )
             if not written.ok:
-                raise SkillConflict(error=written.output, skill=written.skill).refused()
+                raise SkillConflict(error=written.output, skill=written.skill, rule=written.rule).refused()
     except OperationalError as error:
         raise _locked(error) from error
     return written.output

@@ -123,7 +123,7 @@ def checked_query[M: BaseModel](model: type[M], query: Mapping[str, list[str]]) 
 def taken(written: Written) -> None:
     """Raise the 409 for a write the board refused."""
     if not written.ok:
-        raise SkillConflict(error=written.output, skill=written.skill).refused()
+        raise SkillConflict(error=written.output, skill=written.skill, rule=written.rule).refused()
 
 
 def current_base(ident: str, base: Mapping[str, Any], held: Mapping[str, Any], fields: Iterable[str]) -> None:

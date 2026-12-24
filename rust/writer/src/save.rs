@@ -173,7 +173,8 @@ impl SaveTask {
         let (verdict, _) = judged.map_err(Stop::Malformed)?;
         if !verdict.ok {
             let mut invalid = Invalid::new("rule_refused", verdict.message);
-            invalid.skill = verdict.skill;
+            invalid.skill = verdict.skill.into();
+            invalid.rule = verdict.rule.into();
             return Err(invalid.into());
         }
         Ok(verdict.warnings)

@@ -3,6 +3,8 @@ not write, the body read, the answer and the token-guarded push."""
 
 import functools
 import json
+import re
+import sys
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -16,10 +18,12 @@ from starlette.responses import PlainTextResponse, Response
 from starpulse.board.model import write_steps
 from starpulse.board.model.writes import ANONYMOUS
 from starpulse.contracts.api.dto.errors import (
+    ApiError,
     BodyTooLarge,
     InvalidBody,
     MovedMethod,
     Refusal,
+    SkillRefusal,
     StoreMigrating,
     WriteOutcomeUnknown,
     relayed,
@@ -48,6 +52,28 @@ TaskWrite = Callable[[str, bytes], object]
 Pushed = Callable[[str | None, bytes], tuple[int, dict]]
 
 _BODY = "starpulse.body"  # in a write's scope: its `_Body`
+_BOARD_WRITE = re.compile(r"/api/(?:v1/)?(task|doc|milestone|incident)s(?=$|[/:])")
+
+
+def _count_refused(request: Request, refused: ApiError, verb: str = "") -> None:
+    """Write the `board_refusal` line of a refused board write to stderr, bare so a log query parses it as JSON: its
+    gate, the broken rule's key, else the refusal's code, and the task; never the refusal's text, which can quote a
+    title. Nothing for a read, a write of no board item or a 5xx, which is no judgement of the write. `verb` is what a
+    batch's item was to do."""
+    path = request.url.path
+    if request.method == "GET" or refused.status >= 500 or not (board := _BOARD_WRITE.match(path)):
+        return
+    gate = board[1]
+    if gate == "task":
+        last = re.split("[/:]", path)[-1]
+        gate = verb or {"tasks": "create", "start": "start", "restart": "restart", "batch": "batch"}.get(last, "edit")
+    line = {
+        "event": "board_refusal",
+        "gate": gate,
+        "key": (isinstance(refused, SkillRefusal) and refused.rule) or refused.code,
+        "task": request.path_params.get("id", "") if board[1] == "task" else "",
+    }
+    sys.stderr.write(json.dumps(line) + "\n")
 
 
 class _Body:
@@ -146,6 +172,11 @@ def returned(
     def handle(request: Request) -> Response | None:
         made = work(request)
         write_steps.step("work")
+        # a batch answers each refused item in its body, so no handler sees it
+        for field, verb in (("creates", "create"), ("patches", "edit"), ("results", "")):
+            for item in getattr(made, field, ()):
+                if isinstance(item, ApiError):
+                    _count_refused(request, item, verb)
         return None if made is None else answer(request, encode(kind, made), status)
 
     return writing(handle)
@@ -194,8 +225,10 @@ async def write_guard(request: Request) -> None:
 
 async def refuse(request: Request, refusal: Refusal) -> Response:
     """The one handler of every refusal a write raises: its status, its model's body, and when the board cannot take
-    the write now, the `Retry-After` that asks the client to send it again. Its code goes on the request's span."""
+    the write now, the `Retry-After` that asks the client to send it again. Its code goes on the request's span, and a
+    refused board write is logged."""
     trace.get_current_span().set_attribute("starpulse.refusal", refusal.model.code)
+    _count_refused(request, refusal.model)
     body = refusal_body(request.url.path, refusal.status, refusal.model)
     response = answer(
         request, body, refusal.status, retry_after=RETRY_AFTER_S if refusal.status == 503 else None, close=refusal.close

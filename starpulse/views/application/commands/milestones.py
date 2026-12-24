@@ -83,7 +83,7 @@ def patch_milestone(request: MilestonePatchRequest, milestone: str, board: Nativ
         edits = {name: value for name, value in fields.items() if name != "archived" and value != current.get(name)}
         if edits and not (written := board.edit_milestone(ident, edits)).ok:
             kept = f"{ident} is restored, but its edit is refused: " if restoring else ""
-            raise SkillConflict(error=kept + written.output, skill=written.skill).refused()
+            raise SkillConflict(error=kept + written.output, skill=written.skill, rule=written.rule).refused()
         write_steps.step("land")
     return Accepted.model_validate(accepted(current))
 

@@ -477,7 +477,7 @@ impl Filing<'_> {
         let judged = write.judge(db, &self.rules)?;
         if !judged.verdict.ok {
             let mut invalid = Invalid::new("rule_refused", judged.verdict.message);
-            invalid.skill = judged.verdict.skill;
+            invalid.skill = judged.verdict.skill.into();
             return Err(invalid.into());
         }
         edited(
@@ -670,7 +670,7 @@ impl Filing<'_> {
         if !verdict.ok {
             return Err(refused(
                 "rules",
-                json!({ "error": verdict.message, "skill": verdict.skill }),
+                json!({ "error": verdict.message, "skill": verdict.skill, "rule": verdict.rule }),
             ));
         }
         self.save(item, &key, waits, &task)?;

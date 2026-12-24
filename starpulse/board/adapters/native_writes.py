@@ -208,7 +208,7 @@ def _land(
         "ruleless": ruleless,
     }
     # the store's writer judges what it saves, so a verdict here first would judge the write twice. The task actor's
-    # stays here: it counts a refusal by the rule it broke, which the writer does not name.
+    # stays here: it tells a holder of a refusal by its `lint`, which the writer's refusal does not set.
     if audit or actor == TASK_ACTOR or not writer_judges():
         judged = verdict()
         write_steps.step("guard")
@@ -230,7 +230,7 @@ def _land(
     except StaleVersion:
         return _STALE
     except RuleRefused as refused:
-        return Written(False, str(refused), refused.skill)
+        return Written(False, str(refused), refused.skill, rule=refused.rule)
     write_steps.step("land")
     return Written(True, warnings=judgement.warnings)
 
