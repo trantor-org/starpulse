@@ -222,7 +222,7 @@ class TaskActor(
         advance: Callable[[str, str, str], bool | None] | None = None,
         read: Callable[[str], Mapping[str, Any] | None] = lambda _task: None,
         memories: Callable[[], Mapping[str, Mapping[str, Any]]] | None = None,
-        idle: Callable[[str, str], None] | Literal["in-process"] | None = None,
+        idle: Callable[[str, str], bool | None] | Literal["in-process"] | None = None,
         resume: Callable[..., None] | None = None,
         end: Callable[[str, str], bool] | None = None,
         end_lanes: Collection[str] = frozenset(),

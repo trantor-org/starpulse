@@ -122,8 +122,9 @@ await follow(config, "task.*.moved", "my-sink", handle, stop, deliver="new", bat
 - **A given-up event is recorded** by the bridge, for any durable consumer of the bridge's stream or the events stream:
   it counts `starpulse_bridge_given_up_total{stream,consumer}` on `/metrics` and logs the consumer, the stream and the
   stream sequence. It hears the server's max-deliveries advisory, which the server sends at the consumer's next pull
-  after the last delivery failed. The advisory is not stored, so one sent while the bridge is down goes unrecorded, and
-  the event itself is not kept for replay.
+  after the last delivery failed. The advisory is not stored, so one sent while the bridge is down goes unrecorded.
+  Nothing redelivers or copies the event, but giving up does not delete it: it can be read from its stream by that
+  sequence until the stream's retention removes it.
 - **`started`** runs once the durable exists, before the first fetch, for a catch-up pass whose events the durable then
   holds. `stop` (an `asyncio.Event`) ends the call after the batches in flight.
 - **`bound`** is told, each time the durable is bound and before `started`, whether it has delivered nothing yet and how

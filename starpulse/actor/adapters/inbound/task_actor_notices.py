@@ -17,7 +17,7 @@ _NOTICE_JOIN_S = 10.0
 class NoticesMixin:
     def _notice(
         self: TaskActor,
-        hook: Callable[[str], None],
+        hook: Callable[[str], object],
         name: str,
         missed: str,
         on_failure: Callable[[Exception], None] | None = None,
