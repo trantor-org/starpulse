@@ -259,12 +259,11 @@ class HolderIdleMixin:
         return False
 
     def _nudge_key(self: TaskActor, agent: dict[str, Any]) -> tuple[Any, ...]:
-        """What a nudge is counted at: the task's progress. A settle at another key follows progress, so it is nudged anew.
-        While a criterion is open the key also names the nudge and which criteria are resolved, so the nudge and the
-        resume (its `session_lost` row) each keep their own one try."""
-        progress = self._progress(agent)
+        """What a nudge is counted at: the task's progress and which criteria are resolved. A settle at another key follows
+        progress, so it is nudged anew. The key names the nudge, so the nudge and the resume (its `session_lost` row)
+        each keep their own one try."""
         items = agent.get("criteria", ())
-        return ("nudge", tuple(resolved(item) for item in items), progress) if open_criteria(items) else progress
+        return ("nudge", tuple(resolved(item) for item in items), self._progress(agent))
 
     def _count_nudge(self: TaskActor, name: str, key: tuple[Any, ...]) -> None:
         self._memory.keep(name, resumes=self._memory.tally(key, _ONE_TRY), nudged=self._wall())

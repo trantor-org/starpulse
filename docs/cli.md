@@ -50,7 +50,7 @@ The store is the source of the machines; files are an optional copy. None of the
 
 `GET /api/machines/board` carries the Board machine's `states`, `transitions` and `writers`, and the service's MCP endpoint reads each
 lane's typed `exits` off them. An exit tool exists for each event an
-agent may fire from the lane: `board_review`, `board_park(reason, until)`, and
+agent may fire from the lane: `board_review`, `board_park(reason, until, checkpoint, commit?)`, and
 `board_<event>` for any other; `DEFER` is no exit, `board_ask` serves it. Each carries the JSON schema generated from the lane's exits; `until` is a task id
 (`TASK-9`, `TASK-9#2`; sent as a dependency) or an event criterion (a subject, or a YAML or JSON object or list; sent as
 Start Criteria). Every argument is text. Each tool is one `PATCH /api/tasks/{id}` with `actor: agent` and the session and
