@@ -82,7 +82,7 @@ class HeldSnapshot:
         self._cold = self._feed.cold_done()
         snapshot = self._feed.snapshot()
         self._heads = [(flow["name"], flow["machine"]) for flow in snapshot["flows"]]
-        self._lanes = {flow["name"]: {agent["id"]: agent for agent in flow["agents"]} for flow in snapshot["flows"]}
+        self._lanes = {flow["name"]: {task["id"]: task for task in flow["agents"]} for flow in snapshot["flows"]}
         self._settled = dict(snapshot["settled"])
         self._day = local_midnight(self._clock())
         self._kept = self._feed.keeps()
@@ -236,28 +236,28 @@ class HeldSnapshot:
         now = self._clock()
         board, since = self._lanes["board"], self._feed.done_since(now)
         done = self._feed.roles.done
-        for key, agent in list(board.items()):
-            if agent["state"] == done and agent["updated_at"] < since:
+        for key, task in list(board.items()):
+            if task["state"] == done and task["updated_at"] < since:
                 del board[key]
-                if agent["milestone"]:
-                    self._cold[key] = agent["milestone"]
+                if task["milestone"]:
+                    self._cold[key] = task["milestone"]
         for name, _ in self._heads:
             if name != "board":
                 self._lanes[name] = {
-                    key: agent for key, agent in self._lanes[name].items() if agent["active"] >= since or key in board
+                    key: task for key, task in self._lanes[name].items() if task["active"] >= since or key in board
                 }
 
     def _task(self, task_id: str) -> None:
         """Draw the Task again, and each Board Task that depends on it (whose workable flag and moves rest on it). A Task
         new to the board, or back on it after the aging, has its machine instances read again, as the aging dropped them."""
         board = self._lanes["board"]
-        dependents = [other for other, agent in board.items() if task_id in agent.get("dependencies", ())]
+        dependents = [other for other, task in board.items() if task_id in task.get("dependencies", ())]
         for drawn in (task_id, *dependents):
-            agent, milestone = self._feed.drawn_task(drawn)
-            if agent is not None and agent == board.get(drawn):
-                agent = board[drawn]  # as it was: the encoding keeps the JSON of the object it has met
-            returned = agent is not None and drawn not in board
-            for held, value in ((board, agent), (self._cold, milestone)):
+            task, milestone = self._feed.drawn_task(drawn)
+            if task is not None and task == board.get(drawn):
+                task = board[drawn]  # as it was: the encoding keeps the JSON of the object it has met
+            returned = task is not None and drawn not in board
+            for held, value in ((board, task), (self._cold, milestone)):
                 if value is None:
                     held.pop(drawn, None)
                 else:

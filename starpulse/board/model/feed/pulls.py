@@ -4,8 +4,8 @@
 class PullMethods:
     def pull_requests(self) -> dict[str, list[str]]:
         """Each open task's pull request links, for the tasks that cite any."""
-        prs = {agent["id"]: agent["prs"] for agent in self.open_tasks({"links"})}
-        return {task: list(links) for task, links in prs.items() if links}
+        prs = {task["id"]: task["prs"] for task in self.open_tasks({"links"})}
+        return {task_id: list(links) for task_id, links in prs.items() if links}
 
     def set_pulls(self, pulls: dict[str, list[dict]], answers: dict | None = None) -> None:
         """Take each task's pull request state and publish it when it differs from before; `answers` is what the
