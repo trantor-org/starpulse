@@ -30,11 +30,11 @@ def roles_of(snapshot: dict[str, Any]) -> SimpleNamespace:
     return SimpleNamespace(**snapshot["roles"])
 
 
-def _agent_moves(agent: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def _actor_moves(task: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """The verdict on each column as the agent meets it: a move the board machine leaves to others is refused."""
     return {
         column: Move.read(raw).for_actor(AGENT).model_dump(include={"allowed", "reason", "skill"})
-        for column, raw in (agent.get("moves") or {}).items()
+        for column, raw in (task.get("moves") or {}).items()
     }
 
 
@@ -105,71 +105,71 @@ def ran_deliver(phase: str | None, substate: str | None, delivery: str | None) -
     return delivery is not None and (phase == "review_fix" or (phase == delivery and substate in _OPENED))
 
 
-def _unlinked(agent: dict[str, Any], phase: str | None, substate: str | None, delivery: str | None) -> str:
+def _unlinked(task: dict[str, Any], phase: str | None, substate: str | None, delivery: str | None) -> str:
     """What a task read says of an In Progress task whose holder ran deliver and that has no `delivers` link: its pull request is on no task read."""
     return (
         ""
-        if not ran_deliver(phase, substate, delivery) or agent.get("delivered")
-        else f"{agent['id']} ran deliver and has no `delivers` link: its pull request is on no task until its holder reruns deliver (`command_run` of `deliver`)."
+        if not ran_deliver(phase, substate, delivery) or task.get("delivered")
+        else f"{task['id']} ran deliver and has no `delivers` link: its pull request is on no task until its holder reruns deliver (`command_run` of `deliver`)."
     )
 
 
-def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | None = None) -> dict[str, Any]:
+def task_view(task: dict[str, Any], snapshot: dict[str, Any], done: set[str] | None = None) -> dict[str, Any]:
     """A Board task as a verb reports it. It waits on each dependency not in `done`, read from `snapshot` when absent:
     a caller viewing many tasks passes it once rather than rescanning the board per task. A Done task of the snapshot
     is a slim card with no dependencies, pulls or moves: `task show` reads its record instead."""
-    pulls = {pull["url"]: pull for pull in [*snapshot["pulls"].get(agent["id"], []), *agent.get("pulls", [])]}
+    pulls = {pull["url"]: pull for pull in [*snapshot["pulls"].get(task["id"], []), *task.get("pulls", [])]}
     if done is None:
         done = done_ids(snapshot)
     phase, substate, skill = None, None, None
     roles = roles_of(snapshot)
-    if _at(agent["state"], roles.working):
-        if "phase" in agent:  # a one-task read carries the board's own answer, and its snapshot no machine rows
-            phase, substate, skill = agent["phase"], agent["substate"], agent["skill"]
+    if _at(task["state"], roles.working):
+        if "phase" in task:  # a one-task read carries the board's own answer, and its snapshot no machine rows
+            phase, substate, skill = task["phase"], task["substate"], task["skill"]
         else:
-            phase, substate, flow = phase_of(agent, snapshot)
+            phase, substate, flow = phase_of(task, snapshot)
             skill = skill_of(substate, flow)
-    entered = agent.get("entered")
-    dependencies = agent.get("dependencies", [])
+    entered = task.get("entered")
+    dependencies = task.get("dependencies", [])
     return {
-        "id": agent["id"],
-        "title": agent["title"],
-        "lane": read_lane(agent["state"], phase, working=roles.working, waiting=roles.waiting, final=roles.final),
+        "id": task["id"],
+        "title": task["title"],
+        "lane": read_lane(task["state"], phase, working=roles.working, waiting=roles.waiting, final=roles.final),
         "phase": phase,
         "substate": substate,
         "skill": skill,
         "done_at": datetime.fromtimestamp(entered, UTC).isoformat()
-        if _at(agent["state"], roles.done) and entered
+        if _at(task["state"], roles.done) and entered
         else None,
-        "assignee": agent.get("assignee", ""),
-        "milestone": agent["milestone"],
-        "type": agent.get("type", ""),
-        "impact": agent.get("impact", ""),
-        "urgency": agent.get("urgency", ""),
-        "labels": agent["labels"],
-        **{field: agent.get(field) for field in ALLOWED},
+        "assignee": task.get("assignee", ""),
+        "milestone": task["milestone"],
+        "type": task.get("type", ""),
+        "impact": task.get("impact", ""),
+        "urgency": task.get("urgency", ""),
+        "labels": task["labels"],
+        **{field: task.get(field) for field in ALLOWED},
         "dependencies": dependencies,
         "waiting_on": [dependency for dependency in dependencies if dependency not in done],
-        "criteria": agent.get("criteria", []),
-        "start_criteria": agent.get("start_criteria") or [],
-        "ask": agent.get("ask") or None,
-        "pause_reason": agent.get("pause_reason", ""),
-        "readable": agent.get("readable", ""),
-        "unlinked": _unlinked(agent, phase, substate, snapshot.get("delivery_phase")),
-        "source": agent.get("source", ""),
-        "follows": agent.get("follows", ""),
-        "prs": [pulls.get(url, {"url": url}) for url in agent.get("prs", [])],
-        "moves": _review_held(_agent_moves(agent), pulls.values(), roles_of(snapshot).review),
-        "frozen": agent.get("frozen"),
-        "resume_held": bool(agent.get("resume_held")),  # its holder is gone and the task actor holds its resume
-        "reply_owed": agent.get("reply_owed"),  # the reply a send-back hold still waits on
-        "updated_at": agent.get("updated_at", entered),  # a Done task's slim dot keeps only when it entered Done
+        "criteria": task.get("criteria", []),
+        "start_criteria": task.get("start_criteria") or [],
+        "ask": task.get("ask") or None,
+        "pause_reason": task.get("pause_reason", ""),
+        "readable": task.get("readable", ""),
+        "unlinked": _unlinked(task, phase, substate, snapshot.get("delivery_phase")),
+        "source": task.get("source", ""),
+        "follows": task.get("follows", ""),
+        "prs": [pulls.get(url, {"url": url}) for url in task.get("prs", [])],
+        "moves": _review_held(_actor_moves(task), pulls.values(), roles_of(snapshot).review),
+        "frozen": task.get("frozen"),
+        "resume_held": bool(task.get("resume_held")),  # its holder is gone and the task actor holds its resume
+        "reply_owed": task.get("reply_owed"),  # the reply a send-back hold still waits on
+        "updated_at": task.get("updated_at", entered),  # a Done task's slim dot keeps only when it entered Done
     }
 
 
-def listed_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | None = None) -> dict[str, Any]:
+def listed_view(task: dict[str, Any], snapshot: dict[str, Any], done: set[str] | None = None) -> dict[str, Any]:
     """A task as `board` lists it: `task_view` without the moves and `readable` verdict, which `task show` reads."""
-    return {key: value for key, value in task_view(agent, snapshot, done).items() if key not in ("moves", "readable")}
+    return {key: value for key, value in task_view(task, snapshot, done).items() if key not in ("moves", "readable")}
 
 
 def board_columns(

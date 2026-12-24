@@ -64,12 +64,12 @@ def read_model_lane_moves(machine: dict) -> dict[str, dict[str, dict]]:
     }
 
 
-def sequence_of(sequences: Mapping[str, Sequence[str]], agent: Mapping[str, Any]) -> Sequence[str]:
-    """The phases of `agent`: the row its `kind` field names, else its type's row, else `default`; the same lookup as
+def sequence_of(sequences: Mapping[str, Sequence[str]], task: Mapping[str, Any]) -> Sequence[str]:
+    """The phases of `task`: the row its `kind` field names, else its type's row, else `default`; the same lookup as
     `temporal_runner.sequences.phases`, which this package cannot import."""
     return (
-        sequences.get(agent.get("kind") or "")
-        or sequences.get(str(agent.get("type", "")).lower())
+        sequences.get(task.get("kind") or "")
+        or sequences.get(str(task.get("type", "")).lower())
         or sequences.get("default", ())
     )
 
@@ -216,9 +216,9 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         """The phase, and machine of its own, that opens a Task's pull request; None when the board declares none."""
         return self._delivery_phase
 
-    def ships_no_pr(self, agent: Mapping[str, Any]) -> bool:
-        """Whether the phases of `agent` hold no delivery phase."""
-        phases = sequence_of(self._sequences, agent)
+    def ships_no_pr(self, task: Mapping[str, Any]) -> bool:
+        """Whether the phases of `task` hold no delivery phase."""
+        phases = sequence_of(self._sequences, task)
         return bool(phases and self._delivery_phase and self._delivery_phase not in phases)
 
     @property

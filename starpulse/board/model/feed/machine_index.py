@@ -26,15 +26,15 @@ class MachineIndex:
         """A follower now passes every row an event places to `hold`, so reads may be held."""
         self._followed = True
 
-    def hold(self, machine: str, task: str, agent: dict[str, Any] | None) -> None:
-        """Keep `agent`, the row `machine` now has for `task` (None: no row), in place of what is held."""
-        name = agent["id"] if agent else task
+    def hold(self, machine: str, task_id: str, task: dict[str, Any] | None) -> None:
+        """Keep `task`, the row `machine` now has for `task_id` (None: no row), in place of what is held."""
+        name = task["id"] if task else task_id
         with self._lock:
-            for key in {(machine, task), (machine, name)} & self._points.keys():
-                self._points[key] = agent
+            for key in {(machine, task_id), (machine, name)} & self._points.keys():
+                self._points[key] = task
             if (window := self._windows.get(machine)) is not None:
-                if agent:
-                    window[name] = agent
+                if task:
+                    window[name] = task
                 else:
                     window.pop(name, None)
 
@@ -49,14 +49,14 @@ class MachineIndex:
             return self._points[key]
 
     def window(self, machine: str, since: float) -> list[dict[str, Any]]:
-        """The agents `machine` placed at or after `since`, in id order. A `since` that reaches back past what is held
+        """The tasks `machine` placed at or after `since`, in id order. A `since` that reaches back past what is held
         reads the rows whole; a later one drops those that fell behind it."""
         with self._lock:
             if not self._followed or since < self._floors.get(machine, float("inf")):
                 rows = self._read_model.machine_tasks(machine, since)
-                self._windows[machine] = {agent["id"]: agent for agent in rows}
+                self._windows[machine] = {task["id"]: task for task in rows}
             else:
                 held = self._windows[machine]
-                self._windows[machine] = {key: agent for key, agent in held.items() if agent["active"] >= since}
+                self._windows[machine] = {key: task for key, task in held.items() if task["active"] >= since}
             self._floors[machine] = since
-            return [agent for _, agent in sorted(self._windows[machine].items())]
+            return [task for _, task in sorted(self._windows[machine].items())]

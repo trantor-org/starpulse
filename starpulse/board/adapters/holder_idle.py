@@ -105,13 +105,13 @@ def dispatcher(
     return dispatch
 
 
-def started(engine: Engine, task: str) -> bool:
-    """Whether a session was ever dispatched to `task`: the dispatch its session's binding records, or, for a session
+def started(engine: Engine, task_id: str) -> bool:
+    """Whether a session was ever dispatched to `task_id`: the dispatch its session's binding records, or, for a session
     whose transcript the dispatch found no id for, the dispatch its harness row's steps still hold."""
-    if session_tasks.started(engine, task):
+    if session_tasks.started(engine, task_id):
         return True
-    agent = ReadModel(engine).machine_task(HARNESS_MACHINE, task)
-    return agent is not None and any(step["event"] == DISPATCHED for step in agent["trail"])
+    task = ReadModel(engine).machine_task(HARNESS_MACHINE, task_id)
+    return task is not None and any(step["event"] == DISPATCHED for step in task["trail"])
 
 
 #: Seconds before the newest event kept ahead of a boot within which a session's end is the host going down: past
@@ -123,10 +123,10 @@ def _newest_many(engine: Engine, tasks: Sequence[str], until: float) -> dict[str
     """The newest harness event of each of `tasks` that has one up to `until`, a stop apart, with the data it carried and
     when it occurred: the last of the steps its harness row keeps, a batch of tasks to one lookup."""
     found: dict[str, tuple[str, dict[str, str], float]] = {}
-    for task, agent in ReadModel(engine).machine_agents(HARNESS_MACHINE, tasks).items():
-        steps = [step for step in agent["trail"] if step["event"] != STOPPED and step["at"] <= until]
+    for task_id, task in ReadModel(engine).machine_agents(HARNESS_MACHINE, tasks).items():
+        steps = [step for step in task["trail"] if step["event"] != STOPPED and step["at"] <= until]
         if steps:
-            found[task] = (steps[-1]["event"], steps[-1].get("data") or {}, steps[-1]["at"])
+            found[task_id] = (steps[-1]["event"], steps[-1].get("data") or {}, steps[-1]["at"])
     return found
 
 
@@ -134,10 +134,10 @@ def _newest_starts(engine: Engine, tasks: Sequence[str], until: float) -> dict[s
     """The session the newest start of each of `tasks` up to `until` names, and when it happened, for each one that names
     a session."""
     found: dict[str, tuple[str, float]] = {}
-    for task, agent in ReadModel(engine).machine_agents(HARNESS_MACHINE, tasks).items():
-        starts = [step for step in agent["trail"] if step["event"] == STARTED and step["at"] <= until]
+    for task_id, task in ReadModel(engine).machine_agents(HARNESS_MACHINE, tasks).items():
+        starts = [step for step in task["trail"] if step["event"] == STARTED and step["at"] <= until]
         if starts and (session := str((starts[-1].get("data") or {}).get("session") or "")):
-            found[task] = (session, starts[-1]["at"])
+            found[task_id] = (session, starts[-1]["at"])
     return found
 
 
@@ -147,12 +147,12 @@ def waiting(data: dict[str, Any] | None) -> bool:
     return any(task.get("status") == "running" for task in (data or {}).get("background_tasks") or ())
 
 
-def _unended_dispatch(engine: Engine, task: str, until: float, since: float) -> dict[str, str] | None:
-    """The data of the newest dispatch of `task` after `since` and up to `until` whose session no later end names,
+def _unended_dispatch(engine: Engine, task_id: str, until: float, since: float) -> dict[str, str] | None:
+    """The data of the newest dispatch of `task_id` after `since` and up to `until` whose session no later end names,
     whatever harness events its session sent since: its binding's dispatch, unless a step its harness row keeps is an
     end of that session (or of none) at or after the dispatch."""
-    agent = ReadModel(engine).machine_task(HARNESS_MACHINE, task)
-    trail = agent["trail"] if agent else ()
+    task = ReadModel(engine).machine_task(HARNESS_MACHINE, task_id)
+    trail = task["trail"] if task else ()
     # A dispatch whose binding failed is on the harness row alone.
     published = [
         {
@@ -164,7 +164,7 @@ def _unended_dispatch(engine: Engine, task: str, until: float, since: float) -> 
         if step["event"] == DISPATCHED and since < step["at"] <= until and step.get("data")
     ]
     dispatch = max(
-        [*published, *filter(None, [session_tasks.newest_dispatch(engine, task, until, since)])],
+        [*published, *filter(None, [session_tasks.newest_dispatch(engine, task_id, until, since)])],
         key=lambda found: found["at"],
         default=None,
     )

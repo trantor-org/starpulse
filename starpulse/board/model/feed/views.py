@@ -224,9 +224,9 @@ _DONE_DOT = (
 )
 
 
-def done_dot(agent: dict) -> dict:
+def done_dot(task: dict) -> dict:
     """A Done task as the snapshot and its deltas carry it: what the Star Map and the counts draw, none of the record."""
-    return {key: agent[key] for key in _DONE_DOT if key in agent}
+    return {key: task[key] for key in _DONE_DOT if key in task}
 
 
 def settled_entry(summary: Mapping[str, Any], defaults: Mapping[str, Mapping[str, Mapping[str, str]]] = {}) -> dict:
@@ -326,13 +326,13 @@ class ViewMethods:
         ]
         pulls = self._pull_links(summaries) if "links" in reads else {}
         detailed = not _DETAILED.isdisjoint(reads)
-        agents = [
+        tasks = [
             self._hot_agent(
                 summary, summary.get("ready", False), pulls.get(summary["id"], ()), "readable" in reads, detailed
             )
             for summary in summaries
         ]
-        return [self._active(agent) for agent in agents] if "active" in reads else agents
+        return [self._active(task) for task in tasks] if "active" in reads else tasks
 
     def _card_field(self, name: str, row: Any, held: bool) -> Any:
         """A card field SQL leaves to the feed, as `summary_agent`, `_active` and the `Task` resolvers draw it;
@@ -369,29 +369,29 @@ class ViewMethods:
         detailed: bool = True,
     ) -> dict:
         detail = read_model_detail(summary, self._roles.attention, links) if detailed else _UNDETAILED
-        agent = (
+        task = (
             summary_agent(summary, ready, self._read_model_moves(summary), self._default_profiles)
             | detail
             | {"final_summary": summary["final_summary"], "references": list(summary["references"])}
         )
-        return agent | self._read_model_readable(summary) if readable else agent
+        return task | self._read_model_readable(summary) if readable else task
 
-    def _active(self, agent: dict) -> dict:
-        """A copy of a held working task's agent with its holder's `session_activity`; any other task awaits nothing."""
-        if agent["state"] != self._roles.working or not agent.get("assignee"):
-            return {**agent, "awaiting": None} if agent.get("awaiting") else agent
-        return {**agent, "session_activity": self._activity(agent["assignee"])}
+    def _active(self, task: dict) -> dict:
+        """A copy of a held working task with its holder's `session_activity`; any other task awaits nothing."""
+        if task["state"] != self._roles.working or not task.get("assignee"):
+            return {**task, "awaiting": None} if task.get("awaiting") else task
+        return {**task, "session_activity": self._activity(task["assignee"])}
 
     def drawn_task(self, task_id: str) -> tuple[dict | None, str | None]:
-        """The agent a whole build draws on the board flow for the Task (a Done one as its dot), None when the Task is
+        """The task a whole build draws on the board flow for the Task (a Done one as its dot), None when the Task is
         not live; and the milestone the build counts it in off the board, None when it counts in none."""
         done, since = self._roles.done, self.done_since()
         found = self._read_model.snapshot(done, since, task_id)
         if not found:
             return None, self._read_model.cold_done(done, since, task_id).get(task_id)
         ready = bool(self._read_model.ready(found[0]["state_key"], done, task_id))
-        agent = self._active(self._hot_agent(found[0], ready, self._pull_links(found).get(task_id, ())))
-        return (done_dot(agent) if agent["state"] == done else agent), None
+        task = self._active(self._hot_agent(found[0], ready, self._pull_links(found).get(task_id, ())))
+        return (done_dot(task) if task["state"] == done else task), None
 
     def cold_done(self) -> dict[str, str]:
         """The milestone of each Done Task the board flow leaves out and `milestone_done` counts, by id."""
@@ -432,7 +432,7 @@ class ViewMethods:
         """Every task of a machine but the board (`only`: that machine's alone; `task`: that Task's alone) as the snapshot draws
         it, with its machine's name."""
         lanes = self._machine_lanes(self._clock(), only, task)
-        return [(name, agent) for name in self._drawn if name != "board" for agent in lanes.get(name, [])]
+        return [(name, row) for name in self._drawn if name != "board" for row in lanes.get(name, [])]
 
     def machine_array(
         self, shape: Shape, only: str | None = None, *, task: str | None = None, open_only: bool = False

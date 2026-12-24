@@ -153,18 +153,18 @@ class ReadMethods:
             return None
         ready = bool(self._read_model.ready(row["state_key"], self._roles.done, task_id))
         moves = self._read_model_moves(row)
-        agent = summary_agent(row, ready, moves if lean else self._guarded(task_id, moves), self._default_profiles)
-        if agent["state"] != self._roles.working or not agent["assignee"]:
-            agent["awaiting"] = None  # only a held working task awaits, whatever its memory still holds
+        task = summary_agent(row, ready, moves if lean else self._guarded(task_id, moves), self._default_profiles)
+        if task["state"] != self._roles.working or not task["assignee"]:
+            task["awaiting"] = None  # only a held working task awaits, whatever its memory still holds
         detail = read_model_detail(row, self._roles.attention, self._pull_links([row]).get(task_id, ()))
-        agent = agent | detail | {"final_summary": row["final_summary"], "references": list(row["references"])}
-        return agent if lean else agent | self._read_model_readable(row)
+        task = task | detail | {"final_summary": row["final_summary"], "references": list(row["references"])}
+        return task if lean else task | self._read_model_readable(row)
 
     def follow_read_model(self, limit: int = 1000, *, states_only: bool = False) -> int:
         """Publish a `task` delta for each Task the read model changed since the last call, an archived one as gone, each
         carrying the count archived today, the row's version and a digest of its actor memory, and return how many; each write is followed by a call, so a page open on `tasks` sees the change.
 
-        With `states_only` each delta carries the agent the summary alone draws (its state and labels, no moves, readable
+        With `states_only` each delta carries the task the summary alone draws (its state and labels, no moves, readable
         verdict, activity or count), which the one query of the pass reads: a follower that asks nothing more of a
         Task, as the Scheduler's loop does, costs no judging of the board's rules."""
         changed = self._read_model.since(self._followed, limit)
@@ -176,8 +176,8 @@ class ReadMethods:
                 self.alias(alias, summary["id"])
             if states_only:
                 archived = summary["archived_on"] is not None
-                agent = None if archived else summary_agent(summary, False, {}, self._default_profiles)
-                self._publish("task", {"id": summary["id"], "agent": agent, "settled": None, "archived_today": None})
+                task = None if archived else summary_agent(summary, False, {}, self._default_profiles)
+                self._publish("task", {"id": summary["id"], "agent": task, "settled": None, "archived_today": None})
                 continue
             task_id, settled = summary["id"], None
             if summary["archived_on"] is not None:
@@ -188,16 +188,16 @@ class ReadMethods:
                     continue
             else:
                 self._gone.discard(task_id)
-            agent = None if summary["archived_on"] is not None else self._read_model_agent(task_id)
-            if agent and agent["state"] == self._roles.done:
-                agent = done_dot(agent)
-            elif agent:
-                agent = self._active(agent)
+            task = None if summary["archived_on"] is not None else self._read_model_agent(task_id)
+            if task and task["state"] == self._roles.done:
+                task = done_dot(task)
+            elif task:
+                task = self._active(task)
             self._publish(
                 "task",
                 {
                     "id": summary["id"],
-                    "agent": agent,
+                    "agent": task,
                     "settled": settled,
                     "archived_today": archived_today,
                     "version": summary["version"],
@@ -212,8 +212,8 @@ class ReadMethods:
         """The open Board task as `task` has it, `lean` as there, or a settled Done one, which a reopen reaches. A held
         working task carries its holder's `session_activity`, as a list of cards does."""
         key, row = self._found(task_id)
-        agent = None if row is None else self._read_model_agent(key, lean, row, settled_done=True)
-        return agent if agent is None or lean else self._active(agent)
+        task = None if row is None else self._read_model_agent(key, lean, row, settled_done=True)
+        return task if task is None or lean else self._active(task)
 
     def held_state(self, task_id: str) -> tuple[str, bool] | None:
         """The state of the task's row and whether it is archived, None where the Board holds none, read from the row
@@ -315,15 +315,15 @@ class ReadMethods:
             return
         if self._turned.get(str(row["id"])) == self._activity(row["assignee"]).get("state"):
             return
-        if (agent := self.task(task_id)) is not None:
+        if (task := self.task(task_id)) is not None:
             self._publish(
-                "task", {"id": agent["id"], "agent": self._active(agent), "settled": None, "archived_today": None}
+                "task", {"id": task["id"], "agent": self._active(task), "settled": None, "archived_today": None}
             )
 
     def redrawn(self, task_id: str) -> None:
         """Tell the feed something the task's card draws moved without a task row write: the page gets the task again."""
-        if (agent := self.held(task_id)) is not None and agent["state"] != self._roles.done:
-            self._publish("task", {"id": agent["id"], "agent": agent, "settled": None, "archived_today": None})
+        if (task := self.held(task_id)) is not None and task["state"] != self._roles.done:
+            self._publish("task", {"id": task["id"], "agent": task, "settled": None, "archived_today": None})
 
     def relinked(self, task_id: str) -> None:
         """Tell the feed a link of the task was written or removed, which moves no task row: the page gets the task again."""
@@ -436,7 +436,7 @@ class ReadMethods:
     def ended_in(self, flow: str, lane: str | None) -> set[str]:
         """The tasks in `lane` whose session record, `flow`'s machine, places them `ended`: no process runs for each."""
         held = [task["id"] for task in self.scheduled_tasks() if task["state"] == lane]
-        return {key for key, agent in self._read_model.machine_agents(flow, held).items() if agent["state"] == "ended"}
+        return {key for key, task in self._read_model.machine_agents(flow, held).items() if task["state"] == "ended"}
 
     def machine_task_ids(self, flow: str) -> list[str]:
         """The ids of the tasks `machine_tasks` holds for `flow`, read without their records."""
@@ -463,16 +463,14 @@ class ReadMethods:
         """Hold the machine rows read, as the caller now passes `hold_machine_row` every row an event places."""
         self._machine_index.follow()
 
-    def hold_machine_row(self, flow: str, task_id: str, agent: dict | None) -> None:
+    def hold_machine_row(self, flow: str, task_id: str, task: dict | None) -> None:
         """Keep the row `flow`'s machine now has for `task_id`, None when it has none."""
-        self._machine_index.hold(flow, task_id, agent)
+        self._machine_index.hold(flow, task_id, task)
 
-    def publish_move(self, flow: str, agent: dict) -> None:
+    def publish_move(self, flow: str, task: dict) -> None:
         """Publish one machine row the Board child folded as a `move` delta; the feed places nothing itself."""
         with self._lock:
-            self._publish(
-                "move", {"machine": flow, "id": agent["id"], "agent": {**agent, "model": agent["model"] or ""}}
-            )
+            self._publish("move", {"machine": flow, "id": task["id"], "agent": {**task, "model": task["model"] or ""}})
 
     def await_stream(self) -> None:
         """Say the stream has not been reached yet, so a page shows that instead of an empty Board."""
