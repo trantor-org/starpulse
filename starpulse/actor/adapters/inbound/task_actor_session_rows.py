@@ -12,6 +12,7 @@ from starpulse.contracts.signals import QUIETED, trails
 from starpulse.event_log import usage_limits
 from starpulse.harness.model.harness import WOKE
 from starpulse.history.adapters.outbound import sieve
+lazy from starpulse.sessions.identity import same_session
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -31,11 +32,11 @@ _RESTATING = _AT_WORK - {STARTED}  # a tool or skill use: of a session at work i
 
 
 class SessionRowsMixin:
-    def session_moved(self: TaskActor, name: str, event: str, at: float | None = None) -> None:
+    def session_moved(self: TaskActor, name: str, event: str, at: float | None = None, session: str = "") -> None:
         """The tail read harness `event`, which happened `at` (now when none), for `name`'s session: it is at work after a
         wake and until it stops, settles or ends. A wake older than its newest stop, settle or end wakes nothing: a tool
         or skill use exported late, or a start a server restart replays. A start answers the task's resume, so the next
-        end is a loss of its own."""
+        end is a loss of its own. An end of a `session` other than the holder leaves the holder's start its slot."""
         at = self._wall() if at is None else at
         if self._unheard(name, event, at):
             sieve.count("harness", "unheard", sieve.DROPPED)
@@ -85,7 +86,9 @@ class SessionRowsMixin:
             if event in _AT_WORK:
                 self._lift_start_ask(name)
         if event == derivation.SESSION_ENDED:
-            self._give_back(name)
+            holder = self._holder(name) if session else ""
+            if not holder or same_session(holder, session):
+                self._give_back(name)
 
     def _unheard(self: TaskActor, name: str, event: str, at: float) -> bool:
         """Whether harness `event` changes nothing of `name`'s session, read without the lock so the many that do not never
@@ -196,7 +199,7 @@ class SessionRowsMixin:
                 prev = self._memory.of(name).get("session_event")
         again = prev and tuple(prev[:4]) == (event, session, at, rebind)  # the feed delivers it again
         if event != derivation.SESSION_REPLACED and not (again and event in _ROW_EVENTS):  # its first delivery counted
-            self.session_moved(name, event, at)
+            self.session_moved(name, event, at, session)
         if event not in _ROW_EVENTS or not record:
             return
         with self._lock, self._memory.batched():
