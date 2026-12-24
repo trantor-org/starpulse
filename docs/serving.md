@@ -474,7 +474,7 @@ milestone; the other resources are under `/api` only. It follows
   `<instance>/<workflow>`. With `Accept: text/event-stream` and `from` it sends each change past that position as
   `{position, rows, pools, error}`.
 - `machines/{name}/rows` answers `{position, rows, nextPageToken, totalSize}`, no row with a trail; `-` reads every machine's
-  but the Board's. It takes `pageSize` (default 50, at most 250), `pageToken` and `filter`: `taskId =` a task's UUID or
+  but the Board's. It takes `pageSize` (default 50, at most 500), `pageToken` and `filter`: `taskId =` a task's UUID or
   key (joined by `OR` with `taskId` alone) and `open = true`.
 - A server that is not ready refuses `health` with reason `NOT_READY`, its `components` in the `metadata`.
 - `tasks/{id}:start` and `:restart` take the unversioned bodies and answer 202 with the task's `BASIC` view and `etag` once the

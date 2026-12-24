@@ -606,6 +606,29 @@ class ReadModel:
             name: (",".join(_shaped(shape, name, a) for a in agents), len(agents)) for name, agents in kept.items()
         }
 
+    def open_rows(
+        self, drawn: Collection[str], done: str, machine: str | None, after: tuple[str, str], size: int
+    ) -> tuple[bytes, int, tuple[str, str] | None]:
+        """A page of the open Tasks' rows on the machines `drawn` (`machine` alone when named) in (machine, id) order past
+        `after`, in one statement: the `/api/v1` rows as a JSON array, how many rows there are in all, and the place of the
+        page's last row when more follow it."""
+        held = [
+            [name, a["id"], a["state"], a["steps"], stored(a["active"])]  # title and model follow from the first two
+            for name, a in self._latest_open(machine, done)
+            if name in drawn
+        ]
+        params = hot_sql.done_params(done) | {
+            "drawn": json.dumps([name for name in drawn if name not in latest.MACHINES]),
+            "held": json.dumps(held),
+            "after_machine": after[0],
+            "after_id": after[1],
+            "size": size,
+        }
+        with self._reading() as db:
+            page, total, remaining, last = db.exec_driver_sql(hot_sql.OPEN_ROWS, params).one()
+        place = cast("tuple[str, str]", tuple(json.loads(last))) if (remaining or 0) > size else None
+        return page, total, place
+
     def _placed(
         self,
         machine: str | None,
@@ -676,8 +699,9 @@ class ReadModel:
 
     def open_keys(self, done: str) -> set[str]:
         """The keys of the open Tasks (`queries.open_task`)."""
-        with self._reading() as db:
-            return set(db.execute(select(queries.ID).where(queries.open_task(done))).scalars())
+        held = select(func.json_group_array(queries.ID)).where(queries.open_task(done))
+        with self._reading() as db:  # one row: each row fetched waits for the GIL
+            return set(json.loads(db.execute(held).scalar_one()))
 
     def _latest_open(self, machine: str | None, done: str) -> list[tuple[str, dict[str, Any]]]:
         """The rows of the machines kept in the `latest` bucket that open Tasks hold (`machine`'s alone when named)."""

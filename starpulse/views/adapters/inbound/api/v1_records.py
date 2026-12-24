@@ -54,7 +54,7 @@ from starpulse.contracts.api.dto.v1_records import (
 )
 from starpulse.contracts.api.dto.v1_tasks import View
 from starpulse.views.adapters.inbound.api.answering import answers, query, seams
-from starpulse.views.adapters.inbound.api.machines import held_record, held_records
+from starpulse.views.adapters.inbound.api.machines import held_record, held_records, unchanged_record
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.tasks import stream_position
@@ -152,6 +152,8 @@ def machine_list(request: Request) -> Encoded:
 def machine_read(request: Request) -> Encoded:
     api = seams(request)
     view, name = _view(request), request.path_params["name"]
+    if view == "FULL" and (kept := unchanged_record(api, name)):
+        return kept  # before `Machines`, which loads every definition
     machines = records.Machines(api.services.machines, api.feed, api.services.documents, retired=True)
     if name not in machines.held and name not in machines.retired:
         raise NotHere(noun="machine", ref=name).refused()

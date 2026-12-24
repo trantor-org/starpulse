@@ -67,6 +67,12 @@ def held_record(api: Api, name: str) -> Encoded:
     return held[1]
 
 
+def unchanged_record(api: Api, name: str) -> Encoded | None:
+    """The record `held_record` holds for `name` while what it is built from is unchanged; None when it holds none."""
+    held = api.machine_records.get(name)
+    return held[1] if held and held[0] == record_inputs(api.services.machines) else None
+
+
 def held_records(api: Api, known: Mapping[str, Mapping[str, Mapping[str, Any]]]) -> dict[str, bytes]:
     """The encoded record of each machine `known` names, beside the definitions it holds for it: those whose inputs
     changed are built again, together."""

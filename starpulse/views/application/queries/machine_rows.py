@@ -116,6 +116,25 @@ def _steps(
     return [step for _, step in sorted(logged + unlogged, key=itemgetter(0))]
 
 
+def _drawn(machine: str, feed: BoardFeed) -> list[str]:
+    """The machines the board draws beside its own; 404 for a `machine` that is neither one of them nor `-`."""
+    drawn = [name for name in feed.machines if name != BOARD]
+    if machine != EVERY and machine not in drawn:
+        raise NotHere(noun="machine", ref=machine, known=sorted(drawn)).refused()
+    return drawn
+
+
+def open_rows_of_machine(
+    machine: str, feed: BoardFeed, position: Callable[[], int], after: tuple[str, str], size: int
+) -> tuple[int, bytes, int, tuple[str, str] | None]:
+    """The stream position and `BoardFeed.open_rows` of `machine` (`-`: every one's but the Board's); 404 for a machine
+    the board does not draw."""
+    drawn = _drawn(machine, feed)
+    at = position()  # before the rows: a change after it is replayed, none is missed
+    only = None if machine == EVERY else machine
+    return at, *feed.open_rows(drawn if only is None else [only], only, after, size)
+
+
 def rows_of_machine(
     machine: str, tasks: Sequence[str], feed: BoardFeed, position: Callable[[], int], *, open_only: bool = False
 ) -> bytes:
@@ -124,9 +143,7 @@ def rows_of_machine(
     places nowhere as a row in its initial state; 404 for a machine the board does not draw or a task it does not hold. A
     run that is no Board task has a row only where a machine places it. `open_only` keeps the rows of open Tasks alone,
     of those named too."""
-    drawn = [name for name in feed.machines if name != BOARD]
-    if machine != EVERY and machine not in drawn:
-        raise NotHere(noun="machine", ref=machine, known=sorted(drawn)).refused()
+    drawn = _drawn(machine, feed)
     at = position()
     if not tasks:
         only = None if machine == EVERY else machine
