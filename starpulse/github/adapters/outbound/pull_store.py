@@ -16,7 +16,7 @@ from starpulse.event_log.tables import github_pulls, pull_requests
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import SavePulls
 from starpulse.github.model.verdict import current
-from starpulse.pulls.adapters.outbound.pulls import INSERTS, PullStore
+from starpulse.pulls.adapters.outbound.pulls import PullStore, upsert_of
 
 __all__ = ["GitHubPulls", "check_standings", "last_standing"]
 
@@ -110,8 +110,6 @@ class GitHubPulls(PullStore):
         query = select(pull_requests.c.repo, pull_requests.c.number, pull_requests.c.id)
         query = query.where(tuple_(pull_requests.c.repo, pull_requests.c.number).in_(keys))
         ids = {(row.repo, row.number): row.id for row in db.execute(query)}
-        upsert = INSERTS[db.dialect.name](github_pulls)
-        values = {name: upsert.excluded[name] for name in ("fields", "detail")}
         rows = [
             {
                 "pull_request_id": ids[record["repo"], record["number"]],
@@ -120,7 +118,7 @@ class GitHubPulls(PullStore):
             }
             for record in records
         ]
-        db.execute(upsert.on_conflict_do_update(index_elements=["pull_request_id"], set_=values), rows)
+        db.execute(upsert_of(db.dialect.name, github_pulls, ("pull_request_id",), ("fields", "detail")), rows)
 
 
 def check_standings(engine: Engine, prs: tuple[tuple[str, int], ...]) -> dict[tuple[str, int], tuple[str, float]]:
