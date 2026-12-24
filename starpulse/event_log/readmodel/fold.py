@@ -45,7 +45,7 @@ IDENTITY_FIELDS: dict[str, Any] = dict.fromkeys(IDENTITY_KEYS.values(), "") | {
 #: The keys an older Event's `meta` bag held that are fields now, each with its field.
 _LEGACY_META = IDENTITY_KEYS | routing.ROUTED | {"frozen": "frozen"}
 #: The columns a create or an edit sets whole, beside the Task fields.
-_COPIED = ("assignee", "start_criteria", "ask", "criteria", "comments")
+_COPIED = ("assignee", "start_criteria", "ask", "stuck", "criteria", "comments")
 _HELD = frozenset((*OWN_FIELDS, *VALUE_FIELDS, *_COPIED, *IDENTITY_FIELDS, "archived"))
 
 
@@ -93,6 +93,7 @@ def _blank(event: StoredEvent) -> Row:
         "archived_on": None,
         "start_criteria": [],
         "ask": None,
+        "stuck": None,
         "criteria": [],
         "comments": [],
     }
@@ -343,7 +344,7 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
                 and row["state_key"] != "waiting"  # lane-rule: waits for a waiting role the machine does not declare
             ):  # its question is answered or moot; the description and comments keep the record. A park on a board fix
                 # keeps it in Waiting (the park edit already cleared any other), for the task actor to ask again
-                row["ask"] = None
+                row["ask"] = row["stuck"] = None
     if states is not None:  # derived like the keys, never stored: the state says a Task is archived
         role = states.role_of(row["state_id"])
         row["archived"] = role == "final" or (  # a Board with no final state leaves an archived Task in its lane

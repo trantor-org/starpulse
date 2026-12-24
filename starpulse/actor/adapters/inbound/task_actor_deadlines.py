@@ -100,6 +100,7 @@ class DeadlinesMixin:
             if self._state is not None and session_activity.entry(self._state, name)["at"] > last["at"]:
                 return
             session = (last.get("data") or {}).get("session", "")
+            self._memory.keep(name, unstarted=session)  # its replay is not taken while the task is stuck on it
             if self._idle is None or self._restarted(
                 name, agent, f"{derivation.unstarted_why(session, shared._START_BOUND_S)}; "
             ):

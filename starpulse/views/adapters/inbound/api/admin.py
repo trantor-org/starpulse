@@ -9,8 +9,9 @@
   a setting it cannot run, a secret named by a value instead of an environment variable's name, nothing stored). It
   opens or closes the adapter's route and consumers at once where the server runs them.
 
-`PATCH /api/v1/admin` and `/api/v1/admin/adapters/{name}` take what those PUTs take and answer the whole record with its
-`etag`.
+`GET /api/v1/admin`, `/api/v1/admin/adapters` and `/api/v1/admin/adapters/{name}` answer the same records, each with the
+`etag` over what a caller can edit. `PATCH /api/v1/admin` and `/api/v1/admin/adapters/{name}` take what those PUTs take
+and answer the whole record with it.
 
 The scheduler's readings are `GET /api/scheduler`'s and its event stream's.
 """
@@ -23,7 +24,7 @@ from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.adapters import AdapterConfig, AdapterConfigs, AdapterDocument
 from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.errors import NoAdapterConfig, NoScheduler
-from starpulse.contracts.api.dto.v1 import AdapterConfigV1, AdminV1
+from starpulse.contracts.api.dto.v1 import AdapterConfigsV1, AdapterConfigV1, AdminV1
 from starpulse.views.adapters.inbound.api.answering import answers, client, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import etagged, model_body, returned, whole
@@ -50,6 +51,31 @@ def adapter(request: Request) -> AdapterConfig:
     return adapter_record(request.path_params["name"], seams(request).services.adapters)
 
 
+def _admin_v1(record: Admin) -> AdminV1:
+    return etagged(AdminV1, record.model_dump(), exclude={"pauses", "etag"})
+
+
+def _adapter_v1(record: AdapterConfig) -> AdapterConfigV1:
+    return etagged(AdapterConfigV1, record.model_dump(), include={"enabled", "settings"})
+
+
+@answers("v1_admin")
+def status_v1(request: Request) -> AdminV1:
+    services = seams(request).services
+    return _admin_v1(admin_command(client(request), "GET", b"", services.scheduler, services.display))
+
+
+@answers("v1_adapters")
+def adapters_v1(request: Request) -> AdapterConfigsV1:
+    listed = adapters_list(seams(request).services.adapters)
+    return AdapterConfigsV1(items=[_adapter_v1(each) for each in listed.items], total=listed.total)
+
+
+@answers("v1_adapter")
+def adapter_v1(request: Request) -> AdapterConfigV1:
+    return _adapter_v1(adapter_record(request.path_params["name"], seams(request).services.adapters))
+
+
 def routes(api: Api) -> list[ApiRoute]:
     services = api.services
 
@@ -60,12 +86,27 @@ def routes(api: Api) -> list[ApiRoute]:
         return put_adapter(model_body(request, AdapterDocument), request.path_params["name"], services.adapters)
 
     def change_v1(request: Request) -> AdminV1:
-        return etagged(AdminV1, change(request).model_dump(), exclude={"pauses", "etag"})
+        return _admin_v1(change(request))
 
     def configure_v1(request: Request) -> AdapterConfigV1:
-        return etagged(AdapterConfigV1, configure(request).model_dump(), include={"enabled", "settings"})
+        return _adapter_v1(configure(request))
 
     return [
+        ReadRoute(
+            "/v1/admin",
+            status_v1,
+            op=Op(
+                "Admin's settings: autopilot, the scheduler's harness, quiet hours and limits, pauses, theme and prefs",
+                BODIES["v1_admin"],
+                bare=NoScheduler,
+            ),
+        ),
+        ReadRoute(
+            "/v1/admin/adapters",
+            adapters_v1,
+            op=Op("Every adapter and whether it runs", BODIES["v1_adapters"], bare=NoAdapterConfig),
+        ),
+        ReadRoute("/v1/admin/adapters/{name}", adapter_v1, op=Op("One adapter's settings", BODIES["v1_adapter"])),
         WriteRoute(
             "/v1/admin",
             ("PATCH",),

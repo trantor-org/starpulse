@@ -1,16 +1,20 @@
 """The `/api/v1` task writes: the writes of the unversioned routes, each answering the Task's `BASIC` view and its status,
-once per `requestId`. The status is 202 while the task actor still has to act."""
+once per `requestId`. The status is 202 while the task actor still has to act.
+
+DELETE and `:undelete` archive and restore as an edit of `archived` does; having no body, they take their writer from
+the `X-StarPulse-Writer` header."""
 
 from collections.abc import Callable
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from pydantic_core import to_json
 
-from starpulse.board.model.writes import handing
+from starpulse.board.model.writes import OPERATOR, handing
 from starpulse.contracts.api.dto.errors import StaleEdit
+from starpulse.contracts.api.dto.requests import TaskPatchRequest
 from starpulse.contracts.api.dto.results import Parked
 from starpulse.contracts.api.dto.v1_tasks import CreateRequestV1, TaskPatchRequestV1
-from starpulse.views.application.commands.guard import EDIT_LOCK, held_task, with_request
+from starpulse.views.application.commands.guard import EDIT_LOCK, checked, held_task, with_request
 from starpulse.views.application.commands.replays import Replays
 from starpulse.views.application.commands.tasks import Into, Onto, apply_edit, create_one
 
@@ -65,3 +69,29 @@ def edit_task_v1(request: TaskPatchRequestV1, task: str, onto: Onto, view: View)
         return Answer(202 if asked or parked else 200, _beside(view(task), {"warnings": warnings} if warnings else {}))
 
     return _EDITS.run(request.requestId, edited)
+
+
+def _named(writer: str) -> dict[str, str]:
+    """What a patch's body names for the writer `writer`, the header's `operator` or `<harness>:<session>`: nothing for
+    none, which the patch records anonymous."""
+    if writer in ("", OPERATOR):
+        return {"actor": writer} if writer else {}
+    harness, _, session = writer.rpartition(":")
+    return {"session": session} | ({"harness": harness} if harness else {})
+
+
+def _archived_edit(writer: str, task: str, onto: Onto, **sent: Any) -> Any:
+    body = _named(writer) | sent
+    return apply_edit(checked(TaskPatchRequest, lambda: TaskPatchRequest.model_validate(body)), task, onto)
+
+
+def archive_task_v1(writer: str, reason: str | None, task: str, onto: Onto, view: View) -> Answer:
+    """Archive `task`: an agent's archive of one not Done only asks the task actor, and answers 202."""
+    archived = _archived_edit(writer, task, onto, changes={"archived": True}, reason=reason)
+    return Answer(202 if archived.requested else 200, view(task))
+
+
+def restore_task_v1(writer: str, task: str, onto: Onto, view: View) -> Answer:
+    """Return the archived `task` to the board."""
+    _archived_edit(writer, task, onto, changes={"archived": False})
+    return Answer(200, view(task))

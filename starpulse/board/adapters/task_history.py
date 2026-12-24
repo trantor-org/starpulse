@@ -70,6 +70,7 @@ _OWN = {
     "modifiedFiles": "modified_files",
     "startCriteria": "start_criteria",
     "ask": "ask",
+    "stuck": "stuck",
     **{field: field for field in ALLOWED},
 }
 #: The creation answers a task's History holds as fields.
@@ -152,7 +153,7 @@ def _column(record: Record, key: str) -> Any:
         return list(value or [])
     if key in _MAPS:
         return dict(value or {})
-    if key == "ask":
+    if key in ("ask", "stuck"):
         return dict(value) if value else None
     if key in ("type", "priority"):
         return settled(key, value)  # a type or priority outside its enum is written as the member it reads as

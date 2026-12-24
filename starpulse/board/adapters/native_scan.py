@@ -22,7 +22,7 @@ from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_m
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.yaml_load import load_yaml
 lazy from starpulse.contracts.adapters import BoardTask
-lazy from starpulse.contracts.operator_ask import pause_reason
+lazy from starpulse.contracts.operator_ask import pause_reason, pending
 lazy from starpulse.machine_engine.adapters.machine_files import load_machine
 lazy from starpulse.machine_engine.model.snapshot import describe
 
@@ -133,7 +133,7 @@ def _criteria(body: str) -> list[tuple[bool, str]]:
 
 def _pause_reason(frontmatter: dict[str, Any], lane: str, attention: str | None) -> str:
     """The first line of a `Needs attention` task's stored ask, else empty."""
-    return pause_reason(frontmatter.get("ask")) if lane == attention else ""
+    return pause_reason(pending(frontmatter.get("ask"), frontmatter.get("stuck"))) if lane == attention else ""
 
 
 def _marked(body: str) -> str:

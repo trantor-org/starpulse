@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from functools import cache
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import yaml
 
@@ -31,9 +31,6 @@ from starpulse.contracts.doc_links import upcast
 from starpulse.contracts.stamps import Stamp
 from starpulse.contracts.tiers import OVERRIDE, derived_tier
 from starpulse.machine_engine.model.state_roles import StateRoles
-
-if TYPE_CHECKING:
-    from starpulse.contracts.operator_ask import OperatorAsk
 
 #: The stamps' format, read as UTC.
 _STAMP = "%Y-%m-%d %H:%M"
@@ -230,6 +227,7 @@ def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
         "finalSummary": _section(_FINAL_SUMMARY, body),
         "needsAttention": _section(_NEEDS_ATTENTION, body),
         "ask": frontmatter.get("ask") or None,
+        "stuck": frontmatter.get("stuck") or None,
         "comments": comments,
         "assignee": assignee_of(frontmatter),
         "session": assignee_of(frontmatter) or _session(notes, comments),
@@ -394,10 +392,15 @@ def _appended_comments(body: str, written: Sequence[tuple[str, str, str]]) -> st
 
 def _storing(frontmatter: Mapping[str, Any], changes: Mapping[str, Any]) -> Mapping[str, Any]:
     """`changes` with what they store beside their own fields: an `ask`'s paragraph as the `## Needs attention` section,
-    and the Start Criteria, their own and the ask's `operator_answer` one."""
-    if "ask" in changes:
-        changes = dict[str, Any](changes, needsAttention=_asked(_checked_ask(changes["ask"])))
-    ask: OperatorAsk | None = changes.get("ask") or None
+    and the Start Criteria, their own and the ask's `operator_answer` one. A `stuck` mark's ask does both too, and a task
+    holds it or an `ask`, never both: writing one drops the other."""
+    if "ask" in changes or "stuck" in changes:
+        stuck = _checked_stuck(changes.get("stuck"))
+        ask = stuck["ask"] if stuck else _checked_ask(changes.get("ask")) or None
+        stored: dict[str, Any] = {"ask": None, "stuck": None, **changes, "needsAttention": _asked(ask)}
+        changes = stored
+    else:
+        ask = None
     if not ask and "startCriteria" not in changes:
         return changes
     held = frontmatter.get("start_criteria") or []
@@ -472,9 +475,9 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
         frontmatter[_MARKS[field]] = value
         if not value:
             del frontmatter[_MARKS[field]]
-    elif field == "ask":
+    elif field in ("ask", "stuck"):
         if value:
-            frontmatter[field] = _checked_ask(value)
+            frontmatter[field] = _checked_ask(value) if field == "ask" else _checked_stuck(value)
         else:
             frontmatter.pop(field, None)
     elif field == "startCriteria":
@@ -526,6 +529,20 @@ def _checked_ask(value: Any) -> Any:
     from starpulse.contracts.operator_ask import ASK  # noqa: PLC0415 -- loading a native board loads no pydantic
 
     return ASK.validate_python(value) if value else value
+
+
+def _checked_stuck(value: Any) -> Any:
+    """`value` as a `StuckMark`, as `_checked_ask` reads an ask."""
+    from starpulse.contracts.operator_ask import STUCK_MARK  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+    return STUCK_MARK.validate_python(value) if value else value
+
+
+def _pending(row: Mapping[str, Any]) -> Any:
+    """The ask `row` puts to the operator, its stuck mark's first."""
+    from starpulse.contracts.operator_ask import pending  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+    return pending(row["ask"], row["stuck"])
 
 
 def _asked(ask: Any) -> str:
@@ -601,8 +618,9 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "plan": row["plan"],
         "notes": row["notes"],
         "finalSummary": row["final_summary"],
-        "needsAttention": _asked(row["ask"]),
+        "needsAttention": _asked(_pending(row)),
         "ask": row["ask"],
+        "stuck": row["stuck"],
         "comments": comments,
         "assignee": row["assignee"],
         "session": row["assignee"] or _session(row["notes"], comments),
@@ -623,6 +641,7 @@ def _typed(record: Mapping[str, Any]) -> dict[str, Any]:
         "plan": record.get("plan") or "",
         "notes": record.get("notes") or "",
         "needs_attention": record.get("needsAttention") or "",
+        "stuck_lifts": (record.get("stuck") or {}).get("lifted_by") or [],
         "operator_answer": (start_criteria.answer_of(record.get("startCriteria") or []) or {}).get("evidence") or "",
         "acceptance_criteria": [item["text"] for item in items],
         "checked_criteria": [item["text"] for item in items if item["checked"]],
@@ -637,7 +656,7 @@ def _front_of(record: Mapping[str, Any]) -> dict:
     if record.get("uuid"):
         frontmatter["uuid"] = record["uuid"]
     spelled = _Spelled.verbatim(record["status"])
-    for field in (*_SCALARS, *ALLOWED, "status", *_MARKS, "frozen", "startCriteria", "ask", *_LISTS):
+    for field in (*_SCALARS, *ALLOWED, "status", *_MARKS, "frozen", "startCriteria", "ask", "stuck", *_LISTS):
         if record.get(field) and (
             field != "tier" or record[field] == OVERRIDE
         ):  # any other tier is derived, not stored

@@ -10,6 +10,8 @@
   task's `BASIC` view, 202 while the task actor still has to act, and lands once per `requestId`.
 - `POST /api/v1/tasks/{id}:start` and `:restart` hand the request to the task actor and answer 202 with the `BASIC`
   view.
+- `DELETE /api/v1/tasks/{id}` (`reason`) archives a task and `POST :undelete` restores it, by whom the
+  `X-StarPulse-Writer` header names; an agent's DELETE of one not Done asks the task actor and answers 202.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
@@ -53,6 +55,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     View,
 )
 from starpulse.contracts.filters import Term, holds, parse_filter
+from starpulse.contracts.writer import HEADER as WRITER_HEADER
 from starpulse.views.adapters.inbound.api import board, scheduler, sessions
 from starpulse.views.adapters.inbound.api.answering import answers, client, on_worker, query, seams
 from starpulse.views.adapters.inbound.api.streams import or_events
@@ -72,7 +75,13 @@ from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.restarts import ask_restart
 from starpulse.views.application.commands.settings import put_harnesses
 from starpulse.views.application.commands.tasks import Into, located
-from starpulse.views.application.commands.tasks_v1 import Answer, create_task_v1, edit_task_v1
+from starpulse.views.application.commands.tasks_v1 import (
+    Answer,
+    archive_task_v1,
+    create_task_v1,
+    edit_task_v1,
+    restore_task_v1,
+)
 from starpulse.views.application.queries.machine_rows import task_rows
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.task_list_v1 import TaskChangesV1, TaskViews
@@ -341,6 +350,15 @@ def routes(api: Api) -> list[ApiRoute]:
         )
         return Answer(202, view(task))
 
+    def archive(request: Request) -> Answer:
+        task, writer = feed.locate(request.path_params["id"])[0], request.headers.get(WRITER_HEADER, "").strip()
+        reason = query(request).get("reason", [None])[-1]
+        return archive_task_v1(writer, reason, task, onto, view)
+
+    def undelete(request: Request) -> Answer:
+        task = feed.locate(request.path_params["id"])[0]
+        return restore_task_v1(request.headers.get(WRITER_HEADER, "").strip(), task, onto, view)
+
     def change(request: Request) -> HarnessesV1:
         sent = whole(request)
         written = put_harnesses(client(request), sent, settings, api.services.scheduler, HarnessesRequestV1)
@@ -368,6 +386,24 @@ def routes(api: Api) -> list[ApiRoute]:
                 BODIES["v1_task_restart"],
                 TaskRestartRequest,
                 status=("202",),
+            ),
+        ),
+        WriteRoute(
+            "/v1/tasks/{id:path}:undelete",
+            ("POST",),
+            encoded(undelete),
+            op=Op("Restore an archived task", BODIES["v1_task_archive"], writer=True),
+        ),
+        WriteRoute(
+            "/v1/tasks/{id:path}",
+            ("DELETE",),
+            encoded(archive),
+            op=Op(
+                "Archive a task: an agent's archive of one not Done only asks the task actor",
+                BODIES["v1_task_archive"],
+                query=("reason",),
+                status=("200", "202"),
+                writer=True,
             ),
         ),
         ReadRoute(

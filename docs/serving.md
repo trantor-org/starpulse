@@ -255,8 +255,8 @@ That dependency's link row carries the kind `incident` and the incident's source
 the tasks it parked, and `Task.incident` answers that record with the owner's fix pull requests. The card and the task
 view name the owner from the row, which archiving the owner keeps and an edit dropping the dependency removes.
 The owner, a task the owner depends on and a finder's task in Review or Needs attention are never parked, except a Needs
-attention task the actor parked itself for no progress: a join, or any unfinished dependency, moves it
-to Waiting and drops that ask. The actor's `covering(task)` read answers the owners of the open `global` incidents, which
+attention task stuck on a holder that made no progress: a join, or any unfinished dependency, moves it
+to Waiting and drops the mark. The actor's `covering(task)` read answers the owners of the open `global` incidents, which
 hold every task but their owner and the tasks it depends on, whatever its lane. A raw publish to the subject, with no verb, has no owner task.
 
 A fix shipped by hand closes an incident as a delivered one does, once the owner's holder attaches it with a `delivers`
@@ -389,8 +389,9 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 
 `/api/v1` is served beside the unversioned routes and listed in the same document. It holds `GET /api/v1/board`, `/doctor`, `/health`,
 `/harnesses`, `/sessions`, `/scheduler`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves` and `/spend`, `POST /api/v1/tasks`,
-`PATCH /api/v1/tasks/{id}`, `/api/v1/harnesses`, `/api/v1/admin` and `/api/v1/admin/adapters/{name}`, and
-`POST /api/v1/incidents` and `/api/v1/tasks/{id}:start` and `:restart`; the other resources are under `/api` only. It follows
+`PATCH /api/v1/tasks/{id}`, `/api/v1/harnesses`, `/api/v1/admin` and `/api/v1/admin/adapters/{name}`,
+`DELETE /api/v1/tasks/{id}`, and `POST /api/v1/incidents` and `/api/v1/tasks/{id}:start`, `:restart` and `:undelete`;
+the other resources are under `/api` only. It follows
 [Google's AIPs](https://google.aip.dev/), with named exceptions. Where it differs from the unversioned route:
 
 - `board` answers `{taskPrefix, roles}`, with no `views`.
@@ -437,6 +438,11 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
   task actor has been handed the request. `:restart` refuses as `/restart` does, then the actor posts the checkpoint comment, stops the
   session and resumes it; a session that turned busy or did not stop is said on the task, and one that did not resume moves it to
   Needs attention, or is said on the task in a lane that parks no failed start.
+- `DELETE tasks/{id}` archives a task, with an optional `reason` query parameter recorded as its comment, and
+  `tasks/{id}:undelete` restores it; both answer the `BASIC` view. Having no body, they name the writer in the
+  `X-StarPulse-Writer` header (`operator` or `<harness>:<session>`), and like every write they say
+  `Content-Type: application/json`. An agent's DELETE of a task that is not Done needs its `reason`, asks the task actor
+  and answers 202; a DELETE with no header is anonymous and archives at once.
 
 A refusal under `/api/v1`, the router's 404 and 405 included, is AIP-193's:
 `{error: {code, status, message, details: [{reason, metadata}]}}`. `code` is the HTTP status, `status` its `google.rpc.Code` name,
@@ -1287,6 +1293,9 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   reopened task) holds only when the task's `SeedReopened` event (a red post-merge check's reopen) has a `SeedCleared`
   event after it, the reopening check's word that its failure cleared without a change, or when its holder's session settles on a newest comment
   opening `No merge needed:`, the holder's word that the reopen left nothing to fix.
+- A park the task actor makes by itself stores a `stuck` mark, not an `ask`: the ask the operator reads and `lifted_by`,
+  what lifts it with no answer (`pull_request` a ready pull request, `wait` a wait or a no-PR close, `work` the holder at
+  work). Reads show the mark's ask as `ask`, so the card is the same; an agent's `ask` in the same words stays a question.
 - `pr_closed_unmerged`: `pr_terminal` holds and no cited pull request merged. A state that waits on it moves the task
   to Needs attention, asking whether to redeliver or archive it.
   A task whose comments show an `Operator answer` after the last comment carrying an ask's question is not parked on it

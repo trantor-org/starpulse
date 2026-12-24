@@ -12,6 +12,8 @@ from starpulse.pulls.model import actor_faults
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
 
+lazy from starpulse.contracts.operator_ask import unasked
+
 
 class FaultsMixin:
     def _cut_by_stop(self: TaskActor, error: object) -> bool:
@@ -94,6 +96,8 @@ class FaultsMixin:
         changes: dict[str, Any] = {}
         if target != lane:
             changes["status"] = target
+            if target == self._feed.roles.attention:
+                changes["stuck"] = {"ask": unasked(f"{reason}\n{FAULT_NEXT}"), "lifted_by": []}
             if dependencies:
                 changes["dependencies"] = []
         with moved_by(event):

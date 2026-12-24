@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal, NotRequired, TypedDict
 from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringConstraints, with_config
 
 from starpulse.contracts.classification import Effort, Kind, Model, Size
-from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk
+from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk, StuckMark
 from starpulse.contracts.routing import Level
 from starpulse.contracts.task_rows import CriterionKind
 
@@ -175,6 +175,7 @@ class TaskFields(TypedDict, total=False):
     effort: Effort | None
     start_criteria: StartCriteria
     ask: OperatorAsk | None
+    stuck: StuckMark | None
     impact: Level | None
     urgency: Level | None
     #: Free text as an Event holds it, since the History keeps `bug` and `leverage` writers sent: the fold reads it as `Override`.

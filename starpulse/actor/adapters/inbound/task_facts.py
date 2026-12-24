@@ -280,9 +280,6 @@ class ActorFacts:
     def deploy_event(self) -> str:
         return self._actor._deployed
 
-    def start_bound(self) -> float:
-        return self._actor._start_bound()
-
     def unsettled(self) -> None:
         note_unsettled()
 

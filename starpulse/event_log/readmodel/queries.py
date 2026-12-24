@@ -144,6 +144,7 @@ SUMMARY = (
     tasks.c.size,
     tasks.c.start_criteria,
     tasks.c.ask,
+    tasks.c.stuck,
     tasks.c.created_on,
     tasks.c.entered_on,
     tasks.c.updated_on,

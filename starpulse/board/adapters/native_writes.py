@@ -356,7 +356,7 @@ def _editor(
         texts = [comment] if isinstance(comment, str) else comment
         status = str(changes.get("status") or "")
         reason = "\n".join(text.strip() for text in texts if text.strip())
-        if attention and reason and key_of(status) == attention and "ask" not in changes:
+        if attention and reason and key_of(status) == attention and not {"ask", "stuck"} & changes.keys():
             changes = {**changes, "ask": _unasked(reason)}
 
         plan_reason = str(changes.get("planReason") or "").strip()
@@ -397,6 +397,7 @@ def _editor(
                 leaving and "ask" not in changes
             ):  # a wait on a task ends with its question moot: the holder reads the recorded answer
                 frontmatter.pop("ask", None)
+                frontmatter.pop("stuck", None)
             if drops:  # before the gate check: a Waiting task left with none is refused
                 frontmatter["start_criteria"] = [
                     each for each in frontmatter.get("start_criteria") or [] if each["kind"] not in drops

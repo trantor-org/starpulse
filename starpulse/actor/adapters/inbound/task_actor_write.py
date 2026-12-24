@@ -20,7 +20,6 @@ from starpulse.machine_engine.model.runner import field_matches
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-    from starpulse.contracts.operator_ask import OperatorAsk
 
 #: How many of a hold's reasons its comment lists; the rest are counted.
 HOLD_REASONS_LISTED = 3
@@ -67,7 +66,7 @@ class WriteMixin:
         again: Callable[[], None] | None = None,
         raise_locked: bool = False,
         lifts_ask: bool = False,
-        ask: OperatorAsk | None = None,
+        ask_fields: Mapping[str, Any] = {},
         answer_refused: Callable[[str], None] | None = None,
     ) -> bool:
         """Judge the move of `name` from `source` to `target`, apply it, then carry out the row's `effects` in order
@@ -77,7 +76,7 @@ class WriteMixin:
         # `lifts_ask`: the move lifts the ask of a failed start, which the task's holder at work made moot
         if not lifts_ask and self._barred(name, source, target, event, session or (dispatch[0] if dispatch else "")):
             return False
-        changes = {"status": target, **stale} | ({"ask": ask} if ask else {})
+        changes = {"status": target, **stale, **ask_fields}
         judged_on = self._judged_on(name)  # read before another writer can save
         writer = {} if answer_refused is None else {"actor": AGENT}
         refusal = self._judged(name, changes, comment, again, **writer)

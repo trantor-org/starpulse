@@ -182,6 +182,7 @@ pub fn drawn(
             ("actorMemory", "actor_memory"),
             ("startCriteria", "start_criteria"),
             ("ask", "ask"),
+            ("stuck", "stuck"),
             ("frozen", "frozen"),
         ] {
             record.insert(field.to_owned(), json_column(row, column)?);

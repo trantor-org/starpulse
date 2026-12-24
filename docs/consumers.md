@@ -6,7 +6,7 @@ an alert or a report, reads the export contract and keeps its own store:
 - The events stream: every entry the event log takes is published to the JetStream stream `starpulse-events-<board>`
   (subject `events.<stream>`), which a consumer of its own reads.
 - `starpulse.contracts`: the record of every stream, as a pydantic model (`CONTRACTS`) and a JSON Schema
-  (`SCHEMAS`, checked in under `starpulse/schemas/`, or in the owning context's folder, as `SCHEMA_PATHS` names), and
+  (`SCHEMAS`, checked in under `starpulse/contracts/schemas/`, or in the owning context's folder, as `SCHEMA_PATHS` names), and
   `EVENT_STREAMS`, which names the contract of each stream.
 - The `starpulse` command line's reads.
 

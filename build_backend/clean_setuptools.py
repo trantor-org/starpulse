@@ -7,10 +7,11 @@ systemd unit or an agent's shell building this package finds it here.
 pyo3 builds against the base interpreter, not uv's throwaway build environment: a new interpreter path each time would
 rebuild it, and every crate on it, over a build another checkout already made.
 
-A wheel built in a repository checkout builds without LTO and incrementally, so a source change does not outlast the
-hook that syncs it. A release or CI build names `CARGO_TARGET_DIR`, a finished release holds `.rollout/ready` when its
-venvs are rebuilt, and an sdist or archive has no `.git`: those take the profile their environment names, release
-otherwise. CI's StarPulse image names the fast one."""
+A wheel built in a repository checkout builds without LTO and in 16 codegen units, so a source change does not outlast
+the hook that syncs it; it keeps no incremental state, which every checkout would hold on disk. A release or CI build
+names `CARGO_TARGET_DIR`, a finished release holds `.rollout/ready` when its venvs are rebuilt, and an sdist or archive
+has no `.git`: those take the profile their environment names, release otherwise. CI's StarPulse image names the fast
+one."""
 
 import os
 import shutil
@@ -32,6 +33,5 @@ def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
     if not release and Path("../.git").exists():
         os.environ.setdefault("CARGO_PROFILE_RELEASE_LTO", "off")
         os.environ.setdefault("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "16")
-        os.environ.setdefault("CARGO_PROFILE_RELEASE_INCREMENTAL", "true")
     shutil.rmtree("build", ignore_errors=True)
     return build_meta.build_wheel(wheel_directory, config_settings, metadata_directory)

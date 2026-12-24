@@ -29,7 +29,6 @@ from starpulse.event_log import start_requests
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-    from starpulse.contracts.operator_ask import OperatorAsk
 
 lazy from starpulse.contracts import operator_ask
 
@@ -56,7 +55,7 @@ _ASKS = (
     "pr_closed_unmerged",
     "pr_merged_unfinished",
 )
-#: The facts that park a task whose holder or start failed, on an ask typed likewise that an earlier answer never settles.
+#: The facts that park a task whose holder or start failed, on a stuck mark that an earlier answer never settles.
 _FAILURE_ASKS = ("start_failed", "session_lost_spent")
 #: The only requests a frozen task takes: to freeze it again or to lift the freeze.
 _FREEZES = ("freeze_requested", "unfreeze_requested")
@@ -95,7 +94,7 @@ class _Row(NamedTuple):
     target: str
     evidence: Any
     comment: str
-    ask: OperatorAsk | None
+    ask_fields: Mapping[str, Any]  # the `ask` or `stuck` mark a move into Needs attention stores
     idle: bool  # the move lifts an ask of the actor's own
 
 
@@ -299,7 +298,7 @@ class DeriveMixin:
         name, roles = agent["id"], self._feed.roles
         target = self._target(agent, fact, event)
         try:
-            held, ask = self._held(fact, agent)
+            held, ask_fields = self._held(fact, agent)
         except Exception as error:
             return _choice(self._fault(agent, f"fact {fact}", error))
         if held is None:
@@ -338,7 +337,7 @@ class DeriveMixin:
             return _Choice.ROOM
         if reserved:
             self._memory.keep(name, admitted=True)  # its slot is reserved: `_release` asks for none
-        choice = self._move(agent, _Row(fact, event, target, evidence, comment, ask, idle), observed, digest)
+        choice = self._move(agent, _Row(fact, event, target, evidence, comment, ask_fields, idle), observed, digest)
         if reserved and choice is not _Choice.MOVED:
             self._unreserve(name)
         return choice
@@ -351,24 +350,29 @@ class DeriveMixin:
             (agent["state"], f"{event}:{roles.working if self._started(agent['id']) else roles.ready}")
         )
 
-    def _held(self: TaskActor, fact: str, agent: dict[str, Any]) -> tuple[Any, OperatorAsk | None]:
-        """What `fact` holds for `agent` and the ask its move stores; nothing for a question already answered."""
+    def _held(self: TaskActor, fact: str, agent: dict[str, Any]) -> tuple[Any, Mapping[str, Any]]:
+        """What `fact` holds for `agent` and the ask fields its move stores; nothing for a question already answered."""
         held = FACTS.get(fact, lambda *_: None)(self._port, agent)
         if held is None:
-            return None, None
-        if fact in (*_ASKS, *_FAILURE_ASKS):
-            ask = held[1]
-            if fact in _ASKS and derivation.answer_to(agent, ask) is not None:
-                return None, None
-            return (held[0], operator_ask.render(ask)), ask
+            return None, {}
+        if fact in _ASKS:
+            if derivation.answer_to(agent, held[1]) is not None:
+                return None, {}
+            lifts = ["pull_request"] if fact == "pr_failing" else []
+            return (held[0], operator_ask.render(held[1])), {"stuck": {"ask": held[1], "lifted_by": lifts}}
+        if fact in _FAILURE_ASKS:
+            return (held[0], operator_ask.render(held[1]["ask"])), {"stuck": held[1]}
         if fact == "ask_requested":
             self._feed.repin()  # the request is read past the pass's rows: reread the ask its park stored with it
             parked = self._feed.task(agent["id"], lean=True) or agent
             asked = derivation.asked_as(parked, held[1])
             if any(each["met"] for each in asked):
-                return None, None
-            return held, next((each["ask"] for each in asked if isinstance(each["ask"], dict)), parked.get("ask"))
-        return held, agent.get("ask") if fact == "deps_done_asked" else None
+                return None, {}
+            ask = next((each["ask"] for each in asked if isinstance(each["ask"], dict)), parked.get("ask"))
+            return held, {"ask": ask} if ask else {}
+        if fact != "deps_done_asked":
+            return held, {}
+        return held, {"stuck": agent["stuck"]} if agent.get("stuck") else {"ask": agent["ask"]}
 
     def _move(self: TaskActor, agent: dict[str, Any], row: _Row, observed: float, digest: str) -> _Choice | None:
         """Try `row`'s move once on these facts: a row that keeps the lane writes no move."""
@@ -434,7 +438,7 @@ class DeriveMixin:
                 if fact == "session_lost_spent"
                 else ""
             ),
-            ask=row.ask if target == self._feed.roles.attention else None,
+            ask_fields=row.ask_fields if target == self._feed.roles.attention else {},
             lifts_ask=row.idle,
         )
 

@@ -51,6 +51,7 @@ from starpulse.contracts.api.dto.task_list import TaskCount, TaskSummaryPage
 from starpulse.contracts.api.dto.task_record import TaskRecordRead
 from starpulse.contracts.api.dto.transitions import Spend
 from starpulse.contracts.api.dto.v1 import (
+    AdapterConfigsV1,
     AdapterConfigV1,
     AdminV1,
     BoardReadV1,
@@ -69,6 +70,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TasksV1,
     TaskWrittenV1,
 )
+from starpulse.contracts.writer import HEADER
 
 
 def _one_of(name: str, models: Sequence[type[ApiError]]) -> type[BaseModel]:
@@ -114,6 +116,7 @@ BODIES: dict[str, Any] = {
     "v1_board": BoardReadV1,
     "v1_admin": AdminV1,
     "v1_adapter": AdapterConfigV1,
+    "v1_adapters": AdapterConfigsV1,
     "v1_incident": Accepted,
     "v1_harnesses": HarnessesV1,
     "v1_sessions": SessionsV1,
@@ -122,6 +125,7 @@ BODIES: dict[str, Any] = {
     "v1_scheduler_change": SchedulerChangeV1,
     "v1_task_start": TaskSummaryV1,
     "v1_task_restart": TaskSummaryV1,
+    "v1_task_archive": TaskSummaryV1,
     "v1_tasks": TasksV1,
     "v1_task_written": TaskWrittenV1,
     "v1_task": TaskDetailV1 | TaskSummaryV1,
@@ -174,8 +178,9 @@ class Op(NamedTuple):
     describes), the models of its answer and its query names (`repeated` those a request may name more than once); `headers` the request
     headers the route requires, `required` the query names it requires, `status` the codes the handler answers
     success with, `extra` the answers beside those, each a status, a media type and what the answer means,
-    `description` what the route's document shows beyond its summary, and `bare` the refusal a request naming nothing
-    is answered on a board with no optional service."""
+    `description` what the route's document shows beyond its summary, `bare` the refusal a request naming nothing
+    is answered on a board with no optional service, and `writer` whether it takes the optional header naming who
+    writes."""
 
     summary: str
     body: Any = None
@@ -188,6 +193,7 @@ class Op(NamedTuple):
     extra: tuple[tuple[Any, ...], ...] = ()
     description: str = ""
     bare: type[ApiError] | None = None
+    writer: bool = False
 
 
 #: Pydantic leaves a bound on a number union under its own name; JSON Schema names it like this.
@@ -237,6 +243,14 @@ def tag(path: str) -> str:
 
 
 _TASK_PARAM = "The task's key, an alias it carries or its UUID."
+_WRITER_PARAMETER: dict[str, Any] = {
+    "name": HEADER,
+    "in": "header",
+    "required": False,
+    "description": "Who makes the write, `operator` or `<harness>:<session>`, stored as the record's `createdBy` and "
+    "`updatedBy`; a write that sends none is recorded `anonymous`.",
+    "schema": {"type": "string"},
+}
 
 
 def path_parameter(name: str, path: str) -> dict[str, Any]:
@@ -266,6 +280,7 @@ def parameters(path: str, op: Op) -> list[dict[str, Any]]:
         [path_parameter(name, path) for name in re.findall(r"\{(\w+)\}", path)]
         + [_query_parameter(n, op) for n in op.query]
         + [{"name": n, "in": "header", "required": True, "schema": {"type": "string"}} for n in op.headers]
+        + ([_WRITER_PARAMETER] if op.writer else [])
     )
 
 

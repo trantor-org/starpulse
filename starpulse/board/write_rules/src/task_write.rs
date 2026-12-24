@@ -80,7 +80,7 @@ const SCALARS: [(&str, &str); 14] = [
     ("follows", "follows"),
     ("causedBy", "caused_by"),
 ];
-const WHOLE: [(&str, &str); 8] = [
+const WHOLE: [(&str, &str); 9] = [
     ("kind", "kind"),
     ("size", "size"),
     ("model", "model"),
@@ -89,6 +89,7 @@ const WHOLE: [(&str, &str); 8] = [
     ("dependencyKinds", "dependency_kinds"),
     ("startCriteria", "start_criteria"),
     ("ask", "ask"),
+    ("stuck", "stuck"),
 ];
 const FRONT_LISTS: [(&str, &str, bool); 6] = [
     ("labels", "labels", false),
@@ -111,6 +112,15 @@ fn items<'a>(record: &'a Map<String, Value>, field: &str) -> &'a [Value] {
         .get(field)
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
+}
+
+/// What `fields` put to the operator: the ask of their `stuck` mark, else their `ask`, if either.
+fn asked_by(fields: &Map<String, Value>) -> Option<&Value> {
+    fields
+        .get("stuck")
+        .and_then(|stuck| stuck.get("ask"))
+        .or_else(|| fields.get("ask"))
+        .filter(|ask| truthy(ask))
 }
 
 /// The paragraph an ask renders as, empty for none.
@@ -162,8 +172,15 @@ fn changed(
                 held.push(json!(text(field, value)?));
                 record.insert("comments".to_owned(), Value::from(held));
             }
-            "size" | "acceptanceCriteria" | "actorMemory" | "ask" | "frozen" | "startCriteria" => {
+            "size" | "acceptanceCriteria" | "actorMemory" | "ask" | "stuck" | "frozen"
+            | "startCriteria" => {
                 record.insert(field.clone(), value.clone());
+                // a task holds a stuck mark or an ask, never both
+                match name {
+                    "ask" => drop(record.remove("stuck")),
+                    "stuck" => drop(record.remove("ask")),
+                    _ => {}
+                }
             }
             _ if TEXTS.contains(&name) => {
                 record.insert(field.clone(), json!(text(field, value)?));
@@ -178,7 +195,7 @@ fn changed(
             _ => return Err(format!("no write changes a task's {field}")),
         }
     }
-    let ask = changes.get("ask").filter(|ask| truthy(ask));
+    let ask = asked_by(changes);
     if ask.is_some() || changes.contains_key("startCriteria") {
         let entries = changes
             .get("startCriteria")
@@ -266,17 +283,23 @@ fn typed(record: &Map<String, Value>) -> Map<String, Value> {
             .map(|item| item["text"].clone())
             .collect::<Vec<_>>()
     };
-    let ask = record.get("ask").unwrap_or(&Value::Null);
+    let ask = asked_by(record).unwrap_or(&Value::Null);
     let answer = items(record, "startCriteria")
         .iter()
         .find(|each| each["kind"] == "operator_answer" && truthy(&each["met"]))
         .and_then(|each| each["evidence"].as_str())
         .unwrap_or_default();
+    let lifts = record
+        .get("stuck")
+        .and_then(|stuck| stuck.get("lifted_by"))
+        .cloned()
+        .unwrap_or_else(|| json!([]));
     let typed = json!({
         "description": text("description"),
         "plan": text("plan"),
         "notes": text("notes"),
         "needs_attention": rendered(ask),
+        "stuck_lifts": lifts,
         "operator_answer": answer,
         "acceptance_criteria": of(None),
         "checked_criteria": of(Some(true)),
@@ -369,7 +392,7 @@ impl TaskWrite {
         let record = drawn.clone().unwrap_or_default();
         let record = changed(record, &self.changes, &self.board).map_err(malformed)?;
         let earlier = drawn.as_ref().map(task);
-        let asked = match self.changes.get("ask").filter(|ask| truthy(ask)) {
+        let asked = match asked_by(&self.changes) {
             Some(ask) => ask_rules::refusal(ask, &record).map_err(malformed)?,
             None => None,
         };

@@ -9,7 +9,7 @@ from starpulse.views.adapters.inbound.api import intake, metrics
 from starpulse.views.adapters.inbound.api.routing import api_routes
 from starpulse.views.adapters.inbound.asgi_app import PageApp
 
-__all__ = ["render"]
+__all__ = ["render", "write"]
 
 OPENAPI = Path(__file__).parents[3] / "schemas" / "openapi.json"
 
@@ -20,8 +20,14 @@ def render() -> str:
     return app.fastapi.rendered().body.decode()
 
 
-if __name__ == "__main__":
+def write(target: Path) -> None:
+    """Write the document to `target`, making its folder: no tracked file holds it in a checkout."""
+    target.parent.mkdir(exist_ok=True)
     # builds started together each load vite's config and write it at once: a reader must never see half a file
-    staged = OPENAPI.with_name(f"{OPENAPI.name}.{os.getpid()}")
+    staged = target.with_name(f"{target.name}.{os.getpid()}")
     staged.write_text(render())
-    staged.replace(OPENAPI)
+    staged.replace(target)
+
+
+if __name__ == "__main__":
+    write(OPENAPI)

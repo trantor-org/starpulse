@@ -179,10 +179,10 @@ exclude = ["starpulse.views.tile*", "starpulse.board.verdicts*", "starpulse.boar
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
-starpulse = ["static/**/*", "schemas/*.schema.json", "machine_engine/*.schema.json", "board/*.schema.json", "board/*.yaml", "actor/*.yaml", "harness/*.yaml", "pulls/*.yaml", "runs/*.schema.json", "skills/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
+starpulse = ["static/**/*", "contracts/schemas/*.schema.json", "bridge/*.schema.json", "machine_engine/*.schema.json", "board/*.schema.json", "board/*.yaml", "actor/*.yaml", "harness/*.yaml", "pulls/*.yaml", "runs/*.schema.json", "skills/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
 
 [tool.setuptools.exclude-package-data]
-# the web build writes it beside the schemas, and include-package-data would ship it: `schemas` is a namespace package
+# the web build writes it into `schemas/`, and include-package-data would ship it: `schemas` is a namespace package
 "starpulse.schemas" = ["openapi.json*"]
 # a crate's sources sit inside its context's package, so include-package-data would ship them beside the modules
 "starpulse.views" = ["tile/*", "tile/**/*"]
@@ -208,7 +208,8 @@ cache-keys = [
     { file = "build_backend/*.py" },
     { file = "starpulse/**/*.py" },
     { file = "starpulse/static/**/*" },
-    { file = "starpulse/schemas/*.schema.json" },
+    { file = "starpulse/contracts/schemas/*.schema.json" },
+    { file = "starpulse/bridge/*.schema.json" },
     { file = "starpulse/machine_engine/*.schema.json" },
     { file = "starpulse/board/*.schema.json" },
     { file = "starpulse/board/*.yaml" },
