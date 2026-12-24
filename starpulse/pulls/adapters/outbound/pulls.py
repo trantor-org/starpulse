@@ -5,7 +5,7 @@ verdict record is all a reader of this store gets."""
 import threading
 from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime, timedelta
-from functools import cached_property
+from functools import cache, cached_property
 from itertools import batched
 from typing import Any
 
@@ -13,7 +13,7 @@ from prometheus_client import CollectorRegistry, Histogram, generate_latest
 from sqlalchemy import Engine, Select, bindparam, or_, select, tuple_
 from sqlalchemy.dialects import postgresql, sqlite
 
-from starpulse.event_log import changes
+from starpulse.event_log import changes, series
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.pinned import connected
 from starpulse.event_log.pull_links import attach
@@ -33,20 +33,27 @@ WRITE_PHASES = ("lock", "save", "announce")
 WRITE_BUCKETS_S = (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0)
 
 
+@cache
+def _write_seconds() -> tuple[CollectorRegistry, Histogram]:
+    registry = series.registry("pulls_write")
+    seconds = Histogram(
+        WRITE_METRIC,
+        "Seconds each pull request store write took, by phase.",
+        ["phase"],
+        buckets=WRITE_BUCKETS_S,
+        registry=registry,
+    )
+    for phase in WRITE_PHASES:
+        seconds.labels(phase)
+    return registry, seconds
+
+
 class Timings:
-    """The seconds each phase of a store write took, as one histogram with a `phase` label."""
+    """The seconds each phase of a store write took, as one histogram with a `phase` label. Every store of a process
+    observes into the one, so a second store takes none of the first's counts out of the process's exposition."""
 
     def __init__(self) -> None:
-        self.registry = CollectorRegistry()
-        self._seconds = Histogram(
-            WRITE_METRIC,
-            "Seconds each pull request store write took, by phase.",
-            ["phase"],
-            buckets=WRITE_BUCKETS_S,
-            registry=self.registry,
-        )
-        for phase in WRITE_PHASES:
-            self._seconds.labels(phase)
+        self.registry, self._seconds = _write_seconds()
 
     def time(self, phase: str) -> Any:
         """A context that observes the seconds its block takes in `phase`, however it ends."""

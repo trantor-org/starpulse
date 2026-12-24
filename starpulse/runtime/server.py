@@ -22,6 +22,7 @@ from starpulse.runtime.config import Config, discover, rehearsing
 from starpulse.runtime.control import state_file
 from starpulse.runtime.hold import (
     BOOT_ENV,
+    CONTEXTS_METRICS_FD_ENV,
     GITHUB_FD_ENV,
     GITHUB_LISTEN_FD_ENV,
     LISTEN_FD_ENV,
@@ -44,9 +45,9 @@ from starpulse.runtime.supervisor import Supervisor, worker_commands
 lazy from starpulse.runtime import buckets
 lazy from starpulse.runtime.readiness import forget_starts, record_exit
 
-#: The directory every child of one `serve` keeps its prometheus_client metrics in (multiprocess mode), which the Page API
+#: The directory the children of one `serve` keep their prometheus_client metrics in (multiprocess mode), which the Page API
 #: sums on `/metrics` (`views.adapters.outbound.worker_metrics`); a re-exec inherits it, so the counts of the children
-#: it adopts stay.
+#: it adopts stay. A child with a `/metrics` of its own drops it (`hold.count_in_memory`).
 METRICS_DIR_ENV = "PROMETHEUS_MULTIPROC_DIR"
 _METRICS_DIR_PREFIX = "starpulse-metrics-"
 
@@ -149,6 +150,11 @@ def main(argv: list[str] | None = None) -> None:
     ):
         held[github_listen.CHILD] = {GITHUB_LISTEN_FD_ENV: kept}
     os.environ.pop(GITHUB_LISTEN_FD_ENV, None)
+    # and the `contexts` child the one it serves its `/metrics` on, so a scrape made while it is replaced waits
+    address = config.contexts_metrics_address if "contexts" in commands else None
+    if address and (kept := held_socket(os.environ, CONTEXTS_METRICS_FD_ENV, *address, "contexts metrics")):
+        held["contexts"] = {CONTEXTS_METRICS_FD_ENV: kept}
+    os.environ.pop(CONTEXTS_METRICS_FD_ENV, None)
     # the writer's socket is held here too, so a write sent while the writer is replaced waits in its backlog
     store = database_url(config.database_url, path.parent if path else Path.cwd())
     writer_path = writer_socket_path(sqlite_file(store))

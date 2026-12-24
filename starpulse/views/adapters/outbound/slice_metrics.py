@@ -3,18 +3,18 @@
 settle (its first lane change into a settled lane) with what it had spent by then, and never revised. Nothing settled
 before the follower first started is counted. Each task with a norm also counts into `starpulse_slice_norm_ratio` (its WTE over its norm, by the same labels) and is
 kept for the per-task gauges (`slice_outliers`); each task of a size with a goal counts into `starpulse_slice_goal_ratio`
-(its WTE over that goal, by `size`). An overcounted task or a task with no spend report adds to none of them. The `signal-folds` worker follows the lane stream; under `serve`
-prometheus_client keeps the series in multiprocess mode, so the Page API serves them on `/metrics`. The totals live in the process, so a restart starts them at zero and
+(its WTE over that goal, by `size`). An overcounted task or a task with no spend report adds to none of them. The `signal-folds` worker follows the lane stream, and its
+process serves them (`event_log.series`). The totals live in the process, so a restart starts them at zero and
 counts a task once more only if it settles again. No series of the histograms and the counter has a task id label; the per-task gauges (`slice_outliers`) do."""
 
 from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from prometheus_client import CollectorRegistry, Counter, Histogram
+from prometheus_client import Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
-from starpulse.event_log import lane_events, readers
+from starpulse.event_log import lane_events, readers, series
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.wake import StopEvent
@@ -49,7 +49,7 @@ class SliceMetrics:
         self._events, self._history, self._titled = events, history, titled
         self._weigh, self._state, self._goals = weigh, state, goals
         self._settled_lanes = frozenset(settled_lanes)
-        self.registry = CollectorRegistry()
+        self.registry = series.registry("slices")
         self._settled = Counter(
             "starpulse_slice_settled_total",
             "Tasks at their first settle, by whether one session did them",

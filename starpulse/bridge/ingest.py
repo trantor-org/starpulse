@@ -23,10 +23,11 @@ from typing import Any
 from nats.errors import MaxPayloadError
 from nats.js.api import ConsumerConfig, RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import NotFoundError
-from prometheus_client import CollectorRegistry, Counter
+from prometheus_client import Counter
 
 from starpulse.bridge.durable import MAX_AGE_S
 from starpulse.bridge.publisher import Publisher, Unavailable
+from starpulse.event_log import series
 from starpulse.event_log.incident_scope import token
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
@@ -37,7 +38,7 @@ logger = logging.getLogger(__name__)
 CONTENT_TYPE = "application/cloudevents+json"
 DURABLE = "ingest"
 Request = Callable[[str | None, str | None, bytes], tuple[int, dict[str, Any]]]
-METRICS = CollectorRegistry()
+METRICS = series.registry("ingest")
 _old = Counter(
     "starpulse_ingest_old_subject",
     "Messages refused from the old ingest.<board> subject, by the source they name",

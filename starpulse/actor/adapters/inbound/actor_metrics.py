@@ -1,14 +1,15 @@
 """The task actor's series, counted with prometheus_client in a registry of their own.
 
-Under `serve` the Pulls worker counts them in multiprocess mode (`views.adapters.outbound.worker_metrics`), so the Page
-API serves them on `/metrics`. The gauges read the actor's state: `TaskActor.publish` sets them after each turn, and a
-scrape reads the value the newest process set.
+Under `serve` the Pulls worker counts and serves them (`event_log.series`). The gauges read the
+actor's state: `TaskActor.publish` sets them after each turn.
 """
 
 import collections
 from functools import partial
 
-from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
+from prometheus_client import Counter, Gauge, Histogram, generate_latest
+
+from starpulse.event_log import series
 
 __all__ = [
     "AWAIT_MISSES_METRIC",
@@ -80,7 +81,7 @@ PARK_RELEASE_BUCKETS_S = (1.0, 10.0, 60.0, 300.0, 900.0, 3600.0, 14400.0, 43200.
 
 class ActorMetrics:
     def __init__(self) -> None:
-        self.registry = registry = CollectorRegistry()
+        self.registry = registry = series.registry("actor")
         #: How many times each task's waits were derived, for the tests and a diagnosis.
         self.derivations: collections.Counter[str] = collections.Counter()
         #: Reads made off the actor's lock, which move a count with no row delta or store save.

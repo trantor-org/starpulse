@@ -9,11 +9,13 @@ in seconds and in Activities, and `starpulse_skill_activity_total{skill,activity
 from collections.abc import Iterable
 from typing import Any
 
-from prometheus_client import CollectorRegistry, Counter, Histogram, generate_latest
+from prometheus_client import Counter, Histogram, generate_latest
+
+from starpulse.event_log import series
 
 __all__ = ["exposition", "observe"]
 
-_registry = CollectorRegistry()
+_registry = series.registry("skill_cases")
 _cases = Counter(
     "starpulse_skill_cases_total", "Skill cases ended, by skill and outcome", ["skill", "outcome"], registry=_registry
 )

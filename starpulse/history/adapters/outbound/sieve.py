@@ -6,7 +6,7 @@ type, and the task actor counts the events its check before the lock drops or le
 rate on one `adapter`. Every label value is an adapter, a declared event type or a check's own name: a task or a session
 is never one, so the series count stays bounded.
 
-Under `serve` each process counts into the multiprocess files its siblings share, and the Page API serves the sum. What
+Under `serve` each process serves its own counts (`event_log.series`), and the total is their sum. What
 the NATS server drops by a consumer's filter never reaches Python: those come from the consumer series beside it.
 """
 

@@ -18,9 +18,10 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.runtime import launch
-from starpulse.runtime.hold import GITHUB_LISTEN_FD_ENV, hold, watch_supervisor
+from starpulse.runtime.hold import GITHUB_LISTEN_FD_ENV, count_in_own_memory, hold, watch_supervisor
 from starpulse.runtime.listen import handed_socket
 lazy from starpulse.bridge.intake import Intake
+lazy from starpulse.event_log import series
 lazy from starpulse.event_log.stream import Unavailable
 lazy from starpulse.event_log.wake import StopEvent
 lazy from starpulse.github.adapters.inbound.github_route import GitHubRoute
@@ -36,6 +37,7 @@ _SOURCES = (
     "bridge/intake.py",
     "bridge/publisher.py",
     "contracts/github_config.py",
+    "event_log/series.py",
     "github/adapters/inbound/github_route.py",
     "github/adapters/inbound/redeliver.py",
     "github/adapters/outbound/app_jwt.py",
@@ -89,11 +91,13 @@ def _open(config: Any, intake: Intake, listening: Any) -> Receiver:
         host=settings.host,
         port=config.bridge.github_listen_port,
         listening=listening,
+        exposition=lambda: series.exposition(skip=("intake",)),  # the receiver renders its intake series itself
     )
 
 
 def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO)
+    count_in_own_memory()  # this child serves what it counts
     parser = argparse.ArgumentParser(
         prog=CHILD, description="Hold GitHub's deliveries in the intake stream for `serve`."
     )

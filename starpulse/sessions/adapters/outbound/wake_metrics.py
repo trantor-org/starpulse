@@ -5,8 +5,7 @@ it moved to, since the board's read side lags a move by a moment (`none` for a s
 no task names, `unknown` when the board's read side is not up yet). A move the session holds only through
 `board_subscribe` counts as `moved_subscribed`. A repeat is a line whose subject and payload
 (its text without the event id) this session already received. Session and task ids are in the log line, never a label.
-The counters are prometheus_client's: under `serve` they are kept in multiprocess mode, so the Page API serves them on
-`/metrics`. What each session received is kept in the `state` bucket, as digests, written when that set changes, so a
+The counters are prometheus_client's, served by the process that counts them (`event_log.series`). What each session received is kept in the `state` bucket, as digests, written when that set changes, so a
 line sent again after a restart still counts as a repeat.
 """
 
@@ -15,9 +14,9 @@ import logging
 import re
 from collections.abc import Callable, Sequence
 
-from prometheus_client import CollectorRegistry, Counter, generate_latest
+from prometheus_client import Counter, generate_latest
 
-from starpulse.event_log import kept
+from starpulse.event_log import kept, series
 from starpulse.event_log.bucket import Bucket
 from starpulse.sessions.ports.notify import Line
 
@@ -39,7 +38,7 @@ class Wakes:
     def __init__(self, state: Bucket, lane_of: Callable[[str], str | None]) -> None:
         """`lane_of` is a task's lane now, None for a task the board holds no open row for, `unknown` is its own to say."""
         self._state, self._lane_of = state, lane_of
-        self._registry = CollectorRegistry()
+        self._registry = series.registry("wakes")
         labels = ["event", "lane"]
         self._delivered = Counter(
             "starpulse_wakes_delivered", "Event lines posted to agent sessions", labels, registry=self._registry

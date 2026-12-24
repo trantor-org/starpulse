@@ -8,22 +8,22 @@ entry into Done, so a task finished again counts again), `_reopens_total` (Done 
 `starpulse_board_cycle_seconds` (first In Progress to Done, none for a task never In Progress),
 `_merge_latency_seconds` (last Review entry to Done, none without one), `_working_seconds` and `_lead_seconds` (first
 lane entry to Done). Every series is served at 0 from the start. The durable consumer of the stream resumes where it stopped, so a move made
-while the worker was down is counted, and a replaced worker's counts stay in its multiprocess file, summed with its
-replacement's.
+while the worker was down is counted, and a replacement worker's counts start at 0.
 
 `open_tasks_exposition` counts the open board at the scrape: `starpulse_board_open_tasks{lane,held_by_person,
 dependency_gated}`, the Waiting tasks by `depth` (open dependencies from a root) and the Waiting tasks whose dependency
-can never be Done. The Page API serves both on `/metrics`: the counters from the worker's multiprocess files."""
+can never be Done. The Page API serves the latter on `/metrics`; the follower's process serves the counters
+(`event_log.series`)."""
 
 import math
 from collections.abc import Callable, Collection, Iterable, Mapping
 from itertools import zip_longest
 from typing import Any
 
-from prometheus_client import CollectorRegistry, Counter, Histogram
+from prometheus_client import Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
-from starpulse.event_log import lane_events, readers
+from starpulse.event_log import lane_events, readers, series
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.history.adapters.outbound.history import HistoryStore
@@ -44,7 +44,7 @@ class BoardFlow:
         roles: Any,
     ) -> None:
         self._events, self._history, self._titled, self._roles = events, history, titled, roles
-        self.registry = CollectorRegistry()
+        self.registry = series.registry("board_flow")
         # every series is made here, at 0, so an increase over it sees the first event after a restart
         self._counters = {
             name: Counter(f"starpulse_board_{name}", help_, registry=self.registry)

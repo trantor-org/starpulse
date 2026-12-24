@@ -265,6 +265,15 @@ class Config:
             return self.claude_code.host, OTLP_PORT
         return ("127.0.0.1", OTLP_PORT) if self.producer_intakes else None
 
+    @property
+    def contexts_metrics_address(self) -> tuple[str, int] | None:
+        """Where the `contexts` worker serves what it counts: `[bridge] contexts_metrics_port` on the intake receiver's
+        host, else loopback. None while the port is unset, when it counts into the files the Page API serves."""
+        if not self.bridge.contexts_metrics_port:
+            return None
+        receiver = self.receiver_address
+        return (receiver[0] if receiver else "127.0.0.1"), self.bridge.contexts_metrics_port
+
     def reads_domains_at_start(self) -> bool:
         """Whether an instance lists no domains and its adapter reads them from its workflows as `serve` starts."""
         return any(i.url and not i.domains and hasattr(runs_adapter(i.type), "domains") for i in self.runs)
@@ -535,7 +544,7 @@ def rehearsal(raw: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
             **{
                 key: value
                 for key, value in raw.get("bridge", {}).items()
-                if key not in ("mcp_listen_port", "github_listen_port")
+                if key not in ("mcp_listen_port", "github_listen_port", "contexts_metrics_port")
             },
             "port": spec["nats_port"],
             "store_dir": spec["nats_dir"],
@@ -555,6 +564,8 @@ def _distinct_listeners(config: Config) -> None:
         listeners["[bridge] mcp_listen_port"] = ("127.0.0.1", config.bridge.mcp_listen_port)
     if config.github and config.bridge.github_listen_port:
         listeners["[bridge] github_listen_port"] = (config.github.host, config.bridge.github_listen_port)
+    if config.contexts_metrics_address:
+        listeners["[bridge] contexts_metrics_port"] = config.contexts_metrics_address
     for (first, (one, taken)), (table, (host, port)) in combinations(listeners.items(), 2):
         if port == taken and (host == one or "0.0.0.0" in (host, one)):
             raise ConfigError(f"{first} and {table} both listen on {host}:{port}; give one another port")
@@ -644,6 +655,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
             tuple(file.bridge.restart),
             file.bridge.mcp_listen_port,
             file.bridge.github_listen_port,
+            file.bridge.contexts_metrics_port,
         ),
         github_token_env=file.github_token_env,
         webhook_producer=file.webhook_producer,

@@ -192,8 +192,11 @@ App's webhook, in the `pulls` child beside the task actor. Without it none runs.
 The stream keeps a message until every consumer of its subject acked it, for at most 3 days; it holds the only copy of the raw payload.
 If the variable `secret_env` names is unset or empty, or the address is taken, the `pulls` child fails to start, and `serve` restarts it with the usual backoff; no request is answered meanwhile.
 
-`GET /metrics` on the receiver serves `starpulse_intake_requests{adapter,verdict}` and `starpulse_intake_applied{adapter,consumer,outcome}`, and
-the server's `/metrics` serves the same two, summed over every process, and `starpulse_sieve_events_total{adapter,rule,stage}` (the events each sieve stage dropped, kept or projected), with `starpulse_intake_dead_letters` (the messages
+A receiver's `GET /metrics` serves what its process counted: `starpulse_intake_requests{adapter,verdict}`,
+`starpulse_intake_applied{adapter,consumer,outcome}` and `starpulse_sieve_events_total{adapter,rule,stage}` (the events
+each sieve stage dropped, kept or projected). The `contexts` child serves its own on `[bridge] contexts_metrics_port`;
+with that unset, the server's `/metrics` sums what the `pulls` and `contexts` children counted. Sum these series over
+every endpoint. The server's `/metrics` also serves `starpulse_intake_dead_letters` (the messages
 `intake-dead` holds) and, for each durable consumer of the stream, `starpulse_intake_consumer_pending{consumer}` and
 `starpulse_intake_consumer_oldest_pending_seconds{consumer}`. The receiver shares its port with the metrics, and with Claude Code's routes when `claude_code` is enabled, without
 authentication: keep `host` on loopback or a network you trust, and have the proxy that faces GitHub forward only the
