@@ -204,13 +204,22 @@ def listed_jobs(engine: Engine, now: float, names: Collection[str] | None = None
 def stored_job(engine: Engine, now: float, name: str) -> list[dict[str, Any]]:
     """The workflow `name` as `stored_jobs` draws it, with the day's `runCount`, `failureShare` and `p95Seconds`; none
     when the model holds no such workflow."""
-    jobs = stored_jobs(engine, now, (name,))
+    return stored_bodies(engine, now, (name,))
+
+
+def stored_bodies(engine: Engine, now: float, names: Collection[str]) -> list[dict[str, Any]]:
+    """The workflows named in `names` as `stored_job` holds each, read in as many statements for many as for one."""
+    jobs = stored_jobs(engine, now, names)
     if not jobs:
         return []
     with engine.connect() as db:
-        lasted = from_json(db.exec_driver_sql(_LASTED, (_text_of(now - job_rows.WINDOW_S), name)).scalar_one())
-    day = _day(engine, now, (name,)).get(name, _NO_RUN)
-    return [{**jobs[0], **day, "p95Seconds": job_rows.p95_of(lasted)}]
+        rows = db.exec_driver_sql(_lasted(names), (_text_of(now - job_rows.WINDOW_S), *names))
+        lasted = {name: from_json(seconds) for name, seconds in rows}
+    day = _day(engine, now, names)
+    return [
+        {**job, **day.get(job["name"], _NO_RUN), "p95Seconds": job_rows.p95_of(lasted.get(job["name"], []))}
+        for job in jobs
+    ]
 
 
 def _drawn(engine: Engine, now: float, names: Collection[str] | None, failed: int, closed: int) -> Rows:
@@ -305,12 +314,18 @@ _BEGAN = (
     "FROM workflows AS w CROSS JOIN runs AS r INDEXED BY ix_runs_history "
     "ON r.instance = w.instance AND r.workflow = w.workflow AND r.started_on >= ? WHERE 1"
 )
-#: How long each run of one workflow that began since the first mark and ended lasted (a Julian day is a day to the
-#: microsecond; the seconds are rounded to the millisecond).
-_LASTED = (
-    "SELECT json_group_array(round((julianday(r.finished_on) - julianday(r.started_on)) * 86400.0, 3)) "
-    f"{_BEGAN} AND r.finished_on IS NOT NULL AND w.instance || '/' || w.workflow = ?"
-)
+
+
+def _lasted(names: Collection[str]) -> str:
+    """The SQL of how long each run of each of `names` that began since the first mark and ended lasted, a row a workflow
+    (a Julian day is a day to the microsecond; the seconds are rounded to the millisecond)."""
+    return (
+        "SELECT w.instance || '/' || w.workflow, "
+        "json_group_array(round((julianday(r.finished_on) - julianday(r.started_on)) * 86400.0, 3)) "
+        f"{_BEGAN} AND r.finished_on IS NOT NULL {_named(names)} GROUP BY w.instance, w.workflow"
+    )
+
+
 _RUN_COLUMNS = [
     "instance", "workflow", "run_id", "status", "started_on", "finished_on", "task", "pr", "commit_sha", "attempt",
     "failure", "url", "raw", "params", "steps",

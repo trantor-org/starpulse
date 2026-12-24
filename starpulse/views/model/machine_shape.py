@@ -5,10 +5,11 @@ A document keys its states, events, writers and launches by name; the structured
 that link it, and a write keeps only their names.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
 from starpulse.contracts.api.dto.machine_definition import MachineDefinition, MachineRecord
+from starpulse.contracts.api.dto.pages import MachineRow
 
 _LINK = ("machine", "state", "exits", "routes", "when", "skill")
 _LAYOUT = ("main_line", "tiers", "rests")
@@ -37,6 +38,19 @@ def parents_of(name: str, documents: Documents) -> list[dict[str, Any]]:
     linked = {link["machine"] for link in held}
     declared = documents[name].get("parents", ()) if name in documents else ()
     return held + [{"machine": parent, "state": ""} for parent in declared if parent not in linked]
+
+
+def held_machines(
+    stored: Documents, served: Collection[str], documents: Callable[[], Documents] | None
+) -> dict[str, Documents]:
+    """Each active machine's name with the documents it is read from: the `stored` ones, and the `served` ones the store
+    holds none of, read from `documents`."""
+    declared = documents() if documents else {}
+    return {name: declared for name in served if name in declared} | dict.fromkeys(stored, stored)
+
+
+def machine_row(name: str, known: Documents) -> MachineRow:
+    return MachineRow(name=name, type=known[name].get("type", "machine"), parents=parents_of(name, known))
 
 
 def record(name: str, documents: Documents) -> dict[str, Any]:

@@ -42,9 +42,16 @@ def read_job(feed: BoardFeed, name: str) -> dict[str, Any]:
 
 
 def job_change(feed: BoardFeed, at: int, name: str, data: Mapping[str, Any]) -> bytes | None:
-    """The `JobsChange` the change `name` of the runs makes at stream position `at`: for a `runs` change, the rows of the
-    jobs it names in `changed`, read from the Run read model, with the pools and error of `feed`; for an `error` change, no
-    row, as only an instance's error changes, the pools of `feed` and the error it carries; none for any other change."""
+    """`changed_jobs` as the `JobsChange` of the unversioned stream."""
+    if (found := changed_jobs(feed, at, name, data)) is None:
+        return None
+    return to_json(JobsChange.model_validate(found), by_alias=True)
+
+
+def changed_jobs(feed: BoardFeed, at: int, name: str, data: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What the change `name` of the runs makes at stream position `at`: for a `runs` change, the rows of the jobs it
+    names in `changed`, read from the Run read model, with the pools and error of `feed`; for an `error` change, no row,
+    as only an instance's error changes, the pools of `feed` and the error it carries; none for any other change."""
     if name not in ("runs", "error"):
         return None
     if name == "runs":
@@ -52,7 +59,4 @@ def job_change(feed: BoardFeed, at: int, name: str, data: Mapping[str, Any]) -> 
         rows, beside = job_rows(listed["dags"], listed["domains"]), listed
     else:
         rows, beside = [], {**feed.jobs_beside(), "error": data["error"]}
-    change = JobsChange.model_validate(
-        {"position": at, "rows": rows, "pools": beside["pools"], "error": beside["error"]}
-    )
-    return to_json(change, by_alias=True)
+    return {"position": at, "rows": rows, "pools": beside["pools"], "error": beside["error"]}

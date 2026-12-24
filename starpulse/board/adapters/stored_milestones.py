@@ -12,11 +12,13 @@ import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Connection, Engine, func, insert, or_, select, update
+from sqlalchemy import Connection, Engine, Integer, cast, func, insert, or_, select, tuple_, update
 
 from starpulse.board.adapters import item_uuid, native_docs
+from starpulse.board.adapters.sql_filter import conditions
 from starpulse.board.model.writes import Written
 from starpulse.contracts.doc_links import upcast
+from starpulse.contracts.filters import Term
 from starpulse.contracts.writer import writer
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.readmodel.queries import MILESTONE_COUNTS
@@ -74,10 +76,12 @@ _OWNED = (
 )
 
 
-def _records(db: Connection, done: str | None, *where: Any) -> list[dict[str, Any]]:
+def _records(
+    db: Connection, done: str | None, *where: Any, order: tuple = (), limit: int | None = None
+) -> list[dict[str, Any]]:
     """The milestones `where` keeps, each with its specs and its unarchived tasks, all and those in the `done` lane, read
     on one statement: a row per milestone, its doc keys one JSON array."""
-    asked = select(milestones, _OWNED, MILESTONE_COUNTS).where(*where)
+    asked = select(milestones, _OWNED, MILESTONE_COUNTS).where(*where).order_by(*order).limit(limit)
     return [
         _record(row, json.loads(row.spec_keys), json.loads(row.counts))
         for row in db.execute(asked, {"finished": done or ""})
@@ -118,6 +122,30 @@ def lister(engine: Engines, done: str | None) -> Callable[[], list[Mapping[str, 
         return sorted(held, key=lambda record: _number(record["id"]))
 
     return listed
+
+
+def pager(engine: Engines, done: str | None) -> Callable[..., tuple[list[tuple[tuple[int, str], Mapping]], int]]:
+    """A board reader of the first `limit` milestones the terms of `groups` (`id`, `archived`) keep that follow `after`,
+    each at its place (its number and UUID), by place, and how many they keep."""
+
+    def paged(groups: list[list[Term]], after: tuple[int, str] | None, limit: int, /):
+        if (bound := engine()) is None:
+            return [], 0
+        number = cast(func.substr(milestones.c.key, 3), Integer)
+        kept = conditions(
+            groups,
+            {
+                "id": lambda value: or_(milestones.c.key == value, milestones.c.id == value),
+                "archived": lambda value: milestones.c.archived.is_(value),
+            },
+        )
+        following = [tuple_(number, milestones.c.id) > after] if after else []
+        with bound.connect() as db:
+            total = db.execute(select(func.count()).select_from(milestones).where(*kept)).scalar_one()
+            found = _records(db, done, *kept, *following, order=(number, milestones.c.id), limit=limit)
+        return [((_number(record["id"]), record["uuid"]), record) for record in found], total
+
+    return paged
 
 
 def reader(engine: Engines, done: str | None) -> Callable[[Sequence[str]], list[Mapping[str, Any] | None]]:

@@ -10,8 +10,9 @@
 - `POST /api/machines/batch`: many of those three writes in order, one result or refusal each.
 """
 
+from collections.abc import Mapping
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from starlette.requests import Request
 
@@ -30,6 +31,7 @@ from starpulse.views.application.commands.machines import (
     create_machine,
     delete_machine,
     machine_record,
+    machine_records,
     machines_list,
     put_machine,
     record_inputs,
@@ -63,6 +65,17 @@ def held_record(api: Api, name: str) -> Encoded:
         found = machine_record(name, services.machines, api.feed, services.documents)
         held = api.machine_records[name] = (inputs, Encoded.of(encode("machine", found)))
     return held[1]
+
+
+def held_records(api: Api, known: Mapping[str, Mapping[str, Mapping[str, Any]]]) -> dict[str, bytes]:
+    """The encoded record of each machine `known` names, beside the definitions it holds for it: those whose inputs
+    changed are built again, together."""
+    services = api.services
+    inputs = record_inputs(services.machines)
+    stale = [name for name in known if (held := api.machine_records.get(name)) is None or held[0] != inputs]
+    for name, found in zip(stale, machine_records(stale, known, services.machines, api.feed), strict=True):
+        api.machine_records[name] = (inputs, Encoded.of(encode("machine", found)))
+    return {name: api.machine_records[name][1].body for name in known}
 
 
 @answers("machine_rows")

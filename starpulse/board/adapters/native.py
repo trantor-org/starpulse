@@ -467,6 +467,8 @@ class NativeBoard:
         self._read_docs = native_docs.reader(root, docs_index)
         self._read_doc = lambda doc: self._read_docs([doc])[0]
         self._docs = native_docs.lister(root, docs_index)
+        self.docs_page = native_docs.pager(root, docs_index)
+        self.milestones_page = stored_milestones.pager(stored, roles.done)
         self._create_doc = native_docs.creator(root, docs_index)
         self._edit_doc = native_docs.editor(root, docs_index)
         self._archive_doc = native_docs.archiver(root, docs_index)

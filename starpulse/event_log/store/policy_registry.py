@@ -110,6 +110,18 @@ class PolicyRegistry:
             found = {row.name: PolicyVersion(row.id, row.hash, row.document) for row in db.execute(query)}
         return list(found.values())
 
+    def retired(self) -> list[PolicyVersion]:
+        """The last version written of every archived policy, by name."""
+        query = (
+            select(policies.c.id, policies.c.name, policy_versions.c.hash, policy_versions.c.document)
+            .join(policy_versions, policy_versions.c.policy_id == policies.c.id)
+            .where(policies.c.hash.is_(None))
+            .order_by(policies.c.name, policy_versions.c.id)  # ids are UUIDv7s, so the last write comes last
+        )
+        with self._engine.connect() as db:
+            found = {row.name: PolicyVersion(row.id, row.hash, row.document) for row in db.execute(query)}
+        return list(found.values())
+
     def running_policies(self) -> list[PolicyVersion]:
         """The governing policies that are on and miss no adapter they require."""
         enabled = self.enabled_adapters()
@@ -126,6 +138,11 @@ class PolicyRegistry:
         required = document.get("requires") or []  # an explicit null names none
         held = self.enabled_adapters() if required and enabled is None else enabled
         return [name for name in required if name not in (held or set())]
+
+    def shown(self, found: PolicyVersion, enabled: set[str] | None = None) -> dict[str, Any]:
+        """`found`'s document with its id and version, and where it `requires` adapters the ones `enabled` lacks."""
+        shown = {"missing": self.missing(found.document, enabled)} if "requires" in found.document else {}
+        return {**found.document, **shown, "id": found.id, "version": found.version}
 
     def document(self, version: str) -> Mapping[str, Any] | None:
         """The document of the version `version` hashes, governing or not."""

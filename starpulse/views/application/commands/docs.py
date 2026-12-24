@@ -26,8 +26,8 @@ from starpulse.contracts.api.dto.requests import (
 )
 from starpulse.contracts.api.dto.results import Accepted, DocsBatched
 from starpulse.views.application.commands.guard import PATCH_LOCK, batched, checked, current_base, taken
-from starpulse.views.application.commands.identity import accepted, served
 from starpulse.views.application.commands.replays import Replays, again_since
+from starpulse.views.model.identity import accepted, served
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard

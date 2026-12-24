@@ -16,7 +16,14 @@ from starpulse.contracts.api.dto.errors import REFUSED, ApiError, StaleEdit
 from starpulse.contracts.api.dto.harnesses import Harnesses, HarnessSession, HarnessSessions
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.milestones import DocRecord, Docs, MilestoneRecord, Milestones
-from starpulse.contracts.api.dto.pages import MachinePage, MachineRowPage, MachineTaskPage, TaskMoves, TaskSpend
+from starpulse.contracts.api.dto.pages import (
+    MachinePage,
+    MachineRow,
+    MachineRowPage,
+    MachineTaskPage,
+    TaskMoves,
+    TaskSpend,
+)
 from starpulse.contracts.api.dto.policy_definition import Policy, PolicyPage, PolicyRetired
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.results import (
@@ -61,6 +68,21 @@ from starpulse.contracts.api.dto.v1 import (
     SchedulerReadV1,
     SessionsV1,
     SessionV1,
+)
+from starpulse.contracts.api.dto.v1_records import (
+    DocRecordV1,
+    DocSummaryV1,
+    DocsV1,
+    JobBodyV1,
+    JobItemV1,
+    JobsChangeV1,
+    JobsV1,
+    MachineRowsV1,
+    MachinesV1,
+    MilestonesV1,
+    MilestoneV1,
+    PoliciesV1,
+    PolicyV1,
 )
 from starpulse.contracts.api.dto.v1_tasks import (
     MachineTaskPageV1,
@@ -131,6 +153,18 @@ BODIES: dict[str, Any] = {
     "v1_task": TaskDetailV1 | TaskSummaryV1,
     "v1_task_rows": MachineTaskPageV1,
     "v1_task_spend": TaskSpendV1,
+    "v1_docs": DocsV1,
+    "v1_doc": DocRecordV1 | DocSummaryV1,
+    "v1_milestones": MilestonesV1,
+    "v1_milestone": MilestoneV1,
+    "v1_machines": MachinesV1,
+    "v1_machine": MachineRecord | MachineRow,
+    "v1_machine_rows": MachineRowsV1,
+    "v1_policies": PoliciesV1,
+    "v1_policy": PolicyV1,
+    "v1_jobs": JobsV1,
+    "v1_job": JobBodyV1 | JobItemV1,
+    "v1_jobs_change": JobsChangeV1,
     "scheduler": SchedulerRead | ApiError,
     "scheduler_change": SchedulerChange,
     "health_change": Health,

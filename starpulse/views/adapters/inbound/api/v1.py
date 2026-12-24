@@ -20,7 +20,7 @@
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from functools import partial
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any
 
 from opentelemetry import trace
 from pydantic import TypeAdapter
@@ -37,7 +37,6 @@ from starpulse.contracts.api.dto.v1 import (
     HarnessesRequestV1,
     HarnessesV1,
     InvalidFilter,
-    InvalidView,
     NotReady,
     SchedulerReadV1,
     SessionListRequestV1,
@@ -52,7 +51,6 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskReadRequestV1,
     TaskSpendV1,
     TaskStreamRequestV1,
-    View,
 )
 from starpulse.contracts.filters import Term, holds, parse_filter
 from starpulse.contracts.writer import HEADER as WRITER_HEADER
@@ -68,6 +66,7 @@ from starpulse.views.adapters.inbound.api.tasks import (
     onto_of,
     stream_position,
 )
+from starpulse.views.adapters.inbound.api.v1_records import viewed
 from starpulse.views.adapters.inbound.api.writing import encoded, etagged, returned, whole
 from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.guard import checked_query
@@ -102,14 +101,6 @@ _ROW_FIELDS = dict.fromkeys(("machine", "id", "title", "model", "task", "state")
 _ROW_TOKEN = TypeAdapter(tuple[bool, str, str, str])
 
 
-def _viewed(request: Request) -> dict[str, list[str]]:
-    """The request's query; raises a 400 for a `view` that is none, where a query's other faults are 422s."""
-    asked = query(request)
-    if (view := asked.get("view", ["BASIC"])[-1]) not in get_args(View):
-        raise InvalidView(view=view).refused()
-    return asked
-
-
 def _views(api: Api) -> TaskViews:
     return TaskViews(api.feed, api.board.read_many, api.history.engine)
 
@@ -117,7 +108,7 @@ def _views(api: Api) -> TaskViews:
 @answers("v1_tasks")
 def task_page(request: Request) -> Encoded:
     api = seams(request)
-    asked = checked_query(TaskListRequestV1, _viewed(request))
+    asked = checked_query(TaskListRequestV1, viewed(request))
     span = trace.get_current_span()
     span.set_attribute("starpulse.query_shape", ",".join(sorted(asked.model_fields_set)) or "none")
     page = _views(api).page(
@@ -138,7 +129,7 @@ def task_changes(request: Request) -> Response:
 @answers("v1_task")
 def task_read(request: Request) -> Encoded:
     api = seams(request)
-    asked = checked_query(TaskReadRequestV1, _viewed(request))
+    asked = checked_query(TaskReadRequestV1, viewed(request))
     with api.feed.pinned_rows():
         key = located(api.feed, request.path_params["id"])[0]
         return Encoded(_views(api).one(key, asked.view), None)

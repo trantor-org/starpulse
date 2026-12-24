@@ -6,7 +6,7 @@ that names it points at the row; a version that declares it again takes its id b
 """
 
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any, NamedTuple
 
 from sqlalchemy import Connection, delete, insert, select, update
@@ -128,8 +128,14 @@ def _named(db: Connection, state: str) -> bool:
 
 def rows_of(db: Connection, machine: str) -> list[StateRow]:
     """`machine`'s state rows, by key."""
+    return rows_of_machines(db, [machine]).get(machine, [])
+
+
+def rows_of_machines(db: Connection, names: Collection[str]) -> dict[str, list[StateRow]]:
+    """The state rows of each machine of `names` that has any, by key, in one statement."""
     found = db.execute(
         select(
+            machines.c.name,
             machine_states.c.id,
             machine_states.c.machine_id,
             machine_states.c.key,
@@ -137,10 +143,13 @@ def rows_of(db: Connection, machine: str) -> list[StateRow]:
             machine_states.c.role,
         )
         .join(machines, machines.c.id == machine_states.c.machine_id)
-        .where(machines.c.name == machine)
+        .where(machines.c.name.in_(names))
         .order_by(machine_states.c.key)
     )
-    return [StateRow(*row) for row in found]
+    rows: dict[str, list[StateRow]] = {}
+    for name, *row in found:
+        rows.setdefault(name, []).append(StateRow(*row))
+    return rows
 
 
 def keyed_ids(db: Connection) -> str | None:

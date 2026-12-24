@@ -1,0 +1,162 @@
+"""The docs, milestones, machines and policies of `/api/v1`: a page of each that a filter keeps, and one by id or name,
+an archived one too."""
+
+from collections.abc import Callable, Collection, Mapping
+from datetime import UTC, datetime
+from typing import Any
+
+from starpulse.board.adapters.native import NativeBoard
+from starpulse.board.model.board_feed import BoardFeed
+from starpulse.contracts.api.dto.errors import NotHere
+from starpulse.contracts.api.dto.machine_definition import MachineRecord
+from starpulse.contracts.api.dto.pages import MachineRow
+from starpulse.contracts.api.dto.v1_records import (
+    DocRecordV1,
+    DocSummaryV1,
+    DocsV1,
+    MilestonesV1,
+    MilestoneV1,
+    PoliciesV1,
+    PolicyV1,
+    RecordsRequestV1,
+)
+from starpulse.contracts.filters import Term
+from starpulse.event_log.machine_store import MachineStore
+from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion
+from starpulse.views.application.queries.list_filter import list_filter, matches, scoped
+from starpulse.views.application.queries.page_tokens import NAMED, NUMBERED, following_of, page_place, page_token
+from starpulse.views.model.identity import served
+from starpulse.views.model.machine_ledger import machine_ledger
+from starpulse.views.model.machine_shape import held_machines, machine_row
+from starpulse.views.model.machine_shape import record as shaped
+
+#: The most records a page holds in each view, the largest that stays inside the 50 ms budget, never above 250.
+MAX_SIZE = {
+    "docs": {"BASIC": 250, "FULL": 100},
+    "milestones": {"BASIC": 250, "FULL": 250},
+    "machines": {"BASIC": 250, "FULL": 25},
+    "policies": {"BASIC": 250, "FULL": 250},
+}
+_SIZE = 50
+
+Documents = Mapping[str, Mapping[str, Any]]
+
+
+def size_of(maximum: int, asked: int | None) -> int:
+    return min(asked or _SIZE, maximum)
+
+
+def doc_view(record: Mapping[str, Any], view: str) -> DocSummaryV1:
+    """`record` as the board reads a doc, in `view`."""
+    stamps = {"createdOn": _stamped(record["created_date"]), "updatedOn": _stamped(record["updated_date"])}
+    model = DocRecordV1 if view == "FULL" else DocSummaryV1
+    return model.model_validate(served(record) | stamps)
+
+
+def _stamped(written: str) -> datetime | None:
+    """The time a doc's front matter writes, in UTC when it names no offset; None for one it does not write."""
+    try:
+        at = datetime.fromisoformat(written)
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=UTC)
+
+
+def _numbered(read: Callable, resource: str, asked: RecordsRequestV1) -> tuple[list, str, int]:
+    """The records of the page `asked` for of a list the board `read`s by place, the next page's token and the total."""
+    groups = scoped(list_filter(resource, asked.filter))
+    after = page_place(asked.pageToken, asked.filter, NUMBERED)[:-1] if asked.pageToken else None
+    size = size_of(MAX_SIZE[resource][asked.view], asked.pageSize)
+    found, total = read(groups, after, size + 1)
+    page = found[:size]
+    token = page_token(page[-1][0], asked.filter) if len(found) > size else ""
+    return [record for _, record in page if record is not None], token, total
+
+
+def list_docs(asked: RecordsRequestV1, board: NativeBoard) -> DocsV1:
+    records, token, total = _numbered(board.docs_page, "docs", asked)
+    docs = [doc_view(record, asked.view) for record in records]
+    return DocsV1(docs=docs, nextPageToken=token, totalSize=total)
+
+
+def list_milestones(asked: RecordsRequestV1, board: NativeBoard) -> MilestonesV1:
+    records, token, total = _numbered(board.milestones_page, "milestones", asked)
+    found = [MilestoneV1.model_validate(served(record)) for record in records]
+    return MilestonesV1(milestones=found, nextPageToken=token, totalSize=total)
+
+
+def _archived_asked(groups: list[list[Term]]) -> bool:
+    return any(term.field == "archived" for group in groups for term in group)
+
+
+class Machines:
+    """The active machines of the store and those only `feed` draws, read from `documents`, and the retired ones."""
+
+    def __init__(
+        self,
+        store: MachineStore | None,
+        feed: BoardFeed,
+        documents: Callable[[], Documents] | None,
+        retired: bool,
+    ) -> None:
+        self.active: Documents = dict(store.active_definitions()) if store else {}
+        self.held = held_machines(self.active, feed.machines, documents)
+        found = store.retired_definitions() if store and retired else {}
+        self.retired = {name: document for name, document in found.items() if name not in self.held}
+
+    def _known(self, name: str) -> Documents:
+        return {**self.active, name: self.retired[name]} if name in self.retired else self.held[name]
+
+    def row(self, name: str) -> MachineRow:
+        return machine_row(name, self._known(name))
+
+    def retired_record(self, name: str) -> MachineRecord:
+        known = self._known(name)
+        geometry = {"ledger": machine_ledger(known[name])}
+        return MachineRecord.model_validate(shaped(name, known) | {"geometry": geometry})
+
+
+def machines_listed(
+    asked: RecordsRequestV1,
+    store: MachineStore | None,
+    feed: BoardFeed,
+    documents: Callable[[], Documents] | None,
+) -> tuple[Machines, list[str], str, int]:
+    """The machines read, the names of the page `asked` for, the next page's token and the total."""
+    groups = list_filter("machines", asked.filter)
+    machines = Machines(store, feed, documents, _archived_asked(groups))
+    flagged = [(name, False) for name in machines.held] + [(name, True) for name in machines.retired]
+    kept = sorted(name for name, archived in flagged if matches({"name": name, "archived": archived}, scoped(groups)))
+    size = size_of(MAX_SIZE["machines"][asked.view], asked.pageSize)
+    page, token = following_of([((name,), name) for name in kept], size, asked.pageToken, asked.filter, NAMED)
+    return machines, page, token, len(kept)
+
+
+def _policies(found: Collection[PolicyVersion], registry: PolicyRegistry) -> list[PolicyV1]:
+    enabled = registry.enabled_adapters() if found else set()
+    return [PolicyV1.model_validate(registry.shown(each, enabled)) for each in found]
+
+
+def list_policies(asked: RecordsRequestV1, registry: PolicyRegistry | None) -> PoliciesV1:
+    groups = list_filter("policies", asked.filter)
+    flagged = [(found, False) for found in registry.governing()] if registry else []
+    if registry and _archived_asked(groups):
+        flagged += [(found, True) for found in registry.retired()]
+    kept = sorted(
+        ((found.document["name"],), found)
+        for found, archived in flagged
+        if matches({"name": found.document["name"], "on": found.document["on"], "archived": archived}, scoped(groups))
+    )
+    size = size_of(MAX_SIZE["policies"][asked.view], asked.pageSize)
+    page, token = following_of(kept, size, asked.pageToken, asked.filter, NAMED)
+    policies = _policies(page, registry) if registry else []
+    return PoliciesV1(policies=policies, nextPageToken=token, totalSize=len(kept))
+
+
+def one_policy(ref: str, registry: PolicyRegistry | None) -> PolicyV1:
+    """The policy `ref` names by name or id, its last version where it is archived; a 404 for none."""
+    if registry:
+        for read in (registry.governing, registry.retired):
+            if found := next((each for each in read() if ref in (each.document["name"], each.id)), None):
+                return _policies([found], registry)[0]
+    raise NotHere(noun="policy", ref=ref).refused()
