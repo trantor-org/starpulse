@@ -1348,7 +1348,7 @@ a redelivered addition after a removal does, changes nothing. Unset, no label is
 The actor picks a task's lane by one fixed order, the same in every lane: the first line that holds wins, and it moves
 only along a move the Board machine draws from the task's lane.
 
-1. A task frozen, or moved by hand, keeps that lane until its facts next change.
+1. A task frozen, or moved by hand, keeps that lane until its facts next change. Becoming overdue is such a change for a task moved by hand.
 2. A question for the operator is open and no turn is running: Needs attention.
 3. The work is finished: Done. A merged task that is not in Review passes through Review first.
 4. A blocker is open: Waiting.

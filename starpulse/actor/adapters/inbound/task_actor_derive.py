@@ -309,6 +309,9 @@ class DeriveMixin:
             agent.get("stuck"),
         )
         dispatched = seen.at if seen and seen.event == derivation.SESSION_DISPATCHED else None
+        # Added only when it holds: a marker on every task would change every stored digest and end every placement
+        if agent["state"] in self._timed_lanes and derivation.overdue(self._port, agent):
+            facts = (*facts, "overdue")
         return [agent["state"], hashlib.sha1(repr(facts).encode(), usedforsecurity=False).hexdigest()[:16], dispatched]
 
     def _choose_lane(
