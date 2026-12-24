@@ -735,7 +735,7 @@ impl Filing<'_> {
         let dependencies: Vec<String> = item.dependencies.iter().chain(waits).cloned().collect();
         seed.insert("dependencies".to_owned(), json!(dependencies));
         let now = now();
-        let state = state_of(db, &item.lane, &item.status)?;
+        let (state, _) = state_of(db, &item.lane, &item.status)?;
         insert(db, item, key, &uuid, state.as_deref(), &row, now)?;
         children(db, &uuid, key, &row, &dependencies)?;
         raise(
@@ -1082,9 +1082,9 @@ pub(crate) fn state_of(
     db: &Connection,
     lane: &str,
     status: &str,
-) -> rusqlite::Result<Option<String>> {
+) -> rusqlite::Result<(Option<String>, bool)> {
     if status.is_empty() {
-        return Ok(None);
+        return Ok((None, false));
     }
     let board = machine_id(db, "board")?;
     let find = || {
@@ -1097,10 +1097,10 @@ pub(crate) fn state_of(
         .optional()
     };
     if let Some(found) = find()? {
-        return Ok(Some(found));
+        return Ok((Some(found), false));
     }
     declare_state(db, &board, status)?;
-    find()
+    Ok((find()?, true))
 }
 
 /// Add `text` to the comments of the task `uuid`, numbered after the ones it holds; `park_note` marks a park's note.

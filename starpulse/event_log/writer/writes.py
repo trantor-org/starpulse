@@ -2,7 +2,6 @@
 `program/src/writes.rs` and judges its rules there; a process that routes to no writer (an offline verb) judges with
 the Python rules and applies the row it leaves itself."""
 
-import json
 import re
 import uuid
 from collections.abc import Sequence
@@ -26,6 +25,7 @@ __all__ = [
     "CommentTask",
     "CreateMilestone",
     "CreateTasks",
+    "EditTask",
     "JudgeTaskWrite",
     "PatchHarnessConfig",
     "PatchUiPreferences",
@@ -83,7 +83,8 @@ class Write(BaseModel):
 
     def message(self) -> bytes:
         """The request line that asks the writer to make this write."""
-        return json.dumps({"write": self.name, "record": self.model_dump(mode="json")}).encode() + b"\n"
+        # one pass to bytes: a task save carries its body several times, and a dict for `json.dumps` doubles the cost
+        return b'{"write":"%s","record":%s}\n' % (self.name.encode(), self.__pydantic_serializer__.to_json(self))
 
     def apply(self, db: Connection) -> Any:
         """Make the write in `db`'s open transaction and answer what it answers; raises a `ValueError` for a value it
@@ -293,6 +294,38 @@ class SaveTask(Write):
     moved: dict[str, str] | None
     phase: bool
     archived: bool | None = None
+    waits: dict[str, list[str]] = {}
+
+
+class EditTask(Write):
+    """Make a field edit of the stored task `task` over version `head`, from the change alone: the writer refuses it
+    (`stale_version`) when the task moved past `head`, reads the task once, sets each of `changes` (a record field, its
+    value as the column holds it), judges the board rules (none for a `ruleless` edit) over the result, saves what
+    differs and queues the events that raise, `events` among them. `edit_refused` names a change the task does not take.
+    The answer is `{version, warnings}`, or `{refused, ...}` for a wait the store refuses."""
+
+    name: ClassVar[str] = "edit_task"
+    held: ClassVar[Any] = {"warnings": []}
+    board: dict[str, Any]
+    task: str
+    head: int
+    actor: str
+    by: str
+    depth: str
+    changes: dict[str, Any]
+    append_notes: str | None = None
+    comments: list[str] = []
+    noted: bool = False
+    events: list[tuple[str, dict[str, Any]]] = []
+    plan_reason: str = ""
+    unstarted: list[str] = []
+    review: str | None = None
+    answer: dict[str, Any] | None = None
+    withdraw_ask: bool = False
+    clear_stops: bool = False
+    drop_waits: list[str] = []
+    ruleless: bool = False
+    phase: bool = False
     waits: dict[str, list[str]] = {}
 
 

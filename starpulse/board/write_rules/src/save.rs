@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use rusqlite::types::Value as Sql;
-use rusqlite::{OptionalExtension, Transaction, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Transaction, params_from_iter};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -81,7 +81,7 @@ struct Moved {
     status: String,
 }
 
-fn stale(task: &str, head: i64, stored: Option<i64>) -> Stop {
+pub(crate) fn stale(task: &str, head: i64, stored: Option<i64>) -> Stop {
     let shown = stored.map_or_else(|| "none".to_owned(), |version| version.to_string());
     Stop::Invalid(Invalid::new(
         "stale_version",
@@ -89,8 +89,70 @@ fn stale(task: &str, head: i64, stored: Option<i64>) -> Stop {
     ))
 }
 
+/// The warnings of the board's rules on the write that leaves `after` of `earlier`, or why they refuse it.
+pub(crate) fn judged(
+    db: &Connection,
+    cache: &mut Cache,
+    (config, ruleless): (&Config, bool),
+    (earlier, after): (Option<&Task>, Task),
+    (typed, actor): (&Map<String, Value>, &str),
+) -> Result<Vec<String>, Stop> {
+    let rules = if ruleless {
+        Rc::new(Rules::load(&[]).map_err(Stop::Malformed)?)
+    } else {
+        loaded(db, cache)?.map_err(Stop::Malformed)?
+    };
+    let conflicts = HashMap::new();
+    let board = Stored {
+        db,
+        config,
+        conflicts: &conflicts,
+        failed: RefCell::new(None),
+    };
+    let judged = rules.judge(config, &board, earlier, after, typed, actor);
+    if let Some(error) = board.failed.into_inner() {
+        return Err(error.into());
+    }
+    let (verdict, _) = judged.map_err(Stop::Malformed)?;
+    if !verdict.ok {
+        let mut invalid = Invalid::new("rule_refused", verdict.message);
+        invalid.skill = verdict.skill.into();
+        invalid.rule = verdict.rule.into();
+        return Err(invalid.into());
+    }
+    Ok(verdict.warnings)
+}
+
+/// The id of the milestone `key` names.
+pub(crate) fn milestone_id(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+    db.prepare_cached("SELECT id FROM milestones WHERE \"key\" = ?1")?
+        .query_row([key], |found| found.get(0))
+        .optional()
+}
+
+/// Set `columns` on the row of the task `uuid`.
+pub(crate) fn update_row(
+    db: &Connection,
+    uuid: &str,
+    columns: Vec<(&str, Sql)>,
+) -> rusqlite::Result<()> {
+    let set: Vec<String> = columns
+        .iter()
+        .enumerate()
+        .map(|(at, (name, _))| format!("\"{name}\" = ?{}", at + 2))
+        .collect();
+    let values = std::iter::once(Sql::Text(uuid.to_owned()))
+        .chain(columns.into_iter().map(|(_, value)| value));
+    db.execute(
+        &format!("UPDATE tasks SET {} WHERE id = ?1", set.join(", ")),
+        params_from_iter(values),
+    )?;
+    Ok(())
+}
+
 impl SaveTask {
-    /// Save the write, answering `{version, warnings}`, or `{refused, ...}` for a wait the store refuses.
+    /// Save the write, answering `{version, warnings, declared}` (whether a move declared a state), or `{refused, ...}`
+    /// for a wait the store refuses.
     pub fn apply(
         &self,
         transaction: &Transaction,
@@ -107,12 +169,25 @@ impl SaveTask {
             return Ok(refusal);
         }
         let warnings = match &self.after {
-            Some(after) => self.judge(transaction, cache, after)?,
+            Some(after) => {
+                let task = |judged: &Judged| Task {
+                    front: judged.front.clone(),
+                    body: judged.body.clone(),
+                };
+                let earlier = self.earlier.as_ref().map(task);
+                judged(
+                    transaction,
+                    cache,
+                    (&self.board, self.ruleless),
+                    (earlier.as_ref(), task(after)),
+                    (&self.typed, &self.actor),
+                )?
+            }
             None => Vec::new(),
         };
         let at = stored(transaction, now())?;
         let version = self.head + i64::try_from(self.events.len()).unwrap_or(0);
-        self.update(transaction, &uuid, &at, version)?;
+        let declared = self.update(transaction, &uuid, &at, version)?;
         if self.children {
             self.save_children(transaction, &uuid)?;
         }
@@ -132,64 +207,13 @@ impl SaveTask {
         if self.phase {
             log.restate_phase(transaction, &self.task)?;
         }
-        Ok(json!({ "version": version, "warnings": warnings }))
+        Ok(json!({ "version": version, "warnings": warnings, "declared": declared }))
     }
 
-    /// The warnings of the board's rules on the write, or why they refuse it.
-    fn judge(
-        &self,
-        db: &Transaction,
-        cache: &mut Cache,
-        after: &Judged,
-    ) -> Result<Vec<String>, Stop> {
-        let rules = if self.ruleless {
-            Rc::new(Rules::load(&[]).map_err(Stop::Malformed)?)
-        } else {
-            loaded(db, cache)?.map_err(Stop::Malformed)?
-        };
-        let conflicts = HashMap::new();
-        let board = Stored {
-            db,
-            config: &self.board,
-            conflicts: &conflicts,
-            failed: RefCell::new(None),
-        };
-        let task = |judged: &Judged| Task {
-            front: judged.front.clone(),
-            body: judged.body.clone(),
-        };
-        let earlier = self.earlier.as_ref().map(task);
-        let judged = rules.judge(
-            &self.board,
-            &board,
-            earlier.as_ref(),
-            task(after),
-            &self.typed,
-            &self.actor,
-        );
-        if let Some(error) = board.failed.into_inner() {
-            return Err(error.into());
-        }
-        let (verdict, _) = judged.map_err(Stop::Malformed)?;
-        if !verdict.ok {
-            let mut invalid = Invalid::new("rule_refused", verdict.message);
-            invalid.skill = verdict.skill.into();
-            invalid.rule = verdict.rule.into();
-            return Err(invalid.into());
-        }
-        Ok(verdict.warnings)
-    }
-
-    fn update(&self, db: &Transaction, uuid: &str, at: &str, version: i64) -> Result<(), Stop> {
+    fn update(&self, db: &Transaction, uuid: &str, at: &str, version: i64) -> Result<bool, Stop> {
         let text =
             |value: Option<&str>| value.map_or(Sql::Null, |value| Sql::Text(value.to_owned()));
-        let milestone: Option<String> = db
-            .query_row(
-                "SELECT id FROM milestones WHERE \"key\" = ?1",
-                [&self.milestone],
-                |found| found.get(0),
-            )
-            .optional()?;
+        let milestone = milestone_id(db, &self.milestone)?;
         let mut columns: Vec<(&str, Sql)> = vec![
             ("version", Sql::Integer(version)),
             ("seq", Sql::Integer(newest(db)? + (version - self.head))),
@@ -200,8 +224,10 @@ impl SaveTask {
         if let Some(archived) = self.archived {
             columns.push(("archived_on", text(archived.then_some(at))));
         }
+        let mut declared = false;
         if let Some(moved) = &self.moved {
-            let state = state_of(db, &moved.lane, &moved.status)?;
+            let (state, added) = state_of(db, &moved.lane, &moved.status)?;
+            declared = added;
             let role: Option<String> = db
                 .query_row(
                     "SELECT role FROM machine_states WHERE id = ?1",
@@ -237,18 +263,8 @@ impl SaveTask {
         for name in DOCUMENTS {
             columns.push((name, Sql::Text(document(&self.row, name))));
         }
-        let set: Vec<String> = columns
-            .iter()
-            .enumerate()
-            .map(|(at, (name, _))| format!("\"{name}\" = ?{}", at + 2))
-            .collect();
-        let values = std::iter::once(Sql::Text(uuid.to_owned()))
-            .chain(columns.into_iter().map(|(_, value)| value));
-        db.execute(
-            &format!("UPDATE tasks SET {} WHERE id = ?1", set.join(", ")),
-            params_from_iter(values),
-        )?;
-        Ok(())
+        update_row(db, uuid, columns)?;
+        Ok(declared)
     }
 
     /// Make the task's criteria and wait rows the ones its row lists.

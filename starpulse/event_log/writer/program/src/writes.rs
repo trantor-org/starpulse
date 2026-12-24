@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 use crate::activation::{ActivateMachine, RetireMachine};
 use crate::create::CreateTasks;
 use crate::docs::PutDocs;
+use crate::edit::EditTask;
 use crate::loaded::Cache;
 use crate::machines::Machines;
 use crate::milestones::{CreateMilestone, UpdateMilestone};
@@ -43,6 +44,7 @@ pub(crate) enum Write {
     Judged(Box<TaskWrite>),
     CreateTasks(Box<CreateTasks>),
     SaveTask(Box<SaveTask>),
+    EditTask(Box<EditTask>),
     CommentTask(CommentTask),
     RememberTask(RememberTask),
     AppendRun(AppendRun),
@@ -140,6 +142,7 @@ impl Write {
             "judge_task_write" => typed(record).map(Self::Judged),
             "create_tasks" => typed(record).map(Self::CreateTasks),
             "save_task" => typed(record).map(Self::SaveTask),
+            "edit_task" => typed(record).map(Self::EditTask),
             "comment_task" => typed(record).map(Self::CommentTask),
             "remember_task" => typed(record).map(Self::RememberTask),
             "append_run" => typed(record).map(Self::AppendRun),
@@ -239,6 +242,9 @@ impl Write {
                 return record.apply(transaction, &mut events::Placing(machines), rules, judged);
             }
             Self::SaveTask(record) => {
+                return record.apply(transaction, &mut events::Placing(machines), rules);
+            }
+            Self::EditTask(record) => {
                 return record.apply(transaction, &mut events::Placing(machines), rules);
             }
             Self::CommentTask(record) => return record.apply(transaction),

@@ -19,6 +19,7 @@ from starpulse.board.adapters.native_record import (
     _FRONT_KEYS,
     _PLAN,
     _apply,
+    _column_values,
     _comment,
     _comments,
     _dump,
@@ -35,6 +36,7 @@ from starpulse.board.adapters.native_record import (
     _Spelled,
     _split_record,
     _stamped,
+    _start_criteria,
     _storing,
     _text,
     _texts,
@@ -54,6 +56,7 @@ from starpulse.board.adapters.task_history import (
     RuleRefused,
     TaskHistory,
     appended,
+    edited_by_writer,
     judging,
     revises_plan,
     writer_judges,
@@ -300,6 +303,46 @@ def _update(
     return _STALE
 
 
+def _refuse_start_criteria(held: list[dict[str, Any]], values: Mapping[str, Any], answer: Any) -> None:
+    """Raise for Start Criteria of a shape the task does not take: what the writer is about to store over `held`."""
+    written = _storing({"start_criteria": held}, values)
+    if "startCriteria" not in written and answer is None:
+        return
+    stored = [dict(each) for each in written.get("startCriteria", held)]
+    if answer is not None:
+        start_criteria.meet_answer(stored, answer)
+    _start_criteria().validate_python(stored)
+
+
+def _sent_to_writer(
+    shelf: _Shelf, task: str, changes: Mapping[str, Any], link: _Linker, edit: Mapping[str, Any]
+) -> Written | None:
+    """The field edit of `changes` to `task` made by the store's writer, which is sent the change and `edit` rather than
+    the task; None for one this process builds: a change of another field, or no writer holds the store."""
+    fields = dict(changes)
+    added = fields.pop("appendNotes", None)
+    if added is not None and not (added := _text("appendNotes", added)):
+        raise ValueError("appendNotes cannot be empty")
+    if added is not None and "notes" in fields:
+        return None
+    if (values := _column_values(link(fields), shelf.spelled)) is None:
+        return None
+    for _ in range(_ATTEMPTS):
+        if (row := shelf.row(task)) is None:
+            return shelf.absent(task)
+        _refuse_start_criteria(row["start_criteria"], values, edit["answer"])
+        try:
+            written = edited_by_writer(str(row["id"]), row, {**edit, "changes": values, "append_notes": added})
+        except StaleVersion:
+            shelf.view.release()
+            continue
+        if written is not None:
+            write_steps.step("land")
+            shelf.view.release()
+        return written
+    return _STALE
+
+
 _Linker = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 
 
@@ -435,6 +478,29 @@ def _editor(
         asked = (request := lane_request()) is not None and request.kind == "archive"
         ruleless = not (changes or asked)
         try:
+            # the task actor's edit is judged here: it tells a holder of a refusal by its `lint`
+            if not audit and actor != TASK_ACTOR and writer_judges():
+                sent = _sent_to_writer(
+                    shelf,
+                    task,
+                    changes,
+                    link,
+                    {
+                        "actor": actor,
+                        "comments": list(texts),
+                        "noted": note is not None,
+                        "plan_reason": plan_reason,
+                        "unstarted": sorted(unstarted),
+                        "review": review,
+                        "answer": answer,
+                        "withdraw_ask": withdraws,
+                        "clear_stops": clears_stops,
+                        "drop_waits": list(drops),
+                        "ruleless": ruleless,
+                    },
+                )
+                if sent is not None:
+                    return sent
             written = _update(shelf, task, apply, guard, actor, audit=audit, over=over, ruleless=ruleless)
         except ValueError as refusal:  # raised before the History is appended to, so a refusal writes nothing
             return Written(False, f"{task}: {refusal}")

@@ -1,0 +1,827 @@
+//! A stored task's field edit, built from the change alone: the writer reads the task once, makes the change, judges the
+//! board's rules over the store as it stands and saves the columns, criteria, dependencies and comments that differ. A
+//! task that moved past `head` is refused, for the caller to read again. A lane move is no field edit.
+
+use rusqlite::types::Value as Sql;
+use rusqlite::{Connection, Transaction};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use starpulse_engine::time::stored;
+use starpulse_engine::{Stop, to_text};
+
+use crate::board;
+use crate::create::{
+    DOCUMENTS, add_comment, child_rows, document, mark_done, newest, raise, save_entry_waits,
+};
+use crate::criteria;
+use crate::event_log::EventLog;
+use crate::guard::{Config, Task};
+use crate::loaded::Cache;
+use crate::refusal::{Invalid, truthy};
+use crate::rules::strip;
+use crate::save::{judged, milestone_id, stale, update_row};
+use crate::task_write::{body_of, front_of, now, typed};
+use crate::waits::Waits;
+
+/// Who the pushback rule binds no more than it binds a `starpulse/` actor.
+const OPERATOR: &str = "operator";
+const COMMENT_CAP: usize = 4000;
+/// A comment of merge evidence is recorded once; a hold or flag not again while it is the latest of its kind.
+const MERGE_EVIDENCE: &str = "Closed on merge evidence:";
+const REPEATED: [&str; 2] = ["Held from Ready:", "Flagged in Waiting:"];
+/// The criteria lists, by the kind their rows are saved under.
+const CHECKLISTS: [(&str, &str, &str); 2] = [
+    ("ac", "acceptanceCriteria", "Acceptance Criteria"),
+    ("dod", "definitionOfDone", "Definition of Done"),
+];
+/// Each record field an edit sets as it is, with the column that holds it.
+const COLUMNS: [(&str, &str); 28] = [
+    ("title", "title"),
+    ("type", "type"),
+    ("priority", "priority"),
+    ("impact", "impact"),
+    ("urgency", "urgency"),
+    ("tier", "tier"),
+    ("kind", "kind"),
+    ("size", "size"),
+    ("model", "model"),
+    ("effort", "effort"),
+    ("milestone", "milestone"),
+    ("source", "source"),
+    ("follows", "follows"),
+    ("causedBy", "caused_by"),
+    ("adrNeeded", "adr_needed"),
+    ("duplicateSearch", "duplicate_search"),
+    ("duplicateResolution", "duplicate_resolution"),
+    ("description", "description"),
+    ("plan", "plan"),
+    ("notes", "notes"),
+    ("finalSummary", "final_summary"),
+    ("labels", "labels"),
+    ("references", "references"),
+    ("documentation", "documentation"),
+    ("modifiedFiles", "modified_files"),
+    ("startCriteria", "start_criteria"),
+    ("ask", "ask"),
+    ("stuck", "stuck"),
+];
+/// The fields held as dependency rows, no column of the task.
+const DEPENDENCY_ROWS: [&str; 2] = ["dependencies", "dependencyNeeds"];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one field of the write's record"
+)]
+pub struct EditTask {
+    board: Config,
+    /// The task's key, and the row version the caller checked the edit against.
+    task: String,
+    head: i64,
+    actor: String,
+    /// Who the row names as writer.
+    by: String,
+    /// The policy actions that led to the write, "" for a person's.
+    depth: String,
+    /// The record fields the edit sets, each value as its column holds it; a criterion without `n` is new.
+    changes: Map<String, Value>,
+    #[serde(default)]
+    append_notes: Option<String>,
+    #[serde(default)]
+    comments: Vec<String>,
+    /// Whether the last comment the edit adds is a park note.
+    #[serde(default)]
+    noted: bool,
+    /// The `(type, payload)` of each event the write carries beside what it changes: a request of the task actor, its
+    /// answer, a seed.
+    #[serde(default)]
+    events: Vec<(String, Value)>,
+    #[serde(default)]
+    plan_reason: String,
+    /// The lanes where work has not begun, and the review lane.
+    #[serde(default)]
+    unstarted: Vec<String>,
+    #[serde(default)]
+    review: Option<String>,
+    #[serde(default)]
+    answer: Option<Map<String, Value>>,
+    #[serde(default)]
+    withdraw_ask: bool,
+    #[serde(default)]
+    clear_stops: bool,
+    #[serde(default)]
+    drop_waits: Vec<String>,
+    /// Whether the edit is judged under no rules, as a comment alone is.
+    #[serde(default)]
+    ruleless: bool,
+    /// Whether the task is in the working lane, so the card's phase is restated.
+    #[serde(default)]
+    phase: bool,
+    #[serde(default)]
+    waits: Waits,
+}
+
+/// What the store holds of the task beyond the record the rules read.
+struct Held {
+    uuid: String,
+    state: String,
+    assignee: String,
+    plan_revisions: i64,
+    criteria: Vec<Value>,
+}
+
+/// The record after the edit, and what the edit does to each column.
+#[derive(Default)]
+struct Made {
+    record: Map<String, Value>,
+    /// The columns a `FieldsEdited` names.
+    fields: Map<String, Value>,
+    /// The other columns the events set.
+    columns: Map<String, Value>,
+    events: Vec<(String, Value)>,
+    criteria: Option<Vec<Value>>,
+    comments: Vec<String>,
+}
+
+fn refused(message: String) -> Stop {
+    Invalid::new("edit_refused", message).into()
+}
+
+fn items<'a>(record: &'a Map<String, Value>, field: &str) -> &'a [Value] {
+    record
+        .get(field)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+fn text<'a>(value: &'a Value, key: &str) -> &'a str {
+    value[key].as_str().unwrap_or_default()
+}
+
+/// Whether a column holding `held` holds `value` already: an unset text and a null are one.
+fn same(held: Option<&Value>, value: &Value) -> bool {
+    let blank = |value: &Value| value.is_null() || value == "";
+    let held = held.unwrap_or(&Value::Null);
+    held == value || (blank(held) && blank(value))
+}
+
+/// The number each of `new` had in `old`, none for a new one: the one of its number and text, else of its text, else of
+/// its number when the caller sent that number (one of `given` it did not).
+fn continued(old: &[Value], new: &[Value], given: &[i64]) -> Vec<Option<i64>> {
+    let mut free: Vec<(i64, &str)> = old
+        .iter()
+        .map(|held| (held["n"].as_i64().unwrap_or_default(), text(held, "text")))
+        .collect();
+    let mut was = vec![None; new.len()];
+    for pass in 0..3 {
+        for (at, entry) in new.iter().enumerate() {
+            let n = entry["n"].as_i64().unwrap_or_default();
+            let found = free.iter().position(|(held, words)| match pass {
+                0 => *held == n && *words == text(entry, "text"),
+                1 => *words == text(entry, "text"),
+                _ => *held == n && !given.contains(&n),
+            });
+            if was[at].is_none()
+                && let Some(found) = found
+            {
+                was[at] = Some(free.remove(found).0);
+            }
+        }
+    }
+    was
+}
+
+impl EditTask {
+    /// Make the edit, answering `{version, warnings}`, or `{refused, ...}` for a wait the store refuses.
+    pub fn apply(
+        &self,
+        db: &Transaction,
+        log: &mut dyn EventLog,
+        cache: &mut Cache,
+    ) -> Result<Value, Stop> {
+        let version = board::version(db, &self.task)?;
+        if version != Some(self.head) {
+            return Err(stale(&self.task, self.head, version));
+        }
+        let gone = || Stop::Malformed(format!("{} is not on the board", self.task));
+        let uuid = board::found(db, &self.task)?.ok_or_else(gone)?;
+        if let Some(refusal) = self.waits.refusal(db, &self.task)? {
+            return Ok(refusal);
+        }
+        let record = board::drawn(db, &self.board, &self.task)?.ok_or_else(gone)?;
+        let held = held(db, uuid)?;
+        let made = self.made(&record, &held).map_err(refused)?;
+        let warnings = self.judge(db, cache, &record, &made.record)?;
+        let version = self.save(db, &held, &made)?;
+        if self.phase {
+            log.restate_phase(db, &self.task)?;
+        }
+        Ok(json!({ "version": version, "warnings": warnings }))
+    }
+
+    /// The warnings of the board's rules on the edit, or why they refuse it.
+    fn judge(
+        &self,
+        db: &Connection,
+        cache: &mut Cache,
+        before: &Map<String, Value>,
+        after: &Map<String, Value>,
+    ) -> Result<Vec<String>, Stop> {
+        let drawn = |record: &Map<String, Value>| Task {
+            front: front_of(record),
+            body: body_of(record),
+        };
+        let mut earlier = drawn(before);
+        earlier.front.extend(typed(before));
+        judged(
+            db,
+            cache,
+            (&self.board, self.ruleless),
+            (Some(&earlier), drawn(after)),
+            (&typed(after), &self.actor),
+        )
+    }
+
+    /// The edit made on `record`, or why it is refused.
+    fn made(&self, record: &Map<String, Value>, held: &Held) -> Result<Made, String> {
+        let mut made = Made {
+            record: record.clone(),
+            ..Made::default()
+        };
+        self.set_columns(record, held, &mut made)?;
+        self.set_start_criteria(record, held, &mut made)?;
+        for (field, column) in COLUMNS {
+            let value = made.record.get(field).cloned().unwrap_or(Value::Null);
+            if !same(record.get(field), &value) {
+                made.fields.insert(column.to_owned(), value);
+            }
+        }
+        for field in DEPENDENCY_ROWS {
+            if let Some(listed) = self.changes.get(field)
+                && !same(record.get(field), listed)
+            {
+                made.record.insert(field.to_owned(), listed.clone());
+                made.fields.insert(field.to_owned(), listed.clone());
+            }
+        }
+        if !made.fields.is_empty() {
+            let changes = json!({ "changes": made.fields });
+            made.events.push(("FieldsEdited".to_owned(), changes));
+        }
+        self.set_checklists(held, &mut made)?;
+        self.set_comments(record, &mut made)?;
+        self.set_assignee(held, &mut made);
+        if self.noted
+            && let Some((_, payload)) = made
+                .events
+                .iter_mut()
+                .rev()
+                .find(|(kind, _)| kind == "CommentAdded")
+        {
+            payload["parkNote"] = json!(true);
+        }
+        let (was, plan) = (text_of(record, "plan"), text_of(&made.record, "plan"));
+        if !self.plan_reason.is_empty() && self.revises(held, was, plan) {
+            made.columns
+                .insert("plan_revisions".to_owned(), json!(held.plan_revisions + 1));
+            made.events.push((
+                "PlanRevised".to_owned(),
+                json!({ "ordinal": held.plan_revisions + 1, "reason": self.plan_reason }),
+            ));
+        }
+        made.events.extend(self.events.iter().cloned());
+        Ok(made)
+    }
+
+    /// Whether writing `plan` over `was` changes a plan that work began under.
+    fn revises(&self, held: &Held, was: &str, plan: &str) -> bool {
+        !was.is_empty() && plan != was && !self.unstarted.contains(&held.state)
+    }
+
+    fn set_columns(
+        &self,
+        record: &Map<String, Value>,
+        held: &Held,
+        made: &mut Made,
+    ) -> Result<(), String> {
+        if self.changes.contains_key("plan")
+            && self.plan_reason.is_empty()
+            && self.revises(
+                held,
+                text_of(record, "plan"),
+                text_of(&self.changes, "plan"),
+            )
+        {
+            return Err("the plan needs a reason once work has started: pass --reason".to_owned());
+        }
+        for (field, value) in &self.changes {
+            if COLUMNS.iter().any(|(name, _)| name == field) && field != "startCriteria" {
+                made.record.insert(field.clone(), value.clone());
+            }
+        }
+        if let Some(added) = &self.append_notes {
+            let notes = text_of(&made.record, "notes");
+            let notes = if notes.is_empty() {
+                added.clone()
+            } else {
+                format!("{notes}\n{added}")
+            };
+            made.record.insert("notes".to_owned(), json!(notes));
+        }
+        Ok(())
+    }
+
+    /// The Start Criteria the edit leaves: what it writes, then what it answers or withdraws.
+    fn set_start_criteria(
+        &self,
+        record: &Map<String, Value>,
+        held: &Held,
+        made: &mut Made,
+    ) -> Result<(), String> {
+        let before = items(record, "startCriteria").to_vec();
+        // a task holds a stuck mark or an ask, never both
+        let mark = self.changes.get("stuck").filter(|mark| truthy(mark));
+        let ask = mark
+            .and_then(|mark| mark.get("ask"))
+            .or_else(|| self.changes.get("ask"))
+            .filter(|ask| truthy(ask));
+        if self.changes.contains_key("ask") || self.changes.contains_key("stuck") {
+            for field in ["ask", "stuck"] {
+                let value = self.changes.get(field).filter(|value| truthy(value));
+                made.record
+                    .insert(field.to_owned(), value.cloned().unwrap_or(Value::Null));
+            }
+        }
+        let entries = self
+            .changes
+            .get("startCriteria")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice);
+        let sent = entries.is_some() || ask.is_some();
+        let mut stored = if sent {
+            criteria::written(&before, entries, ask, now())?
+        } else {
+            before.clone()
+        };
+        stored.retain(|each| {
+            !self
+                .drop_waits
+                .iter()
+                .any(|kind| each["kind"] == *kind.as_str())
+        });
+        let gated: Vec<&str> = waits(&before).map(|each| text(each, "id")).collect();
+        let waiting = !held.state.is_empty() && Some(&held.state) == self.board.waiting.as_ref();
+        let ungated = waits(&stored).next().is_none()
+            && items(&made.record, "dependencies").is_empty()
+            && !self.changes.get("dependencies").is_some_and(truthy);
+        if waiting && sent && !gated.is_empty() && ungated && self.answer.is_none() {
+            let mut gated = gated;
+            gated.sort_unstable();
+            return Err(format!(
+                "a Waiting task keeps its Start Criteria; the edit drops {}",
+                gated.join(", ")
+            ));
+        }
+        // a follow-up ask replaced the paragraph this edit's answer answers, so the new one stays unmet
+        if let Some(answer) = &self.answer
+            && asks(&stored).eq(asks(&before))
+        {
+            stored = criteria::meet_answer(&stored, answer)?;
+        }
+        if self.withdraw_ask {
+            stored = criteria::withdrawn(&stored);
+        }
+        if self.clear_stops {
+            stored = criteria::cleared_stops(&stored);
+        }
+        if stored != before {
+            made.record
+                .insert("startCriteria".to_owned(), Value::from(stored));
+        }
+        Ok(())
+    }
+
+    /// The criteria the edit leaves, numbered, and the events that take the held ones to them.
+    fn set_checklists(&self, held: &Held, made: &mut Made) -> Result<(), String> {
+        let (mut events, mut saved, mut relist) = (Vec::new(), Vec::new(), false);
+        let mut listed = false;
+        for (kind, field, heading) in CHECKLISTS {
+            let old: Vec<Value> = held
+                .criteria
+                .iter()
+                .filter(|held| held["kind"] == kind)
+                .cloned()
+                .collect();
+            let Some(sent) = self.changes.get(field).and_then(Value::as_array) else {
+                saved.extend(old.iter().map(|held| (held.clone(), held["n"].as_i64())));
+                continue;
+            };
+            listed = true;
+            let number = |item: &Value| item["n"].as_i64();
+            if let Some(unknown) = sent
+                .iter()
+                .filter_map(number)
+                .find(|n| !old.iter().any(|held| number(held) == Some(*n)))
+            {
+                return Err(format!("{} has no {heading} item #{unknown}", self.task));
+            }
+            let mut following = sent.iter().filter_map(number).max().unwrap_or(0);
+            let (mut new, mut given) = (Vec::new(), Vec::new());
+            for item in sent {
+                let n = number(item).unwrap_or_else(|| {
+                    following += 1;
+                    given.push(following);
+                    following
+                });
+                new.push(json!({
+                    "kind": kind, "n": n, "text": item["text"], "checked": item["checked"], "evidence": "",
+                }));
+            }
+            let grown = new.len() >= old.len()
+                && old
+                    .iter()
+                    .zip(&new)
+                    .all(|(a, b)| a["n"] == b["n"] && a["text"] == b["text"]);
+            let contiguous = (1_i64..)
+                .zip(&new)
+                .all(|(n, item)| item["n"].as_i64() == Some(n));
+            relist |= !(grown && contiguous);
+            if grown {
+                for (was, item) in old.iter().zip(&new) {
+                    if was["checked"] != item["checked"] {
+                        let payload =
+                            json!({ "kind": kind, "n": item["n"], "checked": item["checked"] });
+                        events.push(("CriterionChecked".to_owned(), payload));
+                    }
+                }
+                for item in new.iter().skip(old.len()) {
+                    let payload = json!({ "kind": kind, "text": item["text"] });
+                    events.push(("CriterionAdded".to_owned(), payload));
+                    if item["checked"] == true {
+                        let payload = json!({ "kind": kind, "n": item["n"], "checked": true });
+                        events.push(("CriterionChecked".to_owned(), payload));
+                    }
+                }
+            }
+            let numbers = continued(&old, &new, &given);
+            if field == "acceptanceCriteria" {
+                made.record
+                    .insert(field.to_owned(), Value::from(new.clone()));
+                self.pushed_back(held, &old, &new, &made.record)?;
+            }
+            saved.extend(new.into_iter().zip(numbers));
+        }
+        if !listed {
+            return Ok(());
+        }
+        if relist {
+            let rows: Vec<Value> = saved
+                .into_iter()
+                .map(|(mut item, was)| {
+                    item["evidence"] = json!("");
+                    item["was"] = json!(was);
+                    item
+                })
+                .collect();
+            let changes = json!({ "changes": { "criteria": rows } });
+            made.events.push(("FieldsEdited".to_owned(), changes));
+            made.criteria = Some(rows);
+        } else if !events.is_empty() {
+            made.criteria = Some(
+                saved
+                    .into_iter()
+                    .map(|(mut item, _)| {
+                        let unchanged = held.criteria.iter().find(|was| {
+                            was["kind"] == item["kind"]
+                                && was["n"] == item["n"]
+                                && was["checked"] == item["checked"]
+                        });
+                        if let Some(was) = unchanged {
+                            item["evidence"] = was["evidence"].clone();
+                        }
+                        item
+                    })
+                    .collect(),
+            );
+            made.events.extend(events);
+        }
+        Ok(())
+    }
+
+    /// Refuse a criterion a session adds to a Review task without declaring it a pushback.
+    fn pushed_back(
+        &self,
+        held: &Held,
+        old: &[Value],
+        new: &[Value],
+        after: &Map<String, Value>,
+    ) -> Result<(), String> {
+        if Some(&held.state) != self.review.as_ref()
+            || self.actor == OPERATOR
+            || self.actor.starts_with("starpulse/")
+        {
+            return Ok(());
+        }
+        let pushbacks = |entries: &[Value]| {
+            entries
+                .iter()
+                .filter(|each| each["kind"] == "pushback")
+                .count()
+        };
+        let declared = pushbacks(items(after, "startCriteria"));
+        let added = new
+            .iter()
+            .filter(|item| !old.iter().any(|was| was["text"] == item["text"]))
+            .count();
+        if added > declared.saturating_sub(self.declared(after)) {
+            return Err(
+                "a criterion added to a Review task is a pushback: declare each in startCriteria as {\"id\", \"kind\": \
+                 \"pushback\", \"subject\": <what resolves it>, \"needsCommit\": <bool>}"
+                    .to_owned(),
+            );
+        }
+        Ok(())
+    }
+
+    /// How many of the pushbacks `after` holds the task held before this edit: the ones the edit does not send anew.
+    fn declared(&self, after: &Map<String, Value>) -> usize {
+        let sent = items(&self.changes, "startCriteria");
+        items(after, "startCriteria")
+            .iter()
+            .filter(|each| each["kind"] == "pushback")
+            .filter(|each| !sent.iter().any(|new| new["id"] == each["id"]))
+            .count()
+    }
+
+    fn set_comments(&self, record: &Map<String, Value>, made: &mut Made) -> Result<(), String> {
+        let mut held: Vec<String> = items(record, "comments")
+            .iter()
+            .filter_map(|held| held.as_str().map(str::to_owned))
+            .collect();
+        for comment in &self.comments {
+            if comment.chars().count() > COMMENT_CAP {
+                return Err(format!(
+                    "a comment holds at most {COMMENT_CAP} characters: write the detail to a file and link its path in the comment"
+                ));
+            }
+            let stripped = strip(comment);
+            if stripped.is_empty() || recorded(comment, &held) {
+                continue;
+            }
+            held.push(stripped.to_owned());
+            made.comments.push(stripped.to_owned());
+            made.events
+                .push(("CommentAdded".to_owned(), json!({ "text": stripped })));
+        }
+        made.record.insert("comments".to_owned(), json!(held));
+        Ok(())
+    }
+
+    fn set_assignee(&self, held: &Held, made: &mut Made) {
+        let Some(assignee) = self.changes.get("assignee").and_then(Value::as_str) else {
+            return;
+        };
+        if assignee == held.assignee {
+            return;
+        }
+        made.record.insert("assignee".to_owned(), json!(assignee));
+        made.columns.insert("assignee".to_owned(), json!(assignee));
+        made.events.push(if assignee.is_empty() {
+            ("Released".to_owned(), json!({}))
+        } else {
+            ("Claimed".to_owned(), json!({ "assignee": assignee }))
+        });
+    }
+
+    /// Save what `made` changes, and give the version the row reaches.
+    fn save(&self, db: &Transaction, held: &Held, made: &Made) -> Result<i64, Stop> {
+        let count = i64::try_from(made.events.len()).unwrap_or(0);
+        if count == 0 {
+            return Ok(self.head);
+        }
+        let time = now();
+        let at = stored(db, time)?;
+        let version = self.head + count;
+        let mut columns: Vec<(&str, Sql)> = vec![
+            ("version", Sql::Integer(version)),
+            ("seq", Sql::Integer(newest(db)? + count)),
+            ("updated_on", Sql::Text(at.clone())),
+            ("updated_by", Sql::Text(self.by.clone())),
+        ];
+        for (name, value) in made.fields.iter().chain(&made.columns) {
+            match name.as_str() {
+                name if DEPENDENCY_ROWS.contains(&name) => {}
+                "milestone" => {
+                    let id = milestone_id(db, value.as_str().unwrap_or_default())?;
+                    columns.push(("milestone_id", id.map_or(Sql::Null, Sql::Text)));
+                }
+                name if DOCUMENTS.contains(&name) => {
+                    columns.push((name, Sql::Text(document(&made.fields, name))));
+                }
+                name => columns.push((
+                    name,
+                    match value {
+                        Value::Null => Sql::Null,
+                        Value::String(text) => Sql::Text(text.clone()),
+                        other => other.as_i64().map_or(Sql::Null, Sql::Integer),
+                    },
+                )),
+            }
+        }
+        Self::pinned(db, held, made, time, version, &mut columns)?;
+        update_row(db, &held.uuid, columns)?;
+        Self::save_children(db, held, made)?;
+        if let Some(criteria) = made.fields.get("start_criteria") {
+            save_entry_waits(db, &held.uuid, criteria)?;
+        }
+        for comment in &made.comments {
+            let park = made.events.iter().any(|(kind, payload)| {
+                kind == "CommentAdded" && payload["parkNote"] == true && payload["text"] == *comment
+            });
+            add_comment(db, &held.uuid, (&at, &self.actor, comment), park)?;
+        }
+        mark_done(db, &held.uuid)?;
+        let mut names: Vec<String> = made
+            .events
+            .iter()
+            .flat_map(|(kind, payload)| match payload["changes"].as_object() {
+                Some(changes) if kind == "FieldsEdited" && !changes.is_empty() => {
+                    changes.keys().cloned().collect()
+                }
+                _ => vec![kind.clone()],
+            })
+            .collect();
+        names.sort();
+        names.dedup();
+        let events = (self.head + 1..).zip(&made.events);
+        let events = events.map(|(at, (kind, payload))| (at, kind.as_str(), payload.clone()));
+        raise(
+            db,
+            (&self.depth, &self.actor),
+            (&self.task, &held.uuid),
+            &names,
+            events.collect(),
+        )?;
+        Ok(version)
+    }
+
+    /// The columns the claim, request and seed events set over what the row holds.
+    fn pinned(
+        db: &Connection,
+        held: &Held,
+        made: &Made,
+        time: f64,
+        version: i64,
+        columns: &mut Vec<(&str, Sql)>,
+    ) -> rusqlite::Result<()> {
+        let document = |name: &str| -> rusqlite::Result<Value> {
+            let text: Option<String> = db.query_row(
+                &format!("SELECT \"{name}\" FROM tasks WHERE id = ?1"),
+                [&held.uuid],
+                |row| row.get(0),
+            )?;
+            Ok(text
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or(Value::Null))
+        };
+        let first = version - i64::try_from(made.events.len()).unwrap_or(0) + 1;
+        for (at, (kind, payload)) in (first..).zip(&made.events) {
+            match kind.as_str() {
+                "Claimed" => {
+                    let mut pins = document("pins")?.as_array().cloned().unwrap_or_default();
+                    let session = &payload["assignee"];
+                    if pins.iter().all(|pin| pin["session"] != *session) {
+                        pins.push(json!({ "session": session, "pinned_at": time }));
+                        columns.push(("pins", Sql::Text(to_text(&Value::from(pins)))));
+                    }
+                }
+                "LaneRequested" => {
+                    let mut request = payload.clone();
+                    request["version"] = json!(at);
+                    request["at"] = json!(time);
+                    columns.push(("lane_request", Sql::Text(to_text(&request))));
+                }
+                "LaneRequestSettled" => {
+                    if document("lane_request")?["version"] == payload["request"] {
+                        columns.push(("lane_request", Sql::Text(to_text(&Value::Null))));
+                    }
+                }
+                "SeedReopened" => {
+                    let mut seed = payload.clone();
+                    seed["cleared"] = Value::Null;
+                    columns.push(("seed", Sql::Text(to_text(&seed))));
+                }
+                "SeedCleared" => {
+                    let mut seed = document("seed")?;
+                    if truthy(&seed) && seed["commit"] == payload["red"] {
+                        seed["cleared"] =
+                            json!({ "commit": payload["commit"], "pipeline": payload["pipeline"] });
+                        columns.push(("seed", Sql::Text(to_text(&seed))));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Restate the criteria and dependency rows when the edit changes either.
+    fn save_children(db: &Transaction, held: &Held, made: &Made) -> Result<(), Stop> {
+        let relisted = DEPENDENCY_ROWS
+            .iter()
+            .any(|field| made.fields.contains_key(*field));
+        if made.criteria.is_none() && !relisted {
+            return Ok(());
+        }
+        let listed = |field: &str| -> Vec<String> {
+            items(&made.record, field)
+                .iter()
+                .filter_map(|entry| entry.as_str().map(str::to_owned))
+                .collect()
+        };
+        let marks: Map<String, Value> = made
+            .record
+            .get("dependencyKinds")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .map(|(key, mark)| (key.to_lowercase(), mark.clone()))
+            .collect();
+        child_rows(
+            db,
+            &held.uuid,
+            made.criteria.as_ref().unwrap_or(&held.criteria),
+            (&listed("dependencies"), &listed("dependencyNeeds")),
+            &marks,
+        )?;
+        Ok(())
+    }
+}
+
+fn text_of<'a>(record: &'a Map<String, Value>, field: &str) -> &'a str {
+    record
+        .get(field)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+/// The entries that gate a Waiting task and are not met.
+fn waits(entries: &[Value]) -> impl Iterator<Item = &Value> {
+    entries.iter().filter(|each| {
+        (each["kind"] == "event" || each["kind"] == "milestone") && !truthy(&each["met"])
+    })
+}
+
+/// The asks the `operator_answer` criteria hold, answered or not.
+fn asks(entries: &[Value]) -> impl Iterator<Item = &Value> {
+    entries
+        .iter()
+        .filter(|each| each["kind"] == "operator_answer")
+        .map(|each| &each["ask"])
+}
+
+/// Whether the task's `comments` already record `text`.
+fn recorded(text: &str, comments: &[String]) -> bool {
+    if text.starts_with(MERGE_EVIDENCE) {
+        return comments.iter().any(|held| held == strip(text));
+    }
+    let Some(prefix) = REPEATED.iter().find(|prefix| text.starts_with(*prefix)) else {
+        return false;
+    };
+    let latest = comments.iter().rev().find(|held| held.starts_with(prefix));
+    latest.is_some_and(|held| held == strip(text))
+}
+
+fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
+    let mut held = db.query_row(
+        "SELECT (SELECT s.key FROM machine_states s WHERE s.id = t.state_id), t.assignee, t.plan_revisions \
+         FROM tasks t WHERE t.id = ?1",
+        [&uuid],
+        |row| {
+            Ok(Held {
+                uuid: String::new(),
+                state: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                assignee: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                plan_revisions: row.get::<_, Option<i64>>(2)?.unwrap_or_default(),
+                criteria: Vec::new(),
+            })
+        },
+    )?;
+    let mut criteria = db.prepare_cached(
+        "SELECT kind, n, text, checked, evidence FROM task_criteria WHERE task_id = ?1 ORDER BY kind, n",
+    )?;
+    held.criteria = criteria
+        .query_map([&uuid], |row| {
+            Ok(json!({
+                "kind": row.get::<_, String>(0)?,
+                "n": row.get::<_, i64>(1)?,
+                "text": row.get::<_, String>(2)?,
+                "checked": row.get::<_, bool>(3)?,
+                "evidence": row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+            }))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    held.uuid = uuid;
+    Ok(held)
+}

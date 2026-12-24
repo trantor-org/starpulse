@@ -8,6 +8,7 @@ pub mod board;
 pub mod create;
 pub mod criteria;
 mod criterion_rows;
+pub mod edit;
 pub mod entry;
 pub mod event_log;
 pub mod guard;

@@ -208,7 +208,7 @@ fn changed(
 }
 
 /// The front matter a task file would hold for `record`.
-fn front_of(record: &Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn front_of(record: &Map<String, Value>) -> Map<String, Value> {
     let held = |field: &str| record.get(field).filter(|value| truthy(value));
     let mut front = Map::new();
     front.insert(
@@ -267,7 +267,7 @@ fn front_of(record: &Map<String, Value>) -> Map<String, Value> {
 }
 
 /// The fields of `record` the rules judge beyond its front matter.
-fn typed(record: &Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn typed(record: &Map<String, Value>) -> Map<String, Value> {
     let text = |field: &str| {
         record
             .get(field)
@@ -314,7 +314,7 @@ fn typed(record: &Map<String, Value>) -> Map<String, Value> {
 }
 
 /// The body `readable` reads: the description between its markers.
-fn body_of(record: &Map<String, Value>) -> String {
+pub(crate) fn body_of(record: &Map<String, Value>) -> String {
     match record
         .get("description")
         .and_then(Value::as_str)

@@ -316,6 +316,11 @@ def routes(api: Api) -> list[ApiRoute]:
     assign, create = board.assign, board.create
     onto = onto_of(api)
 
+    def on_one_connection(request: Request) -> object:
+        source, raw = client(request), whole(request)
+        with pin(feed.engine), pin(api.history.engine):  # its reads check out one connection between them
+            return patch_task(source, raw, feed.locate(request.path_params["id"])[0], onto)
+
     def restart(request: Request) -> object:
         task = feed.locate(request.path_params["id"])[0]
 
@@ -451,12 +456,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/tasks/{id:path}",
             ("PATCH",),
-            returned(
-                "task_patch",
-                lambda request: patch_task(
-                    client(request), whole(request), feed.locate(request.path_params["id"])[0], onto
-                ),
-            ),
+            returned("task_patch", on_one_connection),
             op=Op(
                 "Change the fields named of a task: edit it over the base read, reopen, complete, restore, retire, park, or ask for a freeze or unfreeze",
                 BODIES["task_patch"],

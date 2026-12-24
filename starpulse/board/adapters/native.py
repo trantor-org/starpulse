@@ -412,7 +412,17 @@ class NativeBoard:
 
             return land
 
-        edit_recorded = reopening(
+        def reopening_edit(edit: Callable[..., Written]) -> Callable[..., Written]:
+            def land(task: str, changes: Mapping[str, Any], *rest: Any, **named: Any) -> Written:
+                written = edit(task, changes, *rest, **named)
+                # only a lane or a milestone puts an open task under an archived milestone, so no other edit reads for it
+                if written.ok and changes.keys() & {"status", "milestone"}:
+                    client.once_sent(lambda: keep_milestone_open(task))
+                return written
+
+            return land
+
+        edit_recorded = reopening_edit(
             completing_edit(
                 history.recorded(
                     _editor(shelf, gate, link, roles.attention, _unstarted(roles), review=roles.review),
