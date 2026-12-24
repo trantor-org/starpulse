@@ -7,14 +7,13 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use starpulse_engine::time::stored;
 
-use crate::events;
-use crate::machines::Machines;
+use crate::event_log::EventLog;
 use crate::refusal::Invalid;
-use crate::writes::{Stop, to_text};
+use starpulse_engine::{Stop, to_text};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct CreateMilestone {
+pub struct CreateMilestone {
     uuid: String,
     title: String,
     outcome: String,
@@ -36,7 +35,7 @@ struct Opened {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct UpdateMilestone {
+pub struct UpdateMilestone {
     uuid: String,
     /// The row version the caller read.
     version: i64,
@@ -58,11 +57,7 @@ struct Changes {
 
 impl CreateMilestone {
     /// Store the row under the next key, which it answers.
-    pub(crate) fn apply(
-        &self,
-        transaction: &Transaction,
-        machines: &mut Machines,
-    ) -> Result<Value, Stop> {
+    pub fn apply(&self, transaction: &Transaction, log: &mut dyn EventLog) -> Result<Value, Stop> {
         let mut keys = transaction.prepare_cached("SELECT \"key\" FROM milestones")?;
         let mut next = 0;
         for key in keys.query_map([], |row| row.get::<_, String>(0))? {
@@ -86,7 +81,7 @@ impl CreateMilestone {
             ],
         )?;
         if let Some(opened) = &self.opened {
-            opened.append(transaction, machines, &key)?;
+            opened.append(transaction, log, &key)?;
         }
         Ok(json!(key))
     }
@@ -96,7 +91,7 @@ impl Opened {
     fn append(
         &self,
         transaction: &Transaction,
-        machines: &mut Machines,
+        log: &mut dyn EventLog,
         key: &str,
     ) -> Result<(), Stop> {
         let mut fields = self.fields.clone();
@@ -104,16 +99,7 @@ impl Opened {
         let event_id = format!("{}:{key}:{}", named("machine"), named("event"));
         fields.insert("run".to_owned(), json!(key));
         fields.insert("event_id".to_owned(), json!(event_id));
-        let appended = events::append(
-            transaction,
-            machines,
-            "machine:events",
-            &event_id,
-            &fields,
-            None,
-            self.edge.as_ref(),
-        )?;
-        if appended[1] == json!(true) {
+        if log.append(transaction, &event_id, &fields, self.edge.as_ref())? {
             return Ok(());
         }
         let error = format!("{key} was not stored: its opened event could not be appended");
@@ -124,7 +110,7 @@ impl Opened {
 impl UpdateMilestone {
     /// Save the changes over the version read, answering whether they are on the row; an archive is refused while the
     /// milestone holds an open task.
-    pub(crate) fn apply(&self, transaction: &Transaction) -> Result<Value, Stop> {
+    pub fn apply(&self, transaction: &Transaction) -> Result<Value, Stop> {
         if self.changes.archived == Some(true) {
             self.closable(transaction)?;
         }

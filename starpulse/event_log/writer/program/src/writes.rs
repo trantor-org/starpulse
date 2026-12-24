@@ -9,13 +9,13 @@ use serde_json::{Map, Value, json};
 use crate::activation::{ActivateMachine, RetireMachine};
 use crate::create::CreateTasks;
 use crate::docs::PutDocs;
+use crate::loaded::Cache;
 use crate::machines::Machines;
 use crate::milestones::{CreateMilestone, UpdateMilestone};
 use crate::notes::{CommentTask, RememberTask};
 use crate::policies::{PutPolicy, RetirePolicy};
 use crate::refusal::Invalid;
 use crate::save::SaveTask;
-use crate::store::Cache;
 use crate::task_write::TaskWrite;
 use crate::upkeep::{DeclareMachines, DropMachineRows, Prune, PutGeometry, SettleOutbox};
 use crate::{adapters, create, events, harness, history, links, preferences, runs, scheduler};
@@ -236,9 +236,11 @@ impl Write {
             Self::Judged(_) => Ok(()),
             Self::Together(writes) => return together(writes, transaction, machines, rules),
             Self::CreateTasks(record) => {
-                return record.apply(transaction, machines, rules, judged);
+                return record.apply(transaction, &mut events::Placing(machines), rules, judged);
             }
-            Self::SaveTask(record) => return record.apply(transaction, machines, rules),
+            Self::SaveTask(record) => {
+                return record.apply(transaction, &mut events::Placing(machines), rules);
+            }
             Self::CommentTask(record) => return record.apply(transaction),
             Self::RememberTask(record) => return record.apply(transaction),
             Self::AppendRun(record) => {
@@ -282,7 +284,9 @@ impl Write {
             }
             Self::PutTaskLink(record) => return links::put(transaction, record),
             Self::RemoveTaskLink(record) => return links::remove(transaction, record),
-            Self::CreateMilestone(record) => return record.apply(transaction, machines),
+            Self::CreateMilestone(record) => {
+                return record.apply(transaction, &mut events::Placing(machines));
+            }
             Self::UpdateMilestone(record) => return record.apply(transaction),
             Self::PutDocs(record) => return record.apply(transaction),
             Self::ActivateMachine(record) => return record.apply(transaction),

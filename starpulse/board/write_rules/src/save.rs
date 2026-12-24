@@ -16,18 +16,17 @@ use crate::board::{self, Stored};
 use crate::create::{
     DOCUMENTS, NUMBERS, TEXTS, add_comment, child_rows, mark_done, newest, raise, state_of, texts,
 };
-use crate::events;
+use crate::event_log::EventLog;
 use crate::guard::{Config, Rules, Task};
-use crate::machines::Machines;
+use crate::loaded::{Cache, loaded};
 use crate::refusal::Invalid;
-use crate::store::{Cache, loaded};
 use crate::task_write::now;
 use crate::waits::Waits;
-use crate::writes::{Stop, to_text};
+use starpulse_engine::{Stop, to_text};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct SaveTask {
+pub struct SaveTask {
     board: Config,
     /// The task's key, and the row version the caller composed its write over.
     task: String,
@@ -91,10 +90,10 @@ fn stale(task: &str, head: i64, stored: Option<i64>) -> Stop {
 
 impl SaveTask {
     /// Save the write, answering `{version, warnings}`, or `{refused, ...}` for a wait the store refuses.
-    pub(crate) fn apply(
+    pub fn apply(
         &self,
         transaction: &Transaction,
-        machines: &mut Machines,
+        log: &mut dyn EventLog,
         cache: &mut Cache,
     ) -> Result<Value, Stop> {
         let held = board::version(transaction, &self.task)?;
@@ -130,7 +129,7 @@ impl SaveTask {
             )?;
         }
         if self.phase {
-            events::restate_phase(transaction, machines, &self.task)?;
+            log.restate_phase(transaction, &self.task)?;
         }
         Ok(json!({ "version": version, "warnings": warnings }))
     }

@@ -7,10 +7,11 @@ use std::rc::Rc;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use starpulse_board::event_log::EventLog;
 use starpulse_engine::{NAMED, seconds};
 use uuid::Uuid;
 
-pub(crate) use starpulse_engine::outbox::queue;
+pub(crate) use starpulse_engine::{declare_state, machine_id, outbox::queue};
 
 use crate::history;
 use crate::machines::{Drawn, Machines};
@@ -56,6 +57,38 @@ pub(crate) fn append(
         .query_row([event_id], |row| row.get(0))
         .optional()?;
     Ok(json!([cursor, new]))
+}
+
+/// The event code a Board write is handed, placing on the machines the writer draws.
+pub(crate) struct Placing<'a>(pub(crate) &'a mut Machines);
+
+impl EventLog for Placing<'_> {
+    fn restate_phase(&mut self, transaction: &Transaction, key: &str) -> Result<(), Stop> {
+        restate_phase(transaction, self.0, key)
+    }
+
+    fn lane(
+        &mut self,
+        transaction: &Transaction,
+        (event_id, task, status): (&str, &str, &str),
+        at: f64,
+        actor: &str,
+        entry: Option<&Map<String, Value>>,
+    ) -> Result<(), Stop> {
+        history::lane(transaction, event_id, task, status, at, Some(actor), entry)?;
+        Ok(())
+    }
+
+    fn append(
+        &mut self,
+        transaction: &Transaction,
+        event_id: &str,
+        fields: &Map<String, Value>,
+        edge: Option<&(String, String)>,
+    ) -> Result<bool, Stop> {
+        let appended = append(transaction, self.0, STREAM, event_id, fields, None, edge)?;
+        Ok(appended[1] == json!(true))
+    }
 }
 
 /// Make `write` in the savepoint `name`: one that stops keeps nothing and is logged. A store error while placing is
@@ -245,24 +278,6 @@ pub(crate) fn held(db: &Connection, key: &str) -> rusqlite::Result<bool> {
         "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = {NAMED})"
     ))?
     .query_row([key], |row| row.get(0))
-}
-
-/// Give the machine of id `machine` a row for state `key`: one it is drawn with may have none yet.
-pub(crate) fn declare_state(db: &Connection, machine: &str, key: &str) -> rusqlite::Result<()> {
-    db.prepare_cached(
-        "INSERT INTO machine_states (id, machine_id, key, label) VALUES (?1, ?2, ?3, ?3) \
-         ON CONFLICT DO NOTHING",
-    )?
-    .execute(params![Uuid::now_v7().to_string(), machine, key])?;
-    Ok(())
-}
-
-/// The id of the machine `name`, a row made for a machine no version has been activated for yet.
-pub(crate) fn machine_id(db: &Connection, name: &str) -> rusqlite::Result<String> {
-    db.prepare_cached("INSERT INTO machines (id, name) VALUES (?1, ?2) ON CONFLICT DO NOTHING")?
-        .execute(params![Uuid::now_v7().to_string(), name])?;
-    db.prepare_cached("SELECT id FROM machines WHERE name = ?1")?
-        .query_row([name], |row| row.get(0))
 }
 
 /// Make `agent` the row `machine` holds for `task`: a task's when a Task row holds it, else a run's.
