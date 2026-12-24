@@ -310,3 +310,4 @@ class RestartMixin:
             self._memory.keep(name, lost=True, unreachable=True)
             # under the lock: a session starting between would lose its lease
             self.harness_event(name, derivation.SESSION_ENDED, session=str(session))
+            self._end_unanswered(name)  # its start had the bound already
