@@ -40,7 +40,7 @@ class ClaudeCodeSessions:
         self._socket = claude_sessions.live_socket(self._sessions)
         self._started = claude_sessions.live_started(self._sessions)
         self._socket_runs = claude_sessions.socket_runs(self._sessions)
-        self._identity = ClaudeCodeIdentity(self.transcripts, self._sessions)
+        self._identity = ClaudeCodeIdentity(self._sessions)
 
     def identity(self) -> ClaudeCodeIdentity:
         return self._identity
@@ -52,14 +52,10 @@ class ClaudeCodeSessions:
         return self._launch(task, verb, agent, session)
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
-        return claude_sessions.session_activity_of(
-            self.transcripts, self._sessions, self._identity.resolve(assignee), now=now
-        )
+        return claude_sessions.session_activity_of(self.transcripts, self._sessions, assignee, now=now)
 
     def last_activity(self, session: str, now: float) -> dict[str, Any] | None:
-        return claude_sessions.holder_activity(
-            self.transcripts, self._sessions, self._identity.resolve(session), now=now
-        )
+        return claude_sessions.holder_activity(self.transcripts, self._sessions, session, now=now)
 
     def background_active_at(self, assignee: str) -> float | None:
         session = self.local_id(assignee)
@@ -70,10 +66,10 @@ class ClaudeCodeSessions:
         return self._written(session)
 
     def entrypoint(self, session: str) -> str:
-        return self._entrypoint(self._identity.resolve(session))
+        return self._entrypoint(session)
 
     def local_id(self, session: str) -> str:
-        return claude_sessions.local_id(self._sessions, self._identity.resolve(session))
+        return claude_sessions.local_id(self._sessions, session)
 
     def consumer_id(self, name: str) -> str:
         bridge = _URL_HOLDER.fullmatch(name)
@@ -81,15 +77,13 @@ class ClaudeCodeSessions:
 
     def consumer_ids(self, names: Collection[str]) -> set[str]:
         bridges = [bridge[1] for name in names if (bridge := _URL_HOLDER.fullmatch(name))]
-        found = claude_sessions.local_ids(self._sessions, bridges)
-        resumed = {bridge: self._identity.resolve(f"https://claude.ai/code/{bridge}") for bridge in bridges}
-        return found | {session for session in resumed.values() if not session.startswith("https:")}
+        return claude_sessions.local_ids(self._sessions, bridges)
 
     def process(self, session: str) -> tuple[str, int] | None:
-        return self._process(self._identity.resolve(session))
+        return self._process(session)
 
     def running_session(self, holder: str) -> RunningSession | None:
-        record = claude_sessions.record_of(self._sessions, self._identity.resolve(holder))
+        record = claude_sessions.record_of(self._sessions, holder)
         if not record or not record.get("sessionId"):
             return None
         status = str(record.get("status") or "")
@@ -108,13 +102,13 @@ class ClaudeCodeSessions:
             raise SessionRefused(f"pid {running.pid} still runs {_STOP_TIMEOUT_S:.0f} s after SIGTERM") from exc
 
     def socket(self, session: str) -> str | None:
-        return self._socket(self._identity.resolve(session))
+        return self._socket(session)
 
     def socket_runs(self, socket: str) -> bool:
         return self._socket_runs(socket)
 
     def started(self, session: str) -> float | None:
-        return self._started(self._identity.resolve(session))
+        return self._started(session)
 
     def notifier(
         self,

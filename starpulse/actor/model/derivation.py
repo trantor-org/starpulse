@@ -172,8 +172,8 @@ class TaskFacts(Protocol):
     def session(self, name: str) -> SessionEvent | None: ...
     def holder(self, name: str) -> str: ...
     def restarting(self, agent: Agent) -> bool: ...
-    def same(self, held: str, session: str) -> bool: ...
-    def gone(self, session: str) -> bool: ...
+    def holds(self, name: str, session: str) -> bool: ...
+    def holder_gone(self, name: str) -> bool: ...
     def idle_hooked(self) -> bool: ...
     def settle_answered(self, name: str) -> tuple[int, float]: ...
     def forget_nudges(self, name: str) -> None: ...
@@ -596,7 +596,7 @@ def criteria_checked(facts: TaskFacts, agent: Agent, *, ending: bool = False) ->
             return None
         parked = agent["state"] == facts.roles.attention
         settled = (ending or facts.settling(agent["id"])) and not operator_asked(facts, agent)
-        if not (settled or (parked and (not (held := facts.holder(agent["id"])) or facts.gone(held)))):
+        if not (settled or (parked and (not facts.holder(agent["id"]) or facts.holder_gone(agent["id"])))):
             return None
     shown = f"Every criterion is checked ({len(ticks)})" if ticks else "The task has no criteria"
     return len(ticks), f"{shown} and the task ships no pull request."
@@ -1137,16 +1137,15 @@ def ended_session(facts: TaskFacts, agent: Agent) -> Held:
     seen = facts.session(agent["id"])
     if seen is None or seen.event not in (SESSION_ENDED, SESSION_REPLACED):
         return None
-    if not facts.same(facts.holder(agent["id"]), seen.session):
+    if not facts.holds(agent["id"], seen.session):
         return None
     return seen.at, ""
 
 
 def _holding(facts: TaskFacts, name: str, session: str) -> str:
     holder = facts.holder(name)
-    # an ended holder keeps the task until a session takes it, `session` here, though `same` reads two sessions named
-    # for one task as one
-    return "" if holder and holder != session and facts.gone(holder) else holder
+    # an ended holder keeps the task until a session takes it, `session` here
+    return "" if holder and holder != session and facts.holder_gone(name) else holder
 
 
 def undispatched(facts: TaskFacts, agent: Agent, session: str, rebind: bool) -> str:
@@ -1157,12 +1156,12 @@ def undispatched(facts: TaskFacts, agent: Agent, session: str, rebind: bool) -> 
     if state == roles.review and not rebind:
         return f"{name} is in {roles.review}: only a resume is dispatched to it"
     holder = _holding(facts, name, session)
-    if holder and not facts.same(holder, session):
+    if holder and not facts.holds(name, session):
         return f"{name} is held by {holder}"
     unstarted = facts.memory(name).get("unstarted") == session
     if state == roles.attention and not rebind and unstarted and "work" in lifted_by(agent):
         key = answer_key(agent)
-        if key is None or facts.same(session, answer_session(agent)):  # the replay, which an answer ends
+        if key is None or session == answer_session(agent):  # the replay, which an answer ends
             return f"{name} is parked for this session's unstarted dispatch until the operator answers, this its replay"
     return ""
 
@@ -1184,7 +1183,7 @@ def dispatch_of(facts: TaskFacts, agent: Agent) -> Dispatch | None:
     answered = False
     if state == roles.attention and not rebound:
         key = answer_key(agent)
-        answered = key is not None and not facts.same(session, answer_session(agent))
+        answered = key is not None and session != answer_session(agent)
         if key is None and (holder or start_criteria.unanswered(agent.get("start_criteria") or [])):
             facts.journal(name, f"{name} stays parked on its unanswered ask, dispatched again to {session}")
             return Dispatch(session, "hold" if holder else "pin", False, seen.at)  # an unanswered ask stays parked
@@ -1327,7 +1326,7 @@ def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
     if returned:
         key = answer_key(agent)
         # the claim tells the answering holder only while its turn runs: one heard to settle since was told nothing
-        unheard = idle and facts.same(agent["assignee"], answer_session(agent))
+        unheard = idle and bool(agent["assignee"]) and agent["assignee"] == answer_session(agent)
         if key is not None and facts.answer_spent(name, key) and not unheard:
             return None  # its claim told the holder, and a resume on top costs the answering session a turn
     if awaited := facts.awaiting(agent, lenses=False):  # a lens in flight is the holder's busy, not a hold
@@ -1367,12 +1366,12 @@ def _fresh_end(facts: TaskFacts, name: str, seen: SessionEvent | None) -> bool:
         seen is not None
         and seen.event == SESSION_ENDED
         and seen.seq > facts.lost_answered(name)
-        # the end of a session the task has replaced is no loss of its holder: one that is not the ended session
-        # (`same` joins two sessions of one task by their shared name while either is not running) and still runs
+        # the end of a session the task has replaced is no loss of its holder: one that does not hold the task, or one
+        # that does under another id while the holder still runs
         and not (
             seen.session
             and (held := facts.holder(name))
-            and (not facts.same(held, seen.session) or (held != seen.session and not facts.gone(held)))
+            and (not facts.holds(name, seen.session) or (held != seen.session and not facts.holder_gone(name)))
         )
     )
 

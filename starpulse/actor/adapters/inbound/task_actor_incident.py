@@ -14,7 +14,6 @@ from starpulse.event_log.incident_scope import finders as finders_of
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-lazy from starpulse.sessions.identity import same_session
 
 
 class IncidentMixin:
@@ -106,7 +105,7 @@ class IncidentMixin:
             if agent["id"] != owner
             and agent["state"] in lanes
             and (holder := self._holder(agent["id"]))
-            and same_session(holder, finder)
+            and holder == finder
         ]
 
     def _report_failures(
@@ -213,9 +212,7 @@ class IncidentMixin:
                 sources = {
                     owner: scope["source"]
                     for owner, scope, waits_on in incidents
-                    if name != owner
-                    and name not in waits_on
-                    and not any(same_session(holder, finder) for finder in finders_of(scope))
+                    if name != owner and name not in waits_on and not (holder and holder in finders_of(scope))
                 }
                 if sources:
                     self._block(name, sources, lambda name=name: self.block_waiting([name]))
@@ -279,7 +276,7 @@ class IncidentMixin:
             if name in exempt or owner in waits or not parkable:
                 continue
             holder = self._holder(name)
-            if not holder or not any(same_session(holder, finder) for finder in finders):
+            if not holder or holder not in finders:
                 continue
             if failing and derivation.pr_checks_failed(self._port, self._feed.task(name, lean=True) or agent) is None:
                 continue

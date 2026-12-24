@@ -11,7 +11,6 @@ from starpulse.event_log import link_events, session_end_requests, start_intents
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-lazy from starpulse.sessions.identity import same_session
 
 
 class DispatchMixin:
@@ -49,7 +48,7 @@ class DispatchMixin:
         with self._lock:
             parked = self._memory.of(name).get("parked_by")
             holder = (self._feed.task(name, lean=True) or {}).get("assignee")
-            own = bool(parked) and same_session(holder, str(parked[0]).rpartition(":")[2])
+            own = bool(parked and holder) and holder == str(parked[0]).rpartition(":")[2]
             why, until = derivation.session_kept(
                 self._port,
                 name,

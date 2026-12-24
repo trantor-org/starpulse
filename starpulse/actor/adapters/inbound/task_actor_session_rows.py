@@ -12,7 +12,7 @@ from starpulse.contracts.signals import QUIETED, trails
 from starpulse.event_log import usage_limits
 from starpulse.harness.model.harness import WOKE
 from starpulse.history.adapters.outbound import sieve
-lazy from starpulse.sessions.identity import current, same_session
+lazy from starpulse.sessions.identity import conversation, holds
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -96,7 +96,7 @@ class SessionRowsMixin:
                 self._lift_start_ask(name)
         if event == derivation.SESSION_ENDED:
             holder = self._holder(name) if session else ""
-            if not holder or same_session(holder, session):
+            if not holder or holds(holder, session, self._feed.continuation(name)):
                 self._give_back(name)
 
     def _unheard(self: TaskActor, name: str, event: str, at: float) -> bool:
@@ -158,7 +158,8 @@ class SessionRowsMixin:
         """The session `name`'s assignee names when its process no longer runs, else empty (a person's name included): `follow_holder_idle` ends it at
         the start, as no exit watch saw a holder that died while the actor was down."""
         holder = str((self._read(name) or {}).get("assignee") or "")
-        return holder if holder and self._session_gone(holder) else ""
+        ids = conversation(holder, self._feed.continuation(name)) if holder else ()
+        return holder if ids and all(self._session_gone(each) for each in ids) else ""
 
     def _unheld(self: TaskActor, name: str) -> bool:
         """Whether no running session, and no person, holds `name`."""
@@ -177,7 +178,7 @@ class SessionRowsMixin:
             holder = self._holder(name)
             if holder == session or self._session_gone(session) or holder and self._port.alive(name) is not False:
                 return
-            if holder in current().own_ids(session):
+            if holds(holder, session, self._feed.continuation(name)):
                 return
             logger.info("task actor: %s holds no running session, so %s, which started for it, takes it", name, session)
             self._pin(

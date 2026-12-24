@@ -20,7 +20,6 @@ from starpulse.contracts.api.dto.errors import (
 )
 from starpulse.contracts.api.dto.requests import CreateRequest
 from starpulse.contracts.refusals import Refusal
-from starpulse.sessions.identity import same_session
 from starpulse.views.application.commands.guard import Who, not_held
 
 if TYPE_CHECKING:
@@ -45,22 +44,10 @@ class Filed(NamedTuple):
     repeats: int | None
 
 
-def _holding(feed: BoardFeed, session: str) -> list[str]:
-    """Every name a task may be held by that is `session`."""
-    held = [
-        str(agent.get("assignee"))
-        for agent in feed.open_tasks({"assignee"})
-        if agent["state"] == feed.roles.working and same_session(agent.get("assignee"), session)
-    ]
-    return list(dict.fromkeys([session, *held]))
-
-
-def _record(one: Filed, filing: Filing, feed: BoardFeed, holding: dict[str, list[str]]) -> dict[str, Any]:
+def _record(one: Filed, filing: Filing, feed: BoardFeed) -> dict[str, Any]:
     spec, who, details = one.spec, one.who, one.details
     record = filing.record(spec.title, {**details, "created_by": one.by or who.writer}, who.actor)
     session = who.session
-    if spec.claim and session not in holding:
-        holding[session] = _holding(feed, session)
     recorded, logged = feed.lane_records()
     return record | {
         "description": spec.description.replace("\r\n", "\n").strip(),
@@ -72,7 +59,7 @@ def _record(one: Filed, filing: Filing, feed: BoardFeed, holding: dict[str, list
         "repeats": one.repeats,
         "after": list(getattr(spec, "dependsOnNew", [])),
         "claim": spec.claim,
-        "holding": holding.get(session, []) if spec.claim else [],
+        "holding": [session] if spec.claim else [],
         "barred": one.barred is not None,
         "blocks": spec.blocks or [],
         "who": [who.actor, who.session, who.harness] if recorded else None,
@@ -132,8 +119,7 @@ def file_by_writer(
     makes them, so its caller does."""
     if (filing := board.filing()) is None:
         return None
-    holding: dict[str, list[str]] = {}
-    tasks = [_record(one, filing, feed, holding) for one in specs]
+    tasks = [_record(one, filing, feed) for one in specs]
     if (answers := filing.send(tasks, since, all_or_none=all_or_none)) is None:
         return None
     feed.lanes_committed()

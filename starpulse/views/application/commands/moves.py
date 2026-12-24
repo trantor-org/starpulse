@@ -50,7 +50,7 @@ from starpulse.views.application.commands.guard import (
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     pass
 
-lazy from starpulse.sessions.identity import same_session
+lazy from starpulse.sessions.identity import conversation, holds
 
 #: Modes a start accepts; `interactive` is the Start-session default.
 _START_MODES = frozenset({"interactive", "headless"})
@@ -122,7 +122,7 @@ def _closing_role(agent: dict, who: Who) -> str:
     if who.actor != AGENT or not who.session:
         return ""
     holder = agent.get("assignee") or ""
-    return "holder" if holder and same_session(holder, who.session) else "non_holder"
+    return "holder" if holder == who.session else "non_holder"
 
 
 def done_hint(refused: Refusal, task: str) -> Refusal:
@@ -175,7 +175,7 @@ def holding_refusal(feed: BoardFeed, task: str, session: str) -> Refusal | None:
     others = [
         a["id"]
         for a in feed.open_tasks({"assignee"})  # alone: a whole card also judges each task's `readable` rules
-        if a["state"] == feed.roles.working and same_session(a.get("assignee"), session) and a["id"] != task
+        if a["state"] == feed.roles.working and a.get("assignee") == session and a["id"] != task
     ]
     if not others:
         return None
@@ -213,7 +213,7 @@ def dispatch_task(
         raise TaskFrozen(task=task, by=frozen["by"], reason=frozen["reason"]).refused()
     if agent["state"] not in (roles.ready, roles.attention, roles.working, *([roles.review] if rebind else [])):
         raise NotDispatchable(task=task, state=agent["state"]).refused()
-    if holder and not same_session(holder, session) and not (replaces and same_session(holder, replaces)):
+    if holder and holder != replaces and not holds(holder, session, feed.continuation(task)):
         raise AlreadyHeld(task=task, holder=holder).refused()
     if refused := holding_refusal(feed, task, session):
         raise refused
@@ -229,7 +229,8 @@ def _start_refusal(feed: BoardFeed, task: str, agent: dict[str, Any], live: Live
     the session."""
     startable = feed.roles.startable
     if agent["state"] == feed.roles.working:
-        if (holder := agent.get("assignee")) and (live is None or live(str(holder))):
+        holder = str(agent.get("assignee") or "")
+        if holder and (live is None or any(map(live, conversation(holder, feed.continuation(task))))):
             return StartHeld(task=task, holder=str(holder)).refused()
         return None
     if agent["state"] == feed.roles.review:

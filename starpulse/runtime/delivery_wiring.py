@@ -157,13 +157,16 @@ def background_active_at(harness: SessionHarness, feed: BoardFeed) -> Callable[[
     return active_at
 
 
-def _holder_running(harness: SessionHarness, read: Callable[[str], Any] | None) -> Callable[[str], bool]:
-    """Whether the session holding a task has a running process: the stored claim, read by the harness the task's
-    session runs on, and no command."""
+def _holder_running(
+    harness: SessionHarness, read: Callable[[str], Any] | None, continuation: Callable[[str], str]
+) -> Callable[[str], bool]:
+    """Whether the session holding a task has a running process, under the stored holder's id or its `continuation`: read
+    by the harness the task's session runs on, and no command."""
 
     def running(task: str) -> bool:
         holder = str(((read(task) if read else None) or {}).get("assignee") or "")
-        return holder != "" and harness.process(harness.consumer_id(holder) or holder) is not None
+        ids = identity.conversation(holder, continuation(task)) if holder else ()
+        return any(harness.process(harness.consumer_id(each) or each) is not None for each in ids)
 
     return running
 
@@ -259,9 +262,10 @@ def _resumer(
         holder = str(agent.get("assignee") or "")
         if holder == session:
             return  # the start reused the holder's session
-        if holder and identity.current().live(holder):
-            if identity.same_session(holder, session):
-                return  # reused too, under another of its ids
+        continuation = feed.continuation(task) if holder else ""
+        if any(identity.current().live(each) for each in identity.conversation(holder, continuation)):
+            if identity.holds(holder, harness.local_id(session), continuation):
+                return  # reused too, under its harness id
             raise StartFailedError(
                 f"{task} is held by running session {holder}, so the session {session} started for it is unpinned"
             )
@@ -433,7 +437,7 @@ def start_delivery(
             end=harness.end_with(config.bridge.end),
             session_gone=session_gone(harness),
             end_lanes=frozenset(config.bridge.end_lanes),
-            alive=_holder_running(harness, board.read),
+            alive=_holder_running(harness, board.read, feed.continuation),
             background_at=background_active_at(harness, feed),
             live=live,
             main_green=_main_green(config, pins, reads_kept),
