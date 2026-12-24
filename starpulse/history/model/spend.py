@@ -85,6 +85,8 @@ _WHOLE = "whole"
 #: A task's first noted record comes within this of its first stay in the working lane. A later one follows records the
 #: activity no longer holds: it drops a task's entry after days with none.
 _DROPPED_S = 3 * 24 * 3600.0
+#: The store keeps a time to the microsecond, a lane entry's `at` as the clock read it: two this close are one move.
+_STORED_S = 1e-5
 
 
 def _totals(held: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str | None], dict[str, float]]:
@@ -215,8 +217,7 @@ def worked_at_finish(path: list[dict], at: float, working: str, ends: Collection
             continue
         worked += left["at"] - entered["at"]
         if left["to"] in ends:
-            # the store keeps a time to the microsecond, the lane entry's `at` as the clock read it
-            return worked if isclose(left["at"], at, rel_tol=0, abs_tol=1e-5) else None
+            return worked if isclose(left["at"], at, rel_tol=0, abs_tol=_STORED_S) else None
     return None
 
 
@@ -229,7 +230,7 @@ def delivery_progress(
     lane, step, reached = None, None, set()
     for point in points:
         if point["event"] is None:  # a lane move
-            if isclose(point["at"], at, rel_tol=0, abs_tol=1e-5):
+            if isclose(point["at"], at, rel_tol=0, abs_tol=_STORED_S):
                 break
             if point["state"] == working and lane != review:
                 step = None
@@ -263,7 +264,8 @@ def time_in_phases(
     `build` is booked to no step (a mid-build lint leaves one); a `qa` one is, as a round opens a moment before its phase.
 
     Then the seconds per qa lens, from `reviews`, the qa machine's events as (time, event) (`_lens_seconds`)."""
-    board = [stay for stay in held if stay["machine"] == "board" and stay["enteredAt"] < at]
+    # the margin keeps out the Done being measured, which the store may round down: it is not the finish before it
+    board = [stay for stay in held if stay["machine"] == "board" and stay["enteredAt"] < at - _STORED_S]
     since = max((stay["enteredAt"] for stay in board if stay["state"] == done), default=0.0)
     worked = [
         stay for stay in board if stay["state"] == working and stay["enteredAt"] > since and stay["seconds"] is not None

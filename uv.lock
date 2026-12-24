@@ -1613,19 +1613,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pytest-testmon"
-version = "2.4.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "coverage" },
-    { name = "pytest" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/73/d3/e44b70397100c06ec5a41a0a91adb486dff24caf87273620c9e0291945bb/pytest_testmon-2.4.1.tar.gz", hash = "sha256:e3142c42344b1f20452a48a3c6c4dbce0423869a4dd1d59ba8d4202168a2d63b", size = 27926, upload-time = "2026-11-26T13:09:47.277Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/61/e9/2841b4fd99ca69eead97cb827012cfe326cd8a698c68fc1da0b0b75b77b5/pytest_testmon-2.4.1-py3-none-any.whl", hash = "sha256:ac54271449cb02fa549b533bc9a8a8434e753fb0af52d8e0665bb355bcf9c923", size = 29967, upload-time = "2026-11-26T13:09:46.247Z" },
-]
-
-[[package]]
 name = "pytest-timeout"
 version = "2.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2003,7 +1990,6 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-memray" },
-    { name = "pytest-testmon" },
     { name = "pytest-timeout" },
     { name = "pytest-xdist" },
     { name = "ruff" },
@@ -2043,7 +2029,6 @@ dev = [
     { name = "pytest", specifier = ">=9" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "pytest-memray", specifier = ">=1.11.0" },
-    { name = "pytest-testmon", specifier = ">=2.4,<2.4.2" },
     { name = "pytest-timeout", specifier = ">=2.4.0" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "ruff", specifier = ">=0.17.5" },

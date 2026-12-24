@@ -1,13 +1,13 @@
 """The board-flow series Backlog's aggregate panels read, from the lane stream and the open board, never a task id label.
 
-The `signal-folds` worker follows `board:lanes` and counts each lane move when it is appended, by `lane` entered, task
-`type`, `kind` and `size` (`(none)` for a task without one): `starpulse_board_lane_moves_total`, `_created_total`,
-`_followups_total` (created with the `follow-up` label), `_started_total` (a task's first entry into In Progress, once
-whatever skill its session loads), `_completed_total` (each entry into Done, so a task finished
-again counts again), `_reopens_total` (Done back to an open lane) and `_sendbacks_total` (Review back to work or Ready).
-Each entry into Done also observes `starpulse_board_cycle_seconds` (first In Progress to Done, none for a task never In
-Progress), `_merge_latency_seconds` (last Review entry to Done, none without one), `_working_seconds` and
-`_lead_seconds` (first lane entry to Done). The durable consumer of the stream resumes where it stopped, so a move made
+The `signal-folds` worker follows `board:lanes` and counts each lane move when it is appended:
+`starpulse_board_lane_moves_total`, `_created_total`, `_followups_total` (created with the `follow-up` label),
+`_started_total` (a task's first entry into In Progress, once whatever skill its session loads), `_completed_total` (each
+entry into Done, so a task finished again counts again), `_reopens_total` (Done back to an open lane) and
+`_sendbacks_total` (Review back to work or Ready, by the `lane` entered). Each entry into Done also observes
+`starpulse_board_cycle_seconds` (first In Progress to Done, none for a task never In Progress),
+`_merge_latency_seconds` (last Review entry to Done, none without one), `_working_seconds` and `_lead_seconds` (first
+lane entry to Done). Every series is served at 0 from the start. The durable consumer of the stream resumes where it stopped, so a move made
 while the worker was down is counted, and a replaced worker's counts stay in its multiprocess file, summed with its
 replacement's.
 
@@ -30,7 +30,6 @@ from starpulse.history.adapters.outbound.history import HistoryStore
 __all__ = ["BoardFlow", "open_tasks_exposition", "waiting_depths"]
 FOLLOW_UP = "follow-up"
 
-_LABELS = ["lane", "type", "kind", "size"]
 _SPANS = ("cycle", "merge_latency", "working", "lead")
 _SECONDS = (60, 180, 300, 900, 1800, 3600, 7200, 14400, 28800, 57600, 86400, 172800, 345600, 604800, 1209600, 2592000)
 
@@ -45,23 +44,30 @@ class BoardFlow:
     ) -> None:
         self._events, self._history, self._titled, self._roles = events, history, titled, roles
         self.registry = CollectorRegistry()
+        # every series is made here, at 0, so an increase over it sees the first event after a restart
         self._counters = {
-            name: Counter(f"starpulse_board_{name}", help_, _LABELS, registry=self.registry)
+            name: Counter(f"starpulse_board_{name}", help_, registry=self.registry)
             for name, help_ in (
-                ("lane_moves", "Lane moves, by the lane entered"),
-                ("created", "Tasks created, by the lane they were created in"),
+                ("lane_moves", "Lane moves"),
+                ("created", "Tasks created"),
                 ("followups", "Tasks created with the follow-up label"),
                 ("started", "Tasks entering In Progress for the first time"),
                 ("completed", "Entries into Done"),
-                ("reopens", "Moves from Done back to an open lane, by the lane entered"),
-                ("sendbacks", "Moves from Review back to work or Ready, by the lane entered"),
+                ("reopens", "Moves from Done back to an open lane"),
             )
         }
+        self._sendbacks = Counter(
+            "starpulse_board_sendbacks",
+            "Moves from Review back to work or Ready, by the lane entered",
+            ["lane"],
+            registry=self.registry,
+        )
+        for lane in filter(None, (roles.working, roles.ready)):  # a board may declare no state for a role
+            self._sendbacks.labels(lane)
         self._spans = {
             name: Histogram(
                 f"starpulse_board_{name}_seconds",
                 f"Seconds of each task entering Done: {name.replace('_', ' ')}",
-                _LABELS[1:],
                 buckets=_SECONDS,
                 registry=self.registry,
             )
@@ -79,14 +85,7 @@ class BoardFlow:
 
     def _handle(self, entry: Entry) -> None:
         task, lane, at = entry.fields["task"], entry.fields["lane"], entry.fields["time"]
-        facts = self._titled({task}).get(task, {})
-        kind, size = facts.get("kind") or "(none)", str(facts.get("size") or "(none)")
-        shape = (entry.fields.get("type") or "(none)", kind, size)
-
-        def count(name: str, at_lane: str = lane) -> None:
-            self._counters[name].labels(at_lane, *shape).inc()
-
-        count("lane_moves")
+        self._counters["lane_moves"].inc()
         path = self._history.lane_path(task)
         move = next((step for step in reversed(path) if step["at"] <= at), None)
         if move is None:  # the history lags the log: the move is counted, what it closes is not
@@ -94,20 +93,20 @@ class BoardFlow:
         before = [step for step in path if step["at"] < move["at"]]
         roles = self._roles
         if lane == roles.working and not any(step["to"] == roles.working for step in before):
-            count("started")
+            self._counters["started"].inc()
         if move["from"] is None:
-            count("created")
-            if FOLLOW_UP in (facts.get("labels") or ()):
-                count("followups")
+            self._counters["created"].inc()
+            if FOLLOW_UP in (self._titled({task}).get(task, {}).get("labels") or ()):
+                self._counters["followups"].inc()
         elif move["from"] == roles.done and lane not in (roles.done, roles.final):
-            count("reopens")
+            self._counters["reopens"].inc()
         elif move["from"] == roles.review and lane in (roles.working, roles.ready):
-            count("sendbacks")
+            self._sendbacks.labels(lane).inc()
         if lane == roles.done:
-            count("completed")
-            self._observe(shape, at, path[0]["at"], before)
+            self._counters["completed"].inc()
+            self._observe(at, path[0]["at"], before)
 
-    def _observe(self, shape: tuple[str, str, str], done: float, first: float, before: list[dict]) -> None:
+    def _observe(self, done: float, first: float, before: list[dict]) -> None:
         roles = self._roles
         started = [step["at"] for step in before if step["to"] == roles.working]
         reviewed = [step["at"] for step in before if step["to"] == roles.review]
@@ -124,7 +123,7 @@ class BoardFlow:
         }
         for name, seconds in spans.items():
             if seconds is not None:
-                self._spans[name].labels(*shape).observe(seconds)
+                self._spans[name].observe(seconds)
 
 
 def waiting_depths(cards: Iterable[Mapping[str, Any]], waiting: str | None) -> dict[str, int]:

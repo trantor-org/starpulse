@@ -19,7 +19,7 @@ on any worker: tests that stub the checkout's `static` directory share it throug
 CI runs the suite as one pytest session: `ci/run.sh python-tests` syncs one locked venv and starts work-stealing xdist
 workers (`-n <workers> --dist worksteal`). On the build host the count fits the `tests.slice` memory budget
 (`ci/xdist_workers.py`); on any other runner it follows the runner's memory limit, and the Woodpecker `python`
-pipeline sets `PYTEST_WORKERS` to 8. A selection of a known test count (`PYTEST_TESTS`, from the testmon seed) runs serially under 200 tests and on one worker per 110 above that, up to that count (`ci/xdist_workers.py --tests`); Trantor's `python.yaml` step also draws its workers from the shared `XDIST_WORKER_BUDGET`. Its `scope` step runs `quality_gates/src/linting/testmon_starpulse.py` once and prints `python=false` when it
+pipeline sets `PYTEST_WORKERS` to 8. A selection of a known test count (`PYTEST_TESTS`) runs serially under 200 tests and on one worker per 110 above that, up to that count (`ci/xdist_workers.py --tests`); Trantor's `python.yaml` step also draws its workers from the shared `XDIST_WORKER_BUDGET`. Its `scope` step runs the import-graph selector once and prints `python=false` when it
 selects no test, which skips the `pytest` step with that reason, and `python=true` with the targets otherwise (the nightly
 and a manual run select the whole suite). The `static-checks` pipeline runs `lint-imports`, `ruff check` with the pyflakes
 rules (an unused import or an undefined name fails) and the format, lint and type ratchet beside the other short checks.
@@ -64,22 +64,16 @@ Baselines on CPython 3.14.6 and memray 1.20.0: pull-events 12 880 B over 200 ite
 scheduler tick rereads its growing ledger, so its cost grows with the square of the iterations); budgets 32 KiB each. The gate skips on 3.15t, where memray reports no allocation, and under `pytest --memray`, which cannot nest a
 tracker. A context joins by adding a driver to `test_context_budgets.py` and an entry to `BUDGETS`.
 `tests/conftest.py` keeps the suite's fixed costs low: every SQLite connection runs `PRAGMA synchronous=OFF`.
-The required checks run only the tests a pull request or a merge-queue candidate can reach (trantor's testmon selector), as the
+The required checks run only the tests a pull request or a merge-queue candidate can reach (an import-graph selector), as the
 `ci-sp-*` checks of the sp-ci pipeline (`ci/run.sh` is its entry point; `ci/reach.py` skips a job the change cannot reach). The public repository runs no GitHub Actions workflow: the merge queue tests every commit, the full suite runs nightly as the `starpulse-nightly` pipeline (`sp-nightly`; rerun it for a manual run), and a weekly run takes the browser tests (`-m e2e`) that no pull request or nightly run reaches. The canary (`ci/canary_smoke.py`) proves a candidate against a copy of live state: it migrates a `VACUUM INTO` copy of the store to the wheel's head, serves with the live config and machines (relative reads resolve against the live config directory; writes such as `state_dir` go to scratch, so the run switch is never read; board commands are dropped), runs `starpulse reload` twice, failing at `reload:` when one does not exit 0, an `/api/health` request fails across the two or contexts do not read `all started` after each, holds 60 seconds with no worker restart, then opens the board and a task modal in Chromium and the Star Map with the preview's mock tasks (`?mock=1`), which must grow a phase branch with no page error. `--wheel-python PYTHON`, the interpreter of a virtualenv holding only the built wheel, also proves the out-of-the-box install is the production install: the canary fails at `wheel:` unless StarPulse imports from there, first boots `starpulse serve` from an empty directory with no config and a bare environment (`/` answers HTTP 200 and every worker the supervisor names is alive on two checks five seconds apart with the same processes), then serves the copy from the same wheel. It runs with no secrets (each token variable the config names gets a placeholder). A store migrated past the wheel's head fails at `migrate:` before anything serves. This repository is public, so its `ci/public_names.py` check fails
 when a tracked file other than a workflow, the runner-label list or a test names the operator's private hosts; docs, comments and fixtures use neutral names.
 Engine code finds a state through the roles its machine declares and reads no lane label, so the `lane_reads` static check (`ci/lane_reads.py`) fails on a string naming a Trantor lane or phase (`in_progress`, `deliver`), on one compared with a lane, state or phase, and on an import of `lane_id`; a line that must keep one carries `# lane-rule: <why>`.
-A pull request's CI runs only the test files its changes can reach, chosen by the testmon selector of the
-repository that holds this project (`linting.testmon_starpulse`) from the seed file on the CI host. The seed run
-that follows each merge to main records, under testmon, the Python each StarPulse test executes and the other files of the
-tree it reads. A changed file selects the test files that ran or read it, and a changed test file selects itself. Inside
-those files testmon then deselects the tests whose recorded blocks are unchanged (`ci/seeded_testmon.py`), also past a
-module-level edit taken not to change what they execute, such as an added import or plain function (`ci/module_edits.py`;
-what an added import runs, and a new definition's defaults or class body, are accepted misses), but for what it
-cannot see: the tests of package data, data files and `conftest.py` run whole, as do those that start a child process. A Python
-file no recorded test ran, such as a new module, a `conftest.py`, `pyproject.toml`, `uv.lock` or `.python-version`, the
-package's data (machines and schemas, read at import or cached), and a seed with no StarPulse record run the whole suite; any other file no test read selects nothing. `ci/reach.py` chooses the
-web, build and static checks by path. A test that reaches a file only from a subprocess can be missed; the nightly full
-run is what catches it, and its `escapes` step names the PRs behind each such failure.
+A pull request's CI runs only the test files its changes can reach, chosen by the selector of the repository that holds
+this project from the import graph: changed test files, test files that directly import a changed Python file,
+every test below a changed `conftest.py`, and test files that name a changed data file. A change to dependency files
+alone runs the whole suite. `ci/reach.py` chooses the web, build and static checks by path. A test two or more imports
+away from the change is not selected; the nightly full run is what catches it, and its `escapes` step names the PRs
+behind each such failure.
 `uv run lint-imports` checks the tiers in `pyproject.toml`, top to bottom: the entrypoints (`runtime`, `views`, `cli`),
 the producers (`pulls`, `scheduler`, `sessions`, `runs`, `harness`), the derived `history` and `board`, then
 the core (`event_log`, `machine_engine`, `github`, `contracts`). A package imports its own tier or one below,
