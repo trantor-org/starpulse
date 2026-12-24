@@ -86,6 +86,7 @@ from starpulse.contracts.api.dto.v1_records import (
 )
 from starpulse.contracts.api.dto.v1_tasks import (
     MachineTaskPageV1,
+    SpendListV1,
     TaskDetailV1,
     TaskSpendV1,
     TaskSummaryV1,
@@ -156,6 +157,7 @@ BODIES: dict[str, Any] = {
     "v1_task_rows": MachineTaskPageV1,
     "v1_task_spend": TaskSpendV1,
     "v1_task_record": TaskRecordV1,
+    "v1_spend": SpendListV1,
     "v1_docs": DocsV1,
     "v1_doc": DocRecordV1 | DocSummaryV1,
     "v1_doc_written": DocSummaryV1,

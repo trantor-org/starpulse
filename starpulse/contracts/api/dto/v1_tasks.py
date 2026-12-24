@@ -344,6 +344,37 @@ class TaskSpendV1(_Api):
     items: list[SpendPhaseV1]
 
 
+class CompletedSpendV1(_Api):
+    """What one completed task spent on one model at one effort."""
+
+    taskId: UUID
+    kind: str | None
+    size: int | None
+    completedOn: AwareDatetime
+    model: str
+    effort: str | None
+    steps: int
+    wte: float
+    firstSpendOn: AwareDatetime = Field(..., description="When the task's first event holding this spend occurred.")
+    sessions: int = Field(..., description="The sessions bound to the task by the time it was completed.")
+
+
+class SpendListV1(_Api):
+    """A page of the spend of completed tasks, oldest completion first."""
+
+    spend: list[CompletedSpendV1]
+    nextPageToken: str = Field(description="Empty on the last page.")
+    totalSize: int
+
+
+class SpendListRequestV1(_Request):
+    """The query of `GET /api/v1/spend`."""
+
+    pageSize: int | None = Field(None, ge=1)
+    pageToken: str = ""
+    filter: str = ""
+
+
 class TaskReadRequestV1(_Request):
     """The query of `GET /api/v1/tasks/{id}`."""
 

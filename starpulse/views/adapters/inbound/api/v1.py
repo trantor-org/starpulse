@@ -18,6 +18,8 @@
   open draws.
 - `GET /api/v1/stream?from=<position>`: the health, each Task change past `from` and, with `sessions=true`, each session,
   on one connection.
+- `GET /api/v1/spend` (`pageSize`, `pageToken`, `filter`): a page of what completed tasks spent, a row per task, model
+  and effort, oldest completion first.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
@@ -56,6 +58,8 @@ from starpulse.contracts.api.dto.v1_tasks import (
     BatchUpdateRequestV1,
     CreateRequestV1,
     MachineTaskListRequestV1,
+    SpendListRequestV1,
+    SpendListV1,
     TaskChangeV1,
     TaskListRequestV1,
     TaskPatchRequestV1,
@@ -113,6 +117,11 @@ _SESSION_FIELDS = {"session": str, "harness": str, "taskId": str, "state": str, 
 _ROW_FIELDS = dict.fromkeys(("machine", "id", "title", "model", "task", "state"), str) | {"active": datetime}
 #: A machine rows `pageToken`'s parts: where `_row_order` puts the page's last row, and its filter.
 _ROW_TOKEN = TypeAdapter(tuple[bool, str, str, str])
+_SPEND_FIELDS = {"completedOn": datetime}
+#: A spend `pageToken`'s parts: the completion time, task, model and effort the page ended on, and its filter.
+_SPEND_TOKEN = TypeAdapter(tuple[datetime, str, str, str, str])
+#: The most spend rows an answer holds: each is ten short fields, so a few answers hold a month of them.
+_MAX_SPEND_ROWS = 5000
 
 
 def _views(api: Api) -> TaskViews:
@@ -186,6 +195,22 @@ def _row_meets(row: dict[str, Any], term: Term) -> bool:
 @answers("v1_task_spend")
 def task_spend(request: Request) -> TaskSpendV1:
     return TaskSpendV1.model_validate({"items": held_spend(request)})
+
+
+@answers("v1_spend")
+def spend_read(request: Request) -> SpendListV1:
+    api = seams(request)
+    asked = checked_query(SpendListRequestV1, query(request))
+    groups = _parsed(asked.filter, _SPEND_FIELDS)
+    after = page_place(asked.pageToken, asked.filter, _SPEND_TOKEN)[:4] if asked.pageToken else None
+    size = min(asked.pageSize or _PAGE, _MAX_SPEND_ROWS)
+    rows, total = api.history.completed_spend(groups, after, size + 1)  # one past the page: whether another follows
+    token = ""
+    if len(rows) > size:
+        last = rows[size - 1]
+        place = (last["completedOn"], last["taskId"], last["model"], last["effort"] or "")
+        token = page_token(place, asked.filter)
+    return SpendListV1.model_validate({"spend": rows[:size], "nextPageToken": token, "totalSize": total})
 
 
 @answers("v1_board")
@@ -545,6 +570,15 @@ def routes(api: Api) -> list[ApiRoute]:
                         StreamEventV1,
                     ),
                 ),
+            ),
+        ),
+        ReadRoute(
+            "/v1/spend",
+            spend_read,
+            frozenset(SpendListRequestV1.model_fields),
+            op=Op(
+                "A page of what completed tasks spent, a row per task, model and effort. `filter` takes completedOn",
+                BODIES["v1_spend"],
             ),
         ),
         ReadRoute("/v1/board", board_read, op=Op("The board's task prefix, state roles and views", BODIES["v1_board"])),

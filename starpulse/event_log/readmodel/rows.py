@@ -3,7 +3,6 @@
 import json
 import logging
 import re
-from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from datetime import UTC, datetime
 from functools import cache
@@ -85,19 +84,15 @@ def _listing(table: Table, fields: tuple[str, ...], order: str) -> str:
 #: (`_comments`): each a JSON array the read loads, in the order their own reads gave.
 _CRITERIA_OF = _listing(criteria, ("kind", "n", "text", "checked", "evidence"), '"kind", "n"')
 _COMMENTS_OF = _listing(comments, ("at", "actor", "text", "created", "park_note"), '"n"')
-_FROM = f' FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
-_TASK_LEAN = f'SELECT {_COLUMNS}, {_CRITERIA_OF} AS "_criteria"{_FROM}'
-_TASK = f'SELECT {_COLUMNS}, {_CRITERIA_OF} AS "_criteria", {_COMMENTS_OF} AS "_comments"{_FROM}'
-#: The three reads of many tasks at once, their keys bound as one JSON list, so no list is too long to bind.
+_FROM = f' FROM "{tasks.name}" WHERE '
+_ONE = f'{_FROM}"key" = :id OR "id" = :id'
+_WHOLE = f'SELECT {_COLUMNS}, {_CRITERIA_OF} AS "_criteria", {_COMMENTS_OF} AS "_comments"'
+_TASK_LEAN = f'SELECT {_COLUMNS}, {_CRITERIA_OF} AS "_criteria"{_ONE}'
+_TASK = f"{_WHOLE}{_ONE}"
+#: Keys bound as one JSON list, so no list is too long to bind.
 _LISTED = "IN (SELECT value FROM json_each(:keys))"
-_TASKS = f'SELECT {_COLUMNS} FROM "{tasks.name}" WHERE "key" {_LISTED}'
-#: A task's criteria are keyed by its UUID, so a renamed task's follow it; the UUID leads their natural key, so the read
-#: never scans the table. One Task's read compares its UUID, which sorts nothing that a bound list would.
-_CRITERIA = (
-    f'SELECT {fixed_sql.columns(criteria, "id")} FROM "{criteria.name}" WHERE "task_id" {{}} ORDER BY "kind", "n"'
-)
-_COMMENTS = f'SELECT "task_id", "at", "actor", "text", "created", "park_note" FROM "{comments.name}" WHERE "task_id" {{}} ORDER BY "n"'
-_MANY = (_CRITERIA.format(_LISTED), _COMMENTS.format(_LISTED))
+#: `_TASK` of many tasks: one statement, stepping one row a Task, since each row stepped releases and retakes the GIL.
+_TASKS = f'{_WHOLE}{_FROM}"key" {_LISTED}'
 _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindparam("uuid"))
 #: What a save runs, built once: building a statement costs more than running it, and a write pays it each time. A row
 #: folded under the key before its Task gave a UUID is replaced by the row under that UUID.
@@ -307,42 +302,28 @@ def load_at(db: Connection, task_id: str, *, with_comments: bool = True) -> tupl
     found = db.exec_driver_sql(_TASK if with_comments else _TASK_LEAN, {"id": task_id}).mappings().first()
     if found is None:
         return None, 0
-    found = fixed_sql.decode(tasks, found)
-    items, notes = json.loads(found.pop("_criteria")), json.loads(found.pop("_comments", "[]"))
-    return _row(found, items, notes), found["seq"]
+    return _row(found), found["seq"]
 
 
 def load_many(db: Connection, ids: Collection[str]) -> dict[str, Row]:
-    """`load` of each of `ids` some Task is stored under, spelled as stored, in three statements however many."""
+    """`load` of each of `ids` some Task is stored under, spelled as stored, in one statement however many."""
     named = db.exec_driver_sql(_TASKS, {"keys": json.dumps(list(ids))}).mappings()
-    found = [fixed_sql.decode(tasks, row) for row in named]
-    if not found:
-        return {}
-    bound = {"keys": json.dumps([row["uuid"] for row in found])}
-    items, notes = defaultdict(list), defaultdict(list)
-    for held, sql in zip((items, notes), _MANY, strict=True):
-        for item in db.exec_driver_sql(sql, bound).mappings():
-            held[item["task_id"]].append(item)
-    return {row["id"]: _row(row, items[row["uuid"]], notes[row["uuid"]]) for row in found}
+    return {row["id"]: row for row in map(_row, named)}
 
 
-def _row(found: Mapping[str, Any], items: Iterable[Mapping[str, Any]], notes: Iterable[Mapping[str, Any]]) -> Row:
+def _row(read: Mapping[str, Any]) -> Row:
+    """The row a `_TASK` or `_TASKS` statement read."""
+    found = fixed_sql.decode(tasks, read)
+    items, notes = json.loads(found.pop("_criteria")), json.loads(found.pop("_comments", "[]"))
     return {key: value for key, value in found.items() if key not in _UNSAVED} | {
         "uuid": found["uuid"] if UUID.fullmatch(found["uuid"]) else "",
         "dependencies": fixed_sql.loads(found["dependencies"]),
         "dependency_kinds": fixed_sql.loads(found["dependency_kinds"]),
         "dependency_needs": fixed_sql.loads(found["dependency_needs"]),
         "archived": bool(found["archived"]),
-        "criteria": [
-            {key: value for key, value in fixed_sql.decode(criteria, item).items() if key != "task_id"}
-            for item in items
-        ],
+        "criteria": [fixed_sql.decode(criteria, item) for item in items],
         "comments": [
-            {
-                key: value
-                for key, value in fixed_sql.decode(comments, note).items()
-                if value is not None and key != "task_id"
-            }
+            {key: value for key, value in fixed_sql.decode(comments, note).items() if value is not None}
             for note in notes
         ],
     }
