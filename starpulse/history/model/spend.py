@@ -2,7 +2,7 @@
 
 A phase is a stretch of a task's Stays (`stays.of_tasks`), each holding the running totals of the Trajectory points
 inside it (a subagent's steps counted to its task, a session billed to a task from its first request): `setup` is what
-the board machine's Stays hold before the build machine's WORKTREE_READY, less the phase Stays entered by then, and each session's opening step, its first
+the board machine's Stays hold before the build machine's WORKTREE_READY, less the phase Stays' steps from before it, and each session's opening step, its first
 main-thread request, whenever it ran; `discovery` is the build machine's `discovery` Stays; `qa`, `deliver` and `review_fix` are the in-progress machine's Stays of those states, less, in `deliver`, the fixes
 made after an `advised` qa round and before delivery's first gate and, in `qa`, the main session's building (its steps
 before a subagent launch, or from an edit until the next one); `implement` is the rest of what the board machine's
@@ -178,10 +178,11 @@ def _inside(stay: Mapping[str, Any], held: list[dict[str, Any]]) -> bool:
 
 def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, dict[str, Any]]:
     """A task's phases, each the totals of its Stays (`stays.of_tasks`, open ones too): `setup` is the board machine's
-    less the build machine's from WORKTREE_READY on and less the phase Stays entered before it, with every opening step, which no other phase counts; `discovery` the build machine's `discovery`, `qa`, `deliver` and
-    `review_fix` the phase `machine`'s (None: the board has none, so they are left out), and `implement` the rest of the
-    board machine's, which hold every point, `deliver`'s `_fixes` with it. A Stay of unknown spend counts for nothing; a
-    phase with no step and no compaction is left out, and no step or token count is below zero."""
+    less the build machine's from WORKTREE_READY on and less the phase Stays' steps from before it, with every opening
+    step, which no other phase counts; `discovery` the build machine's `discovery`, `qa`, `deliver` and `review_fix` the
+    phase `machine`'s (None: the board has none, so they are left out), and `implement` the rest of the board machine's,
+    which hold every point, `deliver`'s `_fixes` with it. A Stay of unknown spend counts for nothing; a phase with no
+    step and no compaction is left out, and no step or token count is below zero."""
     board = [stay for stay in held if stay["spend"] is not None and stay["machine"] == "board"]
     known = [_past_opening(stay) for stay in held if stay["spend"] is not None]
     past = [stay for stay in known if stay["machine"] == "board"]
@@ -191,13 +192,17 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
     }
     rest = _totals(board)
     ready = list(dropwhile(lambda s: s["state"] not in _READY, built))  # the build's Stays from WORKTREE_READY on
-    reached, setup = ready or past, {}
-    if reached != board:  # equal with no WORKTREE_READY and no opening step, and then nothing is setup
-        setup = _totals(board)
-        _subtract(setup, _totals(reached))
+    after, early, setup = ready or past, [], {}
     if ready:  # a phase's Stay from before WORKTREE_READY is that phase's, not setup's too
-        early = (s for stays in own.values() for s in stays if s["enteredAt"] < ready[0]["enteredAt"])
-        _subtract(setup, _totals(early))
+        phase_stays = [s for s in known if s["machine"] == machine]
+        before = [s for s in phase_stays if s["enteredAt"] < ready[0]["enteredAt"]]
+        early = [s for s in before if s["state"] in _OWN_PHASES]
+        if before and before[-1]["state"] in _OWN_PHASES:
+            # Held past WORKTREE_READY, it holds the steps from then on itself: only the later Stays' are left to take.
+            after = phase_stays[len(before) :]
+    if ready or past != board:  # with neither a WORKTREE_READY nor an opening step, nothing is setup
+        setup = _totals(board)
+        _subtract(setup, _totals([*after, *early]))
     discovering = [stay for stay in built if stay["state"] == "discovery"]
     discovery = _totals(discovering)
     # A build left in `discovery` (only shell edits) holds the later phases' points too, which are those phases'.
