@@ -6,7 +6,20 @@ from typing import Any
 
 from starpulse.contracts.store_values import Deed
 
-__all__ = ["RENDER_APPROVAL", "open_criteria", "proof_of", "proven", "resolved", "unmet_by", "worded"]
+__all__ = [
+    "ADD_CRITERION",
+    "RENDER_APPROVAL",
+    "appended",
+    "open_criteria",
+    "proof_of",
+    "proven",
+    "resolved",
+    "unmet_by",
+    "worded",
+]
+
+#: The key of an edit that names one criterion to add, as `appended` does, to those the task holds as it is written.
+ADD_CRITERION = "addCriterion"
 
 #: The opening of the criterion a UI task carries for the operator's render approval: it lifts a `standard` default
 #: model to `deep` at effort `high`, and the merge checks it.
@@ -54,6 +67,17 @@ def _strike_note(text: str) -> str | None:
 def resolved(criterion: Mapping[str, Any]) -> bool:
     """Whether `criterion` is checked or its text is struck through."""
     return bool(criterion["checked"]) or _strike_note(str(criterion["text"])) is not None
+
+
+def appended(held: Sequence[Mapping[str, Any]], new: Mapping[str, Any]) -> list[Mapping[str, Any]] | None:
+    """`held` with the criterion `new` after it, unchecked; None where one of its text and proof is held, struck or
+    not."""
+    text, proof = new["text"], proof_of(new)
+    for item in held:
+        written = str(item["text"]).strip()
+        if proof_of(item) == proof and (written == text or written.startswith(f"{_STRIKE}{text}{_STRIKE}")):
+            return None
+    return [*held, {**proof, "text": text, "checked": False}]
 
 
 def open_criteria(criteria: Iterable[Mapping[str, Any]]) -> list[tuple[int, str]]:

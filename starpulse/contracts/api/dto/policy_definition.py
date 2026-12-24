@@ -3,9 +3,10 @@ the engine provides. A write takes the document; a read answers it with the poli
 
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import AfterValidator, Field, JsonValue, StrictBool, model_validator
+from pydantic import AfterValidator, Field, JsonValue, StrictBool, StringConstraints, model_validator
 
 from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.api.dto.requests import NewCriterion
 from starpulse.contracts.classification import Kind, Size, TaskType
 from starpulse.contracts.task_events import StartCriteria
 
@@ -192,6 +193,14 @@ class CreateTaskAction(_Request):
     start_criteria: StartCriteria = Field(default_factory=list)
 
 
+class AddCriterionAction(NewCriterion):
+    """Add this acceptance criterion, unchecked, to the moment's task, once."""
+
+    kind: Literal["add_criterion"]
+    #: One line: a checklist item is read back as its first, which would never match the policy's text again.
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, pattern=r"^[^\r\n]+$")]
+
+
 Action = Annotated[
     SendMessageAction
     | StartSessionAction
@@ -205,7 +214,8 @@ Action = Annotated[
     | ClosePullRequestsAction
     | MergePullRequestsAction
     | RunCommandAction
-    | CreateTaskAction,
+    | CreateTaskAction
+    | AddCriterionAction,
     Field(discriminator="kind"),
 ]
 

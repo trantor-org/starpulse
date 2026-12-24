@@ -21,6 +21,7 @@ from sqlalchemy import select
 from starpulse.board.adapters.milestone_machine import TASKLESS
 from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, FIELD_NAMES
 from starpulse.board.adapters.task_links import TaskLinks
+from starpulse.board.model.acceptance import ADD_CRITERION
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import TASK_ACTOR, Written, chain_depth, chained
 from starpulse.contracts.pull_urls import pull_url
@@ -264,6 +265,8 @@ class PolicyActions:
                 return self._command(action["command"], task["id"])
             case "create_task":
                 return self._file(action, task["id"], by)
+            case "add_criterion":
+                return self._edit(task["id"], {ADD_CRITERION: action})
             case "set_task_field":
                 if action["field"] == "status":
                     return "a status changes only by posting an event"
