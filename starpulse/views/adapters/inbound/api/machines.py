@@ -74,14 +74,14 @@ def unchanged_record(api: Api, name: str) -> Encoded | None:
 
 
 def held_records(api: Api, known: Mapping[str, Mapping[str, Mapping[str, Any]]]) -> dict[str, bytes]:
-    """The encoded record of each machine `known` names, beside the definitions it holds for it: those whose inputs
-    changed are built again, together."""
+    """The encoded record a list holds of each machine `known` names, beside the definitions it holds for it: those
+    whose inputs changed are built again, together."""
     services = api.services
     inputs = record_inputs(services.machines)
-    stale = [name for name in known if (held := api.machine_records.get(name)) is None or held[0] != inputs]
+    stale = [name for name in known if (held := api.listed_records.get(name)) is None or held[0] != inputs]
     for name, found in zip(stale, machine_records(stale, known, services.machines, api.feed), strict=True):
-        api.machine_records[name] = (inputs, Encoded.of(encode("machine", found)))
-    return {name: api.machine_records[name][1].body for name in known}
+        api.listed_records[name] = (inputs, encode("machine", found))
+    return {name: api.listed_records[name][1] for name in known}
 
 
 @answers("machine_rows")

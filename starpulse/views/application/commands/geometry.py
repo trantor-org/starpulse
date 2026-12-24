@@ -9,6 +9,7 @@ from starpulse.event_log import geometry
 from starpulse.views.model.board_layout import board_level
 from starpulse.views.model.held_layout import Level
 from starpulse.views.model.phase_layout import progress_of
+from starpulse.views.model.sun_layout import skill_levels, steps_level
 
 __all__ = ["hold", "save", "saved"]
 
@@ -17,7 +18,12 @@ type Machines = Mapping[str, Mapping[str, Any]]
 
 def _levels(machines: Machines, roles: Mapping[str, Any], phase: str | None) -> list[Level]:
     progress = progress_of(machines, roles, phase)
-    return [board_level(machines, roles.get("lanes")), *([progress] if progress else [])]
+    return [
+        board_level(machines, roles.get("lanes")),
+        *([progress] if progress else []),
+        *skill_levels(machines, phase).values(),
+        *(steps_level(name, machine) for name, machine in machines.items()),
+    ]
 
 
 def saved(engine: Engine, machines: Machines, roles: Mapping[str, Any], phase: str | None) -> bool:

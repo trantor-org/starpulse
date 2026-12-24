@@ -34,6 +34,7 @@ from starpulse.views.model.machine_ledger import machine_ledger
 from starpulse.views.model.machine_shape import BOARD, Documents, document, held_machines, machine_row, record
 from starpulse.views.model.phase_layout import progress_layout
 from starpulse.views.model.review_layout import review_level
+from starpulse.views.model.sun_layout import skill_levels, steps_level
 
 
 def known_machines(
@@ -80,22 +81,30 @@ def machine_record(
 ) -> MachineRecord:
     """`name`'s definition in the structured shape and the `hash` of what the store runs it under. A machine `feed`
     draws that the store holds none of (`ci`, the session table) is read from `documents`, with no `hash`; 404 for any
-    other name. Its `geometry` holds its ledger, and the Board's and the phase machine's also what is worked out from the
-    machines `feed` draws: the Board's laid out for its open lanes with its Review level, the phase machine's level."""
+    other name. Its `geometry` holds its ledger and, when `feed` draws it, its steps as suns. The Board's and the phase
+    machine's also hold what is worked out from the machines `feed` draws: the Board's laid out for its open lanes with
+    its Review level, the phase machine's level and each phase's skills as suns. The steps and skills are on this read
+    alone, not on a list's."""
     known = _stored(store)
     if name not in known:
         drawn_from_code = documents and feed and name in feed.machines
         known = documents() if drawn_from_code else {}
         if name not in known:
             raise NotHere(noun="machine", ref=name).refused()
-    return machine_records([name], {name: known}, store, feed)[0]
+    return machine_records([name], {name: known}, store, feed, detail=True)[0]
 
 
 def machine_records(
-    names: Sequence[str], known: Mapping[str, Documents], store: MachineStore | None, feed: BoardFeed | None
+    names: Sequence[str],
+    known: Mapping[str, Documents],
+    store: MachineStore | None,
+    feed: BoardFeed | None,
+    *,
+    detail: bool = False,
 ) -> list[MachineRecord]:
     """`machine_record` of each of `names`, `known` holding the definitions each is read beside, the store's versions
-    and state ids read once for all of them."""
+    and state ids read once for all of them. Without `detail`, the records a list holds: no suns for steps or skills,
+    which would slow the page's first read."""
     active, rows = (
         store.read(lambda db: (active_documents(db, names), rows_of_machines(db, names))) if store else ({}, {})
     )
@@ -106,12 +115,12 @@ def machine_records(
             # the version the hash names, not one a write since replaced
             digest, document = active[name]
             beside = {**beside, name: with_ids(document, rows.get(name, []))}
-        found.append(_recorded(name, beside, digest, feed))
+        found.append(_recorded(name, beside, digest, feed, detail))
     return found
 
 
-def _recorded(name: str, known: Documents, digest: str | None, feed: BoardFeed | None) -> MachineRecord:
-    geometry = {"ledger": machine_ledger(known[name])} | _levels(name, feed)
+def _recorded(name: str, known: Documents, digest: str | None, feed: BoardFeed | None, detail: bool) -> MachineRecord:
+    geometry = {"ledger": machine_ledger(known[name])} | _levels(name, feed) | (_detail(name, feed) if detail else {})
     return MachineRecord.model_validate(record(name, known) | {"hash": digest, "etag": digest, "geometry": geometry})
 
 
@@ -124,6 +133,15 @@ def _levels(name: str, feed: BoardFeed | None) -> dict[str, object]:
     if name == feed.phase_machine:
         return {"levels": progress_layout(feed.machines, feed.roles.wire(), name)}
     return {}
+
+
+def _detail(name: str, feed: BoardFeed | None) -> dict[str, object]:
+    if feed is None or name not in feed.machines:
+        return {}
+    detail: dict[str, object] = {"steps": steps_level(name, feed.machines[name]).layout()}
+    if name == feed.phase_machine:
+        detail["skills"] = {phase: level.layout() for phase, level in skill_levels(feed.machines, name).items()}
+    return detail
 
 
 def _held(store: MachineStore | None) -> MachineStore:
