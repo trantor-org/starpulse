@@ -1329,15 +1329,57 @@ each through the board's task editor as actor `starpulse/task-actor`. Every othe
 links, changes no task. With a `GITHUB_TOKEN` or `GH_TOKEN`, a delivery the pull request's current labels contradict, as
 a redelivered addition after a removal does, changes nothing. Unset, no label is mirrored.
 
-The actor reads the `waits` of the Board machine and the transition each wait's event draws, so it moves only along a
-move the machine declares. For a task in a state with `waits`, the first fact that holds fires its event:
+The actor picks a task's lane by one fixed order, the same in every lane: the first line that holds wins, and it moves
+only along a move the Board machine draws from the task's lane.
+
+1. A task frozen, or moved by hand, keeps that lane until its facts next change.
+2. A question for the operator is open and no turn is running: Needs attention.
+3. The work is finished: Done. A merged task that is not in Review passes through Review first.
+4. A blocker is open: Waiting.
+5. Ready for review: Review. The pull request is ready and the board's rules for entering Review pass.
+6. The actor gave up on the holder and no turn is running: Needs attention.
+7. In Progress if the task was ever started, else Ready.
+
+The order is code, so a policy write does not change it. A Board state's `waits` names a fact's event where it differs
+from the built-in one, and adds `pr_terminal`, `pr_failing`, `pr_draft` and `pr_conflicting`, which move a task only
+where declared.
+
+Without a declaration, a fact moves a task from a lane, named here by its role, when the machine draws this event from
+it, in this order:
+
+| Fact | Event and lane |
+| --- | --- |
+| `pr_merged_unfinished` | `MERGED_UNFINISHED` from ready, working, review, waiting |
+| `pr_merged` | `MERGED` from ready, working, attention, review, waiting |
+| `pr_closed_unmerged_complete` | `PR_CLOSED_COMPLETE` from ready, working, attention, review, waiting |
+| `pr_closed_unmerged` | `PR_CLOSED_UNMERGED` from ready, working, review, waiting |
+| `ask_requested` | `DEFER` from working |
+| `deps_done_asked` | `REASK` from waiting |
+| `criteria_checked` | `FINISHED` from working, attention |
+| `deps_unresolved` | `WAIT_ON_DEPS` from ready; `PARK_ON_TASK` from working; `WAIT_ON_DEPS_LATE` from attention, review |
+| `wait_requested` | `PARK_ON_CRITERIA` from working, attention, review |
+| `owner_stale` | `CLOSE` from ready |
+| `start_failed_board` | `WAIT_ON_DEPS` from ready; `PARK_ON_CRITERIA` from working, review |
+| `pr_ready` | `REVIEW` from working, attention |
+| `deps_done_with_pr` | `DEPS_DONE_REVIEW` from waiting |
+| `operator_pushback` | `SEND_BACK` from review |
+| `phase_resumed` | `SEND_BACK` from review |
+| `session_dispatched` | `CLAIM` from ready; `RESUME` from attention |
+| `start_failed` | `START_FAILED` from ready, working, review |
+| `session_lost_spent` | `NO_PROGRESS` from working |
+| `deps_done_unasked` | `RESUME` from attention |
+| `answer_recorded` | `RESUME` from attention |
+| `deps_done` | `DEPS_DONE` from waiting |
+| `criteria_met` | `CRITERIA_MET` from waiting |
+| `overdue` | `OVERDUE` from waiting |
+
+The facts:
 
 - `pr_terminal`: every pull request the task cites is merged or closed in the PR store. A merged one is written with its
   merge commit as the proof in the edit's comment. A record that says merged with no merge time (an event's word, not
   a read of GitHub) is not terminal until the store's next read settles it.
 - `pr_merged`: `pr_terminal` holds and at least one cited pull request merged, so a task whose every pull request
-  closed unmerged stays. A state that parks work for a person may declare `waits: {pr_merged: MERGED}` to close a task
-  whose delivery merged while it waited there. In the working lane a merge older than the task's latest entry (a
+  closed unmerged stays. It closes a task parked for a person too, when its delivery merged while it waited. In the working lane a merge older than the task's latest entry (a
   reopened task) holds only when the task's `SeedReopened` event (a red post-merge check's reopen) has a `SeedCleared`
   event after it, the reopening check's word that its failure cleared without a change, or when its holder's session
   settles on a final summary recorded since the task entered the working lane, the holder's word that the reopen left
@@ -1345,7 +1387,7 @@ move the machine declares. For a task in a state with `waits`, the first fact th
 - A park the task actor makes by itself stores a `stuck` mark, not an `ask`: the ask the operator reads and `lifted_by`,
   what lifts it with no answer (`pull_request` a ready pull request, `wait` a wait or a no-PR close, `work` the holder at
   work). Reads show the mark's ask as `ask`, so the card is the same; an agent's `ask` in the same words stays a question.
-- `pr_closed_unmerged`: `pr_terminal` holds and no cited pull request merged. A state that waits on it moves the task
+- `pr_closed_unmerged`: `pr_terminal` holds and no cited pull request merged. It moves the task
   to Needs attention, asking whether to redeliver or archive it.
   A task whose operator has recorded a typed answer to an ask is not parked on that ask again (`overdue`, `pr_failing`,
   `pr_closed_unmerged`); a different question parks it.
@@ -1356,12 +1398,10 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   finished task has nothing to ask. The operator's typed answer to the ask outranks the summary: an answer whose choice
   is `other` is the statement once the task's session settles, since a session that ended its turn on the answer
   redelivered nothing, and an answer whose choice is archive, redeliver or wait is none. A checked task with no
-  statement is a rejected change and keeps the `pr_closed_unmerged` ask. A state that waits on it may declare an event
-  that closes the task.
+  statement is a rejected change and keeps the `pr_closed_unmerged` ask. It closes the task.
 - `pr_merged_unfinished`: `pr_merged` holds and the actor finds work the merge leaves (the Modified Files left unmerged, or a pushed branch
   the forge reports, see `branches`), so a task whose planned pull request in another repo never opened does not close. The edit's
-  comment names the merge proof and the work left. A state lists it before `pr_merged` and maps it to a move into
-  Ready. With none found it never holds. A read that fails
+  comment names the merge proof and the work left. It moves the task to Needs attention. With none found it never holds. A read that fails
   holds it, with the error as the work left: a task is not closed on a board that cannot say what is unfinished.
 - `pr_ready`: the task cites a pull request and any cited one is merged (with a merge time) or open and not a draft.
   After a `pushback` Start Criterion with `needsCommit`, an open one counts only with a head pushed since.
@@ -1369,8 +1409,7 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   fact, and so does a `COMMITTED` with no later `PUSHED` or green run: green checks can be an older head's.
   The edit's comment names the ready and merged pull requests as the evidence. In the working lane a pull request
   merged before the task's latest entry to that lane (a post-merge send back) is the shipped work and does not hold
-  the fact. A state may declare `waits: {pr_ready: REVIEW}` to move its tasks to Review once a pull request is ready.
-  A Review state may map it to a route whose target is Review itself: the task stays in Review.
+  the fact. It moves an In Progress or Needs attention task to Review when the board's rules for entering Review pass.
   A task moved from `review` to its working lane holds, for each pull request it cites, the head it was moved on: an open
   pull request still on that head is the reviewed work, so the fact does not hold for it until a push changes the head
   or the lane changes (the actor remembers it in memory only, so a restart clears it).
@@ -1382,26 +1421,26 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   `SEND_BACK` move serves it.
 - `deps_done`: the task has dependencies, every one is Done or Archived (or owns a check failure, by `[board.actor] owner_source`, while `repo`'s `main` passes every required check, in any lane), its description declares no Start Criteria, and, under
   `[release] settle = "pin-bump"`, every dependency's pin bump has merged (the rule in Release).
-- `deps_done_with_pr`: `deps_done` holds and `pr_ready` holds (the task cites a ready or merged pull request). A state lists it before `deps_done` to
-  return a task that has a delivery to another lane than the one a task without one returns to.
-- `deps_done_unasked`: `deps_done` holds, the task has at least one dependency, it stores no ask, and a dependency reached `Done` after the task entered the lane. A state that
-  holds the operator's questions maps it to a resume, so a task parked there on a blocker since Done is not stranded.
+- `deps_done_with_pr`: `deps_done` holds and `pr_ready` holds (the task cites a ready or merged pull request). It returns a Waiting task that
+  has a delivery to Review.
+- `deps_done_unasked`: `deps_done` holds, the task has at least one dependency, it stores no ask, and a dependency reached `Done` after the task entered the lane. It resumes a Needs
+  attention task, so one parked there on a blocker since Done is not stranded.
 - `deps_unresolved`: a dependency is not Done, or a task in the attention lane answered `wait` has an unmet event or milestone Start Criterion and has not left the lane with that answer. The move on a criterion drops the listed dependencies, none of which holds the task. On an answered question the move drops the stored ask; an unanswered one holds a task in a lane that outranks the target.
 - While a turn is open the actor holds every move it derives into the attention lane, the operator's own apart, and derives the task again when a settle or the session's end closes the turn. A turn a blocking Stop hook never lets end holds nothing: its task parks. A task in the attention lane with an unanswered question stays there while its holder works: only the operator's answer or move takes it out. The one exception is the ask of a start that failed: once the holder is at work it needs no answer, so the actor clears it and moves the task to In Progress.
 - `answer_recorded`: the task's `operator_answer` criterion is met by a recorded answer (`board_answer`; its citation is not checked against any transcript), and its
   comments read. A `wait` answer never holds it. A section the task already left the attention lane with holds it no more, so an operator's drag back
   stays; a new ask or a new answer holds it again. After the move the actor wakes a holder whose session still runs or cannot be read, and asks for a session through the `resume` start for a holder that ended, unless an open incident
   covers the task. An answer the holder's own session recorded, or one citing it as `<harness>:<session>#<turn>`, wakes nobody while that session's turn is open. When the session settles with the move unheard, the settle resumes it as any idle holder.
-- `owner_stale`: the task's `source` starts with `[board.actor] owner_source`, no open task lists it in `dependencies`, and `repo`'s `main` passes every required check (`MainGreen`: the head commit's required checks roll up to passed; a pass is cached per commit, any other read is retried after 60 seconds, and a failed read reads as not green). A red or pending `main` closes nothing, because the check logs do not say which failure signature `main` still hits. A Ready state maps it to `CLOSE`, and the closing note names the green commit.
+- `owner_stale`: the task's `source` starts with `[board.actor] owner_source`, no open task lists it in `dependencies`, and `repo`'s `main` passes every required check (`MainGreen`: the head commit's required checks roll up to passed; a pass is cached per commit, any other read is retried after 60 seconds, and a failed read reads as not green). A red or pending `main` closes nothing, because the check logs do not say which failure signature `main` still hits. It closes a Ready task, and the closing note names the green commit.
 - `criteria_met`: an event the task is parked on arrived (below) and no dependency is open. The move marks every `event` Start Criteria met, the unheard ones too, so no later answered `wait` parks on them.
 - `overdue`: a Waiting task is past its service level expectation, which the lane's state declares as
   `sle: {grace_days}` (default 2): `grace_days` past the latest `expect_by` its Start Criteria declare (an ISO date or
   timestamp; one with no zone is UTC). A task that declares no date is never overdue, however long it waits.
-  A task gated only on dependencies is exempt while every open dependency is in the working or review lane. A state
-  lists it last, so a gate that holds wins, and maps it to a move into the attention lane; the actor sets the task's
+  A task gated only on dependencies is exempt while every open dependency is in the working or review lane. It ranks
+  last, so a release wins, and moves the task to the attention lane; the actor sets the task's
   ask to the age, the SLE and the gate, the blocker, the options and the question the operator answers. The gate names the open
   dependencies and Start Criteria, else the pin; a task nothing gates is not parked, as `deps_done`
-  releases it. A lane that waits on it also gets
+  releases it. A Waiting task also gets
   a deadline thread: each derivation arms the task's deadline, and the thread derives the task again when it falls, so
   no event has to wake it. A re-park, a new `expect_by` or a dependency's lane change re-arms it. 
 A lifecycle machine whose phase state links a skill machine with `exits` (`submachines[].exits`, [Public surface](public-surface.md))
@@ -1477,7 +1516,13 @@ On a board that declares a `phase_machine`, two parks bound a phase whatever its
 has had no phase-final event (a move to another state; a wake's self-loop is none) for 6 hours since that move or the start of its working visit moves to Needs attention naming the phase and
 when it began. A holder resumed 3 times in one phase with no phase-final event moves the task to Needs attention on its next loss, however much submachine progress each session made; a
 resume after a host boot does not count.
-A move the board refuses by a rule or guard (an open review thread, a conflict, an unchecked criterion) tells the task's holder when its session is alive and moves the task to Needs attention with the refusal when none is (the row's other effects run only after a move lands). A refused move to Review publishes the `in-progress` machine event `REVIEW_REFUSED` once (reason and, with an own pull request, its `head` in its data, so `task.<id>.review_refused` on the NATS bridge), until the task's facts change, so the holder is told why a ready pull request did not reach Review. A move from Review back to the working lane runs the board's `returned` command the same way, so a board can wake the session that delivered a pull request that turned draft or conflicting. A move to an archived lane runs the board's `archived` command once the same way, so a board can close the pull requests the archived task leaves open. A move to Done runs the board's `closed` command once the same way, so a board can file what follows the close, such as a
+Before a move into Review the actor has the board judge it, by the rules the policy holds. While a rule does not pass,
+no move is attempted and the task keeps its lane: the live holder of an In Progress task is told what is missing, once per
+missing item and pull request head (a comment on the task, its saved reason and the `in-progress` machine event
+`REVIEW_REFUSED`, with the reason and, with an own pull request, its `head` in its data, so `task.<id>.review_refused` on
+the NATS bridge), and with no live session the task moves to Needs attention with the reason. A move the board refuses
+anyway is a fault: the task goes to Needs attention with the refusal and no other lane is tried (the move's other effects
+run only after a move lands). A move from Review back to the working lane runs the board's `returned` command the same way, so a board can wake the session that delivered a pull request that turned draft or conflicting. A move to an archived lane runs the board's `archived` command once the same way, so a board can close the pull requests the archived task leaves open. A move to Done runs the board's `closed` command once the same way, so a board can file what follows the close, such as a
 check that waits on time after the merge. A command that exits nonzero is logged; the move stands.
 
 A task the board itself strands, rather than one waiting on an operator's choice, goes to Needs attention with the failure as its reason, and the actor files no task and carries on with the others. The stranding cases are a start the scheduler could not make, a session that no
@@ -1490,16 +1535,12 @@ A write the board refuses is logged and counted, and is not retried until the ta
 written; a restart alone retries no refused move. A refused Board phase exit is not marked sent, so the next start sends
 it again. Checking the last
 Definition of Done item of a task (`definition_of_done` in its record) is such a change, so a Done move a guard refused
-for an unchecked item is tried again. A refused move to Done with a live holder is also commented on the task as
-`Held from Done: <reason>` and publishes `DONE_REFUSED` once per reason (`task.<id>.done_refused`, reason in its data): a retry whose
-`Held from Done` comment the task already holds writes and wakes nothing. The first wake keeps the task from sitting in its lane unread. A refused move into any other lane
-is commented `Move refused: <reason>` and woken on `REVIEW_REFUSED` the same way. The actor also keeps the comment's text of a refusal, hold or flag
+for an unchecked item is tried again. The actor also keeps the comment's text of a refusal, hold or flag
 on the task as its saved reason: `refused` in its memory, with `hold` set beside it for a hold or flag. The Task reads answer it as `blockedReason`, and
 the restart handover and the idle nudge read a refusal from it, not from the comments. A refusal clears when the move lands, the task changes lane or its
-record is repaired, a hold or flag on the first pass that finds none. A task with no live holder whose move a rule or guard refuses
-(a release to Ready that a declared guard refuses, a Review move a merged Ready task is kept out of) goes to Needs attention with the refusal,
-through the same `ACTOR_FAULT` event as the faults below. A step that raises (a fact read, a comment read), a move with no route or into a closed
-lane, and a write the board refuses for any other reason (a locked database is not a fault, and a rule's refusal is told to a live holder first)
+record is repaired, a hold or flag on the first pass that finds none. A refused move goes to Needs attention through the same `ACTOR_FAULT` event as the faults below.
+A step that raises (a fact read, a comment read), a move with no route or into a closed
+lane, and a write the board refuses (a locked database is not a fault)
 park the task in Needs attention through the `ACTOR_FAULT` event, legal from every open lane and written only by
 `starpulse/task-actor`. The reason opens `Task actor fault: <step>: <error>` and the log line at ERROR names the task, step and error;
 the line under it tells the operator to fix the cause and move the task back to In Progress.

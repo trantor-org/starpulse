@@ -5,7 +5,6 @@ from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING
 
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, _lint_record, logger
-from starpulse.actor.model.derivation import DONE_HELD
 from starpulse.actor.model.effects import CLOSE_MILESTONE, PIN_ASSIGNEE, RELEASE_HOLDER, REQUEST_START, TELL_HOLDER
 from starpulse.board.adapters.milestone_machine import CLOSED, MILESTONE
 from starpulse.event_log import events as machine_events
@@ -15,11 +14,6 @@ from starpulse.pulls.adapters.inbound.task_memory import digest
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-
-#: What the task actor comments, and the wake it publishes, for a rule's refusal of a move into each lane that has its own
-#: word; a move into any other lane is told as `_REFUSED`.
-_REFUSALS = {"review": ("Review refused:", "REVIEW_REFUSED"), "done": (DONE_HELD, "DONE_REFUSED")}
-_REFUSED = ("Move refused:", "REVIEW_REFUSED")
 
 
 class EffectsMixin:
@@ -104,23 +98,20 @@ class EffectsMixin:
         if self._archive_milestone is not None and not (archived := self._archive_milestone(milestone)).ok:
             logger.warning("task actor: milestone %s was not archived: %s", milestone, archived.output)
 
-    def _tell_refusal(self: TaskActor, name: str, target: str, refusal: str) -> bool:
-        """Tell the live holder of `name` why a rule refused its move to `target`: comment the refusal on the task and wake
-        the holder with it, once per refusal and pull request head. The move is tried again when the task's record or its
-        pull request changes, so without the note and the wake a task whose move is refused sits in its lane with the reason
-        only in the service log, and without a receipt of the wake each retry would wake the holder with the same line
-        again. The receipt is of the note, which names the head, so a restart, a lane round trip or a refusal that
+    def _tell_refusal(self: TaskActor, name: str, refusal: str) -> bool:
+        """Tell the live holder of `name` why the Review rules refuse its move: comment the refusal on the task and wake
+        the holder with it, once per refusal and pull request head. The move is judged again when the task's record or its
+        pull request changes, so without the note and the wake the task sits in its lane with the reason only in the
+        service log. The receipt is of the note, which names the head, so a restart, a lane round trip or a refusal that
         returns does not repeat what the holder was told. False when no holder is alive and none was told: the caller
         moves the task to Needs attention. A told refusal stays put though its holder stopped, as the note promises."""
         agent = self._feed.task(name, lean=True)
         if agent is None:
             return False
-        roles = self._feed.roles
-        prefix, wake = next((each for lane, each in _REFUSALS.items() if roles.has(lane, target)), _REFUSED)
         reason = refusal.rstrip(".")
         heads = ", ".join(sorted(head[:12] for head in self._heads(agent).values()))
         note = (
-            f"{prefix} {reason}. The task actor tries the move again when the task or its pull request changes; "
+            f"Review refused: {reason}. The task actor tries the move again when the task or its pull request changes; "
             f"do not retry it{f' (head {heads})' if heads else ''}"
         )
         told = digest(note) in self._memory.of(name).get("refusals_told", [])
@@ -132,7 +123,7 @@ class EffectsMixin:
         if told:
             return True
         # the head goes in the wake too: without it a new head's line repeats the last one byte for byte
-        if not self._wake_holder(name, wake, reason, **({"head": heads} if heads else {})):
+        if not self._wake_holder(name, "REVIEW_REFUSED", reason, **({"head": heads} if heads else {})):
             return True  # the wake and the note are both tried again on the next change
         self._memory.keep(name, refusals_told=[*self._memory.of(name).get("refusals_told", []), digest(note)])
         written = self._apply(name, {}, note)

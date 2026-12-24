@@ -16,6 +16,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
     logger,
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
+from starpulse.actor.model.lane_order import watched
 from starpulse.board.model import start_criteria
 from starpulse.board.model.bindings import Watches
 from starpulse.history.adapters.outbound import sieve
@@ -314,8 +315,8 @@ class RecordsMixin:
         Every settled digest goes with the old watches, so the next touch of a task derives it."""
         if isinstance(self._watches, Watches):
             self._watches.reread()
-        waits = dict(self._watches)
-        if repr(waits) == repr(self._waits):  # a reorder changes which fact wins, which `==` would not see
+        waits = watched(self._watches, self._feed.roles, self._moves)
+        if waits == self._waits:
             return
         self._adopt(waits)
         self._rewatch.update(self._open.seen)

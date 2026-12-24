@@ -70,7 +70,7 @@ class WriteMixin:
         answer_refused: Callable[[str], None] | None = None,
     ) -> bool:
         """Judge the move of `name` from `source` to `target`, apply it, then carry out the row's `effects` in order
-        (`_carry_out`). A move the board refuses by a rule tells the holder or goes to Needs attention (`_refuse`).
+        (`_carry_out`). A move the board refuses is a fault, which goes to Needs attention (`_refuse`).
         With `answer_refused` the move is a session's request: the rules, which never refuse the task actor, judge it as
         that session's first, and their refusal is answered rather than made."""
         # `lifts_ask`: the move lifts the ask of a failed start, which the task's holder at work made moot
@@ -145,22 +145,20 @@ class WriteMixin:
         return moved
 
     def _refuse(self: TaskActor, name: str, source: str, target: str, written: Written) -> bool:
-        """A move refused by a rule of the board (`lint`: a rule or guard names what is missing) tells the task's holder
-        when one is alive or was already told, else moves the task to Needs attention with the refusal; any other refusal
-        is a failed action, which goes to Needs attention too. The fault's own move is left: a refusal there has nowhere
-        further to go. Say whether the task moved."""
+        """A move the board refuses is a bug, as the rules for it are read first: the task goes to Needs attention with
+        the refusal, and no other lane is tried. The fault's own move is left: a refusal there has nowhere further to
+        go. Say whether the task moved."""
         if target == self._moves.get((source, self._fault_event(source))):
             return False
-        if written.lint and self._tell_refusal(name, target, written.output):
-            return False
         agent = self._feed.task(name, lean=True)
-        if agent is None:
-            return False
+        return agent is not None and self._fault_refused(agent, target, written)
+
+    def _fault_refused(self: TaskActor, agent: dict[str, Any], target: str | None, written: Written) -> bool:
         opened = "; ".join(f"#{number} {text}" for number, text in open_criteria(agent.get("criteria", ())))
         named = (
             f" (open: {opened})" if opened and written.lint else ""
         )  # no session reads the refusal: name what is left
-        return self._fault(agent, f"move {source} to {target}", f"{written.output}{named}")
+        return self._fault(agent, f"move {agent['state']} to {target}", f"{written.output}{named}")
 
     def _bars(self: TaskActor, name: str, source: str, target: str, event: str) -> bool:
         """Whether a guard of the Board machine on the edge refuses the move: its `ask_unanswered` fact holds while the

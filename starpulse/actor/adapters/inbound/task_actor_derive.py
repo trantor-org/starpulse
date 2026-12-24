@@ -1,4 +1,4 @@
-"""Touching a task: derive what its lane waits on and write the first move that holds."""
+"""Touching a task: carry out its pending request, else move it to the lane the fixed order picks."""
 
 import hashlib
 from collections.abc import Callable, Iterable, Mapping
@@ -22,9 +22,10 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import FACTS
 from starpulse.actor.model.effects import REQUEST_START, effects_of
+from starpulse.actor.model.lane_order import Pick, kept, pick_lane
 from starpulse.board.model import start_criteria
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
-from starpulse.board.model.writes import FLAGGED, OPERATOR, settling
+from starpulse.board.model.writes import FLAGGED, OPERATOR, Written, settling
 from starpulse.event_log import start_requests
 
 if TYPE_CHECKING:  # annotation only
@@ -61,7 +62,7 @@ _FAILURE_ASKS = ("start_failed", "session_lost_spent")
 _FREEZES = ("freeze_requested", "unfreeze_requested")
 #: The rows that carry out a pending archive, close, landed-elsewhere, freeze or hand move, in the order they are read,
 #: all before any lane is chosen: an archive or close outranks every release, so a dependent stripped of an archived
-#: dependency still archives. A holder's own park and ask are lane rows, ranked among the other facts.
+#: dependency still archives. A holder's own park and ask are facts of the lane order, ranked there.
 _REQUEST_ROWS = ("archive_requested", "close_requested", *_FREEZES, "landed_requested", "move_requested")
 #: The waits whose one event leads to In Progress for a task a session was dispatched to, else to Ready.
 _RESUMES = frozenset({"deps_done", "criteria_met"})
@@ -71,11 +72,11 @@ _SESSION_STAYS = frozenset({"session_ended", "session_pinned", "session_open", "
 _START_FACTS = frozenset({"start_failed", "start_failed_board"})
 #: The facts whose move into In Progress releases nothing: the operator's own word, the task's session resuming a phase,
 #: or a not-green pull request.
-_OWN_ENTRIES = frozenset({"operator_pushback", "move_requested", "phase_resumed"})
+_OWN_ENTRIES = frozenset({"operator_pushback", "phase_resumed"})
 
 
 class _Choice(Enum):
-    """How a row ended the choice of a task's lane; a row that leaves the next its turn answers None."""
+    """How the choice of a task's lane ended; nothing to do, and a request that leaves the next its turn, answer None."""
 
     MOVED = "moved"
     HELD = "held"  # the task keeps its lane: a freeze, a raced write or a fault
@@ -87,7 +88,7 @@ def _choice(moved: bool) -> _Choice:
 
 
 class _Row(NamedTuple):
-    """A lane or request row that holds: its fact, the edge it fires and what the fact holds."""
+    """A request or a lane move that holds: its fact, the edge it fires and what the fact holds."""
 
     fact: str
     event: str
@@ -167,7 +168,7 @@ class DeriveMixin:
         return [TaskTouched(name, Trigger.ON_WEBHOOK, cause) for name in names]
 
     def _derive(self: TaskActor, name: str, observed: float) -> bool:
-        """Derive the task's waits, time the derivation, and note the facts it settled on. Say whether
+        """Derive the task's lane, time the derivation, and note the facts it settled on. Say whether
         it moved the task to another lane."""
         self._feed.repin()
         agent = self._feed.task(name, lean=True)
@@ -197,7 +198,7 @@ class DeriveMixin:
                 with (
                     self._memory.batched()
                 ):  # the facts' holds merge: one that undoes another's leaves nothing to write
-                    moved = self._derive_waits(name, agent, observed, digest)
+                    moved = self._derive_lane(name, agent, observed, digest)
                     # a frozen task's holds are not read, so the one it was frozen under stands
                     if not (this.held or agent.get("frozen")) and self._memory.has(name, "hold"):
                         self._memory.keep(name, refused=None, hold=None)
@@ -222,9 +223,9 @@ class DeriveMixin:
         agent = self._feed.held(name, lean=True)
         if agent is None or getattr(self._request(agent), "kind", "") != "move":
             return False
-        return self._derive_waits(name, agent, observed, self._digest(agent))
+        return self._derive_lane(name, agent, observed, self._digest(agent))
 
-    def _derive_waits(self: TaskActor, name: str, agent: dict[str, Any], observed: float, digest: str) -> bool:
+    def _derive_lane(self: TaskActor, name: str, agent: dict[str, Any], observed: float, digest: str) -> bool:
         """Carry out or answer the task's pending request, else choose its lane, then look after its session whether or
         not it moved. Say whether the task moved."""
         self.metrics.derivations[name] += 1
@@ -238,7 +239,7 @@ class DeriveMixin:
             return True
         requests = _FREEZES if frozen else _REQUEST_ROWS  # a frozen task keeps its lane
         choice = self._carry_requests(agent, [fact for fact in requests if fact in waits], waits, observed, digest)
-        if choice is None and not frozen:
+        if choice is None:
             choice = self._choose_lane(agent, waits, observed, digest)
         # `session_open` cleans up one visit to a lane, which a move ends, and withdraws the start that a release waiting
         # for room is waiting on
@@ -261,74 +262,146 @@ class DeriveMixin:
             self._answer_request(agent, dropped, digest)
         if "landed_requested" in requests and (refused := derivation.landed_refused(self._port, agent)):
             self._answer_request(agent, refused, digest)
-        return self._first_row(agent, requests, waits, observed, digest)
-
-    def _choose_lane(
-        self: TaskActor, agent: dict[str, Any], waits: Mapping[str, str], observed: float, digest: str
-    ) -> _Choice | None:
-        """Write the first move the task's lane waits on whose fact holds, a holder's park or ask among them; the requests
-        `_carry_requests` reads and the session rows are not its own."""
-        # a dead wait is released at detection, before any release it would block
-        if "overdue" in waits and (released := self._drop_ended_waits(agent, digest)) is not None:
-            return _choice(released)
-        lane_rows = [fact for fact in waits if fact not in _REQUEST_ROWS and fact not in _SESSION_STAYS]
-        return self._first_row(agent, lane_rows, waits, observed, digest)
-
-    def _first_row(
-        self: TaskActor,
-        agent: dict[str, Any],
-        facts: list[str],
-        waits: Mapping[str, str],
-        observed: float,
-        digest: str,
-    ) -> _Choice | None:
-        for fact in facts:
-            if (choice := self._row(agent, fact, waits[fact], observed, digest)) is not None:
+        for fact in requests:
+            if (choice := self._carry(agent, fact, waits[fact], observed, digest)) is not None:
                 return choice
         return None
 
-    def _row(
+    def _carry(
         self: TaskActor, agent: dict[str, Any], fact: str, event: str, observed: float, digest: str
     ) -> _Choice | None:
-        """Write the move `fact`'s row makes when it holds. A move already tried on these facts (`digest`), or one the
-        board refuses, leaves the next row its turn: a Waiting task whose return to Review is refused still reaches
-        Ready, and a move skipped is tried again once the facts digest changes. A transient refusal ends the choice
-        instead: its facts are stale, so a later fact (a closed pull request's ask) must not win over the change that
-        raced it (an archive request)."""
-        name, roles = agent["id"], self._feed.roles
-        target = self._target(agent, fact, event)
+        """Write the move the pending request `fact` reads makes. A lane the operator chose is kept until the task's
+        facts next change."""
+        name = agent["id"]
+        target = self._moves.get((agent["state"], event))
         try:
             held, ask_fields = self._held(fact, agent)
         except Exception as error:
             return _choice(self._fault(agent, f"fact {fact}", error))
         if held is None:
             return None
-        evidence, comment = held
-        idle = (fact in ("deps_unresolved", "criteria_checked") and derivation.no_progress_ask(agent)) or (
-            fact == "pr_merged" and derivation.cleared_merge(self._port, agent)
-        )
-        if (
-            fact == "deps_unresolved"
-            and target
-            and roles.outranks(agent["state"], target)
-            and derivation.unanswered(agent)
-            and not idle
-        ):
-            return (
-                None  # the lane outranks the one the dependency leads to and its question is pending: a park drops it
-            )
         if fact == "move_requested":
             event = f"{event}:{derivation.requested_lane(self._port, agent)}"  # the edge's own id, in the lookup and the History
             target = self._moves.get((agent["state"], event))
         if target is None or (self._is_closed(target) and event != "ARCHIVE"):
             return _choice(self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target)))
-        if not idle and self._bars(name, agent["state"], target, event):
-            return None  # a parked question not yet answered outranks the wait: its answer derives the task again
-        mid_turn = self._memory.has(name, "turn_open") and not self._memory.has(name, "stuck")
-        if target == roles.attention and fact != "move_requested" and mid_turn:
-            return None  # the operator is asked once the holder's turn ends
-        if fact == "pr_ready" and target == agent["state"]:
-            return None  # the enqueue holds no lane and writes nothing: later rows run, and keep their tried mark
+        if self._bars(name, agent["state"], target, event):
+            return None
+        choice = self._move(agent, _Row(fact, event, target, *held, ask_fields, False), observed, digest)
+        if fact == "move_requested" and choice is _Choice.MOVED:
+            self._memory.keep(name, placed=[target])  # its facts are read at the first pass that finds it there
+        return choice
+
+    def _placing(self: TaskActor, agent: dict[str, Any]) -> list[Any]:
+        """The lane, a digest of the facts the lane order reads and the newest event's dispatch time: what `kept`
+        compares with the placement by hand."""
+        name = agent["id"]
+        request, seen = self._request(agent), self._port.session(name)
+        facts = (
+            _lint_record(agent),
+            agent.get("criteria"),
+            agent.get("start_criteria"),
+            [(each, self._cleared(each)) for each in agent["dependencies"]],
+            [(url, self._pull_state(url)) for url in agent["prs"]],
+            sorted(self._watching.heard.get(name, ())),
+            request.version if request and request.kind != "move" else None,
+            agent.get("ask"),
+            agent.get("stuck"),
+        )
+        dispatched = seen.at if seen and seen.event == derivation.SESSION_DISPATCHED else None
+        return [agent["state"], hashlib.sha1(repr(facts).encode(), usedforsecurity=False).hexdigest()[:16], dispatched]
+
+    def _choose_lane(
+        self: TaskActor, agent: dict[str, Any], waits: Mapping[str, str], observed: float, digest: str
+    ) -> _Choice | None:
+        """Move the task to the lane the fixed order picks (`pick_lane`), handing it the facts, the guards and the
+        verdict of the board's rules for entering Review."""
+        name, roles = agent["id"], self._feed.roles
+        # a dead wait is released at detection, before any release it would block
+        if (
+            "overdue" in waits
+            and not agent.get("frozen")
+            and (released := self._drop_ended_waits(agent, digest)) is not None
+        ):
+            return _choice(released)
+        placed = self._memory.of(name).get("placed")
+        now = self._placing(agent) if placed else ()
+        if placed == [agent["state"]]:
+            self._memory.keep(name, placed=(placed := now))
+        if kept(agent, placed, now):
+            return None
+        if placed:
+            self._memory.keep(name, placed=None)
+        unmet: list[Written] = []
+        reading = [""]
+
+        def holds(fact: str) -> tuple[tuple[Any, str], Mapping[str, Any]] | None:
+            reading[0] = fact
+            held, ask_fields = self._held(fact, agent)
+            return None if held is None else (held, ask_fields)
+
+        def barred(fact: str, target: str) -> bool:
+            if self._lifts_ask(agent, fact):
+                return False
+            # a lane that outranks the one a dependency leads to keeps its pending question: a park drops it
+            outranked = fact == "deps_unresolved" and roles.outranks(agent["state"], target)
+            if outranked and derivation.unanswered(agent):
+                return True
+            return self._bars(name, agent["state"], target, waits[fact])
+
+        try:
+            pick = pick_lane(
+                agent["state"],
+                waits,
+                roles,
+                turn_open=self._memory.has(name, "turn_open") and not self._memory.has(name, "stuck"),
+                holds=holds,
+                target_of=lambda fact: self._target(agent, fact, waits[fact]),
+                barred=barred,
+                review_passes=lambda fact, held: self._review_passes(agent, fact, held[0][1], unmet),
+            )
+        except Exception as error:
+            return _choice(self._fault(agent, f"fact {reading[0]}", error))
+        if pick is not None:
+            return self._take(agent, pick, waits[pick.fact], observed, digest)
+        if unmet and agent["state"] in (roles.working, roles.ready):  # a merged Ready task has no other way to close
+            return self._report_unmet(agent, unmet[0])
+        return None
+
+    def _review_passes(self: TaskActor, agent: dict[str, Any], fact: str, comment: str, unmet: list[Written]) -> bool:
+        """Whether the board's rules for entering Review pass the move `fact` makes; a rule's refusal goes in `unmet`.
+        Nothing is written. A judgement that refuses by no rule passes: the write meets it again and handles it."""
+        name = agent["id"]
+        dropped = derivation.stale(self._port, agent) if fact == "deps_done_with_pr" else {}
+        verdict = self._judged(name, {"status": self._feed.roles.review, **dropped}, comment, None)
+        if verdict.ok or verdict.transient or not verdict.lint:
+            return True
+        self._memory.keep(name, move_refused=True)  # a policy write derives the task again
+        unmet.append(verdict)
+        return False
+
+    def _report_unmet(self: TaskActor, agent: dict[str, Any], verdict: Written) -> _Choice | None:
+        """Tell the holder what the Review rules still miss; with no live session to tell, the task goes to Needs
+        attention with the reason."""
+        target = self._feed.roles.review
+        if self._tell_refusal(agent["id"], verdict.output):
+            return None
+        return _choice(self._fault_refused(agent, target, verdict))
+
+    def _lifts_ask(self: TaskActor, agent: dict[str, Any], fact: str) -> bool:
+        """Whether the move of `fact` lifts an ask of the actor's own."""
+        if fact == "pr_merged":
+            return derivation.cleared_merge(self._port, agent)
+        return fact in ("deps_unresolved", "criteria_checked") and derivation.no_progress_ask(agent)
+
+    def _take(
+        self: TaskActor, agent: dict[str, Any], pick: Pick, event: str, observed: float, digest: str
+    ) -> _Choice | None:
+        """Write the move the order picked, holding a release out of Waiting until there is room for its session."""
+        name, roles, fact, target = agent["id"], self._feed.roles, pick.fact, pick.target
+        if target is None or self._is_closed(target):
+            return _choice(self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target)))
+        (evidence, comment), ask_fields = pick.held
         released = target == roles.working and agent["state"] == roles.waiting
         reserved = released and fact not in _OWN_ENTRIES  # only this pass's own reservation is its to give back
         # kept waiting until its session starts: the scheduler, another process, counts the slot from that row
@@ -338,7 +411,8 @@ class DeriveMixin:
             return _Choice.ROOM
         if reserved:
             self._memory.keep(name, admitted=True)  # its slot is reserved: `_release` asks for none
-        choice = self._move(agent, _Row(fact, event, target, evidence, comment, ask_fields, idle), observed, digest)
+        row = _Row(fact, event, target, evidence, comment, ask_fields, self._lifts_ask(agent, fact))
+        choice = self._move(agent, row, observed, digest)
         if reserved and choice is not _Choice.MOVED:
             self._unreserve(name)
             self._stop_waiting(name, "resume")
@@ -377,7 +451,7 @@ class DeriveMixin:
         return held, {"stuck": agent["stuck"]} if agent.get("stuck") else {"ask": agent["ask"]}
 
     def _move(self: TaskActor, agent: dict[str, Any], row: _Row, observed: float, digest: str) -> _Choice | None:
-        """Try `row`'s move once on these facts: a row that keeps the lane writes no move."""
+        """Try `row`'s move once on these facts: a request that keeps the lane writes no move."""
         name, fact, target = agent["id"], row.fact, row.target
         sent = (agent["state"], row.event, row.evidence, digest)
         if self._was_tried(name, sent):
