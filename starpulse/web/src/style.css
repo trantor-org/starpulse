@@ -633,6 +633,9 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #kbm .tv :is(.dots, .lanebtn, .startbtn):focus-visible { outline: 1px solid var(--agent); outline-offset: 2px; }
 #kbm .tv :is(.mvmenu, .moremenu) { position: absolute; top: calc(100% + 5px); z-index: 12; box-sizing: border-box; min-width: calc(170px * var(--fs)); padding: 5px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--slate) 30%, transparent); border-radius: 8px; box-shadow: 0 14px 34px color-mix(in srgb, var(--shadow) 60%, transparent); }
 #kbm .tv .mvmenu { left: 0; } #kbm .tv .moremenu { right: 0; }
+/* the open menu holds the focus, and its button still draws the ring for it: the lit row marks the place inside */
+#kbm .tv :is(.mvmenu, .moremenu):focus { outline: none; }
+#kbm .tv .mv:has(> [role="menu"]:focus-visible) > :is(.dots, .lanebtn) { outline: 1px solid var(--agent); outline-offset: 2px; }
 #kbm .tv :is(.mvmenu, .moremenu)[hidden] { display: none; }
 #kbm .tv :is(.mvmenu, .moremenu) .lb { padding: 3px 10px; font-size: calc(10.5px * var(--fs)); color: var(--muted); }
 #kbm .tv [role=menuitem] { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 5px; font-size: calc(12px * var(--fs)); color: var(--ink-2); white-space: nowrap; cursor: pointer; }

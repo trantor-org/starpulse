@@ -38,14 +38,7 @@ def _one_line(text: str) -> str:
     return text
 
 
-def _option(text: str) -> str:
-    if ";" in text:
-        raise PydanticCustomError("option_separator", "must not hold `;`, which separates the options")
-    return _one_line(text)
-
-
 _Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_one_line)]
-_Option = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_option)]
 
 
 class OperatorAsk(TypedDict):
@@ -55,7 +48,7 @@ class OperatorAsk(TypedDict):
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # pydantic reads it off a TypedDict
     happened: _Line
     blocker: _Line
-    options: Annotated[list[_Option], Field(min_length=2, max_length=5)]
+    options: Annotated[list[_Line], Field(min_length=2, max_length=5)]
     question: _Line
 
 

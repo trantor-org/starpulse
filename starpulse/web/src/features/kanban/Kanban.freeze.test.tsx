@@ -44,7 +44,7 @@ const conflicted = (labels: string[]) =>
   });
 
 let host: HTMLDivElement, root: Root;
-let answer: () => Response;
+let answer: () => Response | Promise<Response>;
 const writes: unknown[] = [];
 const settle = () =>
   act(async () => {
@@ -72,8 +72,20 @@ const open = async (task: KanbanTask) => {
 const box = () => document.querySelector<HTMLElement>("#efa [role=alertdialog]");
 const modal = () => document.querySelector<HTMLElement>("#kbm [role=dialog]");
 const button = (text: string) => [...box()!.querySelectorAll("button")].find((b) => b.textContent === text)!;
+// from the body, so the document's listeners under the box hear whatever it lets through
 const key = (init: KeyboardEventInit) =>
-  act(async () => void dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })));
+  act(
+    async () =>
+      void document.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })),
+  );
+const editor = () => modal()!.querySelector<HTMLTextAreaElement>('textarea[data-field="description"]');
+const draft = (text: string) => {
+  act(() => modal()!.querySelector<HTMLElement>('[aria-label="Edit description"]')!.click());
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(editor(), text);
+    editor()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
 const type = (text: string) =>
   act(() => {
     const reason = box()!.querySelector("textarea")!;
@@ -142,17 +154,47 @@ describe("the freeze dialog", () => {
 
   it("takes Escape and Ctrl+Enter over an open section editor, whose text stays", async () => {
     await open(card("TASK-1", "ready"));
-    act(() => modal()!.querySelector<HTMLElement>('[aria-label="Edit description"]')!.click());
+    draft("half typed");
     askFreeze();
     await key({ key: "Escape" });
     expect(box()).toBeNull();
-    expect(modal()!.querySelector('textarea[data-field="description"]')).not.toBeNull();
+    expect(editor()!.value).toBe("half typed");
 
     askFreeze();
     type("hold");
     await key({ key: "Enter", ctrlKey: true });
     await settle();
+    expect(editor()!.value).toBe("half typed");
     expect(writes).toEqual([{ frozen: { reason: "hold" } }]);
+  });
+
+  it("keeps Escape and Ctrl+Enter from the editor under it while the freeze is in flight", async () => {
+    answer = () => new Promise<Response>(() => {});
+    await open(card("TASK-1", "ready"));
+    draft("half typed");
+    askFreeze();
+    type("hold");
+    await key({ key: "Enter", ctrlKey: true });
+
+    await key({ key: "Escape" });
+    await key({ key: "Enter", ctrlKey: true });
+
+    expect(box()).not.toBeNull();
+    expect(editor()!.value).toBe("half typed");
+    expect(writes).toEqual([{ frozen: { reason: "hold" } }]);
+  });
+
+  it("is modal: Tab and Shift+Tab go round its own controls", async () => {
+    await open(card("TASK-1", "ready"));
+    askFreeze();
+    type("hold");
+    const reason = box()!.querySelector("textarea");
+
+    expect(box()!.getAttribute("aria-modal")).toBe("true");
+    await key({ key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(button("Freeze"));
+    await key({ key: "Tab" });
+    expect(document.activeElement).toBe(reason);
   });
 
   it("has no part in Unfreeze, which is sent at once", async () => {

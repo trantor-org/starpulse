@@ -85,6 +85,31 @@ describe("Merge when ready", () => {
     expect(sent()[0].changes).toEqual({ labels: ["needs-review", "automerge"] });
   });
 
+  it("waits for a save that added a criterion to read it back", async () => {
+    let answer!: (response: Response) => void;
+    write.mockResolvedValue(new Response(JSON.stringify({ changed: ["acceptanceCriteria"] })));
+    // the read back of the task is held open, so it goes past stubWrites, which answers it at once
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      init?.method ? write(url, init) : new Promise<Response>((done) => (answer = done)),
+    );
+    show(inLane("review", { initialEditing: "acceptanceCriteria" }));
+    await click(one(".sec.on .add"));
+    const added = [...host.querySelectorAll<HTMLTextAreaElement>(".sec.on textarea")].at(-1)!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(added, "one more");
+      added.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    await click(one(".savebtn"));
+    await click(merge()!);
+    expect(write).toHaveBeenCalledTimes(1);
+
+    write.mockResolvedValue(new Response(JSON.stringify({ changed: ["labels"] })));
+    await act(async () => answer(new Response("{}", { status: 404 })));
+    await click(merge()!);
+    expect(write).toHaveBeenCalledTimes(2);
+  });
+
   it("is Review's alone: Ready starts a session in its place and every other lane has neither", () => {
     const action = () => words(".startbtn");
     show(inLane("review"));
@@ -130,18 +155,49 @@ describe("the Status pill", () => {
     const pill = one(".tvrail .lanebtn"),
       menu = one(".mvmenu");
 
+    const lit = () => document.getElementById(menu.getAttribute("aria-activedescendant")!);
+    const rows = () => menu.querySelectorAll("[role=menuitem]");
+
     expect(menu.hidden).toBe(true);
     press(pill, "ArrowDown");
     expect(menu.hidden).toBe(false);
     expect(menu.textContent).toContain("Move to");
+    expect(menu.getAttribute("aria-label")).toBe("Move to");
     expect(words(".mvmenu [role=menuitem] .g")).toEqual(["→", "⊘"]);
-    press(pill, "Escape");
+    expect(document.activeElement).toBe(menu);
+    expect(lit()).toBe(rows()[0]);
+    press(menu, "ArrowDown");
+    expect(lit()).toBe(rows()[1]);
+    press(menu, "Escape");
     expect(menu.hidden).toBe(true);
+    expect(document.activeElement).toBe(pill);
     expect(close).not.toHaveBeenCalled();
 
     press(pill, "ArrowDown");
-    press(pill, "Enter");
+    press(menu, "Enter");
     expect(move).toHaveBeenCalledExactlyOnceWith("in_progress");
+  });
+
+  it("closes an open menu alone on Escape while a section editor is open, keeping what was typed", async () => {
+    show({ initialEditing: "description" });
+    const editor = () => host.querySelector<HTMLTextAreaElement>('textarea[data-field="description"]');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(editor(), "half typed");
+      editor()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    for (const [button, menu] of [
+      [".dots", ".moremenu"],
+      [".tvrail .lanebtn", ".mvmenu"],
+    ]) {
+      await click(one(button));
+      press(document.activeElement as HTMLElement, "Escape");
+
+      expect(one(menu).hidden, menu).toBe(true);
+      expect(editor()?.value, menu).toBe("half typed");
+    }
+    press(document.activeElement as HTMLElement, "Escape");
+    expect(editor()).toBeNull();
   });
 
   it("closes its menu when the pointer goes down elsewhere", async () => {
