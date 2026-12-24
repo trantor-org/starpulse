@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::board;
 use crate::refusal::truthy;
-use crate::writes::to_text;
+use starpulse_engine::to_text;
 
 const CHANGED: &str = "(SELECT value FROM json_each(?1))";
 

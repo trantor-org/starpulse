@@ -35,7 +35,9 @@ GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: 
 GET /api/tasks/{id}/rows   {position, items}: the Task's row on the Board (machine `board`, a step per lane change, the first
                    `by` the Task's creator) and on each machine, each with its whole `trail` (steps name `by`, the actor, where
                    one was kept) and `finishedRounds`
-GET /api/tasks/{id}/moves  {items}: the verdict on each column the Task may move to, judged now
+GET /api/tasks/{id}/moves  {items}: the verdict on each column the Task may move to, judged now. Rules that ask about a
+                   pull request, another task, a link or the model and effort matrix are not checked, so `allowed: true` does not
+                   promise the write passes
 GET /api/tasks/{id}/spend  {items}: the Task's tokens by phase with peer norms; 501 on a server with no harness telemetry
 GET /api/tasks/{id}/record {task, rows, moves, spend, milestone, docs}: what a Task's open draws, read at once: the Detail, the
                    rows' `items` without the Board row, the moves' `items`, the spend's `items` (null where that read would

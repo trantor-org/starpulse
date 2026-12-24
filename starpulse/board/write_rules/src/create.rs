@@ -14,19 +14,18 @@ use uuid::Uuid;
 
 use crate::board::{self, Stored};
 use crate::criterion_rows;
-use crate::events::{self, declare_state, machine_id};
+use crate::event_log::EventLog;
 use crate::guard::{Config, Rules, Task, Verdict};
-use crate::history;
-use crate::machines::Machines;
+use crate::loaded::{Cache, loaded};
 use crate::refusal::{Invalid, truthy};
-use crate::store::{Cache, loaded};
 use crate::task_write::{TaskWrite, now};
-use crate::writes::{Stop, to_text};
+use starpulse_engine::outbox::queue;
 use starpulse_engine::time::stored;
+use starpulse_engine::{Stop, declare_state, machine_id, to_text};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct CreateTasks {
+pub struct CreateTasks {
     board: Config,
     /// The task keys' prefix, `<prefix>-N`.
     prefix: String,
@@ -88,7 +87,7 @@ struct NewTask {
 }
 
 /// The guard verdicts read before the batch, over the store as `stamp` left it.
-pub(crate) struct Judged {
+pub struct Judged {
     stamp: i64,
     verdicts: Vec<Option<(String, Verdict, Task)>>,
 }
@@ -177,7 +176,7 @@ fn verdict(
 
 impl CreateTasks {
     /// Judge each task that waits on no other of this write, under the key it takes if every one before it lands.
-    pub(crate) fn judge(&self, db: &Connection, cache: &mut Cache) -> Result<Judged, Stop> {
+    pub fn judge(&self, db: &Connection, cache: &mut Cache) -> Result<Judged, Stop> {
         let stamp = newest(db)?;
         let rules = loaded(db, cache)?.map_err(Stop::Malformed)?;
         let mut number: i64 = db
@@ -206,10 +205,10 @@ impl CreateTasks {
 
     /// File each task, answering per task `{task, again, unblocked}` or `{refused, ...}`. With `all_or_none`, a
     /// refused one rolls back every task of the write, whatever the others answer.
-    pub(crate) fn apply(
+    pub fn apply(
         &self,
         transaction: &Transaction,
-        machines: &mut Machines,
+        log: &mut dyn EventLog,
         cache: &mut Cache,
         judged: Option<Judged>,
     ) -> Result<Value, Stop> {
@@ -221,7 +220,7 @@ impl CreateTasks {
         let mut filing = Filing {
             write: self,
             transaction,
-            machines,
+            log,
             rules,
             stamp,
             filed: Vec::new(),
@@ -384,7 +383,7 @@ fn in_role(role: &str) -> String {
 struct Filing<'a> {
     write: &'a CreateTasks,
     transaction: &'a Transaction<'a>,
-    machines: &'a mut Machines,
+    log: &'a mut dyn EventLog,
     rules: Rc<Rules>,
     /// `Judged::stamp`: the store the verdicts were read over.
     stamp: Option<i64>,
@@ -737,14 +736,14 @@ impl Filing<'_> {
             ],
         )?;
         if item.lane.as_str() == self.write.working.as_deref().unwrap_or_default() {
-            events::restate_phase(db, self.machines, key)?;
+            self.log.restate_phase(db, key)?;
         }
         self.moved(item, key, now)?;
         Ok(())
     }
 
     /// Record the move into the lane the task is created in.
-    fn moved(&self, item: &NewTask, key: &str, at: f64) -> Result<(), Stop> {
+    fn moved(&mut self, item: &NewTask, key: &str, at: f64) -> Result<(), Stop> {
         let Some([actor, session, harness]) = &item.who else {
             return Ok(());
         };
@@ -770,16 +769,13 @@ impl Filing<'_> {
                 entry.insert(name.to_owned(), json!(value));
             }
         }
-        history::lane(
+        self.log.lane(
             self.transaction,
-            &format!("{key}@{}@{at:?}", item.lane),
-            key,
-            &item.lane,
+            (&format!("{key}@{}@{at:?}", item.lane), key, &item.lane),
             at,
-            Some(actor),
+            actor,
             item.logged.then_some(&entry),
-        )?;
-        Ok(())
+        )
     }
 }
 
@@ -953,7 +949,7 @@ fn edited(
 }
 
 /// Move the row `uuid` on by `events` versions, last changed at `at` by `by`, and give the version it reaches.
-pub(crate) fn touched(
+pub fn touched(
     db: &Connection,
     uuid: &str,
     events: i64,
@@ -979,7 +975,7 @@ pub(crate) fn depend(db: &Connection, uuid: &str, target: &str, n: i64) -> rusql
 }
 
 /// Restate `done` on the dependency rows of the task `uuid` and on those of the tasks waiting on it.
-pub(crate) fn mark_done(db: &Connection, uuid: &str) -> rusqlite::Result<()> {
+pub fn mark_done(db: &Connection, uuid: &str) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE task_dependencies SET done = NOT done WHERE (task_id = ?1 OR depends_on_task_id = ?1) AND done IS NOT \
          (SELECT t.archived_on IS NOT NULL OR EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id \
@@ -991,7 +987,7 @@ pub(crate) fn mark_done(db: &Connection, uuid: &str) -> rusqlite::Result<()> {
 
 /// Queue the change entry of a task write and, while a policy is on, the moment each of its `events` raises, each a
 /// `(version, type, payload)`; `changed` names the fields set and the other events.
-pub(crate) fn raise(
+pub fn raise(
     db: &Transaction,
     (depth, actor): (&str, &str),
     (key, uuid): (&str, &str),
@@ -1019,11 +1015,11 @@ pub(crate) fn raise(
             fields["depth"] = json!(depth);
         }
         let id = format!("moment:{}", Uuid::now_v7().simple());
-        events::queue(db, "task:moments", &id, &fields)?;
+        queue(db, "task:moments", &id, &fields)?;
     }
     let fields = json!({ "task": key, "writer": actor, "fields": changed, "version": version });
     let id = format!("task:changes:{}", Uuid::now_v7().simple());
-    events::queue(db, "task:changes", &id, &fields)?;
+    queue(db, "task:changes", &id, &fields)?;
     Ok(())
 }
 

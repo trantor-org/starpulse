@@ -5,7 +5,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::store;
+use crate::loaded::loaded;
 use crate::task_write::TaskWrite;
 use crate::writes::Stop;
 
@@ -31,7 +31,7 @@ fn writes(store: &str, writes: &[Judging]) -> Result<Value, String> {
     let mut held = None;
     let mut answered = Vec::new();
     for Judging { write, lanes } in writes {
-        let rules = store::loaded(&db, &mut held).map_err(failed)??;
+        let rules = loaded(&db, &mut held).map_err(failed)??;
         let judged = write.judge(&db, &rules).map_err(|stop| match stop {
             Stop::Malformed(reason) => reason,
             Stop::Invalid(invalid) => invalid.error,

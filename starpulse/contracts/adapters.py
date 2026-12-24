@@ -96,7 +96,9 @@ def _known(model: type[BaseModel], raw: dict[str, Any]) -> dict[str, Any]:
 class Verdict(_Contract):
     """What a guard says to one actor about a move: allowed, or the reason and skill of the rule that refuses it."""
 
-    allowed: bool = Field(description="False when a guard would refuse the move to this actor.")
+    allowed: bool = Field(
+        description="False when a guard would refuse the move to this actor. Rules that ask about a pull request, another task, a link or the model and effort matrix are not checked, so true does not promise the write passes."
+    )
     reason: str = Field(default="", description="What the refusing guard needs; empty when allowed.")
     skill: str = Field(default="", description="The skill that produces what the guard needs; empty when allowed.")
     warnings: tuple[RuleBreak, ...] = Field(
@@ -108,7 +110,9 @@ class Verdict(_Contract):
 class Move(_Contract):
     """The verdict on moving a task to one column: allowed, or guarded by a declared rule."""
 
-    allowed: bool = Field(description="False when a guard the board writer enforces would refuse the move.")
+    allowed: bool = Field(
+        description="False when a guard the board writer enforces would refuse the move. Rules that ask about a pull request, another task, a link or the model and effort matrix are not checked, so true does not promise the write passes."
+    )
     reason: str = Field(
         default="",
         description="What the refusing guard needs; empty when the move is allowed, but for the archived move, which says how an agent requests it.",

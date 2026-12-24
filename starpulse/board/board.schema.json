@@ -5,7 +5,7 @@
       "description": "The verdict on moving a task to one column: allowed, or guarded by a declared rule.",
       "properties": {
         "allowed": {
-          "description": "False when a guard the board writer enforces would refuse the move.",
+          "description": "False when a guard the board writer enforces would refuse the move. Rules that ask about a pull request, another task, a link or the model and effort matrix are not checked, so true does not promise the write passes.",
           "title": "Allowed",
           "type": "boolean"
         },
@@ -81,7 +81,7 @@
       "description": "What a guard says to one actor about a move: allowed, or the reason and skill of the rule that refuses it.",
       "properties": {
         "allowed": {
-          "description": "False when a guard would refuse the move to this actor.",
+          "description": "False when a guard would refuse the move to this actor. Rules that ask about a pull request, another task, a link or the model and effort matrix are not checked, so true does not promise the write passes.",
           "title": "Allowed",
           "type": "boolean"
         },

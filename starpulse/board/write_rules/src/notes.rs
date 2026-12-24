@@ -8,12 +8,12 @@ use serde_json::{Map, Value, json};
 use crate::board;
 use crate::create::{add_comment, raise, touched};
 use crate::task_write::now;
-use crate::writes::{Stop, to_text};
 use starpulse_engine::time::stored;
+use starpulse_engine::{Stop, to_text};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct CommentTask {
+pub struct CommentTask {
     /// The task's key or UUID.
     task: String,
     texts: Vec<String>,
@@ -26,7 +26,7 @@ pub(crate) struct CommentTask {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct RememberTask {
+pub struct RememberTask {
     task: String,
     /// The task's whole memory.
     memory: Map<String, Value>,
@@ -49,7 +49,7 @@ fn standing(db: &Transaction, task: &str) -> rusqlite::Result<Option<(String, St
 
 impl CommentTask {
     /// Add the comments to a task that is not archived.
-    pub(crate) fn apply(&self, db: &Transaction) -> Result<Value, Stop> {
+    pub fn apply(&self, db: &Transaction) -> Result<Value, Stop> {
         let Some((key, uuid, false)) = standing(db, &self.task)? else {
             return Ok(Value::Bool(false));
         };
@@ -74,7 +74,7 @@ impl CommentTask {
 
 impl RememberTask {
     /// Keep the memory in place of the one the row holds.
-    pub(crate) fn apply(&self, db: &Transaction) -> Result<Value, Stop> {
+    pub fn apply(&self, db: &Transaction) -> Result<Value, Stop> {
         let Some((key, uuid, _)) = standing(db, &self.task)? else {
             return Ok(Value::Bool(false));
         };

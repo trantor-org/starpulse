@@ -8,7 +8,7 @@ mod rows;
 pub mod time;
 
 pub use json::{cell, from_text, to_text};
-pub use rows::upsert;
+pub use rows::{declare_state, machine_id, upsert};
 
 use refusal::Invalid;
 use serde_json::Value;
