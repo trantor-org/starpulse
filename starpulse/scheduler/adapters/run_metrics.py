@@ -1,11 +1,12 @@
 """What each finished scheduler run drew, as the `starpulse_autopilot_run*` series on the server's `/metrics`.
 
-The loop counts a run and observes its duration and its peak CPU and memory, by tier, points and outcome. Under `serve`
-prometheus_client keeps them in multiprocess mode, so the Page API serves them from the files the loop's process writes.
-A task id is never a label.
+The loop counts a run and observes its duration and its peak CPU and memory, by tier, points and outcome, and its
+process serves them (`event_log.series`). A task id is never a label.
 """
 
-from prometheus_client import CollectorRegistry, Counter, Histogram
+from prometheus_client import Counter, Histogram
+
+from starpulse.event_log import series
 
 __all__ = ["RunMetrics"]
 
@@ -16,7 +17,7 @@ _PERCENT = (1, 2, 5, 10, 20, 40, 60, 80, 100)
 
 class RunMetrics:
     def __init__(self) -> None:
-        self.registry = registry = CollectorRegistry()
+        self.registry = registry = series.registry("runs")
         self._runs = Counter("starpulse_autopilot_runs", "Scheduler runs that ended.", _LABELS, registry=registry)
         self._seconds = Histogram(
             "starpulse_autopilot_run_seconds",

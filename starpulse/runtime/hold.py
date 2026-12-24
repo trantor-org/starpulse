@@ -4,6 +4,7 @@ A worker `serve` supervises also stops when its stdin pipe from `serve` closes, 
 `watch_supervisor` starts that watch as the process starts, so a worker still starting when `serve` dies ends too.
 """
 
+import argparse
 import gc
 import os
 import signal
@@ -13,9 +14,11 @@ import threading
 import time
 import traceback
 import uuid
-from collections.abc import Callable, Mapping, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from pathlib import Path
 
 from starpulse.event_log.wake import StopEvent
+lazy from starpulse.runtime.config_file import bridge_settings, discover
 
 #: Set in a supervised child's environment: its stdin is a pipe from `serve`.
 SUPERVISED_ENV = "STARPULSE_SUPERVISED"
@@ -55,6 +58,9 @@ GITHUB_FD_ENV = "STARPULSE_GITHUB_FD"
 
 #: As `GITHUB_FD_ENV`, for the socket `serve` holds for the `github-listen` child.
 GITHUB_LISTEN_FD_ENV = "STARPULSE_GITHUB_LISTEN_FD"
+
+#: As `GITHUB_FD_ENV`, for the socket `serve` holds for the `contexts` child's `/metrics`.
+CONTEXTS_METRICS_FD_ENV = "STARPULSE_CONTEXTS_METRICS_FD"
 
 #: Set to a descriptor number in the Page API child a replacing `serve` starts beside the old one: the child writes a byte
 #: to it when it is about to serve, and `serve` ends the old child on that byte (`announce_ready`).
@@ -226,6 +232,29 @@ def log_stacks_after(seconds: float) -> None:
     timer.name = "rehearse-stacks"
     timer.daemon = True
     timer.start()
+
+
+def count_in_memory(argv: Sequence[str]) -> None:
+    """Take the shared metrics directory from a `contexts` or `pulls` worker that serves its own `/metrics`, as a
+    `[bridge] contexts_metrics_port` says both do. It runs before anything imports prometheus_client, which reads the
+    directory once, and in the child, since the `serve` of a release without the port hands the directory on."""
+    if list(argv[:1]) not in (["contexts"], ["pulls"]) or REHEARSE_ENV in os.environ:
+        return
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("--config", type=Path)
+    try:
+        bridge = bridge_settings(discover(parser.parse_known_args(argv[1:])[0].config))
+    except OSError, ValueError:
+        return  # the worker's own load reports it
+    if bridge.contexts_metrics_port:
+        count_in_own_memory()
+
+
+def count_in_own_memory() -> None:
+    """Have this process, which serves its own `/metrics`, count in its memory, with no `_created` series, as the shared
+    files serve none. Before anything imports prometheus_client."""
+    os.environ.pop("PROMETHEUS_MULTIPROC_DIR", None)
+    os.environ["PROMETHEUS_DISABLE_CREATED_SERIES"] = "true"
 
 
 def watch_supervisor() -> None:

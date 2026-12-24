@@ -360,7 +360,19 @@ class BridgeFile(_Table):
             "The port of the `github-listen` child `serve` then supervises while the `github` adapter is enabled, on that "
             "adapter's `host`: it verifies each delivery at `/ingest/github` and holds it in the `intake` stream while "
             "every worker is stopped for a migrate. A reload keeps it running until what it runs on changes. Point "
-            "GitHub's webhook at this port. Unset starts none."
+            "GitHub's webhook at this port. The child serves its own counts on its `/metrics`, not the Page API. "
+            "Unset starts none."
+        ),
+    )
+    contexts_metrics_port: int | None = Field(
+        default=None,
+        ge=1,
+        le=65535,
+        description=(
+            "The port the `contexts` child serves what it counts on, at `/metrics` on the intake receiver's host, else "
+            "loopback. With it set, the `contexts` and `pulls` children count in their own memory: `pulls` serves its "
+            "series on the intake receiver, and the Page API's `/metrics` holds neither's. Point Prometheus at both. "
+            "Unset, both count into files the Page API serves."
         ),
     )
 

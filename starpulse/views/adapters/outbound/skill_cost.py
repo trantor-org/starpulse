@@ -2,17 +2,19 @@
 `starpulse_skill_tasks_total{kind,size,skill}`: the agent seconds charged to each skill machine within a task's kind and
 size, and the tasks that entered it. The session totals ride beside them: `starpulse_activity_calls_total{activity}`,
 the main thread's calls per activity, and `starpulse_session_first_request_tokens`, a histogram of the prompt each
-session's first main request held. The session ledger adds what each fold gains (`signal_folds.counting`); under `serve`
-prometheus_client keeps them in multiprocess mode, so the Page API serves them on `/metrics`. Labels are the board's declared kinds, sizes and skill
+session's first main request held. The session ledger adds what each fold gains (`signal_folds.counting`), and the
+folding process serves them (`event_log.series`). Labels are the board's declared kinds, sizes and skill
 machines and the activity names only, so the series count stays bounded."""
 
 from collections.abc import Mapping
 
-from prometheus_client import CollectorRegistry, Counter, Histogram, generate_latest
+from prometheus_client import Counter, Histogram, generate_latest
+
+from starpulse.event_log import series
 
 __all__ = ["add", "add_session", "exposition"]
 
-_registry = CollectorRegistry()
+_registry = series.registry("skill_cost")
 _LABELS = ["kind", "size", "skill"]
 _seconds = Counter(
     "starpulse_skill_agent_seconds_total",

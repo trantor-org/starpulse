@@ -6,15 +6,16 @@ rows a crash left, under message ids by which the stream drops a copy published 
 once the stream took it.
 """
 
-from prometheus_client import CollectorRegistry, Histogram
+from prometheus_client import Histogram
 
+from starpulse.event_log import series
 from starpulse.event_log.tables import event_outbox
 
 #: The newest row's id: it names a row that a number cannot, since an emptied outbox numbers from the start again.
 NEWEST = f"(SELECT event_id FROM {event_outbox.name} ORDER BY seq DESC LIMIT 1)"
-#: Commit-to-ack seconds of each event the writer published, recorded by the worker the writer hands them to; under
-#: `serve` prometheus_client keeps them in multiprocess mode, so the Page API serves every child's (`outbox_metrics`).
-registry = CollectorRegistry()
+#: Commit-to-ack seconds of each event the writer published, recorded by the worker the writer hands them to, which
+#: serves them (`series`).
+registry = series.registry("outbox")
 LATENCY = Histogram(
     "starpulse_event_outbox_publish_seconds",
     "Seconds from an event's commit to the stream's ack",

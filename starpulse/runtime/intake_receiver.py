@@ -20,6 +20,7 @@ from typing import Any
 
 from starpulse.board.adapters.native import NativeBoard
 from starpulse.bridge.intake import Intake
+from starpulse.event_log import series
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
@@ -35,7 +36,6 @@ from starpulse.github.adapters.outbound.pull_store import last_standing
 from starpulse.github.adapters.outbound.rest import Client, Reply, connect, connect_client
 from starpulse.github.ports.events import Ingest, Links
 from starpulse.harness.adapters.inbound import claude_code
-from starpulse.harness.adapters.outbound import step_seconds
 from starpulse.intake import core, otel
 from starpulse.intake.port import Adapter, Halted
 from starpulse.pulls.adapters.outbound.pulls import PullStore
@@ -53,7 +53,7 @@ from starpulse.runs.adapters.inbound.producer_intake import (
 from starpulse.runtime import buckets
 from starpulse.runtime.listen import bound_to
 from starpulse.runtime.pull_labels import pull_labeller
-from starpulse.views.adapters.outbound import worker_metrics
+from starpulse.views.adapters.outbound.process_metrics import process_gauges
 
 __all__ = ["start"]
 
@@ -190,12 +190,10 @@ def _serve(
     NATS server does not answer."""
     host, port = config.receiver_address
     url = buckets.url(config)
-    routes, exposition = None, str
+    routes = None
     if config.claude_code:
         export, end = publisher(url, config.analytics.eval_attribute)
         routes = claude_code.configured(config, events, export, end, buckets.state(config), turn_end)
-        # the fold in the `contexts` child counts the step series: they are read from the files `serve`'s children share
-        exposition = worker_metrics.metrics_of(only=worker_metrics.families(step_seconds.exposition().decode()))
     adapters: list[Adapter] = [*_producers(config, events, machines or {})]
     bucket = None
     if config.github:
@@ -210,7 +208,7 @@ def _serve(
             port=port,
             listening=listening,
             routes=routes,
-            exposition=exposition,
+            exposition=_counted,
         )
     except BaseException:  # `open_receiver` tries again, and each try opens a bucket of its own
         if bucket:
@@ -219,6 +217,12 @@ def _serve(
     stop.listen(running.stop)
     if config.github:
         _redeliver(config)
+
+
+def _counted() -> str:
+    # what the `pulls` worker counts in its own memory, its intake series aside, which the receiver renders itself
+    own = series.exposition(skip=("intake",))
+    return own and own + process_gauges()
 
 
 def _producers(config: Any, events: EventLog, machines: Mapping[str, dict]) -> list[ProducerIntake]:

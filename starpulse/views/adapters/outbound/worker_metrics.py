@@ -1,4 +1,5 @@
-"""The series the `serve` processes count with prometheus_client, served on the Page API's `/metrics`.
+"""The series the `serve` processes without a `/metrics` of their own count with prometheus_client, served on the Page
+API's `/metrics`. A child with its own endpoint counts in its memory instead (`event_log.series`).
 
 `serve` gives every process it starts one directory (`ENV`, prometheus_client's `PROMETHEUS_MULTIPROC_DIR`), so each
 counter, histogram and gauge lives in files there and a scrape sums them over every process, one that exited included
@@ -10,9 +11,8 @@ A scrape first folds the files of exited processes into one file per kind (pid 0
 processes replaced. Their per-process gauges (`gauge_all`, only `process_threads`, which each endpoint renders from its
 own registry) are deleted.
 
-A family another endpoint serves, or this process renders from its own registry, is left out: `skip` names them, and
-that endpoint takes its own from the same files with `only`. With no directory, as under a bare `starpulse worker api`,
-nothing is served.
+A family this process renders from its own registry is left out: `skip` names them. With no directory, as under a bare
+`starpulse worker api`, nothing is served.
 """
 
 import fcntl
@@ -71,9 +71,9 @@ def _fold(path: Path) -> None:
 
 
 class _Kept(Collector):
-    def __init__(self, path: str, skip: frozenset[str], only: frozenset[str] | None) -> None:
+    def __init__(self, path: str, skip: frozenset[str], gauges: bool) -> None:
         self._path, self._files = Path(path), MultiProcessCollector(None, path)
-        self._skip, self._only = skip, only
+        self._skip, self._gauges = skip, gauges
 
     def collect(self):  # noqa: ANN201 - prometheus_client's own collector type
         # one scrape at a time, over every process: a read beside a fold would count a value twice, or miss its file
@@ -82,9 +82,7 @@ class _Kept(Collector):
             _fold(self._path)
             collected = self._files.collect()
         return [
-            family
-            for family in collected
-            if family.name not in self._skip and (self._only is None or family.name in self._only)
+            family for family in collected if family.name not in self._skip and (self._gauges or family.type != "gauge")
         ]
 
 
@@ -94,11 +92,11 @@ def families(*texts: str) -> set[str]:
     return {family.name for text in texts for family in text_string_to_metric_families(text)}
 
 
-def metrics_of(skip: Iterable[str] = (), *, only: Iterable[str] | None = None) -> Callable[[], str]:
-    """The text of every family the `serve` processes counted but `skip`, or of the `only` ones; empty without the
-    directory."""
+def metrics_of(skip: Iterable[str] = (), *, gauges: bool = True) -> Callable[[], str]:
+    """The text of every family the `serve` processes counted into the files but `skip`, gauges left out with `gauges`
+    false; empty without the directory."""
     if not (path := os.environ.get(ENV)):
         return lambda: ""
     registry = CollectorRegistry(auto_describe=False)
-    registry.register(_Kept(path, frozenset(skip), None if only is None else frozenset(only)))
+    registry.register(_Kept(path, frozenset(skip), gauges))
     return lambda: generate_latest(registry).decode()

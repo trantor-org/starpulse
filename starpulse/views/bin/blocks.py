@@ -55,6 +55,9 @@ class ApiConfig(Protocol):
     alert_owner_prefix: str | None
     faro_url: str | None
 
+    @property
+    def contexts_metrics_address(self) -> tuple[str, int] | None: ...
+
     def session_harness(self) -> SessionHarness: ...
 
     def session_harnesses(self) -> Mapping[str, SessionHarness]: ...

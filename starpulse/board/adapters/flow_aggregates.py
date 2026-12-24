@@ -23,9 +23,9 @@ with no budget.
 `starpulse_harness_active_no_event_seconds` is the seconds
 since the last lane move, work event or OTel record of each working task whose harness reads `active` or whose holder a
 running shell keeps busy; it ages with no entry, so the log keeps the last activity and `no_event_exposition` counts it
-at scrape. The `contexts` worker runs `start`; under `serve` prometheus_client keeps the counters in multiprocess mode, and
-the last activity in the `state` bucket, so the Page API serves both on `/metrics`. A replaced worker's counts stay in
-its multiprocess file, and the replacement's durable readers take the entries appended while none ran.
+at scrape. The `contexts` worker runs `start` and serves the counters (`event_log.series`); it keeps the
+last activity in the `state` bucket, so the Page API serves that gauge on `/metrics`. A replacement worker's counts start
+at 0, and its durable readers take the entries appended while none ran.
 """
 
 import logging
@@ -37,13 +37,13 @@ from dataclasses import dataclass, field
 from itertools import product
 from typing import Any, get_args
 
-from prometheus_client import CollectorRegistry, Counter, Histogram
+from prometheus_client import Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.alert_owner_metrics import escape_label
 from starpulse.board.adapters.holder_idle import waiting
 from starpulse.contracts.classification import TIMED_PHASES, Kind, Size, TaskType
-from starpulse.event_log import events, kept, lane_events, readers, session_activity, session_tasks
+from starpulse.event_log import events, kept, lane_events, readers, series, session_activity, session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.stream import Unavailable
@@ -201,7 +201,7 @@ class FlowAggregates:
         self._tables: dict[str, Table] = tables({**sessions, **machines})
         self._names = [name for name in machines if name in self._tables]
         board = machines.get(BOARD, {"states": (), "transitions": ()})
-        self.registry = CollectorRegistry()
+        self.registry = series.registry("flow_aggregates")
         moves = Counter(TRANSITIONS_METRIC, TRANSITIONS_HELP, ["flow", "from", "to"], registry=self.registry)
         done_types = Counter(DONE_METRIC, DONE_HELP, ["type"], registry=self.registry)
         lane_hist = Histogram(
@@ -218,8 +218,8 @@ class FlowAggregates:
             buckets=PHASE_BOUNDS_S,
             registry=self.registry,
         )
-        for series in product(TIMED_PHASES, map(str, get_args(Size)), _SEEDED_EFFORTS, models):
-            self._phase_hist.labels(*series)
+        for seeded in product(TIMED_PHASES, map(str, get_args(Size)), _SEEDED_EFFORTS, models):
+            self._phase_hist.labels(*seeded)
         self._split_hist = Histogram(
             PHASE_TIME_METRIC,
             PHASE_TIME_HELP,

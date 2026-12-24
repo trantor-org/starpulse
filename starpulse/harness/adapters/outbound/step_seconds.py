@@ -1,8 +1,8 @@
 """Step timings and model-request totals as Prometheus series, so the event store keeps no telemetry of its own.
 
 The seconds a `request`, `tool` or `hook` signal took are observed in `starpulse_step_seconds{harness,kind}` as the
-fold consumes the signal; the intake receiver serves them at `/metrics` for Prometheus to scrape, under `serve` from the
-multiprocess files its children share. A `tool` signal's seconds are
+fold consumes the signal; the folding process serves them for Prometheus to scrape (`event_log.series`).
+A `tool` signal's seconds are
 also observed in `starpulse_command_seconds{harness,command}`, `command` being the declared tool it called
 (`[project.tools]`) or the configured command it ran (`[analytics] commands`), else its tool's name, an MCP tool's
 server alone. The signal itself,
@@ -18,9 +18,10 @@ A session close whose fold cannot be written is counted in `starpulse_signals_dr
 from collections.abc import Iterable
 from typing import Any
 
-from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, Summary, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, Summary, generate_latest
 
 from starpulse.contracts.signals import Signal
+from starpulse.event_log import series
 from starpulse.history.adapters.outbound import skill_cases
 
 __all__ = ["CONTENT_TYPE", "dropped", "exposition", "observe", "unassigned"]
@@ -29,7 +30,7 @@ CONTENT_TYPE = CONTENT_TYPE_LATEST
 STEP_KINDS = frozenset({"request", "tool", "hook"})
 BUCKETS = (0.1, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300)
 
-_registry = CollectorRegistry()
+_registry = series.registry("steps")
 _step_seconds = Histogram(
     "starpulse_step_seconds",
     "Seconds a model request, tool call or hook run took, by harness and kind",

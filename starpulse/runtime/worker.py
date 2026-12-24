@@ -26,10 +26,10 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.event_log.writer import client
 from starpulse.runtime.listen import listen_options
 from starpulse.runtime.memory import watch
-lazy from starpulse.runtime import event_stream, serve_events
+lazy from starpulse.runtime import event_stream, metrics_listen, serve_events
 lazy from starpulse.runtime.config import REHEARSE_ENV, rehearsing
 lazy from starpulse.runtime.contexts import REHEARSED_CONTEXTS, contexts_of
-lazy from starpulse.runtime.hold import BOOT_ENV, RESTARTED_ENV
+lazy from starpulse.runtime.hold import BOOT_ENV, CONTEXTS_METRICS_FD_ENV, RESTARTED_ENV
 lazy from starpulse.runtime.readiness import readiness
 lazy from starpulse.runtime.supervisor import worker_commands
 
@@ -166,10 +166,15 @@ def main(argv: list[str] | None = None) -> None:
         try:
             config = load(path)
             names = contexts_of(config)
+            stop, go = StopEvent(), go_event(os.environ)
+            address = config.contexts_metrics_address
+            answering = address and metrics_listen.start(address, stop, CONTEXTS_METRICS_FD_ENV, go)
             run_contexts(
-                config, path, names, StopEvent(), child=args.context,
-                go=go_event(os.environ), prepared=lambda: announce_ready(os.environ),
+                config, path, names, stop, child=args.context,
+                go=go, prepared=lambda: announce_ready(os.environ),
             )  # fmt: skip
+            if answering:
+                answering.join()  # a scrape accepted before the stop gets its answer
         except (OSError, ValueError) as exc:
             parser.exit(1, f"{path}: {exc}\n")
         # A reload waits for this process to exit, and interpreter shutdown would first collect its whole heap (2 s, over half

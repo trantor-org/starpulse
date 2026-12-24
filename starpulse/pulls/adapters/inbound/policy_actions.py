@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from prometheus_client import CollectorRegistry, Counter, generate_latest
+from prometheus_client import Counter, generate_latest
 from sqlalchemy import select
 
 from starpulse.board.adapters.milestone_machine import TASKLESS
@@ -24,7 +24,7 @@ from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import TASK_ACTOR, Written, chain_depth, chained
 from starpulse.contracts.pull_urls import pull_url
-from starpulse.event_log import events, moments
+from starpulse.event_log import events, moments, series
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.read_model import ReadModel
@@ -101,7 +101,7 @@ class PolicyActions:
         self._revision = kept(log)
         self._on_lock = threading.Lock()
         self._on: tuple[tuple[Any, ...], list[PolicyVersion]] | None = None
-        self.registry = CollectorRegistry()
+        self.registry = series.registry("policy_actions")
         self._counted = Counter(
             ACTIONS_METRIC,
             "Actions the task actor took for a policy binding, by outcome.",

@@ -47,7 +47,6 @@ from starpulse.event_log.readmodel.adopt_latest import adopt_stored
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
-from starpulse.harness.adapters.outbound import step_seconds
 from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.intake.catalog import CATALOG
 from starpulse.intake.configured import Adapters
@@ -157,16 +156,13 @@ def adopt_stored_rows(log: EventLog) -> None:
         logger.warning("the latest bucket is unreachable: the stored harness rows stay", exc_info=True)
 
 
-def worker_series() -> Callable[[], str]:
-    """What every `serve` process counted, the intake's receivers and consumers included, but the families this process
-    renders itself or a receiver serves on its own `/metrics` (Claude Code's step and model series)."""
+def worker_series(config: ApiConfig) -> Callable[[], str]:
+    """What the `serve` processes counted into the shared files, but the families this process renders itself. A worker
+    that serves its own `/metrics` counts nothing there, and no gauge there is then current: one a worker of an earlier
+    release left would otherwise be served beside its replacement's."""
     return worker_metrics.metrics_of(
-        worker_metrics.families(
-            process_gauges(),
-            request_durations.exposition(),
-            write_durations.exposition(),
-            step_seconds.exposition().decode(),
-        )
+        worker_metrics.families(process_gauges(), request_durations.exposition(), write_durations.exposition()),
+        gauges=config.contexts_metrics_address is None,
     )
 
 
@@ -349,7 +345,7 @@ def serve_page(
             base / str(config.board["machine"]) if "machine" in config.board else None,
         ),
         scrape_cache_s=SCRAPE_CACHE_S,
-        worker_metrics=worker_series(),
+        worker_metrics=worker_series(config),
         alert_owner_metrics=lambda: alert_owner_exposition(
             feed.scheduled_tasks(),
             config.alert_owner_prefix,

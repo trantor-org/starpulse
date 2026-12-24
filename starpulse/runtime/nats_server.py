@@ -19,10 +19,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import zipfile
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -111,6 +109,8 @@ class Bridge:
     """The loopback port of the `mcp-listen` child that holds sessions' listen streams; None starts none."""
     github_listen_port: int | None = None
     """The port of the `github-listen` child that holds GitHub's deliveries through a migrate hold; None starts none."""
+    contexts_metrics_port: int | None = None
+    """The port the `contexts` child serves its own series on; None leaves them to the Page API."""
 
 
 def asset_name(system: str, machine: str) -> str:
@@ -225,32 +225,6 @@ def runs_on(command: Sequence[str]) -> str:
     config_file = os.environ.get(CONFIG_ENV)
     read = Path(config_file).read_bytes() if config_file and Path(config_file).is_file() else b""
     return hashlib.sha256(json.dumps([VERSION, *command[1:]]).encode() + read).hexdigest()
-
-
-@contextmanager
-def reachable(port: int, store_dir: Path) -> Iterator[None]:
-    """Hold a `nats-server` on `port` for the block: the one already listening (`serve`'s), else one this starts on
-    `store_dir` and stops after, for a run (`starpulse migrate`) that needs the stream before `serve` is up."""
-    if listening(port):
-        yield
-        return
-    store_dir.mkdir(parents=True, exist_ok=True)
-    config_file = os.environ.get(CONFIG_ENV)
-    child = subprocess.Popen(  # the server itself, so stopping the child stops it on every platform
-        server_command(ensure_binary(), port, store_dir, Path(config_file) if config_file else None),
-        stdin=subprocess.DEVNULL,
-        preexec_fn=_die_with_parent if sys.platform == "linux" else None,
-    )
-    try:
-        deadline = time.monotonic() + _SETTLE_S * 5
-        while not listening(port):
-            if child.poll() is not None or time.monotonic() > deadline:
-                raise BridgeError(f"no nats-server answered on port {port}")
-            time.sleep(0.1)  # adr-exempt: retry
-        yield
-    finally:
-        child.terminate()
-        child.wait()
 
 
 def listening(port: int) -> bool:

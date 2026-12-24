@@ -4,14 +4,16 @@ The receiver and the consumers run in one process, so one registry holds both; a
 Prometheus reads as a counter reset. Consumer lag is `bridge.metrics.ConsumerLag`'s, read from the server.
 """
 
-from prometheus_client import CollectorRegistry, Counter, generate_latest
+from prometheus_client import Counter, generate_latest
+
+from starpulse.event_log import series
 
 __all__ = ["Metrics"]
 
 
 class Metrics:
     def __init__(self) -> None:
-        self._registry = CollectorRegistry()
+        self._registry = series.registry("intake")
         self._requests = Counter(
             "starpulse_intake_requests",
             "POSTs to an adapter's route, by verdict",

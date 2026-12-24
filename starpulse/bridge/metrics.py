@@ -1,8 +1,7 @@
 """The bridge's series: the messages it published and the ones a consumer gave up on, both counted, and the consumers' lag.
 
-The bridge runs in the `contexts` child and the Page API serves `/metrics`: under `serve` prometheus_client keeps the
-counters in multiprocess mode, which the Page API sums. The consumers' lag is read at each scrape, so the bridge answers it
-over the Page API's request (`bridge.requests`).
+The bridge runs in the `contexts` child, which serves the counters (`event_log.series`). The consumers' lag is
+read at each scrape of the Page API's `/metrics`, so the bridge answers it over that request (`bridge.requests`).
 """
 
 import json
@@ -13,6 +12,7 @@ from typing import Protocol
 from prometheus_client import CollectorRegistry, Counter, generate_latest
 from prometheus_client.core import GaugeMetricFamily
 
+from starpulse.event_log import series
 from starpulse.event_log.stream import Lag, Unavailable
 
 logger = logging.getLogger(__name__)
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 class Published:
     def __init__(self) -> None:
-        self._registry = CollectorRegistry()
+        self._registry = series.registry("bridge_published")
         self._counter = Counter(
             "starpulse_bridge_published",
             "Messages the bridge published to NATS, by subject entity and event",
@@ -51,7 +51,7 @@ class GivenUp:
             "starpulse_bridge_given_up",
             "Messages a consumer failed until its last delivery, so it never handles them",
             ["stream", "consumer"],
-            registry=CollectorRegistry(),
+            registry=series.registry("bridge_given_up"),
         )
 
     def count(self, advisory: bytes) -> None:
