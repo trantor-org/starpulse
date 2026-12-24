@@ -53,11 +53,12 @@ when the fact holds; the actor reads the work a merged task still has (its Modif
 `starpulse_task_actor_refusals_total`, `starpulse_task_actor_latency_seconds`, `starpulse_task_actor_projection_seconds`,
 `starpulse_task_actor_handoff_seconds`, `starpulse_task_merge_move_seconds`, `starpulse_task_park_release_seconds`, `starpulse_task_receipt_done_seconds`, `starpulse_task_actor_pin_held`,
 `starpulse_task_actor_recovery_finished` and `starpulse_task_actor_merged_review_waiting`.
-The board-flow series carry no task id: `starpulse_board_{lane_moves,created,followups,started,completed,reopens,sendbacks}_total{lane,type,kind,size}`
+The board-flow series carry no task id: `starpulse_board_{lane_moves,created,followups,started,completed,reopens}_total`
+and `starpulse_board_sendbacks_total{lane}`
 count each lane move when it is appended (`started` counts a task's first entry into In Progress, `completed` counts each entry into Done, `reopens` Done back to an open lane,
-`sendbacks` Review back to work or Ready), `starpulse_board_{cycle,merge_latency,working,lead}_seconds{type,kind,size}`
+`sendbacks` Review back to work or Ready, by the lane entered), `starpulse_board_{cycle,merge_latency,working,lead}_seconds`
 are histograms observed at each entry into Done (first In Progress, last Review entry, time In Progress, and first lane entry to
-Done), and `starpulse_board_open_tasks{lane,held_by_person,dependency_gated}`, `starpulse_board_waiting_depth_tasks{depth}`,
+Done), all served at 0 before the first event, and `starpulse_board_open_tasks{lane,held_by_person,dependency_gated}`, `starpulse_board_waiting_depth_tasks{depth}`,
 `starpulse_board_waiting_depth_max`, `starpulse_board_stale_waiting_tasks` and `starpulse_board_open_asks` (open tasks holding an operator ask) count the open board at the scrape. The counters carry on across a worker replacement.
 `starpulse_task_phase_seconds{phase,kind,size,effort,model}` is a histogram observed once when a task reaches Done: the
 seconds it held the working lane since its last Done in each phase of the `[board] phase_machine` (`implement`, `qa`,

@@ -7,8 +7,7 @@ call (a tool in `SHELLS`) is its leading command, such as `bin/<script>`, `make 
 `gh <group> <verb>` or `ssh <host>`, with `SHELL_READ` and `SHELL_SEARCH` for a file read or a search and `SHELL_OTHER`
 for a command that is not a name.
 
-The names resolve on first read, so importing a `starpulse.sessions` submodule runs nothing here and testmon
-records only the tests that read them.
+The names resolve on first read, so importing a `starpulse.sessions` submodule runs nothing here.
 """
 
 import importlib
