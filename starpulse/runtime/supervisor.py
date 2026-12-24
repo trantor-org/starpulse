@@ -46,6 +46,7 @@ from starpulse.runtime.hold import (
     supervised_env,
 )
 from starpulse.runtime.memory import memory_reader
+from starpulse.runtime.nats_server import CHILD as NATS
 
 logger = logging.getLogger(__name__)
 
@@ -615,12 +616,16 @@ class Supervisor:
         self._execute()
 
     def _end(self, running: Mapping[str, Any]) -> None:
-        """Terminate each child's process and kill one still running `grace` seconds after, or its `_LEAST_GRACE_S`."""
-        for proc in running.values():
-            proc.terminate()
-        asked = time.monotonic()
-        for name, proc in running.items():
-            self._reap([proc], asked + max(self._grace, _LEAST_GRACE_S.get(name, 0.0)))
+        """Terminate each child's process and kill one still running `grace` seconds after, or its `_LEAST_GRACE_S`; the
+        writer and then the NATS server last, since the others write through them and a write one of them has in flight
+        waits out the whole grace once they are gone."""
+        last = ("writer", NATS)
+        for group in ([name for name in running if name not in last], *([name] for name in last if name in running)):
+            for name in group:
+                running[name].terminate()
+            asked = time.monotonic()
+            for name in group:
+                self._reap([running[name]], asked + max(self._grace, _LEAST_GRACE_S.get(name, 0.0)))
 
     @staticmethod
     def _reap(running: list[Any], deadline: float) -> None:

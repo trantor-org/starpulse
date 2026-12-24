@@ -26,6 +26,7 @@ from fastapi import Depends, FastAPI
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.convertors import PathConvertor, register_url_convertor
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
@@ -359,6 +360,11 @@ class _Traced:
 
             try:
                 await self.app(scope, receive, answering)
+            except Exception as crash:
+                # Starlette sends a crash's 500 outside this span. A pool timeout keeps no status: it is the timeout.
+                if "computed" not in marks and not isinstance(crash, PoolTimeout):
+                    span.set_attribute("http.response.status_code", 500)
+                raise
             finally:  # a write that fails on a closed socket is the slow one most worth the span
                 ran, computed, ended = marks.get("ran"), marks.get("computed"), time.time_ns()
                 for phase, began, finished in (
