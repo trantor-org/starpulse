@@ -3,6 +3,7 @@
 import functools
 import json
 import os
+import ssl
 import time
 import urllib.parse
 import uuid
@@ -114,13 +115,22 @@ def auth(base: str, environ: Mapping[str, str] = os.environ) -> dict[str, str]:
     return {**named, "Authorization": f"Bearer {base.token}"} if isinstance(base, Server) and base.token else named
 
 
+@functools.cache
+def _tls() -> ssl.SSLContext:
+    """One TLS context for every GET: building one reads the whole trust store, which `httpx2` does on each request."""
+    return httpx2.create_ssl_context()
+
+
 def _open_get(url: str, headers: Mapping[str, str], timeout: float) -> httpx2.Response:
     """The response to a GET, sent once more when the server closed the connection before any byte (an empty reply, as
     a restart does to a request it had taken); a second empty reply, and any other failure, raises."""
+    get = functools.partial(
+        httpx2.request, "GET", url, headers=headers, timeout=timeout, follow_redirects=True, verify=_tls()
+    )
     try:
-        return httpx2.request("GET", url, headers=headers, timeout=timeout, follow_redirects=True)
+        return get()
     except httpx2.RemoteProtocolError, httpx2.ReadError:  # a closed connection; a refused one is neither
-        return httpx2.request("GET", url, headers=headers, timeout=timeout, follow_redirects=True)
+        return get()
 
 
 def get(base: str, path: str, timeout: float = 10.0) -> tuple[int, Any]:
