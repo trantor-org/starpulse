@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from starpulse.sessions.adapters.outbound.claude_code_notify import resume_with
+from starpulse.sessions.identity import conversation
 from starpulse.sessions.ports.harness import RunningSession, SessionHarness
 from starpulse.sessions.ports.notify import Registration
 
@@ -15,8 +16,8 @@ class HarnessRestarts:
     harness: SessionHarness
     command: Sequence[str]
 
-    def running(self, holder: str) -> RunningSession | None:
-        return self.harness.running_session(holder)
+    def running(self, holder: str, continuation: str) -> RunningSession | None:
+        return next(filter(None, map(self.harness.running_session, conversation(holder, continuation))), None)
 
     def stop(self, session: RunningSession) -> None:
         self.harness.stop(session)

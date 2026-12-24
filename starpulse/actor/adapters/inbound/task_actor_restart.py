@@ -58,7 +58,7 @@ class RestartMixin:
             agent = self._feed.task(name, lean=True)
         if agent is None or agent.get("assignee") != holder:
             return True
-        running = sessions.running(holder)
+        running = sessions.running(holder, self._feed.continuation(name))
         if running is None:
             if not self._under_restart(name):  # one cut short after its stop is resumed by its start bound
                 self._not_restarted(name, holder, f"session {holder} is not running")
@@ -77,7 +77,8 @@ class RestartMixin:
             start_requests.keep_checkpoint(state, name, None)
             logger.warning("task actor: %s is not restarted, its checkpoint was not written: %s", name, written.output)
             return not written.transient
-        running = sessions.running(holder)  # it may have turned busy or ended while the checkpoint was written
+        # it may have turned busy or ended while the checkpoint was written
+        running = sessions.running(holder, self._feed.continuation(name))
         if running is None or running.busy:
             why = f"not idle: {running.busy}" if running else "not running"
             self._not_restarted(name, holder, f"session {holder} is {why}")  # an end heard from here on is a loss

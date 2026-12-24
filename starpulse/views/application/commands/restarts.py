@@ -55,9 +55,9 @@ def _held(task: str, feed: BoardFeed) -> tuple[Mapping[str, Any], str]:
     return agent, holder
 
 
-def _idle(task: str, holder: str, sessions: SessionRestarts) -> RunningSession:
-    """The running session of `holder`, which can be cut off now; raises its refusal."""
-    if (running := sessions.running(holder)) is None:
+def _idle(task: str, holder: str, sessions: SessionRestarts, feed: BoardFeed) -> RunningSession:
+    """The running session of `holder`'s conversation, which can be cut off now; raises its refusal."""
+    if (running := sessions.running(holder, feed.continuation(task))) is None:
         raise HolderNotRunning(task=task, session=holder).refused()
     if running.busy:
         raise HolderBusy(task=task, session=holder, busy=running.busy).refused()
@@ -89,11 +89,12 @@ def restart_task(
     with _restarting(task, holder):
         if asked is not None and asked(holder):
             raise HolderRestarting(task=task, session=holder).refused()
-        running = _idle(task, holder, sessions)
+        running = _idle(task, holder, sessions, feed)
         checkpoint, text = checkpoint_comment(agent["state"], record())
         comment(holder, text)
         try:
-            running = _idle(task, holder, sessions)  # it may have turned busy or ended while the checkpoint was written
+            # it may have turned busy or ended while the checkpoint was written
+            running = _idle(task, holder, sessions, feed)
         except Refusal as refusal:
             comment(holder, f"Not restarted: {refusal.model.error}")
             raise
@@ -130,6 +131,6 @@ def ask_restart(
     with _restarting(task, holder):  # held until the ask is recorded, so the older route cannot start between
         if asked(holder):
             raise HolderRestarting(task=task, session=holder).refused()
-        _idle(task, holder, sessions)
+        _idle(task, holder, sessions, feed)
         if not ask(holder, task):
             raise HolderRestarting(task=task, session=holder).refused()
