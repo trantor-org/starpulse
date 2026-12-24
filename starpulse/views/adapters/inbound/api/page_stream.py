@@ -8,7 +8,9 @@ and the sessions soon leave none to read with on a cleartext port.
   `session` (each as it stands, then each whose state changes); 410 `REREAD` when the position is no longer held.
 """
 
+from collections.abc import Callable
 from functools import partial
+from typing import TYPE_CHECKING
 
 from starlette.requests import Request
 from starlette.responses import Response
@@ -22,23 +24,35 @@ from starpulse.views.adapters.inbound.api.answering import on_worker, query, sea
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 from starpulse.views.application.commands.guard import checked_query
 
+if TYPE_CHECKING:  # annotation only
+    from starpulse.views.adapters.inbound.api.routing import Api
 
-def changes(request: Request) -> Response:
+
+def followed(
+    request: Request,
+    changes_from: Callable[[Api, int], Callable[[int, str, dict], bytes | None]],
+    session: Callable[[dict], str],
+) -> Response:
+    """The one stream a page follows, its Task changes past `from` sent as `changes_from` renders them and each session
+    as `session` does."""
     api = seams(request)
     asked = checked_query(StreamRequest, query(request))
-    of_tasks = TaskStreamRequest.model_validate({"from": asked.from_})
     return api.streams.combined(
         request,
         asked.from_,
         board.rendered_health,
-        tasks.changes_of(api, of_tasks),
-        sessions.rendered,
+        changes_from(api, asked.from_),
+        session,
         partial(sessions.rows, api, None) if asked.sessions else None,
     )
 
 
+def _changes_from(api: Api, position: int) -> Callable[[int, str, dict], bytes | None]:
+    return tasks.changes_of(api, TaskStreamRequest.model_validate({"from": position}))
+
+
 async def stream(request: Request) -> Response:
-    return await on_worker(request, lambda: changes(request))
+    return await on_worker(request, lambda: followed(request, _changes_from, sessions.rendered))
 
 
 def routes(_api: object) -> list[ApiRoute]:

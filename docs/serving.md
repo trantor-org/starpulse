@@ -397,8 +397,8 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 ### Version 1
 
 `/api/v1` is served beside the unversioned routes and listed in the same document. It holds `GET /api/v1/board`, `/doctor`, `/health`,
-`/harnesses`, `/sessions`, `/scheduler`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves` and `/spend`, `/docs`,
-`/milestones`, `/machines`, `/policies` and `/jobs`, one record of each of those last five by id or name,
+`/harnesses`, `/sessions`, `/scheduler`, `/stream`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves`, `/spend` and
+`/record`, `/docs`, `/milestones`, `/machines`, `/policies` and `/jobs`, one record of each of those last five by id or name,
 `GET /api/v1/machines/{name}/rows`, `POST /api/v1/tasks`, `PATCH /api/v1/tasks/{id}`, `POST /api/v1/tasks:batchCreate` and
 `:batchUpdate`, `/api/v1/harnesses`, `/api/v1/admin`
 and `/api/v1/admin/adapters/{name}`, `DELETE /api/v1/tasks/{id}`, and `POST /api/v1/incidents` and
@@ -406,7 +406,12 @@ and `/api/v1/admin/adapters/{name}`, `DELETE /api/v1/tasks/{id}`, and `POST /api
 milestone; the other resources are under `/api` only. It follows
 [Google's AIPs](https://google.aip.dev/), with named exceptions. Where it differs from the unversioned route:
 
-- `board` answers `{taskPrefix, roles}`, with no `views`.
+- `board` answers `{taskPrefix, roles, views}`, each view's paths under `/api/v1` and the values its list always sends
+  as one `filter` string, left out when it sends none.
+- `stream` takes `from` and `sessions` as `/api/stream` does; its `task` is what the `tasks` stream below sends and its
+  `session` is in the `sessions` shape below.
+- `tasks/{id}/record` answers `{task, rows, moves, spend, milestone, docs}` as the unversioned record does, `task` being
+  the `FULL` view.
 - `harnesses` names `runEfforts`, carries an `etag` over its tiers and harnesses, and is changed by `PATCH`.
 - `admin` and `admin/adapters/{name}` are changed by `PATCH`, which takes the body the unversioned `PUT` takes and answers the
   whole record with an `etag`: over every setting but `pauses`, and over the adapter's `enabled` and `settings`.
@@ -418,7 +423,11 @@ milestone; the other resources are under `/api` only. It follows
   filter names it. `stream=true` takes the same filter, and also sends the change that takes a session it sent out of the filter.
 - `scheduler` names `sampledOn`.
 - A task's `id` is its UUID, beside its `key`; a link is that record's UUID (`milestoneId`, `followsId`, a dependency's
-  `taskId`, an incident's `parkedIds`), and times end in `On` (`createdOn`, `updatedOn`, `completedOn`).
+  `taskId`, an incident's `parkedIds`), and times end in `On` (`createdOn`, `updatedOn`, `completedOn`). A link to
+  another task also carries its key (`followsKey`, a dependency's `taskKey`, an incident's `parkedKeys`), and a
+  dependency its `taskTitle` and `taskState`.
+- A task carries `timeBudget`, the seconds its kind and size are meant to take in the working lane, null where the board
+  sets none.
 - `tasks/{id}` takes a UUID or key, an archived task's too, and `view`: `FULL` (default) or `BASIC`. `BASIC` is the list
   shape; `FULL` adds the text, checklists, comments, links, `stateTimes`, `planRevisions`, sessions and incident.
 - `tasks:batchCreate` and `tasks:batchUpdate` take `{requests, requestId}`, at most 25 requests, and answer `{tasks}`

@@ -243,6 +243,9 @@ def _card_dependencies(shape: Shape) -> str:
         "question": "NULL",
         "source": "dependency.source",
         "taskId": "dependency.uuid",
+        "taskKey": "dependency.value",
+        "taskTitle": "dependency.title",
+        "taskState": "dependency.lane",
         "done": """json(CASE WHEN dependency."done" THEN 'true' ELSE 'false' END)""",
     }
 
@@ -252,7 +255,8 @@ def _card_dependencies(shape: Shape) -> str:
     item = "json_object(" + ", ".join(f"{_q(key)}, {part(name, sub)}" for key, name, sub in shape) + ")"
     rows = (
         f'SELECT target."key" AS "value", {_column("uuid", "target")} AS "uuid", d."n" AS "n", d."dependency_kind" AS "kind", '
-        f'd."source" AS "source", d."met" AS "done", d."id" AS "link" '
+        f'd."source" AS "source", d."met" AS "done", d."id" AS "link", {_column("title", "target")} AS "title", '
+        f"""coalesce({_key_of(_column("state_id", "target"))}, '') AS "lane" """
         f'FROM "{task_waits.name}" AS d JOIN {_T} AS target ON target."id" = d."depends_on_task_id" '
         f'WHERE d."task_id" = {_column("uuid")}'
     )

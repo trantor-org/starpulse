@@ -44,10 +44,10 @@ SUMMARY_FIELDS = _fields(
 ) + (("follows", "followsKey", None),)  # null when unset: the Task's `follows` card field answers an empty string
 #: A Task's `BASIC` view under `/api/v1` (`contracts.api.dto.v1_tasks.TaskSummaryV1`).
 V1_FIELDS = _fields(
-    "id=uuid key title state previousLane assignee milestoneId tier type size followsId source model effort labels "
-    "dependencies createdOn=created enteredOn=entered updatedOn=updatedAt workable awaiting frozen startCriteria "
-    "pauseReason rel=relV1 stateTime completedOn=completeTime archivedOn=archiveTime etag",
-    dependencies=_fields("kind taskId criterion question source done"),
+    "id=uuid key title state previousLane assignee milestoneId tier type size followsId followsKey timeBudget source "
+    "model effort labels dependencies createdOn=created enteredOn=entered updatedOn=updatedAt workable awaiting frozen "
+    "startCriteria pauseReason rel=relV1 stateTime completedOn=completeTime archivedOn=archiveTime etag",
+    dependencies=_fields("kind taskId taskKey taskTitle taskState criterion question source done"),
     frozen=_fields("by at reason"),
     awaiting=_fields("event pr"),
 )

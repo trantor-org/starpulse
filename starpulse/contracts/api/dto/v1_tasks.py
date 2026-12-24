@@ -38,6 +38,17 @@ class DependencyV1(_Api):
 
     kind: Literal["TASK", "INCIDENT", "OPERATOR"]
     taskId: UUID | None = None
+    taskKey: str | None = Field(
+        None, description="The key of the task `taskId` names; null when it names none.", json_schema_extra=_SET
+    )
+    taskTitle: str | None = Field(
+        None,
+        description="The title of that task, an archived one's too; null when it names none.",
+        json_schema_extra=_SET,
+    )
+    taskState: str | None = Field(
+        None, description="The lane of that task, as its own `state`; null when it names none.", json_schema_extra=_SET
+    )
     criterion: int | None = Field(None, description="The one acceptance criterion waited on; null for the whole task.")
     question: str | None = None
     source: str | None = None
@@ -64,6 +75,15 @@ class TaskSummaryV1(_Api):
     type: str
     size: int | None
     followsId: UUID | None = Field(..., json_schema_extra=_SET)
+    followsKey: str | None = Field(
+        ..., description="The key of the task `followsId` names; null for none.", json_schema_extra=_SET
+    )
+    timeBudget: float | None = Field(
+        ...,
+        description="Seconds a task of its kind and size is meant to take in the working lane; null when the board sets "
+        "none.",
+        json_schema_extra=_SET,
+    )
     source: str
     model: str | None
     effort: str | None
@@ -120,6 +140,9 @@ class IncidentV1(_Api):
     failingPull: bool
     fixPulls: list[str]
     parkedIds: list[UUID]
+    parkedKeys: list[str] = Field(
+        ..., description="The keys of the tasks `parkedIds` names, in its order.", json_schema_extra=_SET
+    )
 
 
 class TaskOwnedRelV1(_Api):

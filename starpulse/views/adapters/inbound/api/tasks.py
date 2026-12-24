@@ -234,18 +234,21 @@ def record(request: Request) -> TaskRecordRead:
     with api.feed.pinned_rows():
         task = _detail(api, name)
         key = api.feed.lane_of(name)[0]
-        milestone = _milestone(api, task.milestone)
-        body, status = spend_response(api.services.telemetry, key, api.clock())
-        return TaskRecordRead.model_validate(
-            {
-                "task": task,
-                "rows": trail_rows(key, api.feed),
-                "moves": move_rows(api.feed.moves_of(key)),
-                "spend": from_json(body)["spend"] if status == 200 else None,
-                "milestone": milestone,
-                "docs": _docs(api, [*(milestone.specs if milestone else []), *task.documentation]),
-            }
-        )
+        return TaskRecordRead.model_validate({"task": task} | beside_task(api, key, task.milestone, task.documentation))
+
+
+def beside_task(api: Api, key: str, milestone: str | None, documentation: list[str]) -> dict[str, Any]:
+    """What a task's record holds beside the task keyed `key`, which names `milestone` (a key or UUID) and
+    `documentation`; a member its own read would refuse is empty."""
+    held = _milestone(api, milestone)
+    body, status = spend_response(api.services.telemetry, key, api.clock())
+    return {
+        "rows": trail_rows(key, api.feed),
+        "moves": move_rows(api.feed.moves_of(key)),
+        "spend": from_json(body)["spend"] if status == 200 else None,
+        "milestone": held,
+        "docs": _docs(api, [*(held.specs if held else []), *documentation]),
+    }
 
 
 def _milestone(api: Api, name: str | None) -> TaskRecordMilestone | None:

@@ -91,10 +91,12 @@ class TaskViews:
             key, record = card["key"], records[card["key"]]
             incident = None
             if held := incidents.get(key):
+                stored = [each["key"] for each in held["parked"] if each["key"] in uuids]
                 incident = {name: held[name] for name in ("source", "finders", "topic", "failingPull")} | {
                     "openedOn": held["openedAt"],
                     "fixPulls": fixes.get(key, []),
-                    "parkedIds": [uuids[each["key"]] for each in held["parked"] if each["key"] in uuids],
+                    "parkedIds": [uuids[task] for task in stored],
+                    "parkedKeys": stored,
                 }
             fields = owned_fields(record)
             owned = TaskOwnedV1.model_validate(
