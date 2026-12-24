@@ -287,6 +287,12 @@ describe("the Admin view's Autopilot card", () => {
     expect(host.querySelector(".ap-ses, .inflight a")).toBeNull();
   });
 
+  it("leaves a slot held for a start not yet running out of the sessions in flight", async () => {
+    await draw({ dimensions: dims({ sessions: 3 }) });
+
+    expect(q(".inflight")?.textContent).toBe("2 running");
+  });
+
   it("counts the listed sessions when the server serves no Sessions dimension", async () => {
     await draw({ dimensions: dims().filter((d) => d.name !== "sessions") });
 
@@ -294,7 +300,11 @@ describe("the Admin view's Autopilot card", () => {
   });
 
   it("reads paused with the count of sessions still running, dims the meters and starts nothing", async () => {
-    await draw({ enabled: false, dimensions: dims({ sessions: 3 }) });
+    await draw({
+      enabled: false,
+      dimensions: dims({ sessions: 3 }),
+      sessionsByHarness: { ...BY_HARNESS, "claude-code": { use: 3, limit: 3 } },
+    });
 
     expect(q(SWITCH)?.getAttribute("aria-checked")).toBe("false");
     expect(q(".ap.off")).not.toBeNull();

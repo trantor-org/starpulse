@@ -112,16 +112,9 @@ class Runtime:
         gate = {r.name: r for r in self.loop.readings()} if self.loop is not None and readings else {}
         dimensions = []
         for reading in readings:
-            if reading.name == "sessions" and self.loop is not None:
-                row = by.get(selected, {"use": 0.0, "limit": self.policy.session_limit(selected)})
-                dimensions.append({"name": "sessions", "use": row["use"], "limit": row["limit"]})
-            elif reading.name == "sessions":
-                dimensions.append(
-                    {"name": "sessions", "use": reading.use, "limit": self.policy.session_limit(selected)}
-                )
-            else:
-                judged = gate.get(reading.name, reading)
-                dimensions.append({"name": reading.name, "use": judged.use, "limit": reading.limit})
+            judged = gate.get(reading.name, reading)
+            limit = self.policy.session_limit(selected) if reading.name == "sessions" else reading.limit
+            dimensions.append({"name": reading.name, "use": judged.use, "limit": limit})
         body: dict[str, Any] = {
             "enabled": self.toggle.get(),
             "harness": selected,

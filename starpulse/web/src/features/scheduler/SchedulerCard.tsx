@@ -308,7 +308,12 @@ export function SchedulerCard({
     );
   }
   const { on, dimensions, inFlight, next, harness, pauses, fullAccounts } = current;
-  const running = dimensions.find((d) => d.name === "sessions")?.used ?? inFlight?.length ?? 0;
+  // the Sessions dimension also counts slots held for starts not yet running
+  const running =
+    current.sessionsByHarness[harness]?.use ??
+    dimensions.find((d) => d.name === "sessions")?.used ??
+    inFlight?.length ??
+    0;
   const selectedPause = pauses.find((p) => p.harness === harness);
   const selectedLabel = labelOf(harness, harnesses);
   return (
