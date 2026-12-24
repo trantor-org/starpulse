@@ -820,7 +820,7 @@ def session_tools(
     service: Mapping[str, str] = os.environ,
     served: Callable[[str], None] = lambda fingerprint: None,
     reads: Reads | None = None,
-    retell: Callable[[str], None] = lambda fingerprint: None,
+    retell: Callable[[str, str], None] = lambda fingerprint, session: None,
     *,
     document: Callable[[], Mapping[str, Any]],
 ) -> LaneTools:
@@ -828,10 +828,10 @@ def session_tools(
     exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
     `served` is told the fingerprint of every tool the service can serve (any caller's, whatever its lane) once the board's
     API document is read, so a change to it is a change a session started before must restart to see. `retell` is told
-    that fingerprint to have every listening session list its tools again: at the first read of a board after a caller was
-    served the stopgap, and after a declared tool moved the caller's task to another lane. `reads` holds what
-    the server's other sessions already read, the task prefix, that document and the tools built from it; the lane and the
-    checkout are the caller's own, read for it alone."""
+    that fingerprint and a session to list its tools again: every listening session (none named) at the first read of a
+    board after a caller was served the stopgap, and the caller's own after a declared tool moved its task to another
+    lane (every one for a caller that names no session). `reads` holds what the server's other sessions already read, the task prefix, that document and the tools built
+    from it; the lane and the checkout are the caller's own, read for it alone."""
     reads = reads or Reads()
     if caller.worktree and not _is_checkout(caller.worktree):
         caller = caller._replace(worktree=None)
@@ -856,8 +856,8 @@ def session_tools(
         served(served_fingerprint(api, board))
         return api
 
-    def list_again() -> None:
-        retell(served_fingerprint(reads.once("document", read_document), board))
+    def list_again(session: str = "") -> None:
+        retell(served_fingerprint(reads.once("document", read_document), board), session)
 
     if reads.cut_off.is_set():
         list_again()
@@ -896,14 +896,14 @@ def session_tools(
         project=partial(agent_commands.load_project, root) if root else Project,
         api_names=lambda: (tool.name for tool in built(True, False)),
         etag=etag_in,
-        announce=list_again,
+        announce=partial(list_again, caller.session),
     )
 
 
 def mcp_app(
     document: Callable[[], Mapping[str, Any]],
     served: Callable[[str], None] = lambda fingerprint: None,
-    retell: Callable[[str], None] = lambda fingerprint: None,
+    retell: Callable[[str, str], None] = lambda fingerprint, session: None,
     activation: Callable[[], Hashable] | None = None,
 ) -> StarletteWithLifespan:
     """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of

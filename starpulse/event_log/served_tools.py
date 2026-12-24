@@ -55,17 +55,22 @@ def _asked(port: int, method: str, path: str, body: dict[str, str] | None = None
         connection.close()
 
 
-def tell(port: int, current: str) -> None:
-    """Tell the `mcp-listen` child on `port` the fingerprint of the tools now served, which it notifies its streams of."""
-    if not _asked(port, "POST", "/tools", {"fingerprint": current}):
+def tell(port: int, current: str, session: str = "") -> None:
+    """Tell the `mcp-listen` child on `port` the fingerprint of the tools now served, which it notifies its streams of; a
+    `session` has it notify that session's streams alone, whatever the fingerprint."""
+    body = {"fingerprint": current} | ({"session": session} if session else {})
+    if not _asked(port, "POST", "/tools", body):
         logger.warning("mcp-listen on port %d was not told of the served tools", port)
 
 
-def retell(port: int, current: str) -> None:
-    """Tell the child the `current` tools again, though they did not change, which it notifies its streams of: a session
-    that listed the tools while the board could not be read, or before its task moved to another lane, holds a list the
-    unchanged fingerprint never replaces. The child tells only a change, so it is told one and then `current`, and ends
-    told of `current`."""
+def retell(port: int, current: str, session: str = "") -> None:
+    """Tell the child the `current` tools again, though they did not change: a session that listed the tools while the
+    board could not be read, or before its task moved to another lane, holds a list the unchanged fingerprint never
+    replaces. A moved task is its `session`'s alone, as every stream told lists the tools again. With none, every stream
+    is told: the child tells only a change, so it is told one and then `current`, and ends told of `current`."""
+    if session:
+        tell(port, current, session)
+        return
     tell(port, "")
     tell(port, current)
 

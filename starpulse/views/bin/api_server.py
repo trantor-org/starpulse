@@ -311,7 +311,7 @@ def serve_page(
         """The served OpenAPI document, which the agent sessions' tools are built from."""
         return json.loads(app.fastapi.rendered().body)
 
-    retell = partial(served_tools.retell, listen_port) if listen_port else lambda current: None
+    retell = partial(served_tools.retell, listen_port) if listen_port else lambda current, session: None
     mcp = mcp_app(document, served, retell, partial(log.signal_version, BOARD_ACTIVATIONS))
     app = page_app(feed, snapshots, static, store, board, services, mcp=mcp)
     gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it
