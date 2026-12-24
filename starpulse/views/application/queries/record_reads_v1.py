@@ -22,6 +22,7 @@ from starpulse.contracts.api.dto.v1_records import (
 )
 from starpulse.contracts.filters import Term
 from starpulse.event_log.machine_store import MachineStore
+from starpulse.event_log.store.machine_registry import active_versions
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion
 from starpulse.views.application.queries.list_filter import list_filter, matches, scoped
 from starpulse.views.application.queries.page_tokens import NAMED, NUMBERED, following_of, page_place, page_token
@@ -100,20 +101,23 @@ class Machines:
         retired: bool,
     ) -> None:
         self.active: Documents = dict(store.active_definitions()) if store else {}
+        #: Each stored machine's etag, its version's hash: the active one, or a retired one's last.
+        self.etags: dict[str, str] = dict(store.read(active_versions)) if store else {}
         self.held = held_machines(self.active, feed.machines, documents)
         found = store.retired_definitions() if store and retired else {}
-        self.retired = {name: document for name, document in found.items() if name not in self.held}
+        self.retired = {name: document for name, (_, document) in found.items() if name not in self.held}
+        self.etags |= {name: found[name][0] for name in self.retired}
 
     def _known(self, name: str) -> Documents:
         return {**self.active, name: self.retired[name]} if name in self.retired else self.held[name]
 
     def row(self, name: str) -> MachineRow:
-        return machine_row(name, self._known(name))
+        return machine_row(name, self._known(name), self.etags.get(name))
 
     def retired_record(self, name: str) -> MachineRecord:
         known = self._known(name)
         geometry = {"ledger": machine_ledger(known[name])}
-        return MachineRecord.model_validate(shaped(name, known) | {"geometry": geometry})
+        return MachineRecord.model_validate(shaped(name, known) | {"etag": self.etags[name], "geometry": geometry})
 
 
 def machines_listed(
@@ -134,7 +138,8 @@ def machines_listed(
 
 def _policies(found: Collection[PolicyVersion], registry: PolicyRegistry) -> list[PolicyV1]:
     enabled = registry.enabled_adapters() if found else set()
-    return [PolicyV1.model_validate(registry.shown(each, enabled)) for each in found]
+    # a version hashes what a caller can edit, so it is the etag
+    return [PolicyV1.model_validate(registry.shown(each, enabled) | {"etag": each.version}) for each in found]
 
 
 def list_policies(asked: RecordsRequestV1, registry: PolicyRegistry | None) -> PoliciesV1:
@@ -155,8 +160,6 @@ def list_policies(asked: RecordsRequestV1, registry: PolicyRegistry | None) -> P
 
 def one_policy(ref: str, registry: PolicyRegistry | None) -> PolicyV1:
     """The policy `ref` names by name or id, its last version where it is archived; a 404 for none."""
-    if registry:
-        for read in (registry.governing, registry.retired):
-            if found := next((each for each in read() if ref in (each.document["name"], each.id)), None):
-                return _policies([found], registry)[0]
+    if registry and (found := registry.find(ref)):
+        return _policies([found[0]], registry)[0]
     raise NotHere(noun="policy", ref=ref).refused()

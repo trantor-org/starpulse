@@ -4,13 +4,14 @@ in `On`, and each list's records under the resource's name."""
 from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import AliasChoices, AwareDatetime, Field
+from pydantic import AliasChoices, AwareDatetime, ConfigDict, Field, JsonValue, StrictBool
+from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.adapters import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.api.dto.cue import Cue
 from starpulse.contracts.api.dto.dag import Domain, JobFacts, JobPhase
-from starpulse.contracts.api.dto.machine_definition import MachineRecord
+from starpulse.contracts.api.dto.machine_definition import MachineLink, MachineNext, MachineRecord, MachineType
 from starpulse.contracts.api.dto.pages import MachineRow
 from starpulse.contracts.api.dto.policy_definition import (
     ClosePullRequestsAction,
@@ -133,6 +134,61 @@ class PolicyV1(_Api):
     missing: list[str] | None = None
     bindings: list[BindingV1]
     version: str
+    etag: str = Field(description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
+
+
+class BindingWriteV1(BindingV1):
+    """A `BindingV1` as a request sends it: a misspelt field is refused."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class PolicyCreateV1(_Request):
+    """`POST /api/v1/policies`: the whole policy."""
+
+    name: Text
+    on: StrictBool
+    requires: list[Text] | None = None
+    bindings: list[BindingWriteV1]
+
+
+#: A field an answer holds and a PATCH ignores, so a record read can be sent back.
+_Ignored = Annotated[JsonValue, Field(exclude=True, json_schema_extra={"readOnly": True})]
+
+
+class PolicyPatchV1(_Request):
+    """`PATCH /api/v1/policies/{name}`: the fields that change, each replacing the whole field. An edit that sends no
+    `etag` overwrites a change made since the policy was read."""
+
+    etag: str | None = Field(None, description="The etag the caller read; 409 ABORTED when the policy changed since.")
+    name: Text | SkipJsonSchema[None] = None
+    on: StrictBool | SkipJsonSchema[None] = None
+    requires: list[Text] | None = None
+    bindings: list[BindingWriteV1] | SkipJsonSchema[None] = None
+    id: _Ignored = None
+    version: _Ignored = None
+    missing: _Ignored = None
+
+
+class MachinePatchV1(_Request):
+    """`PATCH /api/v1/machines/{name}`: the fields that change, each replacing the whole field, over the `etag` read."""
+
+    etag: str = Field(description="The etag the caller read; 409 ABORTED when the machine changed since.")
+    name: str | SkipJsonSchema[None] = None
+    type: MachineType | SkipJsonSchema[None] = None
+    source: str | SkipJsonSchema[None] = None
+    states: list[dict[str, JsonValue]] | SkipJsonSchema[None] = None
+    transitions: list[dict[str, JsonValue]] | SkipJsonSchema[None] = None
+    writers: list[dict[str, JsonValue]] | SkipJsonSchema[None] = None
+    launches: list[dict[str, JsonValue]] | SkipJsonSchema[None] = None
+    parents: list[MachineLink] | SkipJsonSchema[None] = None
+    children: list[MachineLink] | SkipJsonSchema[None] = None
+    layout: dict[str, JsonValue] | SkipJsonSchema[None] = None
+    next: MachineNext | None = None
+    skill: _Ignored = None
+    starMap: _Ignored = None
+    hash: _Ignored = None
+    geometry: _Ignored = None
 
 
 def _renamed(was: str, name: str) -> Any:
