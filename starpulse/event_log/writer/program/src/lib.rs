@@ -4,7 +4,7 @@
 #![cfg(unix)]
 
 use starpulse_board::{
-    board, create, guard, links, loaded, milestones, notes, pattern, save, task_write,
+    board, create, edit, guard, links, loaded, milestones, notes, pattern, save, task_write,
 };
 use starpulse_engine::refusal;
 use starpulse_harness::harness;

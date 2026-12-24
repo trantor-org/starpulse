@@ -23,7 +23,7 @@ pub struct Config {
     pub(crate) statuses: HashMap<String, String>,
     pub(crate) done: Option<String>,
     types: Vec<String>,
-    waiting: Option<String>,
+    pub(crate) waiting: Option<String>,
     ready: String,
     entry: Vec<Effect>,
     pub matrix: Value,

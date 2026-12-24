@@ -365,6 +365,14 @@ def judging(judgement: Judgement) -> Any:
         _judging.reset(token)
 
 
+def edited_by_writer(task: str, row: Row, edit: Mapping[str, Any]) -> Written | None:
+    """`TaskHistory.edit_by_writer` of the recorded write under way; None outside one."""
+    if (write := _write.get()) is None:
+        return None
+    own = task.casefold() == write.task.casefold()  # the request the write is made for is its task's
+    return write.history.edit_by_writer(task, row, edit, _request_events() if own else [])
+
+
 def writer_judges() -> bool:
     """Whether the write being recorded goes to the store's writer, which judges it under the board rules."""
     return (write := _write.get()) is not None and write.history.routed()
@@ -724,6 +732,40 @@ class TaskHistory:
         except (OSError, SQLAlchemyError, InvalidPayload) as error:
             raise Refused(f"{task}: its History could not be appended to: {error}") from error
 
+    def edit_by_writer(self, task: str, row: Row, edit: Mapping[str, Any], events: list[Event]) -> Written | None:
+        """Have the store's writer build and judge the field edit `edit` (an `EditTask`'s own fields) over `row`, beside
+        `events`: its verdict, or None when no writer holds the store. A task past `row` raises `StaleVersion`."""
+        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
+        from starpulse.event_log.writer.writes import EditTask  # noqa: PLC0415 -- same
+
+        engine, board = self._engine, self._board
+        if engine is None or board is None or not self.routed():
+            return None
+        write = EditTask(
+            board=board(),
+            task=task,
+            head=row["version"],
+            by=writer(),
+            depth=str(chain_depth() or ""),
+            events=events,
+            phase=self._writer.restates(row, row),
+            waits=dict(awaited()),
+            **edit,
+        )
+        try:
+            sent = client.send(engine.url.database, write)
+        except client.WriteInvalid as refusal:
+            if refusal.code == "stale_version":
+                raise StaleVersion(str(refusal)) from refusal
+            if refusal.code == "rule_refused":
+                return Written(False, str(refusal), refusal.skill, rule=refusal.rule)
+            return Written(False, f"{task}: {refusal}")
+        if sent is None:
+            return None
+        if "refused" in sent:
+            raise wait_refusal(sent)
+        return Written(True, f"Updated task {task}", warnings=tuple(sent["warnings"]))
+
     def _by_writer(
         self,
         task: str,
@@ -822,7 +864,7 @@ class TaskHistory:
             raise wait_refusal(sent)
         if judgement is not None and judgement.pending:
             judgement.warnings = tuple(sent["warnings"])
-        if write.moved:  # only a move makes the writer declare a state the board machine's held table lacks
+        if sent.get("declared"):  # the board machine's held table lacks the state the writer declared for the move
             held_reads.drop(engine)
         return True
 

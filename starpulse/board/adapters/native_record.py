@@ -26,7 +26,8 @@ from starpulse.board.adapters.native_scan import (
 from starpulse.board.model import start_criteria
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.writes import FLAGGED, HELD, MERGE_EVIDENCE, OPERATOR
-from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts import routing
+from starpulse.contracts.classification import ALLOWED, settled
 from starpulse.contracts.doc_links import upcast
 from starpulse.contracts.stamps import Stamp
 from starpulse.contracts.tiers import OVERRIDE, derived_tier
@@ -344,10 +345,8 @@ def numbered(field: str) -> set[int]:
     return (_NUMBERED.get() or {}).get(field, set())
 
 
-def _set_items(task: str, body: str, field: str, value: Any) -> str:
-    """`body` with the checklist `field` set to `value`: an item with a number keeps it and one without takes the next
-    after the highest number given, so a list given without numbers is numbered from 1."""
-    marker, heading, pattern = _CHECKLISTS[field]
+def _checklist(field: str, value: Any) -> list[dict[str, Any]]:
+    """`value` as a checklist's items, or raise."""
     if not isinstance(value, list) or not all(
         isinstance(item, dict)
         and isinstance(item.get("text"), str)
@@ -356,6 +355,14 @@ def _set_items(task: str, body: str, field: str, value: Any) -> str:
         for item in value
     ):
         raise ValueError(f"{field} must be a list of items, each with text and checked")
+    return value
+
+
+def _set_checklist(task: str, body: str, field: str, value: Any) -> str:
+    """`body` with the checklist `field` set to `value`: an item with a number keeps it and one without takes the next
+    after the highest number given, so a list given without numbers is numbered from 1."""
+    marker, heading, pattern = _CHECKLISTS[field]
+    value = _checklist(field, value)
     known = {item["n"] for item in _items(pattern, body)}
     if unknown := [item["n"] for item in value if "n" in item and item["n"] not in known]:
         raise ValueError(f"{task} has no {heading} item #{unknown[0]}")
@@ -512,7 +519,7 @@ def _set_body(task: str, body: str, field: str, value: Any) -> str:
     if field in _TEXT_SECTIONS:
         return _set_text(body, field, value)
     if field in _CHECKLISTS:
-        return _set_items(task, body, field, value)
+        return _set_checklist(task, body, field, value)
     raise ValueError(f"{field} is not an editable field")
 
 
@@ -522,6 +529,46 @@ def _apply(task: str, frontmatter: dict, body: str, changes: Mapping[str, Any], 
         if not _set_front(frontmatter, field, value, spelled):
             body = _set_body(task, body, field, value)
     return body
+
+
+#: The fields a record holds as their text stripped.
+_PROSE = ("description", "plan", "notes", "finalSummary")
+
+
+def _column_values(changes: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str, Any] | None:
+    """Each of `changes` as the column holding its field takes it, checked as `_apply` checks it, for the store's writer
+    to set; None when one is a field only `_apply` sets."""
+    values: dict[str, Any] = {}
+    for field, value in changes.items():
+        front: dict = {}
+        if field in _SCALARS:
+            _set_front(front, field, value, spelled)
+            text = front.get(_SCALARS[field], "")
+            if field in ("type", "priority"):
+                values[field] = settled(field, text)
+            elif field in routing.ROUTED:
+                values[field] = routing.held({field: text})[routing.ROUTED[field]]
+            else:
+                values[field] = text
+        elif field in ALLOWED:
+            _set_front(front, field, value, spelled)
+            values[field] = front.get(field)
+        elif field in _LISTS:
+            _set_front(front, field, value, spelled)
+            values[field] = front.get(_LISTS[field], [])
+        elif field in _PROSE:
+            values[field] = _text(field, value)
+        elif field in _CHECKLISTS:
+            values[field] = [item | {"text": item["text"].strip()} for item in _checklist(field, value)]
+        elif field == "ask":
+            values[field] = _checked_ask(value) if value else None
+        elif field == "stuck":
+            values[field] = _checked_stuck(value) if value else None
+        elif field == "startCriteria":
+            values[field] = value
+        else:
+            return None
+    return values
 
 
 def _checked_ask(value: Any) -> Any:
