@@ -1,21 +1,15 @@
-"""The task actor: a task advances itself on the facts its lane waits on.
+"""The task actor: one fixed order picks a task's lane from its facts.
 
-A machine state's `waits` name a fact kind and the event that leaves the state when the fact holds
-(`compiled.WAIT_FACTS`). The actor keeps a `PR -> tasks` and a `task -> dependents` index, so one change
-touches only the tasks naming it, and when a task's pull request state, its own lane or a dependency's changes it
-re-derives that task's waits and writes the first that holds through the board's task editor as `starpulse/task-actor`.
-The actor reads the board's rules and the machine's guards as facts first (`Board.judge`) and skips a move one does not
-hold; the board writer accepts every move it makes. A move so refused is logged and counted, and not tried again until the
-task's facts change: the board reads its rules and guards at start, and one that stopped refusing changes no fact of
-the task, so no settled digest is kept for a task with a refused move, and a refused phase exit is not marked sent, so
-the next start sends it. A move the board refuses by a rule or guard (a Definition of Done item left open, a declared guard on a release to Ready)
-tells the task's holder when its session is alive: the refusal is commented on the task (`Held from Done: <reason>`,
-`Review refused: <reason>`, else `Move refused: <reason>`) and woken to the holder once per reason and pull request head, and the move is
-tried again when the task's record or its pull request changes. With no live holder the task goes to Needs attention
-with the refusal. Any other refusal is a failed action and goes to Needs attention too.
+The order (`actor/model/lane_order.py`) is the same in every lane. The actor keeps a `PR -> tasks` and a
+`task -> dependents` index, so one change touches only the tasks naming it, and when a task's pull request state, its
+own lane or a dependency's changes it re-derives that task and writes the move the order picks through the board's task
+editor as `starpulse/task-actor`. The board's rules for entering Review and the machine's guards are read first
+(`Board.judge`): a move one does not pass is not attempted, and the holder of a ready pull request is told what is
+missing once per missing item and head, or with no live holder the task goes to Needs attention with it. A move the
+board refuses anyway is a fault: the task goes to Needs attention and no other lane is tried.
 
-An effect of a move (release or tell the holder, request a start, pin a dispatch, close a milestone) is named on the row
-that moves the task (`actor/model/effects.py`); the one write runs the names it is given and knows no lane.
+An effect of a move (release or tell the holder, request a start, pin a dispatch, close a milestone) is named by the
+move (`actor/model/effects.py`); the one write runs the names it is given and knows no lane.
 
 Every fact a move waits on reaches the actor as an entry of its durable consumer (`readers.TASK_ACTOR`), inserted by the
 write that made the change and acked once handled. A start derives no task: it indexes the open tasks, arms their
@@ -83,6 +77,7 @@ from starpulse.actor.adapters.inbound.task_actor_write import WriteMixin
 from starpulse.actor.adapters.inbound.task_facts import ActorFacts
 from starpulse.actor.adapters.inbound.timed_lock import TimedLock
 from starpulse.actor.model.derivation import ATTENTION_QUESTION, StartFailure
+from starpulse.actor.model.lane_order import watched
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.bindings import Watches
 from starpulse.board.model.board_feed import BoardFeed
@@ -299,10 +294,7 @@ class TaskActor(
         self._init_owner(alert_prefix)
         self._init_dispatch(answer_link, answer_start, answered)
         self._init_incident(cite, publish, create)
-        attention = (
-            feed.roles.attention
-        )  # the guards of the exits the actor judges before it writes are those of its lane
-        self._init_write(edit, judge, {edge: guard for edge, guard in guards.items() if edge[0] == attention})
+        self._init_write(edit, judge, guards)
         self._store = store
         #: The board's watches, which a policy write replaces; the actor derives on the copy `_adopt` took of them.
         self._watches = waits
@@ -354,7 +346,7 @@ class TaskActor(
         self._ask_start = ask_start  # the start `POST /api/tasks/{id}/start` handed over: the actor launches it
         self._session_restarts = restarts  # stops and resumes the session of a restart a request asked for
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
-        self._adopt(dict(waits))
+        self._adopt(watched(waits, feed.roles, moves))
         #: The digest of the facts each task was last derived on: a task whose facts still digest to it needs no
         #: derivation.
         self._derived: dict[str, str] = {}
