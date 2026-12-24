@@ -4,7 +4,7 @@ import importlib
 from typing import TYPE_CHECKING
 
 from starpulse.board.model.commit_keys import CommitKeys
-from starpulse.board.model.writes import Written
+from starpulse.board.model.writes import COMMENT_CAP, Written
 
 if TYPE_CHECKING:
     from starpulse.board.adapters.native import NativeBoard
@@ -17,6 +17,7 @@ _FEED = frozenset({"BoardFeed", "Followed", "Resumable"})
 _NATIVE = {"NativeBoard": "starpulse.board.adapters.native", "NativeScan": "starpulse.board.adapters.native_scan"}
 
 __all__ = [
+    "COMMENT_CAP",
     "BoardFeed",
     "CommitKeys",
     "Followed",
