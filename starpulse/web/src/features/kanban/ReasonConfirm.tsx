@@ -89,13 +89,34 @@ export function ReasonConfirm({
   );
 }
 
-/** Step Tab round the box's own controls, never to the ones behind it; a busy box has none, so the key does nothing. */
+/** Step Tab round the box's own stops, never to the ones behind it; with none, as in a busy box with nothing to scroll, the key does nothing. */
 function keepTab(event: KeyboardEvent) {
-  const stops = [...document.querySelectorAll<HTMLElement>("#efa a[href], #efa textarea:enabled, #efa button:enabled")];
+  const stops = [
+    ...document.querySelectorAll<HTMLElement>(
+      '#efa a[href], #efa [tabindex="0"], #efa textarea:enabled, #efa button:enabled',
+    ),
+  ];
   const at = stops.indexOf(document.activeElement as HTMLElement);
   const step = event.shiftKey ? -1 : 1;
   event.preventDefault();
   stops.at(at < 0 ? Math.min(step, 0) : (at + step) % stops.length)?.focus();
+}
+
+/** Keeps Escape, Ctrl+Enter and Tab the box's own, even when it cannot act on them, so none reaches what is under it. */
+export function useBoxKeys(cancel: () => void, confirm: () => void) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Tab") return keepTab(event);
+      const action = archiveKey(event.key, event.ctrlKey, event.metaKey);
+      if (!action) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (action === "confirm") confirm();
+      else cancel();
+    };
+    addEventListener("keydown", onKey, true);
+    return () => removeEventListener("keydown", onKey, true);
+  });
 }
 
 /** The box's state: it posts the trimmed reason, calls `done` on success and, on a refusal, stays open with the cause. Closing puts the focus back where it was. */
@@ -125,20 +146,10 @@ export function useReason({
     if (result.ok) done(why);
     else setRefused(result.reason);
   };
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Tab") return keepTab(event);
-      // the key stays the box's while it is busy, so it never reaches the editor under it
-      const action = archiveKey(event.key, event.ctrlKey, event.metaKey, false);
-      if (!action) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (action === "confirm") void confirm();
-      else if (!busy) close();
-    };
-    addEventListener("keydown", onKey, true);
-    return () => removeEventListener("keydown", onKey, true);
-  });
+  useBoxKeys(
+    () => !busy && close(),
+    () => void confirm(),
+  );
   useEffect(() => () => void (opener instanceof HTMLElement && opener.focus()), [opener]);
   return { reason, ready, busy, refused, onReason: setReason, cancel: close, confirm: () => void confirm() };
 }

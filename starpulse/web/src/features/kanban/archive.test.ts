@@ -144,13 +144,11 @@ describe("the archive confirm's warnings", () => {
 });
 
 describe("the archive confirm's keys", () => {
-  it("cancels on Escape, confirms on Ctrl or Cmd+Enter, and ignores both while the archive is running", () => {
-    expect(archiveKey("Escape", false, false, false)).toBe("cancel");
-    expect(archiveKey("Enter", true, false, false)).toBe("confirm");
-    expect(archiveKey("Enter", false, true, false)).toBe("confirm");
-    expect(archiveKey("Enter", false, false, false)).toBeNull();
-    expect(archiveKey("Escape", false, false, true)).toBeNull();
-    expect(archiveKey("Enter", true, false, true)).toBeNull();
+  it("cancels on Escape and confirms on Ctrl or Cmd+Enter", () => {
+    expect(archiveKey("Escape", false, false)).toBe("cancel");
+    expect(archiveKey("Enter", true, false)).toBe("confirm");
+    expect(archiveKey("Enter", false, true)).toBe("confirm");
+    expect(archiveKey("Enter", false, false)).toBeNull();
   });
 });
 

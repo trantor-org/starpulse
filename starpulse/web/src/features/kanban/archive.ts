@@ -41,9 +41,8 @@ export async function postArchive(
   };
 }
 
-/** The confirm's document-level keys; none acts while the archive runs. */
-export function archiveKey(key: string, ctrl: boolean, meta: boolean, busy: boolean): ArchiveAction | null {
-  if (busy) return null;
+/** The confirm's document-level keys. */
+export function archiveKey(key: string, ctrl: boolean, meta: boolean): ArchiveAction | null {
   if (key === "Escape") return "cancel";
   if (key === "Enter" && (ctrl || meta)) return "confirm";
   return null;

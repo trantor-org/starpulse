@@ -65,14 +65,15 @@ class RecordsMixin:
                 kept.update(resumes=None, restarted=None, revive=None, nudged=None)
             # an answer out of Needs attention is no new delivery: work merged while parked stays shipped
             if agent["state"] == roles.working and left != roles.attention:
-                kept["work_floor"] = entered
+                # a policy's send-back keeps it at the Review entry: a merge made since, read late, still closes the task
+                kept["work_floor"] = memory["lane_entered"][1] if left and memory.get("sent_back") else entered
                 kept["floor_summary"] = (agent.get("final_summary") or "").strip()
             elif agent["state"] not in (roles.working, roles.attention):
                 kept["work_floor"] = kept["floor_summary"] = None
             if left == roles.waiting:  # a task filed into the milestone from now on is not one it waits on
                 kept[LINKED] = None
             # a restart wanted in one stay In Progress is not the next's, nor is what held the task in the lane it left
-            self._memory.keep(name, restart=None, refused=None, hold=None, **kept)
+            self._memory.keep(name, restart=None, refused=None, hold=None, sent_back=None, **kept)
         self._watch(name, agent)
         for url in agent.get("prs", ()):
             self._open.by_pr.setdefault(url, set()).add(name)
