@@ -21,6 +21,7 @@ from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, TaskEditsV1, Title
 from starpulse.contracts.classification import Effort, Kind, Model, Priority, Size, TaskType, refuse_shape
+from starpulse.contracts.doc_types import TYPES
 from starpulse.contracts.harness import Harness, SessionId, checked_session_ref
 from starpulse.contracts.routing import Level, cause
 from starpulse.contracts.tiers import Override
@@ -483,6 +484,9 @@ class JobListRequest(_Request):
     limit: Annotated[int, Field(ge=1)] = 50
 
 
+_DOC_TYPE = f"The doc's type, one of: {', '.join(TYPES)}."
+
+
 class DocDetails(_Request):
     """What a doc is filed with, its one owner included."""
 
@@ -493,7 +497,7 @@ class DocDetails(_Request):
     milestone: str | None = Field(
         None, description="The key of the milestone that owns the doc, such as `m-3`; name this or `task`."
     )
-    type: str | None = None
+    type: str | None = Field(None, description=_DOC_TYPE)
     folder: str | None = None
     body: str | None = None
     extension: str | None = None
@@ -543,7 +547,7 @@ class DocEdits(_Request):
     """The fields an edit of a doc changes; a `folder` moves the doc there."""
 
     title: str | SkipJsonSchema[None] = None
-    type: str | SkipJsonSchema[None] = None
+    type: str | SkipJsonSchema[None] = Field(None, description=_DOC_TYPE)
     body: str | SkipJsonSchema[None] = None
     folder: str | SkipJsonSchema[None] = None
 
