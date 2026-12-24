@@ -23,7 +23,7 @@ from starpulse.event_log.readmodel.queries import (
     start_criteria,
 )
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
-from starpulse.event_log.readmodel.tables import criteria, task_waits, tasks, wait_criteria
+from starpulse.event_log.readmodel.tables import criteria, machine_tasks, task_waits, tasks, wait_criteria
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.tables import (
     SESSION_LINKED,
@@ -188,6 +188,35 @@ def machine_rows(shape: Shape) -> str:
     pairs = (f"{_q(key)}, {_trail(sub) if sub else _MACHINE_ROW[name]}" for key, name, sub in shape)
     written = f"json_object({', '.join(pairs)})"
     return f"group_concat({written}, ',' ORDER BY \"task\")"
+
+
+#: Every open Task's row on the machines bound as `:drawn`, reached from the open Tasks, then each row of `:held`, those
+#: of the `latest` bucket, an array of the same columns but the last. Names are joined: a subquery runs once a row.
+_OPEN_PLACED = (
+    f'SELECT m."name" AS machine, {_column("id")} AS task, s."key" AS state, mt."steps" AS steps, '
+    f'mt."active_on" AS active_on, {_column("uuid")} AS uuid '
+    f'FROM {_T} CROSS JOIN "{machine_tasks.name}" AS mt ON mt."task_id" = {_column("uuid")} '
+    f'JOIN "{machines.name}" AS m ON m."id" = mt."machine_id" LEFT JOIN {_STATES} AS s ON s."id" = mt."state_id" '
+    f"WHERE {_column('archived_on')} IS NULL AND {_column('state_id')} IS NOT {_DONE} "
+    'AND m."name" IN (SELECT value FROM json_each(:drawn)) '
+    "UNION ALL SELECT held.value ->> 0, held.value ->> 1, held.value ->> 2, held.value ->> 3, held.value ->> 4, "
+    f"(SELECT {_column('uuid')} FROM {_T} WHERE {_column('id')} = held.value ->> 1) "
+    "FROM json_each(:held) AS held"
+)
+#: `_MACHINE_ROW` as `/api/v1` sends it: the Task named by its id.
+_V1_MACHINE_ROW = "json_object({}, 'taskId', uuid)".format(
+    ", ".join(f"{_q(name)}, {column}" for name, column in _MACHINE_ROW.items() if name != "task")
+)
+#: One row for a page of `_OPEN_PLACED` in (machine, id) order past `(:after_machine, :after_id)`: its `/api/v1` rows as
+#: the UTF-8 bytes of a JSON array, how many rows there are in all and past that place, and the place of the `:size`th of
+#: those. Binds `done_params` too.
+OPEN_ROWS = (
+    "SELECT CAST(json_group_array("
+    f"{_V1_MACHINE_ROW} ORDER BY n) FILTER (WHERE n BETWEEN 1 AND :size) AS BLOB), count(*), max(n), "
+    "max(CASE WHEN n = :size THEN json_array(machine, task) END) FROM (SELECT *, "
+    "sum((machine, task) > (:after_machine, :after_id)) OVER (ORDER BY machine, task) AS n "
+    f"FROM ({_OPEN_PLACED}))"
+)
 
 
 def _keyed(shape: Shape, value: Callable[[str], str]) -> str:

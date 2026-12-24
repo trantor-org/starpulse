@@ -23,14 +23,15 @@ from starpulse.event_log.readmodel import task_uuid
 from starpulse.runs.adapters.outbound.run_history import stored_bodies
 from starpulse.views.application.queries.jobs_read import changed_jobs, read_job, read_job_list
 from starpulse.views.application.queries.list_filter import list_filter
-from starpulse.views.application.queries.machine_rows import rows_of_machine
-from starpulse.views.application.queries.page_tokens import NAMED, following_of
+from starpulse.views.application.queries.machine_rows import open_rows_of_machine, rows_of_machine
+from starpulse.views.application.queries.page_tokens import NAMED, following_of, page_place, page_token
 from starpulse.views.application.queries.record_reads_v1 import size_of
 from starpulse.views.model.job_rows import job_body, job_item
 
-#: The most jobs a page holds in each view and the most rows, the largest inside the 50 ms budget.
+#: The most jobs a page holds in each view, the largest inside the 50 ms budget, and the most rows, which a page of open
+#: Tasks' rows is inside it at.
 MAX_JOBS = {"BASIC": 250, "FULL": 25}
-MAX_ROWS = 250
+MAX_ROWS = 500
 _ROW_PLACE = TypeAdapter(tuple[str, str, str])
 _RUN_LISTS = ("active", "failed", "closed")
 
@@ -97,10 +98,15 @@ def jobs_change(feed: BoardFeed, at: int, name: str, data: Mapping[str, Any]) ->
 def list_rows(asked: RowsRequestV1, machine: str, feed: BoardFeed, position: Callable[[], int]) -> bytes:
     """A `MachineRowsV1`, encoded as the rows are read: validating a page twice costs what its budget has no room for."""
     tasks, open_only = _narrowing(asked.filter, feed)
-    found = from_json(rows_of_machine(machine, tasks or [], feed, position, open_only=open_only))
-    items = [] if tasks == [] else found["items"]  # two `taskId` groups with no task in common keep none
-    placed = sorted((((row["machine"], row["id"]), row) for row in items), key=lambda each: each[0])
     size = size_of(MAX_ROWS, asked.pageSize)
+    if tasks is None and open_only:  # every open Task's rows: written by SQLite, never parsed and written again
+        after = page_place(asked.pageToken, asked.filter, _ROW_PLACE)[:-1] if asked.pageToken else ("", "")
+        at, rows, total, last = open_rows_of_machine(machine, feed, position, after, size)
+        token = page_token(last, asked.filter) if last else ""
+        return b'{"position":%d,"rows":%s,"nextPageToken":%s,"totalSize":%d}' % (at, rows, to_json(token), total)
+    found = from_json(rows_of_machine(machine, tasks or (), feed, position, open_only=open_only))
+    items = found["items"] if tasks is None or tasks else []  # two `taskId` groups with no task in common keep none
+    placed = sorted((((row["machine"], row["id"]), row) for row in items), key=lambda each: each[0])
     page, token = following_of(placed, size, asked.pageToken, asked.filter, _ROW_PLACE)
     ids = _task_ids((row["task"] for row in page), feed)
     named = [_identified(row, ids) for row in page]
