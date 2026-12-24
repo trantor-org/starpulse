@@ -277,7 +277,7 @@ def _update(
         if (row := shelf.row(task)) is None:
             return shelf.absent(task)
         was = shelf.drawn(row)
-        version = hashlib.sha256(json.dumps(was, default=str).encode()).hexdigest() if audit or over else ""
+        version = _version(was) if audit or over else ""
         if over and version != over:
             return _CHANGED
         frontmatter = _plain(was[0])
@@ -316,11 +316,17 @@ def _refuse_start_criteria(held: list[dict[str, Any]], values: Mapping[str, Any]
     _start_criteria().validate_python(stored)
 
 
+def _version(drawn: tuple[dict, str]) -> str:
+    """What names the task `drawn` as it stands, for a write made over the one an audit judged."""
+    return hashlib.sha256(json.dumps(drawn, default=str).encode()).hexdigest()
+
+
 def _sent_to_writer(
-    shelf: _Shelf, task: str, changes: Mapping[str, Any], link: _Linker, edit: Mapping[str, Any]
+    shelf: _Shelf, task: str, changes: Mapping[str, Any], link: _Linker, edit: Mapping[str, Any], over: str = ""
 ) -> Written | None:
-    """The field edit of `changes` to `task` made by the store's writer, which is sent the change and `edit` rather than
-    the task; None for one this process builds: a change of another field, or no writer holds the store."""
+    """The field edit or lane move of `changes` to `task` made by the store's writer, which is sent the change and `edit`
+    rather than the task; None for one this process builds: a change of another field, a move into the final lane (an
+    archive), or no writer holds the store."""
     fields = dict(changes)
     added = fields.pop("appendNotes", None)
     if added is not None and not (added := _text("appendNotes", added)):
@@ -329,10 +335,15 @@ def _sent_to_writer(
         return None
     if (values := _column_values(link(fields), shelf.spelled)) is None:
         return None
+    target = shelf.spelled.key_of(values["status"]) if "status" in values else None
+    if target is not None and target == shelf.final:
+        return None
     for _ in range(_ATTEMPTS):
         if (row := shelf.row(task)) is None:
             return shelf.absent(task)
-        _refuse_start_criteria(row["start_criteria"], values, edit["answer"])
+        if over and _version(shelf.drawn(row)) != over:
+            return _CHANGED
+        _refuse_start_criteria(row["start_criteria"], values, edit.get("answer"))
         try:
             written = edited_by_writer(str(row["id"]), row, {**edit, "changes": values, "append_notes": added})
         except StaleVersion:
@@ -480,9 +491,10 @@ def _editor(
         asked = (request := lane_request()) is not None and request.kind == "archive"
         ruleless = not (changes or asked)
         try:
-            # the task actor's edit is judged here: it tells a holder of a refusal by its `lint`
-            if not audit and actor != TASK_ACTOR and writer_judges():
-                sent = _sent_to_writer(
+            written = None
+            # the task actor's field edit is composed here; its moves are the writer's, as any other's
+            if not audit and (actor != TASK_ACTOR or status) and writer_judges():
+                written = _sent_to_writer(
                     shelf,
                     task,
                     changes,
@@ -499,11 +511,12 @@ def _editor(
                         "clear_stops": clears_stops,
                         "drop_waits": list(drops),
                         "ruleless": ruleless,
+                        "attention": attention,
                     },
+                    over,
                 )
-                if sent is not None:
-                    return sent
-            written = _update(shelf, task, apply, guard, actor, audit=audit, over=over, ruleless=ruleless)
+            if written is None:
+                written = _update(shelf, task, apply, guard, actor, audit=audit, over=over, ruleless=ruleless)
         except ValueError as refusal:  # raised before the History is appended to, so a refusal writes nothing
             return Written(False, f"{task}: {refusal}")
         if audit:
@@ -657,7 +670,13 @@ def _writer(shelf: _Shelf, roles: StateRoles, guard: Judge = Judge()) -> Callabl
             frontmatter["status"] = spelled.get(key, status)
             return body
 
-        return _moved(_update(shelf, task, edit, guard, actor), spelled.get(key, status))
+        lane = spelled.get(key, status)
+        written = None
+        if key in spelled and writer_judges():
+            written = _sent_to_writer(shelf, task, {"status": lane}, _unlinked, {"actor": actor, "moves": True})
+        if written is None:
+            written = _update(shelf, task, edit, guard, actor)
+        return _moved(written, lane)
 
     return write
 

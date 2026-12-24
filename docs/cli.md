@@ -15,6 +15,20 @@ starpulse skills install      # copy the bundled skills to a harness's skills di
 Each verb prints one JSON document; the exit code is `0` ok, `1` refused or invalid, `2` usage, `3` unavailable and `4`
 not found. A verb the CLI does not have is a usage error.
 
+## Running one worker
+
+`starpulse worker <name>` runs one bounded context as its own process:
+
+```sh
+starpulse worker github-actions --config starpulse.toml
+```
+
+The names are `writer`, `pulls`, `scheduler`, `runs`, `board`, `contexts`, `github-actions`, `systemd` and `woodpecker`.
+`serve` starts `writer`, `pulls` and `contexts` itself, and `contexts` runs each run adapter a `[[runs]]` instance
+names, so the only ones you may start by hand are those opt-in adapters (`github-actions`, `systemd`, `woodpecker`), to
+run one as its own process. `--config` defaults to `starpulse.toml` in the working directory.
+[Child processes](serving.md#child-processes) says what each process does.
+
 ## Importing a board's history
 
 `starpulse import-history FILE [--config starpulse.toml]` adds a board's earlier lane changes to the store the config's

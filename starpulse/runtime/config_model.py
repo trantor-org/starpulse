@@ -27,6 +27,7 @@ from starpulse.bridge.subscriptions import parse_rules
 from starpulse.contracts.adapters import RefKind
 from starpulse.event_log.location import sqlite_file
 from starpulse.runtime.nats_server import DEFAULT_BOARD, DEFAULT_RESUME
+from starpulse.sessions.harness import ADAPTERS
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 from starpulse.views.model.writers import DEFAULT_WRITERS
 
@@ -550,7 +551,8 @@ class ConfigFile(_Table):
     )
     harness: str = Field(
         default=DEFAULT_HARNESS,
-        description="The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude-code` is the only one that ships.",
+        description="The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. "
+        f"{' and '.join(f'`{name}`' for name in ADAPTERS)} ship.",
     )
     harnesses_file: str | None = Field(
         default=None,

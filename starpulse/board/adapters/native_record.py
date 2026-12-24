@@ -590,6 +590,9 @@ def _column_values(changes: Mapping[str, Any], spelled: Mapping[str, str]) -> di
             values[field] = _checked_stuck(value) if value else None
         elif field == "startCriteria":
             values[field] = value
+        elif field == "status":
+            _set_front(front, field, value, spelled)
+            values[field] = front[field]
         else:
             return None
     return values

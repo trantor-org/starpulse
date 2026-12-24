@@ -27,6 +27,7 @@ from starpulse.board.model.cells import keyed
 from starpulse.board.model.markdown import ARCHIVED_PREFIX
 from starpulse.board.model.writes import (
     OPERATOR,
+    TASK_ACTOR,
     Written,
     awaited,
     chain_depth,
@@ -749,6 +750,8 @@ class TaskHistory:
         engine, board = self._engine, self._board
         if engine is None or board is None or not self.routed():
             return None
+        status = edit["changes"].get("status")
+        moved = row if status is None else {**row, "state_key": self.key_of(status)}
         write = EditTask(
             board=board(),
             task=task,
@@ -756,7 +759,8 @@ class TaskHistory:
             by=writer(),
             depth=str(chain_depth() or ""),
             events=events,
-            phase=self._writer.restates(row, row),
+            event=moving_event(),
+            phase=self._writer.restates(row, moved),
             waits=dict(awaited()),
             **edit,
         )
@@ -766,12 +770,15 @@ class TaskHistory:
             if refusal.code == "stale_version":
                 raise StaleVersion(str(refusal)) from refusal
             if refusal.code == "rule_refused":
-                return Written(False, str(refusal), refusal.skill, rule=refusal.rule)
+                lint = edit["actor"] == TASK_ACTOR and bool(refusal.rule)  # as this process's verdict marks it
+                return Written(False, str(refusal), refusal.skill, lint=lint, rule=refusal.rule)
             return Written(False, f"{task}: {refusal}")
         if sent is None:
             return None
         if "refused" in sent:
             raise wait_refusal(sent)
+        if sent.get("declared"):  # the board machine's held table lacks the state the writer declared for the move
+            held_reads.drop(engine)
         return Written(True, f"Updated task {task}", warnings=tuple(sent["warnings"]))
 
     def _by_writer(
