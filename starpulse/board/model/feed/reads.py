@@ -318,7 +318,8 @@ class ReadMethods:
             or not row["assignee"]
         ):
             return
-        if self._turned.get(str(row["id"])) == self._activity(row["assignee"]).get("state"):
+        activity = self._activity(row["assignee"], self.continuation(str(row["id"])))
+        if self._turned.get(str(row["id"])) == activity.get("state"):
             return
         if (task := self.task(task_id)) is not None:
             self._publish(

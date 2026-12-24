@@ -46,17 +46,20 @@ lazy from starpulse.github.adapters.outbound.github import GITHUB_MACHINES, GitH
 lazy from starpulse.github.adapters.outbound.pull_store import check_standings
 lazy from starpulse.history.adapters.outbound.history import HistoryStore
 lazy from starpulse.intake.consume import dead_letter_metrics
+lazy from starpulse.sessions import identity
 
 __all__ = ["declared", "documents", "history_store"]
 
 logger = logging.getLogger(__name__)
 
 
-def _holder_activity(config: Config) -> Callable[[str], dict[str, Any]]:
+def _holder_activity(config: Config) -> Callable[[str, str], dict[str, Any]]:
     harness = functools.cache(
         config.session_harness
     )  # built at the first card that asks, so a worker that draws none never imports it
-    return lambda assignee: harness().activity(assignee, time.time())
+    return lambda assignee, continuation: harness().activity(
+        identity.running_id(harness(), assignee, continuation) or assignee, time.time()
+    )
 
 
 @functools.cache

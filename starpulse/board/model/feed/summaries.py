@@ -69,7 +69,7 @@ class SummaryMethods(ViewMethods):
     _roles: StateRoles  # `BoardFeed` sets these
     _default_profiles: Cells
     _time_budgets: Budgets
-    _activity: Callable[[str], dict[str, Any]]
+    _activity: Callable[[str, str], dict[str, Any]]
 
     if TYPE_CHECKING:  # `ReadMethods` defines it
 

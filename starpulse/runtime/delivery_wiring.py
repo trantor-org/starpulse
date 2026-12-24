@@ -137,12 +137,18 @@ def _stranded_checks(
     return lambda record: settle_checks(pulls, reader, record, time.time(), head_required)
 
 
+def _holder_session_id(harness: SessionHarness, feed: BoardFeed, task: str) -> str:
+    # The id to read the holding conversation under: after a branch only its continuation runs.
+    holder = str((feed.task(task, lean=True) or {}).get("assignee") or "")
+    return (identity.running_id(harness, holder, feed.continuation(task)) or holder) if holder else ""
+
+
 def turn_ended(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], bool]:
     """Whether the session holding a task, given its id, reads a finished turn in its transcript now."""
 
     def ended(name: str) -> bool:
-        holder = str((feed.task(name, lean=True) or {}).get("assignee") or "")
-        return bool(holder) and harness.activity(holder, time.time())["state"] == "idle"
+        session = _holder_session_id(harness, feed, name)
+        return bool(session) and harness.activity(session, time.time())["state"] == "idle"
 
     return ended
 
@@ -151,8 +157,8 @@ def background_active_at(harness: SessionHarness, feed: BoardFeed) -> Callable[[
     """When the background command the session holding a task, given its id, runs last wrote its output."""
 
     def active_at(name: str) -> float | None:
-        holder = str((feed.task(name, lean=True) or {}).get("assignee") or "")
-        return harness.background_active_at(holder) if holder else None
+        session = _holder_session_id(harness, feed, name)
+        return harness.background_active_at(session) if session else None
 
     return active_at
 
@@ -165,8 +171,7 @@ def _holder_running(
 
     def running(task: str) -> bool:
         holder = str(((read(task) if read else None) or {}).get("assignee") or "")
-        ids = identity.conversation(holder, continuation(task)) if holder else ()
-        return any(harness.process(harness.consumer_id(each) or each) is not None for each in ids)
+        return bool(holder) and identity.running_id(harness, holder, continuation(task)) is not None
 
     return running
 

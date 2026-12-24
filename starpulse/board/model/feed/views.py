@@ -271,6 +271,10 @@ class ViewMethods:
     _delivery_phase: str | None
     row_revision: int
 
+    if TYPE_CHECKING:  # `ReadMethods` defines it
+
+        def continuation(self, task_id: str) -> str: ...
+
     def archived_count(self, milestone: str | None = None, label: str | None = None) -> int:
         """How many Tasks are archived, of `milestone` and carrying `label` when given."""
         return self._read_model.archived_count(milestone, label)
@@ -342,7 +346,7 @@ class ViewMethods:
             machine = self.machines.get(row.skill) if row.skill else None
             return None if machine is None else skill_of(row.substate, {"name": row.skill, "machine": machine})
         if name == "sessionActivity":
-            return self._activity(row.assignee) if held else None
+            return self._activity(row.assignee, self.continuation(row.id)) if held else None
         if name == "pauseReason":
             return pause_reason(from_json(row.ask)) if row.ask else ""
         if name == "waitingForRoom":
@@ -381,7 +385,7 @@ class ViewMethods:
         """A copy of a held working task with its holder's `session_activity`; any other task awaits nothing."""
         if task["state"] != self._roles.working or not task.get("assignee"):
             return {**task, "awaiting": None} if task.get("awaiting") else task
-        return {**task, "session_activity": self._activity(task["assignee"])}
+        return {**task, "session_activity": self._activity(task["assignee"], self.continuation(task["id"]))}
 
     def drawn_task(self, task_id: str) -> tuple[dict | None, str | None]:
         """The task a whole build draws on the board flow for the Task (a Done one as its dot), None when the Task is
