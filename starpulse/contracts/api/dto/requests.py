@@ -19,11 +19,12 @@ from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto import legacy_ask, legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
-from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, TaskEditsV1, Title
+from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, TaskEditsV1, Title, check_proof
 from starpulse.contracts.classification import Effort, Kind, Model, Priority, Size, TaskType, refuse_shape
 from starpulse.contracts.doc_types import TYPES
 from starpulse.contracts.harness import Harness, SessionId, checked_session_ref
 from starpulse.contracts.routing import Level, cause
+from starpulse.contracts.store_values import Proof
 from starpulse.contracts.tiers import Override
 
 #: The details a create takes besides its title, as one text value or a list of them. A create takes every one in its
@@ -53,6 +54,24 @@ def _nonblank(value: str) -> str:
     if not value.strip():
         raise ValueError("must not be blank")
     return value
+
+
+def _proven(event: str | None, info: ValidationInfo) -> str | None:
+    check_proof({**info.data, "event": event})
+    return event
+
+
+class NewCriterion(_Request):
+    """An acceptance criterion of a create that names what proves it."""
+
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    proof: Proof = Field(
+        "word", description="What proves it: the agent's `word`, an `event` or the operator's `sign-off`."
+    )
+    machine: str | None = Field(None, description="The machine of an `event` proof.")
+    event: Annotated[str | None, AfterValidator(_proven)] = Field(
+        None, validate_default=True, description="The event of that machine that meets an `event` proof."
+    )
 
 
 def _unshaped[C: TaskEditsV1](changes: C) -> C:
@@ -229,8 +248,10 @@ class CreateSpec(_Request):
     labels: list[str] | None = None
     dependencies: list[str] | None = None
     blocks: list[str] | None = Field(None, description="Tasks that gain the new task as a dependency.")
-    acceptanceCriteria: list[str] = Field(
-        min_length=1, description="What must be true for the task to be done: at least one, each nonblank."
+    acceptanceCriteria: list[str | NewCriterion] = Field(
+        min_length=1,
+        description="What must be true for the task to be done: at least one, each nonblank. An item is its text, proven "
+        "by the agent's word, or an object naming what proves it.",
     )
     references: list[str] | None = None
     documentation: list[DocLink] | None = None
@@ -262,10 +283,11 @@ class CreateSpec(_Request):
 
     @field_validator(*CREATE_LISTS, "blocks")
     @classmethod
-    def _kept(cls, value: list[str] | None, info: ValidationInfo) -> list[str] | None:
+    def _kept(cls, value: list[Any] | None, info: ValidationInfo) -> list[Any] | None:
         if value is None:
             return None
-        kept = [item.strip() for item in value if item.strip()]
+        texts = (item.strip() if isinstance(item, str) else item for item in value)  # an object's text is checked
+        kept = [item for item in texts if item]
         if info.field_name == "labels":
             refuse_shape(kept)
         if info.field_name in _CREATE_NONBLANK and len(kept) != len(value):

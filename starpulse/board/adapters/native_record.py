@@ -24,6 +24,7 @@ from starpulse.board.adapters.native_scan import (
     assigned_fields,
 )
 from starpulse.board.model import start_criteria
+from starpulse.board.model.acceptance import proof_of, proven, worded
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.writes import FLAGGED, HELD, MERGE_EVIDENCE, OPERATOR
 from starpulse.contracts import routing
@@ -48,6 +49,10 @@ _COMMENTS_SECTION = re.compile(f"{_COMMENTS_BEGIN}(.*?){_COMMENTS_END}", re.DOTA
 _COMMENT_HEAD = re.compile(r"created: (\S+ \S+)\n(?:author: ([^\n]+)\n)?---\n")
 _SESSION_LINK = re.compile(r"\*\*Session Link:\*\* (?:local \w+ session `([^`]+)`|(\S+))")
 _NOTES_SECTION = "\n## Implementation Notes\n\n<!-- SECTION:NOTES:BEGIN -->\n{}\n<!-- SECTION:NOTES:END -->\n"
+
+
+#: The front matter key of each Acceptance Criterion's proof, by its number; a word criterion holds none.
+_PROOFS = "criterion_proofs"
 
 
 class _Spelled(dict[str, str]):
@@ -129,6 +134,17 @@ def _items(pattern: re.Pattern[str], body: str) -> list[dict[str, Any]]:
         {"n": int(number), "text": text, "checked": mark != " "}
         for mark, number, text in _ITEM.findall(found.group(1) if found else "")
     ]
+
+
+def _proved(frontmatter: Mapping[str, Any], listed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The `listed` Acceptance Criteria, each with the proof the front matter holds for its number."""
+    proofs = frontmatter.get(_PROOFS) or {}
+    return [each | proofs.get(str(each["n"]), {}) for each in listed]
+
+
+def _proofs(criteria: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, str]]:
+    """The proof of each of the `criteria` that the agent's word does not prove, by its number."""
+    return {str(each["n"]): proof for each in criteria if (proof := proof_of(each))}
 
 
 # `^` under `re.M` and a lazy `.*?` each cost tens of milliseconds over a megabyte of comments; a literal-prefixed pattern
@@ -234,7 +250,7 @@ def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
         "session": assignee_of(frontmatter) or _session(notes, comments),
         "createdBy": str(frontmatter.get("created_by") or ""),
         "aliases": _aliases(frontmatter),
-        "acceptanceCriteria": _items(_CRITERIA, body),
+        "acceptanceCriteria": _proved(frontmatter, _items(_CRITERIA, body)),
         "definitionOfDone": _items(_DONE, body),
     }
 
@@ -283,7 +299,7 @@ _LISTS = {
 #: The lists whose key a task file leaves out while it holds nothing.
 _OPTIONAL_LISTS = {"references", "documentation", "modified_files", "dependency_needs"}
 #: The front matter mappings, by the field a writer writes each under.
-_MARKS = {"actorMemory": "actor_memory", "dependencyKinds": "dependency_kinds"}
+_MARKS = {"actorMemory": "actor_memory", "dependencyKinds": "dependency_kinds", "criterionProofs": _PROOFS}
 
 
 def _text(field: str, value: Any) -> str:
@@ -358,24 +374,32 @@ def _checklist(field: str, value: Any) -> list[dict[str, Any]]:
     return value
 
 
-def _set_checklist(task: str, body: str, field: str, value: Any) -> str:
-    """`body` with the checklist `field` set to `value`: an item with a number keeps it and one without takes the next
+def _set_checklist(task: str, frontmatter: dict, body: str, field: str, value: Any) -> str:
+    """`body` with the checklist `field` set to `value`: an entry with a number keeps it and one without takes the next
     after the highest number given, so a list given without numbers is numbered from 1."""
     marker, heading, pattern = _CHECKLISTS[field]
     value = _checklist(field, value)
-    known = {item["n"] for item in _items(pattern, body)}
+    held = _proved(frontmatter, _items(pattern, body))
+    known = {item["n"] for item in held}
     if unknown := [item["n"] for item in value if "n" in item and item["n"] not in known]:
         raise ValueError(f"{task} has no {heading} item #{unknown[0]}")
     following = max((item["n"] for item in value if "n" in item), default=0)
     lines = []
     given = set()
-    for item in value:
+    listed = []
+    for item in proven(held, value) if field == "acceptanceCriteria" else value:
         if "n" not in item:
             following += 1
             given.add(following)
-        lines.append(f"- [{'x' if item['checked'] else ' '}] #{item.get('n', following)} {item['text'].strip()}\n")
-    if (held := _NUMBERED.get()) is not None:
-        held[field] = given
+        number = item.get("n", following)
+        listed.append(item | {"n": number})
+        lines.append(f"- [{'x' if item['checked'] else ' '}] #{number} {item['text'].strip()}\n")
+    if field == "acceptanceCriteria":
+        _set_front(frontmatter, "criterionProofs", _proofs(listed), {})
+    elif any(proof_of(item) for item in value):
+        raise ValueError("only an Acceptance Criterion names a proof")
+    if (seen := _NUMBERED.get()) is not None:
+        seen[field] = given
     return _marked(body, marker, heading, "\n" + "".join(lines), after="")
 
 
@@ -510,7 +534,7 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
     return True
 
 
-def _set_body(task: str, body: str, field: str, value: Any) -> str:
+def _set_body(task: str, frontmatter: dict, body: str, field: str, value: Any) -> str:
     """`body` with the section or checklist `field` set to `value`; `appendNotes` adds to the notes instead."""
     if field == "appendNotes":
         if not _text(field, value):
@@ -519,7 +543,7 @@ def _set_body(task: str, body: str, field: str, value: Any) -> str:
     if field in _TEXT_SECTIONS:
         return _set_text(body, field, value)
     if field in _CHECKLISTS:
-        return _set_checklist(task, body, field, value)
+        return _set_checklist(task, frontmatter, body, field, value)
     raise ValueError(f"{field} is not an editable field")
 
 
@@ -527,7 +551,7 @@ def _apply(task: str, frontmatter: dict, body: str, changes: Mapping[str, Any], 
     """Set each field of `changes` in `frontmatter` or `body`, returning the body; a field it cannot set raises ValueError."""
     for field, value in changes.items():
         if not _set_front(frontmatter, field, value, spelled):
-            body = _set_body(task, body, field, value)
+            body = _set_body(task, frontmatter, body, field, value)
     return body
 
 
@@ -629,7 +653,11 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         for item in row["comments"]
     ]
     items = {
-        kind: [{key: item[key] for key in ("n", "text", "checked")} for item in row["criteria"] if item["kind"] == kind]
+        kind: [
+            {key: item[key] for key in ("n", "text", "checked")} | proof_of(item)
+            for item in row["criteria"]
+            if item["kind"] == kind
+        ]
         for kind in ("ac", "dod")
     }
     return {
@@ -696,6 +724,7 @@ def _typed(record: Mapping[str, Any]) -> dict[str, Any]:
         "acceptance_criteria": [item["text"] for item in items],
         "checked_criteria": [item["text"] for item in items if item["checked"]],
         "unchecked_criteria": [item["text"] for item in items if not item["checked"]],
+        "unchecked_word_criteria": [item["text"] for item in items if not item["checked"] and worded(item)],
         "comments": [item["text"] for item in record.get("comments") or []],
     }
 
@@ -714,6 +743,8 @@ def _front_of(record: Mapping[str, Any]) -> dict:
     frontmatter |= {
         key: record[field] for key, field in (("created_by", "createdBy"), ("aliases", "aliases")) if record.get(field)
     }
+    if proofs := _proofs(record.get("acceptanceCriteria") or []):
+        frontmatter[_PROOFS] = proofs
     return frontmatter
 
 

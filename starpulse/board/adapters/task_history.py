@@ -22,6 +22,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.adapters.native_record import numbered
 from starpulse.board.model import lane_writes
+from starpulse.board.model.acceptance import proof_of
 from starpulse.board.model.cells import keyed
 from starpulse.board.model.markdown import ARCHIVED_PREFIX
 from starpulse.board.model.writes import (
@@ -113,6 +114,7 @@ def _fold_criteria(record: Record) -> list[dict[str, Any]]:
                     "checked": bool(item.get("checked")),
                     "evidence": "",
                 }
+                | proof_of(item)
             )
     return rows
 
@@ -211,8 +213,14 @@ def _criteria_events(before: Record, after: Record) -> list[Event]:
     old, new = _criteria(before), _criteria(after)
     for kind in _KINDS:
         kept, items = old[kind], new[kind]
-        grown = len(items) >= len(kept) and all(
-            (a["n"], a["text"]) == (b["n"], b["text"]) for a, b in zip(kept, items, strict=False)
+        # an added criterion's Event names no proof, so one with a proof relists
+        grown = (
+            len(items) >= len(kept)
+            and not any(map(proof_of, items[len(kept) :]))
+            and all(
+                (a["n"], a["text"], proof_of(a)) == (b["n"], b["text"], proof_of(b))
+                for a, b in zip(kept, items, strict=False)
+            )
         )
         contiguous = all(item["n"] == index for index, item in enumerate(items, start=1))
         if not (grown and contiguous):

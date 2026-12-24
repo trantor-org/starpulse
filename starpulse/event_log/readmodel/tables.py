@@ -21,7 +21,7 @@ from sqlalchemy import (
 )
 
 from starpulse.contracts.classification import ALLOWED, CHECKED
-from starpulse.contracts.store_values import CriterionKind
+from starpulse.contracts.store_values import CriterionKind, Proof
 from starpulse.event_log.tables import (  # the read model keys tasks to milestones, so it shares their metadata
     UtcDateTime,
     machine_constraints,
@@ -214,7 +214,12 @@ criteria = Table(
     Column("text", Text, nullable=False),
     Column("checked", Boolean, nullable=False),
     Column("evidence", Text, nullable=False),
+    Column("proof", String, nullable=False, server_default="word"),
+    #: The machine and the event of an `event` proof, blank for any other.
+    Column("machine", String, nullable=False, server_default=""),
+    Column("event", String, nullable=False, server_default=""),
     one_of("task_criteria", "kind", get_args(CriterionKind)),
+    one_of("task_criteria", "proof", get_args(Proof)),
     UniqueConstraint("task_id", "kind", "n"),
 )
 

@@ -9,6 +9,7 @@ from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringCo
 from starpulse.contracts.classification import Effort, Kind, Model, Size
 from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk, StuckMark
 from starpulse.contracts.routing import Level
+from starpulse.contracts.store_values import Proof
 from starpulse.contracts.task_rows import CriterionKind
 
 __all__ = [
@@ -134,6 +135,10 @@ class Criterion(TypedDict):
     text: str
     checked: StrictBool
     evidence: str
+    #: What proves it, absent for the agent's word; an `event` proof names its machine and event.
+    proof: NotRequired[Proof]
+    machine: NotRequired[str]
+    event: NotRequired[str]
     #: The number this item had before the edit that lists it, None for a new one; absent: its number is unchanged.
     was: NotRequired[int | None]
 

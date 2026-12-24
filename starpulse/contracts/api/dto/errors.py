@@ -12,6 +12,7 @@ from pydantic.json_schema import SkipJsonSchema
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.refusals import ApiError, InvalidBody, Refusal, Unprocessable
 from starpulse.contracts.refusals import FieldFault as FieldFault
+from starpulse.contracts.store_values import Deed
 
 _ADMIN_USAGE = (
     'admin takes any of {"autopilot": true|false, "harness": "<name>", "fullAccounts": true|false, '
@@ -848,6 +849,40 @@ class BindingUnknownEvent(Unprocessable):
         return f"binding {self.binding}: {self.machine} has no event {self.event}"
 
 
+class ProofUnaccepted(Unprocessable):
+    """A criterion's `event` proof naming a machine or event StarPulse accepts no events for."""
+
+    code: Literal["proof_unaccepted"] = "proof_unaccepted"
+    machine: str
+    event: str
+
+    def _message(self) -> str:
+        return (
+            f"no machine {self.machine} posts an event {self.event} here: name a machine StarPulse accepts events for "
+            "and one of its events"
+        )
+
+
+class ProofRefused(Unprocessable):
+    """A write that meets a criterion its writer may not: `deed` on criterion `number` of `task`, which `proof` proves."""
+
+    code: Literal["proof_refused"] = "proof_refused"
+    task: str
+    number: int | None
+    proof: str
+    deed: Deed
+
+    def _message(self) -> str:
+        criterion = f"{self.task} criterion {'(new)' if self.number is None else f'#{self.number}'}"
+        if self.deed == "no_reason":
+            return f"{criterion} is struck with no reason: say why after the closing ~~"
+        if self.proof == "sign-off":
+            met = "only the operator approves, strikes or removes it"
+        else:
+            met = "only that event meets it: with nothing to deliver, strike it with a reason"
+        return f"{criterion} is proven by {self.proof}, so this {self.deed} is refused: {met}"
+
+
 class BindingUnknownState(Unprocessable):
     """A policy binding naming a state its machine lacks."""
 
@@ -1497,6 +1532,8 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         InvalidAdapterSettings,
         BindingUnknownMachine,
         BindingUnknownEvent,
+        ProofUnaccepted,
+        ProofRefused,
         BindingUnknownState,
         BindingNeedsCondition,
         BindingNeedsTask,

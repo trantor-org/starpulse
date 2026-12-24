@@ -74,6 +74,7 @@ from starpulse.views.adapters.inbound.api.answering import answers, client, on_w
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.tasks import (
+    accepted_of,
     beside_task,
     held_spend,
     history_key,
@@ -380,7 +381,9 @@ def routes(api: Api) -> list[ApiRoute]:
     settings = api.services.harness_settings
     feed, services, assign = api.feed, api.services, api.board.assign
     onto = onto_of(api)
-    into = Into(api.board.create, feed, api.board, services.dispatch, services.entrypoint, services.live)
+    into = Into(
+        api.board.create, feed, api.board, services.dispatch, services.entrypoint, services.live, accepted_of(services)
+    )
 
     def view(task: str) -> bytes:
         with feed.pinned_rows():

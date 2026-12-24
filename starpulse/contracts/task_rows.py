@@ -8,7 +8,7 @@ and a `<column> IN (<values>)` CHECK in the table, built from the same values.
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.harness import Harness, SessionId
-from starpulse.contracts.store_values import CriterionKind, Effort, LinkRole, PullState
+from starpulse.contracts.store_values import CriterionKind, Effort, LinkRole, Proof, PullState
 
 __all__ = [
     "CommentRow",
@@ -51,6 +51,10 @@ class CriterionRow(_Row):
     text: str
     checked: bool
     evidence: str
+    proof: Proof
+    #: The machine and the event of an `event` proof, blank for any other.
+    machine: str
+    event: str
 
 
 class LinkRow(_Row):

@@ -214,7 +214,7 @@ pub fn drawn(
         serde_json::from_str(&marks).unwrap_or_default(),
     );
     let mut criteria = db.prepare(
-        "SELECT n, text, checked FROM task_criteria WHERE task_id = ?1 AND kind = 'ac' ORDER BY n",
+        "SELECT n, text, checked, proof, machine, event FROM task_criteria WHERE task_id = ?1 AND kind = 'ac' ORDER BY n",
     )?;
     let criteria = criteria
         .query_map([&id], |row| {
@@ -222,6 +222,9 @@ pub fn drawn(
                 "n": row.get::<_, i64>(0)?,
                 "text": row.get::<_, String>(1)?,
                 "checked": row.get::<_, bool>(2)?,
+                "proof": row.get::<_, String>(3)?,
+                "machine": row.get::<_, String>(4)?,
+                "event": row.get::<_, String>(5)?,
             }))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

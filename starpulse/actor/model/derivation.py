@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, NamedTuple, Protocol
 
 from starpulse.board.model import start_criteria
-from starpulse.board.model.acceptance import RENDER_APPROVAL, resolved
+from starpulse.board.model.acceptance import RENDER_APPROVAL, resolved, worded
 from starpulse.board.model.acceptance import open_criteria as unresolved
 from starpulse.board.model.markdown import attention_ask, close_comment
 from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
@@ -275,9 +275,10 @@ def latest_merge(facts: TaskFacts, agent: Agent) -> tuple[float, Mapping[str, An
 
 
 def owed(agent: Agent) -> list[tuple[int, str]]:
-    """The criteria the task still owes, each as its number and text: neither checked nor struck through, and no render
-    approval, which the merge checks."""
-    return [(n, text) for n, text in unresolved(agent.get("criteria", ())) if RENDER_APPROVAL not in text]
+    """The word criteria the task still owes before Review, each as its number and text: neither checked nor struck
+    through, and no render approval, which the merge checks. An event or a sign-off meets its criterion later."""
+    criteria = filter(worded, agent.get("criteria", ()))
+    return [(n, text) for n, text in unresolved(criteria) if RENDER_APPROVAL not in text]
 
 
 def pushed_back_at(agent: Agent) -> float:

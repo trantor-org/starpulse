@@ -82,7 +82,9 @@ def _listing(table: Table, fields: tuple[str, ...], order: str) -> str:
 
 #: One statement for the Task, its criteria (`_criteria`) and, unless a write's lean read leaves them out, its comments
 #: (`_comments`): each a JSON array the read loads, in the order their own reads gave.
-_CRITERIA_OF = _listing(criteria, ("kind", "n", "text", "checked", "evidence"), '"kind", "n"')
+_CRITERIA_OF = _listing(
+    criteria, ("kind", "n", "text", "checked", "evidence", "proof", "machine", "event"), '"kind", "n"'
+)
 _COMMENTS_OF = _listing(comments, ("at", "actor", "text", "created", "park_note"), '"n"')
 _FROM = f' FROM "{tasks.name}" WHERE '
 _ONE = f'{_FROM}"key" = :id OR "id" = :id'
