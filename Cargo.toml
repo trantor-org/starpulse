@@ -1,0 +1,54 @@
+# The Cargo workspace of StarPulse's Rust crates. A context's crate sits in its folder (`starpulse/<context>/<crate>`)
+# and joins here. The crate graph mirrors the `layers` contract in pyproject.toml, the store's writer program alone
+# excepted (tests/unit/contracts/test_crate_graph.py).
+[workspace]
+resolver = "3"
+members = [
+    "starpulse/board/verdicts",
+    "starpulse/board/write_rules",
+    "starpulse/contracts/verdicts",
+    "starpulse/contracts/write_rules",
+    "starpulse/event_log/writer/engine",
+    "starpulse/event_log/writer/program",
+    "starpulse/harness/verdicts",
+    "starpulse/harness/write_rules",
+    "starpulse/history/extension",
+    "starpulse/history/write_rules",
+    "starpulse/intake/verdicts",
+    "starpulse/intake/write_rules",
+    "starpulse/machine_engine/extension",
+    "starpulse/machine_engine/rules",
+    "starpulse/pulls/verdicts",
+    "starpulse/pulls/write_rules",
+    "starpulse/runs/binding",
+    "starpulse/runs/write_rules",
+    "starpulse/scheduler/verdicts",
+    "starpulse/scheduler/write_rules",
+    "starpulse/sessions/extension",
+    "starpulse/sessions/write_rules",
+    "starpulse/views/tile",
+]
+
+# Every crate's lints (`[lints] workspace = true`), the Rust counterparts of the root `[tool.ruff]` rules; CI and the
+# pre-commit hook deny every warning (ci/static_checks.sh rust_lint). Suppress one site with `#[expect(..., reason)]`.
+[workspace.lints.rust]
+warnings = "warn"
+
+[workspace.lints.clippy]
+# ruff E, F, W
+all = { level = "warn", priority = -1 }
+# ruff B, SIM, C4, PERF, RET, FURB, UP
+pedantic = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+# ruff C901; the threshold is clippy.toml's
+cognitive_complexity = "warn"
+# ruff RUF100: a suppression is an `expect` with a reason, which fails once it suppresses nothing
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow" # ruff selects no docstring (D) rules
+too_many_lines = "allow" # ruff selects no function-length rule; cognitive_complexity holds C901
+
+[profile.release]
+codegen-units = 1
+lto = "thin"

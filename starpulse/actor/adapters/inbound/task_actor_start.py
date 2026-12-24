@@ -176,6 +176,8 @@ class StartMixin:
             return
         if row["verb"] in _KEPT and name in self._retries.owed:
             return  # its retry sends it
+        if row["verb"] == "resume" and not row["dimension"] and not self._released_waiting(name):
+            return  # an admitted release: its session is coming up, and the row holds its slot until it starts
         judged = row["verb"] == _ASK or waits_on_its_sender(row)
         if not judged and (refused := self._capacity.refused(name, row["slot"], at_once=row.get("at_once", False))):
             if _past_slots(row, refused):

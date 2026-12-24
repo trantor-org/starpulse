@@ -115,3 +115,9 @@ class SpendRow(_Row):
     opening_cache_read: int
     opening_cache_write: int
     opening_wte: float
+    building_steps: int
+    building_input: int
+    building_output: int
+    building_cache_read: int
+    building_cache_write: int
+    building_wte: float

@@ -19,9 +19,10 @@ A session's task is the one the board's task actor bound it to when it dispatche
 board never dispatched): every step of the session bills to it from its first request, and a session with none bills to
 no task whatever it claims or checks out. A row settled before a binding landed keeps billing to no task.
 
-The carry is the skill in force and the last shell command a call ran (the repeat check). A bound session's compaction
-signals are given out once, as `Folded.compacted`, for the task's Trajectory points to count; an unbound session's are
-not kept.
+The carry is the skill in force, the last shell command a call ran (the repeat check) and whether a review round runs:
+from a subagent launch until the next edit. A main-thread step outside a round is marked
+`building`, which the spend's phases read in the `qa` Stays. A bound session's compaction signals are given out once, as
+`Folded.compacted`, for the task's Trajectory points to count; an unbound session's are not kept.
 """
 
 import math
@@ -37,6 +38,7 @@ __all__ = ["Folded", "apply", "cost_of", "given", "steps_of"]
 
 _EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit", "StrReplace"}
 _CALLS = {"tool", "skill", "decision"}
+_OUTCOMES = {"tool", "decision"}  # a call's decision arrives before it runs, its result after; each says if it was ok
 
 
 class Folded(NamedTuple):
@@ -62,6 +64,7 @@ def _carry() -> dict[str, Any]:
     return {
         "skill": NO_SKILL,
         "before": None,
+        "reviewing": False,
     }
 
 
@@ -92,16 +95,24 @@ def _fold(
     owned = owned_of([(bound, s) for s in signals], held["skill"])
     kept = [o for o in owned if o.step["captured"] and o.step["origin"] != "auxiliary"]
     repeated, before = _repeats((c for o in kept for c in o.calls), held["before"])
-    rows = [
-        {
-            "step": o.step,
-            "agent_s": o.seconds + sum(c.seconds for c in o.calls if c.kind == "tool"),
-            "wasted": any((c.kind in {"tool", "decision"} and not c.ok) or c.key in repeated for c in o.calls),
-            "edits": any(c.kind == "tool" and c.name in _EDITS for c in o.calls),
-        }
-        for o in owned
-    ]
-    return rows, {"skill": owned[-1].step["skill"] if owned else held["skill"], "before": before}
+    reviewing = held.get("reviewing", False)
+    rows = []
+    for o in owned:
+        called = {c.name for c in o.calls if c.kind in _OUTCOMES and c.ok}
+        # A call may be owned by a reviewer's request (`steps.owned_of`), so a side step starts and ends a round too.
+        if "Agent" in called:
+            reviewing = True
+        elif called & _EDITS:
+            reviewing = False
+        rows.append(
+            {
+                "step": o.step if reviewing or o.step["origin"] != "main" else o.step | {"building": True},
+                "agent_s": o.seconds + sum(c.seconds for c in o.calls if c.kind == "tool"),
+                "wasted": any((c.kind in _OUTCOMES and not c.ok) or c.key in repeated for c in o.calls),
+            }
+        )
+    skill = owned[-1].step["skill"] if owned else held["skill"]
+    return rows, {"skill": skill, "before": before, "reviewing": reviewing}
 
 
 def _start(s: Signal) -> float:

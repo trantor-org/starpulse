@@ -99,6 +99,9 @@ that receives no telemetry, where `GET /api/tasks/{id}/spend` answers 501. Its c
   what the board machine's Stays hold, rework after review included, all of a task with no WORKTREE_READY, and the fixes
   a qa round that ended `advised` asked for: what `deliver` holds from the round's end until the deliver machine first
   moves to a state after `start`, its first gate. A phase with no step and no compaction is not reported.
+  In the `qa` Stays, `qa` keeps the reviewers' steps and the main session's work of running a round; the main session's
+  building is `implement`. A round runs from a subagent launch until the next edit, so the steps before the first
+  launch, and from an edit until the next launch, are building. A rejected call is neither.
 - `sessions`: on the `setup` row, the sessions bound to the task; null on every other row.
 - `steps`: model requests, a subagent's included.
 - `input`, `output`, `cache_read`, `cache_write`: the phase's tokens. `wte` weighs them as the provider prices them

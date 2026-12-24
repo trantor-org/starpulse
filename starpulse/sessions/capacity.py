@@ -63,8 +63,9 @@ class Capacity:
 
         `keep` leaves an admitted one waiting too until `withdraw`, so a start not yet sent survives a restart.
         `reserve` holds an admitted one's slot, for a start whose process the holders do not show at once, until they
-        count it or `release` gives it back, so one freed slot admits one start. `at_once` is a start for a task already
-        In Progress, which only want of an account holds: neither the session cap nor headroom does.
+        count it or `release` gives it back, so one freed slot admits one start; with `keep`, the scheduler's process
+        reads that slot as the waiting start, which a later ask of the same verb leaves. `at_once` is a start for a task
+        already In Progress, which only want of an account holds: neither the session cap nor headroom does.
         """
         with self._asking:
             return self._admit(task, verb, slot, keep, reserve, at_once)
@@ -86,16 +87,16 @@ class Capacity:
 
     def _admit(self, task: str, verb: str, slot: bool, keep: bool, reserve: bool, at_once: bool) -> bool:
         refused = self.refused(task, slot, verb, at_once)
+        self._sending.discard(task)
         if refused is None and keep and slot:
-            self._sending.add(task)
-        else:
-            self._sending.discard(task)
+            (self._reserved if reserve else self._sending).add(task)
+        kept = start_requests.waiting(self._state).get(task)
         if refused is None and not keep:
-            start_requests.stop_waiting(self._state, task)
+            if not (task in self._reserved and kept and kept["verb"] == verb and not kept["dimension"]):
+                start_requests.stop_waiting(self._state, task)
             if reserve and slot:
                 self._reserved.add(task)
             return True
-        kept = start_requests.waiting(self._state).get(task)
         row = {
             **(kept or {}),
             "verb": verb,

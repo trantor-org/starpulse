@@ -104,6 +104,19 @@ struct Step {
     opening_cache_write: i64,
     #[serde(default)]
     opening_wte: f64,
+    // The part that was the main session's steps outside a review round; a sender without them had none.
+    #[serde(default)]
+    building_steps: i64,
+    #[serde(default)]
+    building_input: i64,
+    #[serde(default)]
+    building_output: i64,
+    #[serde(default)]
+    building_cache_read: i64,
+    #[serde(default)]
+    building_cache_write: i64,
+    #[serde(default)]
+    building_wte: f64,
 }
 
 #[derive(Deserialize)]
@@ -234,12 +247,15 @@ pub fn add<S: Store>(store: &S, spend: &Spend) -> Result<(), S::Error> {
         store.run(
             "INSERT INTO task_spend (id, machine_event_id, model, effort, steps, background, input, output, \
              cache_read, cache_write, compactions, wte, opening_steps, opening_input, opening_output, \
-             opening_cache_read, opening_cache_write, opening_wte) \
+             opening_cache_read, opening_cache_write, opening_wte, building_steps, building_input, \
+             building_output, building_cache_read, building_cache_write, building_wte) \
              SELECT value ->> 'id', value ->> 'machine_event_id', value ->> 'model', value ->> 'effort', \
              value ->> 'steps', value ->> 'background', value ->> 'input', value ->> 'output', \
              value ->> 'cache_read', value ->> 'cache_write', value ->> 'compactions', value ->> 'wte', \
              value ->> 'opening_steps', value ->> 'opening_input', value ->> 'opening_output', \
-             value ->> 'opening_cache_read', value ->> 'opening_cache_write', value ->> 'opening_wte' \
+             value ->> 'opening_cache_read', value ->> 'opening_cache_write', value ->> 'opening_wte', \
+             value ->> 'building_steps', value ->> 'building_input', value ->> 'building_output', \
+             value ->> 'building_cache_read', value ->> 'building_cache_write', value ->> 'building_wte' \
              FROM json_each(?1) WHERE true \
              ON CONFLICT (machine_event_id, model, effort) DO UPDATE SET steps = steps + excluded.steps, \
              background = background + excluded.background, input = input + excluded.input, \
@@ -251,7 +267,13 @@ pub fn add<S: Store>(store: &S, spend: &Spend) -> Result<(), S::Error> {
              opening_output = opening_output + excluded.opening_output, \
              opening_cache_read = opening_cache_read + excluded.opening_cache_read, \
              opening_cache_write = opening_cache_write + excluded.opening_cache_write, \
-             opening_wte = opening_wte + excluded.opening_wte",
+             opening_wte = opening_wte + excluded.opening_wte, \
+             building_steps = building_steps + excluded.building_steps, \
+             building_input = building_input + excluded.building_input, \
+             building_output = building_output + excluded.building_output, \
+             building_cache_read = building_cache_read + excluded.building_cache_read, \
+             building_cache_write = building_cache_write + excluded.building_cache_write, \
+             building_wte = building_wte + excluded.building_wte",
             &[Value::Text(to_text(&rows))],
         )?;
     }
