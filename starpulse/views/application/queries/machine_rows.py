@@ -140,7 +140,7 @@ def rows_of_machine(
         # gives no row: such a run is no open Task
         loose = {task for task, (_, board, archived, _) in located.items() if not (board or archived)}
         named = [task for task, (key, *_) in located.items() if key in opened or task in loose]
-    placed = {name: feed.machine_rows(name, named) for name in (drawn if machine == EVERY else [machine])}
+    placed = feed.machine_rows(drawn if machine == EVERY else [machine], named)
     held = set().union(*placed.values())
     unplaced = [task for task in named if any(task not in rows for rows in placed.values())]
     made = feed.created(unplaced)

@@ -507,26 +507,39 @@ class ReadModel:
         return None if newest is None else newest.timestamp()
 
     def machine_agents(self, machine: str, tasks: Collection[str]) -> dict[str, dict[str, Any]]:
-        """The agent `machine` holds for each of `tasks` (keys) it places, by key: a batch of tasks to one read per
-        500 of them."""
-        if machine in latest.MACHINES:
-            found = self._latest.many(machine, tasks)
+        """The agent `machine` holds for each of `tasks` (keys) it places, by key."""
+        return self.agents_by_machine((machine,), tasks)[machine]
+
+    def agents_by_machine(
+        self, machines: Collection[str], tasks: Collection[str]
+    ) -> dict[str, dict[str, dict[str, Any]]]:
+        """The agent each of `machines` holds for each of `tasks` (keys) it places, by machine in the order given, then
+        by key: a batch of tasks to one read of every stored machine per 500 of them."""
+        found: dict[str, dict[str, dict[str, Any]]] = {machine: {} for machine in machines}
+        for machine in found.keys() & latest.MACHINES:
+            agents = found[machine] = self._latest.many(machine, tasks)
             for task in tasks:
-                if task not in found and (agent := self._latest_of_uuid(machine, task)):
-                    found[task] = agent
-            return found
-        found: dict[str, dict[str, Any]] = {}
-        for at in range(0, len(tasks := list(tasks)), 500):
+                if task not in agents and (agent := self._latest_of_uuid(machine, task)):
+                    agents[task] = agent
+        stored = [machine for machine in found if machine not in latest.MACHINES]
+        tasks = list(tasks) if stored else []
+        # one machine alone keeps the equality: an `IN` list costs its read more on every call
+        on_stored = (
+            _mt.machine_id == machine_refs.id_of(stored[0])
+            if len(stored) == 1
+            else _mt.machine_id.in_(machine_refs.ids_of(stored))
+        )
+        for at in range(0, len(tasks), 500):
             with self._reading() as db:
                 keyed = task_uuid.tokens(db, tasks[at : at + 500])
                 statement = select(func.coalesce(_mt.task_id, _mt.run).label("uuid"), *_MACHINE_COLUMNS).where(
-                    _mt.machine_id == machine_refs.id_of(machine),
+                    on_stored,
                     or_(_mt.task_id.in_(list(keyed)), _mt.run.in_(list(keyed))),
                 )
                 placed = db.execute(statement).all()
             for row in placed:
                 for key in keyed[row.uuid]:
-                    found[key] = agent_of(machine, key, row)
+                    found[row.machine][key] = agent_of(row.machine, key, row)
         return found
 
     def task_events(self, task: str) -> dict[str, list[tuple[str, str | None, datetime, str, str | None]]]:

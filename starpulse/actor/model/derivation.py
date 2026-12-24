@@ -572,31 +572,45 @@ def pr_merged_unfinished(facts: TaskFacts, agent: Agent) -> tuple[Any, OperatorA
     )
 
 
+def _delivery_begun(facts: TaskFacts, name: str) -> bool:
+    placed = facts.machine_task(facts.delivery_phase or "", name) or {}
+    # only a delivery run ships: a check run on its own moves the row too. The trail keeps this step past its cap
+    return any(step["event"] == "DELIVER_STARTED" for step in placed.get("trail") or ())
+
+
 def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
     """The criteria count when every criterion is checked or struck and the task ships no pull request: its phase
-    sequence has no `deliver`. A task whose sequence has one never closes here: its pull request or an archive closes
-    it, and a missing one is not read as nothing to deliver, so its idle holder is nudged, then parked for the
-    operator. A pull request it cites that has not ended holds the close, except an open draft, handed to a follow-up
-    task. A task with no criteria (an audit signal) also needs a final summary and no pull request.
+    sequence has no `deliver`, or its delivery never began (no change to ship) and its holder's session settled, or ended
+    in Needs attention. A settle closes nothing while the task asks the operator (`operator_asked`).
+    A delivering task with criteria otherwise never closes here: its pull request or an archive does. A delivered
+    pull request that has not ended holds it either way, except an open draft a no-`deliver` task cites, handed to a follow-up task. A task with no criteria (an audit signal) always needs that final summary and no pull request.
     A task citing none whose board reports work unfinished (a pushed branch the forge reports with commits not on the default branch) is held from Done
     under `DONE_HELD`."""
     ticks = [resolved(criterion) for criterion in agent.get("criteria", ())]
     if not all(ticks):
         return None
+    ships_pr = facts.delivery_phase in facts.sequence(agent)
     if any(
-        (record := facts.record(url)) is None or (record["state"] not in TERMINAL and not record["verdict"]["draft"])
+        (record := facts.record(url)) is None
+        or (record["state"] not in TERMINAL and (ships_pr or not record["verdict"]["draft"]))
         for url in facts.own_prs(agent)
     ):
-        # a pull request it cites that has not ended is not shipped nothing; an open draft is a handed-off one a
-        # follow-up task delivers
+        # a pull request it cites that has not ended is not shipped nothing; a no-deliver task's open draft is a
+        # handed-off one a follow-up task delivers
         return None
     if not ticks and (facts.own_prs(agent) or not (agent.get("final_summary") or "").strip()):
         return None
     if not facts.own_prs(agent) and (left := facts.unfinished(agent["id"])):
         facts.note_hold(agent, tuple(left), DONE_HELD)  # an undelivered change is delivered first, never closed
         return None
-    if facts.delivery_phase in facts.sequence(agent):
-        return None
+    if ships_pr and ticks:
+        # a final summary can precede the push: only a settled or ended session that never began its delivery shipped nothing
+        if _delivery_begun(facts, agent["id"]) or not (agent.get("final_summary") or "").strip():
+            return None
+        parked = agent["state"] == facts.roles.attention
+        settled = facts.settling(agent["id"]) and not operator_asked(facts, agent)
+        if not (settled or (parked and (not (held := facts.holder(agent["id"])) or facts.gone(held)))):
+            return None
     shown = f"Every criterion is checked ({len(ticks)})" if ticks else "The task has no criteria"
     return len(ticks), f"{shown} and the task ships no pull request."
 

@@ -80,8 +80,9 @@ of 64 KB or less is sent uncompressed.
 The snapshot is taken and encoded for each request that asks for it (`views.adapters.inbound.snapshots`); no process
 holds a Task, an encoded snapshot or its gzip between requests.
 
-A stopping server first tells the feed it is restarting, ends every open stream, waits up to 8 s (`DRAIN_S`) for the
-requests it took and closes.
+A stopping server first tells the feed it is restarting, waits up to 8 s (`DRAIN_S`) for the requests it took, ends
+every open stream and closes. A page's stream ends last, as the idle connections close, so the reads it sends on
+reconnecting reach the next server.
 
 ### Worker processes
 
