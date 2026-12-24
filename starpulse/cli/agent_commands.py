@@ -10,7 +10,7 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import IO, Any, NamedTuple
 
@@ -34,6 +34,9 @@ PR_TEMPLATES = (
 _FILLED = {"task", "worktree", "args"}
 #: How much of a step's output a reply keeps, from its end: a verdict is printed last.
 _OUTPUT_TAIL = 20_000
+# A config's parse and a schema's check are kept by the file's text, so an edit is read again. The lock makes sessions
+# that list together wait for the first one's work rather than each repeat it.
+_CACHE_LOCK = threading.Lock()
 
 
 class _Values(dict[str, str]):
@@ -78,7 +81,14 @@ def _load_project(path: Path | None) -> Project:
     release knows, there or in another table, never refuses a step."""
     if path is None:
         return Project()
-    raw = tomllib.loads(path.read_text()).get("project")
+    text = path.read_text()
+    with _CACHE_LOCK:
+        return _parsed_project(text)
+
+
+@lru_cache(maxsize=64)
+def _parsed_project(text: str) -> Project:
+    raw = tomllib.loads(text).get("project")
     return Project() if raw is None else parse_project(raw, ignore_unknown=True)
 
 
@@ -196,13 +206,21 @@ class ServedTool(NamedTuple):
     call: Callable[[object], dict[str, Any]]
 
 
+@lru_cache(maxsize=256)
+def _check_schema(text: str) -> None:
+    schema = json.loads(text)
+    validator_for(schema).check_schema(schema)
+
+
 def _schema(path: Path, key: str) -> dict[str, Any]:
     try:
-        schema = json.loads(path.read_text())
+        text = path.read_text()
+        schema = json.loads(text)
         # a harness drops every tool of a list that holds a schema of any other type
         if not isinstance(schema, dict) or schema.get("type") != "object":
             raise CliError("refused", f'config: {key}: {path} is no JSON Schema of `"type": "object"`')
-        validator_for(schema).check_schema(schema)
+        with _CACHE_LOCK:
+            _check_schema(text)
     except (OSError, ValueError, SchemaError) as exc:
         reason = exc.message if isinstance(exc, SchemaError) else exc
         raise CliError("refused", f"config: {key}: {path}: {reason}") from exc

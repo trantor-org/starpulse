@@ -15,6 +15,7 @@ made again carries it and the server applies the write once; after an answer the
 """
 
 import asyncio
+import functools
 import json
 import logging
 import os
@@ -105,7 +106,11 @@ class LocalTool(NamedTuple):
 
     @property
     def schema(self) -> dict[str, Any]:
-        return schema_of(self.model)
+        return _local_schema(self.model)
+
+
+# each session makes its own `LocalTool`s over the same models
+_local_schema = functools.cache(schema_of)
 
 
 class LaneTools:
