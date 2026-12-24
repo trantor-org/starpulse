@@ -162,10 +162,11 @@ binding = "PyO3"
 py-limited-api = "auto"
 debug = false
 
-# The store's writer (rust/writer), a program installed beside the interpreter: `starpulse worker writer` becomes it.
+# The store's writer (starpulse/event_log/writer/program), installed beside the interpreter: `starpulse worker writer`
+# becomes it.
 [[tool.setuptools-rust.bins]]
 target = "starpulse-writer"
-path = "rust/writer/Cargo.toml"
+path = "starpulse/event_log/writer/program/Cargo.toml"
 
 # One wheel for every CPython from 3.15 on: the extension uses the stable ABI (pyo3's `abi3-py315`).
 [tool.distutils.bdist_wheel]
@@ -175,7 +176,7 @@ py-limited-api = "cp315"
 where = ["."]
 include = ["starpulse*"]
 # A crate's folder inside a context is a Cargo crate, not a package: its compiled module is the extension above.
-exclude = ["starpulse.views.tile*", "starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.contracts.verdicts*", "starpulse.contracts.write_rules*", "starpulse.harness.verdicts*", "starpulse.harness.write_rules*", "starpulse.history.extension*", "starpulse.history.write_rules*", "starpulse.intake.verdicts*", "starpulse.intake.write_rules*", "starpulse.event_log.writer.engine*", "starpulse.pulls.verdicts*", "starpulse.pulls.write_rules*", "starpulse.runs.binding*", "starpulse.runs.write_rules*", "starpulse.scheduler.verdicts*", "starpulse.scheduler.write_rules*", "starpulse.sessions.extension*", "starpulse.sessions.write_rules*", "starpulse.machine_engine.extension*", "starpulse.machine_engine.rules*"]
+exclude = ["starpulse.views.tile*", "starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.contracts.verdicts*", "starpulse.contracts.write_rules*", "starpulse.harness.verdicts*", "starpulse.harness.write_rules*", "starpulse.history.extension*", "starpulse.history.write_rules*", "starpulse.intake.verdicts*", "starpulse.intake.write_rules*", "starpulse.event_log.writer.engine*", "starpulse.event_log.writer.program*", "starpulse.pulls.verdicts*", "starpulse.pulls.write_rules*", "starpulse.runs.binding*", "starpulse.runs.write_rules*", "starpulse.scheduler.verdicts*", "starpulse.scheduler.write_rules*", "starpulse.sessions.extension*", "starpulse.sessions.write_rules*", "starpulse.machine_engine.extension*", "starpulse.machine_engine.rules*"]
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
@@ -190,7 +191,7 @@ starpulse = ["static/**/*", "contracts/schemas/*.schema.json", "bridge/*.schema.
 "starpulse.contracts" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
 "starpulse.intake" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
 "starpulse.sessions" = ["extension/*", "extension/**/*", "write_rules/*", "write_rules/**/*"]
-"starpulse.event_log.writer" = ["engine/*", "engine/**/*"]
+"starpulse.event_log.writer" = ["engine/*", "engine/**/*", "program/*", "program/**/*"]
 "starpulse.harness" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
 "starpulse.history" = ["extension/*", "extension/**/*", "write_rules/*", "write_rules/**/*"]
 "starpulse.pulls" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
@@ -236,6 +237,9 @@ cache-keys = [
     { file = "starpulse/intake/write_rules/src/**/*.rs" },
     { file = "starpulse/event_log/writer/engine/Cargo.toml" },
     { file = "starpulse/event_log/writer/engine/src/**/*.rs" },
+    { file = "starpulse/event_log/writer/program/Cargo.toml" },
+    { file = "starpulse/event_log/writer/program/build.rs" },
+    { file = "starpulse/event_log/writer/program/src/**/*.rs" },
     { file = "starpulse/harness/verdicts/Cargo.toml" },
     { file = "starpulse/harness/verdicts/src/**/*.rs" },
     { file = "starpulse/harness/write_rules/Cargo.toml" },
@@ -265,9 +269,6 @@ cache-keys = [
     { file = "starpulse/sessions/extension/src/**/*.rs" },
     { file = "starpulse/sessions/write_rules/Cargo.toml" },
     { file = "starpulse/sessions/write_rules/src/**/*.rs" },
-    { file = "rust/writer/Cargo.toml" },
-    { file = "rust/writer/build.rs" },
-    { file = "rust/writer/src/**/*.rs" },
 ]
 
 # The tiers the package is organized in (docs: StarPulse Is Layered Around Its Event Log): a module imports from its own

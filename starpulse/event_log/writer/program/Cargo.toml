@@ -1,0 +1,39 @@
+[package]
+name = "starpulse-writer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The writer is the library, so it can later run as a thread of one Rust process; the program only hands it the socket
+# and the signals. It links the engine and every context's crate: the one edge upward in the crate graph.
+[lib]
+name = "starpulse_writer"
+
+[[bin]]
+name = "starpulse-writer"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+async-nats = { version = "0.53.0", default-features = false, features = ["ring"] }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+mio = { version = "1.2.6", features = ["os-poll", "os-ext", "net"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+signal-hook = "0.4.6"
+starpulse-board = { path = "../../../board/write_rules" }
+starpulse-contracts = { path = "../../../contracts/write_rules" }
+starpulse-engine = { path = "../engine" }
+starpulse-harness = { path = "../../../harness/write_rules" }
+starpulse-history = { path = "../../../history/write_rules" }
+starpulse-intake = { path = "../../../intake/write_rules" }
+starpulse-machine = { path = "../../../machine_engine/rules" }
+starpulse-pulls = { path = "../../../pulls/write_rules" }
+starpulse-runs = { path = "../../../runs/write_rules" }
+starpulse-scheduler = { path = "../../../scheduler/write_rules" }
+starpulse-sessions = { path = "../../../sessions/write_rules" }
+tokio = { version = "1.55.0", features = ["rt", "sync", "time"] }
+uuid = { version = "1.29.3", features = ["v5", "v7"] }

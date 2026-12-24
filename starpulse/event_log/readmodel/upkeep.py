@@ -1,5 +1,5 @@
 """The named writes of the store's upkeep that delete the read model's rows: a machine's adopted rows and what the
-retention prune deletes. Their twins are in `rust/writer/src/upkeep.rs`."""
+retention prune deletes. Their twins are in `writer/program/src/upkeep.rs`."""
 
 from typing import Any, ClassVar
 

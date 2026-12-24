@@ -11,7 +11,7 @@ fn main() {
         "pulls/pull-request.yaml",
         "board/milestone.yaml",
     ] {
-        let source = PathBuf::from("../../starpulse").join(file);
+        let source = PathBuf::from("../../..").join(file);
         println!("cargo::rerun-if-changed={}", source.display());
         let text = fs::read(&source).expect("a packaged file");
         let name = source.file_name().expect("a file name");

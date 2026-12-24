@@ -74,7 +74,13 @@ function fake(tasks: Record<string, object[]> = {}) {
     const [path, query = ""] = url.split("?");
     if (path === "/api/board") return { taskPrefix: "PROJ", roles: { done: "done", working: "in_progress" } } as T;
     if (path === "/api/tasks") return page(tasks[query.split("=")[0]!] ?? []);
-    if (path === "/api/machines") return page(Object.keys(RECORDS).map((name) => ({ name })));
+    // two pages, so a list the server cuts is followed
+    if (path === "/api/v1/machines") {
+      const [first, ...rest] = Object.values(RECORDS);
+      return (
+        query.includes("pageToken=") ? { machines: rest, nextPageToken: "" } : { machines: [first], nextPageToken: "n" }
+      ) as T;
+    }
     if (path === "/api/machines/-/rows") return page([]);
     if (path!.startsWith("/api/tasks/"))
       return page([{ machine: "qa", trail: [step("ux", "ROUND_STARTED"), step("ux", "ROUND_STARTED")] }]);
@@ -126,8 +132,19 @@ describe("the Star Map's read", () => {
 
   it("is refused without the board's machine, rather than drawing a Board with no place for a Task", async () => {
     const { ask } = fake();
-    const refused: Ask = async <T>(url: string) => (url === "/api/machines/board" ? undefined : ask<T>(url));
+    const refused: Ask = async <T>(url: string) => (url.startsWith("/api/v1/machines") ? undefined : ask<T>(url));
     await expect(starRead(refused, kanbanReads(refused), since)).rejects.toThrow("board's machine");
+  });
+
+  it("reads every machine definition from the full list, each page of it, and none by name", async () => {
+    const { ask, asked } = fake();
+    const read = await starRead(ask, kanbanReads(ask), since);
+
+    expect(read.board.machines.map((m) => m.name)).toEqual(["board", "in-progress", "qa"]);
+    expect(asked.filter((url) => /\/machines(\/(?!-)|\?|$)/.test(url))).toEqual([
+      "/api/v1/machines?view=FULL&pageSize=25",
+      "/api/v1/machines?view=FULL&pageSize=25&pageToken=n",
+    ]);
   });
 });
 

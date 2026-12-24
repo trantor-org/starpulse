@@ -1,4 +1,4 @@
-"""`starpulse worker writer`: check the store its config names and become the writer program (`rust/writer`), which
+"""`starpulse worker writer`: check the store its config names and become the writer program (`event_log/writer/program`), which
 keeps this process's pid, its stdin pipe from `serve` and the socket `serve` handed it. A Python entry, so a release
 from before the writer refuses the command as it would any unknown worker."""
 
@@ -15,7 +15,7 @@ from starpulse.runtime.config import discover, load
 
 #: The program's name, installed beside the interpreter.
 PROGRAM = "starpulse-writer"
-#: Tells the program where to publish the outbox (`rust/writer`'s `relay`).
+#: Tells the program where to publish the outbox (`event_log/writer/program`'s `relay`).
 RELAY_ENV = "STARPULSE_WRITER_RELAY"
 
 
