@@ -15,6 +15,7 @@ replacement's.
 dependency_gated}`, the Waiting tasks by `depth` (open dependencies from a root) and the Waiting tasks whose dependency
 can never be Done. The Page API serves both on `/metrics`: the counters from the worker's multiprocess files."""
 
+import math
 from collections.abc import Callable, Collection, Iterable, Mapping
 from itertools import zip_longest
 from typing import Any
@@ -87,10 +88,12 @@ class BoardFlow:
         task, lane, at = entry.fields["task"], entry.fields["lane"], entry.fields["time"]
         self._counters["lane_moves"].inc()
         path = self._history.lane_path(task)
-        move = next((step for step in reversed(path) if step["at"] <= at), None)
-        if move is None:  # the history lags the log: the move is counted, what it closes is not
+        # the store keeps a time to the microsecond, the lane entry's `at` as the clock read it
+        found = (i for i, step in enumerate(path) if math.isclose(step["at"], at, rel_tol=0, abs_tol=1e-5))
+        index = next(found, None)
+        if index is None:  # the history lags the log: the move is counted, what it closes is not
             return
-        before = [step for step in path if step["at"] < move["at"]]
+        move, before = path[index], path[:index]
         roles = self._roles
         if lane == roles.working and not any(step["to"] == roles.working for step in before):
             self._counters["started"].inc()
