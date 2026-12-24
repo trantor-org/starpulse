@@ -60,8 +60,10 @@ from starpulse.views.adapters.inbound.api.writing import returned, whole, whole_
 from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.docs import docs_list
 from starpulse.views.application.commands.guard import checked_query
+from starpulse.views.application.commands.machines import known_machines
 from starpulse.views.application.commands.milestones import milestone_record
 from starpulse.views.application.commands.moves import start_task
+from starpulse.views.application.commands.policies import accepted_machines
 from starpulse.views.application.commands.restarts import restart_task
 from starpulse.views.application.commands.tasks import (
     Onto,
@@ -74,10 +76,12 @@ from starpulse.views.application.queries.machine_rows import rows_of_task, trail
 from starpulse.views.application.queries.responses import cited_pulls, spend_response, task_pulls
 from starpulse.views.application.queries.task_detail import incident_row, move_rows, owned_fields
 from starpulse.views.application.queries.task_list import TaskChanges, task_list
+from starpulse.views.model.machine_shape import Documents
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.views.adapters.inbound.api.routing import Api
+    from starpulse.views.ports.services import Services
 
 
 _tracer = trace.get_tracer("starpulse")
@@ -282,6 +286,11 @@ def _spend(api: Api, task: str) -> list[dict[str, Any]] | None:
     return from_json(body)["spend"]
 
 
+def accepted_of(services: Services) -> Callable[[], Documents]:
+    """The machines a write's `event` proof may name."""
+    return lambda: accepted_machines(known_machines(services.documents, services.machines), services.forge_machines)
+
+
 def onto_of(api: Api) -> Onto:
     """What the task writes of `api` are made on and judged against."""
     services = api.services
@@ -308,6 +317,7 @@ def onto_of(api: Api) -> Onto:
         services.entrypoint,
         services.live,
         services.tell_holder,
+        accepted_of(services),
     )
 
 
@@ -441,6 +451,7 @@ def routes(api: Api) -> list[ApiRoute]:
                         dispatch=services.dispatch,
                         entrypoint=services.entrypoint,
                         live=services.live,
+                        accepted=accepted_of(services),
                     )
                 ),
                 201,

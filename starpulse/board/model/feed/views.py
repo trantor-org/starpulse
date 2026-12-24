@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic_core import from_json
 
+from starpulse.board.model.acceptance import proof_of
 from starpulse.board.model.cells import Cells, default_cell
 from starpulse.board.model.feed.keep import local_midnight
 from starpulse.board.model.feed.shared import (
@@ -257,7 +258,7 @@ def read_model_detail(
         "prs": list(dict.fromkeys(url for _, url in links)),
         "delivered": list(dict.fromkeys(url for role, url in links if role in DELIVERS)),
         "description": row["description"],
-        "criteria": [{key: item[key] for key in ("n", "text", "checked")} for item in acceptance],
+        "criteria": [{key: item[key] for key in ("n", "text", "checked")} | proof_of(item) for item in acceptance],
         "definition_of_done": [{key: item[key] for key in ("n", "text", "checked")} for item in done],
         "pause_reason": pause_reason(pending(row.get("ask"), row.get("stuck"))) if waits_on_person else "",
     }

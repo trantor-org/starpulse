@@ -122,6 +122,7 @@ def _typed_from(body: str) -> dict[str, Any]:
         "acceptance_criteria": [text for _box, text in items],
         "checked_criteria": [text for box, text in items if box != " "],
         "unchecked_criteria": [text for box, text in items if box == " "],
+        "unchecked_word_criteria": [text for box, text in items if box == " "],  # a checklist line names no proof
         "comments": re.findall(
             r"^author:[^\n]*\n---\n(.*?)\n---$", _within(body, "COMMENTS"), re.MULTILINE | re.DOTALL
         ),

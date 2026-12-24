@@ -340,7 +340,10 @@ def live_values(done: str, since: float, column: str) -> Select[Any, Any]:
 def live_criteria(done: str, since: float, only: str | None = None) -> Select[Any]:
     """The live Tasks' Acceptance Criteria, in task and number order; `only` limits them to one Task's."""
     query = (
-        select(tasks.c.id.label("task_id"), criteria.c.kind, criteria.c.n, criteria.c.text, criteria.c.checked)
+        select(
+            tasks.c.id.label("task_id"),
+            *(criteria.c[name] for name in ("kind", "n", "text", "checked", "proof", "machine", "event")),
+        )
         .join(tasks, tasks.c.uuid == criteria.c.task_id)
         .where(live(done, since), criteria.c.kind == "ac")
         .order_by(tasks.c.id, criteria.c.n)

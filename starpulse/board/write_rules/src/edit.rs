@@ -166,6 +166,49 @@ fn same(held: Option<&Value>, value: &Value) -> bool {
     held == value || (blank(held) && blank(value))
 }
 
+/// The proof fields `item` names, none for a word criterion.
+fn proof_of(item: &Value) -> Map<String, Value> {
+    let keys: &[&str] = match item["proof"].as_str().unwrap_or_default() {
+        "" | "word" => &[],
+        "event" => &["proof", "machine", "event"],
+        _ => &["proof"],
+    };
+    keys.iter()
+        .map(|key| ((*key).to_owned(), json!(text(item, key))))
+        .collect()
+}
+
+/// The `sent` items of a checklist as rows, and the numbers given to those sent without one. An item that names no proof
+/// keeps that of the `old` one of its number.
+fn rows_of(kind: &str, sent: &[Value], old: &[Value]) -> (Vec<Value>, Vec<i64>) {
+    let number = |item: &Value| item["n"].as_i64();
+    let mut following = sent.iter().filter_map(number).max().unwrap_or(0);
+    let (mut new, mut given) = (Vec::new(), Vec::new());
+    for item in sent {
+        let n = number(item).unwrap_or_else(|| {
+            following += 1;
+            given.push(following);
+            following
+        });
+        let named = if truthy(&item["proof"]) {
+            Some(item)
+        } else {
+            old.iter()
+                .find(|held| number(item).is_some() && number(held) == number(item))
+        };
+        let mut row = named.map(proof_of).unwrap_or_default();
+        row.extend([
+            ("kind".to_owned(), json!(kind)),
+            ("n".to_owned(), json!(n)),
+            ("text".to_owned(), item["text"].clone()),
+            ("checked".to_owned(), item["checked"].clone()),
+            ("evidence".to_owned(), json!("")),
+        ]);
+        new.push(Value::Object(row));
+    }
+    (new, given)
+}
+
 /// The number each of `new` had in `old`, none for a new one: the one of its number and text, else of its text, else of
 /// its number when the caller sent that number (one of `given` it did not).
 fn continued(old: &[Value], new: &[Value], given: &[i64]) -> Vec<Option<i64>> {
@@ -426,23 +469,19 @@ impl EditTask {
             {
                 return Err(format!("{} has no {heading} item #{unknown}", self.task));
             }
-            let mut following = sent.iter().filter_map(number).max().unwrap_or(0);
-            let (mut new, mut given) = (Vec::new(), Vec::new());
-            for item in sent {
-                let n = number(item).unwrap_or_else(|| {
-                    following += 1;
-                    given.push(following);
-                    following
-                });
-                new.push(json!({
-                    "kind": kind, "n": n, "text": item["text"], "checked": item["checked"], "evidence": "",
-                }));
+            if kind == "dod" && sent.iter().any(|item| !proof_of(item).is_empty()) {
+                return Err("only an Acceptance Criterion names a proof".to_owned());
             }
+            let (new, given) = rows_of(kind, sent, &old);
+            // an added criterion's event names no proof, so one with a proof relists
             let grown = new.len() >= old.len()
-                && old
+                && new
                     .iter()
-                    .zip(&new)
-                    .all(|(a, b)| a["n"] == b["n"] && a["text"] == b["text"]);
+                    .skip(old.len())
+                    .all(|item| proof_of(item).is_empty())
+                && old.iter().zip(&new).all(|(a, b)| {
+                    a["n"] == b["n"] && a["text"] == b["text"] && proof_of(a) == proof_of(b)
+                });
             let contiguous = (1_i64..)
                 .zip(&new)
                 .all(|(n, item)| item["n"].as_i64() == Some(n));
@@ -809,17 +848,27 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
         },
     )?;
     let mut criteria = db.prepare_cached(
-        "SELECT kind, n, text, checked, evidence FROM task_criteria WHERE task_id = ?1 ORDER BY kind, n",
+        "SELECT kind, n, text, checked, evidence, proof, machine, event FROM task_criteria WHERE task_id = ?1 \
+         ORDER BY kind, n",
     )?;
     held.criteria = criteria
         .query_map([&uuid], |row| {
-            Ok(json!({
-                "kind": row.get::<_, String>(0)?,
-                "n": row.get::<_, i64>(1)?,
-                "text": row.get::<_, String>(2)?,
-                "checked": row.get::<_, bool>(3)?,
-                "evidence": row.get::<_, Option<String>>(4)?.unwrap_or_default(),
-            }))
+            let mut criterion = proof_of(&json!({
+                "proof": row.get::<_, String>(5)?,
+                "machine": row.get::<_, String>(6)?,
+                "event": row.get::<_, String>(7)?,
+            }));
+            criterion.extend([
+                ("kind".to_owned(), json!(row.get::<_, String>(0)?)),
+                ("n".to_owned(), json!(row.get::<_, i64>(1)?)),
+                ("text".to_owned(), json!(row.get::<_, String>(2)?)),
+                ("checked".to_owned(), json!(row.get::<_, bool>(3)?)),
+                (
+                    "evidence".to_owned(),
+                    json!(row.get::<_, Option<String>>(4)?.unwrap_or_default()),
+                ),
+            ]);
+            Ok(Value::Object(criterion))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     held.uuid = uuid;

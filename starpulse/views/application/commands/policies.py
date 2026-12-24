@@ -155,6 +155,12 @@ def _loaded(bindings: list[Binding], stored: list[dict[str, Any]]) -> None:
             raise BindingRuleUnloadable(binding=binding.name, reason=str(error)).refused() from error
 
 
+def accepted_machines(known: Documents, forge_machines: Mapping[str, Mapping[str, Any]]) -> Documents:
+    """The machines StarPulse accepts events for: the `known` ones beside those it ships, the milestone's and the
+    `forge_machines`."""
+    return {**_declared({**forge_machines, **MILESTONE_MACHINES}), **known}
+
+
 def bound(
     request: PolicyDocument,
     known: Documents,
@@ -173,8 +179,7 @@ def bound(
         raise BindingTwice(binding=twice).refused()
     _loaded(request.bindings, stored["bindings"])
     _taskless(request.bindings)
-    shipped = _declared({**forge_machines, **MILESTONE_MACHINES})
-    return _resolved(request.bindings, {**shipped, **known}, machines)
+    return _resolved(request.bindings, accepted_machines(known, forge_machines), machines)
 
 
 def put_policy(

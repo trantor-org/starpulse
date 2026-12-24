@@ -86,9 +86,10 @@ pub(crate) fn save_criteria(
     }
     for item in criteria {
         db.prepare_cached(
-            "INSERT INTO task_criteria (task_id, kind, n, text, checked, evidence, id) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (task_id, kind, n) DO UPDATE SET \
-             text = excluded.text, checked = excluded.checked, evidence = excluded.evidence",
+            "INSERT INTO task_criteria (task_id, kind, n, text, checked, evidence, id, proof, machine, event) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT (task_id, kind, n) DO UPDATE SET \
+             text = excluded.text, checked = excluded.checked, evidence = excluded.evidence, proof = excluded.proof, \
+             machine = excluded.machine, event = excluded.event",
         )?
         .execute(params![
             uuid,
@@ -98,6 +99,9 @@ pub(crate) fn save_criteria(
             truthy(&item["checked"]),
             item["evidence"].as_str().unwrap_or_default(),
             Uuid::now_v7().to_string(),
+            item["proof"].as_str().unwrap_or("word"),
+            item["machine"].as_str().unwrap_or_default(),
+            item["event"].as_str().unwrap_or_default(),
         ])?;
     }
     Ok(())

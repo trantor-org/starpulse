@@ -7,6 +7,7 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlalchemy.dialects.sqlite import insert
 
+from starpulse.board.adapters import item_uuid
 from starpulse.board.adapters.native_record import _record_of
 from starpulse.board.adapters.native_scan import _FOLDERS
 from starpulse.board.adapters.task_history import Record, TaskHistory
@@ -63,4 +64,4 @@ def import_task_files(root: Path, engine: Engine) -> None:
                         "at": 0.0,
                     },
                 )
-        history.imported(task, record, archived)
+        history.imported(task, record | {"uuid": record.get("uuid") or item_uuid.mint()}, archived)

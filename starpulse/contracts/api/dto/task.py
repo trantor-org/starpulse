@@ -9,6 +9,7 @@ from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.machine import HeldNext
 from starpulse.contracts.classification import Kind, Size
 from starpulse.contracts.operator_ask import OperatorAsk, StuckMark
+from starpulse.contracts.store_values import Proof
 from starpulse.contracts.task_events import StartCriteria
 
 #: One trail step: `[state, event, dt]`, the first two indexes into the flow's `names`, `dt` the milliseconds since the
@@ -59,9 +60,14 @@ class TaskCriterion(_Api):
 
 
 class NumberedCriterion(TaskCriterion):
-    """A checklist item with the number the board gave it."""
+    """A checklist item with the number the board gave it, and what proves it."""
 
     n: int
+    proof: Proof = Field(
+        "word", description="What proves it: the agent's `word`, an `event` or the operator's `sign-off`."
+    )
+    machine: str | None = Field(None, description="The machine of an `event` proof.")
+    event: str | None = Field(None, description="The event of that machine that meets an `event` proof.")
 
 
 class TaskRun(_Api):

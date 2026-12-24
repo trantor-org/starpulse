@@ -6,6 +6,8 @@ from typing import Literal
 __all__ = [
     "ENTRY_WAITS",
     "CriterionKind",
+    "Deed",
+    "Proof",
     "Effort",
     "Harness",
     "LinkRole",
@@ -22,6 +24,10 @@ PolicyEnd = Literal["from", "to"]
 #: What a link says of a pull request; `holds` is written only by the task actor, so a session's ask names the other two.
 LinkRole = Literal["delivers", "cites", "holds"]
 CriterionKind = Literal["ac", "dod"]
+#: What proves an Acceptance Criterion: the agent's word, an event a machine posts or the operator's sign-off.
+Proof = Literal["word", "event", "sign-off"]
+#: What a write does to an Acceptance Criterion that its writer may not do.
+Deed = Literal["check", "strike", "removal", "no_reason"]
 #: The Start Criteria kinds a Waiting task waits on, each held as a row of `task_waits`.
 ENTRY_WAITS = ("event", "milestone")
 PullState = Literal["OPEN", "MERGED", "CLOSED"]

@@ -1,7 +1,8 @@
 """The task fields an edit names: `base` holds each as the record reads it, `changes` as the board's writer takes it."""
 
 import re
-from typing import Annotated, Literal, NotRequired, TypedDict
+from collections.abc import Mapping
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import (
     AfterValidator,
@@ -19,6 +20,7 @@ from starpulse.contracts.classification import Effort, Kind, Model, Priority, Si
 from starpulse.contracts.doc_links import PATTERN, doc_link
 from starpulse.contracts.operator_ask import OperatorAnswer, OperatorAsk
 from starpulse.contracts.routing import Level, cause
+from starpulse.contracts.store_values import Proof
 from starpulse.contracts.task_events import (
     FrozenEdit,
     FrozenRequest,
@@ -60,13 +62,31 @@ def _title(value: str, info: ValidationInfo) -> str:
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80), AfterValidator(_title)]
 
 
+def check_proof(item: Mapping[str, Any]) -> None:
+    """Refuse a criterion whose `machine` and `event` do not fit its `proof`."""
+    if item.get("proof") == "event":
+        if not (item.get("machine") and item.get("event")):
+            raise ValueError("an `event` proof names a `machine` and one of its `event`s")
+    elif item.get("machine") or item.get("event"):
+        raise ValueError("only an `event` proof names a `machine` and an `event`")
+
+
 class ChecklistItem(TypedDict):
-    """One acceptance criterion or definition-of-done item; an item without `n` is numbered after the highest given."""
+    """One acceptance criterion or definition-of-done item; an item without `n` is numbered after the highest given. An
+    acceptance criterion that names no `proof` keeps the one it has, and a new one is proven by the agent's word."""
 
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # pydantic reads it off a TypedDict
     text: str
     checked: StrictBool
     n: NotRequired[int]
+    proof: NotRequired[Proof]
+    machine: NotRequired[str | None]
+    event: NotRequired[str | None]
+
+
+def _proven_item(item: ChecklistItem) -> ChecklistItem:
+    check_proof(item)
+    return item
 
 
 class _Fields(TypedDict, total=False):
@@ -95,7 +115,7 @@ class _Fields(TypedDict, total=False):
     dependencyNeeds: list[str]
     references: list[str]
     modifiedFiles: list[str]
-    acceptanceCriteria: list[ChecklistItem]
+    acceptanceCriteria: list[Annotated[ChecklistItem, AfterValidator(_proven_item)]]
     definitionOfDone: list[ChecklistItem]
     actorMemory: dict[str, JsonValue]
 

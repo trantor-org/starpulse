@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.model import start_criteria, write_steps
-from starpulse.board.model.acceptance import resolved
+from starpulse.board.model.acceptance import proof_of, proven, resolved, unmet_by
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, CLOSE_REQUESTED, close_comment
@@ -40,6 +40,8 @@ from starpulse.contracts.api.dto.errors import (
     NotEditable,
     OnlyDoneReopens,
     OpenTwin,
+    ProofRefused,
+    ProofUnaccepted,
     ReasonWithoutDone,
     Refusal,
     RefusedPosition,
@@ -114,6 +116,7 @@ from starpulse.views.application.commands.moves import (
     started_refusal,
 )
 from starpulse.views.application.commands.replays import Replays, again_since
+from starpulse.views.model.machine_shape import Documents
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
@@ -185,7 +188,11 @@ _SEED_REOPENED = "seedReopened"
 
 def _spelled(field: str, value: Any, roles: StateRoles) -> Any:
     """`value` as the edit compares it: a status is its State's key, however the page or the board spells it."""
-    return roles.keyed(value) if field == "status" and isinstance(value, str) else value
+    if field == "status" and isinstance(value, str):
+        return roles.keyed(value)
+    if field == "acceptanceCriteria":  # a read spells a word criterion's proof out, and the record leaves it unsaid
+        return proven([], value)
+    return value
 
 
 # a project thread hands a started Waiting task back as a move request: the task actor resumes its session, never this one
@@ -317,6 +324,34 @@ def _answer_refusal(task: str, answer: Mapping[str, Any] | None, current: Mappin
     return None
 
 
+def _proof_refusal(task: str, actor: str, todo: Mapping[str, Any], current: Mapping[str, Any]) -> Refusal | None:
+    """The refusal of a write that meets an acceptance criterion its writer may not; the task actor writes what an event
+    or the operator met."""
+    if "acceptanceCriteria" not in todo or actor == TASK_ACTOR:
+        return None
+    held = current["acceptanceCriteria"]
+    if unmet := unmet_by(held, todo["acceptanceCriteria"], operator=actor == OPERATOR):
+        deed, number, proof = unmet
+        return ProofRefused(task=task, deed=deed, number=number, proof=proof).refused()
+    return None
+
+
+def _unaccepted(
+    written: Sequence[Any], held: Sequence[Mapping[str, Any]], accepted: Callable[[], Documents]
+) -> Refusal | None:
+    """The refusal of the first `written` criterion that newly names an event StarPulse does not accept. One `held`
+    already stays: a machine removed since leaves its task waiting."""
+    named = [proof_of(dict(item)) for item in written if not isinstance(item, str)]
+    kept = [proof_of(item) for item in held]
+    if not (new := [proof for proof in named if proof.get("proof") == "event" and proof not in kept]):
+        return None
+    known = accepted()
+    for proof in new:
+        if proof["event"] not in known.get(proof["machine"], {}).get("events", {}):
+            return ProofUnaccepted(machine=proof["machine"], event=proof["event"]).refused()
+    return None
+
+
 def _summary_refusal(
     feed: BoardFeed, agent: Mapping[str, Any], task: str, todo: Mapping[str, Any], current: Mapping[str, Any]
 ) -> Refusal | None:
@@ -418,6 +453,7 @@ def _edited(
     *,
     started: Callable[[str], bool],
     entrypoint: Entrypoint | None = None,
+    accepted: Callable[[], Documents] = dict,
 ) -> Edited:
     """One edit, as `patch_task` runs it.
 
@@ -491,6 +527,10 @@ def _edited(
         if _ANSWER in todo and who.session:  # the actor wakes no session about the answer it recorded itself
             todo[_ANSWER] = {**todo[_ANSWER], "writer": who.session}
         if "dependencies" in todo and (refused := dependency_refusal(feed, todo["dependencies"])):
+            raise refused
+        if refused := _unaccepted(
+            todo.get("acceptanceCriteria", []), current.get("acceptanceCriteria") or [], accepted
+        ) or _proof_refusal(task, who.actor, todo, current):
             raise refused
         if refused := _summary_refusal(feed, agent, task, todo, current):
             raise refused
@@ -678,6 +718,8 @@ def _create_details(request: CreateSpec) -> dict[str, Any]:
     details |= {field: getattr(request, field) for field in ALLOWED if getattr(request, field) is not None}
     details["description"] = request.description
     details["startCriteria"] = _stops(request.description)
+    if criteria := details.get("acceptanceCriteria"):
+        details["acceptanceCriteria"] = [each if isinstance(each, str) else dict(each) for each in criteria]
     if "definitionOfDone" in details:
         details["definitionOfDone"] = [{"text": item, "checked": False} for item in details["definitionOfDone"]]
     return details
@@ -692,6 +734,8 @@ class Into(NamedTuple):
     dispatch: Dispatcher | None
     entrypoint: Entrypoint | None
     live: Live | None
+    accepted: Callable[[], Documents] = dict
+    """The machines an `event` proof may name; none by default, so no event proof is accepted."""
 
 
 def _claim_check(spec: CreateRequest, into: Into) -> Callable[[], Refusal | None]:
@@ -881,6 +925,10 @@ def _creates(
 
     With `replays`, a spec's `request_key` an earlier send carried answers that send's task and files nothing more.
     A process that routes to the store's writer has it file them (`_by_writer`)."""
+    for at, spec in enumerate(specs):  # a name no machine posts fails the request, as its schema does
+        with naming(at) if len(specs) > 1 else nullcontext():
+            if refused := _unaccepted(spec.acceptanceCriteria, [], into.accepted):
+                raise refused
     if (answers := _by_writer(specs, into, replays, all_or_none)) is not None:
         return answers
     # before the write lock: a session question leaves the store, and every other write waits behind the lock's holder
@@ -1006,6 +1054,7 @@ def create_task(
     dispatch: Dispatcher | None = None,
     entrypoint: Entrypoint | None = None,
     live: Live | None = None,
+    accepted: Callable[[], Documents] = dict,
 ) -> Created:
     """Create the task `request` names: its id, or the refusal raised, which files nothing.
 
@@ -1024,7 +1073,7 @@ def create_task(
 
     The card appears in its column when the board adapter next reports the task, not on this answer.
     """
-    into = Into(create, feed, board, dispatch, entrypoint, live)
+    into = Into(create, feed, board, dispatch, entrypoint, live, accepted)
     return _CREATES.run(request.request_key, lambda: create_one(request, into))
 
 
@@ -1046,6 +1095,8 @@ class Onto(NamedTuple):
     live: Live | None
     tell: Callable[[str, str], None] | None = None
     """Wakes a task's holder with a reason; None tells nobody."""
+    accepted: Callable[[], Documents] = dict
+    """The machines an `event` proof may name; none by default, so no event proof is accepted."""
 
 
 def _reopens(request: TaskPatchRequest, feed: BoardFeed) -> bool:
@@ -1143,7 +1194,9 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
                 afresh=board.one_row,
             )
         else:
-            written = _edited(request, task, feed, board, started=onto.started, entrypoint=onto.entrypoint)
+            written = _edited(
+                request, task, feed, board, started=onto.started, entrypoint=onto.entrypoint, accepted=onto.accepted
+            )
     if held is not None:
         _tell_parked(held, task, changes["dependencies"], who, onto)
     return written
@@ -1187,7 +1240,7 @@ def write_tasks(
     `dependsOnNew` positions name the earlier creates whose new tasks it waits on, and it is refused when one of those
     was. A session claims one task of a batch.
     """
-    into = Into(create, onto.feed, onto.board, onto.dispatch, onto.entrypoint, onto.live)
+    into = Into(create, onto.feed, onto.board, onto.dispatch, onto.entrypoint, onto.live, onto.accepted)
     return _BATCHES.run(request.request_key, lambda: _batched(request, into, onto))
 
 

@@ -308,6 +308,11 @@ pub(crate) fn typed(record: &Map<String, Value>) -> Map<String, Value> {
         "acceptance_criteria": of(None),
         "checked_criteria": of(Some(true)),
         "unchecked_criteria": of(Some(false)),
+        "unchecked_word_criteria": criteria
+            .iter()
+            .filter(|item| !truthy(&item["checked"]) && item["proof"].as_str().is_none_or(|proof| proof == "word"))
+            .map(|item| item["text"].clone())
+            .collect::<Vec<_>>(),
         "comments": items(record, "comments"),
     });
     typed.as_object().cloned().unwrap_or_default()
