@@ -130,6 +130,60 @@ pub(crate) fn milestone_id(db: &Connection, key: &str) -> rusqlite::Result<Optio
         .optional()
 }
 
+/// What a move sets on the row, the role of the lane entered, and whether the move declared that lane's state.
+pub(crate) struct Entering {
+    pub columns: Vec<(&'static str, Sql)>,
+    pub state_id: Option<String>,
+    pub role: Option<String>,
+    pub declared: bool,
+}
+
+/// The move of the task `uuid` into `lane`, spelled `status`, at `at`.
+pub(crate) fn entering(
+    db: &Connection,
+    uuid: &str,
+    (lane, status): (&str, &str),
+    at: &str,
+) -> Result<Entering, Stop> {
+    let text = |value: Option<String>| value.map_or(Sql::Null, Sql::Text);
+    let (state, declared) = state_of(db, lane, status)?;
+    let role = state_role(db, state.as_deref())?;
+    // a move into Done keeps the time the task was first done, and an archive from there stays complete
+    let completed: Option<String> = db.query_row(
+        "SELECT completed_on FROM tasks WHERE id = ?1",
+        [uuid],
+        |found| found.get(0),
+    )?;
+    let completed = match role.as_deref() {
+        Some("done") => completed.or_else(|| Some(at.to_owned())),
+        Some("final") => completed,
+        _ => None,
+    };
+    let columns = vec![
+        ("state_id", text(state.clone())),
+        ("entered_on", Sql::Text(at.to_owned())),
+        ("completed_on", text(completed)),
+    ];
+    Ok(Entering {
+        columns,
+        state_id: state,
+        role,
+        declared,
+    })
+}
+
+/// The role the board state of `id` plays, none for a state with none.
+pub(crate) fn state_role(db: &Connection, id: Option<&str>) -> rusqlite::Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT role FROM machine_states WHERE id = ?1",
+            [id],
+            |found| found.get(0),
+        )
+        .optional()?
+        .flatten())
+}
+
 /// Set `columns` on the row of the task `uuid`.
 pub(crate) fn update_row(
     db: &Connection,
@@ -226,31 +280,10 @@ impl SaveTask {
         }
         let mut declared = false;
         if let Some(moved) = &self.moved {
-            let (state, added) = state_of(db, &moved.lane, &moved.status)?;
-            declared = added;
-            let role: Option<String> = db
-                .query_row(
-                    "SELECT role FROM machine_states WHERE id = ?1",
-                    [&state],
-                    |found| found.get(0),
-                )
-                .optional()?
-                .flatten();
-            // a move into Done keeps the time the task was first done, and an archive from there stays complete
-            let completed: Option<String> = db.query_row(
-                "SELECT completed_on FROM tasks WHERE id = ?1",
-                [uuid],
-                |found| found.get(0),
-            )?;
-            let completed = match role.as_deref() {
-                Some("done") => completed.or_else(|| Some(at.to_owned())),
-                Some("final") => completed,
-                _ => None,
-            };
+            let entered = entering(db, uuid, (&moved.lane, &moved.status), at)?;
+            declared = entered.declared;
+            columns.extend(entered.columns);
             let previous = self.row.get("previous_id").and_then(Value::as_str);
-            columns.push(("state_id", text(state.as_deref())));
-            columns.push(("entered_on", Sql::Text(at.to_owned())));
-            columns.push(("completed_on", text(completed.as_deref())));
             columns.push(("previous_id", text(previous)));
         }
         for name in TEXTS {

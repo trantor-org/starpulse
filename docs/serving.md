@@ -288,8 +288,9 @@ so a stopped `serve` delivers nothing and the finder's owner task is the record.
 `board_subscribe`, run by a Claude Code session, also registers how to reach it: the inbox socket and token the
 harness gave its process (`CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`) and its working directory, in an
 owner-only file `starpulse-sessions/<session>.json` beside the config. The token never reaches NATS and no command prints
-it. The `session_register` hook registers a session's inbox too, at its start, each prompt and stop, so a session that never ran
-`board_subscribe` is registered and notified of the subjects it holds (a claim's, an incident's). `board_subscribe` adds
+it. A project can also register a session's inbox from its own harness hooks, at its start, each prompt and stop, so a session
+that never ran `board_subscribe` is registered and notified of the subjects it holds (a claim's, an incident's). StarPulse
+ships no hook for this. `board_subscribe` adds
 subjects under the `explicit` origin, so a session subscribes explicitly to be woken by a change it holds no claim on; a
 session registered with no subject keeps its events on its consumer.
 
@@ -906,7 +907,7 @@ names stop matching.
 - `start_sessions` (true or false, default `true`): false: this server starts and resumes no session, through `session_start_url` or the built-in starter. Set it on a copy of another server's store, whose held tasks it would otherwise resume.
 - `start_stored_adapters` (true or false, default `true`): false: `serve` starts none of the stored adapters, the ones the Admin API enables in the store, and binds none of their ports; their rows stay as they are. Set it on a copy of another server's store, which would otherwise take that server's ports and telemetry. Restart `serve` after changing it.
 - `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; the `contexts` child's `/metrics` then carries `starpulse_alert_owner_task`, and the task actor starts a Ready one itself, past the session cap. Unset: neither.
-- `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude-code` is the only one that ships.
+- `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude-code` and `cursor` ship.
 - `harnesses_file` (text): A file, relative to this one, that declares the tiers and per-harness models.
 - `pull_requests` (true or false, default `true`): `serve` keeps a pull request store, current from the lifecycle events and GitHub's webhook deliveries, that the task detail's `prs`, the `pull` query, the `ci` trail and `[release]` read. false never updates it: no event is applied, tasks carry no PR state, and those answer only from rows the database already holds. Set it on a second instance beside one that reads the same repositories, so one store is kept.
 - `webhook_producer` (text): The `[[producers]]` name `POST /intake/grafana` saves each notice under, once the bearer token `webhook_token_env` names matches: one `NOTICE_RECEIVED` event of the `alert-notice` machine, answered 202 with no command run. 503 when the log took nothing, so the sender retries. 404 when this is unset. Needs `webhook_token_env` and the producer's `alert-notice` machine.

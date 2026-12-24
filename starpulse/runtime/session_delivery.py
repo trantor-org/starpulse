@@ -544,8 +544,8 @@ def _routes(harness: SessionHarness, registration: Registration) -> bool:
 def forget_ended(registry: Registry, harness: SessionHarness) -> Callable[[Collection[str]], tuple[set[str], set[str]]]:
     """Remove the registration of every session that is not running and is either named by no consumer in `names` or
     has lost its directory, so no resume can reach it: nothing is delivered to it, and a session that returns
-    registers again at its next prompt, by the `session_register` hook. A registration whose socket a running process
-    carries stays, whatever id the process holds yet. A routed copy whose session no longer runs on
+    registers again at its next prompt, where the project's own harness hook registers it. A registration whose socket
+    a running process carries stays, whatever id the process holds yet. A routed copy whose session no longer runs on
     its socket is removed too, so nothing puts it back. Answers the registrations just removed, and the `names` no
     registration reaches and no process runs."""
     kept = registry.routed()

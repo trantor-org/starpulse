@@ -298,11 +298,12 @@ class SaveTask(Write):
 
 
 class EditTask(Write):
-    """Make a field edit of the stored task `task` over version `head`, from the change alone: the writer refuses it
-    (`stale_version`) when the task moved past `head`, reads the task once, sets each of `changes` (a record field, its
-    value as the column holds it), judges the board rules (none for a `ruleless` edit) over the result, saves what
-    differs and queues the events that raise, `events` among them. `edit_refused` names a change the task does not take.
-    The answer is `{version, warnings}`, or `{refused, ...}` for a wait the store refuses."""
+    """Make a field edit or lane move of the stored task `task` over version `head`, from the change alone: the writer
+    refuses it (`stale_version`) when the task moved past `head`, reads the task once, sets each of `changes` (a record
+    field, its value as the column holds it), runs the entry effects, judges the board rules (none for a `ruleless`
+    edit) over the result, saves what differs and queues the events that raise, `events` among them. `edit_refused`
+    names a change the task does not take. The answer is `{version, warnings, declared}`, or `{refused, ...}` for a wait
+    the store refuses."""
 
     name: ClassVar[str] = "edit_task"
     held: ClassVar[Any] = {"warnings": []}
@@ -325,6 +326,11 @@ class EditTask(Write):
     clear_stops: bool = False
     drop_waits: list[str] = []
     ruleless: bool = False
+    #: The machine event a move is made by, and the lane an edit may leave the waiting lane for and keep its ask.
+    event: str = ""
+    attention: str | None = None
+    #: Whether the edit is the move verb's: its move is from the lane the History holds, and it drops no ask.
+    moves: bool = False
     phase: bool = False
     waits: dict[str, list[str]] = {}
 

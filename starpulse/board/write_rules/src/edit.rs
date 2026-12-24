@@ -1,6 +1,7 @@
-//! A stored task's field edit, built from the change alone: the writer reads the task once, makes the change, judges the
-//! board's rules over the store as it stands and saves the columns, criteria, dependencies and comments that differ. A
-//! task that moved past `head` is refused, for the caller to read again. A lane move is no field edit.
+//! A stored task's field edit or lane move, built from the change alone: the writer reads the task once, makes the
+//! change, runs the entry effects, judges the board's rules over the store as it stands and saves the columns,
+//! criteria, dependencies and comments that differ. A task that moved past `head` is refused, for the caller to read
+//! again. A move into or out of the final lane is the caller's to make.
 
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, Transaction};
@@ -19,7 +20,7 @@ use crate::guard::{Config, Task};
 use crate::loaded::Cache;
 use crate::refusal::{Invalid, truthy};
 use crate::rules::strip;
-use crate::save::{judged, milestone_id, stale, update_row};
+use crate::save::{entering, judged, milestone_id, stale, state_role, update_row};
 use crate::task_write::{body_of, front_of, now, typed};
 use crate::waits::Waits;
 
@@ -66,7 +67,10 @@ const COLUMNS: [(&str, &str); 28] = [
     ("stuck", "stuck"),
 ];
 /// The fields held as dependency rows, no column of the task.
-const DEPENDENCY_ROWS: [&str; 2] = ["dependencies", "dependencyNeeds"];
+const DEPENDENCY_ROWS: [(&str, &str); 2] = [
+    ("dependencies", "dependencies"),
+    ("dependencyNeeds", "dependency_needs"),
+];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,7 +119,17 @@ pub struct EditTask {
     /// Whether the edit is judged under no rules, as a comment alone is.
     #[serde(default)]
     ruleless: bool,
-    /// Whether the task is in the working lane, so the card's phase is restated.
+    /// The machine event a move is made by.
+    #[serde(default)]
+    event: String,
+    /// The lane an edit may leave the waiting lane for and keep its ask.
+    #[serde(default)]
+    attention: Option<String>,
+    /// Whether the edit is the move verb's: its move is from the lane the History holds, not the one it is spelled as,
+    /// and leaving the waiting lane keeps the ask and stuck mark, which any other edit drops as moot.
+    #[serde(default)]
+    moves: bool,
+    /// Whether the task is, or was, in the working lane, so the card's phase is restated.
     #[serde(default)]
     phase: bool,
     #[serde(default)]
@@ -126,9 +140,16 @@ pub struct EditTask {
 struct Held {
     uuid: String,
     state: String,
+    /// The label of the lane held.
+    label: String,
     assignee: String,
     plan_revisions: i64,
     criteria: Vec<Value>,
+    state_id: Option<String>,
+    /// When the task entered its lane, in seconds of the epoch.
+    entered: f64,
+    state_times: Map<String, Value>,
+    archived: bool,
 }
 
 /// The record after the edit, and what the edit does to each column.
@@ -142,6 +163,8 @@ struct Made {
     events: Vec<(String, Value)>,
     criteria: Option<Vec<Value>>,
     comments: Vec<String>,
+    /// The key and status of the lane a move enters.
+    moved: Option<(String, String)>,
 }
 
 fn refused(message: String) -> Stop {
@@ -236,7 +259,8 @@ fn continued(old: &[Value], new: &[Value], given: &[i64]) -> Vec<Option<i64>> {
 }
 
 impl EditTask {
-    /// Make the edit, answering `{version, warnings}`, or `{refused, ...}` for a wait the store refuses.
+    /// Make the edit, answering `{version, warnings, declared}` (whether a move declared a state), or `{refused, ...}`
+    /// for a wait the store refuses.
     pub fn apply(
         &self,
         db: &Transaction,
@@ -256,11 +280,11 @@ impl EditTask {
         let held = held(db, uuid)?;
         let made = self.made(&record, &held).map_err(refused)?;
         let warnings = self.judge(db, cache, &record, &made.record)?;
-        let version = self.save(db, &held, &made)?;
+        let (version, declared) = self.save(db, &held, &made)?;
         if self.phase {
             log.restate_phase(db, &self.task)?;
         }
-        Ok(json!({ "version": version, "warnings": warnings }))
+        Ok(json!({ "version": version, "warnings": warnings, "declared": declared }))
     }
 
     /// The warnings of the board's rules on the edit, or why they refuse it.
@@ -294,24 +318,26 @@ impl EditTask {
         };
         self.set_columns(record, held, &mut made)?;
         self.set_start_criteria(record, held, &mut made)?;
+        self.enter(record, &mut made);
         for (field, column) in COLUMNS {
             let value = made.record.get(field).cloned().unwrap_or(Value::Null);
             if !same(record.get(field), &value) {
                 made.fields.insert(column.to_owned(), value);
             }
         }
-        for field in DEPENDENCY_ROWS {
+        for (field, column) in DEPENDENCY_ROWS {
             if let Some(listed) = self.changes.get(field)
                 && !same(record.get(field), listed)
             {
                 made.record.insert(field.to_owned(), listed.clone());
-                made.fields.insert(field.to_owned(), listed.clone());
+                made.fields.insert(column.to_owned(), listed.clone());
             }
         }
         if !made.fields.is_empty() {
             let changes = json!({ "changes": made.fields });
             made.events.push(("FieldsEdited".to_owned(), changes));
         }
+        self.set_lane(record, held, &mut made);
         self.set_checklists(held, &mut made)?;
         self.set_comments(record, &mut made)?;
         self.set_assignee(held, &mut made);
@@ -337,6 +363,58 @@ impl EditTask {
         Ok(made)
     }
 
+    /// The key of the lane the edit names, none for an edit that names none.
+    fn target(&self) -> Option<String> {
+        let status = self.changes.get("status").and_then(Value::as_str);
+        status.map(|status| self.board.key_of(status))
+    }
+
+    /// Fill what entering a lane, or a render approval added in it, draws for the task.
+    fn enter(&self, record: &Map<String, Value>, made: &mut Made) {
+        let mut earlier = front_of(record);
+        earlier.extend(typed(record));
+        let front = front_of(&made.record);
+        let listed = self
+            .changes
+            .get("acceptanceCriteria")
+            .and_then(Value::as_array);
+        let criteria: Vec<Value> = listed
+            .map_or_else(|| items(record, "acceptanceCriteria"), Vec::as_slice)
+            .iter()
+            .map(|item| item["text"].clone())
+            .collect();
+        for (field, value) in self.board.entered(&front, Some(&earlier), Some(&criteria)) {
+            if front.get(&field) != Some(&value) {
+                made.record.insert(field, value);
+            }
+        }
+    }
+
+    /// The events of a move: a completed task moved out of Done comes back from the archive first.
+    fn set_lane(&self, record: &Map<String, Value>, held: &Held, made: &mut Made) {
+        let Some(key) = self.target() else {
+            return;
+        };
+        let to = text_of(&made.record, "status");
+        let from = if self.moves {
+            held.label.as_str()
+        } else {
+            text_of(record, "status")
+        };
+        if from != to {
+            let mut payload = json!({ "from": from, "to": to, "state_key": key });
+            if !self.event.is_empty() {
+                payload["event"] = json!(self.event);
+            }
+            made.moved = Some((key.clone(), to.to_owned()));
+            made.events.push(("Transitioned".to_owned(), payload));
+        }
+        if held.archived && Some(&key) != self.board.done.as_ref() {
+            made.columns.insert("archived_on".to_owned(), Value::Null);
+            made.events.insert(0, ("Rehydrated".to_owned(), json!({})));
+        }
+    }
+
     /// Whether writing `plan` over `was` changes a plan that work began under.
     fn revises(&self, held: &Held, was: &str, plan: &str) -> bool {
         !was.is_empty() && plan != was && !self.unstarted.contains(&held.state)
@@ -359,7 +437,8 @@ impl EditTask {
             return Err("the plan needs a reason once work has started: pass --reason".to_owned());
         }
         for (field, value) in &self.changes {
-            if COLUMNS.iter().any(|(name, _)| name == field) && field != "startCriteria" {
+            let column = COLUMNS.iter().any(|(name, _)| name == field) && field != "startCriteria";
+            if column || field == "status" {
                 made.record.insert(field.clone(), value.clone());
             }
         }
@@ -414,7 +493,22 @@ impl EditTask {
                 .any(|kind| each["kind"] == *kind.as_str())
         });
         let gated: Vec<&str> = waits(&before).map(|each| text(each, "id")).collect();
-        let waiting = !held.state.is_empty() && Some(&held.state) == self.board.waiting.as_ref();
+        let was_waiting =
+            !held.state.is_empty() && Some(&held.state) == self.board.waiting.as_ref();
+        let target = self.target();
+        let leaves = |lane: &String| was_waiting && Some(lane) != self.board.waiting.as_ref();
+        let waiting = was_waiting && !target.as_ref().is_some_and(leaves);
+        // a wait on a task ends with its question moot: the holder reads the recorded answer
+        if !self.moves
+            && !self.changes.contains_key("ask")
+            && target
+                .as_ref()
+                .is_some_and(|lane| leaves(lane) && Some(lane) != self.attention.as_ref())
+        {
+            for field in ["ask", "stuck"] {
+                made.record.insert(field.to_owned(), Value::Null);
+            }
+        }
         let ungated = waits(&stored).next().is_none()
             && items(&made.record, "dependencies").is_empty()
             && !self.changes.get("dependencies").is_some_and(truthy);
@@ -633,11 +727,11 @@ impl EditTask {
         });
     }
 
-    /// Save what `made` changes, and give the version the row reaches.
-    fn save(&self, db: &Transaction, held: &Held, made: &Made) -> Result<i64, Stop> {
+    /// Save what `made` changes, and give the version the row reaches and whether a move declared its state.
+    fn save(&self, db: &Transaction, held: &Held, made: &Made) -> Result<(i64, bool), Stop> {
         let count = i64::try_from(made.events.len()).unwrap_or(0);
         if count == 0 {
-            return Ok(self.head);
+            return Ok((self.head, false));
         }
         let time = now();
         let at = stored(db, time)?;
@@ -650,7 +744,7 @@ impl EditTask {
         ];
         for (name, value) in made.fields.iter().chain(&made.columns) {
             match name.as_str() {
-                name if DEPENDENCY_ROWS.contains(&name) => {}
+                name if DEPENDENCY_ROWS.iter().any(|(_, column)| *column == name) => {}
                 "milestone" => {
                     let id = milestone_id(db, value.as_str().unwrap_or_default())?;
                     columns.push(("milestone_id", id.map_or(Sql::Null, Sql::Text)));
@@ -668,6 +762,12 @@ impl EditTask {
                 )),
             }
         }
+        let declared = match &made.moved {
+            Some((lane, status)) => {
+                Self::leave_lane(db, held, (lane, status), (time, &at), &mut columns)?
+            }
+            None => false,
+        };
         Self::pinned(db, held, made, time, version, &mut columns)?;
         update_row(db, &held.uuid, columns)?;
         Self::save_children(db, held, made)?;
@@ -702,7 +802,44 @@ impl EditTask {
             &names,
             events.collect(),
         )?;
-        Ok(version)
+        Ok((version, declared))
+    }
+
+    /// The columns leaving `held`'s lane for `lane` sets, over the ones the edit itself set.
+    fn leave_lane(
+        db: &Connection,
+        held: &Held,
+        (lane, status): (&str, &str),
+        (time, at): (f64, &str),
+        columns: &mut Vec<(&str, Sql)>,
+    ) -> Result<bool, Stop> {
+        let entered = entering(db, &held.uuid, (lane, status), at)?;
+        columns.extend(entered.columns);
+        let previous = held.state_id.clone().map_or(Sql::Null, Sql::Text);
+        columns.push(("previous_id", previous));
+        // a move to the lane held, spelled otherwise, leaves no stay
+        if !held.state.is_empty() && entered.state_id != held.state_id {
+            let mut times = held.state_times.clone();
+            let stay = times.get(&held.state).cloned().unwrap_or(Value::Null);
+            let seconds = stay["seconds"].as_f64().unwrap_or_default() + (time - held.entered);
+            let stays = stay["stays"].as_i64().unwrap_or_default() + 1;
+            let seconds = (seconds * 1e6).round_ties_even() / 1e6;
+            times.insert(
+                held.state.clone(),
+                json!({ "seconds": seconds, "stays": stays }),
+            );
+            columns.push(("state_times", Sql::Text(to_text(&Value::from(times)))));
+        }
+        if entered.role.as_deref() == Some("done") {
+            columns.push(("seed", Sql::Text(to_text(&Value::Null))));
+        }
+        // its question is answered or moot; a park on a board fix keeps it in Waiting, to be asked again
+        let previous_role = state_role(db, held.state_id.as_deref())?;
+        if previous_role.as_deref() == Some("attention") && lane != "waiting" {
+            columns.push(("ask", Sql::Text(to_text(&Value::Null))));
+            columns.push(("stuck", Sql::Text(to_text(&Value::Null))));
+        }
+        Ok(entered.declared)
     }
 
     /// The columns the claim, request and seed events set over what the row holds.
@@ -769,7 +906,7 @@ impl EditTask {
     fn save_children(db: &Transaction, held: &Held, made: &Made) -> Result<(), Stop> {
         let relisted = DEPENDENCY_ROWS
             .iter()
-            .any(|field| made.fields.contains_key(*field));
+            .any(|(_, column)| made.fields.contains_key(*column));
         if made.criteria.is_none() && !relisted {
             return Ok(());
         }
@@ -834,8 +971,9 @@ fn recorded(text: &str, comments: &[String]) -> bool {
 
 fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
     let mut held = db.query_row(
-        "SELECT (SELECT s.key FROM machine_states s WHERE s.id = t.state_id), t.assignee, t.plan_revisions \
-         FROM tasks t WHERE t.id = ?1",
+        "SELECT (SELECT s.key FROM machine_states s WHERE s.id = t.state_id), t.assignee, t.plan_revisions, t.state_id, \
+         unixepoch(substr(t.entered_on, 1, 19)) + CAST(substr(t.entered_on, 20) AS REAL), t.state_times, \
+         t.archived_on IS NOT NULL, (SELECT s.label FROM machine_states s WHERE s.id = t.state_id) FROM tasks t WHERE t.id = ?1",
         [&uuid],
         |row| {
             Ok(Held {
@@ -844,6 +982,14 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
                 assignee: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
                 plan_revisions: row.get::<_, Option<i64>>(2)?.unwrap_or_default(),
                 criteria: Vec::new(),
+                state_id: row.get(3)?,
+                entered: row.get::<_, Option<f64>>(4)?.unwrap_or_default(),
+                state_times: row
+                    .get::<_, Option<String>>(5)?
+                    .and_then(|text| serde_json::from_str(&text).ok())
+                    .unwrap_or_default(),
+                archived: row.get(6)?,
+                label: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
             })
         },
     )?;
