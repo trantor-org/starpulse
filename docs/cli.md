@@ -235,43 +235,40 @@ run that began after it asked. Only a user allowed to signal `serve` can reload 
 `database_url` that is not a `sqlite:///` file is refused. The config key `reload_port` is deprecated and ignored; release
 0.7.0 removes it.
 
-`starpulse reload --hold` ends every child and starts none until the next `reload`, for a migration that
+`starpulse reload --hold` ends every child but the NATS server, `mcp-listen` and `github-listen`, and starts none until
+the next `reload`, for a migration that
 renames or drops what the running children read. `serve` stays up and keeps the Page API socket, so a request waits for
 the new child.
 
-`serve` reads each process's import closure from the installed code in a fresh interpreter, as a child started now would
-load it: the files of the `starpulse` modules the process imports, with their content hashes. It compares that and the
-process's config blocks with the last reading, taken when `serve` started or at the last `reload`, then:
+A reload replaces every child together from the installed release, whether or not its code or config changed, then
+re-executes `serve`, which adopts the replacements by pid and stdin pipe. The exception is a running NATS server,
+`mcp-listen` or `github-listen` child: the reload leaves it running, and the new `serve` replaces it only when what it
+was started on differs from what the new release would start it on:
 
-- **replaced**: a child whose closure changed, or whose `database_url` or `board` changed, or whose Board machine file (the `[board] machine` path, read by
-  content hash) changed, is ended and
-  started again with a new pid. The `runs` child builds its adapters once, so a `runs`
-  change also replaces it.
-- **reloaded**: a child whose only change is its own config block (`pull_requests`, `repos`, `ci`, `release`,
-  `task_actor` for `pulls`; `scheduler`, `session_start_url` for `scheduler`) keeps its pid and re-reads the
-  config on `SIGHUP`. Where the platform has no `SIGHUP`, it is replaced instead.
-- **kept**: a child with no change.
-- **re-executed**: `serve` replaced itself, in place, because its own closure changed. The `api` child is replaced
-  beside the old one on the shared socket, as every reload does. Each other child whose own closure and config blocks did
-  not change is `kept`: the new `serve` adopts the running process by pid and its stdin pipe, so its worker, and the
-  task actor's start, are not interrupted. A child that changed is ended first, so it is `replaced`: the new
-  `serve` starts it again.
+| Child | What it was started on |
+| ----- | ---------------------- |
+| NATS server | The pinned `nats-server` version, its flags and the config file it reads. |
+| `mcp-listen` | Its own module and the rule it refuses a caller by, its server packages' versions and its flags. |
+| `github-listen` | The sources a delivery passes through, the NATS and HTTP client versions, its flags and port, the NATS port and the `github` adapter's settings. |
 
-A closure that cannot be read, such as a half-written module, or a config that does not load, changes nothing.
-So does a machine definition change that drops a State holding live Tasks without a `migrations` mapping; the refusal
-names the States and Tasks ([the machine registry](serving.md#machine-registry)).
+A change of interpreter alone replaces none of the three. The new `serve` also ends one that the config no longer names.
+
+The Page API and `contexts` replacements start beside the old children, which end once the replacements are serving. A
+replacement among these that exits before it serves, such as on a config that does not load, fails the reload: its old
+child keeps running and `serve` does not re-execute. Other children, such as `writer`, have been replaced by then.
 
 It prints one JSON object, which a `serve` that re-executes writes before it replaces itself:
 
 ```json
-{"supervisor": "kept", "children": {"api": "replaced", "contexts": "kept"}}
+{"supervisor": "re-executed", "reads": "launcher", "seconds": 4.2,
+ "children": {"writer": "replaced", "api": "replaced", "contexts": "replaced", "nats": "kept"}}
 ```
 
 | Exit | Meaning |
 | ---- | ------- |
 | 0 | The reload ran; the JSON names what each did. |
 | 1 | No supervisor is running: the config's state file is absent or names a process that is gone. Says so on stderr. |
-| 2 | `serve` refused the reload, such as a closure that does not import, or the config does not load; the reason is on stderr and nothing changed. Also: `serve` exited or did not answer before the result, or may not be signalled. |
+| 2 | The reload failed, such as a replacement that exited before serving; the reason is on stderr. Also: `serve` exited or did not answer before the result, or may not be signalled. |
 
 ## Rebuilding the Run read model
 

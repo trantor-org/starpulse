@@ -269,7 +269,8 @@ impl Store {
                     Ok(())
                 } else {
                     let mut invalid = Invalid::new("rule_refused", verdict.message);
-                    invalid.skill = verdict.skill;
+                    invalid.skill = verdict.skill.into();
+                    invalid.rule = verdict.rule.into();
                     Err(Stop::Invalid(invalid))
                 };
                 Judgement::Task {

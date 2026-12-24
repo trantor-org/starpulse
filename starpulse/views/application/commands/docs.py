@@ -94,7 +94,9 @@ def patch_doc(request: DocPatchRequest, doc: str, board: NativeBoard) -> Accepte
                 back = board.move_doc(ident, held["folder"])
             if back is not None and not back.ok:
                 stays = f"{ident} stays at {_filed_as(board, ident)['path']}: {back.output}"
-                raise SkillConflict(error=f"{written.output}; {stays}", skill=written.skill).refused()
+                raise SkillConflict(
+                    error=f"{written.output}; {stays}", skill=written.skill, rule=written.rule
+                ).refused()
             taken(written)
         write_steps.step("land")
     return Accepted.model_validate(accepted(current))

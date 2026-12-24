@@ -52,13 +52,19 @@ class WriteRefused(ValueError):
 class WriteInvalid(ValueError):
     """The writer judged the write and its rules refuse it, so none of it was kept. `code` is the API's code for the
     refusal, `chosen` the harness that cannot start sessions, `faults` a body's faults as Pydantic reports them and
-    `skill` the one a broken board rule names."""
+    `skill` the one a broken board rule names, under its key `rule`."""
 
     def __init__(
-        self, code: str, error: str, chosen: str = "", faults: list[dict[str, Any]] | None = None, skill: str = ""
+        self,
+        code: str,
+        error: str,
+        chosen: str = "",
+        faults: list[dict[str, Any]] | None = None,
+        skill: str = "",
+        rule: str = "",
     ) -> None:
         super().__init__(error)
-        self.code, self.chosen, self.faults, self.skill = code, chosen, faults or [], skill
+        self.code, self.chosen, self.faults, self.skill, self.rule = code, chosen, faults or [], skill, rule
 
 
 def route_to_writer() -> None:
