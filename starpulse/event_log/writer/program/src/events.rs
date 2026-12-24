@@ -226,21 +226,31 @@ fn place(
     restate_phase(transaction, machines, task)
 }
 
-/// The newest `cap` steps, and the newest step of each pinned event the cap cut off.
+/// The newest `cap` steps, and from those the cap cut off the newest step of each pinned event and
+/// the step that entered the state the task is in, which times its stay there. A pinned step of an
+/// earlier stay in that state can come to read as its start once the steps between are cut.
 fn cut(mut trail: Vec<Step>, cap: usize) -> Vec<Step> {
+    let state = trail.last().map(|step| step.state.as_str());
+    let entry = trail
+        .iter()
+        .rposition(|step| Some(step.state.as_str()) != state)
+        .map_or(0, |left| left + 1);
     let kept = trail.split_off(trail.len().saturating_sub(cap));
-    let mut older: Vec<Step> = Vec::new();
-    for step in trail {
-        if !PINNED.contains(&step.event.as_str())
-            || kept.iter().any(|held| held.event == step.event)
-        {
-            continue;
-        }
-        match older.iter_mut().find(|held| held.event == step.event) {
-            Some(held) => *held = step,
-            None => older.push(step),
-        }
-    }
+    let keeps: Vec<bool> = trail
+        .iter()
+        .enumerate()
+        .map(|(index, step)| {
+            let mut later = trail[index + 1..].iter().chain(&kept);
+            index == entry
+                || PINNED.contains(&step.event.as_str())
+                    && !later.any(|held| held.event == step.event)
+        })
+        .collect();
+    let mut older: Vec<Step> = trail
+        .into_iter()
+        .zip(keeps)
+        .filter_map(|(step, keep)| keep.then_some(step))
+        .collect();
     older.sort_by(|a, b| a.at.total_cmp(&b.at));
     older.extend(kept);
     older

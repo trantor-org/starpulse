@@ -3,7 +3,7 @@ and the trail keeps the task's latest steps."""
 
 from collections.abc import Mapping
 from functools import cached_property
-from itertools import zip_longest
+from itertools import takewhile, zip_longest
 from typing import Any
 
 from pydantic import ValidationError
@@ -27,11 +27,16 @@ STEP_FIELDS = ("state", "event", "at", "id")
 
 
 def _cut(trail: list[dict], cap: int) -> list[dict]:
-    """The newest `cap` steps, and the newest step of each pinned event the cap cut off."""
-    kept = trail[-cap:]
+    """The newest `cap` steps, and from those the cap cut off the newest step of each pinned event and the step that
+    entered the state the task is in, which times its stay there. A pinned step of an earlier stay in that state can
+    come to read as its start once the steps between are cut; the phase machine has no pinned event."""
+    kept, older = trail[-cap:], trail[:-cap]
     seen = {step["event"] for step in kept}
-    older = {step["event"]: step for step in trail[:-cap] if step["event"] in PINNED - seen}
-    return [*sorted(older.values(), key=lambda step: step["at"]), *kept]
+    pinned = {step["event"]: index for index, step in enumerate(older) if step["event"] in PINNED - seen}
+    stayed = takewhile(lambda step: step["state"] == trail[-1]["state"], reversed(trail))
+    entry = len(trail) - sum(1 for _ in stayed)
+    past = sorted({*pinned.values(), entry} if entry < len(older) else pinned.values())
+    return [*sorted((older[index] for index in past), key=lambda step: step["at"]), *kept]
 
 
 def title_of(machine: str, task: str) -> str:

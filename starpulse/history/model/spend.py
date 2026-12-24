@@ -4,9 +4,10 @@ A phase is a stretch of a task's Stays (`stays.of_tasks`), each holding the runn
 inside it (a subagent's steps counted to its task, a session billed to a task from its first request): `setup` is what
 the board machine's Stays hold before the build machine's WORKTREE_READY, and each session's opening step, its first
 main-thread request, whenever it ran; `discovery` is the build machine's `discovery` Stays; `qa`, `deliver` and `review_fix` are the in-progress machine's Stays of those states, less, in `deliver`, the fixes
-made after an `advised` qa round and before delivery's first gate; `implement` is the rest of what the board machine's
-Stays hold, those fixes with it, and all of a task with no WORKTREE_READY. A phase with no step and no compaction is not
-reported, and a Stay of unknown spend counts for nothing.
+made after an `advised` qa round and before delivery's first gate and, in `qa`, the main session's building (its steps
+before a subagent launch, or from an edit until the next one); `implement` is the rest of what the board machine's
+Stays hold, those fixes and that building with it, and all of a task with no WORKTREE_READY. A phase with no step and no
+compaction is not reported, and a Stay of unknown spend counts for nothing.
 
 `wte` weighs a step's tokens as the provider prices them against one uncached input token: a cache write 1.25, a
 cache read 0.1, an output token 5. `task_wte` sums a task's phases. A cell (kind x size x row `profile`) of at least `MIN_N` tasks
@@ -155,6 +156,16 @@ def _past_opening(stay: dict[str, Any]) -> dict[str, Any]:
     return {**stay, "spend": spent}
 
 
+def _building(held: list[dict[str, Any]]) -> dict[tuple[str, str | None], dict[str, float]]:
+    """The totals, within the Stays `held`, of the steps the main session took outside a review round."""
+    sums: dict[tuple[str, str | None], dict[str, float]] = defaultdict(lambda: dict.fromkeys(_COUNTED, 0))
+    for stay in held:
+        for pair in stay["spend"]:
+            for name in OPENED:
+                sums[pair["model"], pair["effort"]][name] += pair.get(f"building_{name}", 0)
+    return sums
+
+
 def _inside(stay: Mapping[str, Any], held: list[dict[str, Any]]) -> bool:
     return any(
         h["enteredAt"] <= stay["enteredAt"] < (inf if h["seconds"] is None else h["enteredAt"] + h["seconds"])
@@ -187,6 +198,7 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
     _subtract(discovery, _totals(s for stays in own.values() for s in stays if _inside(s, discovering)))
     sums = {"setup": setup, "discovery": discovery} | {name: _totals(stays) for name, stays in own.items()}
     _subtract(sums["deliver"], _fixes(known, own["deliver"]))
+    _subtract(sums["qa"], _building(own["qa"]))
     for taken in sums.values():
         _subtract(rest, taken)
     found = {name: rest if name == "implement" else sums[name] for name in PHASES}

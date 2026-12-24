@@ -27,9 +27,11 @@ from starpulse.history.model.spend import CLASSES, OPENED, wte
 
 __all__ = ["add_spend", "keep_state_times", "of_tasks", "overcounted", "spend", "totals_in"]
 
-#: What a point and a pair total, the two REAL ones last.
-_OPENING = tuple(f"opening_{name}" for name in OPENED if name != "wte")
-_TOTALS = ("steps", "background", *CLASSES, "compactions", *_OPENING, "wte", "opening_wte")
+#: The parts of a row's totals counted apart, and what a point and a pair total, the REAL ones last.
+_PARTS = ("opening", "building")
+_COUNTS_APART = tuple(f"{part}_{name}" for part in _PARTS for name in OPENED if name != "wte")
+_REALS = ("wte", *(f"{part}_wte" for part in _PARTS))
+_TOTALS = ("steps", "background", *CLASSES, "compactions", *_COUNTS_APART, *_REALS)
 #: The columns of a point that `_POINTS` selects after its task key and time, in order.
 _POINT = ("model", "effort", *_TOTALS)
 
@@ -75,7 +77,8 @@ def _rows(steps: Iterable[Mapping[str, Any]], compactions: Iterable[tuple[str, f
             0,
             wte(step["tokens"]),
             int(step.get("background", False)),
-            step.get("opening", False),
+            # an opening step is setup's, so it is no phase's building
+            "opening" if step.get("opening") else "building" if step.get("building") else None,
         )
         for step in steps
     ]
@@ -93,12 +96,12 @@ def _row(
     compactions: int,
     weight: float,
     background: int = 0,
-    opening: bool = False,
+    part: str | None = None,
 ) -> dict[str, Any]:
     counts = {"steps": steps, "background": background, "compactions": compactions, "wte": weight} | {
         name: tokens[name] for name in CLASSES
     }
-    counts |= {f"opening_{name}": counts[name] if opening else 0 for name in OPENED}
+    counts |= {f"{apart}_{name}": counts[name] if part == apart else 0 for apart in _PARTS for name in OPENED}
     return {"task": task, "at": at, "model": model, "effort": effort} | counts
 
 
@@ -146,7 +149,8 @@ _STAYS = (
 #: Each spend row of the tasks asked for, with the time of its event.
 _POINTS = (
     f"SELECT json_group_array(json_array(asked.value, quote({epoch_sql('event.occurred_on')}), "
-    f"{', '.join(f'spent.{name}' for name in _POINT[:-2])}, quote(spent.wte), quote(spent.opening_wte)) "
+    f"{', '.join(f'spent.{name}' for name in _POINT[: -len(_REALS)])}, "
+    f"{', '.join(f'quote(spent.{name})' for name in _REALS)}) "
     "ORDER BY event.occurred_on) "
     f"FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
@@ -232,8 +236,8 @@ def of_tasks(
 def _pairs(points: Iterable[tuple]) -> list[dict[str, Any]]:
     """The model and effort pairs of the spend `points` of a Stay: their totals, in model then effort order."""
     pairs: dict[tuple[str, str], dict[str, Any]] = {}
-    for _, model, effort, *counts, wte_text, opening_text in points:
-        totals = (*counts, float(wte_text), float(opening_text))
+    for _, model, effort, *values in points:
+        totals = (*values[: -len(_REALS)], *map(float, values[-len(_REALS) :]))
         if (pair := pairs.get((model, effort))) is None:
             pairs[model, effort] = {"model": model, "effort": effort or None} | dict(zip(_NAMES, totals, strict=True))
         else:

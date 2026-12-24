@@ -331,7 +331,8 @@ class DeriveMixin:
             return None  # the enqueue holds no lane and writes nothing: later rows run, and keep their tried mark
         released = target == roles.working and agent["state"] == roles.waiting
         reserved = released and fact not in _OWN_ENTRIES  # only this pass's own reservation is its to give back
-        if reserved and not self._session_live(name) and not self._room(name, "resume", reserve=True):
+        # kept waiting until its session starts: the scheduler, another process, counts the slot from that row
+        if reserved and not self._session_live(name) and not self._room(name, "resume", keep=True, reserve=True):
             logger.info("task actor: %s is released and stays in Waiting for room for its session", name)
             note_unsettled()  # `capacity_changed` derives it again once room frees
             return _Choice.ROOM
@@ -340,6 +341,7 @@ class DeriveMixin:
         choice = self._move(agent, _Row(fact, event, target, evidence, comment, ask_fields, idle), observed, digest)
         if reserved and choice is not _Choice.MOVED:
             self._unreserve(name)
+            self._stop_waiting(name, "resume")
         return choice
 
     def _target(self: TaskActor, agent: dict[str, Any], fact: str, event: str) -> str | None:

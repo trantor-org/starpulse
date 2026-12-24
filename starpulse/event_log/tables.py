@@ -577,7 +577,8 @@ documents = Table(
 #: harness recorded none): `machine_event_id` is the newest state-bearing `machine_events` row of the task, on any machine,
 #: at or before the request's own time, so each request is held once, and the row goes with its event. A Stay's spend is
 #: the rows of the events inside it. `background` counts the `steps` that were background calls: a side request with no subagent.
-#: The `opening_*` columns are the part of the row that was a session's opening step, its first main-thread request.
+#: The `opening_*` columns are the part of the row that was a session's opening step, its first main-thread request, and
+#: the `building_*` ones the part that was the main session's steps outside a review round, no opening step among them.
 #: Added to as requests arrive and never rebuilt.
 task_spend = Table(
     "task_spend",
@@ -600,6 +601,12 @@ task_spend = Table(
     Column("opening_cache_read", Integer, nullable=False, server_default="0"),
     Column("opening_cache_write", Integer, nullable=False, server_default="0"),
     Column("opening_wte", Float, nullable=False, server_default="0"),
+    Column("building_steps", Integer, nullable=False, server_default="0"),
+    Column("building_input", Integer, nullable=False, server_default="0"),
+    Column("building_output", Integer, nullable=False, server_default="0"),
+    Column("building_cache_read", Integer, nullable=False, server_default="0"),
+    Column("building_cache_write", Integer, nullable=False, server_default="0"),
+    Column("building_wte", Float, nullable=False, server_default="0"),
     one_of("task_spend", "effort", get_args(Effort)),
     UniqueConstraint("machine_event_id", "model", "effort"),
 )

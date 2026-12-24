@@ -166,7 +166,7 @@ class PhasesMixin:
     ) -> str | None:
         for link in links:
             placed = self._feed.machine_task(link["machine"], task) if link["state"] == phase["state"] else None
-            if placed and placed["active"] >= phase.get("since", 0.0) and link["exits"].get(placed["state"]):
+            if placed and placed["active"] >= _entered_state(phase) and link["exits"].get(placed["state"]):
                 return self._route(link, task) or link["exits"][placed["state"]]
         return None
 
