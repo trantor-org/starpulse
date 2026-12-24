@@ -30,6 +30,7 @@ const EMPTY: Record<string, unknown> = {
   "/api/tasks?completeTime=&limit=250": { position: 7, items: [], next: null },
   "/api/machines/board": { name: "board", states: [], transitions: [], children: [], parents: [] },
   "/api/sessions": { position: 7, items: [] },
+  "/api/machines/-/rows?open=true": { position: 7, items: [] },
 };
 const HEALTH = {
   components: [{ name: "board", ready: true, detail: "" }],

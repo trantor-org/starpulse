@@ -5,6 +5,7 @@ import type {
   GraphMachine,
   MachinePage,
   MachineRecord,
+  MachineRowPage,
   MachineTaskPage,
   Milestones,
   OutlineRow,
@@ -215,43 +216,6 @@ export function kanbanReads(ask: Ask) {
     return read?.items.map((m) => ({ milestone: m.key, done: m.done ?? 0, total: m.total ?? 0 }));
   }
 
-  /** The rows the machines `names` hold of the Tasks `ids`, those a Task has moved on. */
-  async function placed(names: string[], ids: string[]): Promise<GqlRow[]> {
-    // a request line holds only so many ids
-    const queries = Array.from({ length: Math.ceil(ids.length / PAGE) }, (_, i) =>
-      ids
-        .slice(i * PAGE, (i + 1) * PAGE)
-        .map((id) => `task=${encodeURIComponent(id)}`)
-        .join("&"),
-    );
-    // a refused read, such as one naming a task just deleted, drops the connection, whose next reads list it no more
-    const pages = await Promise.all(
-      names
-        .filter((n) => drawn.has(n))
-        .flatMap((name) =>
-          queries.map((query) => need<MachineTaskPage>(ask, `${one(KANBAN_READS.rows, name)}?${query}`)),
-        ),
-    );
-    return pages.flatMap((page) => page.items as GqlRow[]).filter((r) => (r.steps ?? 0) > 0);
-  }
-
-  /**
-   * Every machine's rows of each Task of `ids`, their steps with them: one read a Task, sent one at a time, as reads sent
-   * at once wait on each other. A read that never answers ends them, so a hung server is waited on once, not once a Task.
-   */
-  async function taskRows(ids: string[]): Promise<GqlRow[]> {
-    const found: GqlRow[] = [];
-    try {
-      for (const id of ids) {
-        const page = await ask<MachineTaskPage>(one(KANBAN_READS.taskRows, id));
-        found.push(...((page?.items ?? []) as GqlRow[]));
-      }
-    } catch {
-      // the rows read so far draw
-    }
-    return found;
-  }
-
   /**
    * The rows of `read` a phase track climbs, those of no status machine, with their machines read. None carries a trail or
    * draws a status line: those come from the status machines alone.
@@ -262,10 +226,40 @@ export function kanbanReads(ask: Ask) {
     return held.map((r) => ({ ...r, trail: [], phaseOnly: true }));
   }
 
-  /** The status machines' rows of the Tasks `ids` that have one, and the phase rows of the Tasks of `working`. */
-  async function rows(ids: string[], working: string[]): Promise<GqlRow[]> {
-    const [found, read] = await Promise.all([placed(status, ids), taskRows(working)]);
-    return [...found.map((r) => ({ ...r, trail: [] }) as GqlRow), ...(await phaseRows(read))];
+  /** The status machines' rows of the Tasks `ids`, read by name. */
+  async function named(ids: string[]): Promise<GqlRow[]> {
+    // a request line holds only so many ids
+    const queries = Array.from({ length: Math.ceil(ids.length / PAGE) }, (_, i) =>
+      ids
+        .slice(i * PAGE, (i + 1) * PAGE)
+        .map((id) => `task=${encodeURIComponent(id)}`)
+        .join("&"),
+    );
+    const pages = await Promise.all(
+      status
+        .filter((n) => drawn.has(n))
+        .flatMap((name) =>
+          queries.map((query) => need<MachineTaskPage>(ask, `${one(KANBAN_READS.rows, name)}?${query}`)),
+        ),
+    );
+    return pages.flatMap((page) => page.items as GqlRow[]);
+  }
+
+  /**
+   * The status machines' rows of the Tasks `ids` that have one, and the phase rows of the Tasks of `working`, from one
+   * read of every open Task's rows. That read leaves out a Done Task, so those of `done` have theirs read by name. A
+   * refused read drops the connection, rather than leave the status lines blank.
+   */
+  async function rows(ids: Set<string>, working: Set<string>, done: string[]): Promise<GqlRow[]> {
+    const [open, finished] = await Promise.all([
+      need<MachineRowPage>(ask, `${one(KANBAN_READS.rows, "-")}?open=true`),
+      named(done),
+    ]);
+    const read = open.items as unknown as GqlRow[];
+    const found = [...read.filter((r) => status.includes(r.machine) && ids.has(r.id)), ...finished].filter(
+      (r) => (r.steps ?? 0) > 0,
+    );
+    return [...found.map((r) => ({ ...r, trail: [] })), ...(await phaseRows(read.filter((r) => working.has(r.id))))];
   }
 
   /**
@@ -289,10 +283,14 @@ export function kanbanReads(ask: Ask) {
     if (!drawn.has("board")) throw new Error("no answer: the board's machine");
     const listed = new Set(open.items.map((t) => t.id)),
       gone = finished.items.filter((t) => !listed.has(t.id) && t.state === done);
-    const working = open.items.filter((t) => t.state === board.roles.working).map((t) => t.id);
+    const working = new Set(open.items.filter((t) => t.state === board.roles.working).map((t) => t.id));
     const later = Promise.all([
       milestones(open.items, done),
-      rows([...listed], working),
+      rows(
+        listed,
+        working,
+        open.items.filter((t) => t.state === done).map((t) => t.id),
+      ),
       need<HarnessSessions>(ask, KANBAN_READS.sessions),
     ]).then(([outline, lines, sessions]) => ({ milestones: outline ?? [], rows: lines, sessions: sessions.items }));
     later.catch(() => {}); // unheard when the connection ends before it is awaited
@@ -331,8 +329,11 @@ export function kanbanReads(ask: Ask) {
     /** A machine's record as it was read; none for one not read. */
     record: (name: string) => records.get(name),
     milestones,
-    /** The phase rows of a Task that entered the working lane. */
-    entered: async (id: string) => phaseRows(await taskRows([id])),
+    /** The phase rows of a Task that entered the working lane, from its own rows; none when that read fails. */
+    entered: async (id: string) => {
+      const page = await ask<MachineTaskPage>(one(KANBAN_READS.taskRows, id)).catch(() => undefined);
+      return phaseRows((page?.items ?? []) as GqlRow[]);
+    },
     /** The machines a change of the stream names that are not yet read. */
     missing: ({ event }: TaskChange) =>
       [event?.machine].filter((n): n is string => !!n && n !== "board" && !asked.has(n)),
