@@ -20,6 +20,10 @@ from starpulse.views.application.commands.tasks import Into, Onto, apply_edit, c
 
 _CREATES = Replays()
 _EDITS = Replays()
+#: What each write did, kept apart from its answer: a view that cannot be read drops the answer alone, so the repeat
+#: reads it again without writing again.
+_CREATE_WRITES = Replays()
+_EDIT_WRITES = Replays()
 
 #: The `BASIC` view of the Task keyed, as its JSON bytes.
 View = Callable[[str], bytes]
@@ -42,7 +46,7 @@ def create_task_v1(request: CreateRequestV1, into: Into, view: View) -> Answer:
     """Create the task `request` names, as `create_task` does; a claim answers 202, the task actor pinning it."""
 
     def created() -> Answer:
-        made = create_one(request, into)
+        made = _CREATE_WRITES.run(request.requestId, lambda: create_one(request, into))
         left = made.model_dump(exclude={"task"}, exclude_none=True)
         return Answer(202 if request.claim and made.unheld is None else 201, _beside(view(made.task), left))
 
@@ -57,7 +61,7 @@ def create_task_v1(request: CreateRequestV1, into: Into, view: View) -> Answer:
 def edit_task_v1(request: TaskPatchRequestV1, task: str, onto: Onto, view: View) -> Answer:
     """Change `task` as `patch_task` does, its `etag` compared where a `base` is there."""
 
-    def edited() -> Answer:
+    def written() -> tuple[int, dict[str, object]]:
         before = held_task(onto.feed, task, lean=True)
         with handing() as asked, EDIT_LOCK:  # held to the write: two edits over one etag land once
             if request.etag is not None and request.etag != onto.feed.etag(task):
@@ -66,7 +70,11 @@ def edit_task_v1(request: TaskPatchRequestV1, task: str, onto: Onto, view: View)
         # a park on a Waiting task is the wait itself; the task actor moves every other parked one
         parked = isinstance(made, Parked) and before is not None and before["state"] != onto.feed.roles.waiting
         warnings = getattr(made, "warnings", None)
-        return Answer(202 if asked or parked else 200, _beside(view(task), {"warnings": warnings} if warnings else {}))
+        return 202 if asked or parked else 200, {"warnings": warnings} if warnings else {}
+
+    def edited() -> Answer:
+        status, beside = _EDIT_WRITES.run(request.requestId, written)
+        return Answer(status, _beside(view(task), beside))
 
     return _EDITS.run(request.requestId, edited)
 
