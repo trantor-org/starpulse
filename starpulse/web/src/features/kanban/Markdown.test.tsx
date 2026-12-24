@@ -70,6 +70,16 @@ describe("Md", () => {
     sanitize.mockRestore();
   });
 
+  it("sanitizes each section's text once, its one-line preview included", () => {
+    const sanitize = vi.spyOn(DOMPurify, "sanitize");
+
+    const host = dom("## Outcome\n\nDone.\n\n## Notes\n\n- one", { folds: true });
+
+    expect(texts(host, "summary .pv")).toEqual(["Done.", "one"]);
+    expect(sanitize).toHaveBeenCalledTimes(2);
+    sanitize.mockRestore();
+  });
+
   it("links the id of the board's own task prefix and none of another's", () => {
     setTaskPrefix("CAP");
     const host = dom("see CAP-12 and TASK-3, `CAP-13`");
