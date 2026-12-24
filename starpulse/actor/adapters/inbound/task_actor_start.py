@@ -267,23 +267,26 @@ class StartMixin:
             reviewed = self._feed.roles.has("review", source)
             if reviewed:  # read as the entry is recorded: the send-back's work floor
                 self._memory.keep(name, sent_back=True)
-            moved = self._write(
-                name,
-                target,
-                "",
-                self._clock(),
-                source,
-                effects=[
-                    e
-                    for e in effects_of(self._feed.roles, source, "", target)
-                    if (wake and reviewed) or e != TELL_HOLDER
-                ],
-                event=event,
-                again=lambda: None,
-                raise_locked=True,
-            )
-            if reviewed and not moved:
-                self._memory.keep(name, sent_back=None)
+            moved = False
+            try:
+                moved = self._write(
+                    name,
+                    target,
+                    "",
+                    self._clock(),
+                    source,
+                    effects=[
+                        e
+                        for e in effects_of(self._feed.roles, source, "", target)
+                        if (wake and reviewed) or e != TELL_HOLDER
+                    ],
+                    event=event,
+                    again=lambda: None,
+                    raise_locked=True,
+                )
+            finally:  # a refused or raised move sends nothing back
+                if reviewed and not moved:
+                    self._memory.keep(name, sent_back=None)
             return moved
 
     def policy_start(self: TaskActor, name: str, prompt: str, holder: str = "") -> None:
@@ -344,11 +347,14 @@ class StartMixin:
         wait = f"{name} waits, idle, until a Claude account has room (the stopped one resets {_clock_label(row['until'])}) or the harness is switched."
 
         def say() -> None:
+            if name not in usage_limits.stopped(state):
+                return  # a retry of a stop since settled has nothing to say
             with self._lock:  # a second stop while it waits says nothing new
                 said = self._memory.has(name, "limit_said")
                 self._memory.keep(name, limit_said=True)
-            if not said:
-                self._apply(name, {}, wait)
+            if not said and self._apply(name, {}, wait, again=say).transient:
+                with self._lock:  # not written: its retry says it
+                    self._memory.keep(name, limit_said=None)
 
         def unsent(refusal: str) -> None:
             if start_requests.NO_ACCOUNT in refusal:
