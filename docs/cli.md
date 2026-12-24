@@ -93,8 +93,13 @@ fields its operation declares (on each op of a batch) from the same two when the
 `board_start`'s `harness` is the one to launch, so it is never filled, and its call waits 80 seconds for the session
 to open.
 
-`board_search`, `board_trace`, `board_machine_trail`, `board_subscribe`, `board_unsubscribe`, `board_incident`,
+`board_briefs`, `board_search`, `board_trace`, `board_machine_trail`, `board_subscribe`, `board_unsubscribe`, `board_incident`,
 `board_session_records`, `machine_validate` and `machine_import_mermaid` are served in every lane: none writes a task through the OpenAPI document. A relative path they take is read from the service's directory.
+
+`board_briefs(ids)` answers the key, title, state, description and criteria of at most 25 tasks, archived ones too,
+from one `GET /api/v1/tasks?view=FULL`, and is listed with `readOnlyHint`. It leaves out a key that names no task and a
+Done task not archived that the board no longer draws, which `board_task` reads. It leaves out comments too, since with
+them a page does not fit one tool answer: `board_task` reads a task's.
 
 `board_incident` requires `failure`, what failed: the operation and its error line. An open naming none is refused before
 any request. The owner task states it with the finder's session and task, and a later finder's join comments its own.

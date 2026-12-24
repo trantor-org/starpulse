@@ -5,6 +5,7 @@ A function raises `agent_wire.CliError`; its tool answers that as an error docum
 """
 
 import argparse
+import json
 import re
 import tomllib
 import urllib.parse
@@ -36,6 +37,7 @@ lazy from starpulse.runtime.config import Config, ConfigError, discover, load
 lazy from starpulse.sessions.adapters.outbound.transcript_records import records_by_task, session_records
 
 __all__ = [
+    "briefs",
     "import_mermaid",
     "machine_lanes",
     "machine_trail",
@@ -47,6 +49,10 @@ __all__ = [
 ]
 
 SEARCH_LIMIT = 100
+#: The most tasks one `briefs` read takes, a page of the list's `FULL` view.
+_BRIEFS_LIMIT = 25
+#: A brief's fields. Comments are not among them: with them a page does not fit one tool answer.
+_BRIEF = ("key", "title", "state", "description", "criteria")
 #: The task search the board's tasks are searched through: memory-search's, which indexes them apart from its docs.
 SEARCH_URL = "http://127.0.0.1:8937"
 SEARCH_SECONDS = 15.0
@@ -99,6 +105,15 @@ def search(
     found = response.json()["results"]
     hits = [hit for hit in found if not before or _before(hit["task"], before)]
     return {"query": words, "hits": hits[:limit]}
+
+
+def briefs(base: str, ids: Sequence[str]) -> dict[str, Any]:
+    """The key, title, state, description and criteria of the tasks keyed `ids`, archived ones too, in one read. Left
+    out: a key that names no task, and a Done task not archived that the board no longer draws."""
+    keyed = " OR ".join(f"id={json.dumps(key, ensure_ascii=False)}" for key in ids)
+    query = urllib.parse.urlencode({"view": "FULL", "pageSize": _BRIEFS_LIMIT, "filter": keyed})
+    found = agent_wire.read_json(base, f"/api/v1/tasks?{query}")["tasks"]
+    return {"tasks": [{name: task[name] for name in _BRIEF} for task in found]}
 
 
 def _task_rows(base: str, task: str) -> list[dict[str, Any]]:
@@ -266,6 +281,10 @@ class _Search(BaseModel):
     before: Text | SkipJsonSchema[None] = Field(None, description="keep tasks of this key's prefix created ahead of it")
 
 
+class _Briefs(BaseModel):
+    ids: list[Text] = Field(min_length=1, max_length=_BRIEFS_LIMIT, description="the tasks' keys (`PROJ-45`)")
+
+
 class _Trace(BaseModel):
     task: Text = Field(description="the task's key (`PROJ-45`)")
 
@@ -321,7 +340,13 @@ class _ImportMermaid(BaseModel):
     )
 
 
-def _tool(description: str, model: type[BaseModel], call: Callable[[dict[str, Any]], dict[str, Any]]) -> LocalTool:
+def _tool(
+    description: str,
+    model: type[BaseModel],
+    call: Callable[[dict[str, Any]], dict[str, Any]],
+    *,
+    read_only: bool = False,
+) -> LocalTool:
     def answered(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         try:
             document = call(arguments)
@@ -329,7 +354,7 @@ def _tool(description: str, model: type[BaseModel], call: Callable[[dict[str, An
             return {"error": str(exc), "code": exc.code, **exc.extra}, True
         return document, document.get("ok") is False
 
-    return LocalTool(description, model, answered)
+    return LocalTool(description, model, answered, read_only=read_only)
 
 
 def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
@@ -360,6 +385,15 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
         return agent_incident.open_incident(named, environ)
 
     return {
+        "board_briefs": _tool(
+            "The key, title, state, description and criteria of up to 25 tasks in one read, an archived task's too, "
+            "with no comments (`board_task` reads a task's). Left out: a key that names no task, and a Done task not "
+            "archived that the board no longer draws (`board_task` reads it).\n"
+            "HTTP: GET /api/v1/tasks",
+            _Briefs,
+            lambda a: briefs(base, a["ids"]),
+            read_only=True,
+        ),
         "board_search": _tool(
             "The tasks the task search ranks nearest the words in meaning, best first, each with the text of its nearest piece.",
             _Search,

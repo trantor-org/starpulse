@@ -40,7 +40,7 @@ from fastmcp.server.providers import Provider
 from fastmcp.tools import Tool
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.components import FastMCPComponent
-from mcp.types import TextContent, ToolListChangedNotification
+from mcp.types import TextContent, ToolAnnotations, ToolListChangedNotification
 from pydantic import BaseModel, Field, ValidationError
 from pydantic.json_schema import SkipJsonSchema
 from starlette.requests import Request
@@ -103,6 +103,8 @@ class LocalTool(NamedTuple):
     model: type[BaseModel]
     call: Callable[[dict[str, Any]], tuple[dict[str, Any], bool]]
     again: Callable[[dict[str, Any]], bool] = lambda arguments: False
+    #: Whether the tool is listed with MCP's `readOnlyHint`.
+    read_only: bool = False
 
     @property
     def schema(self) -> dict[str, Any]:
@@ -172,6 +174,10 @@ class LaneTools:
             return self._declared(), ""
         except agent_wire.CliError as exc:
             return {}, str(exc)
+
+    def read_only(self) -> frozenset[str]:
+        """The tools listed as changing nothing."""
+        return frozenset(name for name, tool in self._local.items() if tool.read_only)
 
     def always_loaded(self) -> frozenset[str]:
         """The tools the project's config names to load up front. One name no session in any lane is served refuses the
@@ -420,15 +426,25 @@ class _LaneProvider(Provider):
         self._resolve = resolve
 
     def _tool(
-        self, lane: LaneTools, name: str, description: str, schema: Mapping[str, Any], upfront: bool = False
+        self,
+        lane: LaneTools,
+        name: str,
+        description: str,
+        schema: Mapping[str, Any],
+        upfront: bool = False,
+        read_only: bool = False,
     ) -> _LaneTool:
-        return _LaneTool(name=name, description=description, parameters=dict(schema), lane=lane, upfront=upfront)
+        hints = ToolAnnotations(read_only_hint=True) if read_only else None
+        return _LaneTool(
+            name=name, description=description, parameters=dict(schema), lane=lane, upfront=upfront, annotations=hints
+        )
 
     async def _list_tools(self) -> Sequence[Tool]:
         lane = await self._resolve()
         # off the event loop: listing reads the board, which this very loop serves when the server is the service's
         listed, upfront = await anyio.to_thread.run_sync(lambda: (lane.listed(), lane.always_loaded()))
-        return [self._tool(lane, *tool, upfront=tool[0] in upfront) for tool in listed]
+        reads = lane.read_only()
+        return [self._tool(lane, *tool, upfront=tool[0] in upfront, read_only=tool[0] in reads) for tool in listed]
 
     async def get_tasks(self) -> Sequence[FastMCPComponent]:
         """No tool runs as a background task, and a startup has no request to name a caller."""
