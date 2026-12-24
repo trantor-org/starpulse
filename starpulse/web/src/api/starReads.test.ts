@@ -132,8 +132,15 @@ describe("the Star Map's read", () => {
 
   it("is refused without the board's machine, rather than drawing a Board with no place for a Task", async () => {
     const { ask } = fake();
-    const refused: Ask = async <T>(url: string) => (url.startsWith("/api/v1/machines") ? undefined : ask<T>(url));
-    await expect(starRead(refused, kanbanReads(refused), since)).rejects.toThrow("board's machine");
+    const none: Ask = async <T>(url: string) =>
+      url.startsWith("/api/v1/machines") ? ({ machines: [], nextPageToken: "" } as T) : ask<T>(url);
+    await expect(starRead(none, kanbanReads(none), since)).rejects.toThrow("board's machine");
+  });
+
+  it("is refused when a later page of machine definitions goes unanswered, rather than drawing without them", async () => {
+    const { ask } = fake();
+    const cut: Ask = async <T>(url: string) => (url.includes("pageToken=") ? undefined : ask<T>(url));
+    await expect(starRead(cut, kanbanReads(cut), since)).rejects.toThrow("no answer:");
   });
 
   it("reads every machine definition from the full list, each page of it, and none by name", async () => {

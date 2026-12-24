@@ -39,7 +39,6 @@ logger = logging.getLogger(__name__)
 OPT_IN = ("github-actions", "systemd", "woodpecker")
 CONTEXTS = (
     "writer",
-    "api",  # `worker api`, the previous release's `serve` command for the API: drop once this release is live
     "pulls",
     "scheduler",
     "runs",

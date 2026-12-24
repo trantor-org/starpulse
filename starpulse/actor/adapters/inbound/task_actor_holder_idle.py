@@ -161,7 +161,7 @@ class HolderIdleMixin:
         with self._lock:
             self._memory.keep(name, awaited=None, resume_held=None, unreachable=None)
             if idle.wait_ended:
-                self._memory.keep(name, resumes=self._memory.tally(idle.key, 0))
+                self._memory.keep(name, resumes=None)
         self._send_nudge(name, lambda: self._count_nudge(name, idle.key))
         return True
 
@@ -268,7 +268,7 @@ class HolderIdleMixin:
         return ("nudge", tuple(resolved(item) for item in items), self._progress(agent))
 
     def _count_nudge(self: TaskActor, name: str, key: tuple[Any, ...]) -> None:
-        self._memory.keep(name, resumes=self._memory.tally(key, _ONE_TRY), nudged=self._wall())
+        self._memory.count(name, key, _ONE_TRY, nudged=self._wall())
 
     def _fault_seen(self: TaskActor, name: str, agent: dict[str, Any]) -> str:
         """What the board observed of a task that went idle with no progress, for the ask that names it."""

@@ -44,6 +44,7 @@ _CREATE_WRITES = Replays()
 _EDIT_WRITES = Replays()
 _BATCH_CREATE_WRITES = Replays()
 _BATCH_EDIT_WRITES = Replays()
+_ITEM_EDIT_WRITES = Replays()  # one item of a batch update, under its own `requestId`
 
 #: The `BASIC` view of the Task keyed, as its JSON bytes.
 View = Callable[[str], bytes]
@@ -164,20 +165,28 @@ def _edit_all(edits: Sequence[BatchPatchV1], onto: Onto) -> tuple[int, list[tupl
     lands."""
     tasks = [onto.feed.locate(edit.task)[0] for edit in edits]
     _each_once(tasks)
-    made: list[tuple[bool, list[str]]] = []
-    with batch_of(tasks, onto) as held:
-        try:
-            with onto.board.together() as batch:
-                for at, (edit, task) in enumerate(zip(edits, tasks, strict=True)):
-                    with naming(at), batch.composing(at):
-                        made.append(_edit_one(edit.model_copy(update={"request_key": edit.requestId}), task, held))
-        except Unmade as unmade:
-            with naming(unmade.request):
-                raise _unmade(unmade, tasks[unmade.request]) from unmade
-    onto.feed.lanes_committed()
-    broke = [list(dict.fromkeys([*own, *batch.warnings.get(at, [])])) for at, (_, own) in enumerate(made)]
-    beside: list[dict[str, object]] = [{"warnings": rules} if rules else {} for rules in broke]
-    return 202 if any(pending for pending, _ in made) else 200, list(zip(tasks, beside, strict=True))
+    with _ITEM_EDIT_WRITES.holding(edit.requestId for edit in edits if edit.requestId) as kept:
+        # an item answered before is neither written again nor judged against the etag its own write moved
+        made = {at: kept[edit.requestId] for at, edit in enumerate(edits) if edit.requestId in kept}
+        with batch_of(tasks, onto) as held:
+            try:
+                with onto.board.together() as batch:
+                    for at, (edit, task) in enumerate(zip(edits, tasks, strict=True)):
+                        if at not in made:
+                            with naming(at), batch.composing(at):
+                                keyed = edit.model_copy(update={"request_key": edit.requestId})
+                                made[at] = _edit_one(keyed, task, held)
+            except Unmade as unmade:
+                with naming(unmade.request):
+                    raise _unmade(unmade, tasks[unmade.request]) from unmade
+        onto.feed.lanes_committed()
+        for at, edit in enumerate(edits):
+            pending, own = made[at]
+            made[at] = pending, list(dict.fromkeys([*own, *batch.warnings.get(at, [])]))
+            if edit.requestId:
+                kept[edit.requestId] = made[at]
+    beside: list[dict[str, object]] = [{"warnings": made[at][1]} if made[at][1] else {} for at in range(len(edits))]
+    return 202 if any(pending for pending, _ in made.values()) else 200, list(zip(tasks, beside, strict=True))
 
 
 @with_request(
