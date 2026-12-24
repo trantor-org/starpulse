@@ -12,7 +12,7 @@ from starpulse.machine_engine.adapters.machine_files import DEFAULT_SLE
 from starpulse.pulls.adapters.outbound.pull_requests import landed, pull_record
 from starpulse.pulls.adapters.outbound.unfinished import work_left
 from starpulse.sessions.checkpoint import refusal_of
-from starpulse.sessions.identity import same_session
+from starpulse.sessions.identity import holds
 
 if TYPE_CHECKING:
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -192,11 +192,11 @@ class ActorFacts:
         )
         return True
 
-    def same(self, held: str, session: str) -> bool:
-        return same_session(held, session)
+    def holds(self, name: str, session: str) -> bool:
+        return holds(self.holder(name), session, self._actor._feed.continuation(name))
 
-    def gone(self, session: str) -> bool:
-        return bool(self._actor._session_gone(session))
+    def holder_gone(self, name: str) -> bool:
+        return bool(self._actor.gone_holder(name))
 
     def journal(self, name: str, text: str, warning: bool = False) -> None:
         if self._actor._newly(name, "journaled", text):

@@ -16,7 +16,7 @@ from starpulse.event_log import link_events
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.pulls.ports.forge import Changes, PullMissing, StandingReads
 from starpulse.views.application.commands.guard import EDIT_LOCK, held_task, not_held
-lazy from starpulse.sessions.identity import same_session
+lazy from starpulse.sessions.identity import conversation
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack, and moves imports the scheduler
     from starpulse.pulls.adapters.outbound.pulls import PullStore
@@ -119,7 +119,7 @@ def _require_holder(feed: BoardFeed, handle: str, session: str, harness: str) ->
     if (agent := held_task(feed, handle)) is None:
         raise LinkRefused("unknown-task", not_held(feed, handle).model.model_dump(by_alias=True, exclude_unset=True))
     holder = str(agent.get("assignee") or "")
-    if holder and same_session(holder, session):
+    if holder and holder == session:
         return
     named = holder or None
     body = {
@@ -173,7 +173,7 @@ def _release(
         return False
     handle = str(found["id"])
     holder = str((held_task(feed, handle, lean=True) or {}).get("assignee") or "")
-    if holder and live(holder):
+    if holder and any(map(live, conversation(holder, feed.continuation(handle)))):
         return False
     if keys.for_branch(_head_branch(named, pulls, reads)) != keys.canonical(asker):
         return False

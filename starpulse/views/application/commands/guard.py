@@ -51,7 +51,6 @@ from starpulse.views.model.writers import DEFAULT_WRITERS
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     pass
-lazy from starpulse.sessions.identity import same_session
 
 logger = logging.getLogger(__name__)
 
@@ -318,7 +317,7 @@ def who_of(request: _Writer) -> Who:
 def is_holder(agent: dict, who: Who) -> bool:
     """Whether `who` is the agent session that holds `agent`."""
     holder = agent.get("assignee") or ""
-    return who.actor == AGENT and bool(who.session) and bool(holder) and same_session(holder, who.session)
+    return who.actor == AGENT and bool(who.session) and holder == who.session
 
 
 def writer_wait_refusal(answer: dict[str, Any]) -> Refusal:
@@ -347,8 +346,7 @@ def holder_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> Refusal
     holder = agent.get("assignee") or ""
     if who.actor != AGENT or not who.session or not holder or agent["state"] != feed.roles.working:
         return None
-
-    if same_session(holder, who.session):
+    if holder == who.session:
         return None
     return HeldByAnother(task=task, holder=holder, session=who.session).refused()
 

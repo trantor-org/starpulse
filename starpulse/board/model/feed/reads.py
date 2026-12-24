@@ -14,6 +14,7 @@ from starpulse.board.model.feed.keep import Keep, local_midnight
 from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.feed.views import CARD_READS, done_dot, read_model_detail, summary_agent
+from starpulse.event_log import session_tasks
 from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.readmodel.read_model import ReadModel
 
@@ -34,6 +35,10 @@ class ReadMethods:
     _default_profiles: Mapping[str, Any]
     _roles: Any  # the board's `StateRoles`, set by the feed
     _publish: Callable[[str, dict], None]
+
+    def continuation(self, task_id: str) -> str:
+        """The id a branch or resume gave the conversation holding the task; empty for none."""
+        return session_tasks.continuation(self.engine, task_id)
 
     def task(self, task_id: str, *, lean: bool = False) -> dict | None:
         """The open Board task as the page draws it, or None when the Board holds no open task by that id, spelled as

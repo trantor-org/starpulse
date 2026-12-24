@@ -34,7 +34,6 @@ __all__ = [
     "live_session",
     "live_socket",
     "local_id",
-    "running_session_ids",
     "session_activity",
     "sessions_dir",
     "terminal_halt",
@@ -176,14 +175,6 @@ def transcript_path(root: Path, session: str, *, miss_ttl: float = MISS_TTL_S) -
     if path is None:
         _MISSES[key] = listed
     return path
-
-
-def transcript_paths(root: Path, session: str) -> list[Path]:
-    """Every transcript of `session` under `root`, one for each project directory it ran in: found as `transcript_path`
-    finds one, then all of them from a listing at most `MISS_TTL_S` old."""
-    if transcript_path(root, session) is None:
-        return []
-    return _list_transcripts(root, session, None, MISS_TTL_S)[1].get(session, [])
 
 
 def last_turn(root: Path, session: str, *, size: int = TAIL_BYTES, ends: bool = False) -> dict[str, Any] | None:
@@ -408,12 +399,6 @@ def _records(sessions: Path) -> list[dict[str, Any]]:
 def _running_records(sessions: Path, match: Callable[[dict[str, Any]], bool]) -> Iterator[dict[str, Any]]:
     """The records `match` accepts whose process runs: liveness costs a process lookup, so it is read only for a match."""
     return (record for record in _records(sessions) if match(record) and _running(record))
-
-
-def running_session_ids(sessions: Path, match: Callable[[str], bool]) -> Iterator[str]:
-    """The transcript id of each running session `match` accepts, liveness read only for an accepted one."""
-    records = _running_records(sessions, lambda record: match(str(record.get("sessionId", ""))))
-    return (str(record.get("sessionId", "")) for record in records)
 
 
 def record_of(sessions: Path, session: str) -> dict[str, Any] | None:

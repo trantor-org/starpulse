@@ -77,7 +77,7 @@ from starpulse.history.adapters.outbound.session_ledger import SessionLedger
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.sessions.adapters.outbound.registry import Registry
-from starpulse.sessions.identity import same_session
+from starpulse.sessions.identity import held_tasks
 from starpulse.sessions.ports.harness import SessionHarness
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
@@ -331,11 +331,7 @@ def only_waiting(feed: Callable[[], BoardFeed | None]) -> Callable[[str], bool]:
     def waiting(session: str) -> bool:
         if (board := feed()) is None:
             return False
-        lanes = {
-            row["state"]
-            for row in board.open_tasks({"assignee"})
-            if same_session(row.get("assignee"), session) and not board.roles.finished(row["state"])
-        }
+        lanes = {row["state"] for row in held_tasks(board, session) if not board.roles.finished(row["state"])}
         return lanes == {board.roles.waiting}
 
     return waiting
@@ -343,9 +339,7 @@ def only_waiting(feed: Callable[[], BoardFeed | None]) -> Callable[[str], bool]:
 
 def held_task(board: BoardFeed, session: str) -> str | None:
     """The open task `session` holds, None for none."""
-    return next(
-        (row["id"] for row in board.open_tasks({"assignee"}) if same_session(row.get("assignee"), session)), None
-    )
+    return next((row["id"] for row in held_tasks(board, session)), None)
 
 
 def handing(

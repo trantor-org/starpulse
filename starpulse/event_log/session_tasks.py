@@ -14,7 +14,7 @@ from typing import Any
 
 import _starpulse_sessions
 from pydantic import TypeAdapter
-from sqlalchemy import ColumnElement, Connection, Engine, bindparam, select
+from sqlalchemy import ColumnElement, Connection, Engine, bindparam, exists, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.contracts.harness import Harness, SessionId, holder_id
@@ -23,13 +23,15 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.pinned import connected
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.stream import Unavailable
-from starpulse.event_log.tables import session_tasks
+from starpulse.event_log.tables import SESSION_LINKED, session_tasks
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import BindSession
 
 __all__ = [
     "bind",
     "bound",
+    "continuation",
+    "continued_by",
     "counts",
     "links",
     "listed",
@@ -149,6 +151,27 @@ _LINKS = (
     .where(_of(bindparam("task")))
     .order_by(session_tasks.c.at, session_tasks.c.id)
 )
+
+
+def continuation(engine: Engine, task: str) -> str:
+    """The session of `task`'s newest link when no dispatch made that link: the id a branch or resume gave the holder's
+    conversation. Empty when the newest link is a dispatched session's, or none is linked."""
+    c = session_tasks.c
+    newest = text(f"{SESSION_LINKED.format(session_tasks.name)} DESC")
+    found = select(c.session, c.dispatched_on).where(_of(task)).order_by(newest, c.id.desc()).limit(1)
+    with engine.connect() as db:
+        row = db.execute(found).first()
+    return row.session if row and row.dispatched_on is None else ""
+
+
+def continued_by(engine: Engine, session: str) -> set[str]:
+    """Each task whose `continuation` is `session`."""
+    c, later = session_tasks.c, session_tasks.alias("later")
+    newer = text(f"{SESSION_LINKED.format('later')} > {SESSION_LINKED.format(session_tasks.name)}")
+    superseded = exists().select_from(later).where(later.c.task_id == c.task_id, newer)
+    found = select(task_uuid.key_of(c.task_id)).where(c.session == session, c.dispatched_on.is_(None), ~superseded)
+    with engine.connect() as db:
+        return set(db.scalars(found))
 
 
 def started(engine: Engine, task: str) -> bool:

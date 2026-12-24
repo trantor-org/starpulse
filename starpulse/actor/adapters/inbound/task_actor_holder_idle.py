@@ -35,7 +35,7 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
     from starpulse.contracts.operator_ask import Lift
     from starpulse.event_log.event_log import EventLog
-lazy from starpulse.sessions.identity import same_session
+lazy from starpulse.sessions.identity import held_tasks, holds
 
 _REFUSAL_CHARS = 300
 
@@ -84,7 +84,7 @@ class HolderIdleMixin:
             restarting = self._under_restart(name)
         roles = self._feed.roles
         holder = agent.get("assignee") if agent else None
-        former = not same_session(holder, row["session"])
+        former = not holds(holder, row["session"], self._feed.continuation(name))
         if (
             agent is None
             or agent.get("frozen")
@@ -125,7 +125,7 @@ class HolderIdleMixin:
             blocked = bool(self._covering_blockers(name))
         with self._lock:
             agent = self._feed.task(name, lean=True)
-        if agent and same_session(self._holder(name), derivation.answer_session(agent)):
+        if agent and (holder := self._holder(name)) and holder == derivation.answer_session(agent):
             return
         if self._idle is None or self._port.alive(name) is not False:
             self._wake_answered(name)
@@ -145,7 +145,7 @@ class HolderIdleMixin:
         return [
             owner
             for owner in self.covering(name)
-            if not any(same_session(holder, each) for each in finders_of(self._memory.of(owner)[INCIDENT_LABEL]))
+            if not (holder and holder in finders_of(self._memory.of(owner)[INCIDENT_LABEL]))
         ]
 
     def _answer_idle(self: TaskActor, name: str, idle: derivation.IdleAnswer) -> bool:
@@ -230,10 +230,8 @@ class HolderIdleMixin:
         with self._lock:
             missing = [
                 card["id"]
-                for card in self._feed.open_tasks(("assignee",))
-                if card["state"] == self._feed.roles.working
-                and same_session(card["assignee"], session)
-                and self._refuse_stop(card["id"], session, background)
+                for card in held_tasks(self._feed, session)
+                if card["state"] == self._feed.roles.working and self._refuse_stop(card["id"], session, background)
             ]
         if not missing:
             return {"declared": True}

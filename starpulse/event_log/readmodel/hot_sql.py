@@ -26,6 +26,7 @@ from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
 from starpulse.event_log.readmodel.tables import criteria, task_waits, tasks, wait_criteria
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.tables import (
+    SESSION_LINKED,
     Harness,
     UtcDateTime,
     epoch_sql,
@@ -555,7 +556,6 @@ def _links_to(name: str) -> str:
 
 
 #: When the session link `{0}` was last dispatched, else bound; a link that kept neither sorts first.
-_LINKED = """coalesce({0}."dispatched_on", {0}."at", '')"""
 #: Whether the Task holds one of the values of the list `{0}`, by the filter field that names it.
 _HELD_IN = {
     "id": f"({_column('id')} IN {{0}} OR {_column('uuid')} IN {{0}})",
@@ -571,7 +571,7 @@ _HELD_IN = {
         f"({', '.join(_q(harness.value) for harness in Harness)}) "
         'AND s."session" IN {0} AND NOT EXISTS '
         f'(SELECT 1 FROM "{session_tasks.name}" AS n WHERE n."task_id" = s."task_id" '
-        f"AND {_LINKED.format('n')} > {_LINKED.format('s')}))))"
+        f"AND {SESSION_LINKED.format('n')} > {SESSION_LINKED.format('s')}))))"
     ),
     "source": f"{_text('source')} IN {{0}}",
     "labels": f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE value IN {{0}})",

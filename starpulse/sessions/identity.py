@@ -1,13 +1,15 @@
-"""Whether a task's assignee and a session are one session, whatever id each names it by: the harness adapter answers."""
+"""Whether a session holds a task, by the id the board stored as its holder; the harness adapter says what runs."""
 
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Any
 
+from starpulse.event_log import session_tasks
 from starpulse.sessions.harness import ADAPTERS, configured
 from starpulse.sessions.ports.identity import SessionIdentity
 
-__all__ = ["same_session"]
+__all__ = ["conversation", "held_tasks", "holds"]
 
 _identity: SessionIdentity | None = None
 
@@ -19,18 +21,6 @@ class _EveryHarness:
 
     def __init__(self, identities: tuple[SessionIdentity, ...]) -> None:
         self._identities = identities
-
-    def aliases(self, session: str) -> frozenset[str]:
-        found: frozenset[str] = frozenset()
-        for identity in self._identities:
-            found |= identity.aliases(session)
-        return found
-
-    def own_ids(self, session: str) -> frozenset[str]:
-        found: frozenset[str] = frozenset()
-        for identity in self._identities:
-            found |= identity.own_ids(session)
-        return found
 
     def live(self, session: str) -> bool:
         return any(identity.live(session) for identity in self._identities)
@@ -59,16 +49,26 @@ def harness_of(session: str, default: str) -> str:
     return next((name for name in ADAPTERS if configured(name, os.environ).identity().live(session)), default)
 
 
-def same_session(held: str | None, wanted: str) -> bool:
-    """Whether the assignee `held` and the session `wanted` name one session, in any of its ids. A name they share,
-    as every session started for a task does, joins them only while the two are not both running."""
-    if not held:
+def conversation(holder: str | None, continuation: str) -> tuple[str, ...]:
+    """The ids the conversation holding a task goes by, so it is live while one runs and gone once none does: the stored
+    `holder` and the `continuation` a branch or resume gave it. None without a holder."""
+    return tuple(each for each in (holder, continuation) if each) if holder else ()
+
+
+def holds(holder: str | None, session: str, continuation: str) -> bool:
+    """Whether `session`, named by a caller that has only a harness id, is the conversation the stored `holder` names:
+    the holder itself, or the task's `continuation` while no process runs under the holder's own id, as after a branch. A
+    write guard matches the stored holder exactly instead."""
+    if not holder or not session:
         return False
-    if held == wanted:
-        return True
-    identity = current()
-    if identity.aliases(held).isdisjoint(identity.aliases(wanted)):
-        return False
-    if not identity.own_ids(held).isdisjoint(identity.own_ids(wanted)):
-        return True
-    return not (identity.live(held) and identity.live(wanted))
+    return session == holder or (session == continuation and not current().live(holder))
+
+
+def held_tasks(feed: Any, session: str) -> list[dict[str, Any]]:
+    """The open tasks of `feed` that `session` `holds`, reading its links once."""
+    continued = session_tasks.continued_by(feed.engine, session)
+    return [
+        row
+        for row in feed.open_tasks({"assignee"})
+        if holds(row.get("assignee"), session, session if row["id"] in continued else "")
+    ]

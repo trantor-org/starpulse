@@ -633,6 +633,9 @@ spend_writes = Table(
 #: when; null for a session no dispatch bound. `model` and `effort` did most of the session's main-thread work, as the
 #: session ledger folds its telemetry; null before any. `reason` is why the session started: `claim` for a dispatch nothing
 #: woke, else what woke the task; null for a session the board drove no start of.
+#: A session link's recency in SQL, over the table or alias `{0}`: its newest dispatch, else when it was bound.
+SESSION_LINKED = """coalesce({0}."dispatched_on", {0}."at", '')"""
+
 session_tasks = Table(
     "session_tasks",
     metadata,
