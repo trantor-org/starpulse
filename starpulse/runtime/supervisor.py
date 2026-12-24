@@ -1,4 +1,6 @@
-"""`serve` as a supervisor of `starpulse worker` children: `writer` (the store's writes), `api` (the page), `contexts` (every background context but one as a thread), `pulls` (the Pulls context and its task actor).
+"""`serve` as a supervisor of its child processes: `writer` (the store's writes), `api` (the API,
+`starpulse api`), `contexts` (every background context but one as a thread), `pulls` (the Pulls context and its task
+actor); all but `api` run as `starpulse worker <name>`.
 
 A child is started by `spawn` (`spawn_child`: a `subprocess`) with a pipe it exits on when `serve` dies, restarted with a growing delay when it exits and stopped with
 `serve`. Past its soft memory limit a child is replaced (the Page API starts its replacement beside it; `contexts` and `pulls` start their replacement on standby, which prepares read-only and
@@ -51,7 +53,7 @@ from starpulse.runtime.nats_server import CHILD as NATS
 logger = logging.getLogger(__name__)
 
 
-#: The `starpulse worker` children `serve` supervises, in start order: the writer first, since the others write through it.
+#: The children `serve` supervises, in start order: the writer first, since the others write through it.
 WORKER_CONTEXTS = ("writer", "api", "contexts", "pulls")
 
 _MB = 1024 * 1024
@@ -79,7 +81,7 @@ def worker_commands(config_path: Path | None) -> dict[str, list[str]]:
     the Pulls context and its task actor alone so no other context's threads share its GIL. A rehearsal has no `pulls`."""
     tail = ["--config", str(config_path)] if config_path else []
     return {
-        context: [launch.interpreter(), "-m", "starpulse", "worker", context, *tail]
+        context: [launch.interpreter(), "-m", "starpulse", *([] if context == "api" else ["worker"]), context, *tail]
         for context in WORKER_CONTEXTS
         if not (context == "pulls" and rehearsing())  # a rehearsal's task actor would move tasks of the live board
     }
@@ -205,7 +207,7 @@ class Supervisor:
         self._memory = memory
         self._sample_every = sample_every
         if self._limits and memory is None:
-            logger.warning("no memory reader on %s; worker memory limits are not enforced", sys.platform)
+            logger.warning("no memory reader on %s; child memory limits are not enforced", sys.platform)
             self._limits = {}
         self._lock = threading.Lock()
         self._halt = threading.Event()
@@ -245,7 +247,7 @@ class Supervisor:
                     child.due = now + self._delay(child.failures)
                     child.proc = None
                     logger.warning(
-                        "worker %s exited with %s after %.1fs; restarting at +%.1fs", name, code, ran, child.due - now
+                        "child %s exited with %s after %.1fs; restarting at +%.1fs", name, code, ran, child.due - now
                     )
                     if code != 0 and ran < self._stable_after:
                         child.crashed = True
@@ -266,7 +268,7 @@ class Supervisor:
         try:
             self._on_exit(name, code)
         except Exception:  # the record is for readiness; a store that refuses it must not stop the supervising
-            logger.exception("could not record the exit of worker %s", name)
+            logger.exception("could not record the exit of child %s", name)
             return False
         return True
 
@@ -278,7 +280,7 @@ class Supervisor:
         child.proc = self._spawn(child.command, *([] if listening is None else [listening]), **handshake)
         child.started = child.sampled = now
         child.launches += 1
-        logger.info("worker %s started as pid %s", name, child.proc.pid)
+        logger.info("child %s started as pid %s", name, child.proc.pid)
         self._nudge()
 
     def _check_memory(self, name: str, child: _Child, now: float) -> None:
@@ -291,7 +293,7 @@ class Supervisor:
         old = child.proc
         if used >= limit.hard_mb * _MB:
             logger.warning(
-                "worker %s pid %s at %d MB passed its hard limit of %d MB; killing it",
+                "child %s pid %s at %d MB passed its hard limit of %d MB; killing it",
                 name,
                 old.pid,
                 used // _MB,
@@ -302,7 +304,7 @@ class Supervisor:
             self._launch(name, child, now)
         elif used >= limit.soft_mb * _MB:
             logger.warning(
-                "worker %s pid %s at %d MB passed its soft limit of %d MB; replacing it",
+                "child %s pid %s at %d MB passed its soft limit of %d MB; replacing it",
                 name,
                 old.pid,
                 used // _MB,
@@ -312,8 +314,8 @@ class Supervisor:
                 try:
                     self._launch_beside(name, child, old)
                 except ReloadError as exc:  # the old one is kept; the next sample past the limit tries again
-                    logger.warning("worker %s not replaced: %s", name, exc)
-            else:  # a worker holds ports and leases the next one needs: it starts once the old one has freed them
+                    logger.warning("child %s not replaced: %s", name, exc)
+            else:  # such a child holds ports and leases the next one needs: it starts once the old one has freed them
                 self._end({name: old})
                 self._launch(name, child, now)
 
@@ -327,7 +329,7 @@ class Supervisor:
             if child is None:
                 proc.terminate()
             elif proc.stamp not in (None, self._keeps.get(name)):  # the reload kept what this release no longer names
-                logger.info("worker %s runs on what this release no longer names; replacing it", name)
+                logger.info("child %s runs on what this release no longer names; replacing it", name)
                 self._end({name: proc})
             else:
                 child.proc, child.started, child.sampled = proc, now, now
@@ -520,7 +522,7 @@ class Supervisor:
                 ]:
                     if p.child.proc.poll() is None:
                         logger.warning(
-                            "worker %s pid %s was not serving after %.0fs; ending the old one",
+                            "child %s pid %s was not serving after %.0fs; ending the old one",
                             p.name,
                             p.child.proc.pid,
                             self._warm,
@@ -542,7 +544,7 @@ class Supervisor:
         try:
             self._reap([p.old], deadline)
             logger.info(
-                "worker %s pid %s exited %.1fs after it was asked to stop",
+                "child %s pid %s exited %.1fs after it was asked to stop",
                 p.name,
                 p.old.pid,
                 time.monotonic() - (deadline - self._grace),
@@ -565,22 +567,20 @@ class Supervisor:
             self._close(p)
             if code == os.EX_TEMPFAIL and p.tries < _BUSY_RETRIES and time.monotonic() < p.deadline:
                 logger.warning(
-                    "worker %s replacement found the store busy before it was serving; starting it again", p.name
+                    "child %s replacement found the store busy before it was serving; starting it again", p.name
                 )
                 again = self._start_beside(p.name, p.child, p.old)
                 again.deadline, again.tries = p.deadline, p.tries + 1
                 waiting[again.ready] = again
                 serving.register(again.ready, select.POLLIN)
                 return
-            logger.error(
-                "worker %s replacement exited with %s before it was serving; keeping the old one", p.name, code
-            )
+            logger.error("child %s replacement exited with %s before it was serving; keeping the old one", p.name, code)
             failures.append(f"{p.name}: the replacement exited with {code} before it was serving")
             return
         if p.old is None:
             self._close(p)
             return
-        logger.info("worker %s pid %s asked to stop", p.name, p.old.pid)
+        logger.info("child %s pid %s asked to stop", p.name, p.old.pid)
         p.old.terminate()
         ended.append((p, time.monotonic() + self._grace))
 

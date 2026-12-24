@@ -57,7 +57,7 @@ logger = logging.getLogger(__name__)
 
 
 #: The networks a write may come from: no write needs a token, so the page's reach is this list (the React/Vite ADR).
-#: An API worker sets it from its config's `writers`.
+#: The API sets it from its config's `writers`.
 writers = tuple(map(ipaddress.ip_network, DEFAULT_WRITERS))
 
 

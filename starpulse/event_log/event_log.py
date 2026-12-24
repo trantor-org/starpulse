@@ -281,7 +281,7 @@ def _sqlite_pragmas(dbapi_connection: Any, _record: Any) -> None:
 
 def bound_wal(engine: Engine, stop: threading.Event, *writers: Engine) -> None:
     """Start the thread that truncates the engine's database's -wal file whenever it is past `WAL_SIZE_LIMIT`, until
-    `stop` is set. One process runs it (the api worker's); a connection checkin runs no checkpoint.
+    `stop` is set. One process runs it (the API's); a connection checkin runs no checkpoint.
 
     `journal_size_limit` shrinks the file only when a commit restarts the log, and SQLite restarts it only at a moment
     no reader is on any of its frames. Readers that always overlap (the contexts worker's) leave no such

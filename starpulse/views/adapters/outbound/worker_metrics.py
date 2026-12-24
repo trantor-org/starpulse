@@ -12,7 +12,7 @@ processes replaced. Their per-process gauges (`gauge_all`, only `process_threads
 own registry) are deleted.
 
 A family this process renders from its own registry is left out: `skip` names them. With no directory, as under a bare
-`starpulse worker api`, nothing is served.
+`starpulse api`, nothing is served.
 """
 
 import fcntl

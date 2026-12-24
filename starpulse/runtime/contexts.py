@@ -236,7 +236,7 @@ def default_starters(
         )  # the board's feed starts at the first fold
 
     def signal_folds(own: StopEvent) -> Callable[[], None]:
-        # the api worker serves what these followers count, from the multiprocess files, so their sums stay off its GIL
+        # the API serves what these followers count, from the multiprocess files, so their sums stay off its GIL
         from starpulse.history.model.spend import PEER_HOURS
         from starpulse.runtime import buckets
         from starpulse.views.adapters.outbound.board_flow import BoardFlow
@@ -272,7 +272,7 @@ def default_starters(
         return lambda: logger.info("signal-folds: the analytics config is read at start; restart to apply a change")
 
     def flow_aggregates(own: threading.Event) -> Callable[[], None]:
-        # the api worker serves what this follower counts, from the multiprocess files, so its counting stays off its GIL
+        # the API serves what this follower counts, from the multiprocess files, so its counting stays off its GIL
         from starpulse.board.adapters import flow_aggregates as flows
         from starpulse.harness.model.harness import SESSION_MACHINES
         from starpulse.history.model.liveness import work_machines

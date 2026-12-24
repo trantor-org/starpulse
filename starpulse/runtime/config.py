@@ -208,11 +208,11 @@ class Config:
     tls: tuple[Path, Path] | None = None
     """The certificate and key `tls_cert` and `tls_key` name: `serve` answers TLS; none is cleartext."""
     host: str = _DEFAULTS.host
-    """The address `serve` and `worker api` listen on when no `--host` is given."""
+    """The address `serve` and `api` listen on when no `--host` is given."""
     port: int = _DEFAULTS.port
     """The port they listen on when no `--port` is given."""
     writers: tuple[IPv4Network | IPv6Network, ...] = tuple(_DEFAULTS.writers)
-    """The networks a write may come from (`writers`); the API worker refuses any other source 403."""
+    """The networks a write may come from (`writers`); the API refuses any other source 403."""
     harness: str = _DEFAULTS.harness
     """The harness adapter's name (`harness`); `session_harness` builds it."""
     analytics: Analytics = field(default_factory=Analytics)

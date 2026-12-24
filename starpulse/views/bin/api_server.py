@@ -1,4 +1,4 @@
-"""`starpulse worker api`: the Page API as its own process, a child `serve` supervises.
+"""`starpulse api`: the API as its own process, a child `serve` supervises.
 
 `serve` binds the listening socket and hands it to this child on the descriptor `STARPULSE_LISTEN_FD` names
 (`Host.listen_fd_env`), so a connection made while the child is being replaced waits in the
@@ -204,7 +204,7 @@ def serve_page(
     *,
     host: Host,
 ) -> None:
-    """Build the Page API and serve it on `listening` until stopped: in the `starpulse worker api` child."""
+    """Build the API and serve it on `listening` until stopped: in the `starpulse api` child."""
     tracing.configure(os.environ)
     guard.writers = config.writers
     producer_tokens, opted_in = ready

@@ -452,8 +452,8 @@ class ConfigFile(_Table):
     worker_memory: dict[Literal["writer", "api", "contexts"], MemoryFile] = Field(
         default={},
         description=(
-            "The memory limits (proportional size on Linux, resident size on macOS) `serve` holds its worker "
-            "children to, in megabytes (see Worker processes), set as `[worker_memory.writer]`, `[worker_memory.api]` and "
+            "The memory limits (proportional size on Linux, resident size on macOS) `serve` holds its "
+            "children to, in megabytes (see Child processes), set as `[worker_memory.writer]`, `[worker_memory.api]` and "
             "`[worker_memory.contexts]` with either key left out. "
             "Past `soft_mb` it replaces the child, past `hard_mb` it kills and restarts it. Defaults, soft/hard: "
             + ", ".join(f"`{context}` {soft}/{hard}" for context, (soft, hard) in WORKER_MEMORY_MB.items())
@@ -482,7 +482,7 @@ class ConfigFile(_Table):
         default="127.0.0.1",
         min_length=1,
         description=(
-            "The address `serve` and `worker api` listen on; the default answers this machine only, and `0.0.0.0` "
+            "The address `serve` and `api` listen on; the default answers this machine only, and `0.0.0.0` "
             "answers the network. The `--host` flag overrides it."
         ),
     )
