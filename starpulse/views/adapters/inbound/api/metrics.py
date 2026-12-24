@@ -34,7 +34,6 @@ def render(api: Api) -> str:
         services.child_cpu_metrics,
         services.outbox_metrics,
         services.intake_metrics,
-        api.snapshots.metrics,
         api.page_gauge,
     )
     return (

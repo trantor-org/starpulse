@@ -59,9 +59,3 @@ class Snapshots:
             while stream.unfinished_tasks and time.monotonic() < deadline:
                 # adr-exempt: pending
                 time.sleep(0.005)
-
-    def metrics(self) -> str:
-        """`starpulse_snapshot_build_seconds`, the count and total time of the builds so far, as Prometheus text: the API
-        builds none, and the series stays so the bench and its dashboards read 0."""
-        name = "starpulse_snapshot_build_seconds"
-        return f"# HELP {name} Seconds spent taking and encoding the snapshot.\n# TYPE {name} summary\n{name}_count 0\n{name}_sum 0\n"
