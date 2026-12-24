@@ -182,12 +182,16 @@ def reader(root: Path, index: DocIndex) -> Callable[[Sequence[str]], list[Mappin
             if (either := _first(root, held[doc])) is None:
                 records.append(None)
                 continue
-            found, archived = either
-            prefix = f"{root / 'archive' / 'docs'}/" if archived else f"{root / 'docs'}/"
-            records.append({**_record(prefix, found.path, found.front, archived, found.entry), "body": found.body})
+            records.append(_with_body(root, *either))
         return records
 
     return read
+
+
+def _with_body(root: Path, found: Any, archived: bool) -> dict[str, Any]:
+    prefix = f"{root}/{ARCHIVE if archived else 'docs/'}"
+    owner = {"taskId": found.entry.task_id, "milestoneId": found.entry.milestone_id}
+    return {**_record(prefix, found.path, found.front, archived, found.entry), **owner, "body": found.body}
 
 
 def lister(root: Path, index: DocIndex) -> Callable[[str, int, int], tuple[list[Mapping[str, Any]], int]]:
@@ -208,6 +212,21 @@ def lister(root: Path, index: DocIndex) -> Callable[[str, int, int], tuple[list[
         return records, total
 
     return listed
+
+
+def pager(root: Path, index: DocIndex) -> Callable[..., tuple[list[tuple[tuple[int, str], Mapping | None]], int]]:
+    """A board reader of the docs `DocIndex.page` names, each at its place with its record and body, None for one whose
+    file is gone, and how many the filter keeps; only the page's files are read."""
+
+    def paged(groups, after, limit, /):
+        rows, total = index.page(groups, after, limit)
+        records: list[tuple[tuple[int, str], Mapping | None]] = []
+        for place, entry in rows:
+            found = _read(root, entry)
+            records.append((place, _with_body(root, found, entry.path.startswith(ARCHIVE)) if found else None))
+        return records, total
+
+    return paged
 
 
 def _slug(title: str) -> str:

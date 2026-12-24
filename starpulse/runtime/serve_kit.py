@@ -77,6 +77,7 @@ class NullBoard(NativeBoard):
         self._milestone_log = None
         for name, answer in _NULL.items():
             setattr(self, f"_{name}", answer)
+        self.docs_page = self.milestones_page = lambda *_: ([], 0)  # public parts: no method fronts them
         vars(self).update(fields)
 
     def start(self, feed: BoardFeed, group: str, log: EventLog) -> None:

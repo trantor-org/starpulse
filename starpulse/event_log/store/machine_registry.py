@@ -47,6 +47,18 @@ def active_versions(db: Connection) -> dict[str, str]:
     return dict(line.rsplit(" ", 1) for line in folded.split("\n")) if folded else {}
 
 
+def active_documents(db: Connection, names: Collection[str]) -> dict[str, tuple[str, Mapping[str, Any]]]:
+    """The hash and document of the version each machine of `names` with an active version runs, in one statement."""
+    query = (
+        select(machines.c.name, machine_versions.c.hash, machine_versions.c.document)
+        .select_from(machine_active)
+        .join(machine_versions, machine_versions.c.id == machine_active.c.machine_version_id)
+        .join(machines, machines.c.id == machine_active.c.machine_id)
+        .where(machines.c.name.in_(names))
+    )
+    return {row.name: (row.hash, row.document) for row in db.execute(query)}
+
+
 def active_version(db: Connection, machine: str) -> str | None:
     """The hash of the version `machine` runs under, read on `db`; None before its first activation."""
     return db.exec_driver_sql(_ACTIVE_VERSION, {"machine": machine}).scalar()
@@ -176,6 +188,18 @@ class MachineRegistry:
                 for name, document in db.exec_driver_sql(_ACTIVE_DEFINITIONS)
                 if names is None or name in names
             }
+
+    def retired_definitions(self) -> dict[str, Mapping[str, Any]]:
+        """The newest definition document of each machine with no active version."""
+        active = select(machine_active.c.machine_id)
+        query = (
+            select(machines.c.name, machine_versions.c.document)
+            .join(machine_versions, machine_versions.c.machine_id == machines.c.id)
+            .where(machines.c.id.not_in(active))
+            .order_by(machine_versions.c.created_on, machine_versions.c.id)
+        )
+        with self._engine.connect() as db:
+            return {row.name: row.document for row in db.execute(query)}
 
     def retire(self, machine: str) -> None:
         """Drop `machine`'s active version, keeping every version. Raises `MissingMachine` for a name with none, and

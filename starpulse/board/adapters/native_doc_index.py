@@ -13,8 +13,25 @@ from functools import cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from sqlalchemy import Engine, bindparam, case, column, delete, func, insert, or_, select, table, update
+from sqlalchemy import (
+    Engine,
+    Integer,
+    bindparam,
+    case,
+    cast,
+    column,
+    delete,
+    func,
+    insert,
+    or_,
+    select,
+    table,
+    tuple_,
+    update,
+)
 
+from starpulse.board.adapters.sql_filter import conditions
+from starpulse.contracts.filters import Term
 from starpulse.contracts.writer import writer
 from starpulse.event_log import changes, events
 from starpulse.event_log.pinned import connected, writing
@@ -109,6 +126,31 @@ class DocIndex:
         with connected(self.engine) as db:
             total = db.execute(select(func.count()).select_from(documents).where(matches)).scalar_one()
         return self._rows(matches, ordered=True, offset=offset, limit=limit), total
+
+    def page(
+        self, groups: list[list[Term]], after: tuple[int, str] | None, limit: int
+    ) -> tuple[list[tuple[tuple[int, str], Entry]], int]:
+        """The first `limit` docs the terms of `groups` (`type`, `id`, `archived`) keep that follow `after`, each at its
+        place (its number and row id), by place, and how many they keep; an `id` names a doc as `holding` finds it."""
+        if self.engine is None:
+            return [], 0
+        ids = {term.value for group in groups for term in group if term.field == "id"}
+        keys = {name: found[0].key if found else name for name, found in self.holding(ids).items()}
+        number = cast(func.substr(documents.c.key, 5), Integer)
+        kept = conditions(
+            groups,
+            {
+                "type": lambda value: documents.c.type == value,
+                "id": lambda value: documents.c.key == keys[str(value)],
+                "archived": lambda value: documents.c.path.startswith(ARCHIVE) == value,
+            },
+        )
+        following = [tuple_(number, documents.c.id) > after] if after else []
+        query = _query([*kept, *following]).add_columns(number, documents.c.id)
+        with connected(self.engine) as db:
+            total = db.execute(select(func.count()).select_from(documents).where(*kept)).scalar_one()
+            rows = db.execute(query.order_by(number, documents.c.id).limit(limit)).all()
+        return [((row[-2], row[-1]), Entry._make(row[:-2])) for row in rows], total
 
     def counts(self) -> Counter[str]:
         """The open docs by type."""

@@ -67,9 +67,7 @@ def _stored(request: PolicyDocument) -> dict[str, Any]:
 
 
 def _policy(found: PolicyVersion, registry: PolicyRegistry) -> Policy:
-    missing = registry.missing(found.document)
-    shown = {"missing": missing} if "requires" in found.document else {}
-    return Policy.model_validate({**found.document, **shown, "id": found.id, "version": found.version})
+    return Policy.model_validate(registry.shown(found))
 
 
 def policies_list(query: Mapping[str, list[str]], registry: PolicyRegistry | None) -> PolicyPage:

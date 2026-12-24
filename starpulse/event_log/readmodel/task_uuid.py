@@ -39,9 +39,14 @@ def open_tasks() -> Select:
     return select(tasks.c.uuid).where(tasks.c.archived_on.is_(None))
 
 
+def uuids(db: Connection, keys: Collection[str]) -> dict[str, str]:
+    """The UUID of each of `keys` that a Task row holds, by key."""
+    return dict(db.execute(select(tasks.c.id, tasks.c.uuid).where(tasks.c.id.in_(keys))).all())
+
+
 def tokens(db: Connection, keys: Collection[str]) -> dict[str, list[str]]:
     """The keys of `keys` under the UUID `of` gives each, for a reader to ask many tasks of a table in one query."""
-    named = dict(db.execute(select(tasks.c.id, tasks.c.uuid).where(tasks.c.id.in_(keys))).all())
+    named = uuids(db, keys)
     grouped: dict[str, list[str]] = {}
     for key in keys:
         grouped.setdefault(named.get(key) or key, []).append(key)

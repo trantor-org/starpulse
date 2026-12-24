@@ -1,7 +1,7 @@
 """The machines: page the declared ones, read one in the structured shape, and write the store's. Each answers its
 model and raises the `Refusal` of what it will not do."""
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.errors import (
@@ -12,7 +12,7 @@ from starpulse.contracts.api.dto.errors import (
     Refusal,
 )
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
-from starpulse.contracts.api.dto.pages import MachinePage, MachineRow
+from starpulse.contracts.api.dto.pages import MachinePage
 from starpulse.contracts.api.dto.requests import (
     ArchiveMachineOp,
     CreateMachineOp,
@@ -23,13 +23,13 @@ from starpulse.contracts.api.dto.requests import (
 from starpulse.contracts.api.dto.results import MachineAccepted, MachineRetired, MachinesBatched
 from starpulse.event_log.machine_store import MachineStore, MissingMachine, RefusedRetire
 from starpulse.event_log.store import StaleVersion
-from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks, active_versions
-from starpulse.event_log.store.state_rows import keyed_ids, rows_of, with_ids
+from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks, active_documents, active_versions
+from starpulse.event_log.store.state_rows import keyed_ids, rows_of_machines, with_ids
 from starpulse.machine_engine.model.compiled import MachineDefinitionError
 from starpulse.views.application.commands.guard import batched, checked_query
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.machine_ledger import machine_ledger
-from starpulse.views.model.machine_shape import BOARD, Documents, document, parents_of, record
+from starpulse.views.model.machine_shape import BOARD, Documents, document, held_machines, machine_row, record
 from starpulse.views.model.phase_layout import progress_layout
 from starpulse.views.model.review_layout import review_level
 
@@ -56,15 +56,10 @@ def machines_list(
     of (`ci`, the session table), read from `documents`. Each has its `type` and parent links, beside how many its `name`
     keeps; 422 for a query the list does not take."""
     asked = checked_query(MachineListRequest, query)
-    stored = _stored(store)
-    declared = documents() if documents else {}
-    held = {name: declared for name in served if name in declared} | dict.fromkeys(stored, stored)
+    held = held_machines(_stored(store), served, documents)
     kept = sorted(name for name in held if asked.name in (None, name))
     return MachinePage(
-        items=[
-            MachineRow(name=name, type=held[name][name].get("type", "machine"), parents=parents_of(name, held[name]))
-            for name in kept[asked.offset : asked.offset + asked.limit]
-        ],
+        items=[machine_row(name, held[name]) for name in kept[asked.offset : asked.offset + asked.limit]],
         total=len(kept),
     )
 
@@ -91,10 +86,29 @@ def machine_record(
         known = documents() if drawn_from_code else {}
         if name not in known:
             raise NotHere(noun="machine", ref=name).refused()
-    digest = store.active_hash(name) if store else None
-    if store and digest:
-        # the version the hash names, not one a write since replaced
-        known = {**known, name: with_ids(store.definition(digest), store.read(lambda db: rows_of(db, name)))}
+    return machine_records([name], {name: known}, store, feed)[0]
+
+
+def machine_records(
+    names: Sequence[str], known: Mapping[str, Documents], store: MachineStore | None, feed: BoardFeed | None
+) -> list[MachineRecord]:
+    """`machine_record` of each of `names`, `known` holding the definitions each is read beside, the store's versions
+    and state ids read once for all of them."""
+    active, rows = (
+        store.read(lambda db: (active_documents(db, names), rows_of_machines(db, names))) if store else ({}, {})
+    )
+    found = []
+    for name in names:
+        digest, beside = None, known[name]
+        if name in active:
+            # the version the hash names, not one a write since replaced
+            digest, document = active[name]
+            beside = {**beside, name: with_ids(document, rows.get(name, []))}
+        found.append(_recorded(name, beside, digest, feed))
+    return found
+
+
+def _recorded(name: str, known: Documents, digest: str | None, feed: BoardFeed | None) -> MachineRecord:
     geometry = {"ledger": machine_ledger(known[name])} | _levels(name, feed)
     return MachineRecord.model_validate(record(name, known) | {"hash": digest, "geometry": geometry})
 

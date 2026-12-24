@@ -389,10 +389,11 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 ### Version 1
 
 `/api/v1` is served beside the unversioned routes and listed in the same document. It holds `GET /api/v1/board`, `/doctor`, `/health`,
-`/harnesses`, `/sessions`, `/scheduler`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves` and `/spend`, `POST /api/v1/tasks`,
-`PATCH /api/v1/tasks/{id}`, `/api/v1/harnesses`, `/api/v1/admin` and `/api/v1/admin/adapters/{name}`,
-`DELETE /api/v1/tasks/{id}`, and `POST /api/v1/incidents` and `/api/v1/tasks/{id}:start`, `:restart` and `:undelete`;
-the other resources are under `/api` only. It follows
+`/harnesses`, `/sessions`, `/scheduler`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves` and `/spend`, `/docs`,
+`/milestones`, `/machines`, `/policies` and `/jobs`, one record of each of those last five by id or name,
+`GET /api/v1/machines/{name}/rows`, `POST /api/v1/tasks`, `PATCH /api/v1/tasks/{id}`, `/api/v1/harnesses`, `/api/v1/admin`
+and `/api/v1/admin/adapters/{name}`, `DELETE /api/v1/tasks/{id}`, and `POST /api/v1/incidents` and
+`/api/v1/tasks/{id}:start`, `:restart` and `:undelete`; the other resources are under `/api` only. It follows
 [Google's AIPs](https://google.aip.dev/), with named exceptions. Where it differs from the unversioned route:
 
 - `board` answers `{taskPrefix, roles}`, with no `views`.
@@ -434,6 +435,19 @@ the other resources are under `/api` only. It follows
   to act, with the record not yet moved. An operator's move that breaks a lane rule adds `warnings`, and a create whose
   `blocks` or `claim` could not be done names it in `unblocked` or `unheld`. The retry key is `requestId`, `move_to` is
   `moveTo`, and an edit takes no `archived`.
+- `docs`, `milestones`, `machines`, `policies` and `jobs` answer `{<resource>, nextPageToken, totalSize}` and take `view`
+  (default `BASIC`; a single read's is `FULL`), `pageSize` (default 50), `pageToken` and `filter`. The most a page holds is
+  250, or 100 `docs`, 25 `machines` and 25 `jobs` in `FULL`. A `filter` compares a doc's `id` and `type`, a milestone's `id`,
+  a machine's `name` and a policy's `name` and `on` with `=` or `!=`; `jobs` has no field. Each but `jobs` keeps the open
+  records, and reaches archived (retired) ones by an `archived` term or by naming them by `id`.
+- A doc, a job's run and a machine row link by UUID too (`taskId`, a doc's `milestoneId`), and dates read `createdOn` and
+  `updatedOn`.
+- `jobs` also answers `position`, `workflows`, `tied`, `error`, `domains`, `cues` and `pools`, and `name` is
+  `<instance>/<workflow>`. With `Accept: text/event-stream` and `from` it sends each change past that position as
+  `{position, rows, pools, error}`.
+- `machines/{name}/rows` answers `{position, rows, nextPageToken, totalSize}`, no row with a trail; `-` reads every machine's
+  but the Board's. It takes `pageSize` (default 50, at most 250), `pageToken` and `filter`: `taskId =` a task's UUID or
+  key (joined by `OR` with `taskId` alone) and `open = true`.
 - A server that is not ready refuses `health` with reason `NOT_READY`, its `components` in the `metadata`.
 - `tasks/{id}:start` and `:restart` take the unversioned bodies and answer 202 with the task's `BASIC` view and `etag` once the
   task actor has been handed the request. `:restart` refuses as `/restart` does, then the actor posts the checkpoint comment, stops the

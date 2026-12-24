@@ -73,6 +73,9 @@ class MachineStore:
     def active_definitions(self, names: Collection[str] | None = None) -> dict[str, Mapping[str, Any]]:
         return self.registry.active_definitions(names)
 
+    def retired_definitions(self) -> dict[str, Mapping[str, Any]]:
+        return self.registry.retired_definitions()
+
     def read[T](self, query: Callable[[Connection], T]) -> T:
         """What `query` reads from the store's database."""
         with self._engine.connect() as db:
