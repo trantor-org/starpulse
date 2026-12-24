@@ -17,6 +17,10 @@ def digest(key: Any) -> str:
     return hashlib.sha1(repr(key).encode()).hexdigest()[:12]
 
 
+def _slot(key: Any) -> str:
+    return "nudge" if key[:1] == ("nudge",) else "resume"
+
+
 class TaskMemory:
     """The `actorMemory` mapping of each task's record: the resumes counted and the flags set.
 
@@ -150,17 +154,19 @@ class TaskMemory:
                 logger.warning("task actor: the memory of %d tasks was not kept in one write", len(held), exc_info=True)
         return {name: self._write(name, memory) for name, memory in held.items()}
 
+    def _tallies(self, name: str) -> dict[str, list[Any]]:
+        """The `[progress digest, count]` of `name`'s nudge and of its resume, each counted apart from the other."""
+        held = self.of(name).get("resumes")
+        return held if isinstance(held, dict) else {}
+
     def resumes(self, name: str, key: Any) -> tuple[bool, int]:
         """Whether the resumes counted on `name` were counted at `key`'s progress, and how many (none at another)."""
-        held = self.of(name).get("resumes")
+        held = self._tallies(name).get(_slot(key))
         if not held:
             return True, 0
         same = held[0] == digest(key)
         return same, held[1] if same else 0
 
-    @staticmethod
-    def tally(key: Any, resumes: int) -> list[Any]:
-        return [digest(key), resumes]
-
-    def count(self, name: str, key: Any, resumes: int) -> None:
-        self.keep(name, resumes=self.tally(key, resumes))
+    def count(self, name: str, key: Any, resumes: int, **changes: Any) -> None:
+        """Count at `key`, keeping `changes` in the same write."""
+        self.keep(name, resumes={**self._tallies(name), _slot(key): [digest(key), resumes]}, **changes)

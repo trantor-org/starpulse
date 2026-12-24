@@ -236,13 +236,13 @@ export function kanbanReads(ask: Ask) {
     let token = "";
     do {
       const next = token ? `&pageToken=${encodeURIComponent(token)}` : "";
-      const page = await ask<MachinesV1>(url + next).catch(() => undefined);
+      const page = await need<MachinesV1>(ask, url + next);
       // a list asked without `archived` holds definitions alone, no retired machine's row
-      for (const found of (page?.machines ?? []) as MachineRecord[]) {
+      for (const found of (page.machines ?? []) as MachineRecord[]) {
         hold(found);
         asked.set(found.name, Promise.resolve());
       }
-      token = page?.nextPageToken ?? "";
+      token = page.nextPageToken ?? "";
     } while (token);
   }
 
