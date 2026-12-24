@@ -247,8 +247,9 @@ class StartupMixin:
         for name in names:
             try:
                 kept = self._memory.of(name) if memories is None else memories.get(name) or {}
-                if "reopened" not in kept and self._unheld(name):
-                    self._queue(name, lambda name=name: self._lose(name, resumed=None))
+                # an unanswered reopen's retry ended with the actor that held it, so it is asked again here
+                if kept.get("reopened") in (None, "unanswered") and self._unheld(name):
+                    self._queue(name, lambda name=name: self._lose(name, resumed=None, reopened=None))
             except Exception:  # one task's failure leaves the others their session
                 logger.exception("task actor: cannot reopen %s at start", name)
 

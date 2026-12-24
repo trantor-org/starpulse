@@ -93,7 +93,7 @@ class HolderIdleMixin:
         ):
             start_requests.handed_sent(self._state, name, row["lines"])
         elif agent["state"] == roles.attention:
-            return  # a parked session is given nothing to read: the lines wait for the start its answer makes
+            return  # a parked session is given nothing to read: the lines wait for its answer
         elif restarting:
             self._retry_later(name, lambda: self._send_handed(name))
         else:
@@ -110,6 +110,13 @@ class HolderIdleMixin:
             self._retry_later(name, lambda: self._wake_answered(name))  # until the log takes it, never again after
             return
         self._count_answer(name)
+        self._send_held(name)
+
+    def _send_held(self: TaskActor, name: str) -> None:
+        """Send the event lines held while `name` was parked to the session its answer finds alive, which no start
+        carries them to. Queued, so it follows the answer's wake."""
+        if self._idle is not None:  # with no way to start a session there is none to send them with
+            self.queued(name, partial(self._send_handed, name))
 
     def _count_answer(self: TaskActor, name: str) -> None:
         # the operator's answer is the holder's one try at this progress: its silence after it draws no nudge
@@ -126,6 +133,7 @@ class HolderIdleMixin:
         with self._lock:
             agent = self._feed.task(name, lean=True)
         if agent and (holder := self._holder(name)) and holder == derivation.answer_session(agent):
+            self._send_held(name)
             return
         if self._idle is None or self._port.alive(name) is not False:
             self._wake_answered(name)
