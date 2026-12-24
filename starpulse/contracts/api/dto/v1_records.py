@@ -61,6 +61,9 @@ class DocSummaryV1(_Api):
     taskId: UUID | None = Field(None, description="The id of the task that owns the doc, null for a milestone's doc.")
     milestoneId: UUID | None = Field(None, description="The id of the milestone that owns it, null for a task's doc.")
     etag: str = _etag()
+    archivedOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
+    createdBy: str = Field("", json_schema_extra={"readOnly": True})
+    updatedBy: str = Field("", json_schema_extra={"readOnly": True})
 
 
 class DocRecordV1(DocSummaryV1):
@@ -84,6 +87,11 @@ class MilestoneV1(_Api):
     done: int = Field(0, json_schema_extra={"readOnly": True})
     total: int = Field(0, json_schema_extra={"readOnly": True})
     etag: str = _etag()
+    createdOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
+    updatedOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
+    archivedOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
+    createdBy: str = Field("", json_schema_extra={"readOnly": True})
+    updatedBy: str = Field("", json_schema_extra={"readOnly": True})
 
 
 class DocCreateRequestV1(DocDetails):

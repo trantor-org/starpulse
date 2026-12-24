@@ -5,10 +5,14 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use starpulse_engine::time::stored;
 use uuid::Uuid;
 
 use crate::events;
+use crate::task_write::now;
 use crate::writes::{Stop, to_text};
+
+const ARCHIVE: &str = "archive/docs/";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -71,20 +75,20 @@ impl PutDocs {
     }
 
     /// Replace the rows of these paths, answering whether `replacing` had one. A row keeps the `created_by` and the UUID
-    /// of the one it replaces.
-    fn put(&self, transaction: &Transaction) -> rusqlite::Result<bool> {
+    /// of the one it replaces, and an archived one its `archived_on`; a move into the archive takes the time.
+    fn put(&self, transaction: &Transaction) -> Result<bool, Stop> {
         let gone = self
             .rows
             .iter()
             .map(|doc| doc.path.as_str())
             .chain(self.replacing.as_deref());
-        let mut replaced: HashMap<&str, (String, String)> = HashMap::new();
+        let mut replaced: HashMap<&str, (String, String, Option<String>)> = HashMap::new();
         for path in gone {
             let found = transaction
                 .query_row(
-                    "DELETE FROM documents WHERE path = ?1 RETURNING id, created_by",
+                    "DELETE FROM documents WHERE path = ?1 RETURNING id, created_by, archived_on",
                     [path],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .optional()?;
             if let Some(found) = found {
@@ -112,8 +116,8 @@ impl PutDocs {
             let before = replaced.get(doc.path.as_str());
             let chosen = [
                 doc.named(),
-                before.map(|(id, _)| id.as_str()),
-                former.map(|(id, _)| id.as_str()),
+                before.map(|(id, ..)| id.as_str()),
+                former.map(|(id, ..)| id.as_str()),
             ]
             .into_iter()
             .flatten()
@@ -131,10 +135,17 @@ impl PutDocs {
                 }
                 _ => doc.names.clone(),
             };
-            let creator = before.or(former).map_or(&self.by, |(_, creator)| creator);
+            let creator = before
+                .or(former)
+                .map_or(&self.by, |(_, creator, _)| creator);
+            let archived_on = match (before, former) {
+                _ if !doc.path.starts_with(ARCHIVE) => None,
+                (_, Some(_)) if self.archived.is_some() => Some(stored(transaction, now())?),
+                _ => before.or(former).and_then(|(.., since)| since.clone()),
+            };
             transaction.execute(
                 "INSERT INTO documents (id, \"key\", path, title, type, names, task_id, milestone_id, created_by, \
-                 updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                 updated_by, archived_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     chosen,
                     doc.key,
@@ -145,7 +156,8 @@ impl PutDocs {
                     doc.task_id,
                     doc.milestone_id,
                     creator,
-                    self.by
+                    self.by,
+                    archived_on
                 ],
             )?;
         }

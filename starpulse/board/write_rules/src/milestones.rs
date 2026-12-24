@@ -67,7 +67,7 @@ impl CreateMilestone {
         let key = format!("m-{next}");
         transaction.execute(
             "INSERT INTO milestones (id, \"key\", title, outcome, description, retro, adrs, archived, at, version, \
-             created_by, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, 1, ?9, ?9)",
+             created_by, updated_by, created_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, 1, ?9, ?9, ?8)",
             params![
                 self.uuid,
                 key,
@@ -128,10 +128,16 @@ impl UpdateMilestone {
         if let Some(adrs) = &changes.adrs {
             columns.push(("adrs", Sql::Text(to_text(adrs))));
         }
+        let at = stored(transaction, self.at)?;
         if let Some(archived) = changes.archived {
             columns.push(("archived", Sql::Integer(archived.into())));
+            let since = if archived {
+                Sql::Text(at.clone())
+            } else {
+                Sql::Null
+            };
+            columns.push(("archived_on", since));
         }
-        let at = stored(transaction, self.at)?;
         columns.push(("version", Sql::Integer(self.version + 1)));
         columns.push(("at", Sql::Text(at.clone())));
         columns.push(("updated_by", Sql::Text(self.by.clone())));

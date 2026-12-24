@@ -62,6 +62,11 @@ def _record(row: Any, specs: Collection[str], counts: tuple[int, int]) -> dict[s
         "aliases": [],
         "description": _description(fields),
         "archived": bool(row.archived),
+        "created_on": row.created_on,
+        "updated_on": row.at if row.at.timestamp() else None,  # a placeholder row no write has reached holds 0
+        "archived_on": row.archived_on,
+        "created_by": row.created_by,
+        "updated_by": row.updated_by,
         "done": counts[1],
         "total": counts[0],
     }
@@ -196,14 +201,15 @@ def creator(engine: Engines) -> Callable[..., Written]:
                 **given,
             }
             stored_fields = {name: value for name, value in fields.items() if name not in ("id", "uuid")}
-            by = writer()
+            by, now = writer(), time.time()
             row = insert(milestones).values(
                 id=fields["uuid"],
                 key=milestone,
                 **stored_fields,
                 archived=False,
                 version=1,
-                at=time.time(),
+                at=now,
+                created_on=now,
                 created_by=by,
                 updated_by=by,
             )
@@ -385,11 +391,13 @@ def _write(bound: Engine, row: Any, values: Mapping[str, Any]) -> bool:
     write moved it first."""
     if (sent := _written_by_writer(bound, row, values)) is not None:
         return sent
+    now = time.time()
+    stamps = {"archived_on": now if values["archived"] else None} if "archived" in values else {}
     with bound.begin() as db:
         swapped = db.execute(
             update(milestones)
             .where(milestones.c.id == row.id, milestones.c.version == row.version)
-            .values(**values, version=row.version + 1, at=time.time(), updated_by=writer())
+            .values(**values, **stamps, version=row.version + 1, at=now, updated_by=writer())
         )
     return swapped.rowcount == 1
 

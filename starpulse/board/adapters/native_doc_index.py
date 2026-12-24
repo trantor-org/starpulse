@@ -6,9 +6,11 @@ reads a doc file: a lookup is a query, so a moved doc of any file type is found 
 """
 
 import sys
+import time
 import uuid
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
+from datetime import datetime
 from functools import cache
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -67,6 +69,10 @@ class Entry(NamedTuple):
     #: The owner's key (`TASK-N`, `m-N`), read with the row and never written.
     task: str | None = None
     milestone: str | None = None
+    #: Who created and last changed the row, and when it was archived: read with it and written by `put` alone.
+    created_by: str = ""
+    updated_by: str = ""
+    archived_on: datetime | None = None
 
 
 #: The highest number a `doc-N` key holds, read in SQL: a key with anything but digits after `doc-` is no number.
@@ -236,7 +242,8 @@ class DocIndex:
         same transaction, so a doc that moved or renamed has one row at every moment. A row keeps the `created_by` of
         the one it replaces and names the request's writer as `updated_by`. `filed` is a create's, which the store's
         writer answers `{held}` or `{taken}` without writing (`PutDocs`); OSError for a write the writer did not keep.
-        A row moving from `docs/` to the archive raises the doc's `ARCHIVED` event in the same transaction."""
+        A row moving from `docs/` to the archive takes that time as `archived_on`, which it keeps there, and raises the
+        doc's `ARCHIVED` event in the same transaction."""
         if self.engine is None:
             raise OSError("the doc index is not open")
         rows = [{field: getattr(entry, field) for field in _STORED} for entry in entries]
@@ -245,9 +252,10 @@ class DocIndex:
             return answer if isinstance(answer, dict) else None
         gone = [row["path"] for row in rows] + ([replacing] if replacing is not None else [])
         with writing(self.engine) as db:
-            stored = select(documents.c.path, documents.c.id, documents.c.created_by).where(documents.c.path.in_(gone))
-            replaced = {path: (key, owner) for path, key, owner in db.execute(stored)}
-            held = {path: key for path, (key, _) in replaced.items()}
+            c = documents.c
+            stored = select(c.path, c.id, c.created_by, c.archived_on).where(c.path.in_(gone))
+            replaced = {path: (key, owner, since) for path, key, owner, since in db.execute(stored)}
+            held = {path: key for path, (key, *_) in replaced.items()}
             by = writer()
             db.execute(delete(documents).where(documents.c.path.in_(gone)))
             if rows:
@@ -264,7 +272,10 @@ class DocIndex:
                         }
                     before = replaced.get(row["path"]) or replaced.get(replacing or "")
                     owners = {"created_by": before[1] if before else by, "updated_by": by}
-                    inserted.append(row | owners | {"id": chosen})
+                    since = None
+                    if row["path"].startswith(ARCHIVE):
+                        since = time.time() if archived else before and before[2]
+                    inserted.append(row | owners | {"id": chosen, "archived_on": since})
                 db.execute(insert(documents), inserted)
             if archived:
                 changes.raise_change(db, events.STREAM, archived)
@@ -278,7 +289,8 @@ def _archived(rows: list[dict[str, Any]], replacing: str | None) -> dict[str, An
 
 
 def _query(clauses: Collection, ordered: bool = False, offset: int = 0, limit: int | None = None):
-    query = select(*(documents.c[field] for field in _STORED), _TASK_KEY, _MILESTONE_KEY).where(*clauses)
+    stamps = (documents.c.created_by, documents.c.updated_by, documents.c.archived_on)
+    query = select(*(documents.c[field] for field in _STORED), _TASK_KEY, _MILESTONE_KEY, *stamps).where(*clauses)
     if ordered:  # an open doc before an archived one, then by path
         query = query.order_by(case((documents.c.path.like(f"{ARCHIVE}%"), 1), else_=0), documents.c.path)
     if limit is not None:  # an asked page may exceed what the store's 64-bit OFFSET and LIMIT take
