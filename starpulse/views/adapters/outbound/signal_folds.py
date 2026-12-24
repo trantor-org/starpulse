@@ -103,6 +103,12 @@ class SpendNorm:
     def follow(self, stop: StopEvent, since: Callable[[], float]) -> None:
         """Keep the tasks that entered a board state at or after `since()`, then take in each new machine event as it is
         committed and each spend as it is kept, until `stop`."""
+        # the first pass is long on a large store: taken here, before the watch, a stop waits for no thread of the
+        # bucket's executor queued behind it, which the interpreter joins at exit
+        try:
+            self.refresh(since())
+        except Exception:
+            logger.exception("StarPulse: the spend norm pass failed")
         kept.follow(self._state, f"{SPENT}.>", lambda: self.refresh(since()), stop)
         self._events.run_on_wake(stop, lambda: self.refresh(since()), "StarPulse: the spend norm pass failed", _CHANGED)
 

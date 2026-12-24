@@ -7,7 +7,7 @@ JSON body's properties as one flat object, so the agent names every argument onc
 import json
 import urllib.parse
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr, TypeAdapter, ValidationError, with_config
@@ -130,7 +130,8 @@ def _unlisted(
 
 def api_tools(document: Mapping[str, Any], worked: bool, *, held: bool = True) -> list[ApiTool]:
     """The tools a task's lane allows, in the document's order, then the verb tools: the writes only when `worked`, the lane
-    a session works in; every tool for a session that holds no task (`held` false)."""
+    a session works in; every tool for a session that holds no task (`held` false). Each description ends on the line
+    `HTTP: METHOD /path`, the route the tool calls."""
     tools = []
     for path, methods in document.get("paths", {}).items():
         for method, operation in methods.items():
@@ -139,7 +140,8 @@ def api_tools(document: Mapping[str, Any], worked: bool, *, held: bool = True) -
             name, writes = OPERATIONS.get(operation.get("operationId", ""), ("", False))
             if name and (not writes or not held or worked):
                 tools.append(_tool(document, name, method.upper(), path, operation))
-    return [*tools, *(verb_tools(held) if worked or not held else [])]
+    tools += verb_tools(held) if worked or not held else []
+    return [replace(tool, description=f"{tool.description}\nHTTP: {tool.method} {tool.path}") for tool in tools]
 
 
 def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operation: Mapping[str, Any]) -> ApiTool:

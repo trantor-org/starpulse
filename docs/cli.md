@@ -74,7 +74,9 @@ Beside the exit tools it serves the lane's API tools, one per operation the lane
 `/api/openapi` (`board_tasks`, `board_task`, `board_scheduler`, `board_create`, `board_batch`, `board_edit`, `board_doc`,
 `board_doc_edit`, `board_doc_create`, the milestone reads and writes, the task, doc and milestone archives,
 `board_milestones`, `board_docs`, `board_machines`, `board_machine`, `board_runs` and `board_start`;
-`starpulse.cli.lane_api.OPERATIONS` names them). A read is served in every lane; a write in a lane a session works a task in
+`starpulse.cli.lane_api.OPERATIONS` names them). The description of each, and of each verb tool below, ends on its own
+line `HTTP: <METHOD> <path>`, the route the tool calls (`HTTP: GET /api/tasks/{id}`), for a reader to parse from the
+tool list. A read is served in every lane; a write in a lane a session works a task in
 (`ready`, `waiting`, `in_progress`, `review`, `needs_attention`) and to a session on no task. A tool's input schema is
 the operation's path and query parameters and its JSON body's properties as one flat object, `$ref`s resolved; the call splits
 them back into path, query and body. A missing required argument or a path argument that is not text is refused before the

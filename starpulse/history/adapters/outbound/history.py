@@ -120,14 +120,13 @@ _LANE_POINTS = (
 
 
 def _held_ids(db: Connection, event_ids: list[str]) -> set[str]:
-    """The `event_ids` the lane history holds."""
+    """The `event_ids` machine events hold: an id is unique across machines, so no lane filter narrows it (one made
+    SQLite walk every board row by the machine index for each batch)."""
     c = _machine_events.c
     held: set[str] = set()
     for start in range(0, len(event_ids), _TASKS_PER_QUERY):
         held.update(
-            db.execute(
-                select(c.event_id).where(_LANE, c.event_id.in_(event_ids[start : start + _TASKS_PER_QUERY]))
-            ).scalars()
+            db.execute(select(c.event_id).where(c.event_id.in_(event_ids[start : start + _TASKS_PER_QUERY]))).scalars()
         )
     return held
 
