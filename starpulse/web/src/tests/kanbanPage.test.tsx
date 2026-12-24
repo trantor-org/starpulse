@@ -170,7 +170,6 @@ const served = (
     total: 1,
   },
 });
-const ROWS = /^\/api\/(machines\/(harness|ci)|tasks\/PROJ-1)\/rows/;
 const ciRow = {
   machine: "ci",
   id: "PROJ-1",
@@ -181,7 +180,8 @@ const ciRow = {
   steps: 1,
   active: AT - 60,
 };
-/** The server: each read's answer, the ci machine's rows, the streams, and 404 for anything else. */
+const phaseRows = [phaseRow("in-progress", "build"), phaseRow("build", "red_proven")];
+/** The server: each read's answer, the machine and task rows, the streams, and 404 for anything else. */
 function server(reads: Record<string, unknown>) {
   const health = events(),
     one = events(),
@@ -196,27 +196,25 @@ function server(reads: Record<string, unknown>) {
       if (url === "/api/health") return health.response;
       if (url === "/api/stream?from=7&sessions=true") return one.response;
       if (url === "/api/sessions") return answer(reads[url] ?? { position: 7, items: [] });
-      if (url.startsWith("/api/machines/ci/rows?")) return answer({ position: 7, items: [ciRow] });
-      if (url.startsWith("/api/machines/harness/rows?")) return answer({ position: 7, items: [] });
-      if (url === "/api/tasks/PROJ-1/rows")
+      // the status rows of a listed Done task, which no test here gives one
+      if (/^\/api\/machines\/\w+\/rows\?task=/.test(url)) return answer({ position: 7, items: [] });
+      // PROJ-4's phase machine is one no step of its leads to, so its row places no phase
+      if (url === "/api/machines/-/rows?open=true")
         return answer({
           position: 7,
           items: [
-            { ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", at: AT - 60 }] },
-            phaseRow("in-progress", "build"),
-            phaseRow("build", "red_proven"),
+            ciRow,
+            ...phaseRows,
+            { ...phaseRow("review-triage", "replies_posted"), id: "PROJ-4", task: "PROJ-4" },
           ],
         });
-      // a phase machine no step of PROJ-4's leads to, so its row places no phase
-      if (url === "/api/tasks/PROJ-4/rows")
+      if (url === "/api/tasks/PROJ-1/rows")
         return answer({
           position: 7,
-          items: [{ ...phaseRow("review-triage", "replies_posted"), id: "PROJ-4", task: "PROJ-4" }],
+          items: [{ ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", at: AT - 60 }] }, ...phaseRows],
         });
       const read = url.replace(/completeTime=[^&]*/, "completeTime="); // the day's instant differs by run
-      return read in reads && !ROWS.test(url)
-        ? answer(reads[read])
-        : { ok: false, status: 404, json: async () => ({}) };
+      return read in reads ? answer(reads[read]) : { ok: false, status: 404, json: async () => ({}) };
     }),
   );
   return { tasks, health, sessions, asked };

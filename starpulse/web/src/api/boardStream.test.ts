@@ -199,11 +199,16 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   if (url === "/api/sessions") return page([]);
   if (path === "/api/machines") return page(board.machines.map(({ name }) => ({ name })));
   const [, name, rows] = /^\/api\/machines\/([^/]+)(\/rows)?$/.exec(path) ?? [];
-  const open = (r: { task?: string }) => query !== "open=true" || tasks.items.some((t) => t.id === r.task);
+  // as the server answers: `open=true` leaves a Done task out, `task=` keeps the tasks named alone
+  const named = new URLSearchParams(query).getAll("task");
+  const asked = (r: { task?: string }) =>
+    query === "open=true"
+      ? tasks.items.some((t) => t.id === r.task && t.state !== (board.roles as { done?: string }).done)
+      : !named.length || named.includes(r.task!);
   if (rows)
     return page(
       ((tasks.machineTasks ?? []) as { machine: string; task?: string }[]).filter(
-        (r) => (name === "-" || r.machine === name) && open(r),
+        (r) => (name === "-" || r.machine === name) && asked(r),
       ),
     );
   if (name) {
@@ -727,7 +732,7 @@ describe("openStream", () => {
   it("drops the connection when a rows read is refused, rather than leaving the status lines blank", async () => {
     const s = server({ ...READ, board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "harness" }] } });
     const post = async (url: string, init?: RequestInit) =>
-      url.startsWith("/api/machines/harness/rows") ? new Response("{}", { status: 404 }) : s.post(url, init);
+      url.startsWith("/api/machines/-/rows") ? new Response("{}", { status: 404 }) : s.post(url, init);
     const skies: Snapshot[] = [];
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
@@ -735,87 +740,63 @@ describe("openStream", () => {
     stream.close();
   });
 
-  it("keeps the status lines, without that task's trail, when a row's trail read fails to answer", async () => {
-    const row = {
-      machine: "harness",
-      id: "TASK-1",
-      task: "TASK-1",
-      title: "TASK-1",
-      model: "",
-      state: "working",
-      steps: 1,
-      active: Date.now() / 1000,
-    };
+  it("takes every Task's status and phase rows from one read on a Kanban load, however many are working", async () => {
+    const working = ["TASK-1", "TASK-2", "TASK-3"];
+    const row = (machine: string, id: string) => ({ ...ROWS[0]!, machine, id, task: id, title: id });
     const s = server({
       ...READ,
-      board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "harness" }] },
-      tasks: { ...READ.tasks, machineTasks: [row] as never },
+      tasks: {
+        ...READ.tasks,
+        items: [...working.map((id) => task(id, "in_progress")), task("TASK-4", "ready"), task("TASK-5", "ready")],
+        machineTasks: [
+          ...[...working, "TASK-4"].flatMap((id) => [row("harness", id), row("build", id)]),
+          { ...row("harness", "TASK-5"), steps: 0 },
+        ] as never,
+      },
+      board: {
+        ...BUILT.board,
+        machines: [...BUILT.board.machines, { ...MACHINE, name: "harness" }],
+        roles: { ...READ.board.roles, working: "in_progress" } as typeof READ.board.roles,
+      },
     });
-    const post = async (url: string, init?: RequestInit) => {
-      if (url === "/api/tasks/TASK-1/rows") throw new Error("timeout");
-      return s.post(url, init);
-    };
     const skies: Snapshot[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(0);
-    s.push("health", HEALTH);
+
+    const drawn = (machine: string) =>
+      skies
+        .at(-1)!
+        .flows.find((f) => f.name === machine)!
+        .agents.map((a) => a.id)
+        .sort();
+    expect([s.seen.filter((q) => q.includes("/rows")), drawn("harness"), drawn("build")]).toEqual([
+      ["/api/machines/-/rows?open=true"],
+      [...working, "TASK-4"],
+      working,
+    ]);
+    stream.close();
+  });
+
+  it("reads by name the status rows of a Done task the list holds, which the open read leaves out", async () => {
+    const row = (id: string) => ({ ...ROWS[0]!, machine: "harness", id, task: id, title: id });
+    const s = server({
+      ...FINISHING,
+      tasks: {
+        ...READ.tasks,
+        items: [task("TASK-1", "ready"), task("TASK-2", "done")],
+        machineTasks: [row("TASK-1"), row("TASK-2")] as never,
+      },
+      board: { ...FINISHING.board, machines: [MACHINE, { ...MACHINE, name: "harness" }] },
+    });
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(0);
 
     const harness = skies.at(-1)!.flows.find((f) => f.name === "harness")!.agents;
-    expect([harness.map((a) => [a.state, a.trail]), s.models.length]).toEqual([[["working", []]], 1]);
-    stream.close();
-  });
-
-  it("reads each working task's rows one at a time on a Kanban load, and draws every one's phase row", async () => {
-    const ids = Array.from({ length: 40 }, (_, i) => `TASK-${i + 1}`);
-    const working = {
-      ...BUILT,
-      tasks: { ...READ.tasks, items: ids.map((id) => task(id, "in_progress")) },
-      board: { ...BUILT.board, roles: { ...READ.board.roles, working: "in_progress" } },
-    };
-    const s = server(working);
-    let flying = 0,
-      peak = 0;
-    const post = async (url: string, init?: RequestInit) => {
-      const id = /^\/api\/tasks\/([^/]+)\/rows$/.exec(url)?.[1];
-      if (!id) return s.post(url, init);
-      peak = Math.max(peak, ++flying);
-      await new Promise((answered) => setTimeout(answered, 10));
-      flying--;
-      return Response.json({ position: 7, items: [{ ...ROWS[0], id, task: id, title: id }] });
-    };
-    const skies: Snapshot[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
-    await vi.advanceTimersByTimeAsync(1000);
-
-    const phased = skies
-      .at(-1)!
-      .flows.find((f) => f.name === "build")!
-      .agents.map((a) => a.id);
-    expect([peak, phased.sort()]).toEqual([1, [...ids].sort()]);
-    stream.close();
-  });
-
-  it("sends no further rows read once one never answers, so a hung server is waited on once", async () => {
-    const s = server({
-      ...BUILT,
-      tasks: { ...READ.tasks, items: ["TASK-1", "TASK-2", "TASK-3"].map((id) => task(id, "in_progress")) },
-      board: { ...BUILT.board, roles: { ...READ.board.roles, working: "in_progress" } as typeof READ.board.roles },
-    });
-    const sent: string[] = [];
-    const post = async (url: string, init?: RequestInit) => {
-      if (/^\/api\/tasks\/[^/]+\/rows$/.test(url) && sent.push(url) === 2) throw new Error("timeout");
-      return s.post(url, init);
-    };
-    const skies: Snapshot[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
-    await vi.advanceTimersByTimeAsync(0);
-
-    const phased = skies
-      .at(-1)!
-      .flows.find((f) => f.name === "build")!
-      .agents.map((a) => a.id);
-    expect([sent, phased]).toEqual([["/api/tasks/TASK-1/rows", "/api/tasks/TASK-2/rows"], ["TASK-1"]]);
+    expect([s.seen.filter((q) => q.includes("/rows")), harness.map((a) => a.id).sort()]).toEqual([
+      ["/api/machines/-/rows?open=true", "/api/machines/harness/rows?task=TASK-2"],
+      ["TASK-1", "TASK-2"],
+    ]);
     stream.close();
   });
 
@@ -839,7 +820,7 @@ describe("openStream", () => {
     let answer = () => {};
     const gate = new Promise<void>((go) => (answer = go));
     const post = async (url: string, init?: RequestInit) => {
-      if (url.startsWith("/api/machines/harness/rows")) await gate;
+      if (url.startsWith("/api/machines/-/rows")) await gate;
       return s.post(url, init);
     };
     const skies: Snapshot[] = [];
