@@ -1,5 +1,5 @@
-"""The Board's live changes on a JetStream stream: the Board writer publishes each card change it folds, and the API
-worker's pages and subscriptions resume from a stream position.
+"""The Board's live changes on a JetStream stream: the Board writer publishes each card change it folds, and the API's
+pages and subscriptions resume from a stream position.
 
 The stream keeps the newest `KEEP` messages. A reader past them is refused (`attach` answers None) and its client reads the
 tasks table again.

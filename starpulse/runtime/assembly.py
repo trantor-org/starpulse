@@ -258,7 +258,7 @@ def write_history_with_events(configured: Path | None) -> None:
     """Have this process write each machine event's history rows and place it on its task's machine row in the
     transaction that appends it (the store's writer does both for a process that routes to it), and keep the latest rows of the harness machine in the `latest` bucket the config names.
 
-    `configured` is the `--config` it was started with. The config and the store are read at its first such append, or at `warm_in_append`, which the API worker calls once its store is open."""
+    `configured` is the `--config` it was started with. The config and the store are read at its first such append, or at `warm_in_append`, which the API calls once its store is open."""
 
     def build():
         path = discover(configured)

@@ -1,1 +1,1 @@
-"""The Page API process: `starpulse worker api`, started by the runtime."""
+"""The API process: `starpulse api`, started by the runtime."""

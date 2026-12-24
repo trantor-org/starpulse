@@ -1,15 +1,15 @@
-"""`starpulse worker <context>`: one bounded context as its own process, beside `serve`.
+"""`starpulse worker <context>`: one bounded context as its own process, beside `serve`; and `starpulse api`, the API.
 
-`writer` makes the store's writes and is a program of its own (`runtime.writer_exec`); `api` is the Page API, run by `starpulse.views.bin.api_worker` on the socket `serve` hands it; `pulls` is the Pulls context (the pull request store's projection from the machine events and its manual refresh, the task actor and the release of
+`writer` makes the store's writes and is a program of its own (`runtime.writer_exec`); `pulls` is the Pulls context (the pull request store's projection from the machine events and its manual refresh, the task actor and the release of
 dependents); `scheduler` is the Scheduler context, run by `starpulse.scheduler.bin.scheduler_worker`; `runs` is the
 Runs context, run by `starpulse.runs.bin.runs_worker`; `github-actions`, `systemd`, `temporal` and `woodpecker` are the run Adapters, each run by `serve`'s `contexts` child for the `[[runs]]` instances that name it, run by
 `starpulse.runs.bin.adapter_worker`; `board` is the Board context's writer (the Start Criteria dating), run by `starpulse.board.bin.board_worker`;
-`contexts` runs every one of those but `api` as threads of this one process (`starpulse.runtime.contexts`).
+`contexts` runs every one of those as threads of this one process (`starpulse.runtime.contexts`).
 
-`pulls` is run by `starpulse.pulls.bin.pulls_worker`. This module is the composition root of the workers: it builds the
-collaborators a worker needs (`runtime.assembly`, `runtime.hold`, `runtime.wiring`) and hands them to its `main`, as no
-context imports `runtime`. Every worker writes a machine event's history in the transaction that appends it
-(`assembly.write_history_with_events`).
+`pulls` is run by `starpulse.pulls.bin.pulls_worker`, and the API by `starpulse.views.bin.api_server` on the socket
+`serve` hands it. This module is the composition root of these processes: it builds the collaborators one needs
+(`runtime.assembly`, `runtime.hold`, `runtime.wiring`) and hands them to its `main`, as no context imports `runtime`.
+Each writes a machine event's history in the transaction that appends it (`assembly.write_history_with_events`).
 """
 
 import argparse
@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 OPT_IN = ("github-actions", "systemd", "woodpecker")
 CONTEXTS = (
     "writer",
-    "api",
+    "api",  # `worker api`, the previous release's `serve` command for the API: drop once this release is live
     "pulls",
     "scheduler",
     "runs",
@@ -58,13 +58,23 @@ def worker_parser() -> argparse.ArgumentParser:
         choices=CONTEXTS,
         help="the bounded context to run",
     )
+    return _options(parser)
+
+
+def api_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="starpulse api", description="Run StarPulse's API as its own process.")
+    parser.set_defaults(context="api")
+    return _options(parser)
+
+
+def _options(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
     parser.add_argument(
         "--config",
         type=Path,
         default=None,
         help="the config `serve` runs from; default: starpulse.toml in the working directory, else the defaults",
     )
-    listen_options(parser)  # read by `api`: where the page listens when `serve` hands it no socket
+    listen_options(parser)  # read by the API: where the page listens when `serve` hands it no socket
     return parser
 
 
@@ -79,11 +89,16 @@ def _readiness(log: Any, feed: Any, config: Any, restarted: bool = False) -> Cal
     return readiness(log, buckets.state(config), feed, contexts, os.environ.get(BOOT_ENV), restart)
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Run the worker `argv` names. Each bin is imported only for its own context: the other workers' closures hold no
+def api(argv: list[str]) -> None:
+    """`starpulse api`: the API, on the socket `serve` hands it."""
+    main(argv, api_parser())
+
+
+def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None = None) -> None:
+    """Run the process `argv` names. Each bin is imported only for its own context: the other processes' closures hold no
     page, scheduler or run adapter module."""
     logging.basicConfig(level=logging.INFO)
-    parser = worker_parser()
+    parser = parser or worker_parser()
     args = parser.parse_args(argv)
     # a hand-started worker would reach the live host: `pulls` runs board hooks and reads GitHub
     if rehearsing() and args.context not in {*worker_commands(None), *REHEARSED_CONTEXTS}:
@@ -92,7 +107,7 @@ def main(argv: list[str] | None = None) -> None:
         from starpulse.runtime import writer_exec
 
         writer_exec.run(args.config)
-    client.route_to_writer()  # every other worker sends its writes to the writer of a store `serve` holds a socket for
+    client.route_to_writer()  # every other process sends its writes to the writer of a store `serve` holds a socket for
     use_pool_role(args.context)
     watch(args.context)
     from starpulse.runtime.assembly import (
@@ -112,7 +127,7 @@ def main(argv: list[str] | None = None) -> None:
         from starpulse.runtime.assembly import assemble, documents, intake_metrics
         from starpulse.runtime.config import discover
         from starpulse.runtime.hold import LISTEN_FD_ENV, announce_ready, go_event
-        from starpulse.views.bin import api_worker
+        from starpulse.views.bin import api_server
 
         def serving(environ: MutableMapping[str, str]) -> None:
             gc.freeze()  # what the boot loaded lives as long as the process: no collection walks it again
@@ -120,7 +135,7 @@ def main(argv: list[str] | None = None) -> None:
             announce_ready(environ)
 
         sched.shorten_slice()  # before the page-server and request-worker threads start, which inherit it
-        host = api_worker.Host(
+        host = api_server.Host(
             config=wiring.read_config,
             resolve_listen=listen.resolve_listen,
             prepare=wiring.prepare,
@@ -145,7 +160,7 @@ def main(argv: list[str] | None = None) -> None:
             predecessor_gone=go_event,
         )
         try:
-            api_worker.main(argv, parser, host=host)
+            api_server.main(argv, parser, host=host)
         finally:
             gc.enable()  # a page that stopped before it served
         # A reload waits for this process to exit, and interpreter shutdown would first collect its whole served heap (1.4

@@ -4,8 +4,8 @@ import argparse
 import logging
 import os
 import socket
-import tempfile
 import stat
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -47,7 +47,7 @@ def inherited_socket(environ: Mapping[str, str]) -> socket.socket | None:
 
 
 def listen_options(parser: argparse.ArgumentParser) -> None:
-    """Add what the Page API listens on and draws, to the `serve` and `worker api` command lines."""
+    """Add what the API listens on and draws, to the `serve` and `api` command lines."""
     parser.add_argument(
         "--host",
         help="the address to listen on; default the config's `host`, else 127.0.0.1, which answers this machine only; "

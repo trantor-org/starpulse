@@ -1,4 +1,4 @@
-"""The Board's live changes as the API worker serves them: the position a read is made at, the changes after a position,
+"""The Board's live changes as the API serves them: the position a read is made at, the changes after a position,
 and the queue of each stream open. The Board writer publishes the changes (`bridge.board_changes`); nothing here reads
 the store."""
 

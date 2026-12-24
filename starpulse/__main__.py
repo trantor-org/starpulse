@@ -1,7 +1,7 @@
 """`starpulse serve|<verb> ...` (or `python -m starpulse`): the package's command line.
 
-`serve` runs the view (`starpulse.runtime.server`), `init` scaffolds a first install (`starpulse.cli.init`),
-`event emit` publishes one CloudEvent to the JetStream ingest (`starpulse.cli.event`), `prune` runs one pass of the retention prune
+`serve` runs the view (`starpulse.runtime.server`), `api` serves the API alone (`starpulse.runtime.worker`),
+`init` scaffolds a first install (`starpulse.cli.init`), `event emit` publishes one CloudEvent to the JetStream ingest (`starpulse.cli.event`), `prune` runs one pass of the retention prune
 (`starpulse.runtime.prune`), `migrate` brings the store to its
 schema (`starpulse.runtime.store_migrate`), `revisions` prints the migration chain the release ships as JSON
 (`starpulse.runtime.store_revisions`), `rehearse` starts `serve` on a copy of a store and waits for `/api/health`
@@ -20,11 +20,12 @@ lazy from starpulse.cli import agent_cli
 lazy from starpulse.runtime import hold
 
 
-def _lazy(module: str) -> Callable[[list[str]], int | None]:
-    """A subcommand's `main`, imported when it runs: an agent verb never pays for the server's or the event log's imports."""
+def _lazy(module: str, entry: str = "main") -> Callable[[list[str]], int | None]:
+    """A subcommand's `main` (or `entry`), imported when it runs: an agent verb never pays for the server's or the event
+    log's imports."""
 
     def run(argv: list[str]) -> int | None:
-        return importlib.import_module(module).main(argv)
+        return getattr(importlib.import_module(module), entry)(argv)
 
     return run
 
@@ -33,6 +34,7 @@ COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
     "serve": _lazy("starpulse.runtime.server"),
     "init": _lazy("starpulse.cli.init"),
     "event": _lazy("starpulse.cli.event"),
+    "api": _lazy("starpulse.runtime.worker", "api"),
     "worker": _lazy("starpulse.runtime.worker"),
     "migrate": _lazy("starpulse.runtime.store_migrate"),
     "prune": _lazy("starpulse.runtime.prune"),
@@ -51,7 +53,7 @@ COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
 def main(argv: list[str] | None = None) -> int | None:
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] in COMMANDS:
-        if argv[0] == "worker":
+        if argv[0] in ("api", "worker"):
             hold.watch_supervisor()
             hold.count_in_memory(argv[1:])
         elif argv[0] == "serve" and hold.STACKS_ENV in os.environ:

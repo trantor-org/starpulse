@@ -128,7 +128,7 @@ _KEY = f"(SELECT key FROM {machine_states.name} WHERE id = event.state_id)"
 #: Each Stay of the tasks asked for, closed by the next event of its task on its machine (null while it is open).
 #: One fixed statement that resolves each key: a statement per task outlasts a board read's budget.
 #: `_STAYS` and `_POINTS` each answer one row, a JSON array of their rows: SQLite gives up Python's interpreter lock at
-#: each row it steps, and beside another thread each step waits a switch interval (0.5 ms in the api worker) to take it
+#: each row it steps, and beside another thread each step waits a switch interval (0.5 ms in the API) to take it
 #: back. `quote` keeps every bit of a REAL, which JSON would round.
 _STAYS = (
     f"WITH held AS (SELECT asked.value AS asked, event.task_id, {_NAME} AS machine, {_KEY} AS state,"
