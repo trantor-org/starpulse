@@ -60,10 +60,12 @@ count each lane move when it is appended (`started` counts a task's first entry 
 are histograms observed at each entry into Done (first In Progress, last Review entry, time In Progress, and first lane entry to
 Done), all served at 0 before the first event, and `starpulse_board_open_tasks{lane,held_by_person,dependency_gated}`, `starpulse_board_waiting_depth_tasks{depth}`,
 `starpulse_board_waiting_depth_max`, `starpulse_board_stale_waiting_tasks` and `starpulse_board_open_asks` (open tasks holding an operator ask) count the open board at the scrape. The counters carry on across a worker replacement.
-`starpulse_task_phase_seconds{phase,kind,size,effort,model}` is a histogram observed once when a task reaches Done: the
+`starpulse_task_phase_seconds{phase,size,effort,model}` is a histogram observed once when a task reaches Done: the
 seconds it held the working lane since its last Done in each phase of the `[board] phase_machine` (`implement`, `qa`,
-`deliver`, `review_fix`; a resumed task continues in the phase it left), under the task's `kind`, `size` and `effort`
-fields and the `model` that spent most outside `qa`, each `unknown` when unrecorded. A board naming no phase machine
+`deliver`, `review_fix`; a resumed task continues in the phase it left), under the task's `size` and `effort`
+fields and the `model` that spent most outside `qa`, each `unknown` when unrecorded. At start, each phase, declared size
+and `low`, `medium` and `high` effort is served at 0 for every model the main work of a session bound in the last 30 days
+ran on, so `increase()` counts its first task; any other series starts at its first task. A board naming no phase machine
 has none.
 `starpulse_task_phase_time_seconds{phase,kind,size,effort,model,time}` is a histogram observed with it that splits each
 phase's seconds by `time`: `silent` inside a silence over 60 s of the holder session's OTel records with no background job

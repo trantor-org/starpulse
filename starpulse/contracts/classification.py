@@ -16,6 +16,8 @@ Kind = Literal["mechanical", "execute", "diagnose", "decide", "spike", "one-off"
 TaskType = Literal["spike", "story", "bug", "chore", "incident", "check", "retro"]
 Priority = Literal["urgent", "high", "medium", "low"]
 Size = Literal[1, 2, 3, 5, 8]
+#: The phases a task's In Progress time is timed in.
+TIMED_PHASES = ("implement", "qa", "deliver", "review_fix")
 Model = Literal["standard", "deep"]
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
