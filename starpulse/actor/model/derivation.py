@@ -244,19 +244,6 @@ def lost(facts: TaskFacts, agent: Agent) -> dict[str, str]:
     return {name: f"{name} is not on the board" for name in missing(facts, agent)}
 
 
-def spent_holds(facts: TaskFacts, agent: Agent) -> dict[str, str]:
-    """The finished incident owners a task gated by Start Criteria still lists, each with why: it keeps one release
-    gate. A task with no Start Criteria is released by them instead (`deps_done`)."""
-    if not start_criteria.waits(agent["start_criteria"]):
-        return {}
-    marks = agent.get("dependency_kinds") or {}
-    return {
-        name: f"{name} is finished, so its incident holds this task no longer"
-        for name in agent["dependencies"]
-        if marks.get(name, {}).get("kind") == "incident" and cleared(facts, name)
-    }
-
-
 def entered(agent: Agent) -> float:
     """When `agent` entered the Board lane it holds, as the feed's `entered` serves it."""
     return agent.get("entered") or 0.0
@@ -926,16 +913,19 @@ def deps_done(facts: TaskFacts, agent: Agent) -> Held:
     Criteria gate it."""
     dependencies = tuple(agent["dependencies"])
     facts.pin_held(agent["id"], False)
-    if unmet(facts, agent) or start_criteria.waits(agent["start_criteria"]):
-        return None
-    if waiting := facts.waiting_on(agent):
-        facts.pin_held(agent["id"], True)
-        facts.note_hold(agent, (waiting,))
+    if unmet(facts, agent) or start_criteria.waits(agent["start_criteria"]) or _pinned(facts, agent):
         return None
     comment = "Every dependency has merged."
     if ahead := early(facts, agent):
         comment = f"Stale dependency {', '.join(ahead)}: it stays open for criteria this task does not need. {comment}"
     return dependencies, comment
+
+
+def _pinned(facts: TaskFacts, agent: Agent) -> bool:
+    if waiting := facts.waiting_on(agent):
+        facts.pin_held(agent["id"], True)
+        facts.note_hold(agent, (waiting,))
+    return bool(waiting)
 
 
 def deps_done_with_pr(facts: TaskFacts, agent: Agent) -> Held:
@@ -1038,12 +1028,16 @@ def overdue(facts: TaskFacts, agent: Agent) -> Held:
 
 
 def criteria_met(facts: TaskFacts, agent: Agent) -> Held:
-    """The subjects heard that the task still waits on, when no dependency is open, which would hold it back. An event can
+    """The subjects heard, once every wait has cleared: each event and milestone one, and each dependency. An event can
     be heard for a wait an edit has just dropped, before the actor indexes the edit."""
-    heard = sorted(set(facts.heard(agent["id"])) & set(start_criteria.subjects(agent["start_criteria"])))
-    if not heard or unmet(facts, agent):
+    heard = set(facts.heard(agent["id"]))
+    waits = start_criteria.open_waits(agent["start_criteria"])
+    if not waits or not all(heard.intersection(each) for each in waits):
         return None
-    return tuple(heard), f"Event {', '.join(heard)} arrived."
+    if unmet(facts, agent) or _pinned(facts, agent):
+        return None
+    arrived = sorted(heard.intersection(subject for each in waits for subject in each))
+    return tuple(arrived), f"Event {', '.join(arrived)} arrived."
 
 
 def deps_unresolved(facts: TaskFacts, agent: Agent) -> Held:
@@ -1251,7 +1245,7 @@ def failed_start_board(facts: TaskFacts, agent: Agent) -> Held:
     failure = _failure(facts, agent)
     if failure is None or not failure.board_fault or not facts.deploy_event():
         return None
-    waits_on = ", ".join(unmet(facts, agent)) or "the next StarPulse deploy"
+    waits_on = " and ".join((*unmet(facts, agent), "the next StarPulse deploy"))
     return failure.reason, f"{agent['id']} {failure.what}: {failure.reason}. It waits on {waits_on}."
 
 

@@ -447,24 +447,20 @@ class DeriveMixin:
     def _row_changes(self: TaskActor, agent: dict[str, Any], row: _Row) -> dict[str, Any]:
         """The fields `row`'s move writes beside the lane."""
         fact = row.fact
-        changes = derivation.stale(self._port, agent) if fact.startswith("deps_done") else {}
+        changes: dict[str, Any] = {}
+        if fact.startswith("deps_done") or fact == "criteria_met":
+            changes |= derivation.stale(self._port, agent)
         if fact == "criteria_met":
-            changes = {"startCriteria": start_criteria.released(agent["start_criteria"])}
+            changes |= {"startCriteria": start_criteria.released(agent["start_criteria"])}
         answered = fact == "deps_unresolved" and agent.get("ask") and not derivation.unanswered(agent)
         if (
             row.idle or answered
         ):  # an answered question, or the actor's own that a wait, finish or cleared merge replaces
             changes = {"ask": None}
-        if fact == "deps_unresolved" and agent["dependencies"] and not derivation.unmet(self._port, agent):
-            # parked on criteria: no listed dependency holds the task, and one would be a second release gate
-            changes |= {"dependencies": [], "dependencyNeeds": []}
         if fact == "start_failed_board":
-            # one release gate: a dependency that still holds the task gates the park by itself, and one that no
-            # longer does is dropped, or it would release the task at once into the same fault
             event = {"id": self._deployed, "kind": "event", "subject": self._deployed}
-            held_by = derivation.unmet(self._port, agent)
-            spent = start_criteria.spent(agent["start_criteria"])  # its start met these, or each releases it at once
-            changes = {"startCriteria": []} if held_by else {"startCriteria": [event, *spent], "dependencies": []}
+            spent = start_criteria.spent(agent["start_criteria"])  # its start met these, or each blocks it again
+            changes = {"startCriteria": [event, *spent]}
         if fact == "session_dispatched":
             changes = {"assignee": row.evidence[0]}
         return changes
@@ -498,11 +494,10 @@ class DeriveMixin:
         return False
 
     def _drop_ended_waits(self: TaskActor, agent: dict[str, Any], digest: str) -> bool | None:
-        """Release a Waiting task from a wait that can never end or an incident's hold that has, with no ask: the
-        dependency is dropped. None while every wait is live; else whether a release was written."""
+        """Release a Waiting task from a wait that can never end, with no ask: the dependency is dropped. None while every
+        wait is live; else whether a release was written."""
         name = agent["id"]
-        dead, spent = derivation.lost(self._port, agent), derivation.spent_holds(self._port, agent)
-        if not (lost := {**dead, **spent}):
+        if not (lost := derivation.lost(self._port, agent)):
             return None
         sent = (agent["state"], "dead", tuple(lost), digest)
         if self._was_tried(name, sent):
@@ -512,7 +507,7 @@ class DeriveMixin:
         written = self._apply(
             name,
             {"dependencies": kept},
-            f"Dropped {'dead' if dead else 'finished'} dependency: {'; '.join(lost.values())}.",
+            f"Dropped dead dependency: {'; '.join(lost.values())}.",
         )
         if not written.ok:
             logger.warning("task actor: the dependency of %s was not dropped: %s", name, written.output)

@@ -145,6 +145,12 @@ def current_base(ident: str, base: Mapping[str, Any], held: Mapping[str, Any], f
         raise StaleEdit(ident=ident, stale=stale, current={name: held.get(name) for name in stale}).refused()
 
 
+def current_etag(ident: str, sent: str, held: str | None) -> None:
+    """Raise the 409 for an edit of `ident` over an etag that is not the one it has in `held`."""
+    if sent != held:
+        raise StaleEdit(ident=ident, stale=["etag"], current={}).refused()
+
+
 def not_held(feed: BoardFeed, task: str) -> Refusal:
     """The refusal for a task `held_task` did not find: 503, which a client sends again, while the replay has not ended,
     else 404."""
@@ -327,7 +333,6 @@ def writer_wait_refusal(answer: dict[str, Any]) -> Refusal:
         "criterion_checked": errors.CriterionChecked,
         "no_criterion": errors.NoCriterion,
         "never_fires": errors.NeverFires,
-        "waits_on_open": errors.WaitsOnOpen,
         "unknown_dependency": errors.UnknownDependency,
     }
     return refusals[code](**answer).refused()

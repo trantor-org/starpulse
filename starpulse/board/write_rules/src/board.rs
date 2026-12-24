@@ -28,13 +28,21 @@ pub const ARCHIVED: &str = "(EXISTS (SELECT 1 FROM machine_states s WHERE s.id =
     (t.archived_on IS NOT NULL AND NOT EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id AND s.role = 'done') \
     AND NOT EXISTS (SELECT 1 FROM machine_states s JOIN machines m ON m.id = s.machine_id \
     WHERE m.name = 'board' AND s.role = 'final')))";
-pub const DEPENDENCIES: &str = "(SELECT json_group_array(target.\"key\" ORDER BY d.n) FROM task_dependencies d \
+pub const DEPENDENCIES: &str = "(SELECT json_group_array(target.\"key\" ORDER BY d.n) FROM task_waits d \
     JOIN tasks target ON target.id = d.depends_on_task_id WHERE d.task_id = t.id)";
 /// The `TASK-N#K` criteria a task row waits for, each `K` the number its criterion has now.
 const DEPENDENCY_NEEDS: &str = "(SELECT json_group_array(target.\"key\" || '#' || c.n ORDER BY d.n, c.n) \
-    FROM task_dependencies d JOIN tasks target ON target.id = d.depends_on_task_id \
-    JOIN task_criterion_waits w ON w.task_dependency_id = d.id JOIN task_criteria c ON c.id = w.task_criterion_id \
+    FROM task_waits d JOIN tasks target ON target.id = d.depends_on_task_id \
+    JOIN task_wait_criteria w ON w.task_wait_id = d.id JOIN task_criteria c ON c.id = w.task_criterion_id \
     WHERE d.task_id = t.id)";
+/// A task row's Start Criteria: the column's entries, which are no wait, with each wait's entry of `task_waits` back at
+/// its place. The Python reads (`readmodel/queries.py`) run the same SQL.
+const START_CRITERIA: &str = "CASE WHEN NOT EXISTS (SELECT 1 FROM task_waits w WHERE w.task_id = t.id \
+    AND w.depends_on_task_id IS NULL) THEN t.start_criteria ELSE \
+    (SELECT json_group_array(json(entry) ORDER BY slot, kept, n) FROM (\
+    SELECT w.entry AS entry, w.n - row_number() OVER (ORDER BY w.n) + 1 AS slot, 0 AS kept, w.n AS n \
+    FROM task_waits w WHERE w.task_id = t.id AND w.depends_on_task_id IS NULL UNION ALL \
+    SELECT value, row_number() OVER (ORDER BY key) - 1, 1, key FROM json_each(t.start_criteria))) END";
 
 /// The UUID of the row `task` names: by its key or UUID, then by an alias, then by its key in any case.
 pub fn found(db: &Connection, task: &str) -> rusqlite::Result<Option<String>> {
@@ -126,6 +134,7 @@ pub fn drawn(
     };
     let query = format!(
         "SELECT t.*, {DEPENDENCIES} AS dependency_keys, {DEPENDENCY_NEEDS} AS dependency_needs, \
+         {START_CRITERIA} AS criteria_and_waits, \
          (SELECT s.key FROM machine_states s WHERE s.id = t.state_id) AS state_key, \
          (SELECT s.label FROM machine_states s WHERE s.id = t.state_id) AS state_label, \
          (SELECT m.key FROM milestones m WHERE m.id = t.milestone_id) AS milestone \
@@ -180,7 +189,7 @@ pub fn drawn(
             ("dependencies", "dependency_keys"),
             ("aliases", "aliases"),
             ("actorMemory", "actor_memory"),
-            ("startCriteria", "start_criteria"),
+            ("startCriteria", "criteria_and_waits"),
             ("ask", "ask"),
             ("stuck", "stuck"),
             ("frozen", "frozen"),
@@ -194,9 +203,9 @@ pub fn drawn(
         *links = deduplicated(named).into_iter().map(Value::from).collect();
     }
     let marks: String = db.query_row(
-        "SELECT json_group_object(target.\"key\", json_object('kind', d.kind, 'source', d.source)) \
-         FROM task_dependencies d JOIN tasks target ON target.id = d.depends_on_task_id \
-         WHERE d.task_id = ?1 AND d.kind != 'task'",
+        "SELECT json_group_object(target.\"key\", json_object('kind', d.dependency_kind, 'source', d.source)) \
+         FROM task_waits d JOIN tasks target ON target.id = d.depends_on_task_id \
+         WHERE d.task_id = ?1 AND d.dependency_kind != 'task'",
         [&id],
         |row| row.get(0),
     )?;

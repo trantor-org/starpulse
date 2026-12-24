@@ -12,7 +12,7 @@ from pydantic_core import to_json
 
 from starpulse.board.adapters.native_together import Unmade
 from starpulse.board.model.writes import OPERATOR, handing
-from starpulse.contracts.api.dto.errors import Refusal, SkillConflict, StaleEdit, Unprocessable
+from starpulse.contracts.api.dto.errors import Refusal, SkillConflict, Unprocessable
 from starpulse.contracts.api.dto.requests import TaskPatchRequest
 from starpulse.contracts.api.dto.results import Created, Parked
 from starpulse.contracts.api.dto.v1_tasks import (
@@ -25,6 +25,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
     checked,
+    current_etag,
     held_task,
     naming,
     with_request,
@@ -69,8 +70,8 @@ def _left(made: Created) -> dict[str, object]:
 
 def _unstale(request: TaskPatchRequestV1, task: str, onto: Onto) -> None:
     """Raise the 409 for an edit whose `etag` is no longer `task`'s."""
-    if request.etag is not None and request.etag != onto.feed.etag(task):
-        raise StaleEdit(ident=task, stale=["etag"], current={}).refused()
+    if request.etag is not None:
+        current_etag(task, request.etag, onto.feed.etag(task))
 
 
 def _pinned(request: CreateRequestV1, made: Created) -> bool:

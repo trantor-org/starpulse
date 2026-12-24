@@ -90,8 +90,9 @@ subfolder of `docs/` such as `specs/` is part of the doc's path and stays throug
 with `<>:"/\|?*` read as a space, `'(),` dropped and runs of space made `-`, its case kept. A new doc takes the next
 number past every file in `docs/` and `archive/docs/`; an update rewrites only the front matter lines it changes (and
 `updated_date`) and the body it is given, renames the file when the title changes, and writes nothing when it
-changes nothing; an archive moves the file to `archive/docs/`, and a restore moves it back unchanged into the folder it
-names under `docs/` (`docs/` itself by default), never replacing a file there.
+changes nothing; an archive moves the file to `archive/docs/` under the same folder, and a restore moves it back
+unchanged into the folder it names under `docs/` (the one it was archived from by default), never replacing a file
+there.
 The native board's task `edit` appends every field of Backlog.md's task record and only the one it is given: the front
 matter's `title`, `type`, `status` (spelled as the board's lane), `priority`, `impact`, `urgency` (each `low`, `medium` or `high`, or empty), `milestone`, assignee (`model` and `effort`),
 `labels`, `dependencies`, `references`, `documentation` and `modifiedFiles` (an empty one of the last three leaves its

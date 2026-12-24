@@ -23,7 +23,7 @@ from sqlalchemy import (
     type_coerce,
 )
 
-from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, criterion_waits, dependencies, tasks
+from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, task_waits, tasks, wait_criteria
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.tables import milestones, task_links
 
@@ -33,9 +33,9 @@ ID, UUID = tasks.c.id.label("id"), tasks.c.uuid.label("uuid")
 
 def dependency_keys(task: str) -> str:
     """The SQL of the JSON array of the keys of the Tasks the Task stored under the id `task` waits on, in the order it
-    lists them: its `task_dependencies` rows, read with its own."""
+    lists them: its `task_waits` rows of the kind `task`, read with its own."""
     return (
-        f'(SELECT json_group_array(target."key" ORDER BY d."n") FROM "{dependencies.name}" AS d '
+        f'(SELECT json_group_array(target."key" ORDER BY d."n") FROM "{task_waits.name}" AS d '
         f'JOIN "{tasks.name}" AS target ON target."id" = d."depends_on_task_id" WHERE d."task_id" = {task})'
     )
 
@@ -49,8 +49,8 @@ def dependency_needs(task: str) -> str:
     number its criterion has now."""
     return (
         f'(SELECT json_group_array(target."key" || \'#\' || c."n" ORDER BY d."n", c."n") '
-        f'FROM "{dependencies.name}" AS d JOIN "{tasks.name}" AS target ON target."id" = d."depends_on_task_id" '
-        f'JOIN "{criterion_waits.name}" AS w ON w."task_dependency_id" = d."id" '
+        f'FROM "{task_waits.name}" AS d JOIN "{tasks.name}" AS target ON target."id" = d."depends_on_task_id" '
+        f'JOIN "{wait_criteria.name}" AS w ON w."task_wait_id" = d."id" '
         f'JOIN "{criteria.name}" AS c ON c."id" = w."task_criterion_id" WHERE d."task_id" = {task})'
     )
 
@@ -61,12 +61,32 @@ DEPENDENCY_NEEDS = type_coerce(literal_column(dependency_needs(f'"{tasks.name}".
 
 def dependency_marks(task: str) -> str:
     """The SQL of the `{key: {kind, source}}` of the dependencies an incident parked the Task stored under the id `task`
-    on, read from its `task_dependencies` rows."""
+    on, read from its `task_waits` rows."""
     return (
-        f'(SELECT json_group_object(target."key", json_object(\'kind\', d."kind", \'source\', d."source")) '
-        f'FROM "{dependencies.name}" AS d JOIN "{tasks.name}" AS target ON target."id" = d."depends_on_task_id" '
-        f'WHERE d."task_id" = {task} AND d."kind" != \'{PLAIN_KIND}\')'
+        f'(SELECT json_group_object(target."key", json_object(\'kind\', d."dependency_kind", \'source\', d."source")) '
+        f'FROM "{task_waits.name}" AS d JOIN "{tasks.name}" AS target ON target."id" = d."depends_on_task_id" '
+        f'WHERE d."task_id" = {task} AND d."dependency_kind" != \'{PLAIN_KIND}\')'
     )
+
+
+def start_criteria(task: str, column: str) -> str:
+    """The SQL of the Start Criteria of the Task stored under the id `task`: `column`, which holds the entries that are no
+    wait, with each wait's entry of `task_waits` back at its place `n`."""
+    waits = f'"{task_waits.name}" AS w WHERE w."task_id" = {task} AND w."depends_on_task_id" IS NULL'
+    return (
+        f"CASE WHEN NOT EXISTS (SELECT 1 FROM {waits}) THEN {column} ELSE "
+        "(SELECT json_group_array(json(entry) ORDER BY slot, kept, n) FROM ("
+        # `slot` counts the kept entries before an entry, so a wait sorts ahead of the kept entry it was written before
+        f'SELECT w."entry" AS entry, w."n" - row_number() OVER (ORDER BY w."n") + 1 AS slot, 0 AS kept, w."n" AS n '
+        f"FROM {waits} UNION ALL "
+        f"SELECT value, row_number() OVER (ORDER BY key) - 1, 1, key FROM json_each({column}))) END"
+    )
+
+
+#: A Task's Start Criteria, waits and all, read in the statement that reads the Task.
+START_CRITERIA = type_coerce(
+    literal_column(start_criteria(f'"{tasks.name}"."id"', f'"{tasks.name}"."start_criteria"')), JSON
+).label("start_criteria")
 
 
 #: The key of the milestone a Task names, as the Task model holds it: empty when it names none.
@@ -142,7 +162,7 @@ SUMMARY = (
     tasks.c.labels,
     tasks.c.kind,
     tasks.c.size,
-    tasks.c.start_criteria,
+    START_CRITERIA,
     tasks.c.ask,
     tasks.c.stuck,
     tasks.c.created_on,
@@ -312,7 +332,8 @@ def snapshot(done: str, since: float, only: str | None = None) -> Select[Any]:
 
 def live_values(done: str, since: float, column: str) -> Select[Any, Any]:
     """The live Tasks' ids, each with its `column` and nothing else, in id order."""
-    value = DEPENDENCIES if column == "dependencies" else tasks.c[column]
+    joined = {"dependencies": DEPENDENCIES, "start_criteria": START_CRITERIA}
+    value = joined[column] if column in joined else tasks.c[column]
     return select(tasks.c.id, value).where(live(done, since)).order_by(tasks.c.id)
 
 
@@ -333,9 +354,9 @@ def unblocked(done: str) -> ColumnElement[bool]:
     target = tasks.alias("target")
     blocked = (
         select(1)
-        .select_from(dependencies.join(target, target.c.uuid == dependencies.c.depends_on_task_id))
+        .select_from(task_waits.join(target, target.c.uuid == task_waits.c.depends_on_task_id))
         .where(
-            dependencies.c.task_id == tasks.c.uuid,
+            task_waits.c.task_id == tasks.c.uuid,
             target.c.archived_on.is_(None),
             target.c.state_id.is_not(state_named(done)),
         )

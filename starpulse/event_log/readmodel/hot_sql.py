@@ -20,9 +20,10 @@ from starpulse.event_log.readmodel.queries import (
     dependency_keys,
     dependency_marks,
     dependency_needs,
+    start_criteria,
 )
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
-from starpulse.event_log.readmodel.tables import criteria, criterion_waits, dependencies, tasks
+from starpulse.event_log.readmodel.tables import criteria, task_waits, tasks, wait_criteria
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.tables import (
     Harness,
@@ -98,6 +99,8 @@ def _named(field: str) -> str:
         return f'{dependency_marks(_column("uuid"))} AS "dependency_kinds"'
     if field == "dependency_needs":
         return f'{dependency_needs(_column("uuid"))} AS "dependency_needs"'
+    if field == "start_criteria":
+        return f'{start_criteria(_column("uuid"), _column("start_criteria"))} AS "start_criteria"'
     return f'{_column(field)} AS "{field}"'
 
 
@@ -108,8 +111,8 @@ def _q(text: str) -> str:
 #: Whether the Task has no dependency outside the done lanes: each one is a Task some row holds (a foreign key), so one
 #: that is neither archived nor done blocks it.
 _UNBLOCKED = (
-    f'NOT EXISTS (SELECT 1 FROM "{dependencies.name}" JOIN {_T} AS target ON target."id" = "{dependencies.name}"."depends_on_task_id" '
-    f'WHERE "{dependencies.name}"."task_id" = {_column("uuid")} AND target."archived_on" IS NULL AND (target."state_id" IS NOT {_DONE}))'
+    f'NOT EXISTS (SELECT 1 FROM "{task_waits.name}" JOIN {_T} AS target ON target."id" = "{task_waits.name}"."depends_on_task_id" '
+    f'WHERE "{task_waits.name}"."task_id" = {_column("uuid")} AND target."archived_on" IS NULL AND (target."state_id" IS NOT {_DONE}))'
 )
 #: The live Tasks: unarchived, and either outside the done lanes or changed at or after the bound `since`. The partial
 #: index `ix_tasks_live_set` on `(state_id, updated_on)` serves it.
@@ -229,13 +232,13 @@ def _milestone_key() -> str:
 
 
 def _card_dependencies(shape: Shape) -> str:
-    """The dependencies as the `dependencies` resolver draws them, one per `task_dependencies` row."""
+    """The dependencies as the `dependencies` resolver draws them, one per `task_waits` row naming a Task."""
     fixed = {
         "kind": "upper(dependency.kind)",
         "criterion": (
-            f'(SELECT min(c."n") FROM "{criterion_waits.name}" AS w '
+            f'(SELECT min(c."n") FROM "{wait_criteria.name}" AS w '
             f'JOIN "{criteria.name}" AS c ON c."id" = w."task_criterion_id" '
-            f'WHERE w."task_dependency_id" = dependency."link")'
+            f'WHERE w."task_wait_id" = dependency."link")'
         ),
         "question": "NULL",
         "source": "dependency.source",
@@ -248,9 +251,9 @@ def _card_dependencies(shape: Shape) -> str:
 
     item = "json_object(" + ", ".join(f"{_q(key)}, {part(name, sub)}" for key, name, sub in shape) + ")"
     rows = (
-        f'SELECT target."key" AS "value", {_column("uuid", "target")} AS "uuid", d."n" AS "n", d."kind" AS "kind", '
-        f'd."source" AS "source", d."done" AS "done", d."id" AS "link" '
-        f'FROM "{dependencies.name}" AS d JOIN {_T} AS target ON target."id" = d."depends_on_task_id" '
+        f'SELECT target."key" AS "value", {_column("uuid", "target")} AS "uuid", d."n" AS "n", d."dependency_kind" AS "kind", '
+        f'd."source" AS "source", d."met" AS "done", d."id" AS "link" '
+        f'FROM "{task_waits.name}" AS d JOIN {_T} AS target ON target."id" = d."depends_on_task_id" '
         f'WHERE d."task_id" = {_column("uuid")}'
     )
     built = (
@@ -261,10 +264,10 @@ def _card_dependencies(shape: Shape) -> str:
 
 
 #: Whether the Task depends on any: most of a page do not, and each list built for none costs as much as a real one.
-_DEPENDS = f'EXISTS (SELECT 1 FROM "{dependencies.name}" WHERE "task_id" = {_column("uuid")})'
+_DEPENDS = f'EXISTS (SELECT 1 FROM "{task_waits.name}" WHERE "task_id" = {_column("uuid")} AND "depends_on_task_id" IS NOT NULL)'
 #: Those of its dependencies that no longer block it: each archived or done.
 _FINISHED = (
-    f'SELECT json_group_array(target."key" ORDER BY d."n") FROM "{dependencies.name}" AS d '
+    f'SELECT json_group_array(target."key" ORDER BY d."n") FROM "{task_waits.name}" AS d '
     f'JOIN {_T} AS target ON target."id" = d."depends_on_task_id" WHERE d."task_id" = {_column("uuid")} '
     f'AND (target."archived_on" IS NOT NULL OR target."state_id" IS {_DONE})'
 )
@@ -307,9 +310,9 @@ def etag_of(editable: bytes) -> str:
     return hashlib.sha256(editable).hexdigest()[:16]
 
 
-def _owned(table: str, columns: str, order: str) -> str:
-    """Each of the Task's rows of `table`, its `columns` as one array, in `order`."""
-    rows = f'SELECT {columns} FROM "{table}" WHERE "task_id" = {_column("uuid")} ORDER BY {order}'
+def _owned(table: str, columns: str, order: str, where: str = "") -> str:
+    """Each of the Task's rows of `table`, those `where` keeps, its `columns` as one array, in `order`."""
+    rows = f'SELECT {columns} FROM "{table}" WHERE "task_id" = {_column("uuid")}{where} ORDER BY {order}'
     return f"(SELECT json_group_array(json_array({columns})) FROM ({rows}))"
 
 
@@ -318,9 +321,17 @@ def _owned(table: str, columns: str, order: str) -> str:
 EDITABLE = "json_array({})".format(
     ", ".join(
         (
-            *(_column(name) for name in _EDITABLE),
+            *(
+                start_criteria(_column("uuid"), _column(name)) if name == "start_criteria" else _column(name)
+                for name in _EDITABLE
+            ),
             _owned(criteria.name, '"kind", "n", "text", "checked", "evidence"', '"kind", "n"'),
-            _owned(dependencies.name, '"depends_on_task_id"', '"depends_on_task_id"'),
+            _owned(
+                task_waits.name,
+                '"depends_on_task_id"',
+                '"depends_on_task_id"',
+                ' AND "depends_on_task_id" IS NOT NULL',
+            ),
             dependency_needs(_column("uuid")),
         )
     )
@@ -354,7 +365,7 @@ _PLAIN: dict[str, str] = {
     "previousLane": _key_of(_column("previous_id")),
     "phase": f"CASE WHEN {_column('archived_on')} IS NULL THEN {_key_of(_column('phase_id'))} END",
     "substate": f"CASE WHEN {_column('archived_on')} IS NULL THEN {_key_of(_column('substate_id'))} END",
-    "startCriteria": f"json({_column('start_criteria')})",
+    "startCriteria": f"json({start_criteria(_column('uuid'), _column('start_criteria'))})",
     "followsKey": f"nullif({_column('follows')}, '')",
     "updatedAt": iso_sql(_column("updated_on")),
     "milestone": _milestone_key(),

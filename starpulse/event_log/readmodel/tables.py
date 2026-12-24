@@ -242,15 +242,60 @@ comments = Table(
     Column("park_note", Boolean, nullable=False, server_default=false()),
 )
 
-#: The `kind` of a dependency no incident parked the task on.
+#: The `dependency_kind` of a dependency no incident parked the task on.
 PLAIN_KIND = "task"
 
-#: One row per task a Task waits on, numbered from 0 in the order the Task lists them, so a read gives the list back as
-#: written. Both ends are `tasks.id` and cascade, so deleting a task deletes the rows that name it on either side, and the
-#: `ix_task_dependencies_depends_on` index finds a task's dependents with no scan of the tasks. The checks wait for the
-#: commit: a Task that takes its UUID late moves the rows that name it before its new row is written. A row's `kind` and
-#: `source` tell an incident's park from a plain dependency. Archiving a task keeps the rows that name it.
-dependencies = Table(
+#: The one list of what a Task waits on: a row per task it depends on (`kind` `task`) and per `event` or `milestone`
+#: entry of its Start Criteria, held whole in `entry`. `n` is a dependency's place in the Task's list, or an entry's place
+#: in its Start Criteria, so a read gives both lists back as written. Both ends are `tasks.id` and cascade, so deleting a
+#: task deletes the rows that name it on either side, and `ix_task_waits_depends_on` finds a task's dependents with no
+#: scan of the tasks. The checks wait for the commit: a Task that takes its UUID late moves the rows that name it before
+#: its new row is written. Archiving a task keeps the rows that name it.
+task_waits = Table(
+    "task_waits",
+    metadata,
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column(
+        "task_id",
+        String,
+        ForeignKey(tasks.c.uuid, ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
+        nullable=False,
+    ),
+    Column("kind", String, nullable=False),
+    Column("n", Integer, nullable=False),
+    #: Whether the wait has cleared. Each save of either end restates a dependency's: finished, archived or in a done
+    #: state.
+    Column("met", Boolean, nullable=False, server_default=false()),
+    Column(
+        "depends_on_task_id",
+        String,
+        ForeignKey(tasks.c.uuid, ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
+        nullable=True,
+    ),
+    #: `dependency_kind` and `source` tell an incident's park from a plain dependency.
+    Column("dependency_kind", String, nullable=False, server_default=PLAIN_KIND),
+    Column("source", String, nullable=True),
+    Column("entry", JSON, nullable=True),
+    UniqueConstraint("task_id", "depends_on_task_id"),
+    CheckConstraint("(kind = 'task') = (depends_on_task_id IS NOT NULL)", name="ck_task_waits_target"),
+    Index("ix_task_waits_depends_on", "depends_on_task_id"),
+)
+
+#: One row per acceptance criterion a Task waits for, beside the dependency it narrows. The criterion is named by its
+#: `id`, so the wait follows it whatever number it takes. A criterion that goes takes every row of its dependency with
+#: it, so that dependency waits on the whole task again.
+wait_criteria = Table(
+    "task_wait_criteria",
+    metadata,
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column("task_wait_id", String, ForeignKey(task_waits.c.id, ondelete="CASCADE"), nullable=False),
+    Column("task_criterion_id", String, ForeignKey(criteria.c.id, ondelete="CASCADE"), nullable=False),
+    UniqueConstraint("task_wait_id", "task_criterion_id"),
+    Index("ix_task_wait_criteria_criterion", "task_criterion_id"),
+)
+
+#: `task_waits` and `task_wait_criteria` replaced these two, which only a rollback's `downgrade` still writes.
+old_dependencies = Table(
     "task_dependencies",
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
@@ -275,14 +320,11 @@ dependencies = Table(
     Index("ix_task_dependencies_depends_on", "depends_on_task_id"),
 )
 
-#: One row per acceptance criterion a Task waits for, beside the dependency it narrows. The criterion is named by its
-#: `id`, so the wait follows it whatever number it takes. A criterion that goes takes every row of its dependency with
-#: it, so that dependency waits on the whole task again.
-criterion_waits = Table(
+old_criterion_waits = Table(
     "task_criterion_waits",
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column("task_dependency_id", String, ForeignKey(dependencies.c.id, ondelete="CASCADE"), nullable=False),
+    Column("task_dependency_id", String, ForeignKey(old_dependencies.c.id, ondelete="CASCADE"), nullable=False),
     Column("task_criterion_id", String, ForeignKey(criteria.c.id, ondelete="CASCADE"), nullable=False),
     UniqueConstraint("task_dependency_id", "task_criterion_id"),
     Index("ix_task_criterion_waits_criterion", "task_criterion_id"),

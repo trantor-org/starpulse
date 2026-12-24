@@ -2,7 +2,7 @@
 
 Each entry is `{id, kind, subject}`, `kind` the condition type (`event`, `operator_answer`, `check`, `pushback` or `milestone`), with an
 optional `gate` (`start`, the default, or `stop`), `met`, `evidence`, `ask`, `commit`, `acceptMet` and `expectBy`. An `event` entry's `subject` is the event (`starpulse.<board>.<entity>.<id>.<event>`) the
-task actor waits on, so the first event of any of them releases the task; no command evaluates them. A `milestone`
+task actor waits on, and the first event of any of them clears the one wait they make; no command evaluates them. A `milestone`
 entry's `subject` is a milestone key: the task actor waits on it as `milestone:<key>`, met once the milestone holds
 another task and every other task in it is Done or Archived.
 """
@@ -13,6 +13,8 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 import _starpulse_board
+
+from starpulse.contracts.store_values import ENTRY_WAITS
 
 if TYPE_CHECKING:  # annotation only: a native board loads no pydantic model
     from starpulse.contracts.operator_ask import OperatorAnswer, OperatorAsk
@@ -40,7 +42,7 @@ __all__ = [
 EVENT = "event"
 MILESTONE = "milestone"
 #: The kinds whose entries gate a Waiting task.
-WAITS = (EVENT, MILESTONE)
+WAITS = ENTRY_WAITS
 _MILESTONE_WAIT = "milestone:"
 PUSHBACK = "pushback"
 OPERATOR_ANSWER = "operator_answer"
@@ -155,9 +157,19 @@ def spent(entries: _Entries) -> list[dict[str, Any]]:
 
 
 def released(entries: _Entries) -> list[dict[str, Any]]:
-    """The `event` entries, all marked met: any one of them releases the task, which closes the wait they make. All of
-    them, as a write replaces the held ones of their kind and gate."""
-    return [each | {"met": True} for each in entries if each["kind"] == EVENT]
+    """The `event` and `milestone` entries, all marked met, which closes every wait of a released task. All of them, as
+    a write replaces the held ones of their kind and gate."""
+    return [each | {"met": True} for each in entries if each["kind"] in WAITS]
+
+
+def open_waits(entries: _Entries) -> list[tuple[str, ...]]:
+    """Each wait still to clear, as the subjects any one of which clears it: the events are one wait, each milestone
+    its own."""
+    events = tuple(each["subject"] for each in waits(entries) if each["kind"] == EVENT and each["subject"])
+    milestones = [
+        (milestone_wait(each["subject"]),) for each in waits(entries) if each["kind"] == MILESTONE and each["subject"]
+    ]
+    return ([events] if events else []) + milestones
 
 
 def subjects(entries: _Entries) -> tuple[str, ...]:

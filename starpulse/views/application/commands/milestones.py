@@ -24,7 +24,16 @@ from starpulse.contracts.api.dto.requests import (
     PatchMilestoneOp,
 )
 from starpulse.contracts.api.dto.results import Accepted, MilestonesBatched
-from starpulse.views.application.commands.guard import PATCH_LOCK, batched, checked_query, current_base, taken
+from starpulse.contracts.api.dto.v1_records import MilestonePatchRequestV1
+from starpulse.views.application.commands.guard import (
+    PATCH_LOCK,
+    batched,
+    checked_query,
+    current_base,
+    current_etag,
+    taken,
+)
+from starpulse.views.model.etags import milestone_etag
 from starpulse.views.model.identity import accepted, served
 
 if TYPE_CHECKING:
@@ -80,10 +89,34 @@ def patch_milestone(request: MilestonePatchRequest, milestone: str, board: Nativ
             raise ArchivedNeedsRestore(ident=ident).refused()
         if restoring:
             taken(board.restore_milestone(ident))
-        edits = {name: value for name, value in fields.items() if name != "archived" and value != current.get(name)}
-        if edits and not (written := board.edit_milestone(ident, edits)).ok:
-            kept = f"{ident} is restored, but its edit is refused: " if restoring else ""
-            raise SkillConflict(error=kept + written.output, skill=written.skill, rule=written.rule).refused()
+        _write(board, current, fields)
+        write_steps.step("land")
+    return Accepted.model_validate(accepted(current))
+
+
+def edit_milestone_v1(request: MilestonePatchRequestV1, milestone: str, board: NativeBoard) -> Accepted:
+    """Write the fields `request` names into the open milestone `milestone`, if its etag still is the one read."""
+    with PATCH_LOCK:
+        write_steps.step("lock")
+        current = _filed_as(board, milestone)
+        current_etag(current["id"], request.etag, milestone_etag(current))
+        write_steps.step("load")
+        if current["archived"]:
+            raise ArchivedNeedsRestore(ident=current["id"]).refused()
+        _write(board, current, request.fields.model_dump(exclude_none=True))
+        write_steps.step("land")
+    return Accepted.model_validate(accepted(current))
+
+
+def restore_milestone(milestone: str, board: NativeBoard) -> Accepted:
+    """Return the archived milestone `milestone` to the open ones, its specs with it."""
+    with PATCH_LOCK:
+        write_steps.step("lock")
+        current = _filed_as(board, milestone)
+        if not current["archived"]:
+            raise AlreadyOpen(ident=current["id"]).refused()
+        write_steps.step("load")
+        taken(board.restore_milestone(current["id"]))
         write_steps.step("land")
     return Accepted.model_validate(accepted(current))
 
@@ -113,6 +146,15 @@ def batch_milestones(request: MilestoneBatchRequest, board: NativeBoard) -> Mile
                 return delete_milestone(op.id, board)
 
     return MilestonesBatched(results=batched(request.ops, applied))
+
+
+def _write(board: NativeBoard, current: Mapping[str, Any], fields: Mapping[str, Any]) -> None:
+    """Write into the milestone the `fields` it does not hold already; a restore made just before stands if refused."""
+    ident = current["id"]
+    edits = {name: value for name, value in fields.items() if name != "archived" and value != current.get(name)}
+    if edits and not (written := board.edit_milestone(ident, edits)).ok:
+        kept = f"{ident} is restored, but its edit is refused: " if "archived" in fields else ""
+        raise SkillConflict(error=kept + written.output, skill=written.skill, rule=written.rule).refused()
 
 
 def _filed_as(board: NativeBoard, milestone: str) -> Mapping[str, Any]:

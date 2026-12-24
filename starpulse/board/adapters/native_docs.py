@@ -472,12 +472,12 @@ def editor(root: Path, index: DocIndex) -> Callable[[str, Mapping[str, Any]], Wr
 
 
 def archiver(root: Path, index: DocIndex) -> Callable[[str], Written]:
-    """A board writer that moves a doc's file to `archive/docs/`, its row with it."""
+    """A board writer that moves a doc's file to `archive/docs/`, under the folder it had in `docs/`, its row with it."""
 
     def archive(doc: str, /) -> Written:
         if (found := _load(root, index, doc)) is None:
             return Written(False, f"{doc} has no doc file in {root / 'docs'}")
-        target = root / "archive" / "docs" / found.path.name
+        target = root / "archive" / "docs" / found.path.relative_to(root / "docs")
         if refusal := _relink(root, index, found, target):
             return refusal
         return Written(True, f"Archived doc {doc}")
@@ -504,9 +504,10 @@ def _relink(root: Path, index: DocIndex, found: _Doc, target: Path) -> Written |
 
 
 def restorer(root: Path, index: DocIndex) -> Callable[..., Written]:
-    """A board writer that returns an archived doc's file to the folder it names under `docs/`, unchanged."""
+    """A board writer that returns an archived doc's file, unchanged, to the folder it names under `docs/`, or, naming
+    none, to the one it was archived from."""
 
-    def restore(doc: str, folder: str = "", /) -> Written:
+    def restore(doc: str, folder: str | None = None, /) -> Written:
         if folder and not (isinstance(folder, str) and _FOLDER.fullmatch(folder)):
             return Written(False, "folder must be a path of plain names under docs/")
         if (either := _either(root, index, doc)) is None:
@@ -514,9 +515,9 @@ def restorer(root: Path, index: DocIndex) -> Callable[..., Written]:
         found, archived = either
         if not archived:
             return Written(False, f"{doc} is already on the board at {found.path}")
-        return _relink(root, index, found, root / "docs" / folder / found.path.name) or Written(
-            True, f"Restored doc {doc}"
-        )
+        was = found.path.parent.relative_to(root / "archive" / "docs")
+        target = root / "docs" / (was if folder is None else folder) / found.path.name
+        return _relink(root, index, found, target) or Written(True, f"Restored doc {doc}")
 
     return restore
 

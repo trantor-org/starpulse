@@ -42,6 +42,12 @@ impl Config {
         self.names.get(&spelled).cloned().unwrap_or(spelled)
     }
 
+    /// Whether `status` spells the lane where a task waits.
+    #[must_use]
+    pub fn is_waiting(&self, status: &str) -> bool {
+        self.waiting.as_deref() == Some(self.key_of(status).as_str())
+    }
+
     /// `front` once the effects of the lane it enters from `earlier` (none for a create) have filled it.
     #[must_use]
     pub fn entered(
@@ -438,7 +444,7 @@ impl Rules {
             .get("status")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let staying = config.waiting.as_deref() == Some(config.key_of(status).as_str());
+        let staying = config.is_waiting(status);
         if staying && !config.ready.is_empty() && actor != TASK_ACTOR {
             let (released, _) =
                 self.standing_verdict(config, board, after, &config.ready, TASK_ACTOR, false)?;

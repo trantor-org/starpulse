@@ -706,7 +706,7 @@ class ArchivedNeedsRestore(Conflict):
     ident: str
 
     def _message(self) -> str:
-        return f"{self.ident} is archived: PATCH it with archived false to restore it"
+        return f"{self.ident} is archived: restore it before you edit it"
 
 
 class NoSessionService(Conflict):
@@ -1244,31 +1244,6 @@ class UnknownMilestone(Conflict):
         )
 
 
-class WaitsOnOpen(Conflict):
-    """A wait on events by a `task` that still waits on the open tasks `waits`: one reason gates it, never both."""
-
-    code: Literal["waits_on_open"] = "waits_on_open"
-    task: str
-    waits: list[str]
-
-    def _message(self) -> str:
-        return f"{self.task} already waits on {', '.join(self.waits)}; a task is gated by one reason, never both"
-
-
-class WaitsOnMilestone(Conflict):
-    """A wait on tasks by a `task` that waits on the `milestone`: one reason gates it, never both."""
-
-    code: Literal["waits_on_milestone"] = "waits_on_milestone"
-    task: str
-    milestone: str
-
-    def _message(self) -> str:
-        return (
-            f"{self.task} holds a wait on milestone {self.milestone}, which a park on a task cannot drop; "
-            "a task is gated by one reason, never both"
-        )
-
-
 class NotParkable(Conflict):
     """A park of a `task` in a `state` the park does not reach; `way` is the way on for that lane, "" for none."""
 
@@ -1487,8 +1462,6 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         CriterionChecked,
         NeverFires,
         UnknownMilestone,
-        WaitsOnOpen,
-        WaitsOnMilestone,
         NotParkable,
         AskNotWithdrawn,
         CriterionWaitLane,

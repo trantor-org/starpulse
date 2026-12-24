@@ -1,5 +1,6 @@
 """The records of `/api/v1`, each list paged by `pageSize` and `pageToken` and narrowed by `filter`, each read in the
-`BASIC` or `FULL` view, and the writes of machines and policies, each answering the record as a read then returns it.
+`BASIC` or `FULL` view, and the writes of docs, milestones, machines and policies, each answering the record as a read
+then returns it.
 
 - `POST` on `/api/v1/machines` or `/api/v1/policies` creates one (201); `PATCH` on one writes the fields named over its
   `etag`, which a policy edit may leave out; `DELETE` (`reason`) archives it and `POST :undelete` restores its last
@@ -7,13 +8,18 @@
 
 - `GET /api/v1/docs`, `/api/v1/milestones`, `/api/v1/machines` and `/api/v1/policies`, and one record of each by id or
   name under it.
+- `POST /api/v1/docs` and `/api/v1/milestones` create one (201); `PATCH` on one writes the fields named over its `etag`,
+  `DELETE` archives it (a `reason` is taken and not kept) and `POST :undelete` restores it. Each answers the record's
+  `BASIC` view.
 - `GET /api/v1/machines/{name}/rows`: a page of a machine's rows, `-` every machine's but the Board's.
 - `GET /api/v1/jobs` and `/api/v1/jobs/{name}`; with `Accept: text/event-stream` and `from`, each change past that position.
 """
 
+from collections.abc import Callable, Mapping
 from functools import partial
-from typing import TYPE_CHECKING, get_args
+from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
+from pydantic import BaseModel
 from pydantic_core import to_json
 from starlette.requests import Request
 from starlette.responses import Response
@@ -22,8 +28,12 @@ from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.errors import NotHere
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachineRow
+from starpulse.contracts.api.dto.requests import MilestoneCreateRequest
+from starpulse.contracts.api.dto.results import Accepted
 from starpulse.contracts.api.dto.v1 import InvalidView
 from starpulse.contracts.api.dto.v1_records import (
+    DocCreateRequestV1,
+    DocPatchRequestV1,
     DocSummaryV1,
     DocsV1,
     JobItemV1,
@@ -31,6 +41,7 @@ from starpulse.contracts.api.dto.v1_records import (
     JobsStreamRequestV1,
     JobsV1,
     MachinePatchV1,
+    MilestonePatchRequestV1,
     MilestonesV1,
     MilestoneV1,
     PoliciesV1,
@@ -49,12 +60,19 @@ from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, Writ
 from starpulse.views.adapters.inbound.api.tasks import stream_position
 from starpulse.views.adapters.inbound.api.writing import model_body, returned
 from starpulse.views.adapters.inbound.compression import Encoded
+from starpulse.views.application.commands.docs import create_doc_v1, delete_doc, edit_doc_v1, restore_doc
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.machines import (
     create_machine,
     delete_machine,
     edit_machine,
     restore_machine,
+)
+from starpulse.views.application.commands.milestones import (
+    create_milestone,
+    delete_milestone,
+    edit_milestone_v1,
+    restore_milestone,
 )
 from starpulse.views.application.commands.policies import (
     archive_policy,
@@ -65,9 +83,9 @@ from starpulse.views.application.commands.policies import (
 from starpulse.views.application.queries import record_reads_v1 as records
 from starpulse.views.application.queries import runtime_reads_v1 as runtime
 from starpulse.views.model.encoding import encode
-from starpulse.views.model.identity import served
 
 if TYPE_CHECKING:  # annotation only
+    from starpulse.board import NativeBoard
     from starpulse.views.adapters.inbound.api.routing import Api
 
 
@@ -87,6 +105,12 @@ def _view(request: Request) -> View:
     return checked_query(RecordRequestV1, viewed(request)).view
 
 
+def _held(read: Callable[[str], Mapping[str, Any] | None], noun: str, ref: str) -> Mapping[str, Any]:
+    if (record := read(ref)) is None:
+        raise NotHere(noun=noun, ref=ref).refused()
+    return record
+
+
 @answers("v1_docs")
 def doc_list(request: Request) -> DocsV1:
     return records.list_docs(_listed(request), seams(request).board)
@@ -95,9 +119,7 @@ def doc_list(request: Request) -> DocsV1:
 @answers("v1_doc")
 def doc_read(request: Request) -> DocSummaryV1:
     view, ref = _view(request), request.path_params["id"]
-    if (record := seams(request).board.read_doc(ref)) is None:
-        raise NotHere(noun="doc", ref=ref).refused()
-    return records.doc_view(record, view)
+    return records.doc_view(_held(seams(request).board.read_doc, "doc", ref), view)
 
 
 @answers("v1_milestones")
@@ -108,10 +130,7 @@ def milestone_list(request: Request) -> MilestonesV1:
 @answers("v1_milestone")
 def milestone_read(request: Request) -> MilestoneV1:
     _view(request)  # both views hold the same
-    ref = request.path_params["id"]
-    if (record := seams(request).board.read_milestone(ref)) is None:
-        raise NotHere(noun="milestone", ref=ref).refused()
-    return MilestoneV1.model_validate(served(record))
+    return records.milestone_view(_held(seams(request).board.read_milestone, "milestone", request.path_params["id"]))
 
 
 @answers("v1_machines")
@@ -290,6 +309,97 @@ def _policy_writes(api: Api) -> list[ApiRoute]:
     ]
 
 
+class _Writes(NamedTuple):
+    """What one resource's create, edit, archive and restore routes take and do."""
+
+    noun: str
+    create_body: type[BaseModel]
+    patch_body: type[BaseModel]
+    create: Callable[[Any, NativeBoard], Accepted]
+    edit: Callable[[Any, str, NativeBoard], Accepted]
+    archive: Callable[[str, NativeBoard], Accepted]
+    restore: Callable[[str, NativeBoard], Accepted]
+    answered: Callable[[NativeBoard, str], BaseModel]
+
+
+def _doc_answered(board: NativeBoard, ref: str) -> DocSummaryV1:
+    return records.doc_view(_held(board.read_doc, "doc", ref), "BASIC")
+
+
+def _milestone_answered(board: NativeBoard, ref: str) -> MilestoneV1:
+    return records.milestone_view(_held(board.read_milestone, "milestone", ref))
+
+
+_DOCS = _Writes(
+    "doc",
+    DocCreateRequestV1,
+    DocPatchRequestV1,
+    create_doc_v1,
+    edit_doc_v1,
+    delete_doc,
+    restore_doc,
+    _doc_answered,
+)
+_MILESTONES = _Writes(
+    "milestone",
+    MilestoneCreateRequest,
+    MilestonePatchRequestV1,
+    create_milestone,
+    edit_milestone_v1,
+    delete_milestone,
+    restore_milestone,
+    _milestone_answered,
+)
+
+
+def _record_writes(board: NativeBoard, one: str, kind: str, writes: _Writes) -> list[ApiRoute]:
+    """The create, edit, archive and restore routes of the resource at `one`, each answering its record as a `kind`."""
+
+    def answered(written: Accepted) -> BaseModel:
+        return writes.answered(board, str(written.key))
+
+    def created(request: Request) -> object:
+        return answered(writes.create(model_body(request, writes.create_body), board))
+
+    def edited(request: Request) -> object:
+        sent = model_body(request, writes.patch_body)
+        return answered(writes.edit(sent, request.path_params["id"], board))
+
+    def archived(request: Request) -> object:
+        return answered(writes.archive(request.path_params["id"], board))
+
+    def restored(request: Request) -> object:
+        return answered(writes.restore(request.path_params["id"], board))
+
+    noun, body = writes.noun, BODIES[kind]
+    return [
+        WriteRoute(
+            one.rpartition("/")[0],
+            ("POST",),
+            returned(kind, created, 201),
+            op=Op(f"Create a {noun}", body, writes.create_body, status=("201",), writer=True),
+        ),
+        WriteRoute(
+            f"{one}:undelete",
+            ("POST",),
+            returned(kind, restored),
+            op=Op(f"Restore an archived {noun}", body, writer=True),
+        ),
+        WriteRoute(
+            one,
+            ("PATCH",),
+            returned(kind, edited),
+            op=Op(f"Write the fields of a {noun} over its etag", body, writes.patch_body, writer=True),
+        ),
+        WriteRoute(
+            one,
+            ("DELETE",),
+            returned(kind, archived),
+            op=Op(f"Archive a {noun}", body, query=("reason",), writer=True),
+        ),
+    ]
+
+
 def _list(path: str, endpoint, kind: str, summary: str, extra: tuple = ()) -> ReadRoute:
     params = frozenset(RecordsRequestV1.model_fields) | ({"from"} if extra else frozenset())
     return ReadRoute(path, endpoint, params, op=Op(summary, BODIES[kind], extra=extra))
@@ -300,6 +410,10 @@ def _record(path: str, endpoint, kind: str, summary: str) -> ReadRoute:
 
 
 def routes(api: Api) -> list[ApiRoute]:
+    writes = [
+        *_record_writes(api.board, "/v1/docs/{id:path}", "v1_doc_written", _DOCS),
+        *_record_writes(api.board, "/v1/milestones/{id}", "v1_milestone", _MILESTONES),
+    ]
     stream = (
         "200",
         "text/event-stream",
@@ -310,6 +424,7 @@ def routes(api: Api) -> list[ApiRoute]:
     return [
         *_machine_writes(api),  # first: `{name}:undelete` would else read as a `{name}`
         *_policy_writes(api),
+        *writes,
         _list("/v1/docs", doc_list, "v1_docs", "A page of the docs a filter keeps"),
         _record("/v1/docs/{id:path}", doc_read, "v1_doc", "A doc by its id or key, an archived one's too"),
         _list("/v1/milestones", milestone_list, "v1_milestones", "A page of the milestones a filter keeps"),

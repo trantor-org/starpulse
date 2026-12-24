@@ -724,10 +724,10 @@ class NativeBoard:
         """Archive a doc."""
         return self._archive_doc(doc)
 
-    def restore_doc(self, doc: str, folder: str = "", /) -> Written:
+    def restore_doc(self, doc: str, folder: str | None = None, /) -> Written:
         """Return an archived doc's file, unchanged, to the board's docs under `folder` (a path of plain names under
-        `docs/`, `docs/` itself when blank); a doc with no archived file, one whose id is already open, or whose
-        destination file exists is refused."""
+        `docs/`, `docs/` itself when blank, the folder it was archived from when None); a doc with no archived file, one
+        whose id is already open, or whose destination file exists is refused."""
         return self._restore_doc(doc, folder)
 
     def move_doc(self, doc: str, folder: str, /) -> Written:
