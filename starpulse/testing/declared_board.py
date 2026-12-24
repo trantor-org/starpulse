@@ -10,14 +10,20 @@ import yaml
 from pydantic import BaseModel
 
 from starpulse.actor.adapters.inbound.task_actor import TaskActor, guards_of, moves_of
+from starpulse.actor.model.derivation import FACTS
+from starpulse.actor.model.lane_order import watched
 from starpulse.board.adapters.holder_idle import started
 from starpulse.board.adapters.lane_requests import LaneRequests
+from starpulse.board.model.bindings import policy_of, waits_of
 from starpulse.bridge.last_event import last_event_is
 from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.api.dto.requests import MilestoneCreateRequest
 from starpulse.event_log import latest
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
+from starpulse.machine_engine import load_machine
+from starpulse.machine_engine.model.snapshot import describe
+from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runtime.assembly import assemble, declared
 from starpulse.runtime.delivery_wiring import archiving, github_pulls
 from starpulse.runtime.placed import Placed
@@ -27,7 +33,7 @@ from starpulse.testing.policies import fresh_config, written
 from starpulse.views.application.commands.milestones import create_milestone
 from starpulse.views.application.commands.tasks import Onto, create_task, patch_task
 
-__all__ = ["DeclaredBoard", "declared_board"]
+__all__ = ["DeclaredBoard", "declared_board", "unread_watches"]
 
 _LOCAL = "127.0.0.1"
 _STATUSES = ["Ready", "Planned", "Waiting", "In Progress", "Review", "Needs attention", "Done"]  # lane-rule: scratch
@@ -74,6 +80,23 @@ class DeclaredBoard(NamedTuple):
     run_actor: Callable[..., TaskActor]
     milestone: Callable[[str], str]
     hold: Callable[[str, str], None]
+
+
+def unread_watches(
+    bindings: Sequence[Mapping[str, Any]], machine: Path, read_as_declared: set[tuple[str, str]]
+) -> list[tuple[str, str]]:
+    """The `(lane, fact)` watch rows of `bindings` that the task actor never reads on the board `machine`: an unknown
+    fact, or a row its own lane order already supplies, unless `read_as_declared` names it."""
+    watches = waits_of(policy_of(bindings))
+    loaded = load_machine(machine)
+    roles = StateRoles.of_machine(dataclasses.replace(loaded, waits=watches))
+    supplied = watched({}, roles, moves_of(describe(loaded.machine)))
+    return [
+        (lane, fact)
+        for lane, facts in watches.items()
+        for fact, event in facts.items()
+        if fact not in FACTS or (supplied.get(lane, {}).get(fact) == event and (lane, fact) not in read_as_declared)
+    ]
 
 
 def declared_board(base: Path, host: Path, bindings: Sequence[Mapping[str, Any]]) -> DeclaredBoard:
