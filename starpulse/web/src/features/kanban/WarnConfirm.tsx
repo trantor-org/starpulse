@@ -1,7 +1,7 @@
 // The warn-and-confirm box: an operator move that breaks lane rules lists each one, and writes only on Confirm.
 import { useEffect, useRef, useState } from "react";
-import { archiveKey } from "./archive";
 import { codeParts } from "./move";
+import { useBoxKeys } from "./ReasonConfirm";
 import type { RuleBreak } from "../../api";
 import type { KanbanTask } from "./kanbanModel";
 
@@ -36,18 +36,10 @@ export function WarnConfirm({ task, from, to, warnings, busy, refused, cancel, c
     watch?.observe(list);
     return () => watch?.disconnect();
   }, [warnings]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const action = archiveKey(event.key, event.ctrlKey, event.metaKey, busy);
-      if (!action || (action === "confirm" && refused)) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (action === "cancel") cancel();
-      else confirm();
-    };
-    addEventListener("keydown", onKey, true);
-    return () => removeEventListener("keydown", onKey, true);
-  });
+  useBoxKeys(
+    () => !busy && cancel(),
+    () => !busy && !refused && confirm(),
+  );
   return (
     <div id="efa" onClick={(event) => event.target === event.currentTarget && !busy && cancel()}>
       <div className="box" role="alertdialog" aria-label={`Move ${task.id} to ${to}`}>

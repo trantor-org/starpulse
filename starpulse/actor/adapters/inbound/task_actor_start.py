@@ -254,18 +254,27 @@ class StartMixin:
         of the move. Say whether the task moved."""
 
         with self._lock, nullcontext() if wake else lane_events.quieted():
-            sent_back = wake and self._feed.roles.has("review", source)
-            return self._write(
+            reviewed = self._feed.roles.has("review", source)
+            if reviewed:  # read as the entry is recorded: the send-back's work floor
+                self._memory.keep(name, sent_back=True)
+            moved = self._write(
                 name,
                 target,
                 "",
                 self._clock(),
                 source,
-                effects=[e for e in effects_of(self._feed.roles, source, "", target) if sent_back or e != TELL_HOLDER],
+                effects=[
+                    e
+                    for e in effects_of(self._feed.roles, source, "", target)
+                    if (wake and reviewed) or e != TELL_HOLDER
+                ],
                 event=event,
                 again=lambda: None,
                 raise_locked=True,
             )
+            if reviewed and not moved:
+                self._memory.keep(name, sent_back=None)
+            return moved
 
     def policy_start(self: TaskActor, name: str, prompt: str, holder: str = "") -> None:
         """A policy's `start_session` for `name`, whose dead `holder` the new session replaces. The ask is kept in the

@@ -10,6 +10,9 @@ status of a sample that leaves room for a task admission turned away. Each wake 
 2. while the switch is on and the clock is outside the quiet hours, `decide` ranks the Ready tasks and the loop starts the first admitted, then decides again over
    readings that carry that run's demand, until none is admitted.
 
+A pick whose start still waits keeps its run, listed nowhere and holding no capacity of its own, until it is sent or
+withdrawn.
+
 A run holds its capacity from its start until its task leaves In Progress, or, once the task was claimed, until it returns to a lane the loop admits from. While the harness has not yet seen its session
 active the loop adds its demand to the sampler's readings itself; once it is active the sampler counts it. The one wake
 a timer makes (`period`) only finishes runs.
@@ -196,6 +199,7 @@ class Loop:
         self._bucket = state
         self._state = SchedulerState(state)
         self._running: dict[str, _Run] = {}
+        self._queued: dict[str, _Run] = {}  # the picks whose start still waits: no session, so nothing counts them
         self._starts: dict[str, float] = {}
         self._kept: dict[str, Any] = {}
         self._parked: dict[str, _Run] = {}
@@ -283,6 +287,11 @@ class Loop:
         agent = agents.get(task)
         return agent is not None and agent["state"] == self._lane and not self._at_work(task, run, agents, now, waiting)
 
+    def _still_queued(self, task: str, run: _Run, row: Mapping[str, Any] | None, waiting: Container[str]) -> bool:
+        """Whether a run is a pick whose start still waits, its task's `row` still in the eligible lane."""
+        in_lane = row is not None and row["state"] == self._lane
+        return in_lane and run.handed and not run.claimed and task in waiting
+
     def _held_outside(self, waiting: Container[str]) -> set[str]:
         """The In Progress tasks `_running` does not hold that a session holds, idle on a wake or mid-turn: an idle session
         is still a resident process, so a stalled downstream fills the sessions cap instead of piling up In Progress. A
@@ -304,8 +313,7 @@ class Loop:
 
     def _spoken_for(self) -> int:
         """The slots no new pick may take, beside the sessions at work: one for each start waiting for a slot, which goes
-        first, and one for each live session on an eligible-lane task that no run holds. That last one is how a sent pick
-        counts until it is In Progress, since a pass drops the run of a pick still waiting."""
+        first, and one for each live session on an eligible-lane task that no run holds, as a park wake leaves."""
         waiting = self._waiting()
         starting = self._resident() - waiting.keys() - set(self._running)
         return sum(row["slot"] for row in waiting.values()) + len(starting)
@@ -596,11 +604,16 @@ class Loop:
             self._waiting() if inflight else frozenset[str]()
         )  # a fresh start reads no bucket the child may not reach
         for task, fields in inflight.items():
-            run = _run_from(fields)
-            if run is not None and (fields.get("stopped") or not self._gone(task, run, agents, now, waiting)):
-                (self._parked if fields.get("stopped") else self._running)[task] = run
+            if (run := _run_from(fields)) is None:
+                continue
+            if fields.get("stopped"):
+                self._parked[task] = run
+            elif self._still_queued(task, run, agents.get(task), waiting):
+                self._queued[task] = run
+            elif not self._gone(task, run, agents, now, waiting):
+                self._running[task] = run
         self._starts = self._state.starts()
-        names = sorted({*self._running, *self._parked})
+        names = sorted({*self._running, *self._queued, *self._parked})
         logger.info("StarPulse scheduler: restored %d in-flight: %s", len(names), ", ".join(names) or "none")
 
     def _remember(self) -> None:
@@ -612,7 +625,7 @@ class Loop:
         self._state.save_starts(self._starts)
         self._state.save_inflight(
             {
-                **{task: asdict(run) for task, run in self._running.items()},
+                **{task: asdict(run) for task, run in [*self._queued.items(), *self._running.items()]},
                 **{task: {**asdict(run), "stopped": True} for task, run in self._parked.items()},
             }
         )
@@ -658,8 +671,11 @@ class Loop:
 
     def _finish(self, now: float, agents: Mapping[str, Mapping[str, Any]]) -> None:
         """Record each run whose task has left the eligible lane and In Progress, or whose session stopped with the task
-        still there, and free its capacity."""
-        waiting = self._waiting() if self._running else frozenset[str]()
+        still there, and free its capacity. A pick whose start still waits is set aside until it is sent or withdrawn."""
+        waiting = self._waiting() if self._running or self._queued else frozenset[str]()
+        for task, run in list(self._queued.items()):
+            if not self._still_queued(task, run, agents.get(task), waiting):
+                self._running[task] = self._queued.pop(task)
         for task, run in list(self._running.items()):
             agent = agents.get(task)
             state = agent["state"] if agent else None
@@ -669,6 +685,9 @@ class Loop:
                 state = self._feed.roles.waiting
             if state not in (self._lane, self._working):
                 self._close(task, run, state or "closed", now)
+                continue
+            if self._still_queued(task, run, agent, waiting):
+                self._queued[task] = self._running.pop(task)
                 continue
             if self._gone(task, run, agents, now, waiting):
                 if not run.claimed:

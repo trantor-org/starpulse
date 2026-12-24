@@ -156,6 +156,78 @@ describe("the warn-and-confirm box from the task view's Move to", () => {
     expect(post).not.toHaveBeenCalled();
     expect(document.querySelector("[role=dialog]")).not.toBeNull();
   });
+
+  const key = async (name: string, init: KeyboardEventInit = {}) => {
+    act(() => {
+      const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init });
+      (document.activeElement ?? document.body).dispatchEvent(event);
+    });
+    await settle();
+  };
+  const notes = () => document.querySelector<HTMLTextAreaElement>(".sec.on textarea");
+  const saves = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "PATCH");
+  const moveWithNotesOpen = async () => {
+    act(() => host.querySelector<HTMLElement>('#cols .card[data-id="TASK-1"]')!.click());
+    await settle();
+    act(() => document.querySelector<HTMLElement>('button.pen[aria-label="Edit notes"]')!.click());
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(notes(), "half a note");
+      notes()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => document.querySelector<HTMLElement>('.mvmenu [role="menuitem"].warn')!.click());
+  };
+
+  it("keeps Escape and Ctrl+Enter from the open editor while the move is in flight", async () => {
+    post.mockReturnValueOnce(new Promise(() => {}));
+    await moveWithNotesOpen();
+    press("Confirm");
+
+    await key("Escape");
+    await key("Enter", { ctrlKey: true });
+
+    expect(notes()?.value).toBe("half a note");
+    expect(box()).not.toBeNull();
+    expect(post).toHaveBeenCalledOnce();
+    expect(saves()).toEqual([]);
+  });
+
+  it("keeps Ctrl+Enter and Escape from the open editor after a refusal", async () => {
+    post.mockResolvedValueOnce({ ok: false, reason: "changed", skill: "" });
+    await moveWithNotesOpen();
+    press("Confirm");
+    await settle();
+
+    await key("Enter", { ctrlKey: true });
+    expect(notes()?.value).toBe("half a note");
+    expect(saves()).toEqual([]);
+    await key("Escape");
+
+    expect(box()).toBeNull();
+    expect(notes()?.value).toBe("half a note");
+  });
+
+  it("steps Tab onto a rules list long enough to scroll", async () => {
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(500);
+    await moveWithNotesOpen();
+
+    await key("Tab", { shiftKey: true });
+
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Broken rules");
+    vi.restoreAllMocks();
+  });
+
+  it("keeps Tab and Shift+Tab inside the box", async () => {
+    await moveWithNotesOpen();
+    const focused = () => (box()!.contains(document.activeElement) ? document.activeElement!.textContent : "outside");
+
+    await key("Tab");
+    expect(focused()).toBe("Confirm");
+    await key("Tab");
+    expect(focused()).toBe("Cancel");
+    await key("Tab", { shiftKey: true });
+    expect(focused()).toBe("Confirm");
+  });
 });
 
 describe("a board whose streamed moves leave the guards unjudged", () => {
