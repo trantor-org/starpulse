@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_DRAWN } from "./shared/boardMark";
+import { detailOf, wholeOf } from "./tests/taskViewFixtures";
 
 // the renderer needs a browser's 2D context, and the feed opens a stream; these record how the page started them
 const made = vi.hoisted(() => ({ calls: [] as unknown[][], spy: {} as Record<string, ReturnType<typeof vi.fn>> }));
@@ -106,7 +107,7 @@ describe("the page's boot", () => {
     boot(vi.fn());
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(asked.filter((url) => url.startsWith("/api/tasks/"))).toEqual([]);
+    expect(asked.filter((url) => url.startsWith("/api/v1/tasks/"))).toEqual([]);
   });
 
   it("reads the record of a task the address names at boot, before the board's snapshot or any React fetch", async () => {
@@ -124,7 +125,7 @@ describe("the page's boot", () => {
     const held = boot(vi.fn());
 
     expect(feeds.calls).toHaveLength(1);
-    expect(asked).toEqual(["/api/admin", "/api/tasks/TASK-9/record"]);
+    expect(asked).toEqual(["/api/admin", "/api/v1/tasks/TASK-9/record"]);
     expect(held.records.fresh("TASK-9")).toBeDefined();
   });
 
@@ -134,13 +135,13 @@ describe("the page's boot", () => {
     vi.stubGlobal("fetch", fetched);
     vi.stubGlobal("__earlyRecord", {
       id: "TASK-9",
-      read: Promise.resolve(new Response(JSON.stringify({ task: { title: "early" }, rows: [] }))),
+      read: Promise.resolve(new Response(JSON.stringify(wholeOf(detailOf({ title: "early" }))))),
     });
     const { boot } = await import("./boot");
 
     const held = boot(vi.fn());
 
-    expect(await held.records.fresh("TASK-9")!.read).toEqual({ task: { title: "early" }, rows: [] });
+    expect(await held.records.fresh("TASK-9")!.read).toMatchObject({ task: { title: "early" }, rows: [] });
     expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/admin"]);
   });
 

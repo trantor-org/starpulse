@@ -54,7 +54,7 @@ const settle = () =>
   });
 const hover = (el: HTMLElement) => act(() => void el.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
 
-/** A Task's Detail as GET /api/tasks/{id} answers it. */
+/** A Task's Detail as the page holds it. */
 const detailOf = (over: object = {}) => flatDetail(record, { planRevisions: 2, ...over });
 
 /** The task's rows as its record read answers them: each machine's row with its whole trail. */
@@ -71,7 +71,7 @@ const ROWS = [
 
 /** What a request asks for: `record TASK-N` for a task's whole record, else its URL. */
 const asked = (url: string): string => {
-  const id = /^\/api\/tasks\/([^/?]+)\/record$/.exec(url)?.[1];
+  const id = /^\/api\/v1\/tasks\/([^/?]+)\/record$/.exec(url)?.[1];
   return id ? `record ${id}` : url;
 };
 const reply = (body: object) => ({ ok: true, status: 200, json: async () => body });
@@ -186,7 +186,7 @@ describe("opening a task's modal", () => {
     act(() => cardOf("TASK-3").click());
     await settle();
 
-    expect(urls).toEqual(["/api/tasks/TASK-3/record"]);
+    expect(urls).toEqual(["/api/v1/tasks/TASK-3/record"]);
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
     for (const text of ["revised 2×", "RED_PROVEN", "The milestone", "The spec", "A guide"])
       expect(dialog()?.textContent).toContain(text);
@@ -201,7 +201,7 @@ describe("opening a task's modal", () => {
         return recordReply;
       }),
     );
-    const taskReads = () => urls.filter((url) => url.startsWith("/api/tasks/"));
+    const taskReads = () => urls.filter((url) => url.startsWith("/api/v1/tasks/"));
     const moves = new MoveStore(async () => ({ ok: true }) as never, undefined, fetchStanding);
     act(() =>
       root.render(

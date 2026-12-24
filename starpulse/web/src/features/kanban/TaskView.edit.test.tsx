@@ -3,7 +3,8 @@ import { act, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskView } from "./TaskView";
-import { props, stubWrites } from "../../tests/taskViewFixtures";
+import { detailOf, props, record, stubWrites } from "../../tests/taskViewFixtures";
+import { v1Detail } from "../../tests/v1Answers";
 import { mount } from "../../tests/mount";
 
 describe("editing one section at a time", () => {
@@ -343,7 +344,7 @@ describe("editing one section at a time", () => {
   it("label refused: the board's refusal text draws under Add label, not in the banner", async () => {
     const fetcher = vi.fn<typeof fetch>(
       async () =>
-        new Response(JSON.stringify({ error: 'label "audit" is not on the board\'s list', skill: "" }), {
+        new Response(JSON.stringify({ error: { message: 'label "audit" is not on the board\'s list' } }), {
           status: 409,
         }),
     );
@@ -359,6 +360,35 @@ describe("editing one section at a time", () => {
     expect(q(host, ".fv.chips")?.className).toContain("bad");
     typeLabel(host, "audit-2");
     expect(q(host, ".rule.err")).toBeNull();
+  });
+
+  it("reads the task again on a stale edit, so the next save keeps the draft and writes over the task as it is now", async () => {
+    const writes: { etag?: string; changes: object }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method !== "PATCH")
+        return url.startsWith("/api/v1/tasks/")
+          ? new Response(JSON.stringify(v1Detail(detailOf({ ...record, title: "Theirs" }, { etag: "e2" }))))
+          : new Response("{}", { status: 404 });
+      writes.push(JSON.parse(String(init.body)));
+      return writes.length > 1
+        ? new Response(JSON.stringify({ etag: "e3" }))
+        : new Response(JSON.stringify({ error: { message: "stale", details: [{ reason: "STALE_EDIT" }] } }), {
+            status: 409,
+          });
+    });
+    const host = taskView({ record: { ...record, etag: "e1" } });
+
+    click(pen(host, "description"));
+    type(q(host, '.sec.on textarea[aria-label="Description"]'), "mine");
+    await key("Enter", { ctrlKey: true });
+    await vi.waitFor(() => expect(host.textContent).toContain("changed since it was opened"));
+    await key("Enter", { ctrlKey: true });
+
+    expect(writes).toMatchObject([
+      { etag: "e1", changes: { description: "mine" } },
+      { etag: "e2", changes: { description: "mine" } },
+    ]);
+    expect(Object.keys(writes[1]!.changes)).toEqual(["description"]);
   });
 
   it("label refused: Enter adds a valid label as a chip and clears the input", () => {

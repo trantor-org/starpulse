@@ -1,5 +1,6 @@
 // Freezing a task from the task view: the one request the task actor acts on, whose snapshot then draws the freeze.
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
+import { refusalOf } from "../../api/refusal";
 
 export type FreezeResult = { ok: true } | { ok: false; reason: string };
 
@@ -12,7 +13,7 @@ export async function postFreeze(
   const changes = { frozen: reason === null ? null : { reason } };
   let response: Response;
   try {
-    response = await fetcher(`/api/tasks/${encodeURIComponent(task)}`, {
+    response = await fetcher(`/api/v1/tasks/${encodeURIComponent(task)}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ changes, actor: PAGE_ACTOR }),
@@ -21,6 +22,6 @@ export async function postFreeze(
     return { ok: false, reason: "The task writer could not be reached; the freeze did not change." };
   }
   if (response.ok) return { ok: true };
-  const body = (await response.json().catch(() => ({}))) as { error?: string };
-  return { ok: false, reason: body.error ?? `The task writer answered ${response.status}; the freeze did not change.` };
+  const { message } = await refusalOf(response);
+  return { ok: false, reason: message ?? `The task writer answered ${response.status}; the freeze did not change.` };
 }

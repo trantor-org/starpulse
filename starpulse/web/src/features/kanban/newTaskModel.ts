@@ -1,5 +1,6 @@
 // Creating a task from the Kanban toolbar: the form's draft, the one request it sends, what the form holds after it, and its keys.
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
+import { refusalOf } from "../../api/refusal";
 
 /** The New task form as typed: labels and dependencies stay comma-separated text until the create, so a comma can be typed. */
 export interface NewTaskDraft {
@@ -120,7 +121,7 @@ export function refusedField(reason: string | null): keyof NewTaskDraft | null {
 /** The draft names at least one nonblank acceptance criterion, which the board requires of every task. */
 export const hasCriterion = (draft: NewTaskDraft) => draft.acceptanceCriteria.some((v) => v.trim());
 
-/** `POST /api/tasks`'s body: the trimmed title, the page's actor, the description the fields write and every other field the draft filled, lists split and blank criteria dropped. */
+/** `POST /api/v1/tasks`'s body: the trimmed title, the page's actor, the description the fields write and every other field the draft filled, lists split and blank criteria dropped. */
 export function createBody(draft: NewTaskDraft): Record<string, unknown> {
   const body: Record<string, unknown> = {
     description: descriptionBody(draft),
@@ -145,7 +146,7 @@ export function createBody(draft: NewTaskDraft): Record<string, unknown> {
 export async function postCreate(draft: NewTaskDraft, fetcher: typeof apiFetch = apiFetch): Promise<CreateResult> {
   let response: Response;
   try {
-    response = await fetcher("/api/tasks", {
+    response = await fetcher("/api/v1/tasks", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(createBody(draft)),
@@ -153,12 +154,15 @@ export async function postCreate(draft: NewTaskDraft, fetcher: typeof apiFetch =
   } catch {
     return { ok: false, reason: "The task writer could not be reached; the task was not created.", skill: "" };
   }
-  const body = (await response.json().catch(() => ({}))) as { task?: string; error?: string; skill?: string };
-  if (response.ok && body.task) return { ok: true, task: body.task };
+  if (response.ok) {
+    const made = (await response.json().catch(() => null)) as { key?: string } | null;
+    if (made?.key) return { ok: true, task: made.key };
+  }
+  const { message, skill } = response.ok ? { message: null, skill: "" } : await refusalOf(response);
   return {
     ok: false,
-    reason: body.error ?? `The task writer answered ${response.status}; the task was not created.`,
-    skill: body.skill ?? "",
+    reason: message ?? `The task writer answered ${response.status}; the task was not created.`,
+    skill,
   };
 }
 

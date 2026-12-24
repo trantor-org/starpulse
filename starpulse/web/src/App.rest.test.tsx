@@ -25,14 +25,15 @@ const STATUS = {
 };
 /** The Kanban's list and detail reads of an empty board, which the feed reads whatever view the page shows. */
 const EMPTY: Record<string, unknown> = {
-  "/api/board": { taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, views: {} },
-  "/api/tasks?limit=250": { position: 7, items: [], next: null },
-  "/api/tasks?completeTime=&limit=250": { position: 7, items: [], next: null },
+  "/api/v1/board": { taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, views: {} },
+  "/api/v1/milestones?pageSize=250": { milestones: [], nextPageToken: "" },
+  "/api/v1/tasks?pageSize=250": { position: 7, tasks: [], nextPageToken: "" },
+  "/api/v1/tasks?pageSize=250&filter=": { position: 7, tasks: [], nextPageToken: "" },
   "/api/v1/machines?view=FULL&pageSize=25": {
     machines: [{ name: "board", states: [], transitions: [], children: [], parents: [] }],
     nextPageToken: "",
   },
-  "/api/sessions": { position: 7, items: [] },
+  "/api/v1/sessions?pageSize=250": { position: 7, sessions: [], nextPageToken: "" },
   "/api/machines/-/rows?open=true": { position: 7, items: [] },
 };
 const HEALTH = {
@@ -100,9 +101,9 @@ describe("the Admin page's scheduler and health", () => {
       vi.fn(async (url: string) => {
         asked.push(String(url));
         if (url === "/api/health") return health.response;
-        const read = url.replace(/completeTime=[^&]*/, "completeTime="); // the day's instant differs by run
+        const read = url.replace(/filter=.*/, "filter="); // the day's instant differs by run
         if (read in EMPTY) return Response.json(EMPTY[read]);
-        if (url === "/api/stream?from=7" || url === "/api/stream?from=7&sessions=true") return one.response;
+        if (url === "/api/v1/stream?from=7&sessions=true") return one.response;
         if (url === "/api/scheduler?from=1") return scheduler.response;
         if (url === "/api/scheduler") return new Response(JSON.stringify({ position: 1, status: STATUS }));
         return new Response("{}", { status: 503 });
@@ -122,7 +123,7 @@ describe("the Admin page's scheduler and health", () => {
     );
     await vi.waitFor(() => expect(asked).toContain("/api/scheduler?from=1"));
     // the health stream until the Board is drawn, then the page's one stream
-    await vi.waitFor(() => expect(asked.some((url) => url.startsWith("/api/stream?"))).toBe(true));
+    await vi.waitFor(() => expect(asked.some((url) => url.startsWith("/api/v1/stream?"))).toBe(true));
     one.send({ health: HEALTH });
     one.send({ health: { ...HEALTH, build: "b2" } });
     await vi.waitFor(() => expect(pageBuild.outdated()).toBe(true));

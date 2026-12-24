@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { lensStates, progressRead, starRead } from "./starReads";
-import { kanbanReads, type Ask } from "./kanbanReads";
+import { kanbanReads } from "./kanbanReads";
+import type { Ask } from "./v1";
 import type { RawTask } from ".";
 
 const step = (state: string, event: string) => ({ state, event });

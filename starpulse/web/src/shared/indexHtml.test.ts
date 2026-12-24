@@ -46,9 +46,10 @@ describe("index.html's first paint", () => {
 });
 
 const LISTS = (since: string) => [
-  "/api/board",
-  "/api/tasks?limit=250",
-  `/api/tasks?completeTime=${since}&limit=250`,
+  "/api/v1/board",
+  "/api/v1/milestones?pageSize=250",
+  "/api/v1/tasks?pageSize=250",
+  `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
   "/api/v1/machines?view=FULL&pageSize=25",
 ];
 /** The Star Map's list reads, the one of every machine definition among them. */
@@ -104,9 +105,9 @@ describe("index.html's early reads", () => {
 
   it("asks for the Kanban's list reads while the bundle loads, and holds each under its URL for the stream", async () => {
     const { win, asked } = start("?view=kanban");
-    const read = await win.__earlyRead!.urls!["/api/board"];
+    const read = await win.__earlyRead!.urls!["/api/v1/board"];
 
-    expect([win.__earlyRead!.name, read.ok, await read.json()]).toEqual(["kanban", true, "read /api/board"]);
+    expect([win.__earlyRead!.name, read.ok, await read.json()]).toEqual(["kanban", true, "read /api/v1/board"]);
     expect(Object.keys(win.__earlyRead!.urls!)).toEqual(LISTS(win.__earlyRead!.since!));
     expect(asked).toEqual(LISTS(win.__earlyRead!.since!).map((url) => ({ url })));
   });
@@ -168,11 +169,11 @@ describe("index.html's early reads", () => {
   it.each([
     ["the address names Clusters", "?view=clusters", {}],
     ["the Admin opens on Clusters", "", { opensOn: "clusters" }],
-  ])("reads the Kanban's lists, which the Clusters feed takes over, when %s", (_, search, where) => {
+  ])("reads the Kanban's lists beside the Clusters view's first page when %s", (_, search, where) => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe("kanban");
-    expect(asked.map((a) => a.url).sort()).toEqual([...LISTS(win.__earlyRead!.since!)].sort()); // the first page once, shared with the Clusters view
+    expect(asked.map((a) => a.url).sort()).toEqual(["/api/tasks?limit=250", ...LISTS(win.__earlyRead!.since!)].sort());
   });
 
   it("asks for the Clusters view's first page of tasks while the bundle loads, parsed as it ends, on a desktop alone", async () => {
@@ -187,7 +188,7 @@ describe("index.html's early reads", () => {
     ]);
   });
 
-  it("asks for each next page of the Clusters view's list as the one before names it, held for the view and the stream alike", async () => {
+  it("asks for each next page of the Clusters view's list as the one before names it, held for the view alone", async () => {
     const bodies: Record<string, unknown> = {
       "/api/tasks?limit=250": { next: "TASK 2" },
       "/api/tasks?limit=250&cursor=TASK%202": { next: null },
@@ -209,7 +210,7 @@ describe("index.html's early reads", () => {
     const second = "/api/tasks?limit=250&cursor=TASK%202";
     expect(Object.keys(win.__earlyList!)).toEqual(["/api/tasks?limit=250", second]);
     expect(asked.filter((url) => url === second)).toEqual([second]);
-    expect(win.__earlyRead!.urls[second]).toBe(win.__earlyList![second]);
+    expect(win.__earlyRead!.urls[second]).toBeUndefined(); // no stream asks the old list
   });
 
   it("starts no early read of a page the server did not fill, such as the development server's", () => {
@@ -222,9 +223,9 @@ describe("index.html's early reads", () => {
   it("asks for the record of the task the address names as well, and holds the answer for the boot", async () => {
     const { win, asked } = start("?view=kanban&task=TASK-9");
 
-    expect(asked.filter((a) => a.url.startsWith("/api/tasks/"))).toEqual([{ url: "/api/tasks/TASK-9/record" }]);
+    expect(asked.filter((a) => a.url.startsWith("/api/v1/tasks/"))).toEqual([{ url: "/api/v1/tasks/TASK-9/record" }]);
     const held = (await win.__earlyRecord!.read) as { json: () => Promise<unknown> };
-    expect([win.__earlyRecord?.id, await held.json()]).toEqual(["TASK-9", "read /api/tasks/TASK-9/record"]);
+    expect([win.__earlyRecord?.id, await held.json()]).toEqual(["TASK-9", "read /api/v1/tasks/TASK-9/record"]);
   });
 
   it("asks for no record when the address names no task", () => {

@@ -32,6 +32,7 @@ import {
   type TaskRecord,
 } from "./taskViewModel";
 import { detailOf } from "../../tests/taskViewFixtures";
+import { v1Detail } from "../../tests/v1Answers";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 
 const record = {
@@ -163,19 +164,19 @@ describe("taskActivity", () => {
 });
 
 describe("fetching a task's Detail", () => {
-  it("asks GET /api/tasks/{id} and returns the Detail, and from it the record, the server sends", async () => {
+  it("asks GET /api/v1/tasks/{id} and returns the Detail, and from it the record, the server sends", async () => {
     const detail = detailOf(record, { planRevisions: 2 });
     const asked: [string, RequestInit | undefined][] = [];
     const fetcher = async (url: string, init?: RequestInit) => {
       asked.push([url, init]);
-      return new Response(JSON.stringify(detail));
+      return new Response(JSON.stringify(v1Detail(detail)));
     };
 
     expect(await fetchDetail("TASK-2712", fetcher)).toEqual(detail);
     expect(await fetchRecord("TASK-2712", fetcher)).toEqual(recordOf(detail));
     // the view draws no priority, so the Detail holds none
     expect(recordOf(detail)).toMatchObject({ ...record, priority: "" });
-    expect(asked.map(([url]) => url)).toEqual(["/api/tasks/TASK-2712", "/api/tasks/TASK-2712"]);
+    expect(asked.map(([url]) => url)).toEqual(["/api/v1/tasks/TASK-2712", "/api/v1/tasks/TASK-2712"]);
     expect(asked.map(([, init]) => init?.method)).toEqual([undefined, undefined]);
   });
 
@@ -249,22 +250,22 @@ describe("records read ahead", () => {
 });
 
 describe("postComment", () => {
-  it("posts the comment on the edit endpoint naming the title as it stands, changing no field", async () => {
+  it("posts the comment on the edit endpoint with no etag, changing no field", async () => {
     let sent: { url: string; body: unknown } | undefined;
-    const ok = await postComment("TASK-1", record as TaskRecord, "  looks good  ", async (url, init) => {
+    const ok = await postComment("TASK-1", "  looks good  ", async (url, init) => {
       sent = { url, body: JSON.parse(String(init?.body)) };
       return new Response("{}");
     });
 
     expect(ok).toBe(true);
-    expect(sent?.url).toBe("/api/tasks/TASK-1");
-    expect(sent?.body).toMatchObject({ base: { title: "T" }, changes: { title: "T" }, comment: "looks good" });
+    expect(sent?.url).toBe("/api/v1/tasks/TASK-1");
+    expect(sent?.body).toEqual({ comment: "looks good", actor: "operator" });
   });
 
   it("reports a refused or unreachable write as not posted", async () => {
-    expect(await postComment("TASK-1", record as TaskRecord, "x", reply(409, { error: "stale" }))).toBe(false);
+    expect(await postComment("TASK-1", "x", reply(409, { error: { message: "stale" } }))).toBe(false);
     expect(
-      await postComment("TASK-1", record as TaskRecord, "x", async () => {
+      await postComment("TASK-1", "x", async () => {
         throw new Error("offline");
       }),
     ).toBe(false);
@@ -287,66 +288,84 @@ describe("saving an edited task", () => {
     expect(sent).toEqual([{ plan: "1. build\n2. ship", planReason: "scope grew" }, { title: "New" }]);
   });
 
-  it("saves a picked model and effort as the two fields, and names a stale one by its own", async () => {
-    const fetcher = vi.fn(
-      async () => new Response(JSON.stringify({ error: "changed", stale: ["effort"] }), { status: 409 }),
+  /** A writer that refuses a stale edit, over a task read again as `now`. */
+  const staleOver = (now: TaskRecord) =>
+    vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === "PATCH"
+        ? new Response(JSON.stringify({ error: { message: "changed: etag", details: [{ reason: "STALE_EDIT" }] } }), {
+            status: 409,
+          })
+        : new Response(JSON.stringify(v1Detail(detailOf(now, { etag: "e2" })))),
     );
+
+  it("reads the task again on a stale edit as the board's lanes draw it", async () => {
+    const done = detailOf(base, {
+      etag: "e2",
+      state: LIFECYCLE_ROLES.done!,
+      startCriteria: [{ id: "c1", kind: "check", subject: "the spec is published" }],
+    });
+    const fetcher = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === "PATCH"
+        ? new Response(JSON.stringify({ error: { details: [{ reason: "STALE_EDIT" }] } }), { status: 409 })
+        : new Response(JSON.stringify(v1Detail(done))),
+    );
+
+    const result = await saveTask("TASK-9", base, { ...base, title: "New" }, {}, fetcher, "", LIFECYCLE_ROLES);
+
+    expect(result).toMatchObject({ ok: false, fresh: { start_criteria: [] } });
+  });
+
+  it("saves a picked model and effort as the two fields, and names a stale one by its own", async () => {
+    const fetcher = staleOver({ ...base, model: null, effort: "high" });
 
     const result = await saveTask(
       "TASK-9",
-      { ...base, model: null, effort: null },
+      { ...base, model: null, effort: null, etag: "e1" },
       { ...base, model: "deep", effort: "low" },
       {},
       fetcher,
     );
 
     const sent = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body));
-    expect([sent.base, sent.changes]).toEqual([
-      { model: null, effort: null },
-      { model: "deep", effort: "low" },
-    ]);
-    expect(result).toMatchObject({ ok: false, fields: ["effort"] });
+    expect([sent.etag, sent.changes]).toEqual(["e1", { model: "deep", effort: "low" }]);
+    expect(result).toMatchObject({ ok: false, fields: ["effort"], fresh: { effort: "high", etag: "e2" } });
   });
 
-  it("posts only changed fields and the matching base values in one request", async () => {
+  it("posts only changed fields and the etag in one request, and holds the etag it answers", async () => {
     const draft = { ...base, title: "New title", labels: ["ui", "needs-review"] };
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ task: "TASK-9", changed: ["title", "labels"] })));
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ key: "TASK-9", etag: "e2" })));
 
-    const result = await saveTask("TASK-9", base, draft, {}, fetcher);
+    const result = await saveTask("TASK-9", { ...base, etag: "e1" }, draft, {}, fetcher);
 
     expect(fetcher).toHaveBeenCalledOnce();
-    expect(fetcher).toHaveBeenCalledWith("/api/tasks/TASK-9", {
+    expect(fetcher).toHaveBeenCalledWith("/api/v1/tasks/TASK-9", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        base: { title: "T", labels: ["needs-review"] },
+        etag: "e1",
         changes: { title: "New title", labels: ["ui", "needs-review"] },
         comment: "",
         actor: "operator",
       }),
     });
-    expect(result).toMatchObject({ ok: true, changed: ["title", "labels"], record: draft });
+    expect(result).toMatchObject({ ok: true, changed: ["title", "labels"], record: { ...draft, etag: "e2" } });
     expect(changedFields(base, draft).fields).toEqual(["title", "labels"]);
   });
 
   it("retains the draft and marks refused fields on a stale or writer refusal", async () => {
     const draft = { ...base, title: "Mine", notes: "my note" };
-    const stale = await saveTask(
-      "TASK-9",
-      base,
-      draft,
-      {},
-      reply(409, { error: "changed elsewhere", stale: ["title"] }),
-    );
-    const refused = await saveTask(
-      "TASK-9",
-      base,
-      draft,
-      {},
-      reply(409, { error: "run the gate", skill: "authoring-docs" }),
-    );
+    const stale = await saveTask("TASK-9", base, draft, {}, staleOver({ ...base, title: "Theirs" }));
+    const gate = { message: "run the gate", details: [{ metadata: { skill: "authoring-docs" } }] };
+    const refused = await saveTask("TASK-9", base, draft, {}, reply(409, { error: gate }));
 
-    expect(stale).toEqual({ ok: false, reason: "changed elsewhere", skill: "", fields: ["title"], record: draft });
+    expect(stale).toMatchObject({
+      ok: false,
+      reason: "TASK-9 changed since it was opened: title",
+      skill: "",
+      fields: ["title"],
+      record: draft,
+      fresh: { title: "Theirs" },
+    });
     expect(refused).toEqual({
       ok: false,
       reason: "run the gate",
@@ -393,7 +412,7 @@ describe("saving one section", () => {
     const result = await saveSection("TASK-9", "description", base, draft, {}, fetcher);
 
     expect(fetcher).toHaveBeenCalledOnce();
-    expect(sent(fetcher)).toMatchObject({ base: { description: "d" }, changes: { description: "new text" } });
+    expect(sent(fetcher)).toMatchObject({ changes: { description: "new text" } });
     expect(Object.keys(sent(fetcher).changes)).toEqual(["description"]);
     expect(result).toMatchObject({ ok: true, changed: ["description"] });
   });
@@ -621,7 +640,7 @@ describe("a task's rows read over those the stream held", () => {
 });
 
 describe("a task's machine rows", () => {
-  it("are read from GET /api/tasks/{id}/rows without the board's, each with its trail, and are null when that read fails", async () => {
+  it("are read from GET /api/v1/tasks/{id}/rows without the board's, each with its trail, and are null when that read fails", async () => {
     const asked: string[] = [];
     const trail = [{ state: "s", event: "E", at: 1 }];
     const items = [
@@ -630,11 +649,11 @@ describe("a task's machine rows", () => {
     ];
     const fetcher = async (url: string) => {
       asked.push(url);
-      return new Response(JSON.stringify({ position: 1, items }));
+      return new Response(JSON.stringify({ position: 1, rows: items, nextPageToken: "" }));
     };
 
     expect(await fetchRows("TASK-1", fetcher)).toEqual([{ machine: "ci", state: "s", steps: 1, at: 1, trail }]);
-    expect(asked).toEqual(["/api/tasks/TASK-1/rows"]);
+    expect(asked).toEqual(["/api/v1/tasks/TASK-1/rows?pageSize=250"]);
     expect(await fetchRows("TASK-1", async () => new Response("no", { status: 500 }))).toBeNull();
     expect(
       await fetchRows("TASK-1", async () => {
@@ -686,9 +705,9 @@ describe("the record a Detail holds", () => {
 
   it("names each dependency as the card does, a criterion with its number, and none for a wait on the operator", () => {
     const dependencies = [
-      { kind: "TASK" as const, task: { id: "TASK-2", key: "TASK-2" }, criterion: 3 },
-      { kind: "INCIDENT" as const, task: { id: "TASK-7", key: "TASK-7" }, source: "incident.ci.x" },
-      { kind: "OPERATOR" as const, task: null },
+      { kind: "TASK" as const, task: { key: "TASK-2" }, criterion: 3, source: null },
+      { kind: "INCIDENT" as const, task: { key: "TASK-7" }, criterion: null, source: "incident.ci.x" },
+      { kind: "OPERATOR" as const, task: null, criterion: null, source: null },
     ];
 
     expect(recordOf({ ...detail, dependencies }).dependencies).toEqual(["TASK-2#3", "TASK-7"]);
@@ -804,11 +823,11 @@ describe("fetchWhole", () => {
 
     const whole = await fetchWhole("TASK-1", (async (url: string) => {
       asked.push(url);
-      return new Response(JSON.stringify({ rows, spend: null }));
+      return new Response(JSON.stringify({ task: v1Detail(detailOf({})), rows, spend: null }));
     }) as never);
 
-    expect(asked).toEqual(["/api/tasks/TASK-1/record"]);
-    expect(whole).toEqual({
+    expect(asked).toEqual(["/api/v1/tasks/TASK-1/record"]);
+    expect(whole).toMatchObject({
       spend: null,
       rows: [
         { machine: "build", state: "green", at: 50, trail: [] },

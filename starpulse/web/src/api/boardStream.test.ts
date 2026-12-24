@@ -4,6 +4,7 @@ import { READ_TIMEOUT_MS } from "./jobs";
 import { openStream } from "./stream";
 import type { Snapshot } from ".";
 import { jobsData } from "../tests/jobsFixtures";
+import { v1Change, v1Milestones, v1Session, v1Tasks } from "../tests/v1Answers";
 
 // @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
 import { readFileSync } from "node:fs";
@@ -173,19 +174,30 @@ const summary = ({ milestone, prs, ...t }: ReturnType<typeof task>) => ({
   rel: { pull_requests: prs },
 });
 
+const milestoneOf = (t: { milestone?: { key: string } | string | null }) =>
+  typeof t.milestone === "string" ? t.milestone : t.milestone?.key;
+
 /** What a list or detail read at `url` answers over the same tasks; undefined for any other URL. */
 function listed(url: string, { tasks, board }: typeof READ): Response | undefined {
   const page = (items: object[]) => Response.json({ position: tasks.position, items, next: null });
   const [path, query = ""] = url.split("?");
-  if (path === "/api/board") return Response.json({ taskPrefix: board.taskPrefix, roles: board.roles, views: {} });
-  if (path === "/api/tasks" && /^completeTime=/.test(query))
-    return page(
-      (tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => ({
-        ...summary({ ...task(done.id, "done"), ...done, entered: at }),
-        updatedAt: at,
-        completeTime: at,
-      })),
-    );
+  if (path === "/api/board" || path === "/api/v1/board")
+    return Response.json({ taskPrefix: board.taskPrefix, roles: board.roles, views: {} });
+  const finished = () =>
+    (tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => ({
+      ...summary({ ...task(done.id, "done"), ...done, entered: at }),
+      updatedAt: at,
+      completeTime: at,
+    }));
+  if (path === "/api/v1/tasks")
+    return Response.json(v1Tasks(tasks.position, query.includes("filter=") ? finished() : tasks.items.map(summary)));
+  if (path === "/api/v1/milestones") {
+    const named = [...decodeURIComponent(query).matchAll(/id = "([^"]+)"/g)].map((m) => m[1]);
+    const held = [...tasks.items, ...(tasks.settled as typeof tasks.items)].map(milestoneOf);
+    return Response.json(v1Milestones(named.length ? named : held));
+  }
+  if (path === "/api/v1/sessions") return Response.json({ sessions: [], nextPageToken: "", position: tasks.position });
+  if (path === "/api/tasks" && /^completeTime=/.test(query)) return page(finished());
   if (path === "/api/tasks" && query.startsWith("archiveTime=")) {
     // as the server answers: the Archived Tasks and every Done one that left the board
     const gone = [
@@ -195,8 +207,6 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
     return page(gone.map((t) => ({ ...summary(t), archiveTime: Date.now() / 1000 })));
   }
   if (path === "/api/tasks" && query === "limit=250") return page(tasks.items.map(summary));
-  if (path === "/api/milestones") return Response.json({ items: [], total: 0 });
-  if (url === "/api/sessions") return page([]);
   /** A machine's record, as both the list and the read by name answer it. */
   const definition = (name: string) => {
     const machine = board.machines.find((m) => m.name === name) as (typeof MACHINE & { record?: object }) | undefined;
@@ -257,13 +267,15 @@ function server(read: typeof READ = READ) {
   const operations: string[] = [];
   let rest = false; // whether the open tasks stream is GET /api/stream, whose events each hold a health, a task or a session
   let combined: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let versioned = false; // whether that stream is v1's
   const post = async (url: string, init?: RequestInit) => {
     if (control.down) throw new Error("unreachable");
     const body =
       url === "/graphql" ? (JSON.parse(String(init?.body)) as { query: string; operationName?: string }) : null;
     if (body?.operationName) operations.push(body.operationName);
     // a view's document holds its query and its subscription both: the operation it names says which one runs
-    const events = url.startsWith("/api/stream?");
+    const events = url.startsWith("/api/stream?") || url.startsWith("/api/v1/stream?");
+    if (events) versioned = url.startsWith("/api/v1/");
     const jobsEvents = url.startsWith("/api/jobs?from=");
     const field =
       url === "/api/health"
@@ -278,7 +290,7 @@ function server(read: typeof READ = READ) {
                 : undefined
               : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
     // the one request each view's read starts with
-    const model = url === "/api/board";
+    const model = url === "/api/board" || url === "/api/v1/board";
     if (model) models.push(url);
     seen.push(field ?? (url === "/graphql" || model ? "read" : url));
     if (events) rest = true;
@@ -286,6 +298,12 @@ function server(read: typeof READ = READ) {
     if (url === TRACE && control.badProgress) return new Response("not json");
     if (/^\/api\/tasks\/[^/]+\/rows$/.test(url))
       return Response.json({ position: 7, items: url === TRACE ? [LANE_ROW, ...ROWS] : [] });
+    if (/^\/api\/v1\/tasks\/[^/]+\/rows\?/.test(url))
+      return Response.json({
+        position: 7,
+        rows: url.startsWith("/api/v1/tasks/TASK-1/") ? [LANE_ROW, ...ROWS] : [],
+        nextPageToken: "",
+      });
     if (url === JOBS_READ) return control.hangJobs ? never(init) : Response.json(JOBS);
     if (!field && (url === "/graphql" || model)) {
       if (control.hang) return never(init);
@@ -324,8 +342,17 @@ function server(read: typeof READ = READ) {
     return listed(url, read) ?? Response.json({ data: read });
   };
   const push = (field: string, data: unknown) => {
+    // a fixture's change or session, as the Kanban's stream sends it
+    const wire = (value: unknown) =>
+      !versioned || open[field] !== combined
+        ? value
+        : field === "tasks"
+          ? v1Change(value as object)
+          : field === "sessions"
+            ? v1Session(value as object)
+            : value;
     const one = open[field] === combined && {
-      [field === "tasks" ? "task" : field === "sessions" ? "session" : field]: data,
+      [field === "tasks" ? "task" : field === "sessions" ? "session" : field]: wire(data),
     };
     open[field].enqueue(
       new TextEncoder().encode(
@@ -362,7 +389,7 @@ describe("openStream", () => {
   });
 
   it.each([
-    ["kanban", ["/api/stream?from=7&sessions=true"]],
+    ["kanban", ["/api/v1/stream?from=7&sessions=true"]],
     ["star-map", ["/api/stream?from=7", "/api/jobs?from=3"]],
   ] as const)(
     "holds open on the %s only %j once the Board is drawn, so a second tab has connections left to read with",
@@ -404,7 +431,11 @@ describe("openStream", () => {
     s.push("sessions", session);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([builds, lanes(skies.at(-1)!), skies.at(-1)!.sessions]).toEqual([["b2"], ["TASK-1:done"], [session]]);
+    expect([builds, lanes(skies.at(-1)!), skies.at(-1)!.sessions]).toEqual([
+      ["b2"],
+      ["TASK-1:done"],
+      [v1Session(session)],
+    ]);
     stream.close();
   });
 
@@ -463,9 +494,10 @@ describe("openStream", () => {
 
     expect([asked, s.seen.filter((q) => q === "read"), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([
       [
-        "/api/board",
-        "/api/tasks?limit=250",
-        `/api/tasks?completeTime=${(win.__earlyRead as { since: string }).since}&limit=250`,
+        "/api/v1/board",
+        "/api/v1/milestones?pageSize=250",
+        "/api/v1/tasks?pageSize=250",
+        `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${(win.__earlyRead as { since: string }).since}"`)}`,
         "/api/v1/machines?view=FULL&pageSize=25",
       ],
       [],
@@ -481,6 +513,20 @@ describe("openStream", () => {
     expect(s.reads()).toBe(1);
     stream.close();
     vi.unstubAllGlobals();
+  });
+
+  it("counts the milestones from the list that names their keys, reading them once", async () => {
+    const items = [{ ...task("TASK-1", "ready"), milestone: { key: "m-7" } }];
+    const s = server({ ...READ, tasks: { ...READ.tasks, items } });
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(s.seen.filter((url) => url.includes("/milestones"))).toEqual(["/api/v1/milestones?pageSize=250"]);
+    expect(skies.at(-1)!.milestones).toMatchObject([{ milestone: "m-7" }]);
+    stream.close();
   });
 
   it("reconnects with no delay after each drop of a stream that had answered", async () => {
@@ -625,7 +671,7 @@ describe("openStream", () => {
 
   it("reads again itself when the read index.html's head started never answers", async () => {
     const s = server();
-    vi.stubGlobal("__earlyRead", { name: "kanban", urls: { "/api/board": new Promise<Response>(() => {}) } });
+    vi.stubGlobal("__earlyRead", { name: "kanban", urls: { "/api/v1/board": new Promise<Response>(() => {}) } });
     // the native timeout signal ignores the fake clock
     vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
       const c = new AbortController();
@@ -645,7 +691,7 @@ describe("openStream", () => {
     const skies: Snapshot[] = [];
     const aborted = Promise.reject(new TypeError("Failed to fetch"));
     aborted.catch(() => {});
-    vi.stubGlobal("__earlyRead", { name: "kanban", urls: { "/api/board": aborted } });
+    vi.stubGlobal("__earlyRead", { name: "kanban", urls: { "/api/v1/board": aborted } });
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
     s.push("health", HEALTH);
@@ -924,8 +970,9 @@ describe("openStream", () => {
       skies.at(-1)!.archived_today,
       skies.at(-1)!.settled["TASK-1"]?.state,
     ]).toEqual([[], { "m-1": 1 }, 0, "done"]);
-    // a card joining a milestone reads that milestone's counts; nothing else is asked
-    expect([s.seen.slice(requests), s.operations]).toEqual([["/api/milestones?ids=m-1&limit=250"], []]);
+    // a card joining a milestone the page has not read reads its key, then its counts; nothing else is asked
+    const read = `/api/v1/milestones?pageSize=250&filter=${encodeURIComponent('id = "m-1"')}`;
+    expect([s.seen.slice(requests), s.operations]).toEqual([[read, read], []]);
     stream.close();
   });
 
@@ -1020,7 +1067,7 @@ describe("openStream", () => {
 
     stream.view("star-map");
     await settle();
-    expect(s.models).toEqual(["/api/board", "/api/board"]);
+    expect(s.models).toEqual(["/api/v1/board", "/api/board"]);
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:ready"]);
     stream.close();
   });

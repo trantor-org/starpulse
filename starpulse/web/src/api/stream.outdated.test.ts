@@ -30,8 +30,8 @@ function server(refusal: object) {
   const connects: number[] = [];
   const post = async (url: string) => {
     seen.push(url);
-    if (url.startsWith("/api/stream?")) return (connects.push(Date.now()), Response.json(refusal, { status: 422 }));
-    if (url === "/api/board")
+    if (url.startsWith("/api/v1/stream?")) return (connects.push(Date.now()), Response.json(refusal, { status: 422 }));
+    if (url === "/api/v1/board")
       return Response.json({
         taskPrefix: "TASK",
         roles: { initial: "ready", final: "ready", startable: [], lanes: ["ready"] },
@@ -40,9 +40,11 @@ function server(refusal: object) {
     if (url.startsWith("/api/v1/machines?")) return Response.json({ machines: [MACHINE], nextPageToken: "" });
     return Response.json({
       position: 7,
+      tasks: [],
+      milestones: [],
+      sessions: [],
       items: [],
-      total: 0,
-      next: null,
+      nextPageToken: "",
     });
   };
   /** The fake time between each stream connect and the one before it. */
@@ -50,8 +52,8 @@ function server(refusal: object) {
   return {
     post,
     gaps,
-    streams: () => seen.filter((u) => u.startsWith("/api/stream?")).length,
-    reads: () => seen.filter((u) => u === "/api/board").length,
+    streams: () => seen.filter((u) => u.startsWith("/api/v1/stream?")).length,
+    reads: () => seen.filter((u) => u === "/api/v1/board").length,
   };
 }
 

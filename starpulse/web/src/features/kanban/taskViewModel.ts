@@ -1,10 +1,12 @@
 // The task view's model: the task's record drawn from its Detail, its own reads of moves, spend and rows, and the Move to menu's keyboard.
-import type { CreateRequest, SummaryDependency as Dependency } from "../../api/types.gen";
+import type { CreateRequest, TaskDetailV1, TaskSummaryV1 } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import { dependencyOf, waitedKey } from "../../api/stream";
-import type { Incident, Roles, SpendPhase } from "../../api";
+import type { Incident, Roles, SpendPhase, SpendPhaseV1 } from "../../api";
 import { KANBAN_READS } from "../../api/kanbanReads";
+import { refusalOf } from "../../api/refusal";
+import { PAGE_SIZE, dependencyOfV1, milestoneKey, one, readMilestoneKeys, type Ask } from "../../api/v1";
 import type { Judged } from "./move";
 import { INCIDENT_LABEL, type KanbanTask } from "./kanbanModel";
 import type { RawTask } from "../../api/types.gen";
@@ -66,6 +68,8 @@ export interface TaskRecord {
   status?: string;
   /** The links the task cites, its pull requests among them. Read-only: an edit never carries it. */
   references?: string[];
+  /** Covers the fields an edit may change, as they were read: an edit sends it back. Never a change. */
+  etag?: string;
 }
 
 export interface TaskComment {
@@ -76,7 +80,7 @@ export interface TaskComment {
 
 export type TaskField = Exclude<
   keyof TaskRecord,
-  "session" | "createdBy" | "follows" | "comments" | "documentation" | "status" | "references"
+  "session" | "createdBy" | "follows" | "comments" | "documentation" | "status" | "references" | "etag"
 >;
 export interface TaskDiff {
   fields: TaskField[];
@@ -89,7 +93,7 @@ const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b
 /** The fields whose draft value differs, with exactly the matching values from the record that was opened. */
 export function changedFields(base: TaskRecord, draft: TaskRecord): TaskDiff {
   const fields = (Object.keys(base) as (keyof TaskRecord)[]).filter(
-    (field): field is TaskField => field !== "session" && !equal(base[field], draft[field]),
+    (field): field is TaskField => field !== "session" && field !== "etag" && !equal(base[field], draft[field]),
   );
   return {
     fields,
@@ -107,7 +111,8 @@ export function newlyChecked(base: TaskRecord, draft: TaskRecord): number[] {
 export type SaveResult =
   | { ok: true; changed: TaskField[]; record: TaskRecord }
   | { ok: false; missingEvidence: number[]; record: TaskRecord }
-  | { ok: false; reason: string; skill: string; fields: TaskField[]; record: TaskRecord };
+  /** `fresh` is the task read again after a stale edit: what the next save is made over. */
+  | { ok: false; reason: string; skill: string; fields: TaskField[]; record: TaskRecord; fresh?: TaskRecord };
 
 const CHECKLISTS: TaskField[] = ["acceptanceCriteria", "definitionOfDone"];
 
@@ -216,23 +221,13 @@ export function taskActivity(
   };
 }
 
-/** Put a comment through the task's write route. A comment writes no field, so the request names the title as it stands and changes nothing. */
-export async function postComment(
-  task: string,
-  base: TaskRecord,
-  text: string,
-  fetcher: typeof apiFetch = apiFetch,
-): Promise<boolean> {
+/** Put a comment through the task's write route: a comment writes no field, so it needs no `etag`. */
+export async function postComment(task: string, text: string, fetcher: typeof apiFetch = apiFetch): Promise<boolean> {
   try {
-    const response = await fetcher(`/api/tasks/${encodeURIComponent(task)}`, {
+    const response = await fetcher(one(KANBAN_READS.task, task), {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        base: { title: base.title },
-        changes: { title: base.title },
-        comment: text.trim(),
-        actor: PAGE_ACTOR,
-      }),
+      body: JSON.stringify({ comment: text.trim(), actor: PAGE_ACTOR }),
     });
     return response.ok;
   } catch {
@@ -249,6 +244,7 @@ export async function saveTask(
   evidence: Record<number, string>,
   fetcher: typeof apiFetch = apiFetch,
   planReason = "",
+  roles?: CriteriaLanes,
 ): Promise<SaveResult> {
   const diff = changedFields(base, draft);
   const checked = newlyChecked(base, draft);
@@ -260,10 +256,10 @@ export async function saveTask(
   const comment = checked.map((n) => `AC #${n}: ${evidence[n].trim()}`).join("\n");
   let response: Response;
   try {
-    response = await fetcher(`/api/tasks/${encodeURIComponent(task)}`, {
+    response = await fetcher(one(KANBAN_READS.task, task), {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ base: diff.base, changes, comment, actor: PAGE_ACTOR }),
+      body: JSON.stringify({ etag: base.etag, changes, comment, actor: PAGE_ACTOR }),
     });
   } catch {
     return {
@@ -274,19 +270,27 @@ export async function saveTask(
       record: draft,
     };
   }
-  const body = (await response.json().catch(() => ({}))) as {
-    changed?: TaskField[];
-    error?: string;
-    skill?: string;
-    stale?: TaskField[];
-  };
-  if (response.ok) return { ok: true, changed: body.changed ?? diff.fields, record: draft };
-  return {
+  if (response.ok) {
+    const written = (await response.json().catch(() => ({}))) as { etag?: string };
+    return { ok: true, changed: diff.fields, record: { ...draft, etag: written.etag ?? base.etag } };
+  }
+  const refused = await refusalOf(response);
+  const refusal = {
     ok: false,
-    reason: body.error ?? `The task writer answered ${response.status}.`,
-    skill: body.skill ?? "",
-    fields: body.stale?.length ? body.stale : diff.fields,
+    reason: refused.message ?? `The task writer answered ${response.status}.`,
+    skill: refused.skill,
+    fields: diff.fields,
     record: draft,
+  } as const;
+  if (refused.reason !== "STALE_EDIT") return refusal;
+  // the server's wording names the etag: the page names the fields of this edit that moved, having read the task again
+  const fresh = await fetchRecord(task, fetcher, roles);
+  const moved = fresh ? diff.fields.filter((field) => !equal(fresh[field], base[field])) : [];
+  return {
+    ...refusal,
+    reason: `${task} changed since it was opened${moved.length ? `: ${moved.join(", ")}` : ""}`,
+    fields: moved.length ? moved : diff.fields,
+    ...(fresh && { fresh }),
   };
 }
 
@@ -323,6 +327,7 @@ export async function saveSection(
   evidence: Record<number, string>,
   fetcher: typeof apiFetch = apiFetch,
   planReason = "",
+  roles?: CriteriaLanes,
 ): Promise<SaveResult> {
   const scoped = {
     ...base,
@@ -331,7 +336,7 @@ export async function saveSection(
   // the board refuses a checklist item with no text, so a row added and left empty is not part of the write
   scoped.acceptanceCriteria = scoped.acceptanceCriteria.filter((item) => item.text.trim());
   scoped.definitionOfDone = scoped.definitionOfDone.filter((item) => item.text.trim());
-  return saveTask(task, base, scoped, evidence, fetcher, planReason);
+  return saveTask(task, base, scoped, evidence, fetcher, planReason, roles);
 }
 
 export type EditAction = "save" | "cancel";
@@ -398,7 +403,13 @@ export const LEVELS = ["high", "medium", "low"];
 /** A task's row on a machine but the board, as the API answers it: `active` is when the machine last moved it. */
 export type MachineRow = Omit<KanbanTask["machines"][number], "at" | "source" | "trail"> & { active: number | null };
 
-/** The members of a task's Detail the page draws, as `GET /api/tasks/{id}` answers them: the task's own fields, each once. Its moves, spend and trails are not among them. */
+/** One dependency of a Detail: the task waited on by key, with its title and lane. */
+export type Dependency = Omit<ReturnType<typeof dependencyOfV1>, "title" | "state"> & {
+  title?: string | null;
+  state?: string | null;
+};
+
+/** The members of a task's Detail the page draws, over `GET /api/v1/tasks/{id}`: the task's own fields, each once. Its moves, spend and trails are not among them. */
 export interface TaskDetail {
   title: string;
   /** The lane's State id. */
@@ -428,7 +439,41 @@ export interface TaskDetail {
   definitionOfDone: Item[];
   planRevisions: number;
   rel: { incident: Incident | null };
+  etag?: string;
 }
+
+/** A `FULL` task as the view holds it: the tasks and the milestone it names by key. */
+export function detailOfV1(task: TaskDetailV1): TaskDetail {
+  const { milestoneId, followsId: _followsId, followsKey, dependencies, archivedOn, rel, ...fields } = task;
+  const held = rel.incident;
+  return {
+    ...fields,
+    milestone: milestoneKey(milestoneId) || null,
+    follows: followsKey,
+    dependencies: dependencies.map(dependencyOfV1),
+    archiveTime: archivedOn,
+    rel: {
+      incident: held && {
+        source: held.source,
+        openedAt: held.openedOn,
+        finders: held.finders,
+        topic: held.topic,
+        failingPull: held.failingPull,
+        fixPulls: held.fixPulls,
+        parked: held.parkedKeys.map((key) => ({ key })),
+      },
+    },
+  } as unknown as TaskDetail;
+}
+
+/** Each spend record under the page's names: v1 answers them camel-cased. */
+const spendOfV1 = (rows: SpendPhaseV1[]) =>
+  rows.map(
+    (row) =>
+      Object.fromEntries(
+        Object.entries(row).map(([name, value]) => [name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), value]),
+      ) as unknown as SpendPhase,
+  );
 
 /** A Start Criterion as the task stores it: `subject` is what it waits on, `met` how one with a state stands, and no `gate` means the start gate. */
 export interface StoredCriterion {
@@ -491,6 +536,7 @@ export function recordOf(d: TaskDetail, roles?: CriteriaLanes): TaskRecord {
     start_criteria: startCriteria(d, roles),
     session: sessionLink(d),
     follows: d.follows ?? "",
+    etag: d.etag,
     comments: d.comments.map(({ at, actor, text }) => ({
       created: new Date(at * 1000).toISOString(),
       text,
@@ -520,18 +566,45 @@ async function readJson<T>(url: string, fetcher: typeof apiFetch, signal?: Abort
 
 /** One read of the task `id`'s `route`, or null when the board cannot read it, holds no such task or the request failed or was aborted. */
 const readTask = <T>(route: string, id: string, fetcher: typeof apiFetch, signal?: AbortSignal) =>
-  readJson<T>(route.replace("{id}", encodeURIComponent(id)), fetcher, signal);
+  readJson<T>(one(route, id), fetcher, signal);
 
-/** The task's Detail from `GET /api/tasks/{id}` (an archived task's too), or null as `readTask` is. */
-export const fetchDetail = (id: string, fetcher: typeof apiFetch = apiFetch, signal?: AbortSignal) =>
-  readTask<TaskDetail>(KANBAN_READS.task, id, fetcher, signal);
+/** Holds the key of the milestone `id` names before a Detail is drawn from it; false when that read fails. */
+async function keyed(id: string | null, fetcher: typeof apiFetch): Promise<boolean> {
+  const ask: Ask = async <T>(url: string) => (await readJson<T>(url, fetcher)) ?? undefined;
+  try {
+    await readMilestoneKeys(ask, [id]);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
-const readItems = async <T>(route: string, id: string, fetcher: typeof apiFetch) =>
-  (await readTask<{ items?: T[] }>(route, id, fetcher))?.items ?? null;
+/** The task's Detail from `GET /api/v1/tasks/{id}` (an archived task's too), or null as `readTask` is. */
+export async function fetchDetail(
+  id: string,
+  fetcher: typeof apiFetch = apiFetch,
+  signal?: AbortSignal,
+): Promise<TaskDetail | null> {
+  const task = await readTask<TaskDetailV1>(KANBAN_READS.task, id, fetcher, signal);
+  return task && (await keyed(task.milestoneId, fetcher)) ? detailOfV1(task) : null;
+}
+
+/** What a dependency row draws of a task the board leaves out. */
+export interface OffBoard {
+  title: string;
+  lane: string;
+  owner: boolean;
+}
+
+/** `id`'s title and lane from its `BASIC` read, or null as `fetchDetail` is. */
+export async function fetchOffBoard(id: string, fetcher: typeof apiFetch = apiFetch): Promise<OffBoard | null> {
+  const task = await readTask<TaskSummaryV1>(`${KANBAN_READS.task}?view=BASIC`, id, fetcher);
+  return task && { title: task.title, lane: task.state, owner: task.labels.includes(INCIDENT_LABEL) };
+}
 
 /** The verdict on each column the task may move to, or null as `fetchDetail` is. */
-export const fetchMoves = (id: string, fetcher: typeof apiFetch = apiFetch) =>
-  readItems<Judged>(KANBAN_READS.taskMoves, id, fetcher);
+export const fetchMoves = async (id: string, fetcher: typeof apiFetch = apiFetch) =>
+  (await readTask<{ items?: Judged[] }>(KANBAN_READS.taskMoves, id, fetcher))?.items ?? null;
 
 /** The task's record, or null as `fetchDetail` is. */
 export async function fetchRecord(
@@ -557,11 +630,11 @@ export async function fetchRows(
   id: string,
   fetcher: typeof apiFetch = apiFetch,
 ): Promise<KanbanTask["machines"] | null> {
-  const items = await readItems<ReadRow>(KANBAN_READS.taskRows, id, fetcher);
-  return items && machinesOf(items);
+  const read = await readJson<{ rows?: ReadRow[] }>(`${one(KANBAN_READS.taskRows, id)}?pageSize=${PAGE_SIZE}`, fetcher);
+  return read?.rows ? machinesOf(read.rows) : null;
 }
 
-/** Everything one open of a task draws, as `GET /api/tasks/{id}/record` answers it. */
+/** Everything one open of a task draws, over `GET /api/v1/tasks/{id}/record`. */
 export interface TaskWhole {
   task: TaskDetail;
   rows: KanbanTask["machines"];
@@ -574,19 +647,28 @@ export interface TaskWhole {
   docs: DocSummary[];
 }
 
+/** `TaskWhole` as the server answers it. */
+type WholeV1 = Omit<TaskWhole, "task" | "rows" | "spend"> & {
+  task: TaskDetailV1;
+  rows: ReadRow[];
+  spend: SpendPhaseV1[] | null;
+};
+
 /** The task's whole record in one read, or null as `fetchDetail` is. index.html's early read asks the same. */
 export async function fetchWhole(
   id: string,
   fetcher: typeof apiFetch = apiFetch,
   signal?: AbortSignal,
 ): Promise<TaskWhole | null> {
-  const read = await readTask<Omit<TaskWhole, "rows"> & { rows: ReadRow[] }>(
-    KANBAN_READS.taskRecord,
-    id,
-    fetcher,
-    signal,
-  );
-  return read?.rows ? { ...read, rows: machinesOf(read.rows) } : null; // as `readItems`, a body without them is no answer
+  const read = await readTask<WholeV1>(KANBAN_READS.taskRecord, id, fetcher, signal);
+  // a body without its task or rows is no answer
+  if (!read?.task || !read.rows || !(await keyed(read.task.milestoneId, fetcher))) return null;
+  return {
+    ...read,
+    task: detailOfV1(read.task),
+    rows: machinesOf(read.rows),
+    spend: read.spend && spendOfV1(read.spend),
+  };
 }
 
 /**
@@ -636,7 +718,7 @@ export interface DocLink {
 }
 
 export const fetchDoc = (id: string, fetcher: typeof apiFetch = apiFetch) =>
-  readJson<DocSummary & { body: string }>(`/api/docs/${encodeURIComponent(id)}`, fetcher);
+  readJson<DocSummary & { body: string }>(`/api/v1/docs/${encodeURIComponent(id)}`, fetcher);
 
 /** The doc a board file name or a milestone's Spec bullet starts with (`doc-993 - Title.md`, `doc-993 — path`), else empty. */
 const docId = (text: string): string => /^(doc-\d+)\b/.exec(text)?.[1] ?? "";
@@ -868,17 +950,29 @@ export interface DepRow {
   title: string | null;
   lane: string | null;
   owner?: boolean;
+  /** For a task not on the board, what the open task's record says of it, and whether that record is still being read. */
+  recorded?: Dependency;
+  pending?: boolean;
 }
 
-/** A task's row among `tasks`, one not among them left to be read from its record. */
-export function depRow(tasks: Map<string, KanbanTask>): (id: string) => DepRow {
+/** What the open task's record says of the tasks it depends on; `pending` while that record is still being read. */
+export interface Waited {
+  dependencies: Dependency[];
+  pending: boolean;
+}
+
+/** A task's row among `tasks`, one not among them left to what `waited` says of it, else to its own read. */
+export function depRow(tasks: Map<string, KanbanTask>, waited?: Waited): (id: string) => DepRow {
   return (id) => {
-    const found = tasks.get(waitedKey(id));
+    const key = waitedKey(id),
+      found = tasks.get(key);
     return {
       id,
       title: found?.title ?? null,
       lane: found?.lane ?? null,
       owner: found?.labels.includes(INCIDENT_LABEL),
+      ...(!found &&
+        waited && { recorded: waited.dependencies.find((d) => d.task?.key === key), pending: waited.pending }),
     };
   };
 }
@@ -888,6 +982,7 @@ export function dependencyRows(
   tasks: KanbanTask[],
   task: KanbanTask,
   follows = "",
+  waited?: Waited,
 ): {
   parkedBy: (DepRow & { source: string })[];
   dependsOn: DepRow[];
@@ -895,7 +990,7 @@ export function dependencyRows(
   follows: DepRow[];
   more: number;
 } {
-  const row = depRow(new Map(tasks.map((t) => [t.id, t])));
+  const row = depRow(new Map(tasks.map((t) => [t.id, t])), waited);
   const held = tasks.filter((t) => t.dependencies.includes(task.id));
   const parks = task.parks ?? [],
     parked = new Set(parks.map((p) => p.id));

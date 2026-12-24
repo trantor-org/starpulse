@@ -40,11 +40,11 @@ def _task_file(base: Path, front: Mapping[str, Any]) -> None:
 
 
 @contextmanager
-def served_board(base: Path, tasks: Iterable[Mapping[str, Any]] = ()) -> Generator[Served]:
+def served_board(base: Path, tasks: Iterable[Mapping[str, Any]] = (), **services: Any) -> Generator[Served]:
     """Serve a native board in `base` that holds a task for each of `tasks`, each its front matter (`id`, `status`, `assignee`, ...).
 
     The machine has the lanes in `LANES`. The caller points its client at `address`. The server keeps the latest session rows
-    in memory, as a process that never reached NATS has no bucket for them.
+    in memory, as a process that never reached NATS has no bucket for them. `services` are the `Services` fields.
     """
     latest.use(FakeBucket)
     built = native.NativeBoard({}, base)
@@ -56,7 +56,7 @@ def served_board(base: Path, tasks: Iterable[Mapping[str, Any]] = ()) -> Generat
     import_task_files(Path(built.source), placed.log.engine)
     built.start(feed, "test", placed.log)
     placed.fold()
-    with serve(base, feed, built) as server:
+    with serve(base, feed, built, **services) as server:
         yield Served(url(server, ""), lambda: (placed.fold(), feed.follow_read_model(), server.folded(30)))
 
 

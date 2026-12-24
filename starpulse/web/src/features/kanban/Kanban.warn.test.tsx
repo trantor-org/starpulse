@@ -266,7 +266,7 @@ describe("a board whose streamed moves leave the guards unjudged", () => {
     await settle();
 
     // the menu offers the verdicts the modal's record read answered; the move itself is judged again by the store, as a drag is
-    expect(read.mock.calls[0][0]).toBe("/api/tasks/TASK-1/record");
+    expect(read.mock.calls[0][0]).toBe("/api/v1/tasks/TASK-1/record");
     expect(standing).toHaveBeenCalledWith("TASK-1");
     expect(box()?.querySelectorAll(".rules .warn")).toHaveLength(2);
     expect(post).not.toHaveBeenCalled();

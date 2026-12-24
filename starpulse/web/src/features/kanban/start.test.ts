@@ -267,14 +267,14 @@ describe("a started card", () => {
     starts.ask(t, "play", LIFECYCLE_ROLES);
     starts.key("1");
 
-    expect(starts.get().claiming["TASK-D1"]).toEqual({ from: "ready", phase: "starting", at: null });
+    expect(starts.get().claiming["TASK-D1"]).toEqual({ from: "ready", phase: "starting" });
     expect(placeClaims([t], starts.get(), LIFECYCLE_ROLES)[0].lane).toBe("in_progress");
     expect(canDrag("TASK-D1", starts.get())).toBe(false);
 
-    settle({ ok: true, at: 1000 });
+    settle({ ok: true });
     await flush();
 
-    expect(starts.get().claiming["TASK-D1"]).toEqual({ from: "ready", phase: "waiting", at: 1000 });
+    expect(starts.get().claiming["TASK-D1"]).toEqual({ from: "ready", phase: "waiting" });
   });
 
   it("returns to its column with the reason when the start fails", async () => {
@@ -296,7 +296,7 @@ describe("a started card", () => {
     const { starts, settle } = stores();
     starts.ask(task("TASK-D1", "ready"), "play", LIFECYCLE_ROLES);
     starts.key("1");
-    settle({ ok: true, at: 1000 });
+    settle({ ok: true });
     await flush();
 
     starts.sync([task("TASK-D1", "in_progress")]);
@@ -307,35 +307,21 @@ describe("a started card", () => {
 });
 
 describe("the requests", () => {
-  it("POSTs the model, effort and harness to the task's start and reads when the start began", async () => {
-    const fetcher = vi.fn<typeof fetch>(() =>
-      Promise.resolve(new Response(JSON.stringify({ task: "TASK-D1", at: 1000 }))),
-    );
+  it("POSTs the model, effort and harness to the task's start", async () => {
+    const fetcher = vi.fn<typeof fetch>(() => Promise.resolve(new Response("{}", { status: 202 })));
 
     expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, fetcher)).toEqual({
       ok: true,
-      at: 1000,
     });
-    expect(fetcher).toHaveBeenCalledWith("/api/tasks/TASK-D1/start", {
+    expect(fetcher).toHaveBeenCalledWith("/api/v1/tasks/TASK-D1:start", {
       method: "POST",
       body: JSON.stringify({ model: "deep", effort: "high", harness: "claude-code" }),
     });
   });
 
-  it("reads the served ISO start time as epoch seconds", async () => {
-    const fetcher = vi.fn<typeof fetch>(() =>
-      Promise.resolve(new Response(JSON.stringify({ task: "TASK-D1", at: "1970-01-01T00:16:40Z" }))),
-    );
-
-    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, fetcher)).toEqual({
-      ok: true,
-      at: 1000,
-    });
-  });
-
   it("reads a refused or failed start's reason, and an unreachable server as one", async () => {
     const refused = vi.fn<typeof fetch>(() =>
-      Promise.resolve(new Response(JSON.stringify({ error: "tmux failed" }), { status: 502 })),
+      Promise.resolve(new Response(JSON.stringify({ error: { message: "tmux failed" } }), { status: 502 })),
     );
     const down = vi.fn<typeof fetch>(() => Promise.reject(new Error("offline")));
 

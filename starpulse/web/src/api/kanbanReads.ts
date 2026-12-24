@@ -1,71 +1,63 @@
 // The Kanban's reads: the View the board's config declares, then the list and detail reads the page arranges into its
 // columns, stacks, holds, outline and status lines, and the reads a change of the Tasks stream calls for.
 import type {
-  BoardRead,
+  BoardReadV1,
   GraphMachine,
   MachineRecord,
   MachinesV1,
   MachineRowPage,
   MachineTaskPage,
-  Milestones,
+  MilestoneV1,
   OutlineRow,
-  TaskChange,
-  TaskSummary,
-  TaskSummaryPage,
-  HarnessSessions,
+  SessionV1,
+  TaskChangeV1,
+  TaskSummaryV1,
 } from ".";
 import type { GqlRow, Read } from "./stream";
-import { taskOfSummary } from "./taskChange";
+import type { PageChange } from "./taskChange";
+import {
+  PAGE_SIZE,
+  MILESTONES_URL,
+  cardOfV1,
+  holdMilestones,
+  listed,
+  milestoneKey,
+  milestonesUrl,
+  need,
+  one,
+  readMilestoneKeys,
+  type Ask,
+} from "./v1";
 
 /** The paths the Kanban reads, each as the OpenAPI document names it (`src/tests/templateReads.test.ts`). */
 export const KANBAN_READS = {
-  board: "/api/board",
+  board: "/api/v1/board",
   health: "/api/health",
-  tasks: "/api/tasks",
-  task: "/api/tasks/{id}",
-  taskRows: "/api/tasks/{id}/rows",
-  taskMoves: "/api/tasks/{id}/moves",
-  taskRecord: "/api/tasks/{id}/record",
-  milestones: "/api/milestones",
+  tasks: "/api/v1/tasks",
+  task: "/api/v1/tasks/{id}",
+  taskRows: "/api/v1/tasks/{id}/rows",
+  taskMoves: "/api/v1/tasks/{id}/moves",
+  taskRecord: "/api/v1/tasks/{id}/record",
+  milestones: "/api/v1/milestones",
   machines: "/api/v1/machines",
   machine: "/api/machines/{name}",
   rows: "/api/machines/{name}/rows",
-  sessions: "/api/sessions",
-  stream: "/api/stream",
+  sessions: "/api/v1/sessions",
+  stream: "/api/v1/stream",
 } as const;
 
-/** The most rows a page of a list read holds. */
-export const PAGE = 250;
 /** How far back the finished and archived Tasks are read, in seconds: the Done column's and the header's day. */
 const DAY = 86_400;
 /** The status-line machines of a board whose config declares no Kanban View. */
 const STATUS_MACHINES = ["harness", "ci"];
 
-/** A read's JSON body; undefined when the server refused it. */
-export type Ask = <T>(url: string) => Promise<T | undefined>;
-
 /** The instant the day's finished and archived Tasks are read from, at `now` seconds. */
 export const dayBefore = (now: number) => new Date((now - DAY) * 1000).toISOString();
 
-export const one = (path: string, key: string) => path.replace(/\{\w+\}/, encodeURIComponent(key));
-
-export const need = async <T>(ask: Ask, url: string): Promise<T> => {
-  const body = await ask<T>(url);
-  if (body === undefined) throw new Error(`no answer: ${url}`);
-  return body;
-};
-
-/** Every Task a list read keeps, over all its pages, and the stream position its first page was read at. */
-export async function every(ask: Ask, path: string, query = "") {
-  const url = `${path}?${query}limit=${PAGE}`;
-  const first = await need<TaskSummaryPage>(ask, url);
-  const items = [...first.items];
-  for (let next = first.next; next;) {
-    const page = await need<TaskSummaryPage>(ask, `${url}&cursor=${encodeURIComponent(next)}`);
-    items.push(...page.items);
-    next = page.next;
-  }
-  return { position: first.position, items };
+/** The task list at `path` that keeps what every one of `filters` does. */
+export function tasksUrl(path: string, filters: (string | null | undefined)[]) {
+  const filter = filters.filter(Boolean).join(" AND ");
+  return `${path}?pageSize=${PAGE_SIZE}${filter ? `&filter=${encodeURIComponent(filter)}` : ""}`;
 }
 
 /** A state's name as the server titles it: its label, else its id with spaces, every word capitalised. */
@@ -133,9 +125,6 @@ export function machineOf(record: MachineRecord): GraphMachine {
   } as unknown as GraphMachine;
 }
 
-/** A listed Task as the Kanban holds it: its closed time in the lane it is in from `stateTime`. */
-export const kanbanCard = (t: TaskSummary) => ({ ...t, worked: t.stateTime });
-
 /** One connection's Kanban reads over `ask`, holding the machines it has read. */
 export function kanbanReads(ask: Ask) {
   const records = new Map<string, MachineRecord>(),
@@ -144,6 +133,9 @@ export function kanbanReads(ask: Ask) {
   let status: string[] = STATUS_MACHINES;
   /** `machines` as last built; a record read since voids it. */
   let built: GraphMachine[] | null = null;
+  /** Each Task's key by the UUID a change of the stream names it by. */
+  const tasks = new Map<string, string>();
+  const cardOf = (task: TaskSummaryV1) => (tasks.set(task.id, task.key), cardOfV1(task));
 
   const hold = (found: MachineRecord) => {
     records.set(found.name, found);
@@ -206,17 +198,22 @@ export function kanbanReads(ask: Ask) {
     return (built = [...held.values()]);
   }
 
-  /** The `done` and `total` of each milestone a Task not Done names; undefined when the read failed. */
+  /**
+   * The `done` and `total` of each milestone a Task not Done names, from `held` when that list just read names every one,
+   * else read by key; undefined when the read failed.
+   */
   async function milestones(
     cards: Iterable<{ state: string; milestone?: string | null }>,
     done: string | null | undefined,
+    held: MilestoneV1[] = [],
   ): Promise<OutlineRow[] | undefined> {
     const ids = [...new Set([...cards].flatMap((c) => (c.state !== done && c.milestone ? [c.milestone] : [])))].sort();
     if (!ids.length) return [];
-    const read = await ask<Milestones>(
-      `${KANBAN_READS.milestones}?ids=${ids.map(encodeURIComponent).join(",")}&limit=${PAGE}`,
-    ).catch(() => undefined);
-    return read?.items.map((m) => ({ milestone: m.key, done: m.done ?? 0, total: m.total ?? 0 }));
+    let found: MilestoneV1[] | undefined = held.filter((m) => ids.includes(m.key));
+    // the list leaves out an archived milestone, which a read by key names
+    if (found.length < ids.length)
+      found = (await listed<MilestoneV1>(ask, milestonesUrl(ids), "milestones").catch(() => undefined))?.items;
+    return found?.map((m) => ({ milestone: m.key, done: m.done ?? 0, total: m.total ?? 0 }));
   }
 
   /**
@@ -249,9 +246,9 @@ export function kanbanReads(ask: Ask) {
   /** The status machines' rows of the Tasks `ids`, read by name. */
   async function named(ids: string[]): Promise<GqlRow[]> {
     // a request line holds only so many ids
-    const queries = Array.from({ length: Math.ceil(ids.length / PAGE) }, (_, i) =>
+    const queries = Array.from({ length: Math.ceil(ids.length / PAGE_SIZE) }, (_, i) =>
       ids
-        .slice(i * PAGE, (i + 1) * PAGE)
+        .slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE)
         .map((id) => `task=${encodeURIComponent(id)}`)
         .join("&"),
     );
@@ -289,48 +286,60 @@ export function kanbanReads(ask: Ask) {
   async function first(
     since: string,
   ): Promise<{ read: Read; later: Promise<Pick<Read, "milestones" | "sessions"> & { rows: GqlRow[] }> }> {
-    const board = await need<BoardRead>(ask, KANBAN_READS.board);
+    // a task names its milestone by UUID alone, so the cards wait on the milestones' keys
+    const keyed = listed<MilestoneV1>(ask, MILESTONES_URL, "milestones");
+    keyed.catch(() => {});
+    const board = await need<BoardReadV1>(ask, KANBAN_READS.board);
     const view = board.views.kanban,
       path = view?.list.path ?? KANBAN_READS.tasks,
       done = board.roles.done;
     status = view?.machines ?? STATUS_MACHINES;
-    const [open, finished] = await Promise.all([
-      every(ask, path),
-      every(ask, path, `completeTime=${since}&`),
-      everyMachine(),
-    ]);
+    const tasksOf = (filter?: string) =>
+      listed<TaskSummaryV1>(ask, tasksUrl(path, [view?.list.filter, filter]), "tasks");
+    const [open, finished] = await Promise.all([tasksOf(), tasksOf(`completedOn >= "${since}"`), everyMachine()]);
     // without its machine the page would draw no card and call the Board live
     if (!drawn.has("board")) throw new Error("no answer: the board's machine");
-    const listed = new Set(open.items.map((t) => t.id)),
-      gone = finished.items.filter((t) => !listed.has(t.id) && t.state === done);
-    const working = new Set(open.items.filter((t) => t.state === board.roles.working).map((t) => t.id));
+    const whole = (await keyed).items;
+    holdMilestones(whole);
+    await readMilestoneKeys(
+      ask,
+      [...open.items, ...finished.items].map((t) => t.milestoneId),
+    );
+    const cards = open.items.map(cardOf),
+      held = new Set(cards.map((t) => t.id)),
+      gone = finished.items.filter((t) => !held.has(t.key) && t.state === done);
+    const working = new Set(cards.filter((t) => t.state === board.roles.working).map((t) => t.id));
     const later = Promise.all([
-      milestones(open.items, done),
-      rows(
-        listed,
-        working,
-        open.items.filter((t) => t.state === done).map((t) => t.id),
+      milestones(
+        cards.map((t) => ({ state: t.state, milestone: t.milestone?.key })),
+        done,
+        whole,
       ),
-      need<HarnessSessions>(ask, KANBAN_READS.sessions),
+      rows(
+        held,
+        working,
+        cards.filter((t) => t.state === done).map((t) => t.id),
+      ),
+      listed<SessionV1>(ask, `${KANBAN_READS.sessions}?pageSize=${PAGE_SIZE}`, "sessions"),
     ]).then(([outline, lines, sessions]) => ({ milestones: outline ?? [], rows: lines, sessions: sessions.items }));
     later.catch(() => {}); // unheard when the connection ends before it is awaited
     return {
       read: {
         tasks: {
           position: open.position,
-          items: open.items.map((t) => taskOfSummary(kanbanCard(t))),
+          items: cards,
           milestoneDone: [],
           archivedToday: 0,
           machineTasks: [],
-          settled: gone.map(({ id, state, entered, title, model, effort, milestone, labels }) => ({
-            id,
+          settled: gone.map(({ key, state, enteredOn, title, model, effort, milestoneId, labels }) => ({
+            id: key,
             state,
-            at: entered ?? null,
+            at: enteredOn ?? null,
             created: null,
             title,
             model,
             effort,
-            milestone: milestone ?? "",
+            milestone: milestoneKey(milestoneId),
             labels,
           })),
         },
@@ -351,12 +360,34 @@ export function kanbanReads(ask: Ask) {
     milestones,
     /** The phase rows of a Task that entered the working lane, from its own rows; none when that read fails. */
     entered: async (id: string) => {
-      const page = await ask<MachineTaskPage>(one(KANBAN_READS.taskRows, id)).catch(() => undefined);
-      return phaseRows((page?.items ?? []) as GqlRow[]);
+      const url = `${one(KANBAN_READS.taskRows, id)}?pageSize=${PAGE_SIZE}`;
+      const read = await listed<GqlRow>(ask, url, "rows").catch(() => undefined);
+      return phaseRows(read?.items ?? []);
     },
-    /** The machines a change of the stream names that are not yet read. */
-    missing: ({ event }: TaskChange) =>
-      [event?.machine].filter((n): n is string => !!n && n !== "board" && !asked.has(n)),
+    /**
+     * The read a change of the stream waits on: the machine it names that is not yet read, or the key of its card's
+     * milestone; null when it needs neither.
+     */
+    missing: ({
+      event,
+      card,
+    }: {
+      event?: { machine: string } | null;
+      card?: object | null;
+    }): Promise<unknown> | null => {
+      const machine = event?.machine;
+      const read = machine && machine !== "board" && !asked.has(machine) ? load([machine]) : null;
+      // a failed read leaves the key unheld: the next change that names it asks again
+      const keyed =
+        card && "milestoneId" in card ? readMilestoneKeys(ask, [card.milestoneId as string])?.catch(() => {}) : null;
+      return read || keyed ? Promise.all([read, keyed]) : null;
+    },
+    /** A change of the v1 stream as the page folds it; null for one of a Task the page never held. */
+    changed: ({ id, event, card }: TaskChangeV1): PageChange | null => {
+      const held = card ? cardOf(card) : null,
+        task = held?.id ?? tasks.get(id);
+      return task ? { id: task, event, card: held } : null;
+    },
     every: everyMachine,
   };
 }

@@ -15,7 +15,7 @@ import { ago, fmtAt } from "../../shared/clock";
 import { frozenNote } from "../../shared/frozen";
 import { useMedia, usePhone } from "../../shared/usePhone";
 import { columnsOf } from "../../host/derive";
-import { ciTone, INCIDENT_LABEL, offBoardTask, prReadState, roleOf, type KanbanTask } from "./kanbanModel";
+import { ciTone, INCIDENT_LABEL, prReadState, roleOf, type KanbanTask } from "./kanbanModel";
 import { startLane, unheldLane, startable } from "./start";
 import { StartCriteria } from "./StartCriteria";
 import { DocReader, DocRows } from "./DocReader";
@@ -38,7 +38,8 @@ import {
   depRow,
   detailFields,
   editKey,
-  fetchDetail,
+  fetchOffBoard,
+  type OffBoard,
   fetchRecord,
   labelRuleError,
   menuKey,
@@ -46,9 +47,9 @@ import {
   metCount,
   onScrim,
   postComment,
-  recordOf,
   saveSection,
   saveTask,
+  changedFields,
   sessionOf,
   setArea,
   taskActivity,
@@ -58,6 +59,7 @@ import {
   type ActivityEvent,
   type CiPull,
   type DepRow,
+  type Waited,
   type DocLink,
   type Item,
   type MenuState,
@@ -441,7 +443,9 @@ function IncidentSection({
   names,
   roles,
   open,
+  waited,
 }: {
+  waited: Waited;
   incident: Incident;
   tasks: KanbanTask[];
   names: Record<string, string>;
@@ -449,7 +453,7 @@ function IncidentSection({
   open: (id: string) => void;
 }) {
   const { source, openedAt, finders, topic, failingPull, fixPulls, parked } = incident;
-  const row = depRow(new Map(tasks.map((t) => [t.id, t])));
+  const row = depRow(new Map(tasks.map((t) => [t.id, t])), waited);
   const field = (name: string, value: ReactNode) => (
     <tr>
       <td>{name}</td>
@@ -490,53 +494,64 @@ function IncidentSection({
   );
 }
 
-/** A dependency the snapshot leaves out: a Done one reads as any other once its record is read, an archived one shows its title and opens nothing, and only one with neither is off the board. */
+/** The draft over `fresh`, the task as it is now: the fields `mine` changed from `base`, and every other as it stands. */
+const rebased = (fresh: TaskRecord, base: TaskRecord, mine: TaskRecord): TaskRecord => ({
+  ...fresh,
+  ...changedFields(base, mine).changes,
+});
+
+/** A dependency the snapshot leaves out, from the record or else its own `BASIC` read: a Done one reads as any other, an archived one shows its title and opens nothing, and only one with neither is off the board. */
 function OffBoardDep({
-  id,
+  row,
   names,
   roles,
   open,
 }: {
-  id: string;
+  row: DepRow;
   names: Record<string, string>;
   roles: Roles;
   open: (id: string) => void;
 }) {
-  const [read, setRead] = useState<{ card: KanbanTask | null; record: TaskRecord } | null | undefined>(undefined);
+  const { id, recorded: known, pending } = row;
+  const key = waitedKey(id);
+  const [read, setRead] = useState<OffBoard | null | undefined>(undefined);
+  const unread = !known && !pending;
   useEffect(() => {
+    if (!unread) return;
     let current = true;
-    const key = waitedKey(id);
-    void fetchDetail(key).then((detail) => {
-      const record = detail && recordOf(detail, roles);
-      if (current) setRead(record && { card: offBoardTask(key, record, roles, detail.dependencies), record });
+    void fetchOffBoard(key).then((found) => {
+      if (current) setRead(found);
     });
     return () => {
       current = false;
     };
-  }, [id, roles]);
-  const card = read?.card;
-  if (card)
+  }, [key, unread]);
+  const found = known
+    ? known.title == null
+      ? null
+      : { title: known.title, lane: known.state ?? "", owner: known.kind === "INCIDENT" }
+    : read;
+  if (found && (found.lane === roles.done || found.lane === "completed"))
     return (
       <DepRows
-        rows={[{ id, title: card.title, lane: card.lane, owner: card.labels?.includes(INCIDENT_LABEL) }]}
+        rows={[{ id, title: found.title, lane: roles.done ?? found.lane, owner: found.owner }]}
         names={names}
         roles={roles}
         open={open}
       />
     );
-  const record = read?.record;
-  if ((record?.status ?? "").toLowerCase() === "archived")
+  if (found?.lane === "archived")
     return (
       <div className="dep off">
         <span className="id">{id}</span>
-        <span className="tt">{record?.title}</span>
+        <span className="tt">{found.title}</span>
         <LanePill lane="archived" role={roleOf(roles, "archived")} name="Archived" />
       </div>
     );
   return (
     <div className="dep off">
       <span className="id">{id}</span>
-      <span className="tt">{read !== undefined && "not on the board"}</span>
+      <span className="tt">{found !== undefined && "not on the board"}</span>
     </div>
   );
 }
@@ -555,7 +570,7 @@ function DepRows({
 }) {
   return rows.map((r) =>
     r.lane === null ? (
-      <OffBoardDep key={r.id} id={r.id} names={names} roles={roles} open={open} />
+      <OffBoardDep key={r.id} row={r} names={names} roles={roles} open={open} />
     ) : (
       <button key={r.id} className="dep" onClick={() => open(waitedKey(r.id))}>
         <span className="id">{r.id}</span>
@@ -906,7 +921,7 @@ export function TaskView(p: TaskViewProps) {
       if (writing) return;
       setWriting(true);
       setWriteRefusal(null);
-      const result = await saveSection(p.task.id, section, base, next, notes, undefined, planReason);
+      const result = await saveSection(p.task.id, section, base, next, notes, undefined, planReason, roles);
       if (result.ok) {
         // an added row has no number until the board gives it one, so a later save would send it as new again
         const saved =
@@ -923,6 +938,12 @@ export function TaskView(p: TaskViewProps) {
         setTried(new Set(result.missingEvidence));
         setInvalid(new Set(["acceptanceCriteria"]));
       } else {
+        const { fresh } = result;
+        if (fresh) {
+          // the next save is made over the task as it is now, with this draft's own changes alone
+          setBase(fresh);
+          setDraft(rebased(fresh, base, next));
+        }
         setInvalid(new Set(result.fields));
         // a refused label draws under Add label, where the operator can fix it
         if (section === "details" && result.fields.includes("labels")) setLabelRefusal(result.reason);
@@ -953,7 +974,7 @@ export function TaskView(p: TaskViewProps) {
   const post = async () => {
     if (!comment.trim() || posting) return;
     setPosting(true);
-    const ok = await postComment(p.task.id, base, comment);
+    const ok = await postComment(p.task.id, comment);
     setPosting(false);
     if (!ok) return setToast("Comment not posted");
     setComment("");
@@ -1019,7 +1040,8 @@ export function TaskView(p: TaskViewProps) {
       )}
     </div>
   );
-  const deps = dependencyRows(p.tasks, p.task, p.record?.follows ?? "");
+  const waited = { dependencies: p.detail?.dependencies ?? [], pending: !p.detail && !!p.reading };
+  const deps = dependencyRows(p.tasks, p.task, p.record?.follows ?? "", waited);
   const listed = deps.parkedBy.length + deps.dependsOn.length + deps.holds.length + deps.follows.length;
   const offered = [...columnsOf(roles), ...(roles.done ? [roles.done] : [])]
     .filter((c) => c in p.task.moves)
@@ -1048,14 +1070,19 @@ export function TaskView(p: TaskViewProps) {
     setWriting(true);
     setFlagging(true);
     setWriteRefusal(null);
-    const result = await saveTask(p.task.id, base, next, {});
+    const result = await saveTask(p.task.id, base, next, {}, undefined, "", roles);
     setWriting(false);
     setFlagging(false);
     if (result.ok) {
-      setBase(next);
+      setBase(result.record);
       setDraft((record) => ({ ...record, labels: toggled(record.labels) }));
-      p.onSaved?.(next, result.changed);
+      p.onSaved?.(result.record, result.changed);
     } else if ("reason" in result) {
+      const { fresh } = result;
+      if (fresh) {
+        setBase(fresh);
+        setDraft((record) => rebased(fresh, base, record));
+      }
       setWriteRefusal({ reason: result.reason, skill: result.skill });
       // where the columns stack the refusal is drawn under the whole rail, out of view of the button
       requestAnimationFrame(() => refusal.current?.scrollIntoView({ block: "nearest" }));
@@ -1318,7 +1345,7 @@ export function TaskView(p: TaskViewProps) {
         <SpendRail key={p.task.id} task={p.task.id} spend={p.spend} />
       </RailSection>
       {p.task.labels.includes(INCIDENT_LABEL) && p.detail?.rel.incident && (
-        <IncidentSection incident={p.detail.rel.incident} tasks={p.tasks} names={names} roles={roles} open={p.open} />
+        <IncidentSection incident={p.detail.rel.incident} {...{ waited, names, roles }} tasks={p.tasks} open={p.open} />
       )}
       {listed > 0 && (
         <RailSection name="Dependencies" count={listed + deps.more}>

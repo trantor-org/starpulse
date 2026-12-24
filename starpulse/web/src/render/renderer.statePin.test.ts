@@ -114,7 +114,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     r.selectTask("TASK-9");
     await vi.advanceTimersByTimeAsync(2000);
 
-    expect(asked.map((a) => a.url)).toEqual(["/api/tasks/TASK-9/rows"]);
+    expect(asked.map((a) => a.url)).toEqual(["/api/v1/tasks/TASK-9/rows?pageSize=250"]);
     expect(panel.textContent).not.toContain("history unavailable");
     expect(panel.querySelector("#trace-slot")!.textContent).toContain("done");
     expect(lines.length).toBeGreaterThan(0);
@@ -137,7 +137,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(panel.querySelector("#trace-slot")!.textContent).toContain("review");
-    expect(asked.map((a) => a.url)).toEqual(["/api/tasks/TASK-9/rows"]);
+    expect(asked.map((a) => a.url)).toEqual(["/api/v1/tasks/TASK-9/rows?pageSize=250"]);
     r.stop();
   });
 });

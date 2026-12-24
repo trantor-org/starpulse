@@ -4,11 +4,14 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 // src/api/types.gen.ts is built, not tracked: every vite build, dev server and vitest run writes it, and the
-// ../schemas/openapi.json it comes from, as it loads this config.
+// ../schemas/openapi.json it comes from, as it loads this config. `--mode generated` writes neither, for a caller
+// that wrote both itself (the browser tests, which can run neither pnpm nor uv).
 const genTypes = {
   name: "gen-types",
-  // @ts-expect-error -- `dirname` is Node's
-  config: () => void execFileSync("pnpm", ["run", "gen:types"], { cwd: import.meta.dirname, stdio: "inherit" }),
+  config: (_: unknown, { mode }: { mode: string }) => {
+    // @ts-expect-error -- `dirname` is Node's
+    if (mode !== "generated") execFileSync("pnpm", ["run", "gen:types"], { cwd: import.meta.dirname, stdio: "inherit" });
+  },
 };
 
 // Built into ../static, which starpulse.runtime.server serves at the site root. The

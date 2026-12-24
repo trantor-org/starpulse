@@ -408,7 +408,7 @@ describe("the task view's right rail", () => {
     };
 
     it("draws its title and Done lane once its record is read, and opens it", async () => {
-      const { className, text, open } = await mounted({ title: "An older task", status: "Done" });
+      const { className, text, open } = await mounted({ title: "An older task", status: "done" });
       expect(className).toBe("dep");
       expect(text).toContain("An older task");
       expect(text).toContain("Done");
@@ -423,12 +423,32 @@ describe("the task view's right rail", () => {
     });
 
     it("draws an archived task's title with an Archived label, and opens nothing", async () => {
-      const { className, text, open } = await mounted({ title: "A dropped task", status: "Archived" });
+      const { className, text, open } = await mounted({ title: "A dropped task", status: "archived" });
       expect(className).toBe("dep off");
       expect(text).toContain("A dropped task");
       expect(text).toContain("Archived");
       expect(text).not.toContain("not on the board");
       expect(open).not.toHaveBeenCalled();
+    });
+
+    it("draws the title and lane the open task's record carries, reading nothing", async () => {
+      const read = vi.fn();
+      vi.stubGlobal("fetch", read);
+      const detail = detailOf(
+        {},
+        {
+          dependencies: [
+            { kind: "TASK", source: null, criterion: null, task: { key: "TASK-404" }, title: "Carried", state: "done" },
+          ],
+        },
+      );
+
+      const html = rows(draw({ task: { ...task, dependencies: ["TASK-404"] }, detail }), "Dependencies");
+
+      expect(html).toContain("Carried");
+      expect(html).toContain('data-lane="done"');
+      expect(read).not.toHaveBeenCalled();
+      vi.unstubAllGlobals();
     });
 
     it("claims nothing while its record is being read", () => {

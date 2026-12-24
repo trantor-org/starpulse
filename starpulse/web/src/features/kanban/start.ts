@@ -1,12 +1,13 @@
 // Starting a session from the Kanban view: the question a move to In progress asks, the model and effort it picks, and the card that waits
 // in In progress for its agent's claim. The session-start service opens the session; the server pins it as the holder and the task actor moves the task.
 import { apiFetch } from "../../api/apiFetch";
+import { refusalOf } from "../../api/refusal";
 import type { Roles } from "../../api";
 import type { KanbanTask } from "./kanbanModel";
 import { FIELD_VALUES } from "./taskViewModel";
 import type { MoveStore } from "./move";
 
-/** A harness `GET /api/harnesses` names: its tiers' models and efforts, and whether it can run a session (and why not). */
+/** A harness `GET /api/v1/harnesses` names: its tiers' models and efforts, and whether it can run a session (and why not). */
 export interface Harness {
   name: string;
   label: string;
@@ -24,8 +25,8 @@ export interface Pick {
   tier: string;
   effort: string;
 }
-/** The server's answer to a start: the session and when the start began (epoch seconds, the server's clock), or why it failed. */
-export type StartReply = { ok: true; at: number } | { ok: false; reason: string };
+/** The server's answer to a start: taken, or why it failed. */
+export type StartReply = { ok: true } | { ok: false; reason: string };
 export type PostStart = (task: string, pick: Pick) => Promise<StartReply>;
 
 /** Where the question was asked from: a dropped card, the task modal's Start session button, or the card's ▶. */
@@ -41,7 +42,6 @@ export interface Asking {
 export interface Claiming {
   from: string;
   phase: "starting" | "waiting";
-  at: number | null;
 }
 /** A start that failed; the card is back in `from`. */
 export interface Failed {
@@ -143,7 +143,7 @@ export class StartStore {
     for (const fn of this.listeners) fn();
   }
 
-  /** The harnesses `GET /api/harnesses` named, once they arrive. */
+  /** The harnesses `GET /api/v1/harnesses` named, once they arrive. */
   load(harnesses: Harnesses) {
     this.set({ harnesses });
   }
@@ -198,7 +198,7 @@ export class StartStore {
     this.set({
       asking: null,
       failed: without(this.state.failed, id),
-      claiming: { ...this.state.claiming, [id]: { from, phase: "starting", at: null } },
+      claiming: { ...this.state.claiming, [id]: { from, phase: "starting" } },
     });
     const reply = await this.post(id, asking.pick);
     if (!this.state.claiming[id]) return; // the stream already reported the claim
@@ -209,7 +209,7 @@ export class StartStore {
       });
       return;
     }
-    this.set({ claiming: { ...this.state.claiming, [id]: { from, phase: "waiting", at: reply.at } } });
+    this.set({ claiming: { ...this.state.claiming, [id]: { from, phase: "waiting" } } });
   }
 
   dismiss(id: string) {
@@ -239,23 +239,22 @@ export async function postStart(
 ): Promise<StartReply> {
   let response: Response;
   try {
-    response = await fetcher(`/api/tasks/${encodeURIComponent(task)}/start`, {
+    response = await fetcher(`/api/v1/tasks/${encodeURIComponent(task)}:start`, {
       method: "POST",
       body: JSON.stringify({ model: tier, effort: effort || undefined, harness }),
     });
   } catch {
     return { ok: false, reason: "the start did not reach the server" };
   }
-  const body: { at?: string | number; error?: string } | null = await response.json().catch(() => null);
-  const at = typeof body?.at === "string" ? Date.parse(body.at) / 1000 : body?.at; // served as ISO 8601 text
-  if (response.ok && typeof at === "number" && !Number.isNaN(at)) return { ok: true, at };
-  return { ok: false, reason: body?.error ?? `the server answered ${response.status}` };
+  if (response.ok) return { ok: true };
+  const { message } = await refusalOf(response);
+  return { ok: false, reason: message ?? `the server answered ${response.status}` };
 }
 
 /** The configured harnesses; none when the server cannot say, and then the question offers only Work it manually. */
 export async function fetchHarnesses(fetcher: typeof apiFetch = apiFetch): Promise<Harnesses> {
   try {
-    const response = await fetcher("/api/harnesses");
+    const response = await fetcher("/api/v1/harnesses");
     if (response.ok) return (await response.json()) as Harnesses;
   } catch {
     // fall through: no harnesses
