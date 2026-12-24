@@ -1378,6 +1378,16 @@ class WriteOutcomeUnknown(ApiError):
         return "the write may have been saved; check before sending it again"
 
 
+class DeadlineExceeded(ApiError):
+    """A 504: a read that was not answered within the server's time limit."""
+
+    status: ClassVar[int] = 504
+    code: Literal["deadline_exceeded"] = "deadline_exceeded"
+
+    def _message(self) -> str:
+        return "the server did not answer within its time limit"
+
+
 #: The refusals of each status, the plain one first then each cause. Every write route declares these; a read declares
 #: its 4xx ones together.
 REFUSED: dict[int, tuple[type[ApiError], ...]] = {
