@@ -6,6 +6,7 @@ scheduler leaves it out of Ready work. The scheduler's own pick is a `waiting` s
 sends. The task actor keeps a start it could not make as `failed`, which it parks and the scheduler reads for a usage limit. The contexts meet only here, so a refused start waits on an event, never on a clock.
 """
 
+import json
 import re
 import time
 from collections.abc import Callable, Mapping
@@ -28,6 +29,8 @@ CHECKPOINTS = "restarts.checkpoint"
 #: The events the bridge handed the task actor in place of resuming an ended session: by task, the `session` they were
 #: for, their `lines` and the `reason` a session started with them is bound with.
 HANDED = "starts.handed"
+#: The scheduler's last start time of each task, one JSON map under one key.
+STARTS = "scheduler.starts"
 #: The starts that can wait for room, by the verb each carries.
 VERBS = ("resume", "revive", "restart", "launch", "policy", "pick", "limit", "ask")
 
@@ -157,6 +160,28 @@ def follow_restarts(changed: Callable[[], None], state: Bucket, stop: StopEvent)
 def follow_handed(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
     """Call `changed` at each handed event and once now, for one handed while the actor was down."""
     kept.follow(state, f"{HANDED}.>", changed, stop)
+
+
+def mark_unanswered(state: Bucket, task: str) -> None:
+    """Note on `task`'s waiting pick that a start of it was sent and not answered: its session may still be launching."""
+    kept.swap_entry(
+        state,
+        WAITING,
+        task,
+        lambda row: {**row, "unanswered": True} if isinstance(row, dict) and row.get("verb") == "pick" else row,
+    )
+
+
+def forget_start(state: Bucket, task: str) -> None:
+    """Drop `task`'s start time: its pick was withdrawn with no session launched, so it leaves no cooldown. The
+    scheduler reads this before it writes the times again."""
+
+    def without(raw: bytes | None) -> bytes | None:
+        if raw is None:
+            return None
+        return json.dumps({name: at for name, at in json.loads(raw).items() if name != task}).encode()
+
+    state.swap(STARTS, without)
 
 
 def stop_waiting(state: Bucket, task: str, seen: str | None = "") -> None:

@@ -104,15 +104,9 @@ refuses a task that is not Done and archives one that is.
 `starpulse.board.adapters.native_scan` is the one-shot scan of the legacy task files: no directory watch runs (the `interval` setting is retired). It puts every task in the team named by its `config.yml`'s
 `project_name` (a project that sets none is refused, so no task lands in a default team), takes
 the machine from the project's own statuses (any lane reaches any other, unless `machine` names a machine file
-whose states are those lanes and whose `writers` reserve a move to an actor, such as `operator`); the native board's
-writer lands the moves. Its first scan is the feed's replay, as a
-stream adapter's read up to its start is: the feed becomes ready once, after the scan has placed every file, and a
-task write that meets the scan waits for it, so even a full scan serves the whole board in seconds. The native board
-also keeps itself saved: the feed saves its Board with each scanned file's fingerprint (modification time and size)
-and task, and a restart resumes that Board and re-reads only the files added, changed or removed since, so unchanged
-files are never read again. The save is keyed by the project alone and records a hash of the projection code, the
-project's `config.yml` and the machine file; a deploy that changes any of them keeps the saved Board, reads every file
-again and publishes only the tasks that project differently. A save that cannot be read starts from a full scan.
+whose states are those lanes and whose `writers` reserve a move to an actor, such as `operator`). The native board
+constructs no scan: each task is its History, the feed reads it from the History store's read model, and its writer
+lands the moves, so a restart has no saved Board or file fingerprints to resume.
 
 ## Run and workflow events
 

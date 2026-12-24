@@ -622,7 +622,7 @@ class Loop:
         self._starts = {
             task: at for task, at in self._starts.items() if task in self._running or now - at < START_COOLDOWN
         }
-        self._state.save_starts(self._starts)
+        self._starts = self._state.save_starts(self._starts)  # less each the task actor forgot
         self._state.save_inflight(
             {
                 **{task: asdict(run) for task, run in [*self._queued.items(), *self._running.items()]},
