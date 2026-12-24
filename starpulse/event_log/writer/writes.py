@@ -331,6 +331,11 @@ class EditTask(Write):
     attention: str | None = None
     #: Whether the edit is the move verb's: its move is from the lane the History holds, and it drops no ask.
     moves: bool = False
+    #: Whether the edit takes the task off the board (an archive, retire or complete) or brings it back (a restore), and
+    #: the status an archive moves a task outside Done into. Sent only when set: the writer refuses a field it does not
+    #: know.
+    archived: bool | None = Field(default=None, exclude_if=lambda unset: unset is None)
+    final_status: str | None = Field(default=None, exclude_if=lambda unset: unset is None)
     phase: bool = False
     waits: dict[str, list[str]] = {}
 

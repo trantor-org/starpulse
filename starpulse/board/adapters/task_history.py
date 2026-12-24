@@ -374,12 +374,13 @@ def judging(judgement: Judgement) -> Any:
         _judging.reset(token)
 
 
-def edited_by_writer(task: str, row: Row, edit: Mapping[str, Any]) -> Written | None:
+def edited_by_writer(task: str, row: Row, edit: Mapping[str, Any], enters: str = "") -> Written | None:
     """`TaskHistory.edit_by_writer` of the recorded write under way; None outside one."""
     if (write := _write.get()) is None:
         return None
-    own = task.casefold() == write.task.casefold()  # the request the write is made for is its task's
-    return write.history.edit_by_writer(task, row, edit, _request_events() if own else [])
+    # the request the write is made for is its task's, and a task leaving the board takes none
+    own = task.casefold() == write.task.casefold() and not edit.get("archived")
+    return write.history.edit_by_writer(task, row, edit, _request_events() if own else [], enters)
 
 
 def writer_judges() -> bool:
@@ -741,19 +742,24 @@ class TaskHistory:
         except (OSError, SQLAlchemyError, InvalidPayload) as error:
             raise Refused(f"{task}: its History could not be appended to: {error}") from error
 
-    def edit_by_writer(self, task: str, row: Row, edit: Mapping[str, Any], events: list[Event]) -> Written | None:
+    def edit_by_writer(
+        self, task: str, row: Row, edit: Mapping[str, Any], events: list[Event], enters: str = ""
+    ) -> Written | None:
         """Have the store's writer build and judge the field edit `edit` (an `EditTask`'s own fields) over `row`, beside
-        `events`: its verdict, or None when no writer holds the store. A task past `row` raises `StaleVersion`."""
+        `events`: its verdict, or None when no writer holds the store. A task past `row` raises `StaleVersion`.
+        `enters` is the status of a lane the task enters that `edit` names no change to, as an archive's."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
         from starpulse.event_log.writer.writes import EditTask  # noqa: PLC0415 -- same
 
         engine, board = self._engine, self._board
         if engine is None or board is None or not self.routed():
             return None
-        status = edit["changes"].get("status")
+        status = enters or edit["changes"].get("status")
         moved = row if status is None else {**row, "state_key": self.key_of(status)}
+        # an archive's comment is judged as the task leaving its lane, the task actor's by the rules too
+        judged_as = {"audit": True, "leaving": True} if edit.get("archived") else {}
         write = EditTask(
-            board=board(),
+            board={**board(), **judged_as},
             task=task,
             head=row["version"],
             by=writer(),
@@ -770,7 +776,8 @@ class TaskHistory:
             if refusal.code == "stale_version":
                 raise StaleVersion(str(refusal)) from refusal
             if refusal.code == "rule_refused":
-                lint = edit["actor"] == TASK_ACTOR and bool(refusal.rule)  # as this process's verdict marks it
+                # marked as this process's verdict marks it: the task actor's, and any archive's
+                lint = (edit["actor"] == TASK_ACTOR or bool(edit.get("archived"))) and bool(refusal.rule)
                 return Written(False, str(refusal), refusal.skill, lint=lint, rule=refusal.rule)
             return Written(False, f"{task}: {refusal}")
         if sent is None:

@@ -365,6 +365,20 @@ def _sent_to_writer(
     return _STALE
 
 
+def _settled_by_writer(shelf: _Shelf, row: Row, actor: str, enters: str = "", **change: Any) -> Written | None:
+    """The archive, retire, complete or restore of the task `row` names made by the store's writer, which is sent
+    `change` (an `EditTask`'s own fields) rather than the task; None when no writer holds the store."""
+    if not writer_judges():
+        return None
+    task = str(row["id"])
+    park = not change["archived"] and noted(task) is not None  # a task leaving the board takes no park note
+    edit = {"actor": actor, "changes": {}, "noted": park, "ruleless": True, **change}
+    if (written := edited_by_writer(task, row, edit, enters)) is not None:
+        write_steps.step("land")
+        shelf.view.release()
+    return written
+
+
 _Linker = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 
 
@@ -574,9 +588,25 @@ def _archiver(shelf: _Shelf, guard: Judge = Judge()) -> Callable[..., Written]:
             front = shelf.front(row)
             if refusal := guard.frozen_refusal(front, front | {"status": shelf.final}, actor):
                 return Written(False, refusal)
+            judged = bool(reason.strip()) or actor != TASK_ACTOR  # as its comment would be; else it meets no rule
+            comment = f"{ARCHIVED_PREFIX} {reason.strip()}"
+            final = shelf.spelled.get(shelf.final or "", shelf.final or "")
+            written = _settled_by_writer(
+                shelf,
+                row,
+                actor,
+                final,
+                archived=True,
+                final_status=final or None,
+                comments=[comment] if judged else [],
+                ruleless=not judged,
+            )
+            if written is not None:
+                if not written.ok:
+                    return written
+                return _moved(Written(True, f"Archived task {task}"), shelf.final or "")
             noted = Written(True, "")
-            if reason.strip() or actor != TASK_ACTOR:  # judged as its comment would be; the task actor meets no rule
-                comment = f"{ARCHIVED_PREFIX} {reason.strip()}"
+            if judged:
                 noted = _update(  # `leaving`: the task leaves its lane
                     shelf,
                     task,
@@ -614,7 +644,11 @@ def _retirer(shelf: _Shelf, roles: StateRoles) -> Callable[..., Written]:
         if row["archived_on"] is None:
             if not roles.has("done", row["state_key"]):
                 return Written(False, f"{task} is {row['state'] or 'without a status'}, neither Done nor archived")
-            appended(str(row["id"]), None, OPERATOR, head=row["version"])
+            written = _settled_by_writer(shelf, row, OPERATOR, archived=True)
+            if written is None:
+                appended(str(row["id"]), None, OPERATOR, head=row["version"])
+            elif not written.ok:
+                return written
         return Written(True, f"Retired task {task}")
 
     return retire
@@ -639,9 +673,16 @@ def _restorer(shelf: _Shelf, migrations: Mapping[str, str], guard: Judge) -> Cal
             False, f"{task} was archived in {held}, which the active definition lacks and no migrations entry names"
         )
 
-    def enter(key: str, text: str, held: str, lane: str, head: int | None) -> Written:
-        """`text` back on the board in `lane`: a lane other than the one it was held in is entered through the guard."""
-        if lane == held:
+    def enter(row: Row, held: str, lane: str) -> Written:
+        """The task `row` names back on the board in `lane`: a lane other than the one it was held in is entered through
+        the guard."""
+        moved = lane != held
+        change = {"changes": {"status": lane}, "ruleless": False} if moved else {}
+        written = _settled_by_writer(shelf, row, OPERATOR, lane, archived=False, **change)
+        if written is not None:
+            return _moved(written, lane) if moved else written
+        key, text, head = str(row["id"]), shelf.text(row), row["version"]
+        if not moved:
             appended(key, _record_of(text) | {"status": lane}, OPERATOR, rehydrates=True, head=head)
             return Written(True, "")
         was = _split_record(text)
@@ -657,7 +698,7 @@ def _restorer(shelf: _Shelf, migrations: Mapping[str, str], guard: Judge) -> Cal
         held = str(row["state" if stayed else "previous"] or "")
         if (lane := landing(held)) is None:
             return lacked(task, held)
-        landed = enter(str(row["id"]), shelf.text(row), held, lane, row["version"])
+        landed = enter(row, held, lane)
         return landed._replace(output=f"Restored task {task}") if landed.ok else landed
 
     return restore
@@ -768,7 +809,11 @@ def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Jud
             return Written(False, refusal)
         if kept is not None and _keeps(kept, frontmatter):
             return Written(False, f"{task} carries a label that keeps it on the board")
-        appended(str(row["id"]), None, OPERATOR, head=row["version"])
+        settled = _settled_by_writer(shelf, row, OPERATOR, archived=True)
+        if settled is None:
+            appended(str(row["id"]), None, OPERATOR, head=row["version"])
+        elif not settled.ok:
+            return settled
         written = Written(True, f"Completed task {task}")
         return written if swept is None else _moved(written, swept)
 

@@ -27,6 +27,8 @@ use crate::waits::Waits;
 /// Who the pushback rule binds no more than it binds a `starpulse/` actor.
 const OPERATOR: &str = "operator";
 const COMMENT_CAP: usize = 4000;
+/// What an archive's comment opens with; with no reason behind it, the rules read it and the task does not keep it.
+const ARCHIVED_PREFIX: &str = "Archived:";
 /// A comment of merge evidence is recorded once; a hold or flag not again while it is the latest of its kind.
 const MERGE_EVIDENCE: &str = "Closed on merge evidence:";
 const REPEATED: [&str; 2] = ["Held from Ready:", "Flagged in Waiting:"];
@@ -129,6 +131,12 @@ pub struct EditTask {
     /// and leaving the waiting lane keeps the ask and stuck mark, which any other edit drops as moot.
     #[serde(default)]
     moves: bool,
+    /// Whether the edit takes the task off the board (an archive, retire or complete) or brings it back (a restore).
+    #[serde(default)]
+    archived: Option<bool>,
+    /// The status an archive moves a task outside Done into, none on a board that draws no final lane.
+    #[serde(default)]
+    final_status: Option<String>,
     /// Whether the task is, or was, in the working lane, so the card's phase is restated.
     #[serde(default)]
     phase: bool,
@@ -137,6 +145,7 @@ pub struct EditTask {
 }
 
 /// What the store holds of the task beyond the record the rules read.
+#[derive(Clone)]
 struct Held {
     uuid: String,
     state: String,
@@ -150,6 +159,10 @@ struct Held {
     entered: f64,
     state_times: Map<String, Value>,
     archived: bool,
+    /// The role of the lane held.
+    role: Option<String>,
+    /// The key and label of the lane left last.
+    previous: Option<(String, String)>,
 }
 
 /// The record after the edit, and what the edit does to each column.
@@ -163,6 +176,8 @@ struct Made {
     events: Vec<(String, Value)>,
     criteria: Option<Vec<Value>>,
     comments: Vec<String>,
+    /// The key and status of the lane a restore returns the task to, before any move.
+    returned: Option<(String, String)>,
     /// The key and status of the lane a move enters.
     moved: Option<(String, String)>,
 }
@@ -279,7 +294,12 @@ impl EditTask {
         let record = board::drawn(db, &self.board, &self.task)?.ok_or_else(gone)?;
         let held = held(db, uuid)?;
         let made = self.made(&record, &held).map_err(refused)?;
-        let warnings = self.judge(db, cache, &record, &made.record)?;
+        // an archive is judged by its comment alone, and a retire, complete or return to the lane left by no rule
+        let warnings = if self.archived.is_some() && self.ruleless {
+            Vec::new()
+        } else {
+            self.judge(db, cache, &record, &made.record)?
+        };
         let (version, declared) = self.save(db, &held, &made)?;
         if self.phase {
             log.restate_phase(db, &self.task)?;
@@ -318,7 +338,10 @@ impl EditTask {
         };
         self.set_columns(record, held, &mut made)?;
         self.set_start_criteria(record, held, &mut made)?;
-        self.enter(record, &mut made);
+        // a task leaving the board, or returning to the lane it left, enters no lane
+        if self.archived.is_none() || self.target().is_some() {
+            self.enter(record, &mut made);
+        }
         for (field, column) in COLUMNS {
             let value = made.record.get(field).cloned().unwrap_or(Value::Null);
             if !same(record.get(field), &value) {
@@ -337,6 +360,7 @@ impl EditTask {
             let changes = json!({ "changes": made.fields });
             made.events.push(("FieldsEdited".to_owned(), changes));
         }
+        self.come_back(held, &mut made);
         self.set_lane(record, held, &mut made);
         self.set_checklists(held, &mut made)?;
         self.set_comments(record, &mut made)?;
@@ -359,8 +383,47 @@ impl EditTask {
                 json!({ "ordinal": held.plan_revisions + 1, "reason": self.plan_reason }),
             ));
         }
+        self.leave_board(held, &mut made);
         made.events.extend(self.events.iter().cloned());
         Ok(made)
+    }
+
+    /// An archived task comes off the archive: by a restore, out of the final lane into the one it left, or by a move
+    /// out of Done. One that lands in Done keeps its archive time.
+    fn come_back(&self, held: &Held, made: &mut Made) {
+        let target = self.target();
+        let into_done = target.is_some() && target == self.board.done;
+        let asked = match self.archived {
+            Some(archived) => !archived,
+            None => target.is_some(),
+        };
+        if !asked || !held.archived || into_done {
+            return;
+        }
+        made.columns.insert("archived_on".to_owned(), Value::Null);
+        made.events.insert(0, ("Rehydrated".to_owned(), json!({})));
+        if self.archived.is_some() && held.role.as_deref() == Some("final") {
+            made.returned.clone_from(&held.previous);
+        }
+    }
+
+    /// An archive's `Archived`, which moves a task outside Done into the final lane. A completed task holds one
+    /// already, so it takes nothing more.
+    fn leave_board(&self, held: &Held, made: &mut Made) {
+        if self.archived != Some(true) {
+            return;
+        }
+        if held.archived {
+            made.events.clear();
+            made.comments.clear();
+            return;
+        }
+        made.events.push(("Archived".to_owned(), json!({})));
+        if let Some(status) = &self.final_status
+            && !matches!(held.role.as_deref(), Some("done" | "final"))
+        {
+            made.moved = Some((self.board.key_of(status), status.clone()));
+        }
     }
 
     /// The key of the lane the edit names, none for an edit that names none.
@@ -390,16 +453,16 @@ impl EditTask {
         }
     }
 
-    /// The events of a move: a completed task moved out of Done comes back from the archive first.
+    /// The events of a move.
     fn set_lane(&self, record: &Map<String, Value>, held: &Held, made: &mut Made) {
         let Some(key) = self.target() else {
             return;
         };
         let to = text_of(&made.record, "status");
-        let from = if self.moves {
-            held.label.as_str()
-        } else {
-            text_of(record, "status")
+        let from = match &made.returned {
+            Some((_, left)) => left.as_str(),
+            None if self.moves => held.label.as_str(),
+            None => text_of(record, "status"),
         };
         if from != to {
             let mut payload = json!({ "from": from, "to": to, "state_key": key });
@@ -408,10 +471,6 @@ impl EditTask {
             }
             made.moved = Some((key.clone(), to.to_owned()));
             made.events.push(("Transitioned".to_owned(), payload));
-        }
-        if held.archived && Some(&key) != self.board.done.as_ref() {
-            made.columns.insert("archived_on".to_owned(), Value::Null);
-            made.events.insert(0, ("Rehydrated".to_owned(), json!({})));
         }
     }
 
@@ -696,7 +755,7 @@ impl EditTask {
             .filter_map(|held| held.as_str().map(str::to_owned))
             .collect();
         for comment in &self.comments {
-            if comment.chars().count() > COMMENT_CAP {
+            if self.archived.is_none() && comment.chars().count() > COMMENT_CAP {
                 return Err(format!(
                     "a comment holds at most {COMMENT_CAP} characters: write the detail to a file and link its path in the comment"
                 ));
@@ -706,6 +765,9 @@ impl EditTask {
                 continue;
             }
             held.push(stripped.to_owned());
+            if self.archived.is_some() && stripped == ARCHIVED_PREFIX {
+                continue;
+            }
             made.comments.push(stripped.to_owned());
             made.events
                 .push(("CommentAdded".to_owned(), json!({ "text": stripped })));
@@ -765,12 +827,16 @@ impl EditTask {
                 )),
             }
         }
-        let declared = match &made.moved {
-            Some((lane, status)) => {
-                Self::leave_lane(db, held, (lane, status), (time, &at), &mut columns)?
-            }
-            None => false,
-        };
+        if self.archived == Some(true) {
+            columns.push(("archived_on", Sql::Text(at.clone())));
+        }
+        // a restore into another lane passes through the one it left, and each lane it leaves keeps its stay
+        let mut stands = held.clone();
+        let mut declared = false;
+        for (lane, status) in made.returned.iter().chain(&made.moved) {
+            declared |=
+                Self::leave_lane(db, &mut stands, (lane, status), (time, &at), &mut columns)?;
+        }
         Self::pinned(db, held, made, time, version, &mut columns)?;
         update_row(db, &held.uuid, columns)?;
         Self::save_children(db, held, made)?;
@@ -808,10 +874,10 @@ impl EditTask {
         Ok((version, declared))
     }
 
-    /// The columns leaving `held`'s lane for `lane` sets, over the ones the edit itself set.
+    /// The columns leaving `held`'s lane for `lane` sets, over the ones the edit itself set; `held` then stands there.
     fn leave_lane(
         db: &Connection,
-        held: &Held,
+        held: &mut Held,
         (lane, status): (&str, &str),
         (time, at): (f64, &str),
         columns: &mut Vec<(&str, Sql)>,
@@ -822,16 +888,20 @@ impl EditTask {
         columns.push(("previous_id", previous));
         // a move to the lane held, spelled otherwise, leaves no stay
         if !held.state.is_empty() && entered.state_id != held.state_id {
-            let mut times = held.state_times.clone();
-            let stay = times.get(&held.state).cloned().unwrap_or(Value::Null);
+            let stay = held
+                .state_times
+                .get(&held.state)
+                .cloned()
+                .unwrap_or(Value::Null);
             let seconds = stay["seconds"].as_f64().unwrap_or_default() + (time - held.entered);
             let stays = stay["stays"].as_i64().unwrap_or_default() + 1;
             let seconds = (seconds * 1e6).round_ties_even() / 1e6;
-            times.insert(
+            held.state_times.insert(
                 held.state.clone(),
                 json!({ "seconds": seconds, "stays": stays }),
             );
-            columns.push(("state_times", Sql::Text(to_text(&Value::from(times)))));
+            let times = Value::from(held.state_times.clone());
+            columns.push(("state_times", Sql::Text(to_text(&times))));
         }
         if entered.role.as_deref() == Some("done") {
             columns.push(("seed", Sql::Text(to_text(&Value::Null))));
@@ -842,6 +912,12 @@ impl EditTask {
         if previous_role.as_deref() == Some("attention") && !parked {
             columns.push(("ask", Sql::Text(to_text(&Value::Null))));
             columns.push(("stuck", Sql::Text(to_text(&Value::Null))));
+        }
+        if entered.state_id != held.state_id {
+            lane.clone_into(&mut held.state);
+            status.clone_into(&mut held.label);
+            held.state_id = entered.state_id;
+            held.entered = time;
         }
         Ok(entered.declared)
     }
@@ -977,7 +1053,10 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
     let mut held = db.query_row(
         "SELECT (SELECT s.key FROM machine_states s WHERE s.id = t.state_id), t.assignee, t.plan_revisions, t.state_id, \
          unixepoch(substr(t.entered_on, 1, 19)) + CAST(substr(t.entered_on, 20) AS REAL), t.state_times, \
-         t.archived_on IS NOT NULL, (SELECT s.label FROM machine_states s WHERE s.id = t.state_id) FROM tasks t WHERE t.id = ?1",
+         t.archived_on IS NOT NULL, (SELECT s.label FROM machine_states s WHERE s.id = t.state_id), \
+         (SELECT s.role FROM machine_states s WHERE s.id = t.state_id), \
+         (SELECT s.key FROM machine_states s WHERE s.id = t.previous_id), \
+         (SELECT s.label FROM machine_states s WHERE s.id = t.previous_id) FROM tasks t WHERE t.id = ?1",
         [&uuid],
         |row| {
             Ok(Held {
@@ -994,6 +1073,10 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
                     .unwrap_or_default(),
                 archived: row.get(6)?,
                 label: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                role: row.get(8)?,
+                previous: row
+                    .get::<_, Option<String>>(9)?
+                    .zip(row.get::<_, Option<String>>(10)?),
             })
         },
     )?;
