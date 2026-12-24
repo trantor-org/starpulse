@@ -265,7 +265,7 @@ def signals(
     A Claude Code shell result keeps its command passed through `redact`; with none, only the command's hash."""
     reading = analytics or Analytics()
     found: list[Signal] = []
-    for resource_branch, resource_eval, entrypoint, record in _records(payload, reading.eval_attribute):
+    for resource_branch, resource_eval, entrypoint, _issued, record in _records(payload, reading.eval_attribute):
         a = _attributes(record)
         session = str(a.get("session.id") or "")
         at = _epoch(a.get("event.timestamp"))

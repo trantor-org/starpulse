@@ -2,7 +2,7 @@
 
 A phase is a stretch of a task's Stays (`stays.of_tasks`), each holding the running totals of the Trajectory points
 inside it (a subagent's steps counted to its task, a session billed to a task from its first request): `setup` is what
-the board machine's Stays hold before the build machine's WORKTREE_READY, and each session's opening step, its first
+the board machine's Stays hold before the build machine's WORKTREE_READY, less the phase Stays entered by then, and each session's opening step, its first
 main-thread request, whenever it ran; `discovery` is the build machine's `discovery` Stays; `qa`, `deliver` and `review_fix` are the in-progress machine's Stays of those states, less, in `deliver`, the fixes
 made after an `advised` qa round and before delivery's first gate and, in `qa`, the main session's building (its steps
 before a subagent launch, or from an edit until the next one); `implement` is the rest of what the board machine's
@@ -178,10 +178,10 @@ def _inside(stay: Mapping[str, Any], held: list[dict[str, Any]]) -> bool:
 
 def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, dict[str, Any]]:
     """A task's phases, each the totals of its Stays (`stays.of_tasks`, open ones too): `setup` is the board machine's
-    less the build machine's from WORKTREE_READY on, with every opening step, which no other phase counts; `discovery` the build machine's `discovery`, `qa`, `deliver` and
+    less the build machine's from WORKTREE_READY on and less the phase Stays entered before it, with every opening step, which no other phase counts; `discovery` the build machine's `discovery`, `qa`, `deliver` and
     `review_fix` the phase `machine`'s (None: the board has none, so they are left out), and `implement` the rest of the
     board machine's, which hold every point, `deliver`'s `_fixes` with it. A Stay of unknown spend counts for nothing; a
-    phase with no step and no compaction is left out."""
+    phase with no step and no compaction is left out, and no step or token count is below zero."""
     board = [stay for stay in held if stay["spend"] is not None and stay["machine"] == "board"]
     known = [_past_opening(stay) for stay in held if stay["spend"] is not None]
     past = [stay for stay in known if stay["machine"] == "board"]
@@ -195,6 +195,9 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
     if reached != board:  # equal with no WORKTREE_READY and no opening step, and then nothing is setup
         setup = _totals(board)
         _subtract(setup, _totals(reached))
+    if ready:  # a phase's Stay from before WORKTREE_READY is that phase's, not setup's too
+        early = (s for stays in own.values() for s in stays if s["enteredAt"] < ready[0]["enteredAt"])
+        _subtract(setup, _totals(early))
     discovering = [stay for stay in built if stay["state"] == "discovery"]
     discovery = _totals(discovering)
     # A build left in `discovery` (only shell edits) holds the later phases' points too, which are those phases'.
@@ -210,6 +213,8 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
         total = {field: round(sum(row[field] for row in pairs.values()), 6) for field in _FIELDS}
         if total["steps"] <= 0 and total["compactions"] <= 0:
             continue
+        # Over-counted inner Stays can take more than the board's hold; `wte` stays signed, so the reported rows still net.
+        total |= {field: max(total[field], 0) for field in ("steps", *CLASSES)}
         spent = {pair: row for pair, row in pairs.items() if row["steps"] > 0}
         main = max(spent, key=lambda pair: spent[pair]["wte"], default=("", ""))
         unseen = defaultdict[str, float](float)  # a model's steps that were no background call

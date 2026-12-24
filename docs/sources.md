@@ -27,6 +27,10 @@ A launch also appends `claude_code.entrypoint=<cli|sdk-cli>` to `OTEL_RESOURCE_A
 
 A row's `role` is the furthest of the `[analytics]` table's `phases` (skills in lifecycle order) the session loaded on its task, `other` when it loaded none or none are declared, and its `agents` sum each subagent type's tokens (the `agent` of a side request that names one), so spend reads per phase and per qa lens.
 
+A launcher of your own can append `starpulse.session=<the id it gave the session>` to `OTEL_RESOURCE_ATTRIBUTES`. Claude
+Code gives a session a new id on `/branch` or `/clear`; the receiver then links the new id to the task the given id is
+bound to.
+
 An eval or judge run that is not work names itself by appending `<eval_attribute>=<purpose>` to `OTEL_RESOURCE_ATTRIBUTES`, the attribute the `[analytics]` table's `eval_attribute` names (with none, no run is an eval).
 StarPulse copies the purpose onto each signal and into the `eval` field of session and step rows, and the trace-cluster
 view leaves those sessions out.

@@ -7,7 +7,8 @@ typed attributes (`stringValue`, `intValue` as a string, `boolValue`). Only
 account fields, prompt and reply text every such record also carries are never
 read into a `LogEvent`. The branch is the resource's `vcs.ref.head.name` and the entrypoint its
 `claude_code.entrypoint` (`cli`, `sdk-cli`), which a launch sets through `OTEL_RESOURCE_ATTRIBUTES`; the export names
-neither itself.
+neither itself. A board launch also sets `starpulse.session`, the id the board issued it, which outlives a change of
+the harness's own `session.id`.
 
 `routes` serves the export and the hooks over OTLP/HTTP:
 
@@ -81,6 +82,7 @@ _KINDS = {
 }
 BRANCH = "vcs.ref.head.name"
 ENTRYPOINT = "claude_code.entrypoint"
+ISSUED = "starpulse.session"
 MAX_BODY = 8 * 1024 * 1024
 
 
@@ -103,6 +105,8 @@ class LogEvent:
     prompt: str = ""
     time: float | None = None
     background_tasks: tuple[dict[str, str], ...] = ()
+    #: The id the board issued the session's launch, empty for one the board did not launch.
+    issued: str = ""
 
 
 def _value(wrapped: Any) -> Any:
@@ -123,8 +127,8 @@ def _attributes(record: dict[str, Any]) -> dict[str, Any]:
 
 def _records(
     payload: dict[str, Any], eval_attribute: str = ""
-) -> Iterator[tuple[str | None, str | None, str, dict[str, Any]]]:
-    """Each log record with the branch, eval purpose and entrypoint its resource names."""
+) -> Iterator[tuple[str | None, str | None, str, str, dict[str, Any]]]:
+    """Each log record with the branch, eval purpose, entrypoint and issued id its resource names."""
     resources = payload.get("resourceLogs")
     for resource in resources if isinstance(resources, list) else ():
         scopes = resource.get("scopeLogs") if isinstance(resource, dict) else None
@@ -133,11 +137,13 @@ def _records(
         branch = attributes.get(BRANCH)
         purpose = attributes.get(eval_attribute) if eval_attribute else None
         entrypoint = str(attributes.get(ENTRYPOINT) or "")
+        issued = str(attributes.get(ISSUED) or "")
         for scope in scopes if isinstance(scopes, list) else ():
             records = scope.get("logRecords") if isinstance(scope, dict) else None
             for record in records if isinstance(records, list) else ():
                 if isinstance(record, dict):
-                    yield (str(branch) if branch else None), (str(purpose) if purpose else None), entrypoint, record
+                    named = (str(branch) if branch else None), (str(purpose) if purpose else None)
+                    yield *named, entrypoint, issued, record
 
 
 def _epoch(timestamp: Any) -> float | None:
@@ -164,7 +170,7 @@ def _kind(record: dict[str, Any], attributes: dict[str, Any]) -> str | None:
 def parse(payload: dict[str, Any]) -> list[LogEvent]:
     """The prompts, tool results, skill activations and replies in an OTLP logs payload, in the order it carries them."""
     events = []
-    for _branch, _purpose, _entrypoint, record in _records(payload):
+    for _branch, _purpose, _entrypoint, issued, record in _records(payload):
         attributes = _attributes(record)
         kind = _kind(record, attributes)
         session = attributes.get("session.id")
@@ -183,9 +189,19 @@ def parse(payload: dict[str, Any]) -> list[LogEvent]:
                 skill=str(attributes.get("skill.name") or ""),
                 prompt=str(attributes.get("prompt.id") or ""),
                 time=_epoch(attributes.get("event.timestamp")),
+                issued=issued,
             )
         )
     return events
+
+
+def _issued_sessions(payload: dict[str, Any]) -> set[tuple[str, str]]:
+    """Each `(session, issued id)` an export names, over every record: one of a kind `parse` drops names them too."""
+    return {
+        (str(session), issued)
+        for *_, issued, record in _records(payload)
+        if issued and (session := _attributes(record).get("session.id"))
+    }
 
 
 def parse_stop(payload: dict[str, Any]) -> list[LogEvent]:
@@ -211,10 +227,14 @@ def routes(
     on_export: Callable[[bytes], object] | None = None,
     limited: Callable[[dict[str, Any]], object] | None = None,
     turn_end: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    link_launch: Callable[[str, str], object] | None = None,
 ) -> dict[tuple[str, str], Callable[[BaseHTTPRequestHandler], tuple[int, str, bytes]]]:
     """The routes of the module docstring by method and path, each reading its request and returning the status, content
     type and body to reply with: they parse each logs export and hand its events to `ingest`, one call per POST, each
     usage-limit report to `limited` and each turn end to `turn_end`, whose answer is the reply.
+
+    `link_launch`, when given, is called with each `(session, issued id)` a logs export names, before `on_export`, whose
+    reader of the export so finds what it linked.
 
     `on_export`, when given, is called with each logs export's decoded body before `ingest`, and publishes it to the
     intake stream: `Unavailable` answers 503 and `Rejected` 413, and nothing is ingested, so the exporter's retry
@@ -260,6 +280,12 @@ def routes(
             return answered(200, json.dumps(answer).encode())
         logs = request.path == LOGS
         events = (parse if logs else parse_stop)(payload)
+        if link_launch is not None and logs:
+            try:
+                for session, issued in _issued_sessions(payload):
+                    link_launch(session, issued)
+            except Exception:
+                log.exception("consumer failed on the launches of %d events", len(events))
         if on_export is not None and logs:
             try:
                 on_export(raw)
