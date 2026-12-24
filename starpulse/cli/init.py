@@ -8,7 +8,7 @@ Writes `starpulse.toml` (a native `[board]` and `[board.actor]`, which pins a di
 entry whose token is read from `STARPULSE_TOKEN`), `board.yaml` (a five-State machine whose States declare their roles; a created Task waits in Backlog, which a session is dispatched from), `.starpulse/board/config.yml` (the board's lanes, the
 machine's States), an empty `tasks/` and the harness's telemetry export settings (`.claude/settings.json` for Claude Code, so its sessions reach the OTLP receiver
 and link to the Tasks they claim). Each `--adapter` chosen also creates the store beside `starpulse.toml` and enables that adapter
-there, the row the Admin API reads and changes afterwards (`PUT /api/admin/adapters/<name>`). It writes nothing when any of them
+there, the row the Admin API reads and changes afterwards (`PATCH /api/v1/admin/adapters/<name>`). It writes nothing when any of them
 exists or an adapter's settings cannot run, says which on stderr and exits 1; it never writes a token, and a secret is named by its
 environment variable.
 """

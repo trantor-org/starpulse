@@ -63,7 +63,8 @@ class WriteInstance:
         if found is None:
             return None
         return {
-            **{field: found[field] for field in ("id", "key", "title", "state", "labels", "description")},
+            "id": found["key"],  # the name a caller writes the task by; the read's own `id` is its uuid
+            **{field: found[field] for field in ("key", "title", "state", "labels", "description")},
             "criteria": [{"text": item["text"], "checked": item["checked"]} for item in found["criteria"]],
         }
 

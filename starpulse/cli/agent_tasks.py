@@ -54,7 +54,7 @@ def _criteria(item: str) -> list[dict[str, Any]]:
     ]
 
 
-#: The `code`s of a 404 that names a record the board does not hold (open or at all).
+#: The causes of a 404 that names a record the board does not hold (open or at all).
 _ABSENT = frozenset({"not_a_record", "not_open", "not_on_board", "no_record"})
 
 
@@ -70,15 +70,13 @@ def record_call(
     document = reply if isinstance(reply, dict) else {}
     if status in ok and document:
         return document
-    message = document.get("error") or f"{base} answered {status} for {path}: is it a StarPulse server?"
+    refusal = agent_wire.refusal_of(document)
+    message = agent_wire.said(document) or f"{base} answered {status} for {path}: is it a StarPulse server?"
     if status == 404 and "error" in document:
-        # A 404 whose `code` names a missing record is not found; any other is a board that keeps no such records.
-        raise agent_wire.CliError("not_found" if document.get("code") in _ABSENT else "unavailable", message)
+        # A 404 whose cause names a missing record is not found; any other is a board that keeps no such records.
+        raise agent_wire.CliError("not_found" if refusal.cause.lower() in _ABSENT else "unavailable", message)
     if status in (400, 403, 409, 422):
         # A 400 or 422 names the request model and the schema of the field it refused, so the caller sees a valid value.
-        raise agent_wire.CliError(
-            "refused",
-            message,
-            **{key: document[key] for key in ("model", "schema", "duplicateSearch") if key in document},
-        )
+        fields = {key: refusal.fields[key] for key in ("model", "schema", "duplicateSearch") if key in refusal.fields}
+        raise agent_wire.CliError("refused", message, **fields)
     raise agent_wire.CliError("unavailable", f"{base}: {message}")
