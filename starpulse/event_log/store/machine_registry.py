@@ -190,13 +190,18 @@ class MachineRegistry:
             }
 
     def retired_definitions(self) -> dict[str, Mapping[str, Any]]:
-        """The newest definition document of each machine with no active version."""
+        """The definition each machine with no active version last ran; its newest one where the retire kept none."""
         active = select(machine_active.c.machine_id)
         query = (
             select(machines.c.name, machine_versions.c.document)
             .join(machine_versions, machine_versions.c.machine_id == machines.c.id)
             .where(machines.c.id.not_in(active))
-            .order_by(machine_versions.c.created_on, machine_versions.c.id)
+            # the last row of a name wins: the version it last ran, else (all NULL) its newest
+            .order_by(
+                machine_versions.c.id == machines.c.last_version_id,
+                machine_versions.c.created_on,
+                machine_versions.c.id,
+            )
         )
         with self._engine.connect() as db:
             return {row.name: row.document for row in db.execute(query)}
@@ -213,8 +218,10 @@ class MachineRegistry:
             if parents:
                 raise RefusedRetire(f"{machine}: still a submachine of {', '.join(sorted(parents))}")
             forget(db)
-            db.execute(delete(machine_active).where(machine_active.c.machine_id == machine_refs.id_of(machine)))
-            self._owned(db, machine, updated_by=writer())
+            own = machine_active.c.machine_id == machine_refs.id_of(machine)
+            ran = select(machine_active.c.machine_version_id).where(own).scalar_subquery()
+            self._owned(db, machine, updated_by=writer(), last_version_id=ran)
+            db.execute(delete(machine_active).where(own))
 
     def definition(self, digest: str) -> Mapping[str, Any]:
         """The definition document that has `digest`."""
@@ -260,7 +267,7 @@ class MachineRegistry:
         return {name: document for name, document in rows}
 
     @staticmethod
-    def _owned(db: Connection, machine: str, **named: str) -> None:
+    def _owned(db: Connection, machine: str, **named: Any) -> None:
         db.execute(update(machines).where(machines.c.name == machine).values(named))
 
     @staticmethod

@@ -376,11 +376,18 @@ workflows = Table(
 
 #: Every machine ever registered, by the one name it is spelled everywhere: lowercase, words joined by `-`, the stem of
 #: its definition file. Its id outlives a retire. A row names no machine a document declares until one is activated.
+#: `last_version_id` is the version a retired machine last ran, written by the retire.
 machines = Table(
     "machines",
     metadata,
     Column("id", String(36), primary_key=True),
     Column("name", String, nullable=False, unique=True),
+    Column(
+        "last_version_id",
+        String(36),
+        # `machine_versions` points back here, so this side is left out of the table order
+        ForeignKey("machine_versions.id", use_alter=True, name="fk_machines_last_version_id"),
+    ),
     *owners(),
 )
 
