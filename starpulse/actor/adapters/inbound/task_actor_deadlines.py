@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import (
     _FREEZE_ZONE,
+    _LEASE,
     _PHASE,
     _REAP,
     _RESTARTED,
@@ -54,6 +55,9 @@ class DeadlinesMixin:
             return
         if name.startswith(_RESTARTED):
             self._restart_unstarted(name.removeprefix(_RESTARTED))
+            return
+        if name.startswith(_LEASE):
+            self._end_unanswered(name.removeprefix(_LEASE))
             return
         if name.startswith(shared._OWED):
             with self._lock:

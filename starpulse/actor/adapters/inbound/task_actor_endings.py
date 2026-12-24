@@ -5,8 +5,8 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
-from starpulse.actor.adapters.inbound.task_actor_shared import _REAP, _STARTED, _unpinned_why, logger
-from starpulse.actor.model import derivation
+from starpulse.actor.adapters.inbound.task_actor_shared import _LEASE, _REAP, _STARTED, _unpinned_why, logger
+from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.event_log.kept import keep_entry, load_map
 
 if TYPE_CHECKING:  # annotation only
@@ -148,12 +148,16 @@ class EndingsMixin:
         self._hold(name, session)
         return True
 
-    def _end_lease(self: TaskActor, name: str, session: str) -> None:
+    def _end_lease(
+        self: TaskActor, name: str, session: str, *, replaced: bool = False, unanswered: bool = False
+    ) -> None:
         """The harness ended `session`: the task keeps its lane, since started work never returns to Ready. An end in
         any lane but Waiting is a fault (the lane table of the One Session Record ADR), not a state to design for, so
         each cause is to be removed, and until then the end clears the holder rather than leave the board naming a dead
         session; a resume needs none, since it reopens the thread the session record names. Only a task in Waiting
-        keeps the holder, whose session hibernated, a sleep herdr resumes. The stop of a restart (`_restart_checkpoint`)
+        keeps the holder, whose session hibernated, a sleep herdr resumes. Any other end first keeps the holder for the
+        start bound, as `/branch` ends the old id before the new one appears: `unanswered` is that bound passed with no
+        start, and a dispatch that `replaced` the session waits for none. The stop of a restart (`_restart_checkpoint`)
         keeps the lease and starts nothing: the client resumes the same session itself, so its end, sent twice included,
         is dropped until that session starts, and the session has its one resume anew. One not started within the start
         bound loses the lease (`_restart_unstarted`)."""
@@ -171,17 +175,32 @@ class EndingsMixin:
             if self._restart_checkpoint(name):
                 self._restart_began(name, session)
                 return
-            if (
-                self._feed.roles.keyed(row.get("status")) == self._port.roles.waiting
-            ):  # the record, which the feed may trail
-                return  # a hibernated session sleeps: its task still names it and keeps its link
+            if not unanswered:  # the end's own lane judged it: a task parked since is no hibernation
+                if (
+                    self._feed.roles.keyed(row.get("status")) == self._port.roles.waiting
+                ):  # the record, which the feed may trail
+                    return  # a hibernated session sleeps: its task still names it and keeps its link
+                if not replaced:
+                    if not self._memory.has(name, "ending"):  # an end reported twice keeps the first one's bound
+                        self._memory.keep(name, ending=session)
+                        self._deadlines.arm(_LEASE + name, self._wall() + shared._START_BOUND_S)
+                    return
             written = self._apply(
                 name,
                 {"assignee": ""},
                 "",
-                again=lambda: self.harness_event(name, derivation.SESSION_ENDED, session=session),
+                again=lambda: self._end_lease(name, session, replaced=replaced, unanswered=unanswered),
             )
         if written.ok:
             self._hold(name, None)
         else:
             logger.warning("task actor: the lease of %s on %s was not ended: %s", session, name, written.output)
+
+    def _end_unanswered(self: TaskActor, name: str) -> None:
+        """The start bound on an ended holder's next conversation fell with none heard: the lease ends, and the loss held
+        meanwhile is answered."""
+        with self._lock:
+            if session := self._memory.of(name).get("ending"):
+                self._memory.keep(name, ending=None)
+                self._end_lease(name, str(session), unanswered=True)
+                self.touch([TaskTouched(name, Trigger.ON_IDLE, "holder lost")])

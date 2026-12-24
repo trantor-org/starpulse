@@ -12,7 +12,7 @@ from starpulse.contracts.signals import QUIETED, trails
 from starpulse.event_log import usage_limits
 from starpulse.harness.model.harness import WOKE
 from starpulse.history.adapters.outbound import sieve
-lazy from starpulse.sessions.identity import same_session
+lazy from starpulse.sessions.identity import current, same_session
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -80,7 +80,9 @@ class SessionRowsMixin:
                     turn = kept.get("turns", 0)
                     self._queue(name, lambda: self._stop_looped(name, turn))
             if event == STARTED:  # a session began or took a prompt: the harness event a resume waits for
-                changes.update(resumed=None, release_due=None, revive=None, restarting=None, stuck=None)
+                if "ending" in kept and (seen := self._session_of(name)):
+                    changes["lost_answered"] = seen.seq  # it answers the end held for it: no later read finds that lost
+                changes.update(resumed=None, release_due=None, revive=None, restarting=None, ending=None, stuck=None)
                 changes.update(lost=None, unreachable=None, resume_held=None)  # a session at work answers a held loss
                 self._sent(name)  # its slot stays held until the board counts it
                 self._stop_waiting(name)  # its process runs: no start waits
@@ -165,7 +167,8 @@ class SessionRowsMixin:
     def _adopt_started(self: TaskActor, name: str, session: str) -> None:
         """Pin `session`, which started or took a prompt for `name`, as its holder when the task holds no running session:
         the session a resume started holds the task from its own start, whatever became of the start's answer or its
-        dispatch. A running holder keeps the task, and only a lane that keeps a session takes one."""
+        dispatch. A running holder keeps the task, as does one whose id `session` declares its own, the holder's
+        conversation under a new id; and only a lane that keeps a session takes one."""
         roles = self._feed.roles
         with self._lock:  # held across the pin, so a dispatch pinned meanwhile is not written over
             agent = self._feed.task(name, lean=True)
@@ -173,6 +176,8 @@ class SessionRowsMixin:
                 return
             holder = self._holder(name)
             if holder == session or self._session_gone(session) or holder and self._port.alive(name) is not False:
+                return
+            if holder in current().own_ids(session):
                 return
             logger.info("task actor: %s holds no running session, so %s, which started for it, takes it", name, session)
             self._pin(
@@ -278,7 +283,7 @@ class SessionRowsMixin:
             return
         if fact == "session_ended":
             if (heard := self._session_of(name)) is not None:
-                self._end_lease(name, heard.session)
+                self._end_lease(name, heard.session, replaced=heard.event == derivation.SESSION_REPLACED)
         elif fact == "session_pinned":
             if not self._pin(name, *evidence[:2]):
                 self._unsend_row(name, fact)

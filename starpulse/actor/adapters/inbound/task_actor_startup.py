@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
-from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _RESTARTED, _STOPPED, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _LEASE, _RESTARTED, _STOPPED, logger
 from starpulse.actor.model import TaskTouched, Trigger
 from starpulse.board.adapters.holder_idle import DISPATCHED
 from starpulse.contracts.pull_urls import pull_url
@@ -84,6 +84,8 @@ class StartupMixin:
                 self._arm_phase(agent["id"], agent)  # its deadline is in memory, and no fact need come to derive it
                 self._arm_silence(agent["id"], agent)
                 self._owner_ready(agent)
+                if self._memory.has(agent["id"], "ending"):  # the stop lost the bound on its next conversation
+                    self._deadlines.arm(_LEASE + agent["id"], self._wall() + shared._START_BOUND_S)
         self.indexed.set()
         try:
             self.block_waiting([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.waiting])

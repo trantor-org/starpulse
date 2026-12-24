@@ -1380,6 +1380,8 @@ def _fresh_end(facts: TaskFacts, name: str, seen: SessionEvent | None) -> bool:
 def _resume_taken(facts: TaskFacts, agent: Agent, memory: Mapping[str, Any], fresh: bool) -> bool:
     if facts.restarting(agent):
         return True  # the restart's client resumes it, and takes one it never does as lost
+    if memory.get("ending"):
+        return True  # the holder's next conversation has the start bound to appear
     return (
         not fresh and bool(memory.get("awaited")) and facts.awake(agent["id"])
     )  # a held resume whose holder works again

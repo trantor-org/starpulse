@@ -104,6 +104,8 @@ PHASE_IDLE_S = 6 * 3600.0
 _PHASE = "phase:"
 #: The prefix of the deadline key that checks the session a restart resumes started.
 _RESTARTED = "restarted:"
+#: The bound on the next conversation of a holder whose last one ended.
+_LEASE = "lease:"
 #: The prefix of the deadline key that runs again a resume the board or the session-start service did not answer.
 _RETRY = "retry:"
 #: The prefix of the deadline key that runs again a closed-lane end whose reap failed (hc unreachable).
