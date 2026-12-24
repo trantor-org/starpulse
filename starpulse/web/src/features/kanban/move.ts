@@ -1,6 +1,7 @@
 // The Kanban view's moves: what a drag offers, the card that lands at once while the board writer is asked, and the refusal that
 // returns it. The writer decides; the snapshot's verdicts only forecast it, so a late refusal still has to put the card back.
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
+import { refusalOf } from "../../api/refusal";
 import type { Move, RuleBreak } from "../../api";
 import type { KanbanTask } from "./kanbanModel";
 import { fetchMoves } from "./taskViewModel";
@@ -217,25 +218,38 @@ export const place = (tasks: KanbanTask[], state: MoveState): KanbanTask[] =>
 /** The board's status for a lane id: `needs_attention` is `Needs attention`. */
 const statusOf = (lane: string) => lane.charAt(0).toUpperCase() + lane.slice(1).replace(/_/g, " ");
 
-/** PATCH the task's new status: the server records the operator's move as a request and the task actor makes it, so an answer of ok is a request taken, not the lane written. */
+/**
+ * Read the task, then PATCH its new status over the etag just read: the etag leaves the lane out, so a card whose task has
+ * left the lane it was dragged `from` is refused here. The server records the operator's move as a request and the task
+ * actor makes it, so an answer of ok is a request taken, not the lane written.
+ */
 export async function postMove(
   task: string,
   to: string,
   from: string,
   fetcher: typeof apiFetch = apiFetch,
 ): Promise<Reply> {
+  const url = `/api/v1/tasks/${encodeURIComponent(task)}`;
+  const changed = { ok: false, reason: `${task} changed since it was opened`, skill: "" } as const;
   let response: Response;
   try {
-    response = await fetcher(`/api/tasks/${task}`, {
-      method: "PATCH",
-      body: JSON.stringify({ base: { status: statusOf(from) }, changes: { status: statusOf(to) }, actor: PAGE_ACTOR }),
-    });
+    response = await fetcher(`${url}?view=BASIC`);
+    if (response.ok) {
+      const { state, etag } = (await response.json()) as { state: string; etag?: string };
+      if (state !== from) return changed;
+      response = await fetcher(url, {
+        method: "PATCH",
+        body: JSON.stringify({ etag, changes: { status: statusOf(to) }, actor: PAGE_ACTOR }),
+      });
+    }
   } catch {
     return { ok: false, reason: "the move did not reach the server", skill: "" };
   }
   if (response.ok) return { ok: true };
-  const body: { error?: string; skill?: string } | null = await response.json().catch(() => null);
-  return { ok: false, reason: body?.error ?? `the server answered ${response.status}`, skill: body?.skill ?? "" };
+  const { message, reason, skill } = await refusalOf(response);
+  // the server's wording of a stale edit names the etag, which the page never shows
+  if (reason === "STALE_EDIT") return { ...changed, skill };
+  return { ok: false, reason: message ?? `the server answered ${response.status}`, skill };
 }
 
 /** `task` with the guarded `moves` read over its streamed, unjudged ones. */

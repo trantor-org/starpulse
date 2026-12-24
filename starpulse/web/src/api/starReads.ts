@@ -10,24 +10,47 @@ import type {
   ReviewLevel,
   BoardLevel,
   TaskSummary,
+  TaskSummaryPage,
 } from ".";
-import { KANBAN_READS, every, need, one, type Ask, type kanbanReads } from "./kanbanReads";
+import { KANBAN_READS, type kanbanReads } from "./kanbanReads";
 import { midnight } from "../render/sky";
 import type { GqlRow, GqlSettled, Read } from "./stream";
 import { taskOfSummary } from "./taskChange";
+import { PAGE_SIZE, need, one, type Ask } from "./v1";
+
+/** The Star Map's Board and Task reads, and the stream it follows them with. */
+export const STAR_READS = {
+  board: "/api/board",
+  tasks: "/api/tasks",
+  taskRows: "/api/tasks/{id}/rows",
+  stream: "/api/stream",
+} as const;
+
+/** Every Task a list read keeps, over all its pages, and the stream position its first page was read at. */
+async function every(ask: Ask, path: string, query = "") {
+  const url = `${path}?${query}limit=${PAGE_SIZE}`;
+  const first = await need<TaskSummaryPage>(ask, url);
+  const items = [...first.items];
+  for (let next = first.next; next;) {
+    const page = await need<TaskSummaryPage>(ask, `${url}&cursor=${encodeURIComponent(next)}`);
+    items.push(...page.items);
+    next = page.next;
+  }
+  return { position: first.position, items };
+}
 
 /** A task's rows on every machine, each with its whole trail, which a hover or a click on it draws. */
-export const traceUrl = (task: string) => one(KANBAN_READS.taskRows, task);
+export const traceUrl = (task: string) => one(STAR_READS.taskRows, task);
 
 type Machines = ReturnType<typeof kanbanReads>;
 
 /** The Board as the Star Map draws it, reading the finished and archived Tasks since `since`; throws when a read is refused. */
 export async function starRead(ask: Ask, machines: Machines, since: string): Promise<Read> {
   const [board, open, completed, archived, rows] = await Promise.all([
-    need<BoardRead>(ask, KANBAN_READS.board),
-    every(ask, KANBAN_READS.tasks),
-    every(ask, KANBAN_READS.tasks, `completeTime=${since}&`),
-    every(ask, KANBAN_READS.tasks, `archiveTime=${since}&`),
+    need<BoardRead>(ask, STAR_READS.board),
+    every(ask, STAR_READS.tasks),
+    every(ask, STAR_READS.tasks, `completeTime=${since}&`),
+    every(ask, STAR_READS.tasks, `archiveTime=${since}&`),
     // every machine's rows of the open Tasks at once (AIP-159): a level or a search reads a machine's whole rows
     need<MachineRowPage>(ask, `${one(KANBAN_READS.rows, "-")}?open=true`),
     machines.every(),

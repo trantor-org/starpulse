@@ -4,6 +4,6 @@ import { KANBAN_READS } from "../../host/kanban";
 export const READS: string[] = [
   ...Object.values(KANBAN_READS),
   // the task modal's and the start confirm's
-  "/api/docs/{id}",
-  "/api/harnesses",
+  "/api/v1/docs/{id}",
+  "/api/v1/harnesses",
 ];

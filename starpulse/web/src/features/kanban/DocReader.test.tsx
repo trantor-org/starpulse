@@ -20,13 +20,13 @@ const linked = {
   ],
 };
 const served: Record<string, unknown> = {
-  "/api/docs/doc-993": {
+  "/api/v1/docs/doc-993": {
     key: "doc-993",
     title: "Task dialog redesign",
     type: "specification",
     body: bodies["doc-993"],
   },
-  "/api/docs/doc-12": { key: "doc-12", title: "Working notes", type: "other", body: bodies["doc-12"] },
+  "/api/v1/docs/doc-12": { key: "doc-12", title: "Working notes", type: "other", body: bodies["doc-12"] },
 };
 
 describe("the task view's Docs", () => {
@@ -82,7 +82,9 @@ describe("the task view's Docs", () => {
 
   it("lists the milestone, its spec and the linked doc from the record's read, sending no request", async () => {
     const host = await view();
-    expect(vi.mocked(fetch).mock.calls.filter(([url]) => /^\/api\/(docs|milestones)/.test(String(url)))).toEqual([]);
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => /^\/api\/v1\/(docs|milestones)/.test(String(url)))).toEqual(
+      [],
+    );
     expect(rows(host).map((r) => [r.querySelector(".kd")?.textContent, r.querySelector(".tt")?.textContent])).toEqual([
       ["Milestone", "m-89Task dialog"],
       ["Spec", "doc-993Task dialog redesign"],

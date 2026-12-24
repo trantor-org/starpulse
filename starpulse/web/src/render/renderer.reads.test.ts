@@ -103,9 +103,9 @@ describe("the Star Map's later reads", () => {
     fetches.length = 0;
     vi.stubGlobal("fetch", (url: string) => {
       fetches.push(String(url));
-      return Promise.resolve(
-        Response.json({ position: 1, items: [{ machine: "ci", state: "passing", steps: 2, active: 1 }] }),
-      );
+      const rows = [{ machine: "ci", state: "passing", steps: 2, active: 1 }];
+      // a clicked task's own rows are v1's, which names them `rows`
+      return Promise.resolve(Response.json({ position: 1, items: rows, rows, nextPageToken: "" }));
     });
     document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 200 });
@@ -266,7 +266,7 @@ describe("the Star Map's later reads", () => {
     r.selectTask("TASK-1");
     await vi.advanceTimersByTimeAsync(100);
     expect(push.wantTrace).toHaveBeenCalledWith("TASK-1");
-    expect(fetches.filter((u) => u.includes("/api/tasks/"))).toEqual(["/api/tasks/TASK-1/rows"]);
+    expect(fetches.filter((u) => u.includes("/tasks/"))).toEqual(["/api/v1/tasks/TASK-1/rows?pageSize=250"]);
     expect(document.getElementById("panel")!.textContent).toContain("ci · passing");
     r.stop();
   });

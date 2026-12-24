@@ -1,0 +1,92 @@
+// The `/api/v1` answers as the page holds them. v1 names a task and a milestone by UUID; the page names both by key.
+import type { DependencyV1, TaskSummaryV1 } from ".";
+import type { GqlTask } from "./stream";
+
+/** The most a page of a v1 list holds. */
+export const PAGE_SIZE = 250;
+
+/** A read's JSON body; undefined when the server refused it. */
+export type Ask = <T>(url: string) => Promise<T | undefined>;
+
+export const need = async <T>(ask: Ask, url: string): Promise<T> => {
+  const body = await ask<T>(url);
+  if (body === undefined) throw new Error(`no answer: ${url}`);
+  return body;
+};
+
+/** Every record a v1 list answers under `field`, over all its pages, and the stream position its first page was read at. */
+export async function listed<T>(ask: Ask, url: string, field: string) {
+  type Listed = { nextPageToken: string; position: number } & Record<string, T[]>;
+  const first = await need<Listed>(ask, url);
+  const items = [...first[field]!];
+  for (let token = first.nextPageToken; token;) {
+    const page = await need<Listed>(ask, `${url}&pageToken=${encodeURIComponent(token)}`);
+    items.push(...page[field]!);
+    token = page.nextPageToken;
+  }
+  return { position: first.position, items };
+}
+
+/** `path` with its `{id}` or `{name}` as `key`. */
+export const one = (path: string, key: string) => path.replace(/\{\w+\}/, encodeURIComponent(key));
+
+export const MILESTONES_URL = `/api/v1/milestones?pageSize=${PAGE_SIZE}`;
+
+/** The milestones `names` names by UUID or key, an archived one's too. */
+export const milestonesUrl = (names: string[]) =>
+  `${MILESTONES_URL}&filter=${encodeURIComponent(names.map((name) => `id = "${name}"`).join(" OR "))}`;
+
+/** Each milestone's key by its UUID, which never changes; empty for one no read answered. */
+const keys = new Map<string, string>();
+
+export const holdMilestones = (milestones: readonly { id: string; key: string }[]) =>
+  milestones.forEach(({ id, key }) => keys.set(id, key));
+
+export const milestoneKey = (id: string | null | undefined) => (id ? (keys.get(id) ?? "") : "");
+
+/** Reads the milestones of `ids` whose key is not held yet; null when every one is. */
+export function readMilestoneKeys(ask: Ask, ids: (string | null | undefined)[]): Promise<void> | null {
+  const unknown = [...new Set(ids)].filter((id): id is string => !!id && !keys.has(id));
+  if (!unknown.length) return null;
+  return need<{ milestones: { id: string; key: string }[] }>(ask, milestonesUrl(unknown)).then(({ milestones }) => {
+    holdMilestones(milestones);
+    for (const id of unknown) if (!keys.has(id)) keys.set(id, "");
+  });
+}
+
+/** One dependency as the page holds it: the task waited on by key, with the title and lane v1 carries beside it. */
+export const dependencyOfV1 = ({ kind, source, criterion, taskKey, taskTitle, taskState }: DependencyV1) => ({
+  kind,
+  source: source ?? null,
+  criterion: criterion ?? null,
+  task: taskKey ? { key: taskKey } : null,
+  title: taskTitle ?? null,
+  state: taskState ?? null,
+});
+
+/** A `BASIC` task as the page's card holds it: the fields it draws and `uuid` for its sessions. */
+export function cardOfV1(task: TaskSummaryV1): GqlTask {
+  const { id, key, milestoneId, rel, createdOn, enteredOn, completedOn, archivedOn, dependencies, ...fields } = task;
+  const {
+    updatedOn: _updated,
+    etag: _etag,
+    followsId: _followsId,
+    followsKey: _follows,
+    size: _size,
+    ...drawn
+  } = fields;
+  const milestone = milestoneKey(milestoneId);
+  return {
+    ...drawn,
+    id: key,
+    uuid: id,
+    created: createdOn,
+    entered: enteredOn,
+    completeTime: completedOn,
+    archiveTime: archivedOn,
+    worked: drawn.stateTime,
+    milestone: milestone ? { key: milestone } : null,
+    dependencies: dependencies.map(dependencyOfV1),
+    prs: rel.pullRequests,
+  } as unknown as GqlTask;
+}

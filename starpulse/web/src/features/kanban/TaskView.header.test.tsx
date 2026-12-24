@@ -28,7 +28,8 @@ const phone = () =>
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  write = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ changed: ["labels"] })));
+  let tag = 0;
+  write = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ etag: `e${++tag}` })));
   stubWrites(write);
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -53,13 +54,13 @@ describe("Merge when ready", () => {
     expect(merge()!.textContent).toBe("Merge when ready");
     expect(merge()!.getAttribute("aria-pressed")).toBe("false");
     expect(sent()).toMatchObject([
-      { base: { labels: ["needs-review"] }, changes: { labels: ["needs-review", "automerge"] } },
-      { base: { labels: ["needs-review", "automerge"] }, changes: { labels: ["needs-review"] } },
+      { changes: { labels: ["needs-review", "automerge"] } },
+      { etag: "e1", changes: { labels: ["needs-review"] } }, // the second click writes over what the first one answered
     ]);
   });
 
   it("shows why a save was refused and stays as it was before the click", async () => {
-    write.mockResolvedValue(new Response(JSON.stringify({ error: "The task changed." }), { status: 409 }));
+    write.mockResolvedValue(new Response(JSON.stringify({ error: { message: "The task changed." } }), { status: 409 }));
     const shown = vi.fn();
     Element.prototype.scrollIntoView = shown;
     show(inLane("review"));

@@ -10,7 +10,7 @@ import type {
   Cue,
   Dag,
   FlowSnapshot,
-  HarnessSession,
+  SessionV1,
   JobsModel,
   OutlineRow,
   Pool,
@@ -54,7 +54,7 @@ export interface Sky {
   /** The milestone counts the Kanban read; null while the page reads the Star Map's view. */
   milestones?: OutlineRow[] | null;
   /** Every harness's sessions, as the Kanban reads them; unset while the page reads the Star Map's view. */
-  sessions?: HarnessSession[] | null;
+  sessions?: SessionV1[] | null;
   /** Whether the page has read the jobs: false while it has not asked, so no DAG is not yet an answer. */
   jobsRead: boolean;
   /** The concurrency pools the DAGs run on; empty when the adapter reports none. */

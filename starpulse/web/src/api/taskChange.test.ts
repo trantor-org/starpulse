@@ -75,7 +75,11 @@ describe("a change carrying the Summary a list read held", () => {
     );
 
     expect(
-      foldTaskChange(held, { position: 2, id: "PROJ-1", event: null, card: { ...summary, updatedAt: 400 } } as never),
+      foldTaskChange(held, {
+        id: "PROJ-1",
+        event: null,
+        card: taskOfSummary({ ...summary, updatedAt: 400 } as never),
+      }),
     ).toBe(false);
   });
 });

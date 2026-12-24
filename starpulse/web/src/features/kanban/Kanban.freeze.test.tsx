@@ -207,7 +207,7 @@ describe("the freeze dialog", () => {
   });
 
   it("stays open with the cause when the freeze is refused", async () => {
-    answer = () => new Response(JSON.stringify({ error: "it is already frozen" }), { status: 409 });
+    answer = () => new Response(JSON.stringify({ error: { message: "it is already frozen" } }), { status: 409 });
     await open(card("TASK-1", "ready"));
     askFreeze();
     type("hold");

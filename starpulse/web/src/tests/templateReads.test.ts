@@ -35,12 +35,12 @@ function unlisted(code: Record<string, string>, listed: string[]): string[] {
 describe("each Template's fetch list", () => {
   const listed = Object.values(lists).flatMap((list) => list.READS);
   // the task modal's writes, which a fetch list of reads does not hold
-  const writes = ["/api/tasks/{id}/start"];
+  const writes = ["/api/v1/tasks/{id}:start"];
 
   it("holds every path the Templates' sources fetch", () => {
     expect(Object.keys(sources)).toContain("/src/features/kanban/taskViewModel.ts");
     expect(unlisted(sources, [...listed, ...writes])).toEqual([]);
-    expect(unlisted({ "/own.tsx": "fetch(`/api/cards/${id}`); fetch(`/api/tasks/${id}?x=1`)" }, listed)).toEqual([
+    expect(unlisted({ "/own.tsx": "fetch(`/api/cards/${id}`); fetch(`/api/v1/tasks/${id}?x=1`)" }, listed)).toEqual([
       "/own.tsx fetches /api/cards/x",
     ]);
   });

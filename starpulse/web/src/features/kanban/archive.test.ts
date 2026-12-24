@@ -39,7 +39,7 @@ const pull = (over = {}) => ({
 const reply = (status: number, body: object) => async () => new Response(JSON.stringify(body), { status });
 
 describe("posting an archive", () => {
-  it("patches the task archived with the typed reason", async () => {
+  it("deletes the task with the typed reason", async () => {
     const seen: { url: string; init?: RequestInit }[] = [];
     const fetcher = async (url: string, init?: RequestInit) => {
       seen.push({ url, init });
@@ -50,30 +50,30 @@ describe("posting an archive", () => {
 
     expect(result).toEqual({ ok: true });
     expect(seen).toHaveLength(1);
-    expect(seen[0].url).toBe("/api/tasks/TASK-9");
-    expect(seen[0].init?.method).toBe("PATCH");
-    expect(JSON.parse(String(seen[0].init?.body))).toEqual({
-      changes: { archived: true },
-      reason: "superseded by m-80",
-      actor: "operator",
-    });
+    expect(seen[0].url).toBe("/api/v1/tasks/TASK-9?reason=superseded%20by%20m-80");
+    expect(seen[0].init?.method).toBe("DELETE");
   });
 
-  it("sends no reason when none was typed, which a patch would refuse blank", async () => {
-    const seen: RequestInit[] = [];
-    await postArchive("TASK-9", "  ", async (_url: string, init?: RequestInit) => {
-      seen.push(init ?? {});
+  it("sends no reason when none was typed, which the delete would refuse blank", async () => {
+    const seen: string[] = [];
+    await postArchive("TASK-9", "  ", async (url: string) => {
+      seen.push(url);
       return new Response("{}", { status: 200 });
     });
 
-    expect(JSON.parse(String(seen[0].body))).toEqual({ changes: { archived: true }, actor: "operator" });
+    expect(seen).toEqual(["/api/v1/tasks/TASK-9"]);
   });
 
   it("returns the writer's refusal with its skill", async () => {
     const result = await postArchive(
       "TASK-9",
       "",
-      reply(409, { error: "timed out after 30 s; the task was not archived.", skill: "completing-tasks" }),
+      reply(409, {
+        error: {
+          message: "timed out after 30 s; the task was not archived.",
+          details: [{ metadata: { skill: "completing-tasks" } }],
+        },
+      }),
     );
 
     expect(result).toEqual({

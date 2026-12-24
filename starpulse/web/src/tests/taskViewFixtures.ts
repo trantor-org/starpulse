@@ -4,9 +4,14 @@ import { LIFECYCLE_ROLES } from "./lifecycleRoles";
 import type { KanbanTask } from "../features/kanban/kanbanModel";
 import type { TaskView } from "../features/kanban/TaskView";
 import type { TaskDetail, TaskRecord } from "../features/kanban/taskViewModel";
+import { holdMilestones } from "../api/v1";
+import { v1Detail } from "./v1Answers";
+
+// a Detail names its milestone by key, so the view reads no milestone list to resolve these
+holdMilestones(["m-1", "m-89", "m-90"].map((key) => ({ id: key, key })));
 
 /** Test fixtures shared by the task view's test files. */
-/** A Task's Detail as `GET /api/tasks/{id}` answers it, its owned fields each once, as `record` holds them. */
+/** A Task's Detail as the page holds it, its owned fields each once, as `record` holds them; `v1Detail` is its answer. */
 export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDetail => {
   const r = record as Partial<TaskRecord>;
   return {
@@ -22,7 +27,14 @@ export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDe
     model: r.model ?? null,
     effort: r.effort ?? null,
     labels: r.labels ?? [],
-    dependencies: (r.dependencies ?? []).map((key) => ({ kind: "TASK" as const, task: { id: key, key } })),
+    dependencies: (r.dependencies ?? []).map((key) => ({
+      kind: "TASK" as const,
+      source: null,
+      criterion: null,
+      task: { key },
+      title: null,
+      state: null,
+    })),
     startCriteria: [],
     archiveTime: null,
     description: r.description ?? "",
@@ -44,9 +56,9 @@ export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDe
   };
 };
 
-/** A Task's whole record as `GET /api/tasks/{id}/record` answers it around `task`, with `over`'s rows, moves, spend, milestone and docs. */
+/** A Task's whole record as `GET /api/v1/tasks/{id}/record` answers it around `task`, with `over`'s rows, moves, spend, milestone and docs. */
 export const wholeOf = (task: object, over: object = {}) => ({
-  task,
+  task: v1Detail(task),
   rows: [],
   moves: [],
   spend: [],
@@ -135,7 +147,7 @@ export const props = (over: Partial<Parameters<typeof TaskView>[0]> = {}): Param
 /** Install `writer` as fetch, except that the dialog's board spend read and a read of the task itself are answered "not found" and never reach it, so it sees only the writes. The spend read is cached for a minute, so a loaded run lands it in whichever case runs when the cache expires. */
 export const stubWrites = (writer: typeof fetch) =>
   vi.stubGlobal("fetch", (url: string | URL | Request, init?: RequestInit) =>
-    /^\/(api\/analytics\/spend$)/.test(String(url)) || (!init?.method && /^\/api\/tasks\/[^/]+$/.test(String(url)))
+    /^\/(api\/analytics\/spend$)/.test(String(url)) || (!init?.method && /^\/api\/v1\/tasks\/[^/]+$/.test(String(url)))
       ? Promise.resolve(new Response("{}", { status: 404 }))
       : writer(url, init),
   );

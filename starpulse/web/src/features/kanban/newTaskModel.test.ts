@@ -102,34 +102,39 @@ describe("creating a task", () => {
     let sent: { url: string; init?: RequestInit } | null = null;
     const fetcher = async (url: string, init?: RequestInit) => {
       sent = { url, init };
-      return new Response(JSON.stringify({ task: "TASK-1" }), { status: 201 });
+      return new Response(JSON.stringify({ key: "TASK-1" }), { status: 201 });
     };
 
     expect(await postCreate(FULL, fetcher)).toEqual({ ok: true, task: "TASK-1" });
-    expect(sent!.url).toBe("/api/tasks");
+    expect(sent!.url).toBe("/api/v1/tasks");
     expect(sent!.init?.method).toBe("POST");
     expect(JSON.parse(String(sent!.init?.body))).toEqual(createBody(FULL));
   });
 
   it("returns a refusal's reason and skill as a value", async () => {
     const draft = { ...EMPTY_DRAFT, title: "x" };
-    expect(
-      await postCreate(draft, answer(409, { error: "the board is read-only", skill: "completing-tasks" })),
-    ).toEqual({ ok: false, reason: "the board is read-only", skill: "completing-tasks" });
-    expect(await postCreate(draft, answer(404, { error: "this board does not create tasks" }))).toEqual({
+    const readOnly = { message: "the board is read-only", details: [{ metadata: { skill: "completing-tasks" } }] };
+    expect(await postCreate(draft, answer(409, { error: readOnly }))).toEqual({
+      ok: false,
+      reason: "the board is read-only",
+      skill: "completing-tasks",
+    });
+    expect(await postCreate(draft, answer(404, { error: { message: "this board does not create tasks" } }))).toEqual({
       ok: false,
       reason: "this board does not create tasks",
       skill: "",
     });
   });
 
-  it("returns the reason of a 422 for a body the server's model refuses, whatever else its detail lists", async () => {
+  it("returns the reason of a 400 for a body the server's model refuses", async () => {
     const draft = { ...EMPTY_DRAFT, title: "x" };
-    const refused = answer(422, {
-      error: "invalid request: title: String should have at most 200 characters",
-      detail: [{ loc: ["title"], msg: "too long", type: "string_too_long" }],
-      model: "CreateRequest",
-      schema: {},
+    const refused = answer(400, {
+      error: {
+        code: 400,
+        status: "INVALID_ARGUMENT",
+        message: "invalid request: title: String should have at most 200 characters",
+        details: [{ reason: "INVALID_REQUEST", metadata: {} }],
+      },
     });
     expect(await postCreate(draft, refused)).toEqual({
       ok: false,

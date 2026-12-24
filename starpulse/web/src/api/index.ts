@@ -8,7 +8,7 @@ import type {
   Step,
   Worked,
 } from "./types.gen";
-import type { HarnessSession, TiedJob } from "./types.gen";
+import type { SessionV1, TiedJob } from "./types.gen";
 import type {
   GraphMachine as WireMachine,
   BoardLevel,
@@ -67,7 +67,7 @@ export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]> & {
   review?: ReviewLevel | null;
   progress?: ProgressModel | null;
   milestones?: OutlineRow[] | null;
-  sessions?: HarnessSession[] | null;
+  sessions?: SessionV1[] | null;
   lanePaths?: Record<string, NonNullable<RawTask["trail"]>>;
   tied?: TiedJob[];
 };

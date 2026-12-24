@@ -12,9 +12,10 @@ import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 const SOURCE = "incident.ci.wedged";
 const LINK = {
   kind: "INCIDENT" as const,
-  task: { id: "TASK-7", key: "TASK-7" },
+  task: { key: "TASK-7" },
+  title: null,
+  state: null,
   criterion: null,
-  question: null,
   source: SOURCE,
 };
 const PARKED = "Waiting on TASK-7: incident.ci.wedged reaches this task; it is released when TASK-7 is Done.";
@@ -29,7 +30,7 @@ async function mounted(
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
-      const answer = reads[url.split("/").pop()!];
+      const answer = reads[url.split("?")[0]!.split("/").pop()!];
       return { ok: Boolean(answer), json: async () => detailOf(answer ?? {}) };
     }),
   );
@@ -80,10 +81,10 @@ describe("a parked task's dialog after its incident's owner is Done", () => {
     expect(host.querySelector("#comments")!.textContent).toContain(PARKED);
   });
 
-  it("reads an archived owner from its record", async () => {
+  it("reads a Done owner the snapshot leaves out", async () => {
     const host = await mounted(
       { task: parked, tasks: [parked] },
-      { "TASK-7": { ...record, title: "Unwedge CI", status: "Done", labels: ["incident"] } },
+      { "TASK-7": { ...record, title: "Unwedge CI", status: "done", labels: ["incident"] } },
     );
 
     expect(section(host, "Dependencies")!.querySelector("button.dep")!.textContent).toBe("TASK-7⚡ Unwedge CIDone");
@@ -106,7 +107,7 @@ describe("an incident owner's dialog", () => {
   };
 
   it("lists the incident and every task it parked, nested incident owners marked", async () => {
-    const reads = { "TASK-200": { ...record, title: "Long done", status: "Done", labels: [] } };
+    const reads = { "TASK-200": { ...record, title: "Long done", status: "done", labels: [] } };
     const host = await mounted(
       { task: owner, tasks: [owner, ...parked], detail: detailOf(record, { rel: { incident } }) },
       reads,

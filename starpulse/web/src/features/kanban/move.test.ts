@@ -219,25 +219,58 @@ describe("a change to the board while a move is pending", () => {
 });
 
 describe("posting a move", () => {
-  const reply = (status: number, body: unknown) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
+  /** The task as it is now, in the lane `state`, and then the writer's answer to the PATCH. */
+  const server = (status: number, body: unknown, state = "in_progress") =>
+    vi.fn(async (_url: unknown, init?: RequestInit) =>
+      init?.method
+        ? new Response(JSON.stringify(body), { status })
+        : new Response(JSON.stringify({ state, etag: "e2" })),
+    );
 
-  it("PATCHes the task's new status as JSON to the task", async () => {
-    const fetcher = reply(200, { task: "PROJ-1", to: "review" });
+  it("reads the task and PATCHes its new status over the etag just read", async () => {
+    const fetcher = server(200, { key: "PROJ-1" });
 
-    expect(await postMove("PROJ-1", "review", "needs_attention", fetcher)).toEqual({ ok: true });
-    expect(fetcher).toHaveBeenCalledWith("/api/tasks/PROJ-1", {
-      method: "PATCH",
-      body: JSON.stringify({ base: { status: "Needs attention" }, changes: { status: "Review" }, actor: "operator" }),
+    expect(await postMove("PROJ-1", "review", "in_progress", fetcher)).toEqual({ ok: true });
+    expect(fetcher.mock.calls).toEqual([
+      ["/api/v1/tasks/PROJ-1?view=BASIC"],
+      [
+        "/api/v1/tasks/PROJ-1",
+        { method: "PATCH", body: JSON.stringify({ etag: "e2", changes: { status: "Review" }, actor: "operator" }) },
+      ],
+    ]);
+  });
+
+  it("sends no write for a card whose task has left the lane it was dragged from", async () => {
+    const fetcher = server(200, {}, "waiting");
+
+    expect(await postMove("PROJ-1", "review", "in_progress", fetcher)).toEqual({
+      ok: false,
+      reason: "PROJ-1 changed since it was opened",
+      skill: "",
     });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  const refused = (reason: string, message: string, skill = "") => ({
+    error: { message, details: [{ reason, metadata: { skill } }] },
   });
 
   it("carries the writer's refusal and the skill it names", async () => {
-    expect(
-      await postMove("PROJ-1", "review", "ready", reply(409, { error: "no render approval", skill: "designing-ui" })),
-    ).toEqual({
+    const body = refused("GUARD_REFUSED", "no render approval", "designing-ui");
+
+    expect(await postMove("PROJ-1", "review", "in_progress", server(409, body))).toEqual({
       ok: false,
       reason: "no render approval",
       skill: "designing-ui",
+    });
+  });
+
+  it("says the task changed since it was opened when its etag is stale", async () => {
+    const body = refused("STALE_EDIT", "PROJ-1 changed since it was opened: etag");
+
+    expect(await postMove("PROJ-1", "review", "in_progress", server(409, body))).toMatchObject({
+      ok: false,
+      reason: "PROJ-1 changed since it was opened",
     });
   });
 
@@ -247,8 +280,8 @@ describe("posting a move", () => {
     });
     const html = vi.fn(async () => new Response("<html>", { status: 502 }));
 
-    expect(await postMove("PROJ-1", "review", "ready", down)).toMatchObject({ ok: false, skill: "" });
-    expect(await postMove("PROJ-1", "review", "ready", html)).toMatchObject({
+    expect(await postMove("PROJ-1", "review", "in_progress", down)).toMatchObject({ ok: false, skill: "" });
+    expect(await postMove("PROJ-1", "review", "in_progress", html)).toMatchObject({
       ok: false,
       reason: expect.stringContaining("502"),
       skill: "",
@@ -492,7 +525,7 @@ describe("the standing read", () => {
     expect(await fetchStanding("TASK-1", fetcher)).toEqual({
       review: { ...rest, actors: { agent: { ...OK, warnings: [] } } },
     });
-    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/api/tasks/TASK-1/moves"]);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/api/v1/tasks/TASK-1/moves"]);
   });
 
   it("is null when the read fails", async () => {

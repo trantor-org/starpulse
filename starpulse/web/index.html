@@ -53,12 +53,12 @@
     // each read is held under the URL the stream asks it by (src/api/kanbanReads.ts, src/api/starReads.ts); the stream
     // takes `__earlyRead` and keeps `urls`, so a read added after that is still held for it
     var early = function (url) { return urls[url] || (urls[url] = ask(url)); };
-    // The Clusters view's pages of tasks, which the stream shares: each next one is asked as the one before names it, so none waits
+    // The Clusters view's pages of tasks: each next one is asked as the one before names it, so none waits
     // in the browser's queue behind the Board's later reads. src/api/clusters.ts takes them over (its URL and time limit).
     if (chosen === "clusters" && !phone) {
       var pages = (window.__earlyList = {}), first = "/api/tasks?limit=250";
       var page = function (url) {
-        var read = (pages[url] = urls[url] = ask(url, AbortSignal.timeout(30000)));
+        var read = (pages[url] = ask(url, AbortSignal.timeout(30000)));
         read.then(function (answer) {
           answer.json().then(function (body) { if (body.next) page(first + "&cursor=" + encodeURIComponent(body.next)); }).catch(function () {});
         }).catch(function () {});
@@ -68,7 +68,8 @@
     var since = (window.__earlyRead.since = new Date(Date.now() - 864e5).toISOString());
     if (name === "kanban") {
       // the reads that name no task or milestone
-      ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/v1/machines?view=FULL&pageSize=25"].forEach(early);
+      var tasks = "/api/v1/tasks?pageSize=250";
+      ["/api/v1/board", "/api/v1/milestones?pageSize=250", tasks, tasks + "&filter=" + encodeURIComponent('completedOn >= "' + since + '"'), "/api/v1/machines?view=FULL&pageSize=25"].forEach(early);
     } else {
       ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/tasks?archiveTime=" + since + "&limit=250", "/api/machines/-/rows?open=true", "/api/v1/machines?view=FULL&pageSize=25"].forEach(early);
       // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.
@@ -80,7 +81,7 @@
   // A task the address names: its Detail is asked for now as well, so its modal does not wait for the bundle, the snapshot or the page's other
   // fetches. src/boot.ts takes the answer over.
   var task = new URLSearchParams(window.location.search).get("task");
-  if (task) window.__earlyRecord = { id: task, read: fetch("/api/tasks/" + encodeURIComponent(task) + "/record", { headers: { "X-StarPulse-Client": "web" } }) };
+  if (task) window.__earlyRecord = { id: task, read: fetch("/api/v1/tasks/" + encodeURIComponent(task) + "/record", { headers: { "X-StarPulse-Client": "web" } }) };
 })();
 </script>
 <!-- Only the faces the Board's first canvas draw measures: Inter 500 and JetBrains load after starpulse:board-drawn. -->

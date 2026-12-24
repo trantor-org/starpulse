@@ -6,17 +6,7 @@ import { instant } from "../../api/instants";
 import { skillOf } from "../../render/skills";
 import { parksOf, waitedKey } from "../../api/stream";
 import type { TaskDetail, TaskRecord } from "./taskViewModel";
-import type {
-  Frozen,
-  HarnessSession,
-  IncidentPark,
-  MachineState,
-  Move,
-  Pull,
-  RawTask,
-  Roles,
-  TrailStep,
-} from "../../api";
+import type { Frozen, SessionV1, IncidentPark, MachineState, Move, Pull, RawTask, Roles, TrailStep } from "../../api";
 import { ago } from "../../shared/clock";
 import { sessionNickname } from "./nickname";
 
@@ -404,13 +394,13 @@ export function offBoardTask(
 }
 
 /** What a task's holder is doing, from the harness's sessions on it: its assignee's own, or for a bridge URL the newest still running; `unknown` when none runs. */
-function holderActivity(rows: HarnessSession[], assignee: string): KanbanTask["sessionActivity"] {
+function holderActivity(rows: SessionV1[], assignee: string): KanbanTask["sessionActivity"] {
   const row =
     rows.find((s) => s.session === assignee) ??
     (assignee.startsWith("http") ? rows.filter((s) => s.state !== "ended").at(-1) : undefined);
   if (row?.state === "working") return { state: "working" };
   if (row?.state === "idle")
-    return { state: "idle", last_turn_at: row.lastTurnAt == null ? null : instant(row.lastTurnAt) };
+    return { state: "idle", last_turn_at: row.lastTurnOn == null ? null : instant(row.lastTurnOn) };
   return { state: "unknown" };
 }
 
@@ -436,8 +426,8 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
       sessions.set(m.task, [...(sessions.get(m.task) ?? []), row]);
     }
   }
-  const harness = new Map<string, HarnessSession[]>();
-  for (const s of sky.sessions ?? []) if (s.task) harness.set(s.task.key, [...(harness.get(s.task.key) ?? []), s]);
+  const harness = new Map<string, SessionV1[]>();
+  for (const s of sky.sessions ?? []) if (s.taskId) harness.set(s.taskId, [...(harness.get(s.taskId) ?? []), s]);
   const since = keptSince((sky.keeps ?? KEEPS_DEFAULT).kanban, sky.now);
   // a Done card the Kanban's keep no longer holds leaves the column; a task the server gave no time for, and every open task, stays
   return sky.board.agents
@@ -475,7 +465,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
         frozen: a.frozen ?? null,
         sessionActivity:
           sky.sessions && a.assignee && a.state === roles.working
-            ? holderActivity(harness.get(a.id) ?? [], a.assignee)
+            ? holderActivity(harness.get(a.uuid ?? "") ?? [], a.assignee)
             : null,
         awaiting: a.awaiting ?? null,
         waitsOn: waitsOn(a, roles),

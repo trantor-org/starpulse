@@ -322,11 +322,17 @@ def _version(drawn: tuple[dict, str]) -> str:
 
 
 def _sent_to_writer(
-    shelf: _Shelf, task: str, changes: Mapping[str, Any], link: _Linker, edit: Mapping[str, Any], over: str = ""
+    shelf: _Shelf,
+    task: str,
+    changes: Mapping[str, Any],
+    link: _Linker,
+    edit: Mapping[str, Any],
+    over: str = "",
+    takes: Callable[[dict[str, Any]], None] = lambda _: None,
 ) -> Written | None:
     """The field edit or lane move of `changes` to `task` made by the store's writer, which is sent the change and `edit`
     rather than the task; None for one this process builds: a change of another field, a move into the final lane (an
-    archive), or no writer holds the store."""
+    archive), or no writer holds the store. `takes` raises for a row that takes no such write."""
     fields = dict(changes)
     added = fields.pop("appendNotes", None)
     if added is not None and not (added := _text("appendNotes", added)):
@@ -341,6 +347,7 @@ def _sent_to_writer(
     for _ in range(_ATTEMPTS):
         if (row := shelf.row(task)) is None:
             return shelf.absent(task)
+        takes(row)
         if over and _version(shelf.drawn(row)) != over:
             return _CHANGED
         _refuse_start_criteria(row["start_criteria"], values, edit.get("answer"))
@@ -526,6 +533,11 @@ def _editor(
     return edit
 
 
+def _stored_comment(text: str, actor: str) -> list[str]:
+    # as the edit stores it: the text the task's file form would read back, none for an actor that form cannot name
+    return [item["text"] for item in _comments(_comment("", text.replace("\r\n", "\n"), actor))]
+
+
 def _commenter(shelf: _Shelf, history: TaskHistory) -> Callable[[str, str, str], Written | None]:
     """A board writer that adds one comment to a task's row, reading none of the task. None, for the edit to judge and
     write, when the comment is more than text to store: one over the cap, a record the edit dedupes, an actor the task's
@@ -537,8 +549,7 @@ def _commenter(shelf: _Shelf, history: TaskHistory) -> Callable[[str, str, str],
     def comment(task: str, text: str, actor: str = OPERATOR) -> Written | None:
         if len(text) > COMMENT_CAP or text.startswith((MERGE_EVIDENCE, HELD, FLAGGED)):
             return None
-        # as the edit stores it: the text the task's file form would read back, none for an actor that form cannot name
-        stored = [item["text"] for item in _comments(_comment("", text.replace("\r\n", "\n"), actor))]
+        stored = _stored_comment(text, actor)
         return history.commented(task, stored, actor, takes) if stored else None
 
     return comment
@@ -694,16 +705,33 @@ def _reopener(shelf: _Shelf, roles: StateRoles, guard: Judge = Judge()) -> Calla
 
     def reopen(task: str, reason: str, /, actor: str = TASK_ACTOR, ready: bool = False) -> Written:
         landing = ready_lane if ready else working
+        text = f"Reopened from Done: {reason.strip()}"
 
-        def edit(frontmatter: dict, body: str) -> str:
-            held = str(frontmatter.get("status") or "")
+        def done(held: str) -> None:
             if not roles.has("done", shelf.spelled.key_of(held)):
                 raise _Unheld(f"{task} is {held or 'without a status'}, not Done")
+
+        def edit(frontmatter: dict, body: str) -> str:
+            done(str(frontmatter.get("status") or ""))
             frontmatter["status"] = landing
-            return _comment(body, f"Reopened from Done: {reason.strip()}", actor)
+            return _comment(body, text, actor)
 
         try:
-            written = _update(shelf, task, edit, guard, actor)
+            written = None
+            # a reason over the cap, or one this process stores none of, is the composed write's
+            stored = _stored_comment(text, actor)
+            if writer_judges() and stored and len(text) <= COMMENT_CAP:
+                sent = {"actor": actor, "comments": stored}
+                written = _sent_to_writer(
+                    shelf,
+                    task,
+                    {"status": landing},
+                    _unlinked,
+                    sent,
+                    takes=lambda row: done(str(shelf.front(row).get("status") or "")),
+                )
+            if written is None:
+                written = _update(shelf, task, edit, guard, actor)
         except _Unheld as unheld:
             return Written(False, str(unheld))
         return _moved(written, landing)

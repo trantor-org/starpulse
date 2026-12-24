@@ -1,5 +1,6 @@
 // Archiving a task from the task view: what the confirm warns about, the one request, and the cards an archive removes.
-import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
+import { apiFetch } from "../../api/apiFetch";
+import { refusalOf } from "../../api/refusal";
 import type { KanbanTask } from "./kanbanModel";
 import type { Pull, Roles } from "../../api";
 
@@ -16,7 +17,7 @@ export const archiveWarnings = (task: KanbanTask, roles: Roles): ArchiveWarnings
   session: task.lane === roles.working ? task.live : null,
 });
 
-/** Archive one task by patching `archived: true`, recording `reason` as its comment when it is not empty; a refusal comes back as a value, never a throw. */
+/** Archive one task by deleting it, recording `reason` as its comment when it is not empty; a refusal comes back as a value, never a throw. */
 export async function postArchive(
   task: string,
   reason: string,
@@ -24,20 +25,17 @@ export async function postArchive(
 ): Promise<ArchiveResult> {
   let response: Response;
   try {
-    response = await fetcher(`/api/tasks/${encodeURIComponent(task)}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ changes: { archived: true }, ...(reason.trim() ? { reason } : {}), actor: PAGE_ACTOR }),
-    });
+    const said = reason.trim() ? `?reason=${encodeURIComponent(reason)}` : "";
+    response = await fetcher(`/api/v1/tasks/${encodeURIComponent(task)}${said}`, { method: "DELETE" });
   } catch {
     return { ok: false, reason: "The task writer could not be reached; the task was not archived.", skill: "" };
   }
   if (response.ok) return { ok: true };
-  const body = (await response.json().catch(() => ({}))) as { error?: string; skill?: string };
+  const { message, skill } = await refusalOf(response);
   return {
     ok: false,
-    reason: body.error ?? `The task writer answered ${response.status}; the task was not archived.`,
-    skill: body.skill ?? "",
+    reason: message ?? `The task writer answered ${response.status}; the task was not archived.`,
+    skill,
   };
 }
 

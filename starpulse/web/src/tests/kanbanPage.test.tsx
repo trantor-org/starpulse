@@ -12,6 +12,7 @@ import { BoardKeepStore } from "../features/admin/boardKeep";
 import { Kanban } from "../templates/kanban/Kanban";
 import { READS } from "../templates/kanban/reads";
 import { LIFECYCLE_ROLES } from "./lifecycleRoles";
+import { v1Change, v1Session, v1Tasks } from "./v1Answers";
 
 const pull = {
   repo: "o/r",
@@ -155,8 +156,8 @@ const served = (
       kanban: {
         template: "kanban",
         machines: ["harness", "ci"],
-        detail: "/api/tasks/{id}",
-        list: { path: "/api/tasks", filters: { completeTime: null } },
+        detail: "/api/v1/tasks/{id}",
+        list: { path: "/api/v1/tasks" },
       },
     },
   },
@@ -181,21 +182,38 @@ const ciRow = {
   active: AT - 60,
 };
 const phaseRows = [phaseRow("in-progress", "build"), phaseRow("build", "red_proven")];
+/** What `/api/v1` answers a list read at `url` over the fixtures `reads` holds; undefined for any other URL. */
+function v1Read(url: string, reads: Record<string, unknown>) {
+  const [path, query = ""] = url.split("?");
+  const held = (key: string) => (reads[key] as { items: { key?: string; id?: string }[] } | undefined)?.items ?? [];
+  if (path === "/api/v1/board") return reads["/api/board"];
+  if (path === "/api/v1/sessions")
+    return { position: 7, sessions: held("/api/sessions").map(v1Session), nextPageToken: "" };
+  if (path === "/api/v1/tasks")
+    return v1Tasks(7, held(query.includes("filter=") ? "/api/tasks?completeTime=&limit=250" : "/api/tasks?limit=250"));
+  if (path === "/api/v1/milestones") {
+    const milestones = held("/api/milestones?ids=m-1&limit=250").map((m) => ({ ...m, id: m.key }));
+    return { milestones, nextPageToken: "", totalSize: milestones.length };
+  }
+  return undefined;
+}
+
 /** The server: each read's answer, the machine and task rows, the streams, and 404 for anything else. */
 function server(reads: Record<string, unknown>) {
   const health = events(),
     one = events(),
     asked: string[] = [];
-  const tasks = { send: (task: unknown) => one.send({ task }) },
-    sessions = { send: (session: unknown) => one.send({ session }) };
+  const tasks = { send: (task: object) => one.send({ task: v1Change(task) }) },
+    sessions = { send: (session: object) => one.send({ session: v1Session(session) }) };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
       asked.push(url);
       const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
       if (url === "/api/health") return health.response;
-      if (url === "/api/stream?from=7&sessions=true") return one.response;
-      if (url === "/api/sessions") return answer(reads[url] ?? { position: 7, items: [] });
+      if (url === "/api/v1/stream?from=7&sessions=true") return one.response;
+      const v1 = v1Read(url, reads);
+      if (v1) return answer(v1);
       // every definition `reads` holds, as the one list answers them
       if (url === "/api/v1/machines?view=FULL&pageSize=25")
         return answer({
@@ -214,13 +232,13 @@ function server(reads: Record<string, unknown>) {
             { ...phaseRow("review-triage", "replies_posted"), id: "PROJ-4", task: "PROJ-4" },
           ],
         });
-      if (url === "/api/tasks/PROJ-1/rows")
+      if (url === "/api/v1/tasks/PROJ-1/rows?pageSize=250")
         return answer({
           position: 7,
-          items: [{ ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", at: AT - 60 }] }, ...phaseRows],
+          rows: [{ ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", at: AT - 60 }] }, ...phaseRows],
+          nextPageToken: "",
         });
-      const read = url.replace(/completeTime=[^&]*/, "completeTime="); // the day's instant differs by run
-      return read in reads ? answer(reads[read]) : { ok: false, status: 404, json: async () => ({}) };
+      return url in reads ? answer(reads[url]) : { ok: false, status: 404, json: async () => ({}) };
     }),
   );
   return { tasks, health, sessions, asked };
