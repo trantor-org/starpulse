@@ -28,7 +28,10 @@ const EMPTY: Record<string, unknown> = {
   "/api/board": { taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, views: {} },
   "/api/tasks?limit=250": { position: 7, items: [], next: null },
   "/api/tasks?completeTime=&limit=250": { position: 7, items: [], next: null },
-  "/api/machines/board": { name: "board", states: [], transitions: [], children: [], parents: [] },
+  "/api/v1/machines?view=FULL&pageSize=25": {
+    machines: [{ name: "board", states: [], transitions: [], children: [], parents: [] }],
+    nextPageToken: "",
+  },
   "/api/sessions": { position: 7, items: [] },
   "/api/machines/-/rows?open=true": { position: 7, items: [] },
 };

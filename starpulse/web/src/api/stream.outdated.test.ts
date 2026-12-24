@@ -37,11 +37,10 @@ function server(refusal: object) {
         roles: { initial: "ready", final: "ready", startable: [], lanes: ["ready"] },
         views: {},
       });
-    const [, name] = /^\/api\/machines\/([^/]+)$/.exec(url) ?? [];
-    if (name) return Response.json({ ...MACHINE, name });
+    if (url.startsWith("/api/v1/machines?")) return Response.json({ machines: [MACHINE], nextPageToken: "" });
     return Response.json({
       position: 7,
-      items: url === "/api/machines" ? [{ name: "board" }] : [],
+      items: [],
       total: 0,
       next: null,
     });

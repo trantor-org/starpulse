@@ -68,7 +68,7 @@
     var since = (window.__earlyRead.since = new Date(Date.now() - 864e5).toISOString());
     if (name === "kanban") {
       // the reads that name no task or milestone
-      ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/machines/board", "/api/machines/harness", "/api/machines/ci"].forEach(early);
+      ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/v1/machines?view=FULL&pageSize=25"].forEach(early);
     } else {
       ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/tasks?archiveTime=" + since + "&limit=250", "/api/machines/-/rows?open=true", "/api/v1/machines?view=FULL&pageSize=25"].forEach(early);
       // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.

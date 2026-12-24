@@ -688,10 +688,6 @@ export function openStream(
       if (name === "kanban") {
         kanban = machines;
         ({ read, later } = await kanban.first(since));
-        if (asked.jobs) {
-          await kanban.every();
-          read.board.machines = kanban.machines();
-        }
       } else read = await starRead(ask, machines, since);
       opened = true;
       if (jobsRead) jobs = await jobsRead.catch(() => null);
@@ -832,17 +828,11 @@ export function openStream(
         post,
       ),
     );
-    const everyMachine = async () => {
-      if (!kanban) return;
-      await kanban.every();
-      if (!over) fold(held!.machines !== (held!.machines = keep(held!.machines, kanban.machines(), (m) => m.name)));
-    };
     if (jobs) followJobsFrom(jobs.position);
     let jobsStarted = !!jobs;
     readJobsNow = async () => {
       if (jobsStarted || over) return;
       jobsStarted = true;
-      void everyMachine();
       const list = await readJobs(post).catch(() => null);
       if (over) return;
       if (!list) return end();
