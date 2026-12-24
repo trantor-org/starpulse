@@ -17,7 +17,7 @@ from starpulse.event_log import session_tasks
 from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.task_detail import incident_row, owned_fields
-from starpulse.views.application.queries.task_filter import filtered, holding
+from starpulse.views.application.queries.task_filter import filtered
 from starpulse.views.application.queries.task_list import TaskChanges
 
 #: The most Tasks a page holds in each view, the largest that stays inside the 50 ms budget, and how many when
@@ -53,8 +53,7 @@ class TaskViews:
             after = None
             if asked.pageToken:
                 after = page_place(asked.pageToken, asked.filter, _TOKEN)[:2]
-            at = position()  # before the holders and rows are read: a change after it is replayed, none is missed
-            selection = holding(selection, self._feed)
+            at = position()  # before the rows are read: a change after it is replayed, none is missed
         size = min(asked.pageSize or _PAGE, MAX_PAGE[asked.view])
         cards, following = self._feed.summary_rows(selection, size, after, phase=phase, shape=V1_FIELDS)
         rows(len(cards))
@@ -123,9 +122,6 @@ class TaskChangesV1(TaskChanges):
 
     def _selection(self) -> Selection:
         return filtered(self._filter, self._feed)
-
-    def _matched(self, selection: Selection) -> Selection:
-        return holding(selection, self._feed)
 
     def _card(self, held: Selection) -> bytes:
         cards, _ = self._feed.summary_rows(held, 1, shape=V1_FIELDS)

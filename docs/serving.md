@@ -389,12 +389,15 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 
 `/api/v1` is served beside the unversioned routes and listed in the same document. It holds `GET /api/v1/board`, `/doctor`, `/health`,
 `/harnesses`, `/sessions`, `/scheduler`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves` and `/spend`, `POST /api/v1/tasks`,
-`PATCH /api/v1/tasks/{id}` and `/api/v1/harnesses`, and `POST /api/v1/tasks/{id}:start` and `:restart`; the other resources
-are under `/api` only. It follows
+`PATCH /api/v1/tasks/{id}`, `/api/v1/harnesses`, `/api/v1/admin` and `/api/v1/admin/adapters/{name}`, and
+`POST /api/v1/incidents` and `/api/v1/tasks/{id}:start` and `:restart`; the other resources are under `/api` only. It follows
 [Google's AIPs](https://google.aip.dev/), with named exceptions. Where it differs from the unversioned route:
 
 - `board` answers `{taskPrefix, roles}`, with no `views`.
 - `harnesses` names `runEfforts`, carries an `etag` over its tiers and harnesses, and is changed by `PATCH`.
+- `admin` and `admin/adapters/{name}` are changed by `PATCH`, which takes the body the unversioned `PUT` takes and answers the
+  whole record with an `etag`: over every setting but `pauses`, and over the adapter's `enabled` and `settings`.
+- `POST /api/v1/incidents` takes the body of `PUT /api/incidents` and answers as it does.
 - `sessions` answers `{sessions, nextPageToken, totalSize, position}`, each session `{session, harness, taskId, state, lastTurnOn}`.
   It takes `pageSize` (default 50, at most 250), `pageToken` and `filter`, and no `task`. A `filter` compares `session`, `harness`,
   `state` or `lastTurnOn` with `=`, `!=`, `<`, `>`, `<=`, `>=` or `:` (contains), and `taskId` (a task's UUID or key) with `=`,
@@ -413,6 +416,8 @@ are under `/api` only. It follows
   `=` or `!=` of `true` or `false`, and `completedOn` and `archivedOn` with `<`, `<=`, `>` or `>=`. `id`, `archived` and
   the two times reach past the open and recently done tasks, so each joins by `OR` only with itself. `id` adds the
   archived ones; a task done long ago and not archived is read by name.
+- `assignee`, here and in `/api/tasks`, is a session id: it keeps the tasks that session is the stored holder of, and each
+  task another id holds whose newest session link is its own. No session file is read.
 - `tasks` with `Accept: text/event-stream` and `from` takes the same `filter` and sends each change as
   `{position, id, event, card}`: `id` the task's UUID, `card` its `BASIC` view.
 - `tasks/{id}/rows` answers `{position, rows, nextPageToken, totalSize}`, the board's row first, then by machine. It takes
@@ -451,7 +456,7 @@ no class yet, coded by its status. Until a site moves to its cause's class it an
 that status code (`not_found`, `unprocessable`, ...), though the document already lists the cause, so a client handles both. A body its request model refuses answers 422 `invalid_body` with `{code, error, detail, model, schema}`, or `unknown_field` with `field`, `accepts` and `client_stale` too for a key the route does not take;
 `detail` naming each faulty field with Pydantic's `ctx` (a string for an integer field is one); a request model stays strict, and
 an operator ask outside its shape is the same 422; any other refusal a command makes after the parse, such as a `filter` combination or a link URL, stays 400. Each operation declares exactly one
-2xx status: 200, 201 for a create, and 202 only for `PUT /api/incidents` and `POST /intake/grafana`, which queue everything they accept.
+2xx status: 200, 201 for a create, and 202 only for `PUT /api/incidents`, `POST /api/v1/incidents` and `POST /intake/grafana`, which queue everything they accept.
 ```
 
 Every route group has its own file under `endpoints/`, one `<group>.md` each: the page and its stream, jobs, board, tasks,
@@ -1149,6 +1154,12 @@ the start bound. A freed slot goes first to the held starts other than the sched
 first, then to the picks in the scheduler's admission order; a start already being sent keeps its slot.
 The operator-move launch stays there until the start service accepts or refuses it, so a restart sends it again. The scheduler leaves a task with a waiting start out of Ready work.
 
+A Ready pick never queues for a slot: the task actor withdraws one the open slots do not reach, and its task is Ready
+work again, ranked afresh with the rest once its start cooldown ends. A pick refused for headroom or an account keeps
+waiting. The scheduler's admission, unlike Sessions, counts a slot as taken for each waiting start that needs one and for
+each live session on an eligible-lane task, so a sent pick's session holds its slot before its task is `in_progress`. The
+`scheduler` status's `blockedBy` counts those slots; its `sessions` dimension does not count waiting starts.
+
 ### Dispatch
 
 While the switch is on, the loop calls `decide` and asks Sessions to start the admitted tasks. A task a post-merge QA miss sent back to
@@ -1164,7 +1175,8 @@ ranked first; once its run ends it is held until the task leaves `in_progress`. 
   The loop reads that event from the feed it already subscribes to once per sample.
 
 Each pass starts the first admitted task, then decides again over readings that carry that task's demand, so two tasks that
-do not fit together are never both started in one pass. A run holds its capacity from its start until its task leaves
+do not fit together are never both started in one pass, and a pass picks no more tasks than there are open slots. With
+every slot taken the next pick names the top Ready task, which `waits` with `reason` `sessions`. A run holds its capacity from its start until its task leaves
 `in_progress`; until the harness reports the session active the loop adds that demand to the sampler's readings itself.
 A start that fails (`StartFailedError`) is logged and its task skipped for a backoff of 30 seconds that doubles with
 each further failure, up to 30 minutes, unless the refusal names a usage or credit limit: admission for that harness then

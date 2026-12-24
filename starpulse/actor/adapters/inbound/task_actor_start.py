@@ -28,6 +28,11 @@ _LIMIT = "limit"  # a session stopped on its Claude account's usage limit: the a
 _KEPT = (_LAUNCH, _POLICY, _PICK, _LIMIT, _ASK)  # the starts that wait in the log until sent
 
 
+def _past_slots(row: dict[str, Any], refused: tuple[str, str]) -> bool:
+    """Whether the waiting start `row` is a scheduler pick the open session slots do not reach."""
+    return row["verb"] == _PICK and refused[0] == "sessions"
+
+
 def _clock_label(epoch: float) -> str:
     return datetime.fromtimestamp(epoch).astimezone().strftime("%a %H:%M %Z")
 
@@ -123,7 +128,8 @@ class StartMixin:
         refused = self._capacity.refusals(waiting)
         for name, row in sorted(waiting.items(), key=lambda item: item[1]["at"]):
             judged = row["verb"] == _ASK or waits_on_its_sender(row)
-            if name in refused and not judged and not self._resume_answered(name, row):
+            past = name in refused and _past_slots(row, refused[name])
+            if name in refused and not (judged or past or self._resume_answered(name, row)):
                 self._await_headroom(refused[name][0])
                 continue
             with self._hooks.lock:
@@ -153,8 +159,11 @@ class StartMixin:
             return  # its retry sends it
         judged = row["verb"] == _ASK or waits_on_its_sender(row)
         if not judged and (refused := self._capacity.refused(name, row["slot"])):
-            self._await_headroom(refused[0])
-            return  # still no room: it keeps its place
+            if _past_slots(row, refused):
+                self._stop_waiting(name, _PICK)  # picks never queue for a slot: the scheduler ranks it afresh
+            else:
+                self._await_headroom(refused[0])
+            return  # still no room: what waits keeps its place
         blocked: set[str] = set()
         token = BLOCKED.set(blocked)
         try:

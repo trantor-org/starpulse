@@ -13,7 +13,6 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.v1 import InvalidFilter
 from starpulse.contracts.filters import Term, parse_filter
 from starpulse.event_log.readmodel.hot_sql import Selection
-from starpulse.sessions.identity import assignees_naming
 from starpulse.views.application.queries.task_list import pull_ref
 
 _EQUALS = ("=", "!=")
@@ -39,28 +38,12 @@ _REACHING = ("id", "archived", *_TIMES)
 
 
 def filtered(text: str, feed: BoardFeed) -> Selection:
-    """The Tasks `text` keeps, its holders still to be matched (`holding`); raises its 400."""
+    """The Tasks `text` keeps; raises its 400."""
     try:
         groups = [_group(group, feed) for group in parse_filter(text, _FIELDS)]
     except ValueError as fault:
         raise InvalidFilter(filter=text, fault=str(fault)).refused() from fault
     return _reaching(Selection(terms=groups, by_archival=True))
-
-
-def holding(selection: Selection, feed: BoardFeed) -> Selection:
-    """`selection` with each `assignee` term naming the holder ids of its session."""
-    if not any(term.field == "assignee" for group in selection.terms for term in group):
-        return selection
-    # Only its own Tasks' holders are matched: each costs a read of that session's files, and the Board keeps every
-    # holder it ever had.
-    others = [group for group in selection.terms if all(term.field != "assignee" for term in group)]
-    holders = feed.assignees(replace(selection, terms=others))
-    named = lambda names: sorted({held for name in names for held in assignees_naming(holders, name)})  # noqa: E731
-    terms = [
-        [term._replace(value=named(term.value)) if term.field == "assignee" else term for term in group]
-        for group in selection.terms
-    ]
-    return replace(selection, terms=terms)
 
 
 def _group(group: list[Term], feed: BoardFeed) -> list[Term]:

@@ -51,6 +51,8 @@ from starpulse.contracts.api.dto.task_list import TaskCount, TaskSummaryPage
 from starpulse.contracts.api.dto.task_record import TaskRecordRead
 from starpulse.contracts.api.dto.transitions import Spend
 from starpulse.contracts.api.dto.v1 import (
+    AdapterConfigV1,
+    AdminV1,
     BoardReadV1,
     ErrorResponse,
     HarnessesV1,
@@ -110,6 +112,9 @@ BODIES: dict[str, Any] = {
     "ready": ReadyReport,
     "board_read": BoardRead,
     "v1_board": BoardReadV1,
+    "v1_admin": AdminV1,
+    "v1_adapter": AdapterConfigV1,
+    "v1_incident": Accepted,
     "v1_harnesses": HarnessesV1,
     "v1_sessions": SessionsV1,
     "v1_session_change": SessionV1,

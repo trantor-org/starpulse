@@ -15,7 +15,6 @@
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
 """
 
-import hashlib
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from functools import partial
@@ -66,7 +65,7 @@ from starpulse.views.adapters.inbound.api.tasks import (
     onto_of,
     stream_position,
 )
-from starpulse.views.adapters.inbound.api.writing import encoded, returned, whole
+from starpulse.views.adapters.inbound.api.writing import encoded, etagged, returned, whole
 from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.moves import start_task
@@ -181,9 +180,7 @@ def ready(request: Request) -> ReadyReport:
 
 
 def _harnesses_body(kept: dict[str, Any]) -> HarnessesV1:
-    body = HarnessesV1.model_validate(kept)
-    editable = body.model_dump_json(include={"tiers", "harnesses"}).encode()
-    return HarnessesV1.model_validate(kept | {"etag": hashlib.sha256(editable).hexdigest()[:16]})
+    return etagged(HarnessesV1, kept, include={"tiers", "harnesses"})
 
 
 @answers("v1_harnesses")

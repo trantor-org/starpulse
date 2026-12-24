@@ -24,7 +24,16 @@ from starpulse.event_log.readmodel.queries import (
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
 from starpulse.event_log.readmodel.tables import criteria, criterion_waits, dependencies, tasks
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
-from starpulse.event_log.tables import UtcDateTime, epoch_sql, iso_epoch_sql, iso_sql, stored, task_links
+from starpulse.event_log.tables import (
+    Harness,
+    UtcDateTime,
+    epoch_sql,
+    iso_epoch_sql,
+    iso_sql,
+    session_tasks,
+    stored,
+    task_links,
+)
 
 #: A card's selection: each field's response key, name and, for an object or a list of them, its own selection.
 Shape = tuple[tuple[str, str, "Shape | None"], ...]
@@ -403,7 +412,7 @@ def _card_row(shape: Shape) -> tuple[str, list[str]]:
 @dataclass(frozen=True)
 class Selection:
     """Which Tasks a Task list keeps: every field named must hold, and None names none. `states` are state keys, `pull`
-    the change ref a `delivers` or `cites` link names and `holders` the assignees kept. `completed` and `shelved` are the earliest a Task may
+    the change ref a `delivers` or `cites` link names and `holders` the session ids whose held Tasks are kept. `completed` and `shelved` are the earliest a Task may
     have been completed or archived, which reach every such Task, drawn or not."""
 
     ids: Collection[str] | None = None
@@ -529,6 +538,8 @@ def _links_to(name: str) -> str:
     )
 
 
+#: When the session link `{0}` was last dispatched, else bound; a link that kept neither sorts first.
+_LINKED = """coalesce({0}."dispatched_on", {0}."at", '')"""
 #: Whether the Task holds one of the values of the list `{0}`, by the filter field that names it.
 _HELD_IN = {
     "id": f"({_column('id')} IN {{0}} OR {_column('uuid')} IN {{0}})",
@@ -536,7 +547,16 @@ _HELD_IN = {
         f'{_column("state_id")} IN (SELECT s."id" FROM {_STATES} AS s JOIN "{machines.name}" AS m '
         'ON m."id" = s."machine_id" WHERE m."name" = :machine AND s."key" IN {0})'
     ),
-    "assignee": f"{_column('assignee')} IN {{0}}",
+    # A session holds the Tasks it is the stored holder of, and each Task another id holds whose newest session link is its
+    # own: the id a resume or model switch gave it, linked before the holder is re-pinned.
+    "assignee": (
+        f"({_column('assignee')} <> '' AND ({_column('assignee')} IN {{0}} OR {_column('uuid')} IN "
+        f'(SELECT s."task_id" FROM "{session_tasks.name}" AS s WHERE s."harness" IN '
+        f"({', '.join(_q(harness.value) for harness in Harness)}) "
+        'AND s."session" IN {0} AND NOT EXISTS '
+        f'(SELECT 1 FROM "{session_tasks.name}" AS n WHERE n."task_id" = s."task_id" '
+        f"AND {_LINKED.format('n')} > {_LINKED.format('s')}))))"
+    ),
     "source": f"{_text('source')} IN {{0}}",
     "labels": f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE value IN {{0}})",
     "milestoneId": (
@@ -602,13 +622,6 @@ def count(selection: Selection) -> tuple[str, dict[str, Any]]:
         scopes = _timed_sides(selection) or scopes
     counts = " + ".join(f"(SELECT count(*) FROM {_T} WHERE {' AND '.join([scope, *where[1:]])})" for scope in scopes)
     return f"SELECT {counts}", params
-
-
-def holders(selection: Selection) -> tuple[str, dict[str, Any]]:
-    """Every id a Task `selection` keeps is held under: the SQL and the parameters it binds, as `count`'s."""
-    where, params = _selected(selection)
-    where.append(f"{_column('assignee')} <> ''")
-    return f"SELECT DISTINCT {_column('assignee')} FROM {_T} WHERE {' AND '.join(where)}", params
 
 
 #: A criterion whole, as `listed` reads it.

@@ -9,6 +9,9 @@
   a setting it cannot run, a secret named by a value instead of an environment variable's name, nothing stored). It
   opens or closes the adapter's route and consumers at once where the server runs them.
 
+`PATCH /api/v1/admin` and `/api/v1/admin/adapters/{name}` take what those PUTs take and answer the whole record with its
+`etag`.
+
 The scheduler's readings are `GET /api/scheduler`'s and its event stream's.
 """
 
@@ -20,9 +23,10 @@ from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.adapters import AdapterConfig, AdapterConfigs, AdapterDocument
 from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.errors import NoAdapterConfig, NoScheduler
+from starpulse.contracts.api.dto.v1 import AdapterConfigV1, AdminV1
 from starpulse.views.adapters.inbound.api.answering import answers, client, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import model_body, returned, whole
+from starpulse.views.adapters.inbound.api.writing import etagged, model_body, returned, whole
 from starpulse.views.application.commands.adapters import adapter_record, adapters_list, put_adapter
 from starpulse.views.application.commands.settings import admin as admin_command
 
@@ -55,7 +59,25 @@ def routes(api: Api) -> list[ApiRoute]:
     def configure(request: Request) -> AdapterConfig:
         return put_adapter(model_body(request, AdapterDocument), request.path_params["name"], services.adapters)
 
+    def change_v1(request: Request) -> AdminV1:
+        return etagged(AdminV1, change(request).model_dump(), exclude={"pauses", "etag"})
+
+    def configure_v1(request: Request) -> AdapterConfigV1:
+        return etagged(AdapterConfigV1, configure(request).model_dump(), include={"enabled", "settings"})
+
     return [
+        WriteRoute(
+            "/v1/admin",
+            ("PATCH",),
+            returned("v1_admin", change_v1),
+            op=Op("Change any of Admin's settings, naming only those; it answers them all", BODIES["v1_admin"], Admin),
+        ),
+        WriteRoute(
+            "/v1/admin/adapters/{name}",
+            ("PATCH",),
+            returned("v1_adapter", configure_v1),
+            op=Op("Enable, disable or configure an adapter", BODIES["v1_adapter"], AdapterDocument),
+        ),
         ReadRoute(
             "/admin",
             status,

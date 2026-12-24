@@ -654,8 +654,8 @@ RefText = Annotated[str, StringConstraints(pattern=REF_PATTERN)]
 
 
 class IncidentRequest(_Writer):
-    """`PUT /api/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject token, `type` the topic) through
-    the task actor, with `session` the finder's. The actor files the incident's owner task, or joins the one it has, and
+    """`POST /api/v1/incidents` and `PUT /api/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject
+    token, `type` the topic) through the task actor, with `session` the finder's. The actor files the incident's owner task, or joins the one it has, and
     parks the finder's task on it; `owner` names an open task to be that owner instead. With `failingPull`, the finder's
     task is parked only while its open pull request's checks read failing.
     `failure` is what failed, the operation and its error line: the owner task states it with the finder's session and

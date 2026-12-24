@@ -298,9 +298,17 @@ class Loop:
             and (agent["id"] in live or REGRESSION not in agent["labels"] and agent["id"] not in waiting)
         }
 
-    def _waiting(self) -> set[str]:
-        """The tasks whose start Sessions keeps waiting for room; the task actor sends each."""
-        return self._once("waiting", lambda: set(start_requests.waiting(self._bucket)))
+    def _waiting(self) -> dict[str, dict[str, Any]]:
+        """The starts Sessions keeps waiting for room, by task; the task actor sends each."""
+        return self._once("waiting", lambda: start_requests.waiting(self._bucket))
+
+    def _spoken_for(self) -> int:
+        """The slots no new pick may take, beside the sessions at work: one for each start waiting for a slot, which goes
+        first, and one for each live session on an eligible-lane task that no run holds. That last one is how a sent pick
+        counts until it is In Progress, since a pass drops the run of a pick still waiting."""
+        waiting = self._waiting()
+        starting = self._resident() - waiting.keys() - set(self._running)
+        return sum(row["slot"] for row in waiting.values()) + len(starting)
 
     def _outside(self, states: tuple[str, ...] = ("active", "stopped")) -> dict[str, dict[str, Any]]:
         """The In Progress tasks a live session holds that `_running` does not: one a board start or the operator opened.
@@ -689,7 +697,8 @@ class Loop:
     def readings(self) -> list[Reading]:
         """The sampler's readings with the demand of each run the sampler does not yet count added; none without a sample.
 
-        The sessions dimension is the selected harness only: its own in-flight count against its session cap.
+        The sessions dimension is the selected harness only: its own in-flight count and the slots spoken for against its
+        session cap.
         """
         readings, _ = self._sampler.readings()
         if not readings:
@@ -704,7 +713,7 @@ class Loop:
                         continue  # sessions is the selected harness's own count, below
                     taken[name] = taken.get(name, 0.0) + need
         harness = self.selected_harness()
-        sessions_use = self._sessions_used().get(harness, 0.0)
+        sessions_use = self._sessions_used().get(harness, 0.0) + self._spoken_for()
         sessions_limit = self._policy.session_limit(harness)
         out: list[Reading] = []
         for reading in readings:
@@ -722,7 +731,7 @@ class Loop:
         now = self._clock()
         cooling = {task for task in self._starts if self._cooling(task, now)}
         held = set(self._running) | skipped | cooling | self._held | self._resident()
-        held |= self._waiting()
+        held |= self._waiting().keys()
         live = self._live()
         tasks = [self._candidate(agent, held, live) for agent in self._feed.scheduled_tasks()]
         decisions = decide(
@@ -911,7 +920,7 @@ class Loop:
                 if not start_requests.transient(str(exc)):
                     start_requests.fail(self._bucket, picked.task, str(exc), exc.board_fault)
                 continue
-            finally:  # a start writes the task's waiting row, which the rest of this pass counts no slot for
+            finally:  # a start writes the task's waiting row, which the rest of this pass counts a slot for
                 self._pass.reads.pop("waiting", None)
             self._began(picked, agent, session, harness, now)
             started.append(picked.task)
