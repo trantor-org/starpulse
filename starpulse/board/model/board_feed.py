@@ -102,7 +102,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         readable: Callable[[Mapping[str, Any], str], str] = lambda *_: "",
         default_profiles: Cells | None = None,
         time_budgets: Budgets | None = None,
-        activity: Callable[[str], dict[str, Any]] = lambda _: {"state": "unknown"},
+        activity: Callable[[str, str], dict[str, Any]] = lambda *_: {"state": "unknown"},
         changes: Changes = NO_FORGE,
         alert_rules: Path | None = None,
         phase_machine: str | None = None,
@@ -155,7 +155,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._standing = standing
         #: What the board's `readable` rules find broken in a task's description, which a read-model agent carries.
         self._readable = readable
-        #: The session activity of a held working task's holder, which its agent carries; `unknown` when no running session holds it.
+        #: The session activity of a held working task's holder or its continuation, which its agent carries; `unknown` when neither runs.
         self._activity = activity
         #: The forge's URL translation, which every reader of the feed takes a pull request's URL by.
         self.changes = changes

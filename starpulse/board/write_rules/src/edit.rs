@@ -509,9 +509,12 @@ impl EditTask {
                 made.record.insert(field.to_owned(), Value::Null);
             }
         }
+        // the dependencies this edit sends replace the record's, which still holds the old ones here
         let ungated = waits(&stored).next().is_none()
-            && items(&made.record, "dependencies").is_empty()
-            && !self.changes.get("dependencies").is_some_and(truthy);
+            && self.changes.get("dependencies").map_or_else(
+                || items(&made.record, "dependencies").is_empty(),
+                |sent| !truthy(sent),
+            );
         if waiting && sent && !gated.is_empty() && ungated && self.answer.is_none() {
             let mut gated = gated;
             gated.sort_unstable();
@@ -835,7 +838,8 @@ impl EditTask {
         }
         // its question is answered or moot; a park on a board fix keeps it in Waiting, to be asked again
         let previous_role = state_role(db, held.state_id.as_deref())?;
-        if previous_role.as_deref() == Some("attention") && lane != "waiting" {
+        let parked = lane == "waiting" || entered.role.as_deref() == Some("waiting");
+        if previous_role.as_deref() == Some("attention") && !parked {
             columns.push(("ask", Sql::Text(to_text(&Value::Null))));
             columns.push(("stuck", Sql::Text(to_text(&Value::Null))));
         }

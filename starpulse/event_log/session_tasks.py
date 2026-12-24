@@ -153,14 +153,20 @@ _LINKS = (
 )
 
 
+#: Built once, as `_LINKS` is: the Detail of a held working task reads it too.
+_NEWEST_LINK = (
+    select(session_tasks.c.session, session_tasks.c.dispatched_on)
+    .where(_of(bindparam("task")))
+    .order_by(text(f"{SESSION_LINKED.format(session_tasks.name)} DESC"), session_tasks.c.id.desc())
+    .limit(1)
+)
+
+
 def continuation(engine: Engine, task: str) -> str:
     """The session of `task`'s newest link when no dispatch made that link: the id a branch or resume gave the holder's
     conversation. Empty when the newest link is a dispatched session's, or none is linked."""
-    c = session_tasks.c
-    newest = text(f"{SESSION_LINKED.format(session_tasks.name)} DESC")
-    found = select(c.session, c.dispatched_on).where(_of(task)).order_by(newest, c.id.desc()).limit(1)
-    with engine.connect() as db:
-        row = db.execute(found).first()
+    with connected(engine) as db:
+        row = db.execute(_NEWEST_LINK, {"task": task}).first()
     return row.session if row and row.dispatched_on is None else ""
 
 

@@ -339,10 +339,9 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
             row["completed_on"] = None
         if row["previous"] != was:
             row["previous_id"], row["previous_key"] = held, states.key_of_id(held)
-            if (
-                states.role_of(held) == "attention"
-                and row["state_key"] != "waiting"  # lane-rule: waits for a waiting role the machine does not declare
-            ):  # its question is answered or moot; the description and comments keep the record. A park on a board fix
+            parked = role == "waiting" or row["state_key"] == "waiting"  # lane-rule: the key too, for no declared role
+            if states.role_of(held) == "attention" and not parked:
+                # its question is answered or moot; the description and comments keep the record. A park on a board fix
                 # keeps it in Waiting (the park edit already cleared any other), for the task actor to ask again
                 row["ask"] = row["stuck"] = None
     if states is not None:  # derived like the keys, never stored: the state says a Task is archived
