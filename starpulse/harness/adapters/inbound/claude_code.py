@@ -7,6 +7,9 @@ moves the session through the port's `events` map:
     OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 OTEL_LOG_TOOL_DETAILS=1 \\
     OTEL_RESOURCE_ATTRIBUTES="vcs.ref.head.name=$(git branch --show-current)" claude
 
+A launcher that appends `starpulse.session=<the id it gave the session>` to those attributes has each new session id of
+that launch linked to the issued id's task.
+
     python -m starpulse.runtime.claude_code [--host ADDR] [--port 4318] [--config FILE]
 
 With `--redactor MODULE:FUNCTION`, each shell command's text is also kept on its tool signal, passed through that
@@ -67,8 +70,8 @@ _STARTED = "SESSION_STARTED"
 class ClaudeCodeAdapter:
     """Maps Claude Code's log events onto `MachineEvent` dicts, each under the task its session is bound to."""
 
-    #: The task the board bound a session to, or None while it has bound it to none.
-    task_of: Callable[[str], str | None] = lambda _session: None
+    #: The task the board bound a session, launched under an issued id or none, to; None while it has bound it to none.
+    task_of: Callable[[str, str], str | None] = lambda _session, _issued: None
     clock: Callable[[], float] = lambda: datetime.now().timestamp()
     #: The turn each session last settled on: every `Stop` hook of one settle completes, and only the first counts.
     #: Any other event of the session that moves the harness clears it, so a turn a blocking `Stop` hook resumed settles again on its next stop.
@@ -109,7 +112,7 @@ class ClaudeCodeAdapter:
         }
 
     def _event(self, log: LogEvent, name: str | None = None) -> dict:
-        task = self.task_of(log.session)
+        task = self.task_of(log.session, log.issued)
         event = name or CLAUDE.events[log.kind]
         return {
             "machine": HARNESS.name,
@@ -141,13 +144,14 @@ def routes(
     turn_end: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[tuple[str, str], Callable[[BaseHTTPRequestHandler], tuple[int, str, bytes]]]:
     """The receiver's routes that publish each event an export maps to, hand `exports` each decoded export (the intake
-    stream publishes it), hand `limited` each usage-limit report and answer each turn end with `turn_end`."""
+    stream publishes it), hand `limited` each usage-limit report and answer each turn end with `turn_end`. Each session
+    an export names with its issued id is looked up first, which links a new one."""
 
     def ingest(logs: list[LogEvent]) -> None:
         for event in adapter.events(logs):
             publish(event)
 
-    return otlp_routes(ingest, exports, limited, turn_end)
+    return otlp_routes(ingest, exports, limited, turn_end, link_launch=adapter.task_of)
 
 
 def publisher(log: EventLog) -> Callable[[dict], int | None]:
@@ -185,16 +189,24 @@ def limit_reporter(state: Bucket) -> Callable[[dict[str, Any]], None]:
     return report
 
 
-def _bound_task(log: EventLog, sessions: Path, session: str, *, state: Bucket | None = None) -> str | None:
+def _bound_task(
+    log: EventLog, sessions: Path, session: str, issued: str = "", *, state: Bucket | None = None
+) -> str | None:
     """The task `session` is bound to, fail-open: a store that cannot be read names none, and the next event asks again.
-    A session the board never dispatched, as one the task actor resumed on a parked task, binds to the task its running
-    record is named for, with the reason `state` kept for that start."""
+    An unbound session binds, with the reason `state` kept for that start, to the task of `issued`, the id the board
+    issued its launch; with none, as the board did not launch it, to the task its running record is named for."""
+    # A holder stored before the board issued ids is a bridge URL, which no link names: it counts as no issued id.
+    issued = "" if "://" in issued else issued
     try:
         with log.engine.connect() as db:
-            task = session_tasks.bound(db, CLAUDE_CODE, session)[0]
-        record = claude_sessions.record_of(sessions, session) if task is None else None
-        if record and TASKS.matches(name := str(record.get("name", ""))):
-            task = TASKS.canonical(name)
+            if task := session_tasks.bound(db, CLAUDE_CODE, session)[0]:
+                return task
+            task = session_tasks.bound(db, CLAUDE_CODE, issued)[0] if issued else None
+        if not issued:
+            record = claude_sessions.record_of(sessions, session)
+            name = str(record.get("name", "")) if record else ""
+            task = TASKS.canonical(name) if TASKS.matches(name) else None
+        if task:
             reason = None if state is None else session_tasks.woken(state, task)
             session_tasks.bind(log.engine, CLAUDE_CODE, session, task, reason=reason)
         return task
