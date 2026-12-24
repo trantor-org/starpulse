@@ -89,6 +89,15 @@ class StartMixin:
         if self._capacity is not None:
             self._capacity.release(name)
 
+    def _sent(self: TaskActor, name: str) -> None:
+        if self._capacity is not None:
+            self._capacity.sent(name)
+
+    def _give_back(self: TaskActor, name: str) -> None:
+        """Free the slot a sent start of `name` holds, and try the starts waiting for one."""
+        if self._capacity is not None and self._capacity.release(name):
+            self.capacity_changed()
+
     def _stop_waiting(self: TaskActor, name: str, seen: str | None = "") -> None:
         try:
             if self._capacity is not None:
@@ -375,6 +384,9 @@ class StartMixin:
             logger.warning("task actor: no session could be started for %s: %s", name, error)
             if self._state is not None:  # `touch_failed_starts` parks it with the reason
                 start_requests.fail(self._state, name, str(error), getattr(error, "board_fault", False))
+            self._give_back(name)
+        else:
+            self._sent(name)
         return True
 
     def _policy_done(self: TaskActor, name: str) -> None:

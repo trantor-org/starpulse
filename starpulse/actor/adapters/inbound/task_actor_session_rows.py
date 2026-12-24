@@ -73,6 +73,7 @@ class SessionRowsMixin:
             if event == STARTED:  # a session began or took a prompt: the harness event a resume waits for
                 changes.update(resumed=None, release_due=None, revive=None, restarting=None, stuck=None)
                 changes.update(lost=None, unreachable=None, resume_held=None)  # a session at work answers a held loss
+                self._sent(name)  # its slot stays held until the board counts it
                 self._stop_waiting(name)  # its process runs: no start waits
                 if self._state is not None:
                     usage_limits.settle(self._state, name, at)
@@ -82,6 +83,8 @@ class SessionRowsMixin:
             self._memory.keep(name, **changes)
             if event in _AT_WORK:
                 self._lift_start_ask(name)
+        if event == derivation.SESSION_ENDED:
+            self._give_back(name)
 
     def _unheard(self: TaskActor, name: str, event: str, at: float) -> bool:
         """Whether harness `event` changes nothing of `name`'s session, read without the lock so the many that do not never

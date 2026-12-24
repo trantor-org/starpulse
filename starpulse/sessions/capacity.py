@@ -66,11 +66,20 @@ class Capacity:
         with self._asking:
             return self._admit(task, verb, slot, keep, reserve)
 
-    def release(self, task: str) -> None:
-        """Give back the slot `admit` reserved for `task`: its start did not go on."""
-        self._sending.discard(task)
-        self._reserved.discard(task)
-        self._counted.discard(task)
+    def sent(self, task: str) -> None:
+        """`task`'s admitted start went on: hold its slot, as a reserved one, until the holders count it or `release`."""
+        with self._asking:
+            if task in self._sending:
+                self._sending.discard(task)
+                self._reserved.add(task)
+
+    def release(self, task: str) -> bool:
+        """Give back the slot held for `task`, whose start did not go on; whether one was held."""
+        with self._asking:  # not between `sent` taking the task out of one set and putting it in the other
+            held = task in self._reserved
+            self._reserved.discard(task)
+            self._counted.discard(task)
+            return held
 
     def _admit(self, task: str, verb: str, slot: bool, keep: bool, reserve: bool) -> bool:
         refused = self.refused(task, slot, verb)
@@ -97,9 +106,10 @@ class Capacity:
 
     def withdraw(self, task: str, seen: str | None = "") -> None:
         """Stop `task`'s start waiting: it was sent, or is no longer needed. A caller that decided from the verb it
-        read, None for none waiting, passes it as `seen`, and a start kept under another verb since then stays."""
-        self.release(task)
+        read, None for none waiting, passes it as `seen`, and a start kept under another verb since then stays. A slot
+        held for a start already sent stays held."""
         with self._asking:
+            self._sending.discard(task)
             start_requests.stop_waiting(self._state, task, seen)
 
     def refused(self, task: str, slot: bool = True, verb: str = "") -> tuple[str, str] | None:
@@ -156,6 +166,7 @@ class Capacity:
         sending = task in self._sending  # asked again after its send failed: no held start passes it
         return sum(
             name != task
+            and name not in self._reserved  # counted as live
             and row["slot"]
             and (name in self._sending or (not sending and place(name, row["verb"], row["at"]) < mine))
             for name, row in waiting.items()
@@ -168,6 +179,6 @@ class Capacity:
         gone = self._counted - held  # counted once, now out of the lane: its slot is free
         self._reserved -= gone
         self._counted -= gone
-        live = len((held | self._reserved) - reads.waiting().keys() - {task})
+        live = len((held - reads.waiting().keys() | self._reserved) - {task})
         cap = int(reads.limits()["sessions"])
         return f"{live} of {cap} task sessions are live" if live + ahead >= cap else None

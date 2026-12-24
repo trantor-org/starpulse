@@ -991,12 +991,14 @@ pub(crate) fn raise(
         let mut governing = db.prepare_cached(
             "SELECT v.document FROM policies p JOIN policy_versions v ON v.policy_id = p.id AND v.hash = p.hash",
         )?;
-        let documents = governing
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        documents.iter().any(|text| {
-            serde_json::from_str::<Value>(text).is_ok_and(|document| truthy(&document["on"]))
-        })
+        // a row for every time a version was written, so reading ends at the first document that is on
+        let mut documents = governing.query([])?;
+        let mut on = false;
+        while !on && let Some(row) = documents.next()? {
+            let text: String = row.get(0)?;
+            on = serde_json::from_str::<Value>(&text).is_ok_and(|document| truthy(&document["on"]));
+        }
+        on
     };
     let version = events.last().map_or(0, |event| event.0);
     for (version, kind, payload) in events.into_iter().filter(|_| on) {
