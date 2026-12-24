@@ -11,6 +11,8 @@ internal and can change in any release.
 - The documented entry point `python -m starpulse`, the `starpulse` command line above.
 - The documented entry point `python -m starpulse.views.adapters.inbound.fastapi_document`, which writes the OpenAPI
   document of every JSON route, not tracked, to `starpulse/schemas/openapi.json` in a source checkout.
+- The documented entry point `python -m starpulse.event_log.schema_document FILE`, which writes the tables the table
+  models declare to `FILE` as JSON, `{name, columns, fks}` each, with no store open. Which tables exist is internal.
 - The documented entry point `python -m starpulse.runtime.claude_code`, which receives Claude Code's OTLP log
   exports and hooks.
 - `starpulse reload`, which signals `serve`; the config key `reload_port` and the `claude_code` setting `port` load with a
