@@ -5,6 +5,8 @@ field as the model does; `EXTRA` names what a surface holds that is not mileston
 `tests/unit/contracts/test_task_model.py` fails on a name or a type the model does not define.
 """
 
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict
 
 __all__ = ["ALIASES", "EXTRA", "FORMS", "Milestone"]
@@ -24,6 +26,8 @@ class Milestone(BaseModel):
     specs: list[str] = []
     adrs: list[str] = []
     archived: bool = False
+    created_on: datetime | None = None
+    archived_on: datetime | None = None
     created_by: str = ""
     updated_by: str = ""
 

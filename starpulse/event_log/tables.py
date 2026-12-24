@@ -525,6 +525,9 @@ milestones = Table(
     #: How many writes the row has had: a write moves it from the version it read, so one that lost the race is refused.
     Column("version", Integer, nullable=False, server_default="0"),
     Column("at", UtcDateTime, nullable=False),
+    #: Null for a row created, or archived, before the store kept the time, and `archived_on` for an open one.
+    Column("created_on", UtcDateTime),
+    Column("archived_on", UtcDateTime),
     *owners(),
 )
 
@@ -565,6 +568,8 @@ documents = Table(
     Column("names", String, nullable=True),
     Column("task_id", String, task_key(), nullable=True),
     Column("milestone_id", String, ForeignKey("milestones.id", ondelete="CASCADE"), nullable=True),
+    #: When the doc's row moved to the archive; null for an open doc and one archived before the store kept the time.
+    Column("archived_on", UtcDateTime),
     *owners(),
     one_of("documents", "type", get_args(DocType)),
     CheckConstraint("(task_id IS NULL) != (milestone_id IS NULL)", name="ck_documents_owner"),

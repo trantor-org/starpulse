@@ -4,6 +4,8 @@ A document is a file of any type that exactly one task or one milestone owns: `t
 or milestone's UUID, one of them set. `tests/unit/contracts/test_task_model.py` fails on a column the model does not define.
 """
 
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict
 
 from starpulse.contracts.doc_types import DocType
@@ -27,6 +29,7 @@ class Document(BaseModel):
     names: str | None = None
     task_id: str | None = None
     milestone_id: str | None = None
+    archived_on: datetime | None = None
     created_by: str = ""
     updated_by: str = ""
 

@@ -5,6 +5,8 @@ from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic.alias_generators import to_camel
+
 from starpulse.board.adapters.native import NativeBoard
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.errors import NotHere
@@ -52,12 +54,19 @@ def doc_view(record: Mapping[str, Any], view: str) -> DocSummaryV1:
     """`record` as the board reads a doc, in `view`."""
     stamps = {"createdOn": _stamped(record["created_date"]), "updatedOn": _stamped(record["updated_date"])}
     model = DocRecordV1 if view == "FULL" else DocSummaryV1
-    return model.model_validate(served(record) | stamps | {"etag": doc_etag(record)})
+    written = _camel_cased(record, "archived_on", "created_by", "updated_by")
+    return model.model_validate(served(record) | stamps | written | {"etag": doc_etag(record)})
 
 
 def milestone_view(record: Mapping[str, Any]) -> MilestoneV1:
     """`record` as the board reads a milestone, which both views hold."""
-    return MilestoneV1.model_validate(served(record) | {"etag": milestone_etag(record)})
+    stamps = _camel_cased(record, "created_on", "updated_on", "archived_on", "created_by", "updated_by")
+    return MilestoneV1.model_validate(served(record) | stamps | {"etag": milestone_etag(record)})
+
+
+def _camel_cased(record: Mapping[str, Any], *fields: str) -> dict[str, Any]:
+    """`fields` of `record` under their `/api/v1` names."""
+    return {to_camel(field): record[field] for field in fields}
 
 
 def _stamped(written: str) -> datetime | None:

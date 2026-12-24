@@ -157,6 +157,9 @@ def _record(
         "updated_date": str(frontmatter.get("updated_date") or ""),
         "path": str(path).removeprefix(prefix),
         "archived": archived,
+        "archived_on": entry.archived_on if entry else None,
+        "created_by": entry.created_by if entry else "",
+        "updated_by": entry.updated_by if entry else "",
         "task": entry.task if entry else None,
         "milestone": entry.milestone if entry else None,
     }
@@ -373,7 +376,6 @@ def creator(root: Path, index: DocIndex) -> Callable[..., Written]:
                     ):
                         return Written(True, held)
                     doc, now = f"doc-{max(index.highest(), _on_disk(root, seen), taken) + 1}", _stamp()
-                    owner = {"task_id": task_id} if milestone_id is None else {"milestone_id": milestone_id}
                     path = root / "docs" / folder / f"{doc} - {_slug(title.strip())}.{extension.lower()}"
                     minted = item_uuid.mint()
                     names = minted if path.suffix == ".md" else ""  # a file that is not Markdown holds no UUID
@@ -387,7 +389,7 @@ def creator(root: Path, index: DocIndex) -> Callable[..., Written]:
                     except FileExistsError:  # another process drew the number: its file stays
                         return filed(int(doc.removeprefix("doc-")))
                     answer = index.put(
-                        [Entry(_rel(root, path), doc, title.strip(), kind, names, **owner)],
+                        [Entry(_rel(root, path), doc, title.strip(), kind, names, task_id, milestone_id)],
                         filed={"since": None if since is None else uuid_floor(since), "besides": sorted(besides)},
                     )
             except _UNSTORED as error:
