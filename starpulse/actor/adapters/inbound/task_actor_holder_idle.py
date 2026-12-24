@@ -92,6 +92,8 @@ class HolderIdleMixin:
             or (former and (agent["state"] not in (roles.working, roles.review) or self._alive(name)))
         ):
             start_requests.handed_sent(self._state, name, row["lines"])
+        elif agent["state"] == roles.attention:
+            return  # a parked session is given nothing to read: the lines wait for the start its answer makes
         elif restarting:
             self._retry_later(name, lambda: self._send_handed(name))
         else:
@@ -331,6 +333,12 @@ class HolderIdleMixin:
         new session the resumer pins in place of a dead holder, leaving the task in its lane."""
         if self._resumer is None:
             raise ValueError("no session-start service is configured")
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+        if agent is not None and agent["state"] == self._feed.roles.attention:
+            # reopened to be there for the operator's answer, not to work: it is given nothing to read
+            self._resumer(name, quiet="1")
+            return
         refusal = refusal_of(self._memory.of(name))  # an unheld task's resume is told why its Review move was refused
         handed = None if self._state is None else start_requests.handed_of(self._state, name)
         lines = handed["lines"] if handed else {}

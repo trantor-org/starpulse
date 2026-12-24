@@ -47,6 +47,11 @@ class SessionRowsMixin:
             if event in _AT_WORK and at < kept.get("quiet", 0.0):
                 return
             changes: dict[str, Any] = {}
+            # A reopened session's first start is its launch, given nothing to read; the next is a prompt.
+            reopening = event == STARTED and kept.get("reopened") is True
+            if reopening:
+                changes["reopened"] = "started"
+            works = event in _AT_WORK and not reopening
             if event in QUIETED or event == derivation.SESSION_ENDED:
                 changes["quiet"] = max(at, kept.get("quiet", at))
             if event == _STOPPED and self._end is not None and "entered_end" in kept and "stop_end" not in kept:
@@ -57,13 +62,15 @@ class SessionRowsMixin:
             if event in WOKE and "slot_wanted" in kept:
                 changes["slot_wanted"] = None  # a holder seen working waits for no slot
             if event != DISPATCHED:  # a session sent to the task says nothing of the one at work
-                changes["at_work"] = True if event in _AT_WORK else None
+                changes["at_work"] = True if works else None
             if (
                 event in _TURN_OVER
             ):  # opens or closes the turn; the settle or end that closes one derives its task itself
                 changes["turn_open"] = None
-            elif event in _AT_WORK:
+            elif works:
                 changes["turn_open"] = True
+            if event == _SETTLED:
+                changes["reopened"] = None  # a turn ran in it: its next end is a loss of its own
             if event in _PROMPTED:
                 changes.update(settles=None, turns=kept.get("turns", 0) + 1)
             elif event == _SETTLED:
@@ -83,7 +90,7 @@ class SessionRowsMixin:
                 if self._retries.owed.pop(name, None):
                     self._queue(name, lambda: self._send_handed(name))  # handed lines it owed, the start did not carry
             self._memory.keep(name, **changes)
-            if event in _AT_WORK:
+            if works:
                 self._lift_start_ask(name)
         if event == derivation.SESSION_ENDED:
             holder = self._holder(name) if session else ""
@@ -150,6 +157,10 @@ class SessionRowsMixin:
         the start, as no exit watch saw a holder that died while the actor was down."""
         holder = str((self._read(name) or {}).get("assignee") or "")
         return holder if holder and self._session_gone(holder) else ""
+
+    def _unheld(self: TaskActor, name: str) -> bool:
+        """Whether no running session, and no person, holds `name`."""
+        return not self._holder(name) or bool(self.gone_holder(name))
 
     def _adopt_started(self: TaskActor, name: str, session: str) -> None:
         """Pin `session`, which started or took a prompt for `name`, as its holder when the task holds no running session:
