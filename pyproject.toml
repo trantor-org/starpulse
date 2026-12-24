@@ -134,6 +134,9 @@ debug = false
 [[tool.setuptools-rust.ext-modules]]
 target = "_starpulse_pulls"
 path = "starpulse/pulls/verdicts/Cargo.toml"
+binding = "PyO3"
+py-limited-api = "auto"
+debug = false
 
 # The Run History's fold (starpulse/runs/binding over runs/write_rules), for Python's own run writes.
 [[tool.setuptools-rust.ext-modules]]

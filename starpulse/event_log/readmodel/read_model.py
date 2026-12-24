@@ -357,13 +357,6 @@ class ReadModel:
         """The ids of Tasks, archived or not, whose row draws a pull request open, in id order."""
         return self._ids(queries.drawing_open_prs())
 
-    def assignees(self, done: str, since: float, selection: hot_sql.Selection) -> list[str]:
-        """Every id a Task `selection` keeps is held under."""
-        sql, bound = hot_sql.holders(selection)
-        with self._selecting(selection) as db:
-            found = db.exec_driver_sql(sql, {**bound, "since": stored(since), **hot_sql.done_params(done)})
-            return list(found.scalars())
-
     def uuids(self, ids: Collection[str]) -> dict[str, str]:
         """The UUID of each of the Tasks `ids` keys, by key, archived Tasks included; a key that names none is absent."""
         found = select(tasks.c.id, tasks.c.uuid).where(tasks.c.id.in_(list(ids)))

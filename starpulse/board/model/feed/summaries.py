@@ -128,10 +128,6 @@ class SummaryMethods(ViewMethods):
                 row.card[:-1] + b"," + self._held_fields(row, stays if worked else None, held) for row in rows
             ], following
 
-    def assignees(self, selection: Selection) -> list[str]:
-        """Every id a Task `selection` keeps is held under."""
-        return self._read_model.assignees(self._roles.done or "", self.done_since(), selection)
-
     def summary_count(self, selection: Selection) -> int:
         """How many Tasks `selection` keeps."""
         return self._read_model.count(self._roles.done or "", self.done_since(), selection)

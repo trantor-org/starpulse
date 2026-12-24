@@ -1,7 +1,7 @@
 """Whether a task's assignee and a session are one session, whatever id each names it by: the harness adapter answers."""
 
 import os
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 
 from starpulse.sessions.harness import ADAPTERS, configured
@@ -72,15 +72,3 @@ def same_session(held: str | None, wanted: str) -> bool:
     if not identity.own_ids(held).isdisjoint(identity.own_ids(wanted)):
         return True
     return not (identity.live(held) and identity.live(wanted))
-
-
-def assignees_naming(held: Iterable[str], wanted: str) -> list[str]:
-    """The assignees in `held` that `same_session` joins to `wanted`, reading `wanted`'s ids once for all of them: asking
-    them per assignee takes seconds on a board with thousands."""
-    identity = current()
-    ids = identity.aliases(wanted)
-    return [
-        name
-        for name in held
-        if name == wanted or (not identity.aliases(name).isdisjoint(ids) and same_session(name, wanted))
-    ]

@@ -11,6 +11,8 @@ from pydantic import AwareDatetime, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.api.dto.adapters import AdapterConfig
+from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.errors import REFUSED, BadRequest, Gone, Unavailable
 from starpulse.contracts.api.dto.harnesses import (
     HarnessBody,
@@ -200,6 +202,18 @@ class HarnessesRequestV1(HarnessesRequest):
     keeps its config."""
 
     harnesses: list[HarnessBodyRequestV1] | None = None
+
+
+class AdminV1(Admin):
+    """Every setting the Admin view governs."""
+
+    etag: str = Field("", description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
+
+
+class AdapterConfigV1(AdapterConfig):
+    """One adapter as stored: off with no settings for one never configured."""
+
+    etag: str = Field("", description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
 
 
 class SessionV1(_Api):

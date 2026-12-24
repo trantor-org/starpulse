@@ -1,11 +1,10 @@
 """The incident opens an agent asks of the task actor.
 
-- `PUT /api/incidents`: ask the task actor to open `incident.<topic>.<key>` (`type` is the topic); it files the
-  incident's owner task, or joins the one it has, records the incident on it, parks the finder's task on it, and publishes
-  it. The answer is 202
-  `{"accepted": true}` once the request is kept; the opens land as the actor makes them. An open whose `cites` names no
-  ref of a kind its topic `requires` answers 400 naming that kind, and one on a topic the config declares no table for
-  answers 400 naming the declared ones.
+- `POST /api/v1/incidents`, and `PUT /api/incidents`: ask the task actor to open `incident.<topic>.<key>` (`type` is the
+  topic); it files the incident's owner task, or joins the one it has, records the incident on it, parks the finder's task
+  on it, and publishes it. The answer is 202 `{"accepted": true}` once the request is kept; the opens land as the actor
+  makes them. An open whose `cites` names no ref of a kind its topic `requires` answers 400 naming that kind, and one on a
+  topic the config declares no table for answers 400 naming the declared ones.
 """
 
 from typing import TYPE_CHECKING
@@ -66,9 +65,10 @@ def routes(api: Api) -> list[ApiRoute]:
 
     return [
         WriteRoute(
-            "/incidents",
-            ("PUT",),
-            returned("ingest", write, 202),
-            op=Op("Open an incident through the task actor", BODIES["ingest"], IncidentRequest, status=("202",)),
+            path,
+            (method,),
+            returned(body, write, 202),
+            op=Op("Open an incident through the task actor", BODIES[body], IncidentRequest, status=("202",)),
         )
+        for path, method, body in (("/incidents", "PUT", "ingest"), ("/v1/incidents", "POST", "v1_incident"))
     ]

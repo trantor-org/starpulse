@@ -7,7 +7,8 @@ from starpulse.contracts.api._base import _Api, _Request
 
 
 class AdapterDocument(_Request):
-    """What `PUT /api/admin/adapters/{name}` takes. `settings` replaces the stored ones; left out, they stay."""
+    """What `PATCH /api/v1/admin/adapters/{name}` and `PUT /api/admin/adapters/{name}` take. `settings` replaces the
+    stored ones; left out, they stay."""
 
     enabled: StrictBool
     settings: dict[str, JsonValue] | None = None

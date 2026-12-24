@@ -15,7 +15,6 @@ from starpulse.contracts.pull_urls import cited_pull
 from starpulse.contracts.stamps import iso
 from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.machine_engine.model.transitions import Table
-from starpulse.sessions.identity import assignees_naming
 
 
 def task_list(
@@ -31,9 +30,8 @@ def task_list(
     (`selection`, `page`, `held_fields`, `encode`). 422 for a pull or cursor the list does not take."""
     with phase("selection"):
         selection = selection_of(asked, feed, now)
-        # before the holders and rows are read: a change after it is replayed, none is missed. A count has none.
+        # before the rows are read: a change after it is replayed, none is missed. A count has none.
         at = position() if asked.limit else 0
-        selection = _held(selection, asked, feed)
     if not asked.limit:
         return TaskCount(total=feed.summary_count(selection))
     after = _after(asked.cursor)
@@ -69,21 +67,17 @@ class TaskChanges:
         narrowed = (selection.archived, selection.completed, selection.shelved, selection.ids)
         live = all(each is None for each in narrowed) and not selection.reaches_archived
         one = replace(selection, ids=[task], archived=False if live else selection.archived)
-        held = self._matched(one)
         if kind == "move":
-            if not self._feed.summary_count(held):
+            if not self._feed.summary_count(one):
                 return None
             return self._change(position, task, self._event(task, data), b"null")
-        card = self._card(held)
+        card = self._card(one)
         if not card and self._narrowed and not (data["agent"] is None and self._left(one)):
             return None
         return self._change(position, task, b"null", card or b"null")
 
     def _selection(self) -> Selection:
         return selection_of(self._asked, self._feed, self._clock())
-
-    def _matched(self, selection: Selection) -> Selection:
-        return _held(selection, self._asked, self._feed)
 
     def _card(self, held: Selection) -> bytes:
         return self._feed.summaries(held, 1)[0][1:-1]  # the one row of the array, empty when it holds none
@@ -95,7 +89,7 @@ class TaskChanges:
 
     def _left(self, one: Selection) -> bool:
         """Whether the filtered list held the Task that left the Board."""
-        return bool(self._feed.summary_count(self._matched(self._gone(one))))
+        return bool(self._feed.summary_count(self._gone(one)))
 
     def _change(self, position: int, task: str, event: bytes, card: bytes) -> bytes:
         return _change(position, task, event, card)
@@ -118,14 +112,6 @@ def _change(position: int, task: str, event: bytes, card: bytes) -> bytes:
     return b'{"position":%d,"id":%s,"event":%s,"card":%s}' % (position, to_json(task), event, card)
 
 
-def _held(selection: Selection, asked: TaskListRequest, feed: BoardFeed) -> Selection:
-    # Only its own Tasks' holders are matched: each costs a read of that session's files, and the Board keeps every
-    # holder it ever had.
-    if asked.assignee is None:
-        return selection
-    return replace(selection, holders=assignees_naming(feed.assignees(selection), asked.assignee))
-
-
 def pull_ref(feed: BoardFeed, named: str) -> str | None:
     """The link reference of the pull request `named` names, None when it names none."""
     found = cited_pull(feed.changes, named)
@@ -133,7 +119,7 @@ def pull_ref(feed: BoardFeed, named: str) -> str | None:
 
 
 def selection_of(asked: TaskListRequest, feed: BoardFeed, now: float) -> Selection:
-    """Every filter of `asked` but `assignee`, which `_held` adds once the rest of the selection is settled."""
+    """The Tasks `asked` for; raises the 400 of a pull it does not take."""
     pull = None
     if asked.pull is not None and not (pull := pull_ref(feed, asked.pull)):
         raise BadPull(pull=asked.pull).refused()
@@ -141,6 +127,7 @@ def selection_of(asked: TaskListRequest, feed: BoardFeed, now: float) -> Selecti
         ids=None if asked.ids is None else asked.ids.split(","),
         states=None if asked.state is None else [feed.roles.keyed(state) for state in asked.state.split(",")],
         label=asked.label,
+        holders=None if asked.assignee is None else [asked.assignee],
         milestone=asked.milestone,
         source=asked.source,
         q=asked.q,

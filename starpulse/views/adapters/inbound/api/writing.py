@@ -2,6 +2,7 @@
 not write, the body read, the answer and the token-guarded push."""
 
 import functools
+import hashlib
 import json
 import re
 import sys
@@ -142,6 +143,15 @@ def body(request: Request, size: int) -> bytes:
 def whole(request: Request) -> bytes:
     client_commit.set(request.headers.get("X-StarPulse-Client-Commit", ""))
     return body(request, int(request.headers.get("Content-Length") or 0))
+
+
+def etagged[M: BaseModel](
+    model: type[M], record: object, *, include: set[str] | None = None, exclude: set[str] | None = None
+) -> M:
+    """`record` as `model`, its `etag` covering the fields `include` and `exclude` leave: those a caller can edit."""
+    body = model.model_validate(record)
+    editable = body.model_dump_json(include=include, exclude=exclude).encode()
+    return body.model_copy(update={"etag": hashlib.sha256(editable).hexdigest()[:16]})
 
 
 def model_body[M: BaseModel](request: Request, model: type[M]) -> M:
