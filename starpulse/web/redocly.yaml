@@ -28,6 +28,7 @@ rules:
       - /api/v1/harnesses
       - /api/v1/admin/adapters
       - /api/v1/tasks/{id}/moves
+      - /api/v1/tasks/{id}/record
       - /api/v1/tasks/{id}/spend
   v1/no-put: error
   v1/refusal-shape: error

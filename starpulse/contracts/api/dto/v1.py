@@ -157,13 +157,32 @@ def error_response(status: int, refusal: ApiError) -> ErrorResponse:
     )
 
 
+class ReadListV1(_Api):
+    """The list read a Template makes."""
+
+    path: str
+    filter: str | None = Field(None, description="The list's AIP-160 `filter`; left out when the View narrows nothing.")
+
+
+class TemplateReadsV1(_Api):
+    """What one page Template reads: its list and detail reads and the machines its Card's status line shows."""
+
+    template: str
+    machines: list[str] | None = Field(None, description="Left out when the View names none.")
+    read: ReadListV1 = Field(..., alias="list")
+    detail: str
+
+
 class BoardReadV1(_Api):
-    """The prefix of the board's task keys and which State plays which part."""
+    """The prefix of the board's task keys, which State plays which part and the Views the board declares."""
 
     taskPrefix: str = Field(
         description="The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it."
     )
     roles: Roles
+    views: dict[str, TemplateReadsV1] = Field(
+        ..., description="The Views the board file declares, by name; empty when it declares none."
+    )
 
 
 class HarnessTierV1(HarnessTier):

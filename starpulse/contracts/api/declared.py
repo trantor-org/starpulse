@@ -55,7 +55,7 @@ from starpulse.contracts.api.dto.task_graph import (
     SchedulerRead,
 )
 from starpulse.contracts.api.dto.task_list import TaskCount, TaskSummaryPage
-from starpulse.contracts.api.dto.task_record import TaskRecordRead
+from starpulse.contracts.api.dto.task_record import TaskRecordRead, TaskRecordV1
 from starpulse.contracts.api.dto.transitions import Spend
 from starpulse.contracts.api.dto.v1 import (
     AdapterConfigsV1,
@@ -155,6 +155,7 @@ BODIES: dict[str, Any] = {
     "v1_task": TaskDetailV1 | TaskSummaryV1,
     "v1_task_rows": MachineTaskPageV1,
     "v1_task_spend": TaskSpendV1,
+    "v1_task_record": TaskRecordV1,
     "v1_docs": DocsV1,
     "v1_doc": DocRecordV1 | DocSummaryV1,
     "v1_doc_written": DocSummaryV1,

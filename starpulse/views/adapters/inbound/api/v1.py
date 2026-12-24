@@ -14,6 +14,10 @@
   view.
 - `DELETE /api/v1/tasks/{id}` (`reason`) archives a task and `POST :undelete` restores it, by whom the
   `X-StarPulse-Writer` header names; an agent's DELETE of one not Done asks the task actor and answers 202.
+- `GET /api/v1/tasks/{id}/record`: the `FULL` view, rows, moves, spend, milestone and linked docs at once, as a task's
+  open draws.
+- `GET /api/v1/stream?from=<position>`: the health, each Task change past `from` and, with `sessions=true`, each session,
+  on one connection.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
@@ -26,14 +30,17 @@ from typing import TYPE_CHECKING, Any
 
 from opentelemetry import trace
 from pydantic import TypeAdapter
-from pydantic_core import to_json
+from pydantic_core import from_json, to_json
 from starlette.requests import Request
 from starlette.responses import Response
 
+from starpulse.board.model import declared_views
 from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.errors import NoScheduler
 from starpulse.contracts.api.dto.report import ReadyReport
-from starpulse.contracts.api.dto.requests import TaskRestartRequest, TaskStartRequest
+from starpulse.contracts.api.dto.requests import StreamRequest, TaskRestartRequest, TaskStartRequest
+from starpulse.contracts.api.dto.stream import StreamEventV1
+from starpulse.contracts.api.dto.task_record import TaskRecordV1
 from starpulse.contracts.api.dto.v1 import (
     BoardReadV1,
     HarnessesRequestV1,
@@ -58,11 +65,12 @@ from starpulse.contracts.api.dto.v1_tasks import (
 )
 from starpulse.contracts.filters import Term, holds, parse_filter
 from starpulse.contracts.writer import HEADER as WRITER_HEADER
-from starpulse.views.adapters.inbound.api import board, scheduler, sessions
+from starpulse.views.adapters.inbound.api import board, page_stream, scheduler, sessions
 from starpulse.views.adapters.inbound.api.answering import answers, client, on_worker, query, seams
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.tasks import (
+    beside_task,
     held_spend,
     history_key,
     made_by,
@@ -141,6 +149,16 @@ def task_read(request: Request) -> Encoded:
         return Encoded(_views(api).one(key, asked.view), None)
 
 
+@answers("v1_task_record")
+def task_record_read(request: Request) -> TaskRecordV1:
+    api = seams(request)
+    with api.feed.pinned_rows():
+        key = located(api.feed, request.path_params["id"])[0]
+        task = from_json(_views(api).one(key, "FULL"))
+        beside = beside_task(api, key, task["milestoneId"], task["documentation"])
+    return TaskRecordV1.model_validate({"task": task} | beside)
+
+
 @answers("v1_task_rows")
 def task_rows_read(request: Request) -> Encoded:
     api = seams(request)
@@ -173,7 +191,10 @@ def task_spend(request: Request) -> TaskSpendV1:
 @answers("v1_board")
 def board_read(request: Request) -> BoardReadV1:
     feed = seams(request).feed
-    return BoardReadV1.model_validate({"taskPrefix": board.task_prefix(feed), "roles": feed.roles.wire()})
+    views = declared_views.versioned(feed.machines.get("board", {}).get("views", {}))
+    return BoardReadV1.model_validate(
+        {"taskPrefix": board.task_prefix(feed), "roles": feed.roles.wire(), "views": views}
+    )
 
 
 @answers("ready")
@@ -230,10 +251,23 @@ def session_changes(request: Request) -> Response:
             told.discard(session)
         else:
             return None
-        return encode("v1_session_change", _named(row)).decode()
+        return _sent(row)
 
     current = lambda: _read(api, groups)  # noqa: E731
     return api.streams.session_changes(request, current, render)
+
+
+def _sent(row: dict[str, Any]) -> str:
+    """One session as a stream sends it."""
+    return encode("v1_session_change", _named(row)).decode()
+
+
+def _changes_from(api: Api, position: int) -> Callable[[int, str, dict], bytes | None]:
+    return TaskChangesV1(TaskStreamRequestV1.model_validate({"from": position}), api.feed).change
+
+
+async def followed_stream(request: Request) -> Response:
+    return await on_worker(request, lambda: page_stream.followed(request, _changes_from, _sent))
 
 
 async def session_read(request: Request) -> Response:
@@ -487,7 +521,33 @@ def routes(api: Api) -> list[ApiRoute]:
             "/v1/tasks/{id}/moves", moves, op=Op("The verdict on each column a task may move to", BODIES["task_moves"])
         ),
         ReadRoute("/v1/tasks/{id}/spend", task_spend, op=Op("A task's spend by phase", BODIES["v1_task_spend"])),
-        ReadRoute("/v1/board", board_read, op=Op("The board's task prefix and state roles", BODIES["v1_board"])),
+        ReadRoute(
+            "/v1/tasks/{id}/record",
+            task_record_read,
+            op=Op(
+                "What a task's open draws: its FULL view, rows, moves, spend, milestone and linked docs",
+                BODIES["v1_task_record"],
+            ),
+        ),
+        ReadRoute(
+            "/v1/stream",
+            followed_stream,
+            frozenset(StreamRequest.model_fields) - {"from_"} | {"from"},
+            op=Op(
+                "The health, Task changes and sessions a page follows, on one connection",
+                BODIES["error"],
+                required=("from",),
+                extra=(
+                    (
+                        *event_stream,
+                        "One `next` event for each health, `TaskChangeV1` past `from` and, with `sessions=true`, session "
+                        "state; 410 `REREAD` when the position is no longer held",
+                        StreamEventV1,
+                    ),
+                ),
+            ),
+        ),
+        ReadRoute("/v1/board", board_read, op=Op("The board's task prefix, state roles and views", BODIES["v1_board"])),
         ReadRoute("/v1/doctor", board.doctor, op=Op("The contract report", BODIES["doctor"])),
         ReadRoute(
             "/v1/health",
