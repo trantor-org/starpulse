@@ -197,11 +197,11 @@ export const Md = memo(function Md({
   open: (id: string) => void;
 }) {
   const marked = converter(useContext(RepoBase));
-  const html = (tokens: Token[]) =>
-    DOMPurify.sanitize(marked.parser(tokens), { ADD_ATTR: ["target"] })
+  const block = (tokens: Token[]) => ({
+    __html: DOMPurify.sanitize(marked.parser(tokens), { ADD_ATTR: ["target"] })
       .replace(/<table>[\s\S]*?<\/table>/g, '<div class="tbl">$&</div>')
-      .replace(/ align="right"/g, ' class="r"');
-  const block = (tokens: Token[]) => ({ __html: html(tokens) });
+      .replace(/ align="right"/g, ' class="r"'),
+  });
   const tokens = marked
     .lexer(text)
     .filter((t) => t.type !== "space")
@@ -223,25 +223,28 @@ export const Md = memo(function Md({
     if (t.type === "heading" && t.depth === 2) parts.push({ name: t.text, tokens: [] });
     else parts[parts.length - 1].tokens.push(t);
   }
-  const gist = (blocks: Token[]) => {
-    const first = blocks.find((t) => t.type !== "code");
-    const body = new DOMParser().parseFromString(first ? html([first]) : "", "text/html").body;
-    const cells = [...body.querySelectorAll(":scope > :is(ul, ol) > li, th")];
-    return cells.length ? cells.map(textOf).join(" · ") : textOf(body);
+  // read from the section's sanitized html, so its first block is not sanitized a second time
+  const gist = (sectionHtml: string) => {
+    const body = new DOMParser().parseFromString(sectionHtml, "text/html").body;
+    const first = body.querySelector(":scope > :not(.fence)");
+    if (!first) return "";
+    const cells = [...first.querySelectorAll(first.matches("ul, ol") ? ":scope > li" : "th")];
+    return cells.length ? cells.map(textOf).join(" · ") : textOf(first);
   };
   return (
     <div className={className + " desc"} onClick={click}>
       {parts
         .filter((s) => s.name !== null || s.tokens.length)
-        .map((s, i) =>
-          s.name === null ? (
-            <div key={i} dangerouslySetInnerHTML={block(s.tokens)} />
+        .map((s, i) => {
+          const body = block(s.tokens);
+          return s.name === null ? (
+            <div key={i} dangerouslySetInnerHTML={body} />
           ) : (
-            <Section key={i + s.name} name={s.name} gist={gist(s.tokens)} open={open}>
-              <div dangerouslySetInnerHTML={block(s.tokens)} />
+            <Section key={i + s.name} name={s.name} gist={gist(body.__html)} open={open}>
+              <div dangerouslySetInnerHTML={body} />
             </Section>
-          ),
-        )}
+          );
+        })}
     </div>
   );
 });

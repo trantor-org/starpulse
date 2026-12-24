@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  startTransition,
   useDeferredValue,
   useSyncExternalStore,
   type CSSProperties,
@@ -1427,6 +1428,8 @@ function KanbanView({
   const { roles } = hud;
   const [unheldOnly, setUnheldOnly] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
+  // the pointer leaves a clicked card or chip as its dialog covers it: the board's redraw must not hold the dialog's own draws
+  const hover = (next: Parameters<typeof setHovered>[0]) => startTransition(() => setHovered(next));
   const {
     cards,
     unheldCount,
@@ -1654,9 +1657,7 @@ function KanbanView({
       onOpen={openCard(t)}
       onPress={canDrag(t.id, started) && !t.frozen ? begin(t) : undefined}
       onPlay={() => starts.ask(t, "play", roles)}
-      onHover={(on) => {
-        setHovered((h) => (on ? t.id : h === t.id ? null : h));
-      }}
+      onHover={(on) => hover((h) => (on ? t.id : h === t.id ? null : h))}
       dismiss={() => moves.dismiss(t.id)}
       dismissStart={() => starts.dismiss(t.id)}
     />
@@ -1958,7 +1959,7 @@ function KanbanView({
                       </div>
                     )}
                     {col.id === roles.waiting && !lift && (
-                      <HeldBy blockers={blockers} roles={roles} open={(id) => setOpen(id)} hover={setHovered} />
+                      <HeldBy blockers={blockers} roles={roles} open={(id) => setOpen(id)} hover={hover} />
                     )}
                     <Viewport className="body">
                       {col.buckets.length === 0 && <div className="empty">no tasks</div>}
