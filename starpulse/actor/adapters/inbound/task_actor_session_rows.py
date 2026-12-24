@@ -48,7 +48,7 @@ class SessionRowsMixin:
                 return
             changes: dict[str, Any] = {}
             # A reopened session's first start is its launch, given nothing to read; the next is a prompt.
-            reopening = event == STARTED and kept.get("reopened") is True
+            reopening = event == STARTED and kept.get("reopened") in (True, "unanswered")
             if reopening:
                 changes["reopened"] = "started"
             works = event in _AT_WORK and not reopening

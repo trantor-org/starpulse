@@ -145,7 +145,7 @@ class RestartMixin:
                 self._memory.keep(name, release_due=None, resumed=None)
 
             def again() -> None:
-                self._lose(name, unreachable=True if unreachable else None)
+                self._lose(name, unreachable=True if unreachable else None, reopened=None)
 
             verb = "revive" if self._memory.has(name, "revive") else "resume"
         # a Review task takes no slot, and waits for headroom
@@ -167,9 +167,9 @@ class RestartMixin:
             if lost.parked:
                 self._memory.keep(name, reopened=True)  # until a turn runs in it, or the task leaves the lane
         cause = "host_boot" if lost.boot else "operator_answer" if verb == "revive" else "holder_lost"
-        if not self._resume(name, again, cause=cause):
-            with self._lock:
-                self._memory.keep(name, reopened=None)  # nothing was reopened
+        if not (resumed := self._resume(name, again, cause=cause)):
+            with self._lock:  # refused, nothing was reopened; unanswered (None), the start may still come
+                self._memory.keep(name, reopened="unanswered" if resumed is None and lost.parked else None)
             return
         with self._lock:
             if not lost.parked:
