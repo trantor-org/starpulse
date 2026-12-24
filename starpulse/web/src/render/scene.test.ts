@@ -560,6 +560,40 @@ describe("Board paths", () => {
     expect(shaped(1000, 900).bEdges).toHaveLength(0);
   });
 
+  describe("on an ultrawide canvas", () => {
+    // the sizes the server lays the eight-state board machine out at, on one line, for its two ultrawide shapes
+    const EIGHT = [
+        { shape: 32 / 9, width: 1511.85, height: 425 },
+        { shape: 9 / 4, width: 960.51, height: 427 },
+      ],
+      zoomAt = (W: number, H: number, sizes = EIGHT) => {
+        const sky = savedBoardSky(W, H, (snap) => {
+          const [one] = layoutOf(snap);
+          snap.layout = sizes.map((size) => ({ ...one, ...size }));
+        });
+        return (0.94 * W) / build(sky, { kind: "board" }).w;
+      };
+
+    it("never changes size by more than 5% for 5 px of height", () => {
+      const zooms = Array.from({ length: 129 }, (_, i) => zoomAt(3190, 800 + 5 * i)),
+        steps = zooms.slice(1).map((k, i) => Math.max(k, zooms[i]) / Math.min(k, zooms[i]));
+      expect(Math.max(...steps)).toBeLessThanOrEqual(1.05);
+    });
+
+    it("keeps the widest layout at 32:9, where a narrower one draws about as large", () => {
+      expect(zoomAt(4870, 1440)).toBeCloseTo((0.94 * 4870) / 1511.85, 6);
+    });
+
+    it("never yields to a 16:9 layout, though it draws larger: that one leaves the sides empty", () => {
+      // a ten-state machine's sizes, whose 16:9 layout draws 7% larger here
+      const ten = [
+        { shape: 9 / 4, width: 1796, height: 798 },
+        { shape: 16 / 9, width: 1465, height: 824 },
+      ];
+      expect(zoomAt(2940, 1440, ten)).toBeCloseTo((0.94 * 2940) / 1796, 6);
+    });
+  });
+
   it("prints each state's name from the layout and its count as it stands", () => {
     const sky = savedBoardSky(1920, 1080),
       scene = build(sky, { kind: "board" });
