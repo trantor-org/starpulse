@@ -25,7 +25,7 @@ _TASK = "the task's key (`PROJ-45`)"
 _ASKED = {
     "happened": "what happened, on one line",
     "blocker": "what stops the work",
-    "options": "the operator's choices, the recommendation first; none holds `;`",
+    "options": "the operator's choices, the recommendation first",
     "question": "the one question only the operator can answer",
 }
 

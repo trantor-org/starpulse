@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -685,7 +686,7 @@ interface MenuRow {
   run: () => void;
 }
 
-/** A button and the menu under it: the arrow keys open it and step, Enter picks, and Escape or a press elsewhere closes the menu alone. */
+/** A button and the menu under it: the arrow keys open it and step, Enter picks, and Escape or a press elsewhere closes the menu alone. The open menu holds the focus, so assistive technology hears the lit row, and a key that closes it gives the focus back to the button. */
 function Menu({
   className,
   heading,
@@ -703,11 +704,22 @@ function Menu({
 }) {
   const [menu, setMenu] = useState<MenuState>(SHUT);
   const root = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const id = useId();
   const enabled = rows.map(() => !disabled);
-  const pick = (i: number) => {
+  const shut = () => {
+    opener.current?.focus();
     setMenu(SHUT);
+  };
+  // the focus is back on the button before a row runs, so a dialog the row opens returns it there
+  const pick = (i: number) => {
+    shut();
     rows[i].run();
   };
+  useEffect(() => {
+    if (menu.open) list.current?.focus();
+  }, [menu.open]);
   useEffect(() => {
     if (!menu.open) return;
     const onDown = (e: Event) => !root.current?.contains(e.target as Node) && setMenu(SHUT);
@@ -721,27 +733,39 @@ function Menu({
       e.preventDefault();
       e.stopPropagation();
     }
-    setMenu(step.state);
+    if (!step.state.open) shut();
+    else setMenu(step.state);
     if (step.pick !== null) pick(step.pick);
   };
   return (
     <div ref={root} className="mv" onKeyDown={onKeyDown}>
       <button
+        ref={opener}
         type="button"
         {...button}
         aria-haspopup="menu"
         aria-expanded={menu.open}
         disabled={disabled || !rows.length}
-        onClick={() => setMenu(menu.open ? SHUT : { open: true, on: 0 })}
+        onClick={() => (menu.open ? shut() : setMenu({ open: true, on: 0 }))}
       >
         {children}
       </button>
-      {/* the button keeps the focus while the pointer picks, so the arrow keys still work and a dialog a row opens gives the focus back to it */}
-      <div className={className} role="menu" hidden={!menu.open} onMouseDown={(e) => e.preventDefault()}>
+      {/* the menu keeps the focus while the pointer picks, so the arrow keys still work */}
+      <div
+        ref={list}
+        className={className}
+        role="menu"
+        aria-label={heading ?? button["aria-label"]}
+        tabIndex={-1}
+        aria-activedescendant={menu.open ? `${id}-${menu.on}` : undefined}
+        hidden={!menu.open}
+        onMouseDown={(e) => e.preventDefault()}
+      >
         {heading && <div className="lb">{heading}</div>}
         {rows.map((it, i) => (
           <div
             key={it.key}
+            id={`${id}-${i}`}
             role="menuitem"
             className={[it.className, i === menu.on && "on"].filter(Boolean).join(" ")}
             aria-disabled={disabled}
@@ -883,7 +907,6 @@ export function TaskView(p: TaskViewProps) {
       setWriting(true);
       setWriteRefusal(null);
       const result = await saveSection(p.task.id, section, base, next, notes, undefined, planReason);
-      setWriting(false);
       if (result.ok) {
         // an added row has no number until the board gives it one, so a later save would send it as new again
         const saved =
@@ -905,6 +928,8 @@ export function TaskView(p: TaskViewProps) {
         if (section === "details" && result.fields.includes("labels")) setLabelRefusal(result.reason);
         else setWriteRefusal({ reason: result.reason, skill: result.skill });
       }
+      // last, so no other write starts while a save is still reading the task back
+      setWriting(false);
     },
     [base, clear, p, planReason, roles, writing],
   );
@@ -941,6 +966,9 @@ export function TaskView(p: TaskViewProps) {
     const onKey = (event: KeyboardEvent) => {
       const action = editKey(event.key, event.ctrlKey, event.metaKey);
       if (!action) return;
+      // an open menu holds the focus and takes Escape itself, so it closes and the draft stays
+      const menu = (event.target as Element).closest?.(".mv")?.querySelector('[aria-expanded="true"]');
+      if (action === "cancel" && menu) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (action === "save") save();

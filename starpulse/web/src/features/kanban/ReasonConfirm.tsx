@@ -49,7 +49,7 @@ export function ReasonConfirm({
   const words = WORDS[verb];
   return (
     <div id="efa" onClick={(event) => event.target === event.currentTarget && !busy && cancel()}>
-      <div className={`box${words.box}`} role="alertdialog" aria-label={`${verb} ${task.id}`}>
+      <div className={`box${words.box}`} role="alertdialog" aria-modal="true" aria-label={`${verb} ${task.id}`}>
         <h3>
           {verb} {task.id}?
         </h3>
@@ -89,6 +89,15 @@ export function ReasonConfirm({
   );
 }
 
+/** Step Tab round the box's own controls, never to the ones behind it; a busy box has none, so the key does nothing. */
+function keepTab(event: KeyboardEvent) {
+  const stops = [...document.querySelectorAll<HTMLElement>("#efa a[href], #efa textarea:enabled, #efa button:enabled")];
+  const at = stops.indexOf(document.activeElement as HTMLElement);
+  const step = event.shiftKey ? -1 : 1;
+  event.preventDefault();
+  stops.at(at < 0 ? Math.min(step, 0) : (at + step) % stops.length)?.focus();
+}
+
 /** The box's state: it posts the trimmed reason, calls `done` on success and, on a refusal, stays open with the cause. Closing puts the focus back where it was. */
 export function useReason({
   post,
@@ -118,12 +127,14 @@ export function useReason({
   };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const action = archiveKey(event.key, event.ctrlKey, event.metaKey, busy);
+      if (event.key === "Tab") return keepTab(event);
+      // the key stays the box's while it is busy, so it never reaches the editor under it
+      const action = archiveKey(event.key, event.ctrlKey, event.metaKey, false);
       if (!action) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (action === "cancel") close();
-      else void confirm();
+      if (action === "confirm") void confirm();
+      else if (!busy) close();
     };
     addEventListener("keydown", onKey, true);
     return () => removeEventListener("keydown", onKey, true);
