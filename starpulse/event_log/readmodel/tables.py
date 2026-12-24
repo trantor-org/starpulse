@@ -299,42 +299,6 @@ wait_criteria = Table(
     Index("ix_task_wait_criteria_criterion", "task_criterion_id"),
 )
 
-#: `task_waits` and `task_wait_criteria` replaced these two, which only a rollback's `downgrade` still writes.
-old_dependencies = Table(
-    "task_dependencies",
-    metadata,
-    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column(
-        "task_id",
-        String,
-        ForeignKey(tasks.c.uuid, ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
-        nullable=False,
-    ),
-    Column(
-        "depends_on_task_id",
-        String,
-        ForeignKey(tasks.c.uuid, ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
-        nullable=False,
-    ),
-    Column("n", Integer, nullable=False),
-    #: Whether the Task waited on is finished, archived or in a done state: each save of either end restates it.
-    Column("done", Boolean, nullable=False, server_default=false()),
-    Column("kind", String, nullable=False, server_default=PLAIN_KIND),
-    Column("source", String, nullable=True),
-    UniqueConstraint("task_id", "depends_on_task_id"),
-    Index("ix_task_dependencies_depends_on", "depends_on_task_id"),
-)
-
-old_criterion_waits = Table(
-    "task_criterion_waits",
-    metadata,
-    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column("task_dependency_id", String, ForeignKey(old_dependencies.c.id, ondelete="CASCADE"), nullable=False),
-    Column("task_criterion_id", String, ForeignKey(criteria.c.id, ondelete="CASCADE"), nullable=False),
-    UniqueConstraint("task_dependency_id", "task_criterion_id"),
-    Index("ix_task_criterion_waits_criterion", "task_criterion_id"),
-)
-
 #: The highest number each task key prefix has issued, the prefix in lower case: a new task takes the next, so a number a
 #: dropped or pruned task held is never issued again. A stored key or alias above it raises it (`rows.raise_counters`).
 task_counters = Table(

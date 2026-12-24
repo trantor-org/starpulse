@@ -27,6 +27,7 @@ from starpulse.board.adapters.native_record import (
     _file_of,
     _front_of,
     _items,
+    _one_line_each,
     _plain,
     _proofs,
     _pushbacks,
@@ -806,6 +807,8 @@ def _check_new_task(details: Mapping[str, Any]) -> None:
         if field == "acceptanceCriteria" and isinstance(value, list):  # one naming its proof is an object
             value = [each.get("text") if isinstance(each, dict) else each for each in value]
         (_text if field not in _NEW_TASK_LISTS else _texts)(field, value)
+        if field == "acceptanceCriteria":
+            _one_line_each(field, value)
 
 
 def _new_task(task: str, title: str, status: str, details: Mapping[str, Any]) -> tuple[dict, str]:
@@ -824,7 +827,7 @@ def _new_task(task: str, title: str, status: str, details: Mapping[str, Any]) ->
         )
     if criteria := details.get("acceptanceCriteria"):
         listed = [{"n": n, "text": e} if isinstance(e, str) else e | {"n": n} for n, e in enumerate(criteria, 1)]
-        items = "".join(f"- [ ] #{each['n']} {each['text']}\n" for each in listed)
+        items = "".join(f"- [ ] #{each['n']} {str(each['text']).strip()}\n" for each in listed)
         _set_front(frontmatter, "criterionProofs", _proofs(listed), {})
         text += f"\n## Acceptance Criteria\n<!-- AC:BEGIN -->\n{items}<!-- AC:END -->\n"
     return _plain(frontmatter), text.replace("\r\n", "\n")

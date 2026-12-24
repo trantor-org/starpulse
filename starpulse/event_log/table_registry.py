@@ -35,8 +35,6 @@ CLASSES: dict[str, str] = {
     "task_comments": "durable",
     "task_counters": "durable",
     "task_criteria": "durable",
-    "task_criterion_waits": "dead",
-    "task_dependencies": "dead",
     "task_links": "durable",
     "task_spend": "durable",
     "task_wait_criteria": "durable",
