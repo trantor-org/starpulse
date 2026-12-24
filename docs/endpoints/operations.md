@@ -2,8 +2,7 @@
 
 ```text
 GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for the page build id the `build` event
-                   names (none without a build); `starpulse_streams_open`, the event streams open now; `starpulse_docs{type}`, the open board docs of each type; `starpulse_open_pulls{repo}`, the open pull requests the PR store holds in each repository; `starpulse_snapshot_build_seconds_count` and `_sum`, the snapshots the API built and the
-                   seconds they took (0: it serves the stored one). Also this process's `process_resident_memory_bytes`,
+                   names (none without a build); `starpulse_streams_open`, the event streams open now; `starpulse_docs{type}`, the open board docs of each type; `starpulse_open_pulls{repo}`, the open pull requests the PR store holds in each repository. Also this process's `process_resident_memory_bytes`,
                    `process_threads`, `process_open_fds` and `process_start_time_seconds`, which moves on every
                    restart. With `[board.actor]`, also `starpulse_task_actor_refusals_total` and the
                    `starpulse_task_actor_latency_seconds`, `starpulse_task_actor_projection_seconds` and
