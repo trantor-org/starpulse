@@ -100,7 +100,7 @@ class PageServer:
     before its streams end, so a page learns the server is restarting before it loses the stream. `serving`, when
     set, is called once from the loop as the server accepts connections, so what it announces is true.
 
-    A stopping server ends every open stream, finishes the requests taken (up to `drain_s` seconds) and closes.
+    A stopping server finishes the requests taken (up to `drain_s` seconds), ends every open stream and closes.
     """
 
     def __init__(
@@ -213,7 +213,10 @@ class PageServer:
         asyncio.get_running_loop().remove_reader(self.socket.fileno())
         if self.stopping is not None:
             await asyncio.to_thread(self.stopping)
-        await self.app.end_streams()
+        self.app.begin_stop()
         if not await self.app.drained(self._drain_s):
             waiting = ", ".join(self.app.running)
             logger.warning("stopping with requests still running after %.0f s: %s", self._drain_s, waiting)
+        # last, as Hypercorn closes the idle connections on return: a page reconnecting as its stream ends holds no
+        # connection to this server, so the next one answers its reads
+        await self.app.end_streams()

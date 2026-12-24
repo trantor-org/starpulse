@@ -413,9 +413,9 @@ class ReadMethods:
         """When each of the Board tasks `ids` names was made, by id, archived ones included; an id that names none is absent."""
         return self._read_model.created(ids)
 
-    def machine_rows(self, flow: str, tasks: Collection[str]) -> dict[str, dict]:
-        """The row `flow`'s machine holds for each of `tasks` it places, by key, read in one query."""
-        return self._read_model.machine_agents(flow, tasks)
+    def machine_rows(self, flows: Collection[str], tasks: Collection[str]) -> dict[str, dict[str, dict]]:
+        """The row each of `flows`' machines holds for each of `tasks` it places, by machine, then key."""
+        return self._read_model.agents_by_machine(flows, tasks)
 
     def open_keys(self) -> set[str]:
         """The keys of the open Tasks: unarchived and outside the done lane."""

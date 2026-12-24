@@ -420,8 +420,10 @@ class PageApp:
             math.inf
         )  # a stream's wait for its next frame is a thread the limit above counts
         self._streams = _Streams()
-        self._scopes: set[CancelScope] = set()  # what each open stream waits in, so a stop can end it
-        self._stopping = asyncio.Event()
+        self._stream_scopes: set[CancelScope] = set()  # what each open page stream waits in, so a stop can end it
+        self._listen_scopes: set[CancelScope] = set()  # and each agent's listen, which the drain would wait for
+        self._stopping = asyncio.Event()  # an answer closes its connection, and no agent call is begun
+        self._streams_ended = asyncio.Event()  # no page stream goes on
         # requests the app has taken and not yet started answering, each by the name a stop's warning gives it;
         # `end_streams` ends a stream among them
         self._running: dict[object, str] = {}
@@ -509,8 +511,8 @@ class PageApp:
         self._quiet.clear()
 
         async def closing(message: MutableMapping[str, Any]) -> None:
-            # a stopping server still answers on a connection a client kept, and refuses its streams there: closing it
-            # with that answer sends the next request to the next server. HTTP/2 forbids the header
+            # a stopping server still answers on a connection a client kept: closing it with that answer sends the next
+            # request to the next server. HTTP/2 forbids the header
             if (
                 message["type"] == "http.response.start"
                 and self._stopping.is_set()
@@ -596,13 +598,13 @@ class PageApp:
             await send(message)
 
         with CancelScope() as listening:
-            self._scopes.add(listening)
+            self._listen_scopes.add(listening)
             if self._stopping.is_set():
                 listening.cancel()
             try:
                 await mcp(scope, receive, answering)
             finally:
-                self._scopes.discard(listening)
+                self._listen_scopes.discard(listening)
         if not listening.cancelled_caught:
             return
         if begun:
@@ -610,10 +612,16 @@ class PageApp:
         else:
             await PlainTextResponse("StarPulse is stopping: listen again.", 503)(scope, receive, send)
 
-    async def end_streams(self) -> None:
-        """End every open stream and refuse a new one: a stopping server has no stream to wait for."""
+    def begin_stop(self) -> None:
+        """Close each connection with its next answer and end the agent calls and listens; page streams go on."""
         self._stopping.set()
-        for scope in list(self._scopes):
+        for scope in list(self._listen_scopes):
+            scope.cancel()
+
+    async def end_streams(self) -> None:
+        """End every open page stream and any asked for later."""
+        self._streams_ended.set()
+        for scope in list(self._stream_scopes):
             scope.cancel()
 
     async def drained(self, timeout: float) -> bool:
@@ -627,13 +635,13 @@ class PageApp:
 
     async def pump(self, frames: Any) -> AsyncIterator[bytes]:
         """`frames` as they are made, each wait on a thread of its own: it ends with the stream or on a stop."""
-        while not self._stopping.is_set():
+        while not self._streams_ended.is_set():
             with CancelScope() as waiting:
-                self._scopes.add(waiting)
+                self._stream_scopes.add(waiting)
                 try:
                     frame = await to_thread.run_sync(next, frames, None, abandon_on_cancel=True, limiter=self._frames)
                 finally:
-                    self._scopes.discard(waiting)
+                    self._stream_scopes.discard(waiting)
             if waiting.cancelled_caught or frame is None:
                 return
             yield frame

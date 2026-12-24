@@ -3,10 +3,10 @@
 that wants the words builds them in SQL with `name_of`, `key_of` and `hash_of`."""
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import NamedTuple
 
-from sqlalchemy import ColumnElement, Connection, bindparam, select
+from sqlalchemy import ColumnElement, Connection, Select, bindparam, select
 from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log.held import forget
@@ -79,6 +79,11 @@ def id_of(name: str | ColumnElement[str]) -> ColumnElement[str]:
     return select(machines.c.id).where(machines.c.name == name).scalar_subquery()
 
 
+def ids_of(names: Collection[str]) -> Select[tuple[str]]:
+    """The ids of the machines `names`, as a set to test a column against."""
+    return select(machines.c.id).where(machines.c.name.in_(names))
+
+
 def name_of(machine: ColumnElement[str]) -> ColumnElement[str]:
     """The name of the machine whose id `machine` holds, as a column to read."""
     return select(machines.c.name).where(machines.c.id == machine).scalar_subquery()
@@ -94,4 +99,4 @@ def hash_of(version: ColumnElement[str]) -> ColumnElement[str]:
     return select(machine_versions.c.hash).where(machine_versions.c.id == version).scalar_subquery()
 
 
-__all__ = ["Refs", "UndeclaredState", "declare", "hash_of", "id_of", "ids", "key_of", "machine_id", "name_of"]
+__all__ = ["Refs", "UndeclaredState", "declare", "hash_of", "id_of", "ids", "ids_of", "key_of", "machine_id", "name_of"]
