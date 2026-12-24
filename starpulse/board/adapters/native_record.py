@@ -371,7 +371,14 @@ def _checklist(field: str, value: Any) -> list[dict[str, Any]]:
         for item in value
     ):
         raise ValueError(f"{field} must be a list of items, each with text and checked")
+    _one_line_each(field, [item["text"] for item in value])
     return value
+
+
+def _one_line_each(field: str, texts: Sequence[str]) -> None:
+    """Raise for a checklist text of two lines or more: the body keeps one line an item, so the rest would be lost."""
+    if any(len(text.strip().splitlines()) > 1 for text in texts):
+        raise ValueError(f"each {field} item is one line")
 
 
 def _set_checklist(task: str, frontmatter: dict, body: str, field: str, value: Any) -> str:
