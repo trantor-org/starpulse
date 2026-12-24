@@ -391,7 +391,8 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 `/api/v1` is served beside the unversioned routes and listed in the same document. It holds `GET /api/v1/board`, `/doctor`, `/health`,
 `/harnesses`, `/sessions`, `/scheduler`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves` and `/spend`, `/docs`,
 `/milestones`, `/machines`, `/policies` and `/jobs`, one record of each of those last five by id or name,
-`GET /api/v1/machines/{name}/rows`, `POST /api/v1/tasks`, `PATCH /api/v1/tasks/{id}`, `/api/v1/harnesses`, `/api/v1/admin`
+`GET /api/v1/machines/{name}/rows`, `POST /api/v1/tasks`, `PATCH /api/v1/tasks/{id}`, `POST /api/v1/tasks:batchCreate` and
+`:batchUpdate`, `/api/v1/harnesses`, `/api/v1/admin`
 and `/api/v1/admin/adapters/{name}`, `DELETE /api/v1/tasks/{id}`, and `POST /api/v1/incidents` and
 `/api/v1/tasks/{id}:start`, `:restart` and `:undelete`; the other resources are under `/api` only. It follows
 [Google's AIPs](https://google.aip.dev/), with named exceptions. Where it differs from the unversioned route:
@@ -411,6 +412,11 @@ and `/api/v1/admin/adapters/{name}`, `DELETE /api/v1/tasks/{id}`, and `POST /api
   `taskId`, an incident's `parkedIds`), and times end in `On` (`createdOn`, `updatedOn`, `completedOn`).
 - `tasks/{id}` takes a UUID or key, an archived task's too, and `view`: `FULL` (default) or `BASIC`. `BASIC` is the list
   shape; `FULL` adds the text, checklists, comments, links, `stateTimes`, `planRevisions`, sessions and incident.
+- `tasks:batchCreate` and `tasks:batchUpdate` take `{requests, requestId}`, at most 25 requests, and answer `{tasks}`
+  (201 and 200, or 202 while the task actor still has to act on any of them), each task's `BASIC` view in order. A create request is the body of `POST /api/v1/tasks` with
+  `dependsOnNew`; an update request is the body of the `PATCH` with `task`. The batch lands whole or not at all: the
+  refusal is the refused request's, and its `metadata.request` is that request's position. Each request of
+  `batchUpdate` is composed from what was committed before the batch, so two that write one task refuse it.
 - `tasks` answers `{tasks, nextPageToken, totalSize, position}`. It takes `view` (default `BASIC`), `pageSize` (default
   50; at most 250, or 25 in `FULL`), `pageToken` (of the same `filter`) and `filter`, and none of the unversioned
   parameters. Tasks are in key order, `archived=true` ones newest archived first.

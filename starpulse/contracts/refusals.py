@@ -6,6 +6,7 @@ carries it to its caller. `contracts.api.dto.errors` holds the refusals only a r
 from typing import Any, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import to_jsonable_python
 
 
@@ -31,6 +32,8 @@ class ApiError(Sent):
     error: str = ""
     model: str | None = None
     field_schema: dict[str, Any] | None = Field(None, alias="schema")
+    #: The position in a batch's `requests` of the item refused; only a batch's refusal carries it.
+    request: SkipJsonSchema[int | None] = None
 
     @model_validator(mode="after")
     def _sent(self) -> Self:

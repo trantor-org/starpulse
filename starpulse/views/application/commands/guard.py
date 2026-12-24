@@ -14,7 +14,8 @@ import logging
 import os
 import sys
 import threading
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
+from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Concatenate, NamedTuple
@@ -114,6 +115,17 @@ def batched[Op](ops: Iterable[Op], applied: Callable[[Op], BaseModel]) -> list[A
         except Refusal as refused:
             results.append(refused.model)
     return results
+
+
+@contextmanager
+def naming(at: int) -> Generator[None]:
+    """A refusal the block raises names the item of a batch's `requests` it refuses, at `at`."""
+    try:
+        yield
+    except Refusal as refused:
+        model = refused.model
+        refused.model = model.model_copy(update={"request": at, "error": f"requests[{at}]: {model.error}"})
+        raise
 
 
 def checked_query[M: BaseModel](model: type[M], query: Mapping[str, list[str]]) -> M:

@@ -72,8 +72,12 @@ from starpulse.contracts.classification import TaskType
 from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.state_roles import StateRoles
-lazy from starpulse.board.adapters import policy_store  # it imports the event log, and with it pydantic
+lazy from starpulse.board.adapters import (
+    native_together,  # it imports the writer's client, and with it pydantic
+    policy_store,  # it imports the event log, and with it pydantic
+)
 lazy from starpulse.event_log.readmodel.read_model import ReadModel  # it imports the models of every context
+lazy from starpulse.event_log.writer import client  # it imports pydantic
 lazy from starpulse.machine_engine.adapters.machine_files import read_document
 
 if TYPE_CHECKING:
@@ -389,17 +393,21 @@ class NativeBoard:
                     and settings.get("complete_done")
                     and roles.has("done", roles.key_of(changes.get("status")))
                 ):
-                    complete(task)
+                    client.once_sent(lambda: complete(task))
                 return written
 
             return land
 
+        def keep_milestone_open(task: str) -> None:
+            row = view.place(task)
+            if row and not row["archived"] and not roles.has("done", row["state_key"]):
+                reopen_milestone(str(row["milestone"] or ""))  # an open task's milestone is never archived
+
         def reopening(write: Callable[..., Written]) -> Callable[..., Written]:
             def land(task: str, *rest: Any, **named: Any) -> Written:
                 written = write(task, *rest, **named)
-                row = view.place(task) if written.ok else None
-                if row and not row["archived"] and not roles.has("done", row["state_key"]):
-                    reopen_milestone(str(row["milestone"] or ""))  # an open task's milestone is never archived
+                if written.ok:
+                    client.once_sent(lambda: keep_milestone_open(task))
                 return written
 
             return land
@@ -637,6 +645,10 @@ class NativeBoard:
         savepoint of it; inside another such block, a savepoint of that one, whose raise undoes its writes alone. A process
         that sends its writes to the store's writer holds none: each write is the writer's one transaction."""
         return contextlib.nullcontext() if self.filing() is not None else self._history.writing()
+
+    def together(self) -> AbstractContextManager[native_together.Together]:
+        """A block whose task edits land as one or not at all, a writer's process included (`native_together`)."""
+        return native_together.together(self._history, self._view, routed=self.filing() is not None)
 
     def one_row(self, task: str) -> AbstractContextManager[Mapping[str, Any] | None]:
         """A block over one read of a task's stored row, which it yields (None where the board holds none): this thread's

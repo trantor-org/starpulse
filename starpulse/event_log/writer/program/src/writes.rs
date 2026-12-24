@@ -4,7 +4,7 @@
 use rusqlite::Transaction;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::activation::{ActivateMachine, RetireMachine};
 use crate::create::CreateTasks;
@@ -13,6 +13,7 @@ use crate::machines::Machines;
 use crate::milestones::{CreateMilestone, UpdateMilestone};
 use crate::notes::{CommentTask, RememberTask};
 use crate::policies::{PutPolicy, RetirePolicy};
+use crate::refusal::Invalid;
 use crate::save::SaveTask;
 use crate::store::Cache;
 use crate::task_write::TaskWrite;
@@ -66,14 +67,68 @@ pub(crate) enum Write {
     PutGeometry(PutGeometry),
     SettleOutbox(SettleOutbox),
     Prune(Prune),
+    /// Writes made as one: the first the store refuses keeps none of them.
+    Together(Vec<Write>),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Together {
+    writes: Vec<Request>,
+}
+
+/// Make each of `writes` in turn, answering `{answers}`, or `{at, refused}` or `{at, invalid}` for the first one the
+/// store refuses, which rolls them all back.
+fn together(
+    writes: &[Write],
+    transaction: &Transaction,
+    machines: &mut Machines,
+    rules: &mut Cache,
+) -> Result<Value, Stop> {
+    transaction.execute_batch("SAVEPOINT together")?;
+    let mut answers = Vec::new();
+    let mut stopped = None;
+    for (at, write) in writes.iter().enumerate() {
+        match write.apply(transaction, machines, rules, None) {
+            // the one write that says it did nothing with a bare `false`
+            Ok(Value::Bool(false)) if matches!(write, Write::CommentTask(_)) => {
+                let invalid = Invalid::new("no_comment", "the task takes no comment".to_owned());
+                stopped = Some(json!({ "at": at, "invalid": invalid }));
+            }
+            Ok(answer) if answer.get("refused").is_none() => answers.push(answer),
+            Ok(answer) => stopped = Some(json!({ "at": at, "refused": answer })),
+            Err(Stop::Invalid(invalid)) => stopped = Some(json!({ "at": at, "invalid": invalid })),
+            Err(stop) => return Err(stop),
+        }
+        if stopped.is_some() {
+            transaction.execute_batch("ROLLBACK TO together")?;
+            break;
+        }
+    }
+    transaction.execute_batch("RELEASE together")?;
+    Ok(stopped.unwrap_or_else(|| json!({ "answers": answers })))
 }
 
 impl Write {
     /// The write one request line names, or why it is refused.
     pub(crate) fn parse(line: &[u8]) -> Result<Self, String> {
-        let Request { write, record } =
-            serde_json::from_slice(line).map_err(|error| error.to_string())?;
+        Self::named(serde_json::from_slice(line).map_err(|error| error.to_string())?)
+    }
+
+    fn named(Request { write, record }: Request) -> Result<Self, String> {
         match write.as_str() {
+            "write_together" => typed::<Together>(record)?
+                .writes
+                .into_iter()
+                .map(|held| match held.write.as_str() {
+                    // one is judged before its batch, the other would nest a batch in a batch
+                    "judge_task_write" | "write_together" => {
+                        Err(format!("{:?} is not made with other writes", held.write))
+                    }
+                    _ => Self::named(held),
+                })
+                .collect::<Result<_, _>>()
+                .map(Self::Together),
             "put_scheduler_settings" => typed(record).map(Self::SchedulerSettings),
             "set_quiet_hours" => typed(record).map(Self::QuietHours),
             "set_harness" => typed(record).map(Self::Harness),
@@ -179,6 +234,7 @@ impl Write {
                 &record.updated_on,
             ),
             Self::Judged(_) => Ok(()),
+            Self::Together(writes) => return together(writes, transaction, machines, rules),
             Self::CreateTasks(record) => {
                 return record.apply(transaction, machines, rules, judged);
             }

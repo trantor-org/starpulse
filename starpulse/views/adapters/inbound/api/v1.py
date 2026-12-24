@@ -8,6 +8,8 @@
   trails a page at a time, the verdict on each move and its spend by phase.
 - `POST /api/v1/tasks` creates a task and `PATCH /api/v1/tasks/{id}` edits one, over the `etag` read; each answers the
   task's `BASIC` view, 202 while the task actor still has to act, and lands once per `requestId`.
+- `POST /api/v1/tasks:batchCreate` and `:batchUpdate` create or edit up to 25 tasks, all of them or none, 202 while the
+  task actor still has to act on any of them.
 - `POST /api/v1/tasks/{id}:start` and `:restart` hand the request to the task actor and answer 202 with the `BASIC`
   view.
 - `DELETE /api/v1/tasks/{id}` (`reason`) archives a task and `POST :undelete` restores it, by whom the
@@ -43,6 +45,8 @@ from starpulse.contracts.api.dto.v1 import (
     SessionsV1,
 )
 from starpulse.contracts.api.dto.v1_tasks import (
+    BatchCreateRequestV1,
+    BatchUpdateRequestV1,
     CreateRequestV1,
     MachineTaskListRequestV1,
     TaskChangeV1,
@@ -77,6 +81,8 @@ from starpulse.views.application.commands.tasks import Into, located
 from starpulse.views.application.commands.tasks_v1 import (
     Answer,
     archive_task_v1,
+    batch_create_v1,
+    batch_update_v1,
     create_task_v1,
     edit_task_v1,
     restore_task_v1,
@@ -324,6 +330,12 @@ def routes(api: Api) -> list[ApiRoute]:
     def create(request: Request) -> Answer:
         return create_task_v1(client(request), whole(request), into, view)
 
+    def batch_create(request: Request) -> Answer:
+        return batch_create_v1(client(request), whole(request), into, view)
+
+    def batch_update(request: Request) -> Answer:
+        return batch_update_v1(client(request), whole(request), onto, view)
+
     def edit(request: Request) -> Answer:
         task = feed.locate(request.path_params["id"])[0]
         return edit_task_v1(client(request), whole(request), task, onto, view)
@@ -426,6 +438,28 @@ def routes(api: Api) -> list[ApiRoute]:
             ("POST",),
             encoded(create),
             op=Op("Create a task", BODIES["v1_task_written"], CreateRequestV1, status=("201", "202")),
+        ),
+        WriteRoute(
+            "/v1/tasks:batchCreate",
+            ("POST",),
+            encoded(batch_create),
+            op=Op(
+                "Create many tasks, all or none",
+                BODIES["v1_tasks_written"],
+                BatchCreateRequestV1,
+                status=("201", "202"),
+            ),
+        ),
+        WriteRoute(
+            "/v1/tasks:batchUpdate",
+            ("POST",),
+            encoded(batch_update),
+            op=Op(
+                "Edit many tasks, all or none",
+                BODIES["v1_tasks_written"],
+                BatchUpdateRequestV1,
+                status=("200", "202"),
+            ),
         ),
         WriteRoute(
             "/v1/tasks/{id:path}",

@@ -125,15 +125,16 @@ class Answered(NamedTuple):
 
 
 def file_by_writer(
-    specs: Sequence[Filed], board: NativeBoard, feed: BoardFeed, since: float
+    specs: Sequence[Filed], board: NativeBoard, feed: BoardFeed, since: float, *, all_or_none: bool = False
 ) -> list[Answered | Refusal] | None:
     """Have the writer file `specs`, and make each task their `blocks` name wait, in one transaction: per spec, its
-    answer or its refusal. None when this process or no writer makes them, so its caller does."""
+    answer or its refusal, any refusal of an `all_or_none` write filing none of them. None when this process or no writer
+    makes them, so its caller does."""
     if (filing := board.filing()) is None:
         return None
     holding: dict[str, list[str]] = {}
     tasks = [_record(one, filing, feed, holding) for one in specs]
-    if (answers := filing.send(tasks, since)) is None:
+    if (answers := filing.send(tasks, since, all_or_none=all_or_none)) is None:
         return None
     feed.lanes_committed()
     return [
