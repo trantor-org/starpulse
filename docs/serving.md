@@ -1115,8 +1115,8 @@ to at or over it, or back, logs one `StarPulse scheduler: <dimension> is full|fr
 
 StarPulse Admin's Scheduler card shows it: the switch with **On** or **Paused**, a meter per dimension (amber from
 80% of its limit, red past it, dimmed while the switch is off), the next pick as text (its task, title and `starting`
-in green or `waits: <reason>` in yellow, or **Nothing eligible**), the count of sessions in flight (the Sessions
-dimension's use, or the length of `inFlight` without it), the session cap row, the CPU and memory limit rows, and the quiet hours row. A click on the switch sends the
+in green or `waits: <reason>` in yellow, or **Nothing eligible**), the count of sessions in flight (the selected
+harness's `sessionsByHarness` use, else the Sessions dimension's, else the length of `inFlight`), the session cap row, the CPU and memory limit rows, and the quiet hours row. A click on the switch sends the
 `PUT` with no dialog, and a refusal shows its reason under the switch. The card reads `next` from the same body when it
 carries it, and shows no pick without it. It reads once when Admin opens and follows the `scheduler`
 subscription after. A server with no scheduler (404) shows the card with its reason and no controls. The Kanban draws no
@@ -1202,7 +1202,7 @@ A Ready pick never queues for a slot: the task actor withdraws one the open slot
 work again, ranked afresh with the rest once its start cooldown ends. A pick refused for headroom or an account keeps
 waiting. The scheduler's admission, unlike Sessions, counts a slot as taken for each waiting start that needs one and for
 each live session on an eligible-lane task, so a sent pick's session holds its slot before its task is `in_progress`. The
-`scheduler` status's `blockedBy` counts those slots; its `sessions` dimension does not count waiting starts.
+`scheduler` status's `blockedBy` and `sessions` dimension count those slots; `sessionsByHarness` does not.
 
 ### Dispatch
 
