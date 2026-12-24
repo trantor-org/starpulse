@@ -9,7 +9,8 @@ rebuild it, and every crate on it, over a build another checkout already made.
 
 A wheel built in a repository checkout builds without LTO and incrementally, so a source change does not outlast the
 hook that syncs it. A release or CI build names `CARGO_TARGET_DIR`, a finished release holds `.rollout/ready` when its
-venvs are rebuilt, and an sdist or archive has no `.git`: those keep the release profile."""
+venvs are rebuilt, and an sdist or archive has no `.git`: those take the profile their environment names, release
+otherwise. CI's StarPulse image names the fast one."""
 
 import os
 import shutil
