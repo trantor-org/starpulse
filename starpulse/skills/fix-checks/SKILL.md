@@ -55,7 +55,7 @@ Done when each failure carries one of those three labels and the run that shows 
 1. A failure that changes behavior gets a failing test first, then the fix; rerun with
    `command_run` `name: test`, `task: PROJ-45`, `extra: [<test files>]`,
    only a deliberate broad run takes the project's whole-run
-   option (such as `--whole`), with the reason stated.
+   option, with the reason stated.
 2. Call `command_run` with `name: check` and `extra: [<changed paths>]`; once it passes, the change goes back to delivery, which
    pushes it and waits for green checks again. Run it yourself: call the `deliver` tool once with the round's two files and
    report its verdict. Never wait on it with a sleep, a poll, a loop on a file or `pgrep`, or a `Monitor`.
