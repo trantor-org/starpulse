@@ -1168,6 +1168,9 @@ The `sessions` context owns whether a new session process may start: the `sessio
 limits, with the Admin overrides read at each ask. It is asked only where a process would start: a Ready pick, a restart,
 a resume or revive of a task with no live session and the launch for an unheld task the operator moved to
 `in_progress`. A nudge, a resume into a live session and a lane move ask nothing, so they need no running scheduler.
+A task already `in_progress` waits for no slot, `cpu` or `memory`: its resume, revive, restart, launch, policy or
+usage-limit start is held only while every account is out of usage (`account_room_alert`, lifted by `fullAccounts`),
+in place, and sent once one has usage again. A Ready pick and a release from `waiting` wait for a slot.
 `cpu` and `memory` refuse at or over their limit; the built-in CPU reading averages the last minute and, after a minute
 with no reading, samples one second afresh. A refused start is kept in the `state` bucket's `starts.waiting` entry,
 holding no slot; the task actor sends it when a run or a setting changes, and tries one refused for headroom again after

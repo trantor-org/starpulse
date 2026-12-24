@@ -140,7 +140,8 @@ class RestartMixin:
                 self._lose(name, unreachable=True if unreachable else None)
 
             verb = "revive" if self._memory.has(name, "revive") else "resume"
-        if not self._room(name, verb, slot=not lost.operators):  # a Review task takes no slot
+        # a Review task takes no slot, and waits for headroom
+        if not self._room(name, verb, slot=not lost.operators, at_once=not lost.operators):
             logger.info("task actor: %s has no live session and its resume waits for room", name)
             with (
                 self._lock
@@ -184,10 +185,18 @@ class RestartMixin:
         or its stop is heard and no session started. The actor then starts no session of its own."""
         return self._memory.has(name, "restarting") or self._restart_checkpoint(name) is not None
 
-    def _resume(self: TaskActor, name: str, again: Callable[[], None], before: str = "", *, cause: str) -> bool | None:
+    def _resume(
+        self: TaskActor,
+        name: str,
+        again: Callable[[], None],
+        before: str = "",
+        *,
+        cause: str,
+        unsent: Callable[[str], None] | None = None,
+    ) -> bool | None:
         """Run the actor's `resume`, the session-start service's one start, and arm the bound on its start. A resume
         the board or the session-start service did not answer (`transient`) parks nothing: `again` runs once the start
-        bound has passed, unless a session started meanwhile; None then. One refused because another session holds the
+        bound has passed, unless a session started meanwhile; None then, `unsent` having heard why. One refused because another session holds the
         task parks nothing; False then. Any other failure parks a task still In Progress (`_fail_start`) naming why
         after `before`; False then. The session it starts names `cause` as why."""
         # armed before the call, which can outlast a settle: a start on its way is not one that never came
@@ -208,6 +217,8 @@ class RestartMixin:
                 with self._lock:
                     self._memory.keep(name, resumed=None)
                 self._retry_later(name, again)
+                if unsent is not None:
+                    unsent(str(error))
                 return None
             logger.warning("task actor: %s has no live session and could not be resumed: %s", name, error)
             with self._lock:
@@ -250,7 +261,7 @@ class RestartMixin:
             with self._lock:
                 self._memory.keep(name, restart=None)
             return
-        if not self._room(name, "restart"):
+        if not self._room(name, "restart", at_once=True):
             logger.info("task actor: %s's restart waits for room", name)
             return
         with self._lock:

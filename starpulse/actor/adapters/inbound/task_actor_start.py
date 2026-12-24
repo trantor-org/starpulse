@@ -42,14 +42,24 @@ class StartMixin:
         self._alive = alive
 
     def _room(
-        self: TaskActor, name: str, verb: str, slot: bool = True, keep: bool = False, reserve: bool = False
-    ) -> bool:
+        self: TaskActor,
+        name: str,
+        verb: str,
+        slot: bool = True,
+        keep: bool = False,
+        reserve: bool = False,
+        at_once: bool = False,
+    ) -> bool | None:
         """Whether Sessions has room for the process `name`'s `verb` start runs; `slot` is whether it counts against the
         session cap. A refused one waits, and `capacity_changed` sends it once room frees. `reserve` holds an admitted
-        one's slot until the board counts it, so the next check does not admit another into the same slot."""
+        one's slot until the board counts it, so the next check does not admit another into the same slot. `at_once` is
+        a start for a task already In Progress: only want of a Claude account holds it. None: the store did not answer, and
+        the start is tried again."""
         try:
             admitted = (
-                self._capacity is None or self._state is None or self._capacity.admit(name, verb, slot, keep, reserve)
+                self._capacity is None
+                or self._state is None
+                or self._capacity.admit(name, verb, slot, keep, reserve, at_once)
             )
         except Exception as error:
             if not isinstance(error, Unavailable) and not locked(str(error)):
@@ -58,7 +68,7 @@ class StartMixin:
             logger.warning("task actor: %s's %s start is tried again: %s", name, verb, error)
             self._blocked(name, True)
             self._owe(name, "send", lambda: self._send(name, verb))
-            return False
+            return None
         if admitted:
             self._blocked(name, False)
             with self._lock:  # a memory write replaces the task's whole record
@@ -167,7 +177,7 @@ class StartMixin:
         if row["verb"] in _KEPT and name in self._retries.owed:
             return  # its retry sends it
         judged = row["verb"] == _ASK or waits_on_its_sender(row)
-        if not judged and (refused := self._capacity.refused(name, row["slot"])):
+        if not judged and (refused := self._capacity.refused(name, row["slot"], at_once=row.get("at_once", False))):
             if _past_slots(row, refused):
                 self._stop_waiting(name, _PICK)  # picks never queue for a slot: the scheduler ranks it afresh
             else:
@@ -213,7 +223,7 @@ class StartMixin:
         return agent is not None and agent["state"] == self._feed.roles.waiting
 
     def _send_launch(self: TaskActor, name: str) -> None:
-        """Start a session on an unheld task the operator moved to In Progress, once Sessions has room for it."""
+        """Start a session on an unheld task the operator moved to In Progress, once a Claude account has room for it."""
         if (launch := self._launch) is None:
             return
         with self._lock:
@@ -221,7 +231,7 @@ class StartMixin:
         if now is None or now["state"] != self._feed.roles.working or now.get("frozen") or now["assignee"]:
             self._stop_waiting(name)
             return
-        if not self._room(name, _LAUNCH, keep=True):  # waits until sent, so a restart sends it
+        if not self._room(name, _LAUNCH, keep=True, at_once=True):  # waits until sent, so a restart sends it
             return
         if self._attempt(name, lambda: launch(name), lambda: self._send_launch(name)):
             self._stop_waiting(name)
@@ -278,13 +288,14 @@ class StartMixin:
 
     def policy_start(self: TaskActor, name: str, prompt: str, holder: str = "") -> None:
         """A policy's `start_session` for `name`, whose dead `holder` the new session replaces. The ask is kept in the
-        task's memory, so a restart sends it, and runs as any start does: it waits for Sessions room."""
+        task's memory, so a restart sends it, and runs as any start does (`_send_policy`)."""
         with self._lock:
             self._memory.keep(name, policy_start={"prompt": prompt, "holder": holder})
         self._queue(name, lambda: self._send_policy(name))
 
     def _send_policy(self: TaskActor, name: str) -> None:
-        """Start the session a policy asked for once Sessions has room for it; a task in the operator's lanes takes no slot."""
+        """Start the session a policy asked for once Sessions has room for it; a task in the operator's lanes takes no
+        slot, and one In Progress waits only for an account."""
         if (session_start := self._session_start) is None:
             return
         with self._lock:
@@ -294,7 +305,8 @@ class StartMixin:
             self._policy_done(name)  # the task left, a live session holds it or a restart resumes it: nothing to start
             return
         roles = self._feed.roles
-        if not self._room(name, _POLICY, slot=now["state"] not in (roles.attention, roles.review), keep=True):
+        slot = now["state"] not in (roles.attention, roles.review)
+        if not self._room(name, _POLICY, slot=slot, keep=True, at_once=now["state"] == roles.working):
             return
         with self._caused(name, "policy"):
             started = self._attempt(
@@ -312,7 +324,7 @@ class StartMixin:
 
     def _send_limit(self: TaskActor, name: str) -> None:
         """Answer `name`'s usage-limit stop: while an account has room, one resume, which the session-start service moves
-        to that account; with none, the task waits for room (`capacity_changed` sends it again once an account frees or the
+        to that account; with none, the task waits in place (`capacity_changed` sends it again once an account frees or the
         harness is switched, as a start off Claude needs no account),
         commented once, and the pane is never typed into. A resume the service refuses for want of an account keeps
         the stop for its retry; any other end of it, or a task that left In Progress, settles the stop."""
@@ -323,25 +335,37 @@ class StartMixin:
             now = self._feed.task(name, lean=True)
         if row is None:
             self._stop_waiting(name, _LIMIT)  # a start written under another verb is its sender's
+            with self._lock:
+                self._memory.keep(name, limit_said=None)
             return
         if now is None or now["state"] != self._feed.roles.working or now.get("frozen"):
             self._end_limit(name, state, row)
             return
-        waited = name in start_requests.waiting(state)  # a second stop while it waits says nothing new
         wait = f"{name} waits, idle, until a Claude account has room (the stopped one resets {_clock_label(row['until'])}) or the harness is switched."
-        if not self._room(name, _LIMIT, slot=False, keep=True):
-            if not waited:
+
+        def say() -> None:
+            with self._lock:  # a second stop while it waits says nothing new
+                said = self._memory.has(name, "limit_said")
+                self._memory.keep(name, limit_said=True)
+            if not said:
                 self._apply(name, {}, wait)
+
+        def unsent(refusal: str) -> None:
+            if start_requests.NO_ACCOUNT in refusal:
+                say()
+
+        if not (admitted := self._room(name, _LIMIT, slot=False, keep=True, at_once=True)):
+            if admitted is not None:  # a store that did not answer is no want of an account
+                say()
             return
-        resumed = self._resume(name, lambda: self._send_limit(name), cause="usage_limit")
-        if resumed is None:  # refused or unanswered: tried again once the start bound passes
-            if not waited:
-                self._apply(name, {}, wait)
-        else:
+        resumed = self._resume(name, lambda: self._send_limit(name), cause="usage_limit", unsent=unsent)
+        if resumed is not None:  # None: refused or unanswered, tried again once the start bound passes
             self._end_limit(name, state, row)
 
     def _end_limit(self: TaskActor, name: str, state: Bucket, row: dict[str, Any]) -> None:
         self._stop_waiting(name, _LIMIT)
+        with self._lock:
+            self._memory.keep(name, limit_said=None)
         usage_limits.settle(state, name, row["at"])
 
     def _send_pick(self: TaskActor, name: str) -> None:

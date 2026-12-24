@@ -158,7 +158,7 @@ class EffectsMixin:
         with self._lock:  # a notifier thread, and a memory write replaces the task's whole record
             admitted = self._memory.has(name, "admitted")
             self._memory.keep(name, admitted=None)  # the board counts the slot from here
-        if not live and not admitted and not self._room(name, "resume"):
+        if not live and not admitted and not self._room(name, "resume", at_once=True):
             logger.info("task actor: %s is released and its session waits for room", name)
             return  # the `session_lost` row starts it, as the release is still owed
         try:
