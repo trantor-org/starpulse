@@ -8,10 +8,10 @@ from functools import partial
 
 from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.contracts.stamps import utc
-from starpulse.views.adapters.inbound.api.machines import held_record
+from starpulse.views.adapters.inbound.api.machines import held_records
 from starpulse.views.adapters.inbound.api.routing import Api
-from starpulse.views.application.commands.machines import machines_list
 from starpulse.views.application.queries.machine_rows import EVERY, rows_of_machine
+from starpulse.views.application.queries.record_reads_v1 import Machines
 from starpulse.views.application.queries.task_list import task_list
 
 
@@ -43,8 +43,6 @@ def prime(api: Api) -> None:
     with ThreadPoolExecutor(len(reads), "prime") as together:
         answered = [together.submit(read) for read in reads]
     services = api.services
-    listed = machines_list({"limit": ["250"]}, services.machines, api.feed.machines, services.documents)
-    for machine in listed.items:
-        held_record(api, machine.name)
+    held_records(api, Machines(services.machines, api.feed, services.documents, retired=False).held)
     for read in answered:
         read.result()

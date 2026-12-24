@@ -221,11 +221,14 @@ class LedgerPlace(_Api):
 
 @with_config(ConfigDict(extra="forbid"))
 class MachineGeometry(TypedDict, total=False):
-    """A machine's computed layout: every machine's `ledger` by state id, the Board's and the phase machine's `levels`,
-    and the Board's `review`."""
+    """A machine's computed layout: every machine's `ledger` by state id, the Board's and the phase machine's `levels`
+    and the Board's `review`. A single machine's read, never a list's, also holds its `steps` as suns and the phase
+    machine's `skills` screens by phase."""
 
     levels: JsonValue
     review: JsonValue
+    steps: JsonValue
+    skills: JsonValue
     ledger: dict[str, LedgerPlace]
 
 
@@ -258,9 +261,10 @@ class MachineRecord(_Request):
         Field(
             default_factory=MachineGeometry,
             json_schema_extra={"readOnly": True},
-            description="D8: the machine's computed layout: its `ledger` (each state's column, row and name sides), and "
+            description="D8: the machine's computed layout: its `ledger` (each state's column, row and name sides) and "
             "the Board's and the phase machine's `levels` (state places, tier grid, zoom per line count, path routes), "
             "computed once per version of the machines it is worked out from, so it can change while this machine's "
-            "`hash` does not.",
+            "`hash` does not. A single machine's read, never a list's, also holds its `steps` (a sun a state and a line "
+            "a joined pair) and the phase machine's `skills` (a sun a skill, by phase).",
         ),
     ]

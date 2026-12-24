@@ -88,14 +88,14 @@ def _inputs(
     return {
         "states": states,
         "transitions": transitions,
-        "branches": _branches(machines, flow),
+        "branches": branches_of(machines, flow),
         "edges": edges,
         "qa": qa,
         "lenses": _lenses(machines, qa),
     }
 
 
-def _branches(machines: Mapping[str, Mapping[str, Any]], flow: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
+def branches_of(machines: Mapping[str, Mapping[str, Any]], flow: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
     """The side machines of each phase: a machine its link declares no exits for runs beside the phase it is linked at, and so does
     one the phase's own machine links so; a link with exits is the phase's own machine."""
     found: dict[str, list[dict[str, Any]]] = {}
