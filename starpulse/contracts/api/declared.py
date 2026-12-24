@@ -276,7 +276,7 @@ TAGS = {
 
 
 def tag(path: str) -> str:
-    return path.removeprefix("/api").removeprefix("/v1").split("/")[1]
+    return path.removeprefix("/api").removeprefix("/v1").split("/")[1].split(":")[0]  # `tasks:batchCreate` is tasks
 
 
 _TASK_PARAM = "The task's key, an alias it carries or its UUID."

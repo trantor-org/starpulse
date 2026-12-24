@@ -18,7 +18,6 @@ from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from pathlib import Path
 
 from starpulse.event_log.wake import StopEvent
-lazy from starpulse.runtime.config_file import bridge_settings, discover
 
 #: Set in a supervised child's environment: its stdin is a pipe from `serve`.
 SUPERVISED_ENV = "STARPULSE_SUPERVISED"
@@ -234,7 +233,7 @@ def log_stacks_after(seconds: float) -> None:
     timer.start()
 
 
-def count_in_memory(argv: Sequence[str]) -> None:
+def count_in_memory(argv: Sequence[str], metrics_port: Callable[[Path | None], int | None]) -> None:
     """Take the shared metrics directory from a `contexts` or `pulls` worker that serves its own `/metrics`, as a
     `[bridge] contexts_metrics_port` says both do. It runs before anything imports prometheus_client, which reads the
     directory once, and in the child, since the `serve` of a release without the port hands the directory on."""
@@ -243,10 +242,10 @@ def count_in_memory(argv: Sequence[str]) -> None:
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     parser.add_argument("--config", type=Path)
     try:
-        bridge = bridge_settings(discover(parser.parse_known_args(argv[1:])[0].config))
+        port = metrics_port(parser.parse_known_args(argv[1:])[0].config)
     except OSError, ValueError:
         return  # the worker's own load reports it
-    if bridge.contexts_metrics_port:
+    if port:
         count_in_own_memory()
 
 

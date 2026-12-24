@@ -10,7 +10,7 @@ from itertools import batched
 from typing import Any
 
 from prometheus_client import CollectorRegistry, Histogram, generate_latest
-from sqlalchemy import Engine, Select, bindparam, or_, select, tuple_
+from sqlalchemy import Engine, Executable, Select, Table, bindparam, or_, select, tuple_
 from sqlalchemy.dialects import postgresql, sqlite
 
 from starpulse.event_log import changes, series
@@ -31,6 +31,15 @@ WRITE_METRIC = "starpulse_pulls_write_seconds"
 WRITE_PHASES = ("lock", "save", "announce")
 #: Buckets for a write that takes milliseconds when the store is idle and seconds when the host is loaded.
 WRITE_BUCKETS_S = (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0)
+
+
+@cache
+def upsert_of(dialect: str, table: Table, conflict: tuple[str, ...], replaced: tuple[str, ...]) -> Executable:
+    """The `INSERT` into `table` that on a `conflict` replaces the `replaced` columns, built once: each new `excluded`
+    registers SQLAlchemy listeners for every column, which a save on every event would keep churning."""
+    insert = INSERTS[dialect](table)
+    values = {name: insert.excluded[name] for name in replaced}
+    return insert.on_conflict_do_update(index_elements=list(conflict), set_=values)
 
 
 @cache
@@ -226,9 +235,8 @@ class PullStore:
 
     def _write(self, db: Any, records: list[dict[str, Any]]) -> None:
         rows = [self._row(record) for record in records]
-        upsert = INSERTS[db.dialect.name](pull_requests)
-        values = {name: upsert.excluded[name] for name in rows[0] if name not in ("repo", "number")}
-        db.execute(upsert.on_conflict_do_update(index_elements=["repo", "number"], set_=values), rows)
+        replaced = tuple(name for name in rows[0] if name not in ("repo", "number"))
+        db.execute(upsert_of(db.dialect.name, pull_requests, ("repo", "number"), replaced), rows)
 
     def refresh(self, keys: Iterable[tuple[str, int]]) -> None:
         """Take the database's rows of `keys` (repository, number) into memory, as after a save: the way a process that
