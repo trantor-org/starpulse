@@ -341,7 +341,7 @@ def _withdraw_ask(
             ).refused()
         return {"ask": None, start_criteria.WITHDRAW_ASK: True}
 
-    said = f"Withdrew its ask: {comment.strip() or 'the question is moot'}"
+    said = f"Session {who.session} withdrew its ask: {comment.strip() or 'the question is moot'}"
     if (working := feed.roles.working) is None:
         raise NoParkLane(task=task, reason="operator").refused()
     request = LaneRequest("move", who.created_by, said, working)

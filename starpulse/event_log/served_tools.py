@@ -63,8 +63,9 @@ def tell(port: int, current: str) -> None:
 
 def retell(port: int, current: str) -> None:
     """Tell the child the `current` tools again, though they did not change, which it notifies its streams of: a session
-    that listed the tools while the board could not be read holds a stopgap list the unchanged fingerprint never replaces.
-    The child tells only a change, so it is told one and then `current`, and ends told of `current`."""
+    that listed the tools while the board could not be read, or before its task moved to another lane, holds a list the
+    unchanged fingerprint never replaces. The child tells only a change, so it is told one and then `current`, and ends
+    told of `current`."""
     tell(port, "")
     tell(port, current)
 

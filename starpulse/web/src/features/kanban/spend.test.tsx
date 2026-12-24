@@ -48,6 +48,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const topLine = () => [...document.body.querySelectorAll(".spend-total > *")];
+
 describe("spend", () => {
   it("compacts weighted tokens", () => {
     expect([812, 4200, 130_000, 1_300_000].map(compactWte)).toEqual(["812", "4.2K", "130K", "1.3M"]);
@@ -57,9 +59,11 @@ describe("spend", () => {
     expect([999_700, 99_960, 999.6].map(compactWte)).toEqual(["1.0M", "100K", "1.0K"]);
   });
 
-  it("says the total reads high only on a task holding spend from before calls were counted once", async () => {
-    expect(await draw(<SpendRows rows={[phase({ overcounted: true })]} />)).toContain("reads high");
-    expect(await draw(<SpendRows rows={[phase({})]} />)).not.toContain("reads high");
+  it("says it reads high between an over-counted total and its norm flag, which keeps the median in its tooltip", async () => {
+    const farAbove = { task_wte: 87_900, norm_wte: 1000, above_norm: true };
+    await draw(<SpendRows rows={[phase({ ...farAbove, overcounted: true })]} />);
+    expect(topLine().map((el) => el.textContent)).toEqual(["87.9K WTE", "reads high", "87.9× norm"]);
+    expect(topLine()[2]?.getAttribute("title")).toContain("1.0K WTE");
   });
 
   it("keeps one task's phases in lifecycle order", () => {
@@ -111,8 +115,7 @@ describe("spend", () => {
         ]}
       />,
     );
-    expect(text).toContain("90.0K WTE");
-    expect(text).toContain("4.5× norm (20.0K)");
+    expect(topLine().map((el) => el.textContent)).toEqual(["90.0K WTE", "4.5× norm (20.0K)"]);
     expect(text).toContain("1 step");
     expect(text).toContain("3 steps · 2 compactions · sonnet-5-5");
   });
