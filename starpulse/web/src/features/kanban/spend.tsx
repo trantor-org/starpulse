@@ -96,12 +96,13 @@ export function SpendRows({ rows }: { rows: SpendPhase[] }) {
           >
             {compactWte(total)} WTE
           </span>
+          {rows[0].overcounted && <span className="spend-flag">reads high</span>}
           {rows[0].above_norm && norm != null && (
             <span
               className="spend-flag"
               title={`Median for ${rows[0].kind ?? "?"} size ${rows[0].size ?? "?"} on ${rows[0].norm_profile ?? "?"}: ${compactWte(norm)} WTE`}
             >
-              {(total / norm).toFixed(1)}× norm ({compactWte(norm)})
+              {(total / norm).toFixed(1)}× norm{!rows[0].overcounted && ` (${compactWte(norm)})`}
             </span>
           )}
           {!rows[0].above_norm && norm != null && <span className="k">norm {compactWte(norm)}</span>}

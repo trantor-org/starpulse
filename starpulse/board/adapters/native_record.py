@@ -643,6 +643,9 @@ def _typed(record: Mapping[str, Any]) -> dict[str, Any]:
         "needs_attention": record.get("needsAttention") or "",
         "stuck_lifts": (record.get("stuck") or {}).get("lifted_by") or [],
         "operator_answer": (start_criteria.answer_of(record.get("startCriteria") or []) or {}).get("evidence") or "",
+        "owed_answer": start_criteria.OPERATOR_ANSWER
+        if start_criteria.unanswered(record.get("startCriteria") or [])
+        else "",
         "acceptance_criteria": [item["text"] for item in items],
         "checked_criteria": [item["text"] for item in items if item["checked"]],
         "unchecked_criteria": [item["text"] for item in items if not item["checked"]],

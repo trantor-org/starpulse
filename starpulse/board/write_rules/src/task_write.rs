@@ -289,6 +289,9 @@ fn typed(record: &Map<String, Value>) -> Map<String, Value> {
         .find(|each| each["kind"] == "operator_answer" && truthy(&each["met"]))
         .and_then(|each| each["evidence"].as_str())
         .unwrap_or_default();
+    let owed = items(record, "startCriteria")
+        .iter()
+        .any(|each| each["kind"] == "operator_answer" && !truthy(&each["met"]));
     let lifts = record
         .get("stuck")
         .and_then(|stuck| stuck.get("lifted_by"))
@@ -301,6 +304,7 @@ fn typed(record: &Map<String, Value>) -> Map<String, Value> {
         "needs_attention": rendered(ask),
         "stuck_lifts": lifts,
         "operator_answer": answer,
+        "owed_answer": if owed { "operator_answer" } else { "" },
         "acceptance_criteria": of(None),
         "checked_criteria": of(Some(true)),
         "unchecked_criteria": of(Some(false)),

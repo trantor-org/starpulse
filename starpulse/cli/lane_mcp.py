@@ -130,6 +130,7 @@ class LaneTools:
         project: Callable[[], Project] = lambda: Project(),
         api_names: Callable[[], Iterable[str]] = tuple,
         etag: Callable[[str], str] = lambda lane: "",
+        announce: Callable[[], None] = lambda: None,
     ) -> None:
         self.unread = unread  # the board could not be read, so these tools are a stopgap no caller keeps
         self._task, self._lanes, self._lane_of, self._write, self._skill_text = task, lanes, lane_of, write, skill_text
@@ -140,6 +141,7 @@ class LaneTools:
         self._project = project
         self._api_names = api_names  # every API tool's name, whatever the lane and the caller
         self._etag = etag  # the held task's `etag` now, refused once it left the lane named
+        self._announce = announce  # tells the listening sessions to list their tools again
         self._scoping = threading.Lock()  # calls run in threads, and a scope is a read, change and write of one file
         self._keying = threading.Lock()  # a call's key is read, set and cleared by overlapping calls
         self._unanswered: dict[str, str] = {}  # the `requestId` of each write sent and not answered, by its call
@@ -267,10 +269,16 @@ class LaneTools:
         ):  # the request model refused it
             return self._invalid(name, faults, name, list(tool.schema.get("properties", {}))), True, False
         text = body if isinstance(body, str) else json.dumps(body)
-        if status >= 400 or tool.method.lower() == "get" or not (moved := self._lane_of()) or moved == lane:
+        if status >= 400 or tool.method.lower() == "get" or not self._moved_from(lane):
             return text, status >= 400, False
-        self._scope()
         return text, False, True
+
+    def _moved_from(self, lane: str | None) -> bool:
+        """Whether the task now reads as in another lane than `lane`, which rescopes the harness's tools."""
+        if not (now := self._lane_of()) or now == lane:
+            return False
+        self._scope()
+        return True
 
     def _api_send(self, tool: ApiTool, sent: dict[str, Any]) -> tuple[int, Any]:
         """`send`, keyed when `tool` takes a `requestId` and the caller named none."""
@@ -323,6 +331,24 @@ class LaneTools:
             "check what it changed before calling it again."
         )
 
+    def _call_declared(
+        self, name: str, tool: agent_commands.ServedTool, arguments: object
+    ) -> tuple[str | InvalidArguments, bool, bool]:
+        """`call` of a declared tool. Its step may move the task, as `start` does, even one that then fails."""
+        before = self._lane_of()
+        try:
+            if faults := agent_commands.faults(name, tool, arguments):
+                return InvalidArguments(tool=name, detail=faults), True, False
+            document = tool.call(arguments)
+            text, error = json.dumps(document), not document["ok"]
+        except agent_wire.CliError as exc:
+            text, error = json.dumps({"error": str(exc), "code": exc.code}), True
+        if not (before and self._moved_from(before)):
+            return text, error, False
+        # a client that listens for a changed list is told on its stream, which a notice sent in this request is not on
+        self._announce()
+        return text, error, True
+
     def call(self, name: str, arguments: object) -> tuple[str | InvalidArguments, bool, bool]:
         """The reply to one tool call, its text or the refusal of its arguments, whether it is an error, and whether the
         call moved the task into a lane."""
@@ -335,13 +361,7 @@ class LaneTools:
         if not reserved(name):  # no StarPulse tool's name, so a declared one or none
             declared, fault = self._declarations()
             if tool := declared.get(name):
-                try:
-                    if faults := agent_commands.faults(name, tool, arguments):
-                        return InvalidArguments(tool=name, detail=faults), True, False
-                    document = tool.call(arguments)
-                except agent_wire.CliError as exc:
-                    return json.dumps({"error": str(exc), "code": exc.code}), True, False
-                return json.dumps(document), not document["ok"], False
+                return self._call_declared(name, tool, arguments)
             if fault:
                 return f"{name}: {fault}", True, False
         lane = self._lane_of()  # read for each call: the task actor moves a task between two of them
@@ -800,16 +820,16 @@ def session_tools(
     service: Mapping[str, str] = os.environ,
     served: Callable[[str], None] = lambda fingerprint: None,
     reads: Reads | None = None,
-    recovered: Callable[[str], None] = lambda fingerprint: None,
+    retell: Callable[[str], None] = lambda fingerprint: None,
     *,
     document: Callable[[], Mapping[str, Any]],
 ) -> LaneTools:
     """The tools of `caller`'s session against the service at `base`: the lane of the task it holds, and none of a lane's
     exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
     `served` is told the fingerprint of every tool the service can serve (any caller's, whatever its lane) once the board's
-    API document is read, so a change to it is a change a session started before must restart to see. `recovered` is told
-    that fingerprint once, at the first read of a board after a caller was served the stopgap, which a session that
-    listed it holds until it is told the tools changed. `reads` holds what
+    API document is read, so a change to it is a change a session started before must restart to see. `retell` is told
+    that fingerprint to have every listening session list its tools again: at the first read of a board after a caller was
+    served the stopgap, and after a declared tool moved the caller's task to another lane. `reads` holds what
     the server's other sessions already read, the task prefix, that document and the tools built from it; the lane and the
     checkout are the caller's own, read for it alone."""
     reads = reads or Reads()
@@ -836,8 +856,11 @@ def session_tools(
         served(served_fingerprint(api, board))
         return api
 
+    def list_again() -> None:
+        retell(served_fingerprint(reads.once("document", read_document), board))
+
     if reads.cut_off.is_set():
-        recovered(served_fingerprint(reads.once("document", read_document), board))
+        list_again()
         reads.cut_off.clear()  # only once told: a failed read leaves the next caller to tell
 
     def lanes() -> dict[str, Any]:
@@ -873,21 +896,22 @@ def session_tools(
         project=partial(agent_commands.load_project, root) if root else Project,
         api_names=lambda: (tool.name for tool in built(True, False)),
         etag=etag_in,
+        announce=list_again,
     )
 
 
 def mcp_app(
     document: Callable[[], Mapping[str, Any]],
     served: Callable[[str], None] = lambda fingerprint: None,
-    recovered: Callable[[str], None] = lambda fingerprint: None,
+    retell: Callable[[str], None] = lambda fingerprint: None,
     activation: Callable[[], Hashable] | None = None,
 ) -> StarletteWithLifespan:
     """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of
     the service leaves a session nothing to reconnect. `document` is the OpenAPI document of the app it is mounted on,
-    which its API tools are built from; `served` is told the fingerprint of the tools it serves, `recovered` again when a
-    board that could not be read can be; `activation` moves at each activation of the Board machine."""
+    which its API tools are built from; `served` is told the fingerprint of the tools it serves, `retell` again when the
+    listening sessions must list them again; `activation` moves at each activation of the Board machine."""
     reads = Reads(activation)
-    make = partial(session_tools, served=served, reads=reads, recovered=recovered, document=document)
+    make = partial(session_tools, served=served, reads=reads, retell=retell, document=document)
     return shared_server(lambda caller, base: make(base, caller)).http_app(
         path="/mcp", stateless_http=True, host_origin_protection=False
     )

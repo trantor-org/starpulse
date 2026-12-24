@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from starpulse.actor.adapters.inbound.task_actor import TaskActor, guards_of, moves_of
 from starpulse.board.adapters.holder_idle import started
+from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.bridge.last_event import last_event_is
 from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.api.dto.requests import MilestoneCreateRequest
@@ -61,7 +62,7 @@ def _answered(call: Callable[[], Any], ok: int) -> tuple[int, dict[str, Any]]:
 class DeclaredBoard(NamedTuple):
     """The board's seam: `create(body)` and `patch(path, body)` answer `(status, reply)`; `records()` reads each task
     created; `judge(task, changes, comment)` is the verdict the task actor asks before a move; `milestone(title)` opens a
-    milestone and answers its key.
+    milestone and answers its key; `hold(task, session)` pins the session that holds a task, as a start does.
 
     `run_actor(stop, **ports)` starts the task actor on this board as the server wires it, its moves judged and written
     by the board's rules, and returns it once it has derived every open task; `ports` are its session keyword arguments."""
@@ -72,6 +73,7 @@ class DeclaredBoard(NamedTuple):
     judge: Callable[..., Any]
     run_actor: Callable[..., TaskActor]
     milestone: Callable[[str], str]
+    hold: Callable[[str, str], None]
 
 
 def declared_board(base: Path, host: Path, bindings: Sequence[Mapping[str, Any]]) -> DeclaredBoard:
@@ -130,6 +132,7 @@ def declared_board(base: Path, host: Path, bindings: Sequence[Mapping[str, Any]]
             latest=lambda subject, since: last_event_is(placed.log.engine, subject, since),
             started=lambda task: started(placed.log.engine, task),
             read=built.read,
+            requests=LaneRequests(placed.log.engine),
             memories=feed.actor_memories,
             guards=guards_of(feed.machines["board"]),
             **ports,
@@ -141,4 +144,8 @@ def declared_board(base: Path, host: Path, bindings: Sequence[Mapping[str, Any]]
     def milestone(title: str) -> str:
         return str(create_milestone(MilestoneCreateRequest(title=title), built).key)
 
-    return DeclaredBoard(create, patch, records, judge, run_actor, milestone)
+    def hold(task: str, session: str) -> None:
+        pinned = built.edit(task, {"assignee": session}, "", actor="starpulse/task-actor")
+        assert pinned.ok, pinned.output
+
+    return DeclaredBoard(create, patch, records, judge, run_actor, milestone, hold)
