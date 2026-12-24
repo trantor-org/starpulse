@@ -9,6 +9,8 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.verdict import card
 
+__all__ = ["restate_all", "restater", "saved"]
+
 
 def card_prs(changes: Changes, pulls: PullStore, links: list[str], delivered: Collection[str]) -> list[dict[str, Any]]:
     """The stored pull requests the pages `links` name, each as its card draws it and marked when its page is in
