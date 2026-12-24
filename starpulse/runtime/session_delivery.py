@@ -453,6 +453,11 @@ def route(
 
         def deliver(events: list[Event]) -> bool:
             own = harness.local_id(session)
+            # a process about to be stopped, or not yet resumed, takes no event and is resumed by no one else
+            restarts_under_way = start_requests.restarts(state) if state is not None else {}
+            if any(harness.local_id(holder) == own for holder in restarts_under_way):
+                logger.info("session %s: %s held for its restart", name, ", ".join(event.subject for event in events))
+                return False
 
             def woke(reason: str | None) -> None:
                 if waking is not None:

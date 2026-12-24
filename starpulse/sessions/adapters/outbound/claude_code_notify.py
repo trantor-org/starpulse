@@ -4,8 +4,9 @@ A live session takes each line as a message on its inbox socket (the path and to
 the sessions directory shows alive is posted at the socket it holds now). The text is wrapped in the envelope that
 attests a sender in `bypassPermissions`, as Claude Code holds a peer message that attests none for approval. A session
 whose process has exited is resumed under the same session id with those lines as its next turn, so ten events on
-one pull request while it was away read as one line. A live session's `refresh` runs first: it restarts a process whose
-MCP tools predate the served set, which a running Claude Code client never re-lists, and the lines go to the new one.
+one pull request while it was away read as one line. A live session's `refresh` runs first: it asks to restart a
+process whose MCP tools predate the served set, which a running Claude Code client never re-lists. An accepted restart
+has not stopped that process yet, so nothing is posted and the events are delivered again, to the new one.
 A session resumed a moment ago and not yet visible in the sessions directory is not resumed again, which would fork it: its events wait for the next delivery.
 """
 
@@ -103,10 +104,11 @@ def refresh_with(
     restart: Callable[[str, str], bool],
     listening: Callable[[str], bool],
 ) -> Callable[[Registration], bool]:
-    """Restart the task's session with `restart` (it exits nonzero while the session is mid-turn, which then keeps its
-    process) when that process started before the tool set the service serves last changed (`since`, epoch seconds;
-    `started` is the process's start): a running Claude Code client keeps the tools it listed at its start. One
-    `listening` names holds an open listen stream that was told of the change, so it has listed the tools again."""
+    """Ask `restart` to restart the task's session (it exits nonzero while the session is mid-turn, which then keeps its
+    process; true means accepted) when that process started before the tool set the service serves last changed
+    (`since`, epoch seconds; `started` is the process's start): a running Claude Code client keeps the tools it listed
+    at its start. One `listening` names holds an open listen stream that was told of the change, so it has listed the
+    tools again."""
 
     def refresh(registration: Registration) -> bool:
         changed, began = since(), started(registration.session)
@@ -133,6 +135,8 @@ class ClaudeCodeNotifier:
         self._delivered, self._refresh = delivered, refresh
         self._resumed: dict[str, float] = {}
         self._posted: dict[str, set[Line]] = {}
+        #: Each session whose restart was just accepted, to the socket of the process it restarts.
+        self._restarting: dict[str, str] = {}
 
     def notify(self, registration: Registration, lines: Sequence[Line]) -> bool:
         """Whether the events reached the session; an event that did not is delivered again. Only the newest event of
@@ -141,8 +145,11 @@ class ClaudeCodeNotifier:
         done = self._posted.get(registration.session, set())
         lines = [line for line in newest if line not in done]
         live = self._alive(registration.session)
-        if live and self._refresh and self._refresh(registration):
-            live = self._alive(registration.session)
+        # the delivery after an accepted restart asks no other: a process still there is one the restart left running
+        restarting_socket = self._restarting.pop(registration.session, None)
+        if live and live != restarting_socket and self._refresh and self._refresh(registration):
+            self._restarting[registration.session] = live
+            return False
         posted: list[Line] = []
         try:
             for line in lines:
