@@ -52,9 +52,10 @@ def _wire(named: Collection[str], facts: Mapping[str, Any]) -> str:
 
 
 def _spelled(fact: Any) -> Any:
-    """`fact`, or an empty object for one JSON cannot spell (NaN, an object): present, and equal to nothing."""
+    """`fact`, or an empty object for one the crate cannot read (NaN, an object, a lone surrogate, too large a number
+    or too deep a list): present, and equal to nothing."""
     try:
-        json.dumps(fact, allow_nan=False)
+        matches("{}", json.dumps({"fact": fact}))
     except TypeError, ValueError:
         return {}
     return fact
