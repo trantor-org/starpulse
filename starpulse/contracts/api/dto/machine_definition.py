@@ -248,6 +248,10 @@ class MachineRecord(_Request):
     next: MachineNext | SkipJsonSchema[None] = None
     star_map: MachineRound | SkipJsonSchema[None] = Field(None, alias="starMap", json_schema_extra={"readOnly": True})
     hash: Annotated[str | None, Field(json_schema_extra={"readOnly": True})] = None
+    etag: Annotated[
+        str | None,
+        Field(description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True}),
+    ] = None
     base: Annotated[str, Field(json_schema_extra={"writeOnly": True})] = ""
     geometry: Annotated[
         MachineGeometry,

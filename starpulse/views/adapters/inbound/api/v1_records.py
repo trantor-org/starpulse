@@ -1,5 +1,9 @@
 """The records of `/api/v1`, each list paged by `pageSize` and `pageToken` and narrowed by `filter`, each read in the
-`BASIC` or `FULL` view.
+`BASIC` or `FULL` view, and the writes of machines and policies, each answering the record as a read then returns it.
+
+- `POST` on `/api/v1/machines` or `/api/v1/policies` creates one (201); `PATCH` on one writes the fields named over its
+  `etag`, which a policy edit may leave out; `DELETE` (`reason`) archives it and `POST :undelete` restores its last
+  version.
 
 - `GET /api/v1/docs`, `/api/v1/milestones`, `/api/v1/machines` and `/api/v1/policies`, and one record of each by id or
   name under it.
@@ -16,6 +20,8 @@ from starlette.responses import Response
 
 from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.errors import NotHere
+from starpulse.contracts.api.dto.machine_definition import MachineRecord
+from starpulse.contracts.api.dto.pages import MachineRow
 from starpulse.contracts.api.dto.v1 import InvalidView
 from starpulse.contracts.api.dto.v1_records import (
     DocSummaryV1,
@@ -24,9 +30,12 @@ from starpulse.contracts.api.dto.v1_records import (
     JobsChangeV1,
     JobsStreamRequestV1,
     JobsV1,
+    MachinePatchV1,
     MilestonesV1,
     MilestoneV1,
     PoliciesV1,
+    PolicyCreateV1,
+    PolicyPatchV1,
     PolicyV1,
     RecordRequestV1,
     RecordsRequestV1,
@@ -36,10 +45,23 @@ from starpulse.contracts.api.dto.v1_tasks import View
 from starpulse.views.adapters.inbound.api.answering import answers, query, seams
 from starpulse.views.adapters.inbound.api.machines import held_record, held_records
 from starpulse.views.adapters.inbound.api.streams import or_events
-from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
+from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.tasks import stream_position
+from starpulse.views.adapters.inbound.api.writing import model_body, returned
 from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.guard import checked_query
+from starpulse.views.application.commands.machines import (
+    create_machine,
+    delete_machine,
+    edit_machine,
+    restore_machine,
+)
+from starpulse.views.application.commands.policies import (
+    archive_policy,
+    create_policy,
+    edit_policy,
+    restore_policy,
+)
 from starpulse.views.application.queries import record_reads_v1 as records
 from starpulse.views.application.queries import runtime_reads_v1 as runtime
 from starpulse.views.model.encoding import encode
@@ -161,6 +183,113 @@ def job_read(request: Request) -> JobItemV1:
     return runtime.one_job(request.path_params["name"], _view(request), seams(request).feed)
 
 
+def _machine_row(api: Api, name: str) -> MachineRow:
+    """The `BASIC` view of the machine `name` as a read now returns it: what each of its writes answers."""
+    services = api.services
+    return records.Machines(services.machines, api.feed, services.documents, retired=True).row(name)
+
+
+def _machine_writes(api: Api) -> list[ApiRoute]:
+    store, documents = api.services.machines, api.services.documents
+
+    def created(request: Request) -> object:
+        body = model_body(request, MachineRecord)
+        create_machine(body, documents, store)
+        return _machine_row(api, body.name)
+
+    def patched(request: Request) -> object:
+        name = request.path_params["name"]
+        edit_machine(model_body(request, MachinePatchV1), name, documents, store)
+        return _machine_row(api, name)
+
+    def archived(request: Request) -> object:
+        name = request.path_params["name"]
+        delete_machine(name, store)
+        return _machine_row(api, name)
+
+    def undeleted(request: Request) -> object:
+        name = request.path_params["name"]
+        restore_machine(name, store)
+        return _machine_row(api, name)
+
+    written = BODIES["v1_machine_written"]
+    return [
+        WriteRoute(
+            "/v1/machines",
+            ("POST",),
+            returned("v1_machine_written", created, 201),
+            op=Op("Add a machine", written, MachineRecord, status=("201",), writer=True),
+        ),
+        WriteRoute(
+            "/v1/machines/{name}:undelete",
+            ("POST",),
+            returned("v1_machine_written", undeleted),
+            op=Op("Restore an archived machine's last version", written, writer=True),
+        ),
+        WriteRoute(
+            "/v1/machines/{name}",
+            ("PATCH",),
+            returned("v1_machine_written", patched),
+            op=Op("Change the fields named of a machine, over the etag read", written, MachinePatchV1, writer=True),
+        ),
+        WriteRoute(
+            "/v1/machines/{name}",
+            ("DELETE",),
+            returned("v1_machine_written", archived),
+            op=Op("Archive a machine, keeping every version", written, query=("reason",), writer=True),
+        ),
+    ]
+
+
+def _policy_writes(api: Api) -> list[ApiRoute]:
+    services = api.services
+    registry = services.policy_registry
+    reads = (services.documents, services.machines, registry, services.forge_machines)
+
+    def written(name: str) -> PolicyV1:
+        return records.one_policy(name, registry)
+
+    def created(request: Request) -> object:
+        return written(create_policy(model_body(request, PolicyCreateV1), *reads))
+
+    def patched(request: Request) -> object:
+        return written(edit_policy(model_body(request, PolicyPatchV1), request.path_params["name"], *reads))
+
+    def archived(request: Request) -> object:
+        return written(archive_policy(request.path_params["name"], registry))
+
+    def undeleted(request: Request) -> object:
+        return written(restore_policy(request.path_params["name"], *reads))
+
+    answered = BODIES["v1_policy"]
+    return [
+        WriteRoute(
+            "/v1/policies",
+            ("POST",),
+            returned("v1_policy", created, 201),
+            op=Op("Create a policy", answered, PolicyCreateV1, status=("201",), writer=True),
+        ),
+        WriteRoute(
+            "/v1/policies/{name}:undelete",
+            ("POST",),
+            returned("v1_policy", undeleted),
+            op=Op("Restore an archived policy's last version", answered, writer=True),
+        ),
+        WriteRoute(
+            "/v1/policies/{name}",
+            ("PATCH",),
+            returned("v1_policy", patched),
+            op=Op("Change the fields named of a policy", answered, PolicyPatchV1, writer=True),
+        ),
+        WriteRoute(
+            "/v1/policies/{name}",
+            ("DELETE",),
+            returned("v1_policy", archived),
+            op=Op("Archive a policy, keeping every version", answered, query=("reason",), writer=True),
+        ),
+    ]
+
+
 def _list(path: str, endpoint, kind: str, summary: str, extra: tuple = ()) -> ReadRoute:
     params = frozenset(RecordsRequestV1.model_fields) | ({"from"} if extra else frozenset())
     return ReadRoute(path, endpoint, params, op=Op(summary, BODIES[kind], extra=extra))
@@ -179,6 +308,8 @@ def routes(api: Api) -> list[ApiRoute]:
         JobsChangeV1,
     )
     return [
+        *_machine_writes(api),  # first: `{name}:undelete` would else read as a `{name}`
+        *_policy_writes(api),
         _list("/v1/docs", doc_list, "v1_docs", "A page of the docs a filter keeps"),
         _record("/v1/docs/{id:path}", doc_read, "v1_doc", "A doc by its id or key, an archived one's too"),
         _list("/v1/milestones", milestone_list, "v1_milestones", "A page of the milestones a filter keeps"),

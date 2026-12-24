@@ -122,6 +122,13 @@ class PolicyRegistry:
             found = {row.name: PolicyVersion(row.id, row.hash, row.document) for row in db.execute(query)}
         return list(found.values())
 
+    def find(self, ref: str) -> tuple[PolicyVersion, bool] | None:
+        """The policy `ref` names by name or id, its last version where it is archived, and whether it is."""
+        for read, archived in ((self.governing, False), (self.retired, True)):
+            if found := next((each for each in read() if ref in (each.document["name"], each.id)), None):
+                return found, archived
+        return None
+
     def running_policies(self) -> list[PolicyVersion]:
         """The governing policies that are on and miss no adapter they require."""
         enabled = self.enabled_adapters()

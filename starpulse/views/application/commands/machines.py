@@ -10,6 +10,7 @@ from starpulse.contracts.api.dto.errors import (
     NoMachineStore,
     NotHere,
     Refusal,
+    StaleEdit,
 )
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachinePage
@@ -21,12 +22,13 @@ from starpulse.contracts.api.dto.requests import (
     PutMachineOp,
 )
 from starpulse.contracts.api.dto.results import MachineAccepted, MachineRetired, MachinesBatched
+from starpulse.contracts.api.dto.v1_records import MachinePatchV1
 from starpulse.event_log.machine_store import MachineStore, MissingMachine, RefusedRetire
 from starpulse.event_log.store import StaleVersion
 from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks, active_documents, active_versions
 from starpulse.event_log.store.state_rows import keyed_ids, rows_of_machines, with_ids
 from starpulse.machine_engine.model.compiled import MachineDefinitionError
-from starpulse.views.application.commands.guard import batched, checked_query
+from starpulse.views.application.commands.guard import batched, checked, checked_query
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.machine_ledger import machine_ledger
 from starpulse.views.model.machine_shape import BOARD, Documents, document, held_machines, machine_row, record
@@ -110,7 +112,7 @@ def machine_records(
 
 def _recorded(name: str, known: Documents, digest: str | None, feed: BoardFeed | None) -> MachineRecord:
     geometry = {"ledger": machine_ledger(known[name])} | _levels(name, feed)
-    return MachineRecord.model_validate(record(name, known) | {"hash": digest, "geometry": geometry})
+    return MachineRecord.model_validate(record(name, known) | {"hash": digest, "etag": digest, "geometry": geometry})
 
 
 def _levels(name: str, feed: BoardFeed | None) -> dict[str, object]:
@@ -180,6 +182,38 @@ def delete_machine(name: str, store: MachineStore | None) -> MachineRetired:
     except (MachineDefinitionError, MissingMachine) as error:
         raise _refusal(error) from error
     return MachineRetired(machine=name)
+
+
+def edit_machine(
+    edit: MachinePatchV1, name: str, documents: Callable[[], Documents] | None, store: MachineStore | None
+) -> None:
+    """Write the fields `edit` names over the version its `etag` names, as `put_machine` writes a whole record; 409 for
+    an `etag` that is not the active version's, 422 for a change that leaves an invalid machine."""
+    store = _held(store)
+    active = store.read(lambda db: active_documents(db, [name]))
+    if name not in active:
+        raise NotHere(noun="machine", ref=name).refused()
+    digest, stored = active[name]
+    if edit.etag != digest:
+        raise StaleEdit(ident=name, stale=["etag"], current={}).refused()
+    current = record(name, {**known_machines(documents, store), name: stored})
+    given = edit.model_dump(mode="json", by_alias=True, exclude_unset=True, exclude={"etag"})
+    merged = checked(MachineRecord, lambda: MachineRecord.model_validate(current | given | {"base": digest}))
+    put_machine(merged, name, documents, store)
+
+
+def restore_machine(name: str, store: MachineStore | None) -> None:
+    """Make the last version of the archived machine `name` active again; 404 for a name never stored, 409 for one that
+    is not archived, 422 for a version that no longer compiles."""
+    store = _held(store)
+    if (found := store.retired_definitions().get(name)) is None:
+        if store.active_hash(name) is None:
+            raise NotHere(noun="machine", ref=name).refused()
+        raise MachineRefused(error=f"{name} is not archived").refused()
+    try:
+        store.create(found[1])
+    except (MachineDefinitionError, StaleVersion, ValueError) as error:
+        raise _refusal(error) from error
 
 
 def batch_machines(

@@ -16,10 +16,12 @@ from starpulse.contracts.api.dto.errors import (
     BindingUnknownEvent,
     BindingUnknownMachine,
     BindingUnknownState,
+    Conflict,
     NoPolicyStore,
     NotHere,
     PolicyNameMismatch,
     PolicyUnknownAdapter,
+    StaleEdit,
 )
 from starpulse.contracts.api.dto.policy_definition import (
     Binding,
@@ -33,12 +35,13 @@ from starpulse.contracts.api.dto.policy_definition import (
     TransitionHook,
 )
 from starpulse.contracts.api.dto.requests import PolicyListRequest
+from starpulse.contracts.api.dto.v1_records import PolicyCreateV1, PolicyPatchV1
 from starpulse.contracts.store_rows import PolicyEnd
 from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, StateRef
 from starpulse.event_log.store.state_rows import rows_of
 from starpulse.intake.catalog import CATALOG
-from starpulse.views.application.commands.guard import checked_query
+from starpulse.views.application.commands.guard import PATCH_LOCK, checked, checked_query
 from starpulse.views.application.commands.machines import known_machines
 from starpulse.views.model.machine_shape import Documents
 
@@ -200,6 +203,86 @@ def put_policy(
     }
     missing = {"missing": registry.missing(stored)} if "requires" in stored else {}
     return Policy.model_construct(**fields, **missing, id=found.id, version=found.version)
+
+
+def _found(ref: str, registry: PolicyRegistry) -> tuple[PolicyVersion, bool]:
+    """`registry.find(ref)`; 404 where it names none."""
+    if found := registry.find(ref):
+        return found
+    raise NotHere(noun="policy", ref=ref).refused()
+
+
+def _document(sent: Mapping[str, Any]) -> PolicyDocument:
+    return checked(PolicyDocument, lambda: PolicyDocument.model_validate(sent))
+
+
+def create_policy(
+    request: PolicyCreateV1,
+    documents: Callable[[], Documents] | None,
+    machines: MachineStore | None,
+    registry: PolicyRegistry | None,
+    forge_machines: Mapping[str, Mapping[str, Any]],
+) -> str:
+    """Add the policy `request` holds, as `put_policy` stores it, and answer its name; 409 when one of that name
+    governs."""
+    registry = _held(registry)
+    made = _document(request.model_dump(exclude_unset=True))
+    with PATCH_LOCK:
+        if registry.governing(made.name):
+            raise Conflict(error=f"a policy named {made.name} already exists").refused()
+        put_policy(made, made.name, documents, machines, registry, forge_machines)
+    return made.name
+
+
+def edit_policy(
+    edit: PolicyPatchV1,
+    ref: str,
+    documents: Callable[[], Documents] | None,
+    machines: MachineStore | None,
+    registry: PolicyRegistry | None,
+    forge_machines: Mapping[str, Mapping[str, Any]],
+) -> str:
+    """Write the fields `edit` names over the governing version of `ref` and answer the policy's name; 404 for an
+    archived one, 409 for an `etag` sent that is not the governing version's."""
+    registry = _held(registry)
+    with PATCH_LOCK:
+        found, archived = _found(ref, registry)
+        if archived:
+            raise NotHere(noun="policy", ref=ref).refused()
+        name = found.document["name"]
+        if edit.etag is not None and edit.etag != found.version:
+            raise StaleEdit(ident=name, stale=["etag"], current={}).refused()
+        given = edit.model_dump(exclude_unset=True, exclude={"etag"})
+        put_policy(_document({**found.document, **given}), name, documents, machines, registry, forge_machines)
+    return name
+
+
+def archive_policy(ref: str, registry: PolicyRegistry | None) -> str:
+    """Archive the policy `ref` names as `delete_policy` does, and answer its name."""
+    registry = _held(registry)
+    with PATCH_LOCK:
+        name = _found(ref, registry)[0].document["name"]
+        delete_policy(name, registry)
+    return name
+
+
+def restore_policy(
+    ref: str,
+    documents: Callable[[], Documents] | None,
+    machines: MachineStore | None,
+    registry: PolicyRegistry | None,
+    forge_machines: Mapping[str, Mapping[str, Any]],
+) -> str:
+    """Make the last version of the archived policy `ref` govern again and answer its name; 409 for one that is not
+    archived, 422 for one whose bindings the machines no longer hold."""
+    registry = _held(registry)
+    with PATCH_LOCK:
+        found, archived = _found(ref, registry)
+        name = found.document["name"]
+        if not archived:
+            raise Conflict(error=f"{name} is not archived").refused()
+        put_policy(_document(found.document), name, documents, machines, registry, forge_machines)
+    return name
 
 
 def delete_policy(name: str, registry: PolicyRegistry | None) -> PolicyRetired:

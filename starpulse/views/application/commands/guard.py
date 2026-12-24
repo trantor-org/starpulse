@@ -65,7 +65,8 @@ writers = tuple(map(ipaddress.ip_network, DEFAULT_WRITERS))
 EDIT_LOCK = threading.RLock()
 
 
-#: Makes a doc or milestone patch's compare against its base and its write one step.
+#: Makes one step of a compare and the write that follows it: a doc or milestone patch against its base, and an
+#: `/api/v1` policy write against its `etag` or a free name, among the writes that hold it.
 PATCH_LOCK = threading.Lock()
 
 

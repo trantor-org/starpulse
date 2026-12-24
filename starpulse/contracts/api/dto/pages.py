@@ -16,6 +16,11 @@ class MachineRow(_Api):
     name: str
     type: MachineType
     parents: list[MachineLink] = []
+    etag: str | None = Field(
+        None,
+        description="Covers the fields a caller can edit; `/api/v1` sends it.",
+        json_schema_extra={"readOnly": True},
+    )
 
 
 class MachinePage(_Api):
