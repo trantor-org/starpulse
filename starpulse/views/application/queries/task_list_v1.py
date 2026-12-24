@@ -62,10 +62,12 @@ class TaskViews:
                 cards = self._full(cards)
         with phase("encode"):
             token = to_json(page_token(following, asked.filter) if following else "")
+            # a first page with none following holds every match: a count would be one more statement for the same number
+            total = len(cards) if after is None and not following else self._feed.summary_count(selection)
             return b'{"tasks":[%s],"nextPageToken":%s,"totalSize":%d,"position":%d}' % (
                 b",".join(cards),
                 token,
-                self._feed.summary_count(selection),
+                total,
                 at,
             )
 

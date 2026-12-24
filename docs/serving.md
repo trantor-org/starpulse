@@ -397,7 +397,7 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 ### Version 1
 
 `/api/v1` is served beside the unversioned routes and listed in the same document. It holds `GET /api/v1/board`, `/doctor`, `/health`,
-`/harnesses`, `/sessions`, `/scheduler`, `/stream`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves`, `/spend` and
+`/harnesses`, `/sessions`, `/scheduler`, `/spend`, `/stream`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves`, `/spend` and
 `/record`, `/docs`, `/milestones`, `/machines`, `/policies` and `/jobs`, one record of each of those last five by id or name,
 `GET /api/v1/machines/{name}/rows`, `POST /api/v1/tasks`, `PATCH /api/v1/tasks/{id}`, `POST /api/v1/tasks:batchCreate` and
 `:batchUpdate`, `/api/v1/harnesses`, `/api/v1/admin`
@@ -421,6 +421,10 @@ milestone; the other resources are under `/api` only. It follows
   `state` or `lastTurnOn` with `=`, `!=`, `<`, `>`, `<=`, `>=` or `:` (contains), and `taskId` (a task's UUID or key) with `=`,
   `!=` or `:` (the same as `=`), joined by `AND` and `OR`, `OR` binding tighter. Sessions of an archived task are read only when the
   filter names it. `stream=true` takes the same filter, and also sends the change that takes a session it sent out of the filter.
+- `spend` is what completed tasks spent: `{spend, nextPageToken, totalSize}`, one row
+  `{taskId, kind, size, completedOn, model, effort, steps, wte, firstSpendOn, sessions}` per task, model and effort,
+  oldest completion first. `sessions` counts those bound to the task by its completion. It takes `pageSize` (default 50,
+  at most 5000), `pageToken` and a `filter` that compares `completedOn`.
 - `scheduler` names `sampledOn`.
 - A task's `id` is its UUID, beside its `key`; a link is that record's UUID (`milestoneId`, `followsId`, a dependency's
   `taskId`, an incident's `parkedIds`), and times end in `On` (`createdOn`, `updatedOn`, `completedOn`). A link to

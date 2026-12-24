@@ -30,6 +30,7 @@ from sqlalchemy import (
 )
 from sqlalchemy import event as sa_event
 
+from starpulse.contracts.filters import Term
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import held as held_reads
 from starpulse.event_log import machine_refs
@@ -50,6 +51,7 @@ from starpulse.event_log.writer import client as writer_client
 from starpulse.event_log.writer.upkeep import DeclareMachines
 from starpulse.event_log.writer.writes import RecordLane
 from starpulse.history.adapters.outbound import machine_moves, trajectory_rows
+from starpulse.history.adapters.outbound.completed_spend import Place, completed_spend
 from starpulse.history.adapters.outbound.stays import (
     keep_state_times,
     totals_in,
@@ -412,6 +414,12 @@ class HistoryStore:
     def stays(self, tasks: Iterable[str], machine: str | None = None) -> dict[str, list[dict]]:
         """Each task's Stays on `machine`, or on every machine for None, oldest first, from their stored rows alone."""
         return task_stays(self.engine, tasks, machine)
+
+    def completed_spend(
+        self, groups: Sequence[Sequence[Term]], after: Place | None, limit: int
+    ) -> tuple[list[dict], int]:
+        """A page of what completed tasks spent per model and effort (`completed_spend.completed_spend`)."""
+        return completed_spend(self.engine, groups, after, limit)
 
     def worked(self, tasks: Iterable[str], state: str | None) -> dict[str, dict]:
         """Each task's closed Stays in the Board lane `state`, as their total `seconds` and count."""
