@@ -21,7 +21,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from anyio import CancelScope, CapacityLimiter, to_thread
+from anyio import CancelScope, CapacityLimiter, current_time, to_thread
 from fastapi import Depends, FastAPI
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
@@ -38,7 +38,13 @@ from starlette.staticfiles import StaticFiles
 
 from starpulse.contracts import forwarded
 from starpulse.contracts.api.declared import TAGS
-from starpulse.contracts.api.dto.errors import NotFound, Refusal, Unavailable
+from starpulse.contracts.api.dto.errors import (
+    DeadlineExceeded,
+    NotFound,
+    Refusal,
+    Unavailable,
+    WriteOutcomeUnknown,
+)
 from starpulse.contracts.api.dto.v1 import MethodNotAllowed
 from starpulse.contracts.stopping import STOPPING
 from starpulse.event_log.writer import client as writer_client
@@ -48,9 +54,11 @@ from starpulse.views.adapters.inbound.api.answering import (
     PLACE,
     RAN,
     ROUTE,
+    THREAD,
     WORKERS,
     answer,
     client,
+    on_thread,
     operation_key,
     refusal_body,
     versioned,
@@ -84,6 +92,9 @@ logger = logging.getLogger(__name__)
 MCP_PATH = "/mcp"
 _tracer = trace.get_tracer("starpulse")
 
+
+#: Seconds from a request's arrival by which it is answered or ended; an event stream that opened and `/mcp` are exempt.
+REQUEST_LIMIT_S = 30.0
 
 #: Requests answered at once, each on a worker thread; the next waits for one to finish.
 REQUEST_THREADS = 128
@@ -174,6 +185,9 @@ class _Build(StaticFiles):
 
 
 _BUSY_RETRY_S = 1
+
+#: In a request's scope: the `CancelScope` whose deadline is the request's time limit.
+_LIMIT = "starpulse.limit"
 
 #: Seconds between the log lines that say what held the workers while requests were refused.
 _BUSY_LOG_S = 10.0
@@ -320,8 +334,46 @@ class _Admitted:
         try:
             await self.app(scope, receive, send)
         finally:
-            self._inflight.leave(kind)
             place.give()
+            if (running := scope.get(THREAD)) is None or running.done():
+                self._inflight.leave(kind)
+            else:  # past its time limit, the request is over while its thread still holds a worker
+                running.add_done_callback(lambda _: self._inflight.leave(kind))
+
+
+def _past_limit(scope: Scope) -> Reply:
+    # what runs for the request on a thread runs on, so a write is never said to have failed
+    refusal = DeadlineExceeded() if scope["method"] in ("GET", "HEAD") else WriteOutcomeUnknown()
+    body = refusal_body(scope["path"], refusal.status, refusal)
+    return Reply(body, refusal.status, {"content-type": "application/json", "cache-control": "no-store"})
+
+
+class _Limited:
+    """Answers or ends a request `seconds` after it arrived. One not yet answered is told so: a read with a 504, a write
+    that its outcome is unknown. One whose response started is left unfinished, which ends it. An event stream that
+    opened has no limit."""
+
+    def __init__(self, app: ASGIApp, seconds: float) -> None:
+        self.app, self._seconds = app, seconds
+        self.expired = False  # whether the limit ended the request this last answered
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        started = False
+        with CancelScope(deadline=current_time() + self._seconds) as limit:
+            scope[_LIMIT] = limit
+
+            async def answering(message: MutableMapping[str, Any]) -> None:
+                nonlocal started
+                if message["type"] == "http.response.start":
+                    started = True
+                    if _is_stream(message):
+                        limit.deadline = math.inf
+                await send(message)
+
+            await self.app(scope, receive, answering)
+        self.expired = limit.cancel_called
+        if limit.cancelled_caught and not started:
+            await _past_limit(scope)(scope, receive, send)
 
 
 class _Traced:
@@ -352,7 +404,7 @@ class _Traced:
             async def answering(message: MutableMapping[str, Any]) -> None:
                 if message["type"] == "http.response.start":
                     marks["computed"] = time.time_ns()
-                    span.set_attribute("http.response.status_code", message["status"])
+                    marks["status"] = message["status"]
                     span.set_attribute("starpulse.stream", _is_stream(message))
                     if message["status"] >= 500:
                         span.set_status(StatusCode.ERROR)
@@ -366,6 +418,13 @@ class _Traced:
                     span.set_attribute("http.response.status_code", 500)
                 raise
             finally:  # a write that fails on a closed socket is the slow one most worth the span
+                if (limit := scope.get(_LIMIT)) is not None and limit.cancel_called:
+                    # a request ended at its limit keeps no status code: the timeouts count it, the latency does not
+                    span.set_attribute("starpulse.past_limit", True)
+                    span.set_status(StatusCode.ERROR)
+                    logger.warning("request ended at its time limit: %s %s", method, self._route)
+                elif "status" in marks:
+                    span.set_attribute("http.response.status_code", marks["status"])
                 ran, computed, ended = marks.get("ran"), marks.get("computed"), time.time_ns()
                 for phase, began, finished in (
                     ("queue", arrived, ran),
@@ -435,6 +494,7 @@ class PageApp:
         self._running: dict[object, str] = {}
         self._quiet = asyncio.Event()
         self._quiet.set()
+        self._limit_s = REQUEST_LIMIT_S
         # In match order: `/api`, `/metrics` and `/intake` first, the pages, and the files last, since a request a route matches
         # by path alone is that route's 405 only while no later route matches it in full; a path under `/api` no route names
         # reaches no file (`_Served`) and is a 404.
@@ -563,11 +623,15 @@ class PageApp:
             if message["type"] == "http.response.start":
                 started()
 
+        limited = _Limited(self._app, self._limit_s)
         try:
-            await self._app(scope, counted, answering)
+            await limited(scope, counted, answering)
         finally:
             if dropping is not None:
-                await dropping
+                if limited.expired:
+                    dropping.cancel()  # past the limit, a client still sending holds nothing up
+                else:
+                    await dropping
 
     async def _agents(self, scope: MutableMapping[str, Any], receive: Any, send: Any) -> None:
         """The agent sessions' MCP: its tools run commands in a checkout, so a caller off this host and a page another
@@ -684,7 +748,7 @@ class PageApp:
         if api is None or not self._index.is_file():
             return await self._files.get_response("index.html", request.scope)
         try:
-            page = await to_thread.run_sync(_filled, self._index, api.services, limiter=self._workers)
+            page = await on_thread(request.scope, self._workers, lambda: _filled(self._index, api.services))
         except (
             OperationalError
         ):  # a busy settings store: the page as built still loads, and asks for what this would carry

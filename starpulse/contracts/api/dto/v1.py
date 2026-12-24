@@ -13,7 +13,7 @@ from pydantic.alias_generators import to_camel
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.api.dto.adapters import AdapterConfig
 from starpulse.contracts.api.dto.admin import Admin
-from starpulse.contracts.api.dto.errors import REFUSED, BadRequest, Gone, Unavailable
+from starpulse.contracts.api.dto.errors import REFUSED, BadRequest, DeadlineExceeded, Gone, Unavailable
 from starpulse.contracts.api.dto.harnesses import (
     HarnessBody,
     HarnessBodyRequest,
@@ -96,6 +96,7 @@ _CAUSES = (
     MethodNotAllowed,
     NotReady,
     Internal,
+    DeadlineExceeded,
     InvalidFilter,
     InvalidPageToken,
     InvalidView,
@@ -119,6 +120,7 @@ _STATUS_NAMES = {
     501: "UNIMPLEMENTED",
     502: "UNAVAILABLE",
     503: "UNAVAILABLE",
+    504: "DEADLINE_EXCEEDED",
 }
 
 

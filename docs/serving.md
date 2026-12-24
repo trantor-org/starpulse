@@ -54,6 +54,14 @@ only on 3.15t. On that build mimalloc keeps freed pages resident until its purge
 against about 1 GB live in one deployment, 1.5-1.7 GB with no delay), so `serve` sets `MIMALLOC_PURGE_DELAY=0` in every
 child it supervises unless its own environment already names a value, which the child keeps.
 
+Every request but `/mcp` has a 30-second limit from its arrival (`REQUEST_LIMIT_S`). One not answered by then is told
+so: a `GET` or `HEAD` gets `504` `deadline_exceeded`; any other method gets `503` `write_outcome_unknown` with no
+`Retry-After`, since its thread runs on and may still save the write. A response already started is left unfinished,
+which closes an HTTP/1.1 connection and resets an HTTP/2 stream. An event stream is exempt once its response has
+started. The thread keeps its place among the request workers until it returns. An API, metrics or intake request ended
+this way has `starpulse.past_limit`, an error status and no status code on its route's span, and a warning in the log
+names its method and route.
+
 An event stream (a read answered as `text/event-stream`) leaves the request pool for as long as it stays open and is
 counted against `STREAM_LIMIT` (256) instead, so a crowd of long-lived streams never takes the worker a short request needs. A
 stream past the limit gets `503` with `Retry-After: 5` and the client reconnects. The same middleware owns the

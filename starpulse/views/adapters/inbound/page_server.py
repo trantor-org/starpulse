@@ -16,9 +16,14 @@ import weakref
 from collections.abc import Callable
 from pathlib import Path
 
+from h2.errors import ErrorCodes
+from h2.exceptions import ProtocolError
 from hypercorn.asyncio.run import worker_serve
 from hypercorn.asyncio.tcp_server import TCPServer
 from hypercorn.config import Config, Sockets
+from hypercorn.protocol.events import Event as StreamEvent
+from hypercorn.protocol.events import StreamClosed
+from hypercorn.protocol.h2 import H2Protocol
 from hypercorn.utils import wrap_app
 
 from starpulse.contracts.reads import BACKLOG
@@ -92,6 +97,30 @@ def _answer_a_connection_taken_before_the_stop() -> None:
     TCPServer._idle_timeout = _idle_timeout  # type: ignore[method-assign]
 
 
+def _reset_an_unfinished_h2_response() -> None:
+    """Make an HTTP/2 response the app leaves unfinished reset its stream, once per process.
+
+    Hypercorn closes such a connection on HTTP/1.1, but on HTTP/2 it only forgets the stream, so its client waits for
+    good."""
+    stream_send = H2Protocol.stream_send
+    if getattr(stream_send, "resets_unfinished", False):
+        return
+
+    async def _stream_send(self: H2Protocol, event: StreamEvent) -> None:
+        # a finished response's buffer is complete, or already gone, by the time its stream is closed
+        buffer = self.stream_buffers.get(event.stream_id) if isinstance(event, StreamClosed) else None
+        if buffer is not None and not buffer._complete:
+            with contextlib.suppress(ProtocolError):  # the client or the connection closed it first
+                self.connection.reset_stream(event.stream_id, ErrorCodes.INTERNAL_ERROR)
+                await self._flush()
+            await buffer.close()  # the send task then drops the stream
+            self.priority.unblock(event.stream_id)
+        await stream_send(self, event)
+
+    setattr(_stream_send, "resets_unfinished", True)  # noqa: B010
+    H2Protocol.stream_send = _stream_send  # type: ignore[method-assign]
+
+
 class PageServer:
     """Serves `app` on its own thread until `stop`.
 
@@ -118,6 +147,7 @@ class PageServer:
                 raise FileNotFoundError(f"{key} {file} does not exist")
         _tolerate_tls_close_race()
         _answer_a_connection_taken_before_the_stop()
+        _reset_an_unfinished_h2_response()
         self.app, self.stopping, self.serving, self._drain_s = app, stopping, serving, drain_s
         self.socket = (
             listening if listening is not None else socket.create_server(address or ("127.0.0.1", 0), backlog=BACKLOG)

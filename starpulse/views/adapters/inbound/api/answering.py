@@ -1,13 +1,14 @@
 """What the `/api` endpoints share: the response a body becomes, the worker thread a blocking read runs on, and the
 seams and client address an endpoint takes from its request."""
 
+import asyncio
 import functools
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, MutableMapping
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
-from anyio import to_thread
+from anyio import CapacityLimiter, to_thread
 from pydantic import BaseModel, ValidationError
 from starlette.requests import Request
 from starlette.responses import Response
@@ -30,6 +31,7 @@ WORKERS = (
 )
 ROUTE = "starpulse.route"  # in a traced request's scope: its route template, the label a metric may carry
 RAN = "starpulse.ran"  # in a traced request's scope: what its worker thread calls once it has the request
+THREAD = "starpulse.thread"  # in a request's scope: the task of the worker thread it was last given
 
 
 def operation_key(method: str, template: str) -> str:
@@ -114,13 +116,23 @@ def _built[T](request: Request, work: Callable[[], T]) -> T | Response:
         return answer(request, encode("error", {"error": "the server built a body its contract refuses"}), 500)
 
 
+#: The threads requests are on: each is kept while it runs, though its request may have ended.
+_on_threads: set[asyncio.Task[Any]] = set()
+
+
+async def on_thread[T](scope: MutableMapping[str, Any], limiter: CapacityLimiter, work: Callable[[], T]) -> T:
+    """Run `work` for the request of `scope` on a worker thread of `limiter`. A request that is cancelled is let go at
+    once, while the thread keeps its place in `limiter` until `work` returns."""
+    running = scope[THREAD] = asyncio.ensure_future(to_thread.run_sync(work, limiter=limiter))
+    _on_threads.add(running)
+    running.add_done_callback(_on_threads.discard)
+    return await asyncio.shield(running)
+
+
 async def on_worker(request: Request, work: Callable[[], Response]) -> Response:
     """Run `work` for `request` on a worker thread."""
-    return await to_thread.run_sync(
-        lambda: _built(request, work),
-        abandon_on_cancel=True,
-        limiter=request.scope.get(WORKERS, request.app.state.workers),
-    )
+    limiter = request.scope.get(WORKERS, request.app.state.workers)
+    return await on_thread(request.scope, limiter, lambda: _built(request, work))
 
 
 def reading(work: Callable[[Request], Response]) -> Callable[[Request], Awaitable[Response]]:
