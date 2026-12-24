@@ -1,7 +1,7 @@
 """The verb tools of a task's writes: one small tool each to check a criterion, comment, ask the operator or withdraw
 that ask, relay their answer and freeze or lift a freeze.
 
-Each tool's schema holds only its own fields and its call is one `PATCH /api/tasks/{id}` whose body holds only what the
+Each tool's schema holds only its own fields and its call is one `PATCH /api/v1/tasks/{id}` whose body holds only what the
 tool writes, so none loads `board_edit`'s schema of every task field. A session holding a task names none: the call is
 for the task it holds.
 """
@@ -20,7 +20,7 @@ from starpulse.contracts.tool_arguments import Text, schema_of
 
 __all__ = ["verb_tools"]
 
-_PATH = "/api/tasks/{task}"
+_PATH = "/api/v1/tasks/{task}"
 _TASK = "the task's key (`PROJ-45`)"
 _ASKED = {
     "happened": "what happened, on one line",
@@ -94,7 +94,7 @@ class _Freeze(_Verb):
 
 
 def _check(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
-    """The edit of the criteria list over the list as the board holds it now, the evidence its comment."""
+    """The edit of the criteria list over the `etag` the board holds now, the evidence its comment."""
     task, n = arguments["task"], arguments["n"]
     found = agent_wire.get_task(base, task)
     held = (found or {}).get("criteria") or []
@@ -104,7 +104,7 @@ def _check(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
     checked = arguments.get("checked", True)
     changed = [{**item, "checked": checked} if item["n"] == n else item for item in held]
     return {
-        "base": {"acceptanceCriteria": held},
+        "etag": (found or {})["etag"],
         "changes": {"acceptanceCriteria": changed},
         "comment": arguments["evidence"],
     }
@@ -141,7 +141,7 @@ def _verb(
     *,
     held: bool,
 ) -> ApiTool:
-    """`name` as a tool over `PATCH /api/tasks/{task}`: a session on no task names the `task`, one holding a task is
+    """`name` as a tool over `PATCH /api/v1/tasks/{task}`: a session on no task names the `task`, one holding a task is
     served the tool for it."""
     if not held:
         model = create_model(model.__name__, __base__=model, task=(Text, Field(description=_TASK)))

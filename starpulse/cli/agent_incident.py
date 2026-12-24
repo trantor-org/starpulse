@@ -27,7 +27,7 @@ def _publish(port: int, board: str, subject: str, body: bytes) -> None:
 
 
 def _request(args: argparse.Namespace, environ: Mapping[str, str], kind: str, key: str, failure: str) -> None:
-    base, path = agent_wire.server_url(args.server, environ), "/api/incidents"
+    base, path = agent_wire.server_url(args.server, environ), "/api/v1/incidents"
     body = {
         "type": kind,
         "key": key,
@@ -36,7 +36,7 @@ def _request(args: argparse.Namespace, environ: Mapping[str, str], kind: str, ke
         **({"cites": args.cites} if args.cites else {}),
         **writer(args, environ),
     }
-    status, reply = agent_wire.put(base, path, body | ({"failingPull": True} if args.failing_pull else {}))
+    status, reply = agent_wire.post(base, path, body | ({"failingPull": True} if args.failing_pull else {}))
     record_call(base, path, status, reply, ok=(202,))
 
 

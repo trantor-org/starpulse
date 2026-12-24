@@ -9,7 +9,7 @@ import urllib.parse
 import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 lazy import httpx2
 
@@ -18,7 +18,19 @@ from starpulse.contracts.writer import HEADER, writer_name
 from starpulse.sessions.ports.harness import SessionHarness
 lazy from starpulse.runtime.config import ConfigError, discover, load
 
-__all__ = ["CliError", "auth", "delete", "get", "get_pages", "patch", "post", "put_keyed", "server_url"]
+__all__ = [
+    "CliError",
+    "auth",
+    "delete",
+    "get",
+    "get_pages",
+    "patch",
+    "post",
+    "put_keyed",
+    "refusal_of",
+    "said",
+    "server_url",
+]
 
 #: serve's default `--port`, where a server runs unless the caller says otherwise.
 DEFAULT_SERVER = "http://localhost:8766"
@@ -49,6 +61,30 @@ def session_harness(config: Path | None = None, transcripts: str | None = None) 
         return load(discover(config), adapters=False).session_harness(transcripts)
     except (ConfigError, OSError, ValueError) as exc:
         raise CliError("refused", f"config: {exc}") from exc
+
+
+class Refused(NamedTuple):
+    """What a server's refusal says: its `cause`, empty when it names none, its `message` and its other `fields`."""
+
+    cause: str
+    message: str
+    fields: Mapping[str, Any]
+
+
+def refusal_of(reply: object) -> Refused:
+    """The refusal `reply` holds: AIP-193's `error` of `/api/v1`, else the flat one of an unversioned route."""
+    document: Mapping[str, Any] = reply if isinstance(reply, Mapping) else {}
+    error = document.get("error")
+    if not isinstance(error, Mapping):
+        return Refused(str(document.get("code") or ""), str(error or ""), document)
+    detail = next(iter(error.get("details") or []), {})
+    return Refused(str(detail.get("reason", "")), str(error.get("message", "")), detail.get("metadata") or {})
+
+
+def said(reply: object) -> str:
+    """The cause and message of the refusal `reply` holds, as a caller is told them; "" when it holds neither."""
+    cause, message, _ = refusal_of(reply)
+    return f"{cause}: {message}" if cause and message else message or cause
 
 
 class Server(str):
@@ -165,12 +201,12 @@ def _get_once(base: str, path: str, timeout: float) -> tuple[int, Any, str]:
 
 def get_checked(base: str) -> dict[str, Any]:
     """What `doctor` checks of a server: that it counts its tasks, and what its runs adapter lists and reports."""
-    status, counted = get(base, "/api/tasks?limit=0")
-    if status != 200 or not isinstance(counted, dict) or "total" not in counted:
-        raise CliError("unavailable", f"{base} answered {status} for /api/tasks: is it a StarPulse server?")
+    status, counted = get(base, "/api/v1/tasks?pageSize=1")
+    if status != 200 or not isinstance(counted, dict) or "totalSize" not in counted:
+        raise CliError("unavailable", f"{base} answered {status} for /api/v1/tasks: is it a StarPulse server?")
     runs = get_runs(base)
     return {
-        "flows": [{"name": "board", "open": counted["total"]}],
+        "flows": [{"name": "board", "open": counted["totalSize"]}],
         "dags": [{"name": name} for name in runs["workflows"]],  # the list holds only the active and recent jobs
         "error": runs["error"],
         "cues": runs.get("cues", []),
@@ -188,9 +224,9 @@ def read_json(base: str, path: str) -> Any:
 
 
 def get_task(base: str, task: str) -> dict[str, Any] | None:
-    """The Detail of `task` (`GET /api/tasks/{id}`), or None when the board holds none."""
+    """The `FULL` view of `task` (`GET /api/v1/tasks/{id}`), or None when the board holds none."""
     try:
-        return read_json(base, f"/api/tasks/{urllib.parse.quote(task, safe='')}")
+        return read_json(base, f"/api/v1/tasks/{urllib.parse.quote(task, safe='')}")
     except CliError as missing:
         if missing.code == "not_found":
             return None
@@ -211,13 +247,10 @@ def get_pages(base: str, path: str, query: dict[str, str]) -> tuple[int, Any]:
 
 
 def get_runs(base: str) -> dict[str, Any]:
-    """The jobs the server at `base` answers: the active and last-day ones, every workflow's name, and what the adapter
-    reported."""
-    status, document = get(base, "/api/jobs")
-    if status == 200 and isinstance(document, dict) and document.get("total", 0) > len(document.get("items", [])):
-        status, document = get(base, f"/api/jobs?limit={document['total']}")  # every job on one page
-    if status != 200 or not isinstance(document, dict) or not document.keys() >= {"items", "workflows", "error"}:
-        raise CliError("unavailable", f"{base} answered {status} for /api/jobs: is it a StarPulse server?")
+    """The workflow names, cues and adapter report the server at `base` answers beside its jobs, one job read with them."""
+    status, document = get(base, "/api/v1/jobs?pageSize=1")
+    if status != 200 or not isinstance(document, dict) or not document.keys() >= {"workflows", "error"}:
+        raise CliError("unavailable", f"{base} answered {status} for /api/v1/jobs: is it a StarPulse server?")
     return document
 
 
@@ -313,17 +346,18 @@ def _refusal(base: str, code: int, reply: dict[str, Any], headers: Any) -> CliEr
     if isinstance(base, Server) and (refusal := base.refusal(code, reply)):
         return refusal
     wait = headers.get("Retry-After", "")
-    if code == 503 and wait.isdigit():
-        return CliError("unavailable", str(reply.get("error") or f"{base} answered 503"), retry_after=int(wait))
+    # A health read's `NOT_READY` is the report its caller asked for, so it is handed back whatever header it carries.
+    if code == 503 and wait.isdigit() and refusal_of(reply).cause != "NOT_READY":
+        return CliError("unavailable", said(reply) or f"{base} answered 503", retry_after=int(wait))
     return None
 
 
 def _migrating(base: str) -> str:
     try:
-        _, health = _send("GET", base, "/api/health", None, timeout=2.0)
+        _, health = _send("GET", base, "/api/v1/health", None, timeout=2.0)
     except CliError:
         return ""
-    named = health.get("migration")
+    named = health.get("migration") or refusal_of(health).fields.get("migration")
     return f" ({named})" if named else ""
 
 

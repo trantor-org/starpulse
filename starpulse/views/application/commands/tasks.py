@@ -227,11 +227,11 @@ def _asked_move(roles: StateRoles, source: str, target: str) -> bool:
 def _request_for(roles: StateRoles, source: str, target: str) -> str:
     """The request a session sends in place of its status edit from `source` to `target`; empty where it has none."""
     if target == roles.waiting and source in roles.lanes:
-        return "send `dependencies` as the only change, with no `base`, or park it on an event with `board_park`"
+        return "send `dependencies` as the only change, with no `etag`, or park it on an event with `board_park`"
     if (source, target) == (roles.working, roles.attention) and "ask_requested" in roles.waits.get(source, {}):
         return "ask the operator with `board_ask`"
     if _asked_move(roles, source, target):
-        return f"send `move_to` {target} with a `comment` and no `status`"
+        return f"send `moveTo` {target} with a `comment` and no `status`"
     return ""
 
 

@@ -117,8 +117,15 @@ def briefs(base: str, ids: Sequence[str]) -> dict[str, Any]:
 
 
 def _task_rows(base: str, task: str) -> list[dict[str, Any]]:
+    path = f"/api/v1/tasks/{urllib.parse.quote(task, safe='')}/rows"
+    rows: list[dict[str, Any]] = []
+    token = ""
     try:
-        return agent_wire.read_json(base, f"/api/tasks/{urllib.parse.quote(task, safe='')}/rows")["items"]
+        while True:
+            page = agent_wire.read_json(base, f"{path}?{urllib.parse.urlencode({'pageSize': 250, 'pageToken': token})}")
+            rows += page["rows"]
+            if not (token := page["nextPageToken"]):
+                return rows
     except agent_wire.CliError as missing:
         if missing.code != "not_found":
             raise
@@ -153,7 +160,7 @@ def machine_trail(base: str, task: str, machine: str) -> dict[str, Any]:
     row = next((row for row in _task_rows(base, task) if row["machine"] == machine), None)
     if row is None:
         agent_wire.read_json(
-            base, f"/api/machines/{urllib.parse.quote(machine, safe='')}"
+            base, f"/api/v1/machines/{urllib.parse.quote(machine, safe='')}"
         )  # a machine the server lacks is not_found
         return {"task": task, "machine": machine, "path": [], "steps": 0}
     # the rows read serves every logged step: keep as many as the machine's row stores, only a sourced one's steps named

@@ -48,14 +48,14 @@ The store is the source of the machines; files are an optional copy. None of the
 
 ## Serving a lane's tools to the session that holds it
 
-`GET /api/machines/board` carries the Board machine's `states`, `transitions` and `writers`, and the service's MCP endpoint reads each
+`GET /api/v1/machines/board` carries the Board machine's `states`, `transitions` and `writers`, and the service's MCP endpoint reads each
 lane's typed `exits` off them. An exit tool exists for each event an
 agent may fire from the lane: `board_review`, `board_park(reason, until, checkpoint, commit?)`, and
 `board_<event>` for any other; `DEFER` is no exit, `board_ask` serves it. Each carries the JSON schema generated from the lane's exits; `until` is a task id
 (`TASK-9`, `TASK-9#2`; sent as a dependency) or an event criterion (a subject, or a YAML or JSON object or list; sent as
-Start Criteria). Every argument is text. Each tool is one `PATCH /api/tasks/{id}` with `actor: agent` and the session and
+Start Criteria). Every argument is text. Each tool is one `PATCH /api/v1/tasks/{id}` with `actor: agent` and the session and
 harness: a writer's `trigger` is prose, so the body for each typed tool is fixed here (`lane_mcp.exit_body`), and only
-the tool's existence, route target and schema come from the machine. `board_resume` sends `move_to`: the task actor makes
+the tool's existence, route target and schema come from the machine. `board_resume` sends `moveTo`: the task actor makes
 that move, so the task stays in its lane when the call answers.
 
 The service serves those tools to every session at one endpoint, `/mcp` (stateless streamable HTTP, answered only to a caller on the service's
@@ -75,7 +75,7 @@ Beside the exit tools it serves the lane's API tools, one per operation the lane
 `board_doc_edit`, `board_doc_create`, the milestone reads and writes, the task, doc and milestone archives,
 `board_milestones`, `board_docs`, `board_machines`, `board_machine`, `board_runs` and `board_start`;
 `starpulse.cli.lane_api.OPERATIONS` names them). The description of each, and of each verb tool below, ends on its own
-line `HTTP: <METHOD> <path>`, the route the tool calls (`HTTP: GET /api/tasks/{id}`), for a reader to parse from the
+line `HTTP: <METHOD> <path>`, the route the tool calls (`HTTP: GET /api/v1/tasks/{id}`), for a reader to parse from the
 tool list. A read is served in every lane; a write in a lane a session works a task in
 (`ready`, `waiting`, `in_progress`, `review`, `needs_attention`) and to a session on no task. A tool's input schema is
 the operation's path and query parameters and its JSON body's properties as one flat object, `$ref`s resolved; the call splits
@@ -170,9 +170,9 @@ The task writes an agent makes most are six verb tools beside `board_edit`, whos
 `board_withdraw_ask(reason)` (the holder of a Needs attention task drops its open ask, and the task actor moves the task back In Progress; a
 second `board_ask` there replaces the ask instead),
 `board_answer(citation, words, choice)` and `board_freeze(reason)` or `board_freeze(lift: true)`; a park is the lane's `board_park` exit. They are served where the API writes are, each with a schema of only its own
-fields (under 1,500 characters), and a call is one `PATCH /api/tasks/{id}` whose body holds only what the tool writes and the
-writer, under a `request_key`: no route is added for a tool. A session that holds a task names none (a session on no task names
-`task`). `board_check` reads the task's criteria, sends the list with criterion `n` set over them as `base`, and records `evidence` as
+fields (under 1,500 characters), and a call is one `PATCH /api/v1/tasks/{id}` whose body holds only what the tool writes and the
+writer, under a `requestId`: no route is added for a tool. A session that holds a task names none (a session on no task names
+`task`). `board_check` reads the task's criteria, sends the list with criterion `n` set over its `etag`, and records `evidence` as
 the comment, so another writer's change since the read is a refusal, never a lost write. `board_answer` writes the typed `answer`
 (where the operator wrote as `citation`, a message id or turn that nothing checks, their own `words`, never an agent's, the `choice` they name,
 `archive`, `redeliver`, `wait` or `other`) and the line `Operator answer (<citation>): <words>` as the comment. Words that open with `AUTOMATED_NOTICE` (the resume prompt of an automated restart) are refused.

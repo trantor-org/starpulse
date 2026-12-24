@@ -7,7 +7,7 @@ JSON body's properties as one flat object, so the agent names every argument onc
 import json
 import urllib.parse
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr, TypeAdapter, ValidationError, with_config
@@ -24,27 +24,41 @@ __all__ = ["ApiTool", "api_request", "api_tools", "send", "writer_of"]
 #: and to a session on no task, which files, triages and documents. The tools of `board_tools` write no task through this
 #: document and are served in every lane, as their CLI verbs ran in any.
 OPERATIONS: dict[str, tuple[str, bool]] = {
-    "get_api_tasks": ("board_tasks", False),
-    "get_api_tasks_id": ("board_task", False),
-    "get_api_scheduler": ("board_scheduler", False),
-    "post_api_tasks": ("board_create", True),
-    "post_api_tasks_batch": ("board_batch", True),
-    "patch_api_tasks_id": ("board_edit", True),
-    "get_api_docs_id": ("board_doc", False),
-    "patch_api_docs_id": ("board_doc_edit", True),
-    "post_api_docs": ("board_doc_create", True),
-    "delete_api_docs_id": ("board_doc_archive", True),
-    "get_api_milestones_id": ("board_milestone", False),
-    "post_api_milestones": ("board_milestone_create", True),
-    "patch_api_milestones_id": ("board_milestone_edit", True),
-    "delete_api_milestones_id": ("board_milestone_archive", True),
-    "get_api_milestones": ("board_milestones", False),
-    "get_api_docs": ("board_docs", False),
-    "get_api_machines": ("board_machines", False),
-    "get_api_machines_name": ("board_machine", False),
-    "get_api_jobs": ("board_runs", False),
-    "post_api_tasks_id_start": ("board_start", True),
+    "get_api_v1_tasks": ("board_tasks", False),
+    "get_api_v1_tasks_id": ("board_task", False),
+    "get_api_v1_scheduler": ("board_scheduler", False),
+    "post_api_v1_tasks": ("board_create", True),
+    "post_api_v1_tasks_batchCreate": ("board_batch", True),
+    "post_api_v1_tasks_batchUpdate": ("board_batch", True),
+    "patch_api_v1_tasks_id": ("board_edit", True),
+    "get_api_v1_docs_id": ("board_doc", False),
+    "patch_api_v1_docs_id": ("board_doc_edit", True),
+    "post_api_v1_docs": ("board_doc_create", True),
+    "delete_api_v1_docs_id": ("board_doc_archive", True),
+    "get_api_v1_milestones_id": ("board_milestone", False),
+    "post_api_v1_milestones": ("board_milestone_create", True),
+    "patch_api_v1_milestones_id": ("board_milestone_edit", True),
+    "delete_api_v1_milestones_id": ("board_milestone_archive", True),
+    "get_api_v1_milestones": ("board_milestones", False),
+    "get_api_v1_docs": ("board_docs", False),
+    "get_api_v1_machines": ("board_machines", False),
+    "get_api_v1_machines_name": ("board_machine", False),
+    "get_api_v1_jobs": ("board_runs", False),
+    "post_api_v1_tasks_id_start": ("board_start", True),
 }
+#: The argument of `board_batch` whose items each batch operation's `requests` takes.
+_PARTS = {"post_api_v1_tasks_batchCreate": "creates", "post_api_v1_tasks_batchUpdate": "patches"}
+_BATCH = (
+    "Create many tasks (`creates`), then edit many (`patches`, each naming its `task` and the `etag` read), each list all "
+    "or nothing: the one item refused is named and nothing of its list lands. A refused edit leaves the creates made, "
+    "which the reply names."
+)
+_ARCHIVED = {
+    "type": "boolean",
+    "description": "true archives the task, recording `reason`, and an agent's archive of one not Done only asks the "
+    "task actor; false restores it. It goes alone, with `reason`.",
+}
+_EDIT = "board_edit"
 _BODY = "body"
 #: The type a query argument has, by the one its served schema names.
 _QUERY_TYPES = {"string": StrictStr, "integer": StrictInt, "boolean": StrictBool}
@@ -79,6 +93,8 @@ class ApiTool:
     body: Callable[[Mapping[str, Any], str], dict[str, Any]] | None = None
     #: What validates a call's arguments before it is sent; none where the server's request model alone does.
     model: type[BaseModel] | None = None
+    #: The tool each argument's list is sent as, for a tool that is several requests; `path` then only names theirs.
+    parts: Mapping[str, ApiTool] = field(default_factory=dict)
 
 
 def missed(tool: ApiTool, arguments: object, old: bool) -> tuple[list[ErrorDetails], str, list[str]] | None:
@@ -132,14 +148,22 @@ def api_tools(document: Mapping[str, Any], worked: bool, *, held: bool = True) -
     """The tools a task's lane allows, in the document's order, then the verb tools: the writes only when `worked`, the lane
     a session works in; every tool for a session that holds no task (`held` false). Each description ends on the line
     `HTTP: METHOD /path`, the route the tool calls."""
-    tools = []
+    tools: list[ApiTool] = []
+    parts: dict[str, ApiTool] = {}
     for path, methods in document.get("paths", {}).items():
         for method, operation in methods.items():
             if not isinstance(operation, dict):
                 continue
-            name, writes = OPERATIONS.get(operation.get("operationId", ""), ("", False))
+            ident = operation.get("operationId", "")
+            name, writes = OPERATIONS.get(ident, ("", False))
             if name and (not writes or not held or worked):
-                tools.append(_tool(document, name, method.upper(), path, operation))
+                tool = _tool(document, name, method.upper(), path, operation)
+                if ident in _PARTS:
+                    parts[_PARTS[ident]] = tool
+                else:
+                    tools.append(tool)
+    if parts:
+        tools.append(_batch(parts))
     tools += verb_tools(held) if worked or not held else []
     return [replace(tool, description=f"{tool.description}\nHTTP: {tool.method} {tool.path}") for tool in tools]
 
@@ -149,6 +173,8 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
     required: list[str] = []
     params: dict[str, str] = {}
     for parameter in operation.get("parameters", []):
+        if parameter["in"] == "header":  # the writer, which `agent_wire.auth` names
+            continue
         key = parameter["name"]
         params[key] = parameter["in"]
         properties[key] = _resolved(document, parameter.get("schema", {}))
@@ -164,9 +190,20 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
     else:
         properties |= {key: value for key, value in body.get("properties", {}).items() if key not in params}
         required += [key for key in body.get("required", []) if key not in params]
+    if name == _EDIT and "changes" in properties:
+        properties["changes"]["properties"]["archived"] = _ARCHIVED
     schema = {"type": "object", "properties": properties, **({"required": required} if required else {})}
     description = operation.get("description") or operation.get("summary") or f"{method} {path}"
     return ApiTool(name, method, path, description, schema, params, whole)
+
+
+def _batch(parts: Mapping[str, ApiTool]) -> ApiTool:
+    """The batch operations as one tool, each one's `requests` under its argument in `parts`."""
+    properties = {name: tool.schema["properties"]["requests"] for name, tool in parts.items()}
+    properties["requestId"] = next(iter(parts.values())).schema["properties"]["requestId"]
+    schema = {"type": "object", "properties": properties}
+    routes = ", ".join(tool.path for tool in parts.values())
+    return ApiTool("board_batch", "POST", routes, _BATCH, schema, {}, parts=parts)
 
 
 def _resolved(document: Mapping[str, Any], node: Any, seen: tuple[str, ...] = ()) -> Any:
@@ -190,14 +227,6 @@ def _signed(schema: Mapping[str, Any], body: Mapping[str, Any], writer: Mapping[
     return {**{field: value for field, value in writer.items() if field in schema.get("properties", {})}, **body}
 
 
-def _op_schema(items: Mapping[str, Any], op: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The branch of a batch's `oneOf` item that `op`'s `op` field selects; `items` itself when it has no branches."""
-    for branch in items.get("oneOf", ()):
-        if branch.get("properties", {}).get("op", {}).get("const") == op.get("op"):
-            return branch
-    return items
-
-
 def api_request(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> httpx2.Request:
     """The request that runs `tool` with `arguments`, naming the calling session and harness as the writer."""
     path = tool.path
@@ -213,17 +242,16 @@ def api_request(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ:
     writer = writer_of(environ)
     # a start's `harness` is the one to launch, which the server defaults, never the caller's own
     signed = {field: value for field, value in writer.items() if tool.name != _START or field != "harness"}
-    for listed in ("ops", "creates", "patches"):  # a batch names its writer on each item
-        if isinstance(rest.get(listed), list):
-            item = tool.schema["properties"][listed].get("items", {})
-            rest[listed] = [
-                _signed(_op_schema(item, op), op, signed) if isinstance(op, dict) else op for op in rest[listed]
-            ]
+    if isinstance(rest.get("requests"), list):  # a batch names its writer on each item
+        item = tool.schema["properties"]["requests"].get("items", {})
+        rest["requests"] = [
+            _signed(item, each, signed) if isinstance(each, dict) else each for each in rest["requests"]
+        ]
     if tool.body:
         body = {
             **signed,
             **tool.body(arguments, base),
-            **({"request_key": rest["request_key"]} if "request_key" in rest else {}),
+            **({"requestId": rest["requestId"]} if "requestId" in rest else {}),
         }
     else:
         body = rest.get(_BODY) if tool.whole else _signed(tool.schema, rest, signed)
@@ -239,6 +267,63 @@ def api_request(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ:
 
 def send(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[int, Any]:
     """The status and JSON body the server answers `tool`'s call with; the text of a body that is no JSON."""
+    if tool.parts:
+        return _send_batch(base, tool, arguments, environ)
+    changes = arguments.get("changes")
+    if tool.name == _EDIT and isinstance(changes, Mapping) and "archived" in changes:
+        return _send_archive(base, tool, arguments, environ)
+    return _exchange(base, tool, arguments, environ)
+
+
+def _send_batch(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[int, Any]:
+    """Each list `arguments` names, sent to its own route in turn until one is refused: the highest status and the tasks
+    of each list, else the refusal beside the tasks of the lists that landed."""
+    if not any(arguments.get(name) for name in tool.parts):
+        raise agent_wire.CliError("usage", "a batch names at least one of `creates` and `patches`")
+    made: dict[str, Any] = {}
+    answered = 200
+    key = {"requestId": arguments["requestId"]} if "requestId" in arguments else {}
+    for name, part in tool.parts.items():
+        if not arguments.get(name):
+            continue
+        status, reply = _exchange(base, part, {"requests": arguments[name], **key}, environ)
+        if status >= 400 or not isinstance(reply, dict):
+            return status, _listed(reply, name) | made
+        answered = max(answered, status)
+        made[name] = reply["tasks"]
+    return answered, made
+
+
+def _listed(reply: Any, name: str) -> dict[str, Any]:
+    """The refusal `reply`, its item named by the list the caller sent it in."""
+    error = reply.get("error") if isinstance(reply, dict) else None
+    if not isinstance(error, dict):
+        return {"error": reply}
+    return {**reply, "error": {**error, "message": str(error.get("message")).replace("requests[", f"{name}[")}}
+
+
+def _send_archive(
+    base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]
+) -> tuple[int, Any]:
+    """An edit of `changes.archived`: `/api/v1` archives by DELETE and restores by `:undelete`."""
+    archived = arguments["changes"]["archived"]
+    if (
+        arguments["changes"].keys() != {"archived"}
+        or arguments.keys() & {"comment", "moveTo"}
+        or type(archived) is not bool
+    ):
+        raise agent_wire.CliError("usage", "`changes.archived` is true or false and goes alone, with `reason`")
+    if archived:
+        call = replace(tool, method="DELETE", params={"id": "path", "reason": "query"}, schema={})
+        kept = ("id", "reason")
+    else:
+        call = replace(tool, method="POST", path=f"{tool.path}:undelete", schema={})
+        kept = ("id",)
+    return _exchange(base, call, {name: arguments[name] for name in kept if name in arguments}, environ)
+
+
+def _exchange(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[int, Any]:
+    """One request of `tool` and its answer."""
     timeout = _START_TIMEOUT_S if tool.name == _START else _TIMEOUT_S
     request = api_request(base, tool, arguments, environ)
     response = httpx2.request(

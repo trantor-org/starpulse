@@ -120,7 +120,7 @@ class EmptyPatch(BadRequest):
     code: Literal["empty_patch"] = "empty_patch"
 
     def _message(self) -> str:
-        return 'a patch needs {"base": {...}, "changes": {...}} or a "comment"'
+        return 'a patch needs {"etag": "...", "changes": {...}} or a "comment"'
 
 
 class ReopenWithOthers(BadRequest):
@@ -240,8 +240,8 @@ class MoveRequestRefused(Forbidden):
     def _message(self) -> str:
         return (
             "a session asks only to cut a Planned task, resume a Needs attention one, reopen a Done one or hand a Waiting "
-            "one back to Ready; to park a task on another task, send `dependencies` as the only change, with no `base` "
-            "and no `move_to`, and the task actor moves it to Waiting"
+            "one back to Ready; to park a task on another task, send `dependencies` as the only change, with no `etag` "
+            "and no `moveTo`, and the task actor moves it to Waiting"
         )
 
 

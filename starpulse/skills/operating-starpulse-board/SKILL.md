@@ -8,22 +8,28 @@ description: Operates a StarPulse task board through the starpulse MCP tools, ne
 Read the board with `board_tasks` and `board_task` and write it with one narrow tool per action: `board_comment` adds a comment,
 `board_check` checks or unchecks a criterion with its evidence, `board_park` parks the task on a task or an event,
 `board_answer` relays the operator's answer, `board_freeze` freezes the task or lifts the freeze, `board_ask` asks the
-operator (again, on a Needs attention task you hold, to replace the ask) and `board_withdraw_ask` withdraws that ask; `board_edit` is for any other field. A refused tool call answers its reason. Never edit a task file to change its column: the board's guard decides which moves are legal,
+operator (again, on a Needs attention task you hold, to replace the ask) and `board_withdraw_ask` withdraws that ask; `board_edit` is for any other field. A refused tool call answers its cause and message. Never edit a task file to change its column: the board's guard decides which moves are legal,
 and a hand edit skips it.
+
+A list tool takes one `filter` string and a `pageSize`; while its answer holds a `nextPageToken`, pass that as `pageToken`
+for the next page. A `board_edit` of a field sends back the `etag` `board_task` answered and is refused when the task
+changed since: read it again and resend. `changes.archived` goes alone, with `reason`: true archives, false restores.
+`board_batch` sends `creates` and `patches` as two all-or-nothing requests, so creates stand when a patch is refused; a
+refusal names the one item that was refused.
 
 ## Pick what to work on
 
-1. Call `board_tasks` with `state` set to the column; narrow it with `label`, `assignee` or `milestone`. Each item names
-   its `id`, `title` and `workable`. Take the state ids from `board_machine` of the board machine rather than assuming them.
+1. Call `board_tasks` with `filter` set to `state=<column>`; narrow it with `AND labels:<label>`, `AND assignee=<name>` or
+   `AND milestoneId=<m-N>`. Each item names its `key`, `title` and `workable`. Take the state ids from `board_machine` of the board machine rather than assuming them.
 2. Choose a `workable` task in the column that holds ready work. A task that is not workable waits on a dependency that
    has not completed: read its `dependencies`.
-3. Read the task with `board_task` for its `description`, `criteria` and `rel.pull_requests` before starting.
+3. Read the task with `board_task` for its `description`, `criteria` and `rel.pullRequests` before starting.
 
 Done when you can name the task and why nothing it depends on is open.
 
 ## Explain why a task cannot move
 
-1. Read `GET /api/tasks/PROJ-45/moves` on the StarPulse server (`STARPULSE_URL`); `board_task` does not carry moves.
+1. Read `GET /api/v1/tasks/PROJ-45/moves` on the StarPulse server (`STARPULSE_URL`); `board_task` does not carry moves.
    Each of its `items` is the verdict on a column the task may move to: `{to, allowed, reason, skill}`, with each
    actor's own verdict in `actors`; take the `agent` one where there is one.
 2. For a column with `allowed: false`, report its `reason`. When `skill` is set, follow that skill: it names the step
@@ -39,8 +45,8 @@ Done when you can state, for the column asked about, the reason and the one thin
 1. Read the task's moves, as above, and confirm the target column is `allowed`.
 2. Call `board_edit` with `changes.status` set to the column. A column only an automated actor writes, such as review on a
    board whose task actor moves a delivered PR there, refuses you. A move only the task actor makes is refused naming the
-   request to send instead (`move_to` with a `comment`, or `board_ask`): send that.
-3. Read the answer: an accepted status edit is the move made, and an accepted `move_to` is a request the task actor
+   request to send instead (`moveTo` with a `comment`, or `board_ask`): send that.
+3. Read the answer: an accepted status edit is the move made, and an accepted `moveTo` is a request the task actor
    carries out. A refusal carries the guard's `reason` and `skill`; do the
    skill's step, then move again, and do not retry unchanged.
 

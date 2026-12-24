@@ -143,6 +143,11 @@ Release note: the board seam is gone and `native` is StarPulse's only board. `st
 Release note: the GitHub polling adapter moved from `starpulse.pulls.adapters.outbound.github` to `starpulse.github.adapters.outbound.github`; a consumer that imports the old path must change it.
 Release note: four modules left this list and are no longer public: the GitHub events port, the GitHub events and delivery models, and the views spend response. An adapter or consumer that imports one has no compatibility promise for it.
 
+Release note: the board tools and CLI verbs call `/api/v1`, and a tool takes its fields: a list takes `filter`,
+`pageSize` and `pageToken`; `board_edit` sends the `etag` it read in place of `base`; `move_to` is `moveTo` and
+`request_key` is `requestId`; `changes.archived` goes alone; `board_batch` sends `creates` and `patches` as two
+all-or-nothing requests; a refusal prints its cause and message. A session holding an older tool list lists the tools again.
+
 ## Board types
 
 A task carries an optional `type`, a free string the board gives no meaning: `starpulse` ships no built-in names.

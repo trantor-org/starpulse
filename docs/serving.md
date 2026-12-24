@@ -1643,8 +1643,8 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   `task` delta carries the new number;
 - `settled` keeps the tasks created or settled in the last 24 h, and `milestone_done` (`{milestone: count}`)
   counts every settled completed task by milestone;
-- the clients read `/api/jobs`, `/api/tasks` and the routes above, and a verb that needs a task's description or
-  criteria reads the Detail.
+- the page reads `/api/jobs`, `/api/tasks` and the routes above, the CLI their `/api/v1` forms, and a verb that needs a
+  task's description or criteria reads the Detail.
 
 `GET /api/tasks?archived=true` pages the archived tasks
 newest first from one range of `ix_tasks_archived_on`, and `completeTime` keeps those completed at or after an instant. Task search by meaning is memory-search's (`POST /tasks/search`), not the task list's. A Done task is dated by its `entered` and `created`, never `updated_on`. A cold task has no

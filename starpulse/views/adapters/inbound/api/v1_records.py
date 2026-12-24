@@ -425,11 +425,23 @@ def routes(api: Api) -> list[ApiRoute]:
         *_machine_writes(api),  # first: `{name}:undelete` would else read as a `{name}`
         *_policy_writes(api),
         *writes,
-        _list("/v1/docs", doc_list, "v1_docs", "A page of the docs a filter keeps"),
+        _list(
+            "/v1/docs", doc_list, "v1_docs", "A page of the docs a filter keeps. `filter` takes id, type and archived"
+        ),
         _record("/v1/docs/{id:path}", doc_read, "v1_doc", "A doc by its id or key, an archived one's too"),
-        _list("/v1/milestones", milestone_list, "v1_milestones", "A page of the milestones a filter keeps"),
+        _list(
+            "/v1/milestones",
+            milestone_list,
+            "v1_milestones",
+            "A page of the milestones a filter keeps. `filter` takes id and archived",
+        ),
         _record("/v1/milestones/{id}", milestone_read, "v1_milestone", "A milestone by its id or key"),
-        _list("/v1/machines", machine_list, "v1_machines", "A page of the machines a filter keeps"),
+        _list(
+            "/v1/machines",
+            machine_list,
+            "v1_machines",
+            "A page of the machines a filter keeps. `filter` takes name and archived",
+        ),
         _record("/v1/machines/{name}", machine_read, "v1_machine", "A machine by its name, a retired one too"),
         ReadRoute(
             "/v1/machines/{name}/rows",

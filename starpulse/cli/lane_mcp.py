@@ -2,7 +2,7 @@
 tools of its lane, and the tools its worktree's `starpulse.toml` declares.
 
 A lane's `tools` scope the harness's own tools (`lane_scope`); its exit tools are served here, generated from the lane's
-exits in the policy `/api/machines` serves. A call to any other tool is refused before anything runs, and an exit that
+exits in the policy `/api/v1/machines` serves. A call to any other tool is refused before anything runs, and an exit that
 lands the task in a lane answers with that lane's bound skill. A session on no task is served every board tool and no
 exit. FastMCP owns the protocol; `LaneTools` owns the lane.
 
@@ -131,6 +131,7 @@ class LaneTools:
         declared: Callable[[], Mapping[str, agent_commands.ServedTool]] = dict,
         project: Callable[[], Project] = lambda: Project(),
         api_names: Callable[[], Iterable[str]] = tuple,
+        etag: Callable[[str], str] = lambda lane: "",
     ) -> None:
         self.unread = unread  # the board could not be read, so these tools are a stopgap no caller keeps
         self._task, self._lanes, self._lane_of, self._write, self._skill_text = task, lanes, lane_of, write, skill_text
@@ -140,9 +141,10 @@ class LaneTools:
         )
         self._project = project
         self._api_names = api_names  # every API tool's name, whatever the lane and the caller
+        self._etag = etag  # the held task's `etag` now, refused once it left the lane named
         self._scoping = threading.Lock()  # calls run in threads, and a scope is a read, change and write of one file
         self._keying = threading.Lock()  # a call's key is read, set and cleared by overlapping calls
-        self._unanswered: dict[str, str] = {}  # the `request_key` of each write sent and not answered, by its call
+        self._unanswered: dict[str, str] = {}  # the `requestId` of each write sent and not answered, by its call
 
     def start(self) -> str:
         """Scope the harness's tools to the lane the task is in, and say what the session is told on holding it."""
@@ -151,7 +153,7 @@ class LaneTools:
         if self._task is None:
             return (
                 "This session holds no task: it is served the board's reads and writes, and no lane's exit tools. "
-                "Park a task on another task with `board_edit` of `dependencies` as the only change, no `base` or `move_to`."
+                "Park a task on another task with `board_edit` of `dependencies` as the only change, no `etag` or `moveTo`."
             )
         return self._entered(self._scope())
 
@@ -259,11 +261,13 @@ class LaneTools:
             return f"{name}: {exc}", True, False
         except (OSError, httpx2.HTTPError) as exc:
             landed = "" if tool.method.lower() == "get" else ", so the write may have landed"
-            if "request_key" in sent:
+            if "requestId" in sent:
                 landed += "; send the same call again, it applies once"
             return f"{name}: no answer ({exc}){landed}", True, False
-        if status == 422 and isinstance(body, dict) and body.get("detail"):  # the server's request model refused it
-            return self._invalid(name, body["detail"], name, list(tool.schema.get("properties", {}))), True, False
+        if status == 422 and (
+            faults := agent_wire.refusal_of(body).fields.get("detail")
+        ):  # the request model refused it
+            return self._invalid(name, faults, name, list(tool.schema.get("properties", {}))), True, False
         text = body if isinstance(body, str) else json.dumps(body)
         if status >= 400 or tool.method.lower() == "get" or not (moved := self._lane_of()) or moved == lane:
             return text, status >= 400, False
@@ -271,16 +275,16 @@ class LaneTools:
         return text, False, True
 
     def _api_send(self, tool: ApiTool, sent: dict[str, Any]) -> tuple[int, Any]:
-        """`send`, keyed when `tool` takes a `request_key` and the caller named none."""
-        if not ("request_key" in tool.schema.get("properties", {}) or tool.body) or sent.get("request_key"):
+        """`send`, keyed when `tool` takes a `requestId` and the caller named none."""
+        if not ("requestId" in tool.schema.get("properties", {}) or tool.body) or sent.get("requestId"):
             return self._send(tool, sent)
         return self._keyed(tool.name, sent, lambda: self._send(tool, sent))
 
     def _keyed(self, name: str, sent: dict[str, Any], send: Callable[[], tuple[int, Any]]) -> tuple[int, Any]:
-        """`send` after giving `sent` a `request_key`: the key of the same call still unanswered, else a new one."""
+        """`send` after giving `sent` a `requestId`: the key of the same call still unanswered, else a new one."""
         call = json.dumps([name, sent], sort_keys=True)
         with self._keying:
-            key = sent["request_key"] = self._unanswered.setdefault(call, uuid.uuid4().hex)
+            key = sent["requestId"] = self._unanswered.setdefault(call, uuid.uuid4().hex)
         status, body = send()
         if status < 500:  # a 5xx, a busy 503 among them, says nothing of what an earlier send of the key did
             with self._keying:
@@ -351,15 +355,16 @@ class LaneTools:
             return read, True, False
         # exit tools are listed only for a held task
         try:
-            body = exit_body(tool, cast(str, self._task), lane, read)
+            body = exit_body(tool, cast(str, self._task), read, partial(self._etag, cast(str, lane)))
             status, reply = self._keyed(name, body, lambda: self._write(body))
         except agent_wire.CliError as exc:
             return json.dumps({"ok": False, "reason": str(exc), "skill": ""}), True, False
-        if status != 200:
-            reason = reply.get("error") or f"the server answered {status}"
-            return json.dumps({"ok": False, "reason": reason, "skill": reply.get("skill", "")}), True, False
-        if "move_to" in body:  # the task actor makes the move later, so the lane read now is the one it leaves
-            return f"Asked the task actor to move {self._task} to {body['move_to']}.", False, False
+        if status >= 300:
+            reason = agent_wire.said(reply) or f"the server answered {status}"
+            skill = agent_wire.refusal_of(reply).fields.get("skill", "")
+            return json.dumps({"ok": False, "reason": reason, "skill": skill}), True, False
+        if "moveTo" in body:  # the task actor makes the move later, so the lane read now is the one it leaves
+            return f"Asked the task actor to move {self._task} to {body['moveTo']}.", False, False
         return self._entered(self._scope()), False, True
 
 
@@ -680,9 +685,11 @@ def _same_repository(directory: Path, root: Path) -> bool:
     return bool(origin) and origin == _git(root, "remote", "get-url", "origin")
 
 
-def exit_body(tool: Mapping[str, Any], task: str, lane: str | None, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    """The `PATCH /api/tasks/{id}` body that fires the exit `tool` for `task`, which is in `lane`: a park names what it
-    waits on, a resume asks the task actor for its move, and any other exit names the status it moves from and to."""
+def exit_body(
+    tool: Mapping[str, Any], task: str, arguments: Mapping[str, Any], etag: Callable[[], str]
+) -> dict[str, Any]:
+    """The `PATCH /api/v1/tasks/{id}` body that fires the exit `tool` for `task`: a park names what it waits on, a resume
+    asks the task actor for its move, and any other exit names the status it moves to over the `etag` read now."""
     match tool["name"]:
         case "board_park":
             until = arguments["until"].strip()
@@ -696,9 +703,9 @@ def exit_body(tool: Mapping[str, Any], task: str, lane: str | None, arguments: M
             )
             return {"changes": {**waits, "parkNote": arguments["checkpoint"]}, "comment": arguments["reason"]}
         case "board_resume":
-            return {"move_to": tool["to"], "comment": "Asked to resume."}
+            return {"moveTo": tool["to"], "comment": "Asked to resume."}
         case _:
-            return {"base": {"status": lane or ""}, "changes": {"status": tool["to"]}}
+            return {"etag": etag(), "changes": {"status": tool["to"]}}
 
 
 def _task_ref(task: str, until: str) -> str | None:
@@ -713,7 +720,8 @@ def lane_of(base: str, task: str, cut_off: threading.Event | None = None) -> str
     """The lane the board holds `task` in, archived (a finished one) or not; None when it holds none or cannot be asked,
     which warns and sets `cut_off`, so the next board read tells the session its tools changed."""
     try:
-        items = agent_wire.read_json(base, f"/api/tasks?{urllib.parse.urlencode({'ids': task, 'limit': 1})}")["items"]
+        query = urllib.parse.urlencode({"filter": f"id={task}", "pageSize": 1})
+        items = agent_wire.read_json(base, f"/api/v1/tasks?{query}")["tasks"]
     except agent_wire.CliError as exc:
         logging.getLogger(__name__).warning(
             "the lane of %s could not be read, so its tools are the unworked list: %s", task, exc
@@ -736,7 +744,7 @@ def _skill_text(root: Path, name: str) -> str:
 
 def served_lanes(base: str) -> dict[str, Any]:
     """Each lane's surface, read off the Board machine the server at `base` serves."""
-    _, body = agent_wire.get(base, "/api/machines/board")
+    _, body = agent_wire.get(base, "/api/v1/machines/board")
     return lanes_of(body)
 
 
@@ -813,7 +821,7 @@ def session_tools(
     server = agent_wire.server_url(base, environ)
     root, task = caller.worktree, caller.task
     try:
-        prefix = reads.once("prefix", lambda: agent_wire.read_json(server, "/api/board")["taskPrefix"])
+        prefix = reads.once("prefix", lambda: agent_wire.read_json(server, "/api/v1/board")["taskPrefix"])
     except agent_wire.CliError:
         reads.cut_off.set()
         local = {"board_incident": board_tools.tools(server, environ)["board_incident"]}
@@ -845,13 +853,19 @@ def session_tools(
     def lane_api(lane: str | None) -> list[ApiTool]:
         return built(lane is not None and lanes().get(lane, {}).get("worked", True), task is not None)
 
+    def etag_in(lane: str) -> str:
+        found = agent_wire.get_task(server, cast(str, task)) or {}
+        if found.get("state") != lane:  # the exit was chosen from that lane's tools, so another lane refuses it
+            raise agent_wire.CliError("refused", f"{task} left {lane} before this exit was sent: read it again")
+        return found["etag"]
+
     writer = {"actor": "agent", **writer_of(environ)}
     return LaneTools(
         task,
         lanes,
         lambda: lane_of(server, task, reads.cut_off) if task else None,
         # only an exit tool writes through this, and a session on no task is listed none
-        lambda body: agent_wire.patch(server, f"/api/tasks/{task}", {**body, **writer}),
+        lambda body: agent_wire.patch(server, f"/api/v1/tasks/{task}", {**body, **writer}),
         lambda name: _skill_text(root, name) if root else f"Invoke the skill `{name}`.",
         (lambda allowed: scope(root, allowed)) if root else (lambda allowed: None),
         lane_api,
@@ -860,6 +874,7 @@ def session_tools(
         declared=partial(agent_commands.declared_tools, root, environ) if root else dict,
         project=partial(agent_commands.load_project, root) if root else Project,
         api_names=lambda: (tool.name for tool in built(True, False)),
+        etag=etag_in,
     )
 
 

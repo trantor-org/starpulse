@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from starpulse.cli import agent_wire
 from starpulse.runs.model.config import RunsInstance
 from starpulse.runtime.config import Config, runs_adapter
 
@@ -84,12 +85,12 @@ def _board(board: dict[str, Any], errors: list[str]) -> dict[str, str]:
 
 
 def _ready(status: int, body: Any) -> dict[str, str]:
-    """The `ready` check: the server answered `/api/health` 200, or the components it names as not ready."""
+    """The `ready` check: the server answered `/api/v1/health` 200, or the components it names as not ready."""
     if status == 200:
         return _result("ready", True, "every component ready")
-    components = body.get("components", {}) if isinstance(body, dict) else {}
+    components = agent_wire.refusal_of(body).fields.get("components", {})
     named = [f"{name}: {part['detail']}" for name, part in components.items() if not part["ready"]]
-    return _result("ready", False, "; ".join(named) or f"/api/health answered {status}")
+    return _result("ready", False, "; ".join(named) or f"/api/v1/health answered {status}")
 
 
 def _cue(cue: dict[str, Any], listed: set[str], instances: dict[str, RunsInstance], probes: Probes) -> dict[str, str]:
@@ -145,7 +146,7 @@ def _report(checks: list[dict[str, str]]) -> dict[str, Any]:
 
 
 def contract(snapshot: dict[str, Any], config: Config, probes: Probes) -> dict[str, Any]:
-    """The cue and repository checks alone, as `run_checks` reports them: what `GET /api/doctor` serves."""
+    """The cue and repository checks alone, as `run_checks` reports them: what `GET /api/v1/doctor` serves."""
     return _report(_contract(snapshot, config, probes))
 
 
@@ -160,7 +161,7 @@ def run_checks(
 
     `snapshot` is the server's snapshot, or the reason it could not be read; `config` is the loaded config, or the
     reason it could not be loaded; `server` is the address the snapshot was read from; `ready` is
-    the status and body of its `/api/health`, which the `ready` check judges."""
+    the status and body of its `/api/v1/health`, which the `ready` check judges."""
     checks = [
         _result(
             "config", *((False, config) if isinstance(config, str) else (True, f"{len(config.runs)} runs instances"))

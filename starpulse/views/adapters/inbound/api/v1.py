@@ -414,7 +414,8 @@ def routes(api: Api) -> list[ApiRoute]:
             or_events(task_page, task_changes),
             frozenset(TaskListRequestV1.model_fields) | {"from"},
             op=Op(
-                "A page of the tasks a filter keeps, in the BASIC or FULL view",
+                "A page of the tasks a filter keeps, in the BASIC or FULL view. `filter` takes state, assignee, source, "
+                "milestoneId, id, labels, q, pull, archived, completedOn and archivedOn",
                 BODIES["v1_tasks"],
                 extra=(
                     (
