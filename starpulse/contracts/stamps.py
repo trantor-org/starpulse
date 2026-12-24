@@ -55,6 +55,7 @@ TIME_FIELDS = frozenset(
         "enteredOn",
         "lastTurnAt",
         "lastTurnOn",
+        "mergedOn",
         "openedAt",
         "openedOn",
         "sampledAt",

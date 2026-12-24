@@ -1,8 +1,8 @@
 """The bridge context: a thread of the `contexts` child that publishes the event log to the supervised NATS server and
 keeps each session's consumer on the subjects of the task it holds, applying `subscribe` and `unsubscribe` too, and
 answers for its consumers' lag (`bridge.requests`); what it counts, the messages it published and those a consumer gave
-up on (the server's max-deliveries advisory, subscribed beside the requests), is counted with prometheus_client, which
-`serve`'s Page API serves from its multiprocess files.
+up on (the server's max-deliveries advisory, subscribed beside the requests), is counted with prometheus_client, which the
+`contexts` child serves.
 
 It reads the events stream as the durable reader `bridge`, which acks once per batch: a crash replays at most one batch,
 which the stream's message ids and the idempotent subscriber absorb. A first start begins at the first message the stream

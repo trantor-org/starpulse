@@ -1,22 +1,18 @@
-"""The registries this process counts its `starpulse_*` series in, rendered together for the `/metrics` it serves them on.
+"""The `starpulse_*` series this process serves on its `/metrics`: the registries it counts in and the figures it draws.
 
-A process counts either into the files `serve`'s children share, which the Page API serves
-(`views.adapters.outbound.worker_metrics`), or in its own memory, when it serves its own endpoint: then it was started
-without `SHARED_DIR_ENV`, and `exposition` is what that endpoint answers. Another module's "the process serves its
-counts" means whichever of the two applies."""
+Each process counts in its own memory and serves what it counts, so a counter starts at zero when its process is
+replaced. No `_created` series is served."""
 
-import os
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 
-from prometheus_client import REGISTRY, CollectorRegistry, generate_latest
+from prometheus_client import REGISTRY, CollectorRegistry, disable_created_metrics, generate_latest
 from prometheus_client.registry import Collector
 
-__all__ = ["SHARED_DIR_ENV", "exposition", "registry"]
+__all__ = ["draw", "exposition", "registry"]
 
-#: prometheus_client's `PROMETHEUS_MULTIPROC_DIR`: set, every value this process counts goes to a file there.
-SHARED_DIR_ENV = "PROMETHEUS_MULTIPROC_DIR"
-
+disable_created_metrics()
 _held: dict[str, CollectorRegistry] = {}
+_drawn: dict[str, Callable[[], str]] = {}
 
 
 class _Default(Collector):
@@ -33,10 +29,14 @@ def registry(name: str) -> CollectorRegistry:
     return made
 
 
+def draw(name: str, figures: Callable[[], str]) -> None:
+    """Serve the text `figures` answers, asked at each exposition, in place of what `name` drew before."""
+    _drawn[name] = figures
+
+
 def exposition(skip: Collection[str] = ()) -> str:
-    """The text of every series this process holds but those of the `skip` names; empty while it counts into the shared
-    files, which the Page API serves."""
-    if os.environ.get(SHARED_DIR_ENV):
-        return ""
+    """The text of every series this process counts but those of the `skip` names, and every figure it draws."""
     registries = [_Default(), *(held for name, held in list(_held.items()) if name not in skip)]
-    return "".join(generate_latest(held).decode() for held in registries)  # type: ignore[arg-type]
+    return "".join(
+        [*(generate_latest(held).decode() for held in registries), *(figures() for figures in list(_drawn.values()))]
+    )

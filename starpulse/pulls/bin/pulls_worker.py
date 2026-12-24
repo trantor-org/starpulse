@@ -2,7 +2,7 @@
 
 It is the pull request store's projection from the machine events and the webhook deliveries, the task actor and the
 release of dependents. It reads the config and the history database `serve` does and meets `serve` only in the event log
-(`starpulse.pulls.adapters.inbound.delivery`): it keeps the pull request projection in a key-value bucket and counts the actor's metrics in prometheus_client's multiprocess files, which `serve` serves. `SIGTERM` stops it; `SIGHUP` re-reads the config and, when a Delivery setting changed, rebuilds the
+(`starpulse.pulls.adapters.inbound.delivery`): it keeps the pull request projection in a key-value bucket and counts the actor's metrics, which the intake receiver serves. `SIGTERM` stops it; `SIGHUP` re-reads the config and, when a Delivery setting changed, rebuilds the
 loops in the same process.
 """
 

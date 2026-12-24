@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 from pydantic_core import to_json
 
 from starpulse.board.adapters.native_together import Unmade
-from starpulse.board.model.writes import OPERATOR, handing
+from starpulse.board.model.writes import AGENT, OPERATOR, handing
 from starpulse.contracts.api.dto.errors import Refusal, SkillConflict, Unprocessable
 from starpulse.contracts.api.dto.requests import TaskPatchRequest
 from starpulse.contracts.api.dto.results import Created, Parked
@@ -211,18 +211,20 @@ def _named(writer: str) -> dict[str, str]:
     return {"session": session} | ({"harness": harness} if harness else {})
 
 
-def _archived_edit(writer: str, task: str, onto: Onto, **sent: Any) -> Any:
-    body = _named(writer) | sent
+def _archived_edit(writer: dict[str, str], task: str, onto: Onto, **sent: Any) -> Any:
+    body = writer | sent
     return apply_edit(checked(TaskPatchRequest, lambda: TaskPatchRequest.model_validate(body)), task, onto)
 
 
 def archive_task_v1(writer: str, reason: str | None, task: str, onto: Onto, view: View) -> Answer:
-    """Archive `task`: an agent's archive of one not Done only asks the task actor, and answers 202."""
-    archived = _archived_edit(writer, task, onto, changes={"archived": True}, reason=reason)
+    """Archive `task`: an agent's archive of one not Done only asks the task actor, and answers 202. A DELETE alone
+    also takes the writer `agent`, an agent with no session."""
+    named = {"actor": AGENT} if writer == AGENT else _named(writer)
+    archived = _archived_edit(named, task, onto, changes={"archived": True}, reason=reason)
     return Answer(202 if archived.requested else 200, view(task))
 
 
 def restore_task_v1(writer: str, task: str, onto: Onto, view: View) -> Answer:
     """Return the archived `task` to the board."""
-    _archived_edit(writer, task, onto, changes={"archived": False})
+    _archived_edit(_named(writer), task, onto, changes={"archived": False})
     return Answer(200, view(task))

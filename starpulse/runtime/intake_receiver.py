@@ -220,9 +220,8 @@ def _serve(
 
 
 def _counted() -> str:
-    # what the `pulls` worker counts in its own memory, its intake series aside, which the receiver renders itself
-    own = series.exposition(skip=("intake",))
-    return own and own + process_gauges()
+    # what the `pulls` worker counts, its intake series aside, which the receiver renders itself
+    return series.exposition(skip=("intake",)) + process_gauges()
 
 
 def _producers(config: Any, events: EventLog, machines: Mapping[str, dict]) -> list[ProducerIntake]:

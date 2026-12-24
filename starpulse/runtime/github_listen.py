@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.runtime import launch
-from starpulse.runtime.hold import GITHUB_LISTEN_FD_ENV, count_in_own_memory, hold, watch_supervisor
+from starpulse.runtime.hold import GITHUB_LISTEN_FD_ENV, hold, watch_supervisor
 from starpulse.runtime.listen import handed_socket
 lazy from starpulse.bridge.intake import Intake
 lazy from starpulse.event_log import series
@@ -97,7 +97,6 @@ def _open(config: Any, intake: Intake, listening: Any) -> Receiver:
 
 def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO)
-    count_in_own_memory()  # this child serves what it counts
     parser = argparse.ArgumentParser(
         prog=CHILD, description="Hold GitHub's deliveries in the intake stream for `serve`."
     )

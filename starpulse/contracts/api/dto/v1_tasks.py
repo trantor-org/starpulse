@@ -93,6 +93,7 @@ class TaskCommentV1(_Api):
     at: AwareDatetime
     actor: str
     text: str
+    parkNote: bool = Field(..., description="Whether it is where a park left the work and its next step.")
 
 
 class SessionLinkV1(_Api):
@@ -102,6 +103,11 @@ class SessionLinkV1(_Api):
     harness: Harness
     boundOn: AwareDatetime | None = Field(..., description="Null for a binding that kept no time.")
     replaces: HolderId | None
+    model: str | None = Field(
+        ..., description="The model that did most of its main-thread work; null before its telemetry named one."
+    )
+    effort: str | None = Field(..., description="The effort that model ran at; null when the harness recorded none.")
+    reason: str | None = Field(..., description="Why it started; null for a session the board drove no start of.")
 
 
 class IncidentV1(_Api):

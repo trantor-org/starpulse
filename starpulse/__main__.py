@@ -17,7 +17,7 @@ import sys
 from collections.abc import Callable
 
 lazy from starpulse.cli import agent_cli
-lazy from starpulse.runtime import config_file, hold
+lazy from starpulse.runtime import hold
 
 
 def _lazy(module: str, entry: str = "main") -> Callable[[list[str]], int | None]:
@@ -55,9 +55,6 @@ def main(argv: list[str] | None = None) -> int | None:
     if argv and argv[0] in COMMANDS:
         if argv[0] in ("api", "worker"):
             hold.watch_supervisor()
-            hold.count_in_memory(
-                argv[1:], lambda path: config_file.bridge_settings(config_file.discover(path)).contexts_metrics_port
-            )
         elif argv[0] == "serve" and hold.STACKS_ENV in os.environ:
             hold.log_stacks_after(float(os.environ.pop(hold.STACKS_ENV)))
         return COMMANDS[argv[0]](argv[1:])

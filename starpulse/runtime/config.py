@@ -268,7 +268,7 @@ class Config:
     @property
     def contexts_metrics_address(self) -> tuple[str, int] | None:
         """Where the `contexts` worker serves what it counts: `[bridge] contexts_metrics_port` on the intake receiver's
-        host, else loopback. None while the port is unset, when it counts into the files the Page API serves."""
+        host, else loopback. None while the port is unset, when it serves none."""
         if not self.bridge.contexts_metrics_port:
             return None
         receiver = self.receiver_address

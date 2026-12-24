@@ -286,7 +286,7 @@ _WRITER_PARAMETER: dict[str, Any] = {
     "in": "header",
     "required": False,
     "description": "Who makes the write, `operator` or `<harness>:<session>`, stored as the record's `createdBy` and "
-    "`updatedBy`; a write that sends none is recorded `anonymous`.",
+    "`updatedBy`; a write that sends none is recorded `anonymous`. A task's DELETE also takes `agent`.",
     "schema": {"type": "string"},
 }
 

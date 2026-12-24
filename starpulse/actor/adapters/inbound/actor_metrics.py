@@ -89,7 +89,7 @@ class ActorMetrics:
         #: The last scrape's merged Review and idle holder counts, what they were read at, and until when they hold.
         self.counted: tuple[tuple[int, int, int], float, int, tuple[int, float, int]] | None = None
         counter, histogram = partial(Counter, registry=registry), partial(Histogram, registry=registry)
-        gauge = partial(Gauge, registry=registry, multiprocess_mode="mostrecent")  # one actor: no `pid` label
+        gauge = partial(Gauge, registry=registry)
         self.refusals = counter(REFUSALS_METRIC, "Writes the board refused to the task actor.", ["reason"])
         self.refusals.labels(OTHER_REFUSAL)
         self.latency = histogram(

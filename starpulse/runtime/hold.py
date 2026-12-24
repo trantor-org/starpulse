@@ -4,7 +4,6 @@ A worker `serve` supervises also stops when its stdin pipe from `serve` closes, 
 `watch_supervisor` starts that watch as the process starts, so a worker still starting when `serve` dies ends too.
 """
 
-import argparse
 import gc
 import os
 import signal
@@ -14,8 +13,7 @@ import threading
 import time
 import traceback
 import uuid
-from collections.abc import Callable, Mapping, MutableMapping, Sequence
-from pathlib import Path
+from collections.abc import Callable, Mapping, MutableMapping
 
 from starpulse.event_log.wake import StopEvent
 
@@ -231,29 +229,6 @@ def log_stacks_after(seconds: float) -> None:
     timer.name = "rehearse-stacks"
     timer.daemon = True
     timer.start()
-
-
-def count_in_memory(argv: Sequence[str], metrics_port: Callable[[Path | None], int | None]) -> None:
-    """Take the shared metrics directory from a `contexts` or `pulls` worker that serves its own `/metrics`, as a
-    `[bridge] contexts_metrics_port` says both do. It runs before anything imports prometheus_client, which reads the
-    directory once, and in the child, since the `serve` of a release without the port hands the directory on."""
-    if list(argv[:1]) not in (["contexts"], ["pulls"]) or REHEARSE_ENV in os.environ:
-        return
-    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    parser.add_argument("--config", type=Path)
-    try:
-        port = metrics_port(parser.parse_known_args(argv[1:])[0].config)
-    except OSError, ValueError:
-        return  # the worker's own load reports it
-    if port:
-        count_in_own_memory()
-
-
-def count_in_own_memory() -> None:
-    """Have this process, which serves its own `/metrics`, count in its memory, with no `_created` series, as the shared
-    files serve none. Before anything imports prometheus_client."""
-    os.environ.pop("PROMETHEUS_MULTIPROC_DIR", None)
-    os.environ["PROMETHEUS_DISABLE_CREATED_SERIES"] = "true"
 
 
 def watch_supervisor() -> None:

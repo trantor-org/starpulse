@@ -24,13 +24,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
-from starpulse.event_log import child_cpu, served_tools
+from starpulse.event_log import child_cpu, series, served_tools
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.wake import StopEvent
 from starpulse.runtime.config import Config, rehearsing
 from starpulse.runtime.hold import BOOT_ENV
 from starpulse.runtime.readiness import stamp
+lazy from starpulse.runtime import board_figures
 
 if TYPE_CHECKING:
     from starpulse.history.adapters.outbound.session_ledger import SessionLedger
@@ -173,6 +174,8 @@ def default_starters(
         from starpulse.runtime.wiring import run_adapters
 
         adapters = run_adapters(_Refusing(), config)
+    if config.contexts_metrics_address:
+        series.draw("board", board_figures.figures(config, base, log, shared.peek, history_store))
 
     def board(own: threading.Event) -> Callable[[], None]:
         from starpulse.board.bin import board_worker
@@ -236,7 +239,7 @@ def default_starters(
         )  # the board's feed starts at the first fold
 
     def signal_folds(own: StopEvent) -> Callable[[], None]:
-        # the API serves what these followers count, from the multiprocess files, so their sums stay off its GIL
+        # what these followers count is served by this process's own `/metrics`, so their sums stay off the API's GIL
         from starpulse.history.model.spend import PEER_HOURS
         from starpulse.runtime import buckets
         from starpulse.views.adapters.outbound.board_flow import BoardFlow
@@ -272,7 +275,7 @@ def default_starters(
         return lambda: logger.info("signal-folds: the analytics config is read at start; restart to apply a change")
 
     def flow_aggregates(own: threading.Event) -> Callable[[], None]:
-        # the API serves what this follower counts, from the multiprocess files, so its counting stays off its GIL
+        # what this follower counts is served by this process's own `/metrics`, so its counting stays off the API's GIL
         from starpulse.board.adapters import flow_aggregates as flows
         from starpulse.harness.model.harness import SESSION_MACHINES
         from starpulse.history.model.liveness import work_machines

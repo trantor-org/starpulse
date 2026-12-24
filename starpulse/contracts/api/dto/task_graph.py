@@ -50,6 +50,10 @@ class PullRequestCard(_Api):
         None,
         description="Whether the listed task delivers it, rather than only citing it; null where the read names no task.",
     )
+    mergeSha: Annotated[str | None, WithJsonSchema({"type": ["string", "null"]})] = Field(
+        None, description="The merge commit, null until merged."
+    )
+    mergedOn: AwareDatetime | None = Field(None, description="When it merged, null until merged.")
 
 
 class GraphSessionActivity(_Api):

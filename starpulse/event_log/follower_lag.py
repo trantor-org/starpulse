@@ -3,7 +3,7 @@
 A durable reader (`readers.DURABLE`) acks what it
 handled, so its lag is the age of the oldest entry its consumer has not acked. The holder-idle follower keeps no
 consumer: it marks in the `state` bucket (`kept`) the moment it began to trail and clears the mark when it caught up,
-and the Page API reads the age of the mark. A mark is written on a change only, never per entry.
+and a scrape reads the age of the mark. A mark is written on a change only, never per entry.
 """
 
 import logging
@@ -87,7 +87,7 @@ def metrics_of(
     """`starpulse_follower_lag_seconds{follower}`: seconds the oldest entry each durable reader's consumer has not acked
     has waited, the same of each of `others` (a reader of another stream), and the age of each marked follower's mark;
     0 when caught up. Empty text when a stream or the bucket cannot be read. A family read at the scrape, never a
-    `Gauge`, which multiprocess mode would keep in this process's file."""
+    `Gauge`, which would keep a reader that left the list."""
 
     def read() -> str:
         now = clock()

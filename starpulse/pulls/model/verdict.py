@@ -68,6 +68,8 @@ def card(record: Mapping[str, Any], url: str) -> dict[str, Any]:
         "threads": verdict.unresolved,
         "url": url,
         "delivered": None,
+        "mergeSha": verdict.merge_commit or None,
+        "mergedOn": verdict.merged_at or None,
     }
 
 

@@ -83,21 +83,8 @@ class Services:
     adapters: Adapters | None = None
     #: Seconds a rendered `/metrics` page is served again; 0 renders each scrape.
     scrape_cache_s: float = 0.0
-    #: The series every `serve` process counts with prometheus_client, from its multiprocess files.
-    worker_metrics: Callable[[], str] | None = None
-    alert_owner_metrics: Callable[[], str] | None = None
-    flow_aggregate_metrics: Callable[[], str] | None = None
-    autopilot_metrics: Callable[[], str] | None = None
-    storage_metrics: Callable[[], str] | None = None
-    bridge_metrics: Callable[[], str] | None = None
     #: Whether the app builds its OpenAPI document before it accepts; False leaves it to the first request for it.
     prerenders_document: bool = True
-    follower_lag_metrics: Callable[[], str] | None = None
-    board_flow_metrics: Callable[[], str] | None = None
-    slice_outlier_metrics: Callable[[], str] | None = None
-    child_cpu_metrics: Callable[[], str] | None = None
-    outbox_metrics: Callable[[], str] | None = None
-    intake_metrics: Callable[[], str] | None = None
 
     def harness_config(self) -> Harnesses | None:
         """The harness config `GET /api/harnesses` answers and `/start` checks: the kept one, else the declared one."""

@@ -110,7 +110,7 @@ class Bridge:
     github_listen_port: int | None = None
     """The port of the `github-listen` child that holds GitHub's deliveries through a migrate hold; None starts none."""
     contexts_metrics_port: int | None = None
-    """The port the `contexts` child serves its own series on; None leaves them to the Page API."""
+    """The port the `contexts` child serves its `/metrics` on; None serves none."""
 
 
 def asset_name(system: str, machine: str) -> str:

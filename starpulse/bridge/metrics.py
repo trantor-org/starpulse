@@ -1,7 +1,7 @@
 """The bridge's series: the messages it published and the ones a consumer gave up on, both counted, and the consumers' lag.
 
 The bridge runs in the `contexts` child, which serves the counters (`event_log.series`). The consumers' lag is
-read at each scrape of the Page API's `/metrics`, so the bridge answers it over that request (`bridge.requests`).
+read at each scrape of the `contexts` worker's `/metrics`, so the bridge answers it over that request (`bridge.requests`).
 """
 
 import json

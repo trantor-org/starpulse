@@ -201,10 +201,11 @@ def links(engine: Engine, task: str) -> list[dict[str, Any]]:
 
 
 def links_of(engine: Engine, tasks: Collection[str]) -> dict[str, list[dict[str, Any]]]:
-    """`{session, harness, boundOn, replaces}` of each session bound to each Task UUID in `tasks`, oldest binding first,
-    read in one statement; a Task with none is absent."""
+    """`{session, harness, boundOn, replaces, model, effort, reason}` of each session bound to each Task UUID in `tasks`,
+    oldest binding first, read in one statement; a Task with none is absent."""
     c = session_tasks.c
-    found = select(c.task_id, c.session, c.harness, c.at, c.replaces).where(c.task_id.in_(list(tasks)))
+    ran = (c.model, c.effort, c.reason)
+    found = select(c.task_id, c.session, c.harness, c.at, c.replaces, *ran).where(c.task_id.in_(list(tasks)))
     held: dict[str, list[dict[str, Any]]] = {}
     with connected(engine) as db:
         for row in db.execute(found.order_by(c.at, c.id)):
@@ -213,6 +214,9 @@ def links_of(engine: Engine, tasks: Collection[str]) -> dict[str, list[dict[str,
                 "harness": row.harness,
                 "boundOn": row.at,
                 "replaces": holder_id(row.replaces),
+                "model": row.model,
+                "effort": row.effort,
+                "reason": row.reason,
             }
             held.setdefault(row.task_id, []).append(link)
     return held
