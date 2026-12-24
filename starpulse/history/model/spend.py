@@ -24,8 +24,10 @@ subagent: the harness's own prompt suggestion or session title), still counted i
 A row's `profile` is the `<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded.
 """
 
+from bisect import bisect_left, insort
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
+from copy import copy
 from dataclasses import dataclass
 from itertools import dropwhile, pairwise
 from math import inf, isclose
@@ -41,6 +43,7 @@ __all__ = [
     "OPENED",
     "PEER_HOURS",
     "PHASES",
+    "CellPeers",
     "Weight",
     "phases",
     "task_spend",
@@ -352,56 +355,105 @@ def _lens_seconds(reviews: Iterable[tuple[float, str]]) -> dict[str, float]:
     return dict(found)
 
 
+def _values(phased: list[tuple[str, str, float]]) -> tuple[str, list[tuple[tuple[str, str | None], float]]]:
+    """One task's main profile and what its (phase, profile, wte) rows add to its cell's values: each phase's and the
+    whole task's, each under its profile and under None, every profile mixed."""
+    main = _main_profile((profile, wte) for _, profile, wte in phased)
+    whole = (_WHOLE, main, sum(wte for _, _, wte in phased))
+    return main, [((phase, used), wte) for phase, profile, wte in (*phased, whole) for used in (profile, None)]
+
+
+def _resorted(
+    held: Mapping[tuple[str, str | None], list[float]],
+    removed: list[tuple[tuple[str, str | None], float]],
+    added: list[tuple[tuple[str, str | None], float]],
+) -> dict[tuple[str, str | None], list[float]]:
+    """`held`'s sorted values less `removed` plus `added`, copying only the lists it changes."""
+    changed = {key: list(held.get(key, ())) for key, _ in (*removed, *added)}
+    for key, wte in removed:
+        del changed[key][bisect_left(changed[key], wte)]
+    for key, wte in added:
+        insort(changed[key], wte)
+    return {**held, **changed}
+
+
+class CellPeers(dict[tuple[str, str], tuple[str, float]]):
+    """The `Peers` of one (kind, size) cell, grouped once, so no report over them groups a peer again."""
+
+    def __init__(self, cell: tuple[str, int], peers: Peers) -> None:
+        super().__init__(peers)
+        self.cell = cell
+        spent: dict[str, list[tuple[str, str, float]]] = defaultdict(list)
+        for (task, phase), (profile, wte) in peers.items():
+            spent[task].append((phase, profile, wte))
+        self.added = {task: _values(phased)[1] for task, phased in spent.items()}  # what each peer put in `sorted`
+        found: dict[tuple[str, str | None], list[float]] = defaultdict(list)
+        for entries in self.added.values():
+            for key, wte in entries:
+                found[key].append(wte)
+        self.sorted = {key: sorted(held) for key, held in found.items()}
+
+    def without(self, tasks: Collection[str]) -> CellPeers:
+        """These peers less `tasks`, grouping none again."""
+        rest = copy(self)
+        for task in tasks:
+            for phase in PHASES:
+                rest.pop((task, phase), None)
+        rest.added = {task: entries for task, entries in self.added.items() if task not in tasks}
+        rest.sorted = _resorted(self.sorted, [entry for task in tasks for entry in self.added.get(task, ())], [])
+        return rest
+
+
+def _by_cell(peers: Peers, tasks: Mapping[str, Mapping[str, Any]], read: set) -> dict[tuple[str, int], CellPeers]:
+    """`peers` not yet grouped, as the `CellPeers` of each cell in `read`."""
+    found: dict[tuple[str, int], dict[tuple[str, str], tuple[str, float]]] = defaultdict(dict)
+    for key, value in peers.items():
+        if (cell := cell_of(tasks, key[0])) and cell in read:
+            found[cell][key] = value
+    return {cell: CellPeers(cell, held) for cell, held in found.items()}
+
+
+def _cell_values(
+    peers: CellPeers | None, asked: Mapping[str, list], cell: tuple[str, int], cells: Mapping[str, Any]
+) -> Mapping[tuple[str, str | None], list[float]]:
+    """The values `cell`'s medians are taken from: its `peers`', with each `asked` task counted once, by the rows it
+    was asked with, in its own cell."""
+    removed = [entry for task in asked for entry in (peers.added.get(task, ()) if peers else ())]
+    added = [entry for task, entries in asked.items() if cells[task] == cell for entry in entries]
+    return _resorted(peers.sorted if peers else {}, removed, added)
+
+
 def task_spend(
     rows: dict[tuple[str, str], dict[str, Any]], tasks: Mapping[str, Mapping[str, Any]], others: Peers
 ) -> list[dict[str, Any]]:
     """The spend report of `rows`, each (task, phase) to its `phases` row: each row with its task's cell,
     total, norm and flag, by task then phase; the norms are drawn over `rows` and the `others` of tasks `rows` does
     not hold."""
+    spent: dict[str, list[tuple[str, str, float]]] = defaultdict(list)
     total: dict[str, float] = defaultdict(float)
-    for (task, _), row in rows.items():
-        total[task] += row["wte"]
-    cells = {task: cell_of(tasks, task) or (None, None) for task in total}
-    read = {cell for cell in cells.values() if cell[0]}  # only these cells' norms are read, so no other peer is grouped
-    own: dict[tuple[Any, str, str], list[float]] = defaultdict(list)
-    mixed: dict[tuple[Any, str], list[float]] = defaultdict(list)
-    spent: dict[str, list[tuple[str, float]]] = defaultdict(list)  # each read task's (profile, wte) per phase
     for (task, phase), row in rows.items():
-        if (cell := cells[task]) in read:
-            own[(cell, phase, row["profile"])].append(row["wte"])
-            mixed[(cell, phase)].append(row["wte"])
-            spent[task].append((row["profile"], row["wte"]))
-    read_phases = {phase for _, phase in rows}
-    for (task, phase), (profile, wte) in others.items():
-        if task not in total:
-            if task not in cells:
-                cells[task] = cell_of(tasks, task) or (None, None)
-            if (cell := cells[task]) in read:
-                spent[task].append((profile, wte))
-                if phase in read_phases:
-                    own[(cell, phase, profile)].append(wte)
-                    mixed[(cell, phase)].append(wte)
-    main = {task: _main_profile(phased) for task, phased in spent.items()}
-    for task, phased in spent.items():
-        whole = sum(wte for _, wte in phased)
-        own[(cells[task], _WHOLE, main[task])].append(whole)
-        mixed[(cells[task], _WHOLE)].append(whole)
+        spent[task].append((phase, row["profile"], row["wte"]))
+        total[task] += row["wte"]
+    cells = {task: cell_of(tasks, task) for task in total}
+    read = {cell for cell in cells.values() if cell}  # only these cells' norms are read, so no other peer is grouped
+    grouped = {others.cell: others} if isinstance(others, CellPeers) else _by_cell(others, tasks, read)
+    mine = {task: _values(phased) for task, phased in spent.items()}
+    entries = {task: added for task, (_, added) in mine.items()}
+    norms = {cell: _cell_values(grouped.get(cell), entries, cell, cells) for cell in read}
 
     def in_cell(cell: tuple[str, int] | None, phase: str, profile: str) -> tuple[float | None, str | None]:
         if cell is None:
             return None, None
-        for values, used in ((own[(cell, phase, profile)], profile), (mixed[(cell, phase)], "mixed")):
+        for key, used in ((profile, profile), (None, "mixed")):
+            values = norms[cell].get((phase, key), ())
             if len(values) >= MIN_N:
                 return median(values), used
         return None, None
 
-    def norm_of(task: str, phase: str) -> tuple[float | None, str | None]:
-        return in_cell(cell_of(tasks, task), phase, rows[(task, phase)]["profile"])
-
     def why_none(task: str) -> str:
-        return "no kind or size" if cells[task][0] is None else f"under {MIN_N} peers in kind × size"
+        return "no kind or size" if cells[task] is None else f"under {MIN_N} peers in kind × size"
 
-    norm = {key: norm_of(*key) for key in rows}
+    norm = {(task, phase): in_cell(cells[task], phase, row["profile"]) for (task, phase), row in rows.items()}
     phase_norms: dict[str, list[float | None]] = defaultdict(list)
     for (task, _), (value, _) in norm.items():
         phase_norms[task].append(value)
@@ -409,7 +461,7 @@ def task_spend(
 
     def norm_of_task(task: str, norms: list[float | None]) -> float | None:
         if task not in reached:
-            return in_cell(cell_of(tasks, task), _WHOLE, main.get(task, ""))[0]
+            return in_cell(cells[task], _WHOLE, mine[task][0])[0]
         return None if None in norms else sum(n for n in norms if n is not None)
 
     task_norm = {task: norm_of_task(task, norms) for task, norms in phase_norms.items()}
@@ -418,8 +470,8 @@ def task_spend(
             "task": task,
             "phase": phase,
             **{name: value for name, value in row.items() if name != "profile"},
-            "kind": cells[task][0],
-            "size": cells[task][1],
+            "kind": (cells[task] or (None, None))[0],
+            "size": (cells[task] or (None, None))[1],
             "task_wte": total[task],
             "norm_wte": task_norm[task],
             "above_norm": task_norm[task] is not None and total[task] > FLAG_RATIO * task_norm[task],
