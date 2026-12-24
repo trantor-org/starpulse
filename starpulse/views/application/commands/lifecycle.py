@@ -34,8 +34,6 @@ from starpulse.contracts.api.dto.errors import (
     SelfWait,
     UnknownDependency,
     WaitCycle,
-    WaitsOnMilestone,
-    WaitsOnOpen,
 )
 from starpulse.contracts.api.dto.results import Parked
 from starpulse.contracts.operator_ask import OperatorAsk, render
@@ -114,28 +112,24 @@ def _wait_on_tasks(feed: BoardFeed, task: str, current: dict[str, Any], ids: Any
 
 
 def _past_milestone(feed: BoardFeed, task: str, current: Mapping[str, Any], state: str | None) -> dict[str, Any]:
-    """The part of a wait on tasks that drops the milestone wait `task` is past; one that still holds it refuses."""
-    if milestone := _holding_milestone(feed, task, current, state):
-        raise WaitsOnMilestone(task=task, milestone=milestone).refused()
-    return {start_criteria.DROP_WAITS: [start_criteria.MILESTONE]}
-
-
-def _holding_milestone(feed: BoardFeed, task: str, current: Mapping[str, Any], state: str | None) -> str | None:
-    """The milestone whose wait still holds `task` in `state`, or None. A Waiting task's does, and a Needs attention
-    one's while the milestone has another unfinished task, as an unmet wait can send a task there. A met one holds
-    nothing."""
+    """The part of a new wait that drops the milestone wait `task` is past; one that still blocks it stays beside it. A
+    Waiting task's does, and a Needs attention one's while the milestone has another unfinished task, as an unmet wait
+    can send a task there."""
     held = start_criteria.waits(current.get("startCriteria") or [])
     milestone = next((each["subject"] for each in held if each["kind"] == start_criteria.MILESTONE), None)
     roles = feed.roles
-    if milestone is None or state == roles.waiting:
-        return milestone
+    drops = {start_criteria.DROP_WAITS: [start_criteria.MILESTONE]}
+    if milestone is None:
+        return drops
+    if state == roles.waiting:
+        return {}
     unfinished = state == roles.attention and any(
         other["milestone"].casefold() == milestone.casefold()
         and other["id"].casefold() != task.casefold()
         and other["state"] not in (roles.done, roles.final)
         for other in feed.open_tasks(("milestone",))
     )
-    return milestone if unfinished else None
+    return {} if unfinished else drops
 
 
 def _named_waits(ids: list[str]) -> tuple[list[str], list[str]]:
@@ -215,7 +209,7 @@ def block_tasks(
         return (
             _past_milestone(feed, name, current, state)
             | {"dependencies": list(dict.fromkeys([*current["dependencies"], task]))}
-            | _waiting_on_task(current)
+            | _waiting_on_task(current, blocked=state == feed.roles.waiting)
         )
 
     for name in dict.fromkeys(blocks):
@@ -239,7 +233,7 @@ def _open_criterion(feed: BoardFeed, need: str) -> None:
         raise CriterionChecked(task=name, number=number).refused()
 
 
-def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: list[StartCriterion]) -> dict[str, Any]:
+def _wait_on_events(feed: BoardFeed, found: list[StartCriterion]) -> dict[str, Any]:
     """The edit that makes the task wait for the first of the `found` event criteria, which replace those it waits on.
 
     A subject is `starpulse.<board>.<alert|deploy|job>.<name>.<event>` or a pull request's `.pr.<n>.merged` and
@@ -257,19 +251,14 @@ def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: 
     )
     if silent := next(filter(None, refusals), None):
         raise NeverFires(reason=str(silent)).refused()
-    finished = set(feed.finished(current["dependencies"]))
-    if open_ := [name for name in current["dependencies"] if name not in finished]:
-        raise WaitsOnOpen(task=task, waits=open_).refused()
-    return {
-        "startCriteria": found,
-        **({"dependencies": []} if current["dependencies"] else {}),  # finished dependencies gate nothing
-    }
+    return {"startCriteria": found}
 
 
-def _waiting_on_task(current: dict[str, Any], *, keeps_ask: bool = False) -> dict[str, Any]:
-    """The edit a task makes when it parks on a task: its question is moot and its Start Criteria field clears, unless
-    `keeps_ask`: the question stays for the task actor to ask again once the task finishes."""
-    return ({"startCriteria": []} if current.get("startCriteria") else {}) | (
+def _waiting_on_task(current: dict[str, Any], *, blocked: bool, keeps_ask: bool = False) -> dict[str, Any]:
+    """The edit a task makes when it parks on a task: its question is moot, unless `keeps_ask`, which leaves it for the
+    task actor to ask again once the task finishes, and the event waits it is past clear. A `blocked` task, one in
+    Waiting, is past none: they stay beside the new wait."""
+    return ({"startCriteria": []} if current.get("startCriteria") and not blocked else {}) | (
         {} if keeps_ask else _without_reason(current)
     )
 
@@ -449,16 +438,14 @@ def park_task(
     plans = {
         "untilTask": lambda current: (
             _wait_on_tasks(feed, task, current, value, state)
-            | _waiting_on_task(current, keeps_ask=state == roles.attention and _awaits_board_fix(feed, current, value))
+            | _waiting_on_task(
+                current,
+                blocked=state == roles.waiting,
+                keeps_ask=state == roles.attention and _awaits_board_fix(feed, current, value),
+            )
         ),
         "until": lambda current: (
-            _without_reason(current)
-            | _wait_on_events(feed, task, current, value)
-            | (
-                {}
-                if _holding_milestone(feed, task, current, state)
-                else {start_criteria.DROP_WAITS: [start_criteria.MILESTONE]}
-            )
+            _without_reason(current) | _wait_on_events(feed, value) | _past_milestone(feed, task, current, state)
         ),
         "operator": lambda current: _operators_ask(current, value),
     }

@@ -26,6 +26,7 @@ from starpulse.event_log.store.machine_registry import active_versions
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion
 from starpulse.views.application.queries.list_filter import list_filter, matches, scoped
 from starpulse.views.application.queries.page_tokens import NAMED, NUMBERED, following_of, page_place, page_token
+from starpulse.views.model.etags import doc_etag, milestone_etag
 from starpulse.views.model.identity import served
 from starpulse.views.model.machine_ledger import machine_ledger
 from starpulse.views.model.machine_shape import held_machines, machine_row
@@ -51,7 +52,12 @@ def doc_view(record: Mapping[str, Any], view: str) -> DocSummaryV1:
     """`record` as the board reads a doc, in `view`."""
     stamps = {"createdOn": _stamped(record["created_date"]), "updatedOn": _stamped(record["updated_date"])}
     model = DocRecordV1 if view == "FULL" else DocSummaryV1
-    return model.model_validate(served(record) | stamps)
+    return model.model_validate(served(record) | stamps | {"etag": doc_etag(record)})
+
+
+def milestone_view(record: Mapping[str, Any]) -> MilestoneV1:
+    """`record` as the board reads a milestone, which both views hold."""
+    return MilestoneV1.model_validate(served(record) | {"etag": milestone_etag(record)})
 
 
 def _stamped(written: str) -> datetime | None:
@@ -82,7 +88,7 @@ def list_docs(asked: RecordsRequestV1, board: NativeBoard) -> DocsV1:
 
 def list_milestones(asked: RecordsRequestV1, board: NativeBoard) -> MilestonesV1:
     records, token, total = _numbered(board.milestones_page, "milestones", asked)
-    found = [MilestoneV1.model_validate(served(record)) for record in records]
+    found = [milestone_view(record) for record in records]
     return MilestonesV1(milestones=found, nextPageToken=token, totalSize=total)
 
 

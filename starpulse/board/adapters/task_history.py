@@ -777,7 +777,7 @@ class TaskHistory:
                 )
                 for n, event in enumerate(new, 1)
             ]
-            child_fields = ("criteria", "dependencies", "dependency_kinds", "dependency_needs")
+            child_fields = ("criteria", "dependencies", "dependency_kinds", "dependency_needs", "start_criteria")
             children = deepcopy([row[name] for name in child_fields])
             folding: dict[str, tuple[Row | None, int]] = {uuid: ({**row, "comments": []}, seq)}
             fold_into(appended, folding, lambda _: (None, 0), states=state_index(db, TASK_MACHINE))

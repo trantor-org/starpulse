@@ -32,11 +32,7 @@ pub(crate) struct Waits {
 
 impl Waits {
     /// Why the store as it stands refuses these waits of the task `key`, as `{refused, ...}`; none while it takes them.
-    pub(crate) fn refusal(
-        &self,
-        db: &Connection,
-        (key, uuid): (&str, &str),
-    ) -> rusqlite::Result<Option<Value>> {
+    pub(crate) fn refusal(&self, db: &Connection, key: &str) -> rusqlite::Result<Option<Value>> {
         for name in &self.tasks {
             if let Err(code) = open(held(db, name)?) {
                 return Ok(Some(json!({ "refused": code, "task": name })));
@@ -56,14 +52,6 @@ impl Waits {
         for subject in &self.events {
             if let Some(reason) = never_fires(db, subject)? {
                 return Ok(Some(json!({ "refused": "never_fires", "reason": reason })));
-            }
-        }
-        if !self.events.is_empty() {
-            let open = open_dependencies(db, uuid)?;
-            if !open.is_empty() {
-                return Ok(Some(
-                    json!({ "refused": "waits_on_open", "task": key, "waits": open }),
-                ));
             }
         }
         let unknown = unknown(db, &self.depends)?;
@@ -99,16 +87,6 @@ fn open_criterion(db: &Connection, need: &str) -> rusqlite::Result<Option<Value>
     Ok(Some(
         json!({ "refused": code, "task": name, "number": number }),
     ))
-}
-
-/// The tasks the task `uuid` still waits on.
-fn open_dependencies(db: &Connection, uuid: &str) -> rusqlite::Result<Vec<String>> {
-    db.prepare_cached(
-        "SELECT target.\"key\" FROM task_dependencies d JOIN tasks target ON target.id = d.depends_on_task_id \
-         WHERE d.task_id = ?1 AND NOT d.done ORDER BY d.n",
-    )?
-    .query_map([uuid], |row| row.get(0))?
-    .collect()
 }
 
 /// `value` as one subject token.

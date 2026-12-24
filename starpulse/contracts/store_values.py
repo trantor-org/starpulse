@@ -4,6 +4,7 @@ from enum import StrEnum
 from typing import Literal
 
 __all__ = [
+    "ENTRY_WAITS",
     "CriterionKind",
     "Effort",
     "Harness",
@@ -21,6 +22,8 @@ PolicyEnd = Literal["from", "to"]
 #: What a link says of a pull request; `holds` is written only by the task actor, so a session's ask names the other two.
 LinkRole = Literal["delivers", "cites", "holds"]
 CriterionKind = Literal["ac", "dod"]
+#: The Start Criteria kinds a Waiting task waits on, each held as a row of `task_waits`.
+ENTRY_WAITS = ("event", "milestone")
 PullState = Literal["OPEN", "MERGED", "CLOSED"]
 #: Every status a run or a step reports: an adapter maps its engine's states onto these and may keep the engine's own in `raw`.
 RunStatus = Literal["not_started", "queued", "running", "succeeded", "failed", "aborted", "skipped"]

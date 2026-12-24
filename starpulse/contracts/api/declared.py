@@ -157,6 +157,7 @@ BODIES: dict[str, Any] = {
     "v1_task_spend": TaskSpendV1,
     "v1_docs": DocsV1,
     "v1_doc": DocRecordV1 | DocSummaryV1,
+    "v1_doc_written": DocSummaryV1,
     "v1_milestones": MilestonesV1,
     "v1_milestone": MilestoneV1,
     "v1_machines": MachinesV1,

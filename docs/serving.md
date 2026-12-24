@@ -394,7 +394,8 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 `GET /api/v1/machines/{name}/rows`, `POST /api/v1/tasks`, `PATCH /api/v1/tasks/{id}`, `POST /api/v1/tasks:batchCreate` and
 `:batchUpdate`, `/api/v1/harnesses`, `/api/v1/admin`
 and `/api/v1/admin/adapters/{name}`, `DELETE /api/v1/tasks/{id}`, and `POST /api/v1/incidents` and
-`/api/v1/tasks/{id}:start`, `:restart` and `:undelete`; the other resources are under `/api` only. It follows
+`/api/v1/tasks/{id}:start`, `:restart` and `:undelete`, and the create, edit, archive and restore of a doc and a
+milestone; the other resources are under `/api` only. It follows
 [Google's AIPs](https://google.aip.dev/), with named exceptions. Where it differs from the unversioned route:
 
 - `board` answers `{taskPrefix, roles}`, with no `views`.
@@ -464,6 +465,12 @@ and `/api/v1/admin/adapters/{name}`, `DELETE /api/v1/tasks/{id}`, and `POST /api
   `X-StarPulse-Writer` header (`operator` or `<harness>:<session>`), and like every write they say
   `Content-Type: application/json`. An agent's DELETE of a task that is not Done needs its `reason`, asks the task actor
   and answers 202; a DELETE with no header is anonymous and archives at once.
+- `POST /api/v1/docs` and `/api/v1/milestones` create one and answer 201 with its `BASIC` view; a doc's retry key is
+  `requestId`, and a milestone's create has none. `PATCH` on one takes `{etag, fields}` (a doc's `title`, `type`, `body`
+  and `folder`; a milestone's `title`, `outcome`, `adrs` and `retro`) and answers 409 for a stale `etag` or an archived
+  record. `DELETE` archives it, taking a `reason` it does not keep, and `:undelete` restores it: a doc to the folder it
+  was archived from, a milestone with its specs. They name the writer in `X-StarPulse-Writer`, and a request with no body still
+  says `Content-Type: application/json`.
 
 A refusal under `/api/v1`, the router's 404 and 405 included, is AIP-193's:
 `{error: {code, status, message, details: [{reason, metadata}]}}`. `code` is the HTTP status, `status` its `google.rpc.Code` name,
@@ -521,8 +528,11 @@ only record. The `EventStore` name stays because the board still speaks in Event
   `SeedCleared` that cleared it once one did; the task's entry to Done again empties it). The task record serves it as `seed`.
 - `state_times` holds the closed time the task spent in each state, `{seconds, stays}` by state key, a stay's length added
   when the task leaves the state (`import-history` totals it again from the machine events); `completed_on` is when it reached a done state, kept once archived from there and null
-  again once reopened; `task_dependencies.done` is whether the task waited on is archived or done, restated by a save of
-  either end.
+  again once reopened; a dependency's `task_waits.met` is whether the task waited on is archived or done, restated by a
+  save of either end.
+- Everything a task waits on is one list, `task_waits`: a row per dependency and per `event` or `milestone` Start
+  Criteria entry, each with `met`. `tasks.start_criteria` holds the entries that are no wait, and every read puts the
+  waits back at their places, so the API serves `dependencies` and `startCriteria` whole.
 - `EventStore.row(kind, id)` reads the row as stored and `head(kind, id)` its version. `StoredEvent.position` is the
   row's `seq`, the global, increasing position of the last Event folded onto it.
 - Event-log pruning never touches these tables.
@@ -1431,7 +1441,7 @@ write, a dependency change, a store save, a merged pin bump, or a machine event 
 <reason>`, a task waiting on a dependency nothing will finish, a task the board does not hold. A flag is not repeated while it is the task's latest flag, across restarts too. A task in
 any other lane, Needs attention included, is not read.
 
-A park that names `TASK-X#K` records the criterion the dependent needs as a `task_criterion_waits` row beside the
+A park that names `TASK-X#K` records the criterion the dependent needs as a `task_wait_criteria` row beside the
 dependency, naming the criterion by its `id`: the wait follows that criterion through edits, and a read shows it with the
 number it has now (`dependencyNeeds`). A removed criterion takes its dependency's waits with it, so the dependency waits
 on the whole task again. A dependee's state change or

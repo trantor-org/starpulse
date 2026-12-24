@@ -14,7 +14,8 @@ use serde_json::{Map, Value, json};
 
 use crate::board::{self, Stored};
 use crate::create::{
-    DOCUMENTS, NUMBERS, TEXTS, add_comment, child_rows, mark_done, newest, raise, state_of, texts,
+    DOCUMENTS, NUMBERS, TEXTS, add_comment, child_rows, document, mark_done, newest, raise,
+    save_entry_waits, state_of, texts,
 };
 use crate::event_log::EventLog;
 use crate::guard::{Config, Rules, Task};
@@ -22,7 +23,7 @@ use crate::loaded::{Cache, loaded};
 use crate::refusal::Invalid;
 use crate::task_write::now;
 use crate::waits::Waits;
-use starpulse_engine::{Stop, to_text};
+use starpulse_engine::Stop;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,7 +103,7 @@ impl SaveTask {
         }
         let uuid = board::found(transaction, &self.task)?
             .ok_or_else(|| Stop::Malformed(format!("{} is not on the board", self.task)))?;
-        if let Some(refusal) = self.waits.refusal(transaction, (&self.task, &uuid))? {
+        if let Some(refusal) = self.waits.refusal(transaction, &self.task)? {
             return Ok(refusal);
         }
         let warnings = match &self.after {
@@ -234,8 +235,7 @@ impl SaveTask {
             columns.push((name, held.map_or(Sql::Null, Sql::Integer)));
         }
         for name in DOCUMENTS {
-            let held = self.row.get(name).unwrap_or(&Value::Null);
-            columns.push((name, Sql::Text(to_text(held))));
+            columns.push((name, Sql::Text(document(&self.row, name))));
         }
         let set: Vec<String> = columns
             .iter()
@@ -251,7 +251,7 @@ impl SaveTask {
         Ok(())
     }
 
-    /// Make the task's criteria and dependency rows the ones its row lists.
+    /// Make the task's criteria and wait rows the ones its row lists.
     fn save_children(&self, db: &Transaction, uuid: &str) -> Result<(), Stop> {
         let listed = |name: &str| self.row.get(name).and_then(Value::as_array);
         let marks = self.row.get("dependency_kinds").and_then(Value::as_object);
@@ -265,6 +265,8 @@ impl SaveTask {
             ),
             marks.unwrap_or(&Map::new()),
         )?;
+        let criteria = self.row.get("start_criteria").unwrap_or(&Value::Null);
+        save_entry_waits(db, uuid, criteria)?;
         Ok(())
     }
 

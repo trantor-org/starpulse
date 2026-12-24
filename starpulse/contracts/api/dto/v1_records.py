@@ -1,10 +1,10 @@
 """Docs, milestones, machines, policies, jobs and machine rows as `/api/v1` answers them: camelCase names, a time ending
 in `On`, and each list's records under the resource's name."""
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 from uuid import UUID
 
-from pydantic import AliasChoices, AwareDatetime, ConfigDict, Field, JsonValue, StrictBool
+from pydantic import AliasChoices, AwareDatetime, ConfigDict, Field, JsonValue, StrictBool, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.adapters import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
@@ -36,10 +36,15 @@ from starpulse.contracts.api.dto.policy_definition import (
     TransitionHook,
     WriteHook,
 )
+from starpulse.contracts.api.dto.requests import DocDetails, DocEdits, MilestoneEdits, no_null
 from starpulse.contracts.api.dto.task_detail import DetailMachineTask
 from starpulse.contracts.api.dto.v1_tasks import View
 from starpulse.contracts.classification import Kind
 from starpulse.contracts.task_events import StartCriteria
+
+
+def _etag() -> Any:
+    return Field("", description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
 
 
 class DocSummaryV1(_Api):
@@ -55,6 +60,7 @@ class DocSummaryV1(_Api):
     path: str
     taskId: UUID | None = Field(None, description="The id of the task that owns the doc, null for a milestone's doc.")
     milestoneId: UUID | None = Field(None, description="The id of the milestone that owns it, null for a task's doc.")
+    etag: str = _etag()
 
 
 class DocRecordV1(DocSummaryV1):
@@ -77,6 +83,36 @@ class MilestoneV1(_Api):
     description: str
     done: int = Field(0, json_schema_extra={"readOnly": True})
     total: int = Field(0, json_schema_extra={"readOnly": True})
+    etag: str = _etag()
+
+
+class DocCreateRequestV1(DocDetails):
+    """`POST /api/v1/docs`: file a doc owned by one task (`task`, `TASK-N`) or one milestone (`milestone`, `m-N`)."""
+
+    requestId: str | None = Field(
+        None,
+        min_length=1,
+        max_length=128,
+        description="The client's key for this send: a create sent again with it answers the first send's doc.",
+    )
+
+
+class _PatchV1[Fields: _Request](_Request):
+    etag: str = Field(description="The etag the caller read; 409 ABORTED when the record changed since.")
+    fields: Fields
+
+    @model_validator(mode="after")  # noqa: V105 -- pydantic runs it
+    def _names_no_null(self) -> Self:
+        no_null(self.fields)
+        return self
+
+
+class DocPatchRequestV1(_PatchV1[DocEdits]):
+    """`PATCH /api/v1/docs/{id}`: write the `fields` named, over the `etag` read."""
+
+
+class MilestonePatchRequestV1(_PatchV1[MilestoneEdits]):
+    """`PATCH /api/v1/milestones/{id}`: write the `fields` named, over the `etag` read."""
 
 
 class ClosePullRequestsActionV1(ClosePullRequestsAction):

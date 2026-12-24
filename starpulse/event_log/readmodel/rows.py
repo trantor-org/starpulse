@@ -14,12 +14,13 @@ from sqlalchemy import Connection, Table, bindparam, delete, func, insert, or_, 
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.sql import Insert
 
+from starpulse.contracts.store_values import ENTRY_WAITS
 from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import criterion_rows, task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
-from starpulse.event_log.readmodel.queries import dependency_keys, dependency_marks, dependency_needs
-from starpulse.event_log.readmodel.tables import PLAIN_KIND, comments, criteria, dependencies, tasks
+from starpulse.event_log.readmodel.queries import dependency_keys, dependency_marks, dependency_needs, start_criteria
+from starpulse.event_log.readmodel.tables import PLAIN_KIND, comments, criteria, task_waits, tasks
 from starpulse.event_log.readmodel.upsert import upsert_changed
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.event_store import UUID
@@ -40,10 +41,13 @@ _RAISE = (
     "ON CONFLICT (prefix) DO UPDATE SET last_number = max(last_number, excluded.last_number)"
 )
 _ID = f'"{tasks.name}"."id"'
+_CRITERIA_COLUMN = f'"{tasks.name}"."start_criteria"'
 _CREATION = select(tasks.c.created_on, tasks.c.created_by).where(tasks.c.id == bindparam("task"))
+#: The Start Criteria kinds that are waits, each entry of one stored in `task_waits` and not in `tasks.start_criteria`.
 #: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`). The frozen `comments` column is
 #: never read: a Task's comments come from their own table. A milestone is stored as an id and read as the key the Task
-#: model holds, empty when the Task names none; its dependencies as the JSON list of their keys, and their marks.
+#: model holds, empty when the Task names none; its dependencies as the JSON list of their keys, and their marks; its
+#: Start Criteria with their waits put back.
 _HOLDS = f'EXISTS (SELECT 1 FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."state_id" AND "role" = \'{{}}\')'
 #: Whether the Task is archived, as `fold` derives it: it holds a final state, or, on a Board that declares none, it has an
 #: archive time and is not Done.
@@ -53,7 +57,9 @@ ARCHIVED_SQL = (
     f" WHERE m.\"name\" = '{TASK_MACHINE}' AND s.\"role\" = 'final')))"
 )
 _COLUMNS = (
-    f'{fixed_sql.columns(tasks, "comments", "milestone_id")}, coalesce((SELECT "key" FROM "{milestones.name}"'
+    f"{fixed_sql.columns(tasks, 'comments', 'milestone_id', 'start_criteria')}, "
+    f'{start_criteria(_ID, _CRITERIA_COLUMN)} AS "start_criteria", '
+    f'coalesce((SELECT "key" FROM "{milestones.name}"'
     f' WHERE "id" = "{tasks.name}"."milestone_id"), \'\') AS "milestone", '
     f'{dependency_keys(_ID)} AS "dependencies", {dependency_marks(_ID)} AS "dependency_kinds", '
     f'{dependency_needs(_ID)} AS "dependency_needs"'
@@ -97,15 +103,20 @@ _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindp
 #: folded under the key before its Task gave a UUID is replaced by the row under that UUID.
 _OLD = select(tasks.c.uuid).where(tasks.c.id == bindparam("key"), tasks.c.uuid != bindparam("uuid"))
 _DROP_OLD_CRITERIA = delete(criteria).where(criteria.c.task_id.in_(_OLD))
-_DROP_OLD_DEPENDENCIES = delete(dependencies).where(dependencies.c.task_id.in_(_OLD))
+_DROP_OLD_WAITS = delete(task_waits).where(task_waits.c.task_id.in_(_OLD))
+_DROP_ENTRY_WAITS = delete(task_waits).where(
+    task_waits.c.task_id == bindparam("task"), task_waits.c.depends_on_task_id.is_(None)
+)
+_INSERT_WAITS = insert(task_waits)
 _KEEP_OLD_COMMENTS = update(comments).values(task_id=bindparam("uuid")).where(comments.c.task_id.in_(_OLD))
 _DROP_OLD_COMMENTS = delete(comments).where(comments.c.task_id.in_(_OLD))
-#: Restates `done` on every dependency row with an end among the bound `tasks`: whether the Task it waits on is archived
+#: Restates `met` on every dependency row with an end among the bound `tasks`: whether the Task it waits on is archived
 #: or in a done state. Only a row that differs is written.
 _MARK_DONE = (
-    f'UPDATE "{dependencies.name}" SET "done" = NOT "done" WHERE ("task_id" IN (SELECT value FROM json_each(:tasks))'
-    f' OR "depends_on_task_id" IN (SELECT value FROM json_each(:tasks))) AND "done" IS NOT (SELECT "archived_on" IS NOT NULL'
-    f' OR {_HOLDS.format("done")} FROM "{tasks.name}" WHERE "{tasks.name}"."id" = "{dependencies.name}"."depends_on_task_id")'
+    f'UPDATE "{task_waits.name}" SET "met" = NOT "met" WHERE "depends_on_task_id" IS NOT NULL'
+    f' AND ("task_id" IN (SELECT value FROM json_each(:tasks))'
+    f' OR "depends_on_task_id" IN (SELECT value FROM json_each(:tasks))) AND "met" IS NOT (SELECT "archived_on" IS NOT NULL'
+    f' OR {_HOLDS.format("done")} FROM "{tasks.name}" WHERE "{tasks.name}"."id" = "{task_waits.name}"."depends_on_task_id")'
 )
 _STAMPED = f'SELECT "key", "id" FROM "{tasks.name}" WHERE "key" {_LISTED}'
 _HELD = f'SELECT "id" FROM "{tasks.name}" WHERE "id" {_LISTED}'
@@ -150,17 +161,17 @@ _SET_MEMORY = (
 _INSERT_COMMENTS = insert(comments)
 
 
-_SAVE_DEPENDENCIES = upsert_changed(dependencies, ("task_id", "depends_on_task_id"), ("n", "kind", "source"))
+_SAVE_DEPENDENCIES = upsert_changed(task_waits, ("task_id", "depends_on_task_id"), ("n", "dependency_kind", "source"))
 _DROP_OTHER_DEPENDENCIES = (
-    f'DELETE FROM "{dependencies.name}" WHERE "task_id" = :task AND "depends_on_task_id" NOT IN '
-    "(SELECT value FROM json_each(:kept))"
+    f'DELETE FROM "{task_waits.name}" WHERE "task_id" = :task AND "depends_on_task_id" IS NOT NULL'
+    ' AND "depends_on_task_id" NOT IN (SELECT value FROM json_each(:kept))'
 )
 #: Columns a row is never saved from: the derived ones, and the comment list, frozen since its comments moved to their table.
 _UNSAVED = ("seq", *STORED)
 
 
 def mark_done(db: Connection, uuids: list[str]) -> None:
-    """Restate `done` on the dependency rows of the Tasks `uuids` and on those of the Tasks waiting on them."""
+    """Restate `met` on the dependency rows of the Tasks `uuids` and on those of the Tasks waiting on them."""
     db.exec_driver_sql(_MARK_DONE, {"tasks": json.dumps(uuids)})
 
 
@@ -380,6 +391,7 @@ def save_all(
             )
         }
         | {"seq": seq, "uuid": uuid, "milestone_id": named.get(row["milestone"])}
+        | {"start_criteria": [each for each in row["start_criteria"] if each.get("kind") not in ENTRY_WAITS]}
         for row, seq, uuid in items
     ]
     stored = dict(db.exec_driver_sql(_STAMPED, {"keys": json.dumps([row["id"] for row, _, _ in items])}).all())
@@ -392,7 +404,7 @@ def save_all(
     ]
     if moved:  # a row folded under the key before its Task gave a UUID is replaced by the row under that UUID
         db.execute(_DROP_OLD_CRITERIA, moved)
-        db.execute(_DROP_OLD_DEPENDENCIES, moved)
+        db.execute(_DROP_OLD_WAITS, moved)
         if kept := [names for names in moved if names["uuid"] not in replacing]:
             db.execute(_KEEP_OLD_COMMENTS, kept)
         db.execute(_DROP_OLD_COMMENTS, moved)
@@ -411,6 +423,7 @@ def save_all(
         db, [(uuid, row["dependencies"], row["dependency_kinds"]) for row, uuid in changing], stored_before
     )
     _save_waits(db, [(uuid, row["dependency_needs"]) for row, uuid in changing], stored_before)
+    _save_entry_waits(db, [(uuid, row["start_criteria"]) for row, uuid in changing], stored_before)
     mark_done(db, [uuid for _, _, uuid in items])
     if dropping := replacing.intersection(stored_before):
         db.execute(_DROP_COMMENTS, [{"task": uuid} for uuid in dropping])
@@ -456,8 +469,9 @@ def _save_dependencies(db: Connection, listed: list[tuple[str, list[str], dict]]
             {
                 "task_id": uuid,
                 "depends_on_task_id": target,
+                "kind": "task",
                 "n": n,
-                "kind": mark["kind"] if mark else PLAIN_KIND,
+                "dependency_kind": mark["kind"] if mark else PLAIN_KIND,
                 "source": mark["source"] if mark else None,
             }
             for n, (target, mark) in enumerate(targets.items())
@@ -466,6 +480,19 @@ def _save_dependencies(db: Connection, listed: list[tuple[str, list[str], dict]]
     if rows:
         db.execute(_SAVE_DEPENDENCIES, rows)
     _dropped(db, _DROP_OTHER_DEPENDENCIES, kept, held)
+
+
+def _save_entry_waits(db: Connection, listed: list[tuple[str, list[dict]]], held: set[str]) -> None:
+    """Make each Task's `event` and `milestone` rows the entries its Start Criteria hold, each at its place."""
+    if dropping := [{"task": uuid} for uuid, _ in listed if uuid in held]:
+        db.execute(_DROP_ENTRY_WAITS, dropping)
+    if rows := [
+        {"task_id": uuid, "kind": entry["kind"], "n": n, "met": bool(entry.get("met")), "entry": entry}
+        for uuid, entries in listed
+        for n, entry in enumerate(entries)
+        if entry.get("kind") in ENTRY_WAITS
+    ]:
+        db.execute(_INSERT_WAITS, rows)
 
 
 def _dropped(db: Connection, drop: str, kept: list[tuple[str, list]], held: set[str]) -> None:

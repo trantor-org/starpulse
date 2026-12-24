@@ -483,9 +483,8 @@ class JobListRequest(_Request):
     limit: Annotated[int, Field(ge=1)] = 50
 
 
-class DocCreateRequest(_Request):
-    """`POST /api/docs`: file a doc owned by one task (`task`, `TASK-N`) or one milestone (`milestone`, `m-N`); the title and
-    one owner are required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type."""
+class DocDetails(_Request):
+    """What a doc is filed with, its one owner included."""
 
     title: str
     task: str | None = Field(
@@ -498,18 +497,24 @@ class DocCreateRequest(_Request):
     folder: str | None = None
     body: str | None = None
     extension: str | None = None
-    request_key: str | None = Field(
-        None,
-        min_length=1,
-        max_length=128,
-        description="The client's key for this send: a create sent again with it answers the first send's doc.",
-    )
 
     @model_validator(mode="after")
     def _has_one_owner(self) -> Self:
         if bool(self.task) == bool(self.milestone):
             raise ValueError("a doc needs exactly one owner: name its task or its milestone")
         return self
+
+
+class DocCreateRequest(DocDetails):
+    """`POST /api/docs`: file a doc owned by one task (`task`, `TASK-N`) or one milestone (`milestone`, `m-N`); the title and
+    one owner are required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type."""
+
+    request_key: str | None = Field(
+        None,
+        min_length=1,
+        max_length=128,
+        description="The client's key for this send: a create sent again with it answers the first send's doc.",
+    )
 
 
 class DocListRequest(_Request):
@@ -534,15 +539,26 @@ class DocBase(_Request):
     archived: bool | None = None
 
 
-class DocFields(_Request):
-    """The fields a patch changes. `archived: false` returns an archived doc to `folder` under the board's docs (the
-    docs folder itself when absent); a `folder` on an open doc moves it there."""
+class DocEdits(_Request):
+    """The fields an edit of a doc changes; a `folder` moves the doc there."""
 
     title: str | SkipJsonSchema[None] = None
     type: str | SkipJsonSchema[None] = None
     body: str | SkipJsonSchema[None] = None
     folder: str | SkipJsonSchema[None] = None
+
+
+class DocFields(DocEdits):
+    """The fields a patch changes. `archived: false` returns an archived doc to `folder` under the board's docs (the
+    docs folder itself when absent); a `folder` on an open doc moves it there."""
+
     archived: Literal[False] | SkipJsonSchema[None] = None
+
+
+def no_null(fields: _Request) -> None:
+    """Raise for a field a patch names with null."""
+    if nulled := sorted(name for name in fields.model_fields_set if getattr(fields, name) is None):
+        raise ValueError(f"leave out a field to keep it, never null: {', '.join(nulled)}")
 
 
 class _Patch[Base: _Request, Fields: _Request](_Request):
@@ -551,8 +567,7 @@ class _Patch[Base: _Request, Fields: _Request](_Request):
 
     @model_validator(mode="after")
     def _every_field_has_its_base(self) -> Self:
-        if nulled := sorted(name for name in self.fields.model_fields_set if getattr(self.fields, name) is None):
-            raise ValueError(f"leave out a field to keep it, never null: {', '.join(nulled)}")
+        no_null(self.fields)
         if missing := sorted(self.fields.model_fields_set - self.base.model_fields_set):
             raise ValueError(f"base names no value for: {', '.join(missing)}")
         return self
@@ -573,13 +588,18 @@ class MilestoneBase(_Request):
     archived: bool | None = None
 
 
-class MilestoneFields(_Request):
-    """The fields a patch changes. `archived: false` returns an archived milestone to the open ones."""
+class MilestoneEdits(_Request):
+    """The fields an edit of a milestone changes."""
 
     title: str | SkipJsonSchema[None] = None
     outcome: str | SkipJsonSchema[None] = None
     adrs: list[str] | SkipJsonSchema[None] = None
     retro: str | SkipJsonSchema[None] = None
+
+
+class MilestoneFields(MilestoneEdits):
+    """The fields a patch changes. `archived: false` returns an archived milestone to the open ones."""
+
     archived: Literal[False] | SkipJsonSchema[None] = None
 
 

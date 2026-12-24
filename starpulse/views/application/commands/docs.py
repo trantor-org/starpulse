@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model import write_steps
 from starpulse.contracts.api.dto.errors import (
+    AlreadyOpen,
     ArchivedNeedsRestore,
     NoDocSelector,
     NotARecord,
@@ -25,8 +26,17 @@ from starpulse.contracts.api.dto.requests import (
     PatchDocOp,
 )
 from starpulse.contracts.api.dto.results import Accepted, DocsBatched
-from starpulse.views.application.commands.guard import PATCH_LOCK, batched, checked, current_base, taken
+from starpulse.contracts.api.dto.v1_records import DocCreateRequestV1, DocPatchRequestV1
+from starpulse.views.application.commands.guard import (
+    PATCH_LOCK,
+    batched,
+    checked,
+    current_base,
+    current_etag,
+    taken,
+)
 from starpulse.views.application.commands.replays import Replays, again_since
+from starpulse.views.model.etags import doc_etag
 from starpulse.views.model.identity import accepted, served
 
 if TYPE_CHECKING:
@@ -64,6 +74,12 @@ def create_doc(request: DocCreateRequest, board: NativeBoard, besides: Collectio
     return _REPLAYS.run(request.request_key, lambda: _filed(request, board, besides))
 
 
+def create_doc_v1(request: DocCreateRequestV1, board: NativeBoard) -> Accepted:
+    """File the doc `request` names, as `create_doc` does, its `requestId` the key a send again is known by."""
+    details = request.model_dump(exclude_unset=True, exclude={"requestId"})
+    return create_doc(DocCreateRequest(**details, request_key=request.requestId), board)
+
+
 def patch_doc(request: DocPatchRequest, doc: str, board: NativeBoard) -> Accepted:
     """Write the fields `request` names into a doc, if each still reads as its base.
 
@@ -78,26 +94,36 @@ def patch_doc(request: DocPatchRequest, doc: str, board: NativeBoard) -> Accepte
         held = {**current, "folder": posixpath.dirname(current["path"])}
         current_base(ident, base, held, fields)
         write_steps.step("load")
+        if current["archived"] and "archived" not in fields:
+            raise ArchivedNeedsRestore(ident=ident).refused()
+        _write(board, current, fields)
+        write_steps.step("land")
+    return Accepted.model_validate(accepted(current))
+
+
+def edit_doc_v1(request: DocPatchRequestV1, doc: str, board: NativeBoard) -> Accepted:
+    """Write the fields `request` names into the open doc `doc`, if its etag still is the one read."""
+    with PATCH_LOCK:
+        write_steps.step("lock")
+        current = _filed_as(board, doc)
+        current_etag(current["id"], request.etag, doc_etag(current))
+        write_steps.step("load")
         if current["archived"]:
-            if "archived" not in fields:
-                raise ArchivedNeedsRestore(ident=ident).refused()
-            taken(board.restore_doc(ident, fields.get("folder", "")))
-        elif "folder" in fields:
-            taken(board.move_doc(ident, fields["folder"]))
-        edits = {name: fields[name] for name in ("title", "type", "body") if name in fields}
-        todo = {name: value for name, value in edits.items() if value != current.get(name)}
-        if todo and not (written := board.edit_doc(ident, todo)).ok:  # a refused patch leaves the doc where it was
-            back = None
-            if current["archived"]:
-                back = board.archive_doc(ident)
-            elif "folder" in fields:
-                back = board.move_doc(ident, held["folder"])
-            if back is not None and not back.ok:
-                stays = f"{ident} stays at {_filed_as(board, ident)['path']}: {back.output}"
-                raise SkillConflict(
-                    error=f"{written.output}; {stays}", skill=written.skill, rule=written.rule
-                ).refused()
-            taken(written)
+            raise ArchivedNeedsRestore(ident=current["id"]).refused()
+        _write(board, current, request.fields.model_dump(exclude_none=True))
+        write_steps.step("land")
+    return Accepted.model_validate(accepted(current))
+
+
+def restore_doc(doc: str, board: NativeBoard) -> Accepted:
+    """Return the archived doc `doc` to the folder of the board's docs it was archived from."""
+    with PATCH_LOCK:
+        write_steps.step("lock")
+        current = _filed_as(board, doc)
+        if not current["archived"]:
+            raise AlreadyOpen(ident=current["id"]).refused()
+        write_steps.step("load")
+        taken(board.restore_doc(current["id"]))
         write_steps.step("land")
     return Accepted.model_validate(accepted(current))
 
@@ -137,6 +163,28 @@ def _filed_as(board: NativeBoard, doc: str) -> Mapping[str, Any]:
     if (record := board.read_doc(doc)) is None:
         raise NotARecord(noun="doc", ref=doc).refused()
     return record
+
+
+def _write(board: NativeBoard, current: Mapping[str, Any], fields: Mapping[str, Any]) -> None:
+    """Restore or move the doc as `fields` asks, then edit it; a refused edit leaves it where it was."""
+    ident = current["id"]
+    if current["archived"]:
+        taken(board.restore_doc(ident, fields.get("folder", "")))
+    elif "folder" in fields:
+        taken(board.move_doc(ident, fields["folder"]))
+    edits = {name: fields[name] for name in ("title", "type", "body") if name in fields}
+    todo = {name: value for name, value in edits.items() if value != current.get(name)}
+    if todo and not (written := board.edit_doc(ident, todo)).ok:
+        if current["archived"] or "folder" in fields:
+            back = board.move_doc(ident, posixpath.dirname(current["path"]))
+            if back.ok and current["archived"]:
+                back = board.archive_doc(ident)
+            if not back.ok:
+                stays = f"{ident} stays at {_filed_as(board, ident)['path']}: {back.output}"
+                raise SkillConflict(
+                    error=f"{written.output}; {stays}", skill=written.skill, rule=written.rule
+                ).refused()
+        taken(written)
 
 
 def _filed(request: DocCreateRequest, board: NativeBoard, besides: Collection[str]) -> Accepted:

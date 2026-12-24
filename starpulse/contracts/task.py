@@ -16,7 +16,7 @@ from starpulse.contracts.routing import Level
 from starpulse.contracts.task_events import FrozenEdit, StartCriteria
 from starpulse.contracts.tiers import Override
 
-__all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task", "TaskDependency"]
+__all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task", "TaskWait"]
 
 
 class Comment(TypedDict):
@@ -86,19 +86,21 @@ class Task(BaseModel):
     updated_by: str = ""
 
 
-class TaskDependency(BaseModel):
-    """One task a task waits on, as the `task_dependencies` table stores it: both ends by `id`, `n` the place in the
-    task's list, `done` whether the task waited on is finished."""
+class TaskWait(BaseModel):
+    """One thing a task waits on, as the `task_waits` table stores it: `kind` `task` naming the task by `id`, `n` its
+    place in the dependencies, or `event` or `milestone` holding the Start Criteria `entry`, `n` its place in them."""
 
     model_config = ConfigDict(extra="forbid")
 
     id: str
     task_id: str
-    depends_on_task_id: str
-    n: int
-    done: bool
     kind: str
+    n: int
+    met: bool
+    depends_on_task_id: str | None
+    dependency_kind: str
     source: str | None
+    entry: dict[str, JsonValue] | None
 
 
 #: The names a write body gives a field other than its canonical one. The ones below spell a record field in camel case.

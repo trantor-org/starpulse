@@ -50,7 +50,7 @@ pub(crate) fn save_criteria(
         db.execute(
             &format!(
                 "UPDATE tasks SET version = version + 1, seq = (SELECT max(seq) FROM tasks) + 1 WHERE id IN \
-                 (SELECT d.task_id FROM task_criterion_waits w JOIN task_dependencies d ON d.id = w.task_dependency_id \
+                 (SELECT d.task_id FROM task_wait_criteria w JOIN task_waits d ON d.id = w.task_wait_id \
                  WHERE w.task_criterion_id IN {CHANGED})"
             ),
             [to_text(&changed)],
@@ -60,8 +60,8 @@ pub(crate) fn save_criteria(
         // a removed criterion takes every wait of its dependency with it: the task then waits on the whole of it
         db.execute(
             &format!(
-                "DELETE FROM task_criterion_waits WHERE task_dependency_id IN (SELECT task_dependency_id FROM \
-                 task_criterion_waits WHERE task_criterion_id IN {CHANGED})"
+                "DELETE FROM task_wait_criteria WHERE task_wait_id IN (SELECT task_wait_id FROM \
+                 task_wait_criteria WHERE task_criterion_id IN {CHANGED})"
             ),
             [to_text(&lost)],
         )?;
@@ -107,8 +107,8 @@ pub(crate) fn save_criteria(
 /// no criterion of a dependency links nothing.
 pub(crate) fn save_waits(db: &Connection, uuid: &str, needs: &[String]) -> rusqlite::Result<()> {
     db.execute(
-        "DELETE FROM task_criterion_waits WHERE task_dependency_id IN \
-         (SELECT id FROM task_dependencies WHERE task_id = ?1)",
+        "DELETE FROM task_wait_criteria WHERE task_wait_id IN \
+         (SELECT id FROM task_waits WHERE task_id = ?1)",
         [uuid],
     )?;
     for need in needs {
@@ -117,11 +117,11 @@ pub(crate) fn save_waits(db: &Connection, uuid: &str, needs: &[String]) -> rusql
             continue;
         };
         db.execute(
-            "INSERT INTO task_criterion_waits (id, task_dependency_id, task_criterion_id) \
-             SELECT ?1, d.id, c.id FROM task_dependencies d JOIN task_criteria c \
+            "INSERT INTO task_wait_criteria (id, task_wait_id, task_criterion_id) \
+             SELECT ?1, d.id, c.id FROM task_waits d JOIN task_criteria c \
              ON c.task_id = d.depends_on_task_id AND c.kind = 'ac' AND c.n = ?4 \
              WHERE d.task_id = ?2 AND d.depends_on_task_id = ?3 \
-             ON CONFLICT (task_dependency_id, task_criterion_id) DO NOTHING",
+             ON CONFLICT (task_wait_id, task_criterion_id) DO NOTHING",
             params![Uuid::now_v7().to_string(), uuid, target, number],
         )?;
     }

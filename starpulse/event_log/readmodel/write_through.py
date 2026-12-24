@@ -13,8 +13,8 @@ from starpulse.event_log.store.state_rows import state_index
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 
-def _children(row: Row) -> tuple[list, list, dict, list]:
-    return row["criteria"], row["dependencies"], row["dependency_kinds"], row["dependency_needs"]
+def _children(row: Row) -> tuple[list, list, dict, list, list]:
+    return row["criteria"], row["dependencies"], row["dependency_kinds"], row["dependency_needs"], row["start_criteria"]
 
 
 class RowWriter:
