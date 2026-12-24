@@ -451,20 +451,32 @@ function namesFit(
   }, Infinity);
 }
 
-/** The server's layout nearest the canvas's shape, at the line count whose zoom best fits the canvas, `most` capping the zoom: the level and its zoom. */
+/** How much larger the next narrower layout must draw to replace the nearest: under 5%, so the change of layout is no visible jump in size. */
+const NARROWER_GAIN = 1.047;
+/**
+ * The server's layout nearest the canvas's shape, at the line count whose zoom best fits the canvas, `most` capping the zoom: the level and its
+ * zoom. A canvas narrower than that shape leaves it bound by width, so the next narrower shape takes over once it draws NARROWER_GAIN larger, if
+ * it is an ultrawide one too: a 16:9 layout leaves an ultrawide canvas's sides empty.
+ */
 function fitted<T extends BoardLevel>(
   layouts: T[],
   W: number,
   H: number,
   most: (lv: T) => number = () => Infinity,
 ): { level: T; zoom: number } | null {
-  const shapes = [...new Set(layouts.map((lv) => lv.shape))],
+  const shapes = [...new Set(layouts.map((lv) => lv.shape))].sort((a, b) => b - a),
     near = (k: number) => Math.abs(Math.log(k / (W / H))),
     shape = shapes.reduce((a, b) => (near(b) < near(a) ? b : a), shapes[0]);
-  const levels = layouts.filter((lv) => lv.shape === shape),
-    zooms = levels.map((lv) => Math.min((0.94 * W) / lv.width, (0.94 * H) / lv.height, most(lv))),
-    level = levels[pickRows(zooms) - 1];
-  return level ? { level, zoom: zooms[levels.indexOf(level)] } : null;
+  const fitAt = (k: number) => {
+    const levels = layouts.filter((lv) => lv.shape === k),
+      zooms = levels.map((lv) => Math.min((0.94 * W) / lv.width, (0.94 * H) / lv.height, most(lv))),
+      i = pickRows(zooms) - 1;
+    return levels[i] ? { level: levels[i], zoom: zooms[i] } : null;
+  };
+  const nearest = fitAt(shape),
+    next = shapes[shapes.indexOf(shape) + 1],
+    narrower = shape > W / H && next > 16 / 9 ? fitAt(next) : null;
+  return nearest && narrower && narrower.zoom > NARROWER_GAIN * nearest.zoom ? narrower : nearest;
 }
 
 /** Lay a level out for a W x H canvas. */
@@ -525,8 +537,8 @@ export function build(ctx: Ctx, l: Level): Scene {
     board.agents.forEach((a) => initial.has(a.state) || stale(S, a) || (byState[a.state] ||= []).push(a));
     for (const [sid, list] of Object.entries(S.today))
       if (final.has(sid)) (byState[sid] ||= []).push(...list.filter((t) => !byState[sid]?.some((a) => a.id === t.id)));
-    // The server laid the Board out once per machine version at several canvas shapes: the page takes the shape nearest its canvas's, then the line
-    // count whose zoom best fits the canvas, and places on it.
+    // The server laid the Board out once per machine version at several canvas shapes: the page takes the one that fits its canvas (`fitted`) and
+    // places on it.
     const fit = fitted(S.layout, W, H);
     if (!fit) return;
     const { level, zoom } = fit,
