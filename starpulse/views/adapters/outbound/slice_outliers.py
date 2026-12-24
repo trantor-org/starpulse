@@ -1,6 +1,6 @@
-"""The series `SliceMetrics` cannot serve from prometheus_client's multiprocess files, drawn at each scrape.
+"""The series `SliceMetrics` cannot count, drawn at each scrape.
 
-A gauge there stays in its process's file until `serve` restarts, so a task that left the per-task window would stay. Each
+A counted gauge stays until its process is replaced, so a task that left the per-task window would stay. Each
 settled task with a norm is kept instead as one entry of the `state` bucket's `OUTLIERS` map when it settles, and
 forgotten once a later settle is `WINDOW_S` past it. A scrape serves the entries at or above the `[analytics]`
 `outlier_ratio` that settled within `WINDOW_S`, as the gauges `starpulse_slice_task_norm_ratio`, `_steps_ratio` (its steps

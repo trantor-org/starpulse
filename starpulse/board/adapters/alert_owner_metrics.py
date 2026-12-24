@@ -1,4 +1,4 @@
-"""The open alert owner tasks as a Prometheus series, which the Page API serves on `/metrics`."""
+"""The open alert owner tasks as a Prometheus series, which the `contexts` worker serves on `/metrics`."""
 
 from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any

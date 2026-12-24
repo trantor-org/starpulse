@@ -77,8 +77,7 @@ BOARD_DOWN = (
 )
 _CWD = "the checkout to run in, as an absolute path (default: the session's worktree)"
 #: Environment names only the service's own processes read, left out of a step's: its `PYTHONPATH` would have a step
-#: import the service's release over the worktree's code, and its `PROMETHEUS_MULTIPROC_DIR` would have a step's tests
-#: count into the live series.
+#: import the service's release over the worktree's code.
 _SERVICE_ONLY = (
     "STARPULSE_",
     "LISTEN_",
@@ -86,7 +85,6 @@ _SERVICE_ONLY = (
     "INVOCATION_ID",
     "JOURNAL_STREAM",
     "PYTHONPATH",
-    "PROMETHEUS_MULTIPROC_DIR",
 )
 #: StarPulse's own tools that run a step as a process of its own, which a reload's exit of the server leaves running.
 _STEPS = frozenset({"command_run", "deliver"})

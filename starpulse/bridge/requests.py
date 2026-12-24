@@ -6,7 +6,7 @@ request on `starpulse-bridge.<board>.subscription`, a subject outside the board'
 acknowledges it, and the bridge applies it under the lock its tail's grants take (`Subscriber.change`). With no bridge
 running, nothing answers and the request is `Unavailable`.
 
-`starpulse-bridge.<board>.metrics` is asked the same way: the bridge answers with its metrics text, which the Page API
+`starpulse-bridge.<board>.metrics` is asked the same way: the bridge answers with its metrics text, which `runtime.board_figures`
 reads per scrape (`metrics_of`), empty when nothing answers.
 """
 

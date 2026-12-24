@@ -8,11 +8,9 @@ Every endpoint, its payload and its refusals are in `docs/endpoints/`, one file 
 import argparse
 import logging
 import os
-import shutil
 import signal
 import socket
 import sys
-import tempfile
 from _thread import interrupt_main
 from pathlib import Path
 
@@ -44,12 +42,6 @@ from starpulse.runtime.nats_server import listening as nats_listening
 from starpulse.runtime.supervisor import Supervisor, worker_commands
 lazy from starpulse.runtime import buckets
 lazy from starpulse.runtime.readiness import forget_starts, record_exit
-
-#: The directory the children of one `serve` keep their prometheus_client metrics in (multiprocess mode), which the Page API
-#: sums on `/metrics` (`views.adapters.outbound.worker_metrics`); a re-exec inherits it, so the counts of the children
-#: it adopts stay. A child with a `/metrics` of its own drops it (`hold.count_in_memory`).
-METRICS_DIR_ENV = "PROMETHEUS_MULTIPROC_DIR"
-_METRICS_DIR_PREFIX = "starpulse-metrics-"
 
 
 def serve_parser() -> argparse.ArgumentParser:
@@ -122,11 +114,6 @@ def main(argv: list[str] | None = None) -> None:
     path = discover(args.config)
     if adopted and "contexts" not in adopted:
         forget_old_starts(config)
-    # set before a child starts, since prometheus_client reads it as it is imported; a `serve` that re-executes itself
-    # keeps its children's files, and the last image removes the directory its name says `serve` made
-    if METRICS_DIR_ENV not in os.environ:
-        os.environ[METRICS_DIR_ENV] = tempfile.mkdtemp(prefix=_METRICS_DIR_PREFIX)
-    owns_metrics = Path(os.environ[METRICS_DIR_ENV]).name.startswith(_METRICS_DIR_PREFIX)
     wiring.prepare(parser, args, config)
     commands = {
         **worker_commands(args.config),
@@ -208,8 +195,6 @@ def main(argv: list[str] | None = None) -> None:
     finally:
         supervisor.stop()
         writer_path.unlink(missing_ok=True)  # no writer now holds the store: a later caller writes it itself
-        if owns_metrics:
-            shutil.rmtree(os.environ.pop(METRICS_DIR_ENV), ignore_errors=True)
     if refused:  # the child printed the reason on the stderr it shares with this process
         why = (
             "NATS is required and its server did not start"

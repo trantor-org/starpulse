@@ -104,7 +104,8 @@ class TaskViews:
                 | {
                     "kind": record.get("kind"),
                     "comments": [
-                        {name: each[name] for name in ("n", "at", "actor", "text")} for each in fields["comments"]
+                        {name: each[name] for name in ("n", "at", "actor", "text", "parkNote")}
+                        for each in fields["comments"]
                     ],
                     "rel": {"sessions": sessions.get(card["id"], []), "incident": incident},
                 }

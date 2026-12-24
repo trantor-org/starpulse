@@ -1,4 +1,5 @@
-"""The `contexts` worker's `/metrics`: the series it counts and its process gauges, on the socket `serve` holds for it.
+"""The `contexts` worker's `/metrics`: the series it counts, the figures it draws and its process gauges, on the socket
+`serve` holds for it.
 
 A standby replacement starts to answer once its predecessor has ended (`go`), so a scrape made while one worker takes
 over from another waits in the socket's backlog and is answered by the new one."""

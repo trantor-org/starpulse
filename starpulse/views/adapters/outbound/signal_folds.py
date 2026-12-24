@@ -6,7 +6,7 @@ other task's Stays. A reader (`SignalFolds.follow`) holds them in memory as the 
 none.
 
 `counting` is what a `SessionLedger` calls once a fold is written: it adds what the session's `cost` and `calls` results
-gained to the skill series (`skill_cost`), which reach the Page API's `/metrics` from this process in multiprocess mode.
+gained to the skill series (`skill_cost`), which this process serves on its `/metrics`.
 The ledger holds what it counted, so an export folds into the series once whatever the order it is delivered in.
 """
 

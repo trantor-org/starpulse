@@ -24,7 +24,7 @@ with no budget.
 since the last lane move, work event or OTel record of each working task whose harness reads `active` or whose holder a
 running shell keeps busy; it ages with no entry, so the log keeps the last activity and `no_event_exposition` counts it
 at scrape. The `contexts` worker runs `start` and serves the counters (`event_log.series`); it keeps the
-last activity in the `state` bucket, so the Page API serves that gauge on `/metrics`. A replacement worker's counts start
+last activity in the `state` bucket, and `metrics_of` draws that gauge from it. A replacement worker's counts start
 at 0, and its durable readers take the entries appended while none ran.
 """
 

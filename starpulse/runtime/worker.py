@@ -123,7 +123,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
         from starpulse.cli import doctor
         from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
         from starpulse.runtime import buckets, listen, sched, wiring
-        from starpulse.runtime.assembly import assemble, documents, intake_metrics
+        from starpulse.runtime.assembly import assemble, documents
         from starpulse.runtime.config import discover
         from starpulse.runtime.hold import LISTEN_FD_ENV, announce_ready, go_event
         from starpulse.views.bin import api_server
@@ -150,7 +150,6 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             buckets=buckets.both,
             attach=event_stream.attach,
             serve_ready=serve_events.announce_ready,
-            intake_metrics=intake_metrics,
             probes=doctor.LIVE,
             static=wiring.STATIC,
             forge_machines=GITHUB_MACHINES,

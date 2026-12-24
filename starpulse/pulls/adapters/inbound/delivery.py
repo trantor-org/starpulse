@@ -9,8 +9,8 @@ buckets (the ADR StarPulse Keeps Pull and Run State in JetStream Key-Value Bucke
 - the worker puts the key of each save in the `saved` bucket (`announce_saves`); `serve` holds records in memory and
   takes those from the database again as each key arrives (`refresh_on_save`), so a pull request read follows a save by
   the push latency of the server;
-- the actor's series are prometheus_client metrics in multiprocess mode, its gauges set after each turn
-  (`publish_after_turns`), which `serve`'s Page API serves on `/metrics`.
+- the actor's series are prometheus_client metrics, its gauges set after each turn (`publish_after_turns`), which
+  this process serves on the intake receiver's `/metrics`.
 
 Nothing here beats: an exit shows in the supervisor.
 """

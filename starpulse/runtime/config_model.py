@@ -369,10 +369,10 @@ class BridgeFile(_Table):
         ge=1,
         le=65535,
         description=(
-            "The port the `contexts` child serves what it counts on, at `/metrics` on the intake receiver's host, else "
-            "loopback. With it set, the `contexts` and `pulls` children count in their own memory: `pulls` serves its "
-            "series on the intake receiver, and the Page API's `/metrics` holds neither's. Point Prometheus at both. "
-            "Unset, both count into files the Page API serves."
+            "The port the `contexts` child serves what it counts and the board's figures on, at `/metrics` on the intake "
+            "receiver's host, else loopback. The `pulls` child serves what it counts on the intake receiver, and the "
+            "Page API's `/metrics` holds neither's. Point Prometheus at all three. Unset, the `contexts` child serves "
+            "no `/metrics`."
         ),
     )
 
@@ -544,7 +544,7 @@ class ConfigFile(_Table):
         default=None,
         description=(
             "The label prefix marking a task as the owner of the alert the rest of the label names, such as "
-            "`alert-owner-`; `/metrics` then carries `starpulse_alert_owner_task`, and the task actor starts a Ready one "
+            "`alert-owner-`; the `contexts` child's `/metrics` then carries `starpulse_alert_owner_task`, and the task actor starts a Ready one "
             "itself, past the session cap. Unset: neither."
         ),
     )

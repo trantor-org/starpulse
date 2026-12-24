@@ -1,5 +1,5 @@
-"""`GET /metrics`: the Prometheus text of the gauges this process serves. It is no `/api` route: Prometheus scrapes the
-path by its convention.
+"""`GET /metrics`: the Prometheus text of what this process alone holds. It is no `/api` route: Prometheus scrapes the
+path by its convention. The board's figures are the `contexts` worker's (`runtime.board_figures`).
 """
 
 from typing import TYPE_CHECKING
@@ -8,37 +8,22 @@ from starlette.background import BackgroundTask
 from starlette.requests import Request
 from starlette.responses import Response
 
+from starpulse.event_log import series
 from starpulse.views.adapters.inbound.api.answering import answer, reading, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 from starpulse.views.adapters.outbound import request_durations, write_durations
 from starpulse.views.adapters.outbound.gc_pauses import PAUSES
 from starpulse.views.adapters.outbound.process_metrics import process_gauges
-from starpulse.views.adapters.outbound.pull_metrics import open_pulls_exposition
 
 if TYPE_CHECKING:  # annotation only: routing imports this module lazily
     from starpulse.views.adapters.inbound.api.routing import Api
 
 
 def render(api: Api) -> str:
-    services = api.services
-    gauges = (
-        services.worker_metrics,
-        services.alert_owner_metrics,
-        services.flow_aggregate_metrics,
-        services.autopilot_metrics,
-        services.storage_metrics,
-        services.bridge_metrics,
-        services.follower_lag_metrics,
-        services.board_flow_metrics,
-        services.slice_outlier_metrics,
-        services.child_cpu_metrics,
-        services.outbox_metrics,
-        services.intake_metrics,
-        api.page_gauge,
-    )
     return (
-        "".join(gauge() for gauge in gauges if gauge)
-        + (open_pulls_exposition(services.pulls) if services.pulls else "")
+        (api.page_gauge() if api.page_gauge else "")
+        # what this process counts itself; it imports the skill series and folds none, so theirs stay the folder's
+        + series.exposition(skip=("skill_cost",))
         + process_gauges()
         + PAUSES.exposition()
         + request_durations.exposition()

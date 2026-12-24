@@ -2,13 +2,10 @@
 
 ```text
 GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for the page build id the `build` event
-                   names (none without a build); `starpulse_streams_open`, the event streams open now; `starpulse_docs{type}`, the open board docs of each type; `starpulse_open_pulls{repo}`, the open pull requests the PR store holds in each repository. Also this process's `process_resident_memory_bytes`,
+                   names (none without a build); `starpulse_streams_open`, the event streams open now. Also this process's `process_resident_memory_bytes`,
                    `process_threads`, `process_open_fds` and `process_start_time_seconds`, which moves on every
-                   restart. With `[board.actor]`, also `starpulse_task_actor_refusals_total` and the
-                   `starpulse_task_actor_latency_seconds`, `starpulse_task_actor_projection_seconds` and
-                   `starpulse_task_actor_handoff_seconds`, `starpulse_task_merge_move_seconds`,
-                   `starpulse_task_park_release_seconds` and `starpulse_task_receipt_done_seconds` histograms, and the gauges
-                   `starpulse_task_actor_recovery_finished` and `starpulse_task_actor_merged_review_waiting`
+                   restart. Its request and write durations and garbage collections are there too. The board's figures and
+                   the workers' counters are on the `contexts` and `pulls` children's own `/metrics`: see Serving StarPulse
 GET /api/doctor    {ok, checks}: the `cue:` and `repo:` checks of `starpulse doctor` against this server's snapshot and config,
                    each {check, status (pass, warn, fail), reason}, held for a minute.
                    No checks (and ok) when the server runs with no config to check

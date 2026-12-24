@@ -27,22 +27,12 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-lazy from sqlalchemy.engine import make_url
-
 from starpulse.board.adapters import project_machines
-from starpulse.board.adapters.alert_owner_metrics import alert_owner_exposition
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
-from starpulse.board.adapters.flow_aggregates import metrics_of as flow_aggregates_metrics_of
 from starpulse.board.adapters.holder_idle import dispatcher, teller
-from starpulse.board.adapters.native import DEFAULT_PATH
 from starpulse.board.model import declared_views
-from starpulse.bridge import down_incidents
-from starpulse.bridge.requests import metrics_of as bridge_metrics_of
-from starpulse.event_log import incident_requests, latest, served_tools, start_requests
+from starpulse.event_log import child_cpu, incident_requests, latest, served_tools, start_requests
 from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
-from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_of
-from starpulse.event_log.outbox_metrics import depth as outbox_depth
 from starpulse.event_log.readmodel.adopt_latest import adopt_stored
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.stream import Unavailable
@@ -50,14 +40,12 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.intake.catalog import CATALOG
 from starpulse.intake.configured import Adapters
-from starpulse.machine_engine.model.transitions import Table
 from starpulse.pulls.adapters.inbound.delivery import Projected, refresh_on_save
 from starpulse.pulls.adapters.outbound.card_prs import restater
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.grafana_notice import notice_webhook
 from starpulse.runs.application.queries import projection as runs_projection
 from starpulse.runs.model import opt_in
-from starpulse.scheduler.adapters.exposition import autopilot_exposition, incident_hold_exposition
 from starpulse.scheduler.adapters.remote import Remote
 from starpulse.sessions import identity
 from starpulse.sessions.states import SessionStates
@@ -65,23 +53,9 @@ from starpulse.views.adapters.inbound import documented_reads, tracing
 from starpulse.views.adapters.inbound.asgi_app import page_app
 from starpulse.views.adapters.inbound.page_server import DRAIN_S, PageServer
 from starpulse.views.adapters.inbound.snapshots import Snapshots
-from starpulse.views.adapters.outbound import (
-    board_flow,
-    open_task_series,
-    request_durations,
-    slice_outliers,
-    worker_metrics,
-    write_durations,
-)
 from starpulse.views.adapters.outbound.gc_pauses import PAUSES, bound_full_collections
-from starpulse.views.adapters.outbound.process_metrics import process_gauges
 from starpulse.views.adapters.outbound.signal_folds import SignalFolds
-from starpulse.views.adapters.outbound.storage_metrics import (
-    SCRAPE_CACHE_S,
-    Held,
-    docs_exposition,
-    storage_exposition,
-)
+from starpulse.views.adapters.outbound.storage_metrics import SCRAPE_CACHE_S
 from starpulse.views.application.commands import geometry, guard
 from starpulse.views.application.queries.jobs_read import read_job_names
 from starpulse.views.bin.blocks import ApiConfig
@@ -121,7 +95,6 @@ class Host:
     contract: Callable[..., Any]
     readiness: Callable[..., Callable[[], dict[str, Any]]]
     buckets: Callable[[Any], tuple[Bucket, Bucket]]
-    intake_metrics: Callable[..., Callable[[], str]]
     probes: Any
     static: Path
     listen_fd_env: str
@@ -154,16 +127,6 @@ def adopt_stored_rows(log: EventLog) -> None:
             logger.info("moved %d harness rows to the latest bucket", moved)
     except Unavailable:
         logger.warning("the latest bucket is unreachable: the stored harness rows stay", exc_info=True)
-
-
-def worker_series(config: ApiConfig) -> Callable[[], str]:
-    """What the `serve` processes counted into the shared files, but the families this process renders itself. A worker
-    that serves its own `/metrics` counts nothing there, and no gauge there is then current: one a worker of an earlier
-    release left would otherwise be served beside its replacement's."""
-    return worker_metrics.metrics_of(
-        worker_metrics.families(process_gauges(), request_durations.exposition(), write_durations.exposition()),
-        gauges=config.contexts_metrics_address is None,
-    )
 
 
 def _tell_listen_child(
@@ -210,7 +173,6 @@ def serve_page(
     producer_tokens, opted_in = ready
     path = host.discover(args.config)
     base = path.parent if path else Path.cwd()
-    board_dir = base / str(config.board.get("path", DEFAULT_PATH))
     port = listening.getsockname()[1]
     # Every reader keeps its own cursor over the one event log, so a second copy on another port sees every entry too.
     url = database_url(config.database_url, base)
@@ -239,10 +201,10 @@ def serve_page(
     stop = StopEvent()
     bound_wal(log.engine, stop, store.engine)  # this thread checkpoints, so no request's COMMIT here does
     board.attach(log, drawn=feed.machines)
-    ready_lane = config.scheduler.eligible_lane(Table(feed.machines["board"]).initial)
     feed.ready.set()
     # what the workers keep in the key-value buckets is applied as each change is pushed, so no request waits for it
     state, saved = host.buckets(config)
+    child_cpu.keep_process(state, "api")
     pulls = PullStore(log.engine)
     feed.on_relinked(
         lambda task: restater(feed.changes, model, pulls, feed.cited, feed.delivered)([task])
@@ -283,20 +245,6 @@ def serve_page(
         if producer_tokens
         else None
     )
-
-    def never_done(task: str) -> bool:
-        return feed.placement(task)[2] is None  # an archived one is finished
-
-    def board_flow_text() -> str:
-        cards = feed.scheduled_tasks()
-        ids = [card["id"] for card in cards]
-        paths = store.lane_paths(ids)
-        return (
-            board_flow.open_tasks_exposition(cards, feed.roles, never_done)
-            + open_task_series.exposition(cards, feed.roles, never_done, time.time(), paths, store.sessions(ids))
-            + open_task_series.park_sources(cards, feed.roles, paths)
-            + open_task_series.open_asks(cards, feed.roles)
-        )
 
     kept_harnesses = HarnessSettings(log, config.harnesses) if config.harnesses else None
     scheduler = (
@@ -345,38 +293,6 @@ def serve_page(
             base / str(config.board["machine"]) if "machine" in config.board else None,
         ),
         scrape_cache_s=SCRAPE_CACHE_S,
-        worker_metrics=worker_series(config),
-        alert_owner_metrics=lambda: alert_owner_exposition(
-            feed.scheduled_tasks(),
-            config.alert_owner_prefix,
-            feed.roles.done,
-            time.time(),
-            feed.roles.final,
-            feed.closed_referrers,
-        ),
-        flow_aggregate_metrics=flow_aggregates_metrics_of(state),
-        autopilot_metrics=lambda: autopilot_exposition(log, state) + incident_hold_exposition(feed, ready_lane),
-        storage_metrics=Held(
-            lambda: (
-                storage_exposition(
-                    database=Path(sqlite_file) if (sqlite_file := make_url(url).database) else None,
-                    board=board_dir,
-                )
-                + docs_exposition(board_dir, log.engine)
-            )
-        ),
-        # the bridge runs in `starpulse worker contexts` and reads its consumers' lag; each scrape asks it
-        bridge_metrics=bridge_metrics_of(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board),
-        follower_lag_metrics=follower_lag_metrics_of(
-            log, state, others={down_incidents.CONSUMER: lambda: down_incidents.lag_of(log, config.bridge.board)}
-        ),
-        board_flow_metrics=board_flow_text,
-        slice_outlier_metrics=lambda: slice_outliers.exposition(
-            state, config.analytics.size_goal_wte, config.analytics.outlier_ratio, time.time()
-        ),
-        child_cpu_metrics=child_cpu_metrics_of(state),
-        outbox_metrics=lambda: outbox_depth(log),
-        intake_metrics=Held(host.intake_metrics(config), SCRAPE_CACHE_S),
     )
     changes = BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board)
     snapshots = Snapshots(changes)

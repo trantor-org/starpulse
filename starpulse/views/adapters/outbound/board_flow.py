@@ -12,7 +12,7 @@ while the worker was down is counted, and a replacement worker's counts start at
 
 `open_tasks_exposition` counts the open board at the scrape: `starpulse_board_open_tasks{lane,held_by_person,
 dependency_gated}`, the Waiting tasks by `depth` (open dependencies from a root) and the Waiting tasks whose dependency
-can never be Done. The Page API serves the latter on `/metrics`; the follower's process serves the counters
+can never be Done. `runtime.board_figures` draws the latter; the follower's process serves the counters
 (`event_log.series`)."""
 
 import math

@@ -15,7 +15,7 @@ def discover(path: Path | None) -> Path | None:
 
 
 def bridge_settings(path: Path | None) -> Bridge:
-    """The `port`, `board`, `sessions_dir` and `contexts_metrics_port` of `[bridge]` in `path`, else their defaults. The rest of the file is not
+    """The `port`, `board` and `sessions_dir` of `[bridge]` in `path`, else their defaults. The rest of the file is not
     validated, which a caller on a hot path (a session's turn end) accepts for the time the config model costs.
     Raises `OSError` or `ValueError` when the file cannot be read or parsed."""
     table = tomllib.loads(path.read_text()).get("bridge", {}) if path else {}
@@ -25,5 +25,4 @@ def bridge_settings(path: Path | None) -> Bridge:
         port=table.get("port", DEFAULT_PORT),
         board=table.get("board", DEFAULT_BOARD),
         sessions_dir=table.get("sessions_dir"),
-        contexts_metrics_port=table.get("contexts_metrics_port"),
     )

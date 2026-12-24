@@ -270,8 +270,9 @@ def patch(base: str, path: str, body: dict[str, Any], timeout: float = 10.0) -> 
     return _send("PATCH", base, path, body, timeout)
 
 
-def delete(base: str, path: str, body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
-    return _send("DELETE", base, path, body)
+def delete(base: str, path: str, body: dict[str, Any] | None = None, *, writer: str = "") -> tuple[int, dict[str, Any]]:
+    """`writer` names who makes the delete when the environment names no session."""
+    return _send("DELETE", base, path, body, writer=writer)
 
 
 class Link:
@@ -309,7 +310,14 @@ class Link:
 
 
 def _send(
-    method: str, base: str, path: str, body: dict[str, Any] | None, timeout: float = 10.0, *, link: Link | None = None
+    method: str,
+    base: str,
+    path: str,
+    body: dict[str, Any] | None,
+    timeout: float = 10.0,
+    *,
+    link: Link | None = None,
+    writer: str = "",
 ) -> tuple[int, dict[str, Any]]:
     """The status and JSON object the server at `base` answers `method` of `body` to `path` with; {} for any other body.
     A `link` carries the request, else it opens its own connection.
@@ -318,7 +326,7 @@ def _send(
     `unavailable` whose document names `retry_after`, the seconds to wait.
     """
     data = None if body is None else json.dumps(body).encode()
-    headers = {"Content-Type": "application/json", **auth(base)}
+    headers = {"Content-Type": "application/json", **({HEADER: writer} if writer else {}), **auth(base)}
     try:
         if link is not None:
             code, answered, reply = link.exchange(method, path, data, headers, timeout)
@@ -367,16 +375,18 @@ def put_keyed(
     body: dict[str, Any],
     key: str | None = None,
     send_once: Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
+    *,
+    field: str = "request_key",
 ) -> tuple[int, dict[str, Any]]:
     """`send_once` (`put` by default, `patch` for a task edit or archive, `post` for a create or a batch) of `body` under `key`, else a fresh `request_key`, sent
-    again with it while the server is unavailable.
+    again with it while the server is unavailable. `field` is the name the body holds the key under.
 
     A send that timed out may have applied, so only a repeat under its key is safe: the server answers it with the
     first send's answer. The last send's `CliError` is raised after `KEYED_SENDS` sends. It carries `outcome: unknown`
     when any send failed without showing the write never arrived (a busy refusal and a refused connection do), because
     that send's write may have landed.
     """
-    keyed = {**body, "request_key": key or uuid.uuid4().hex}
+    keyed = {**body, field: key or uuid.uuid4().hex}
     landed_maybe = False
     for send in range(1, KEYED_SENDS + 1):
         try:
