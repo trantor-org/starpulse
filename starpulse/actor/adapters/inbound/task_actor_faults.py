@@ -89,17 +89,12 @@ class FaultsMixin:
             self._unmoved(name, fault)
             return False
         reason = f"{FAULT} {fault}"
-        dependencies = tuple(agent.get("dependencies", ()))
-        if dependencies:  # a fault drops the wait: the reason names them
-            reason += f" (was waiting on {', '.join(dependencies)})"
         target = self._moves[(lane, event)]
         changes: dict[str, Any] = {}
         if target != lane:
             changes["status"] = target
             if target == self._feed.roles.attention:
                 changes["stuck"] = {"ask": unasked(f"{reason}\n{FAULT_NEXT}"), "lifted_by": []}
-            if dependencies:
-                changes["dependencies"] = []
         with moved_by(event):
             written = self._apply(name, changes, f"{reason}\n{FAULT_NEXT}")
         if not written.ok:

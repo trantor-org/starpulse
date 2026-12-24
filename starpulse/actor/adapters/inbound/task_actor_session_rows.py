@@ -33,8 +33,9 @@ _RESTATING = _AT_WORK - {STARTED}  # a tool or skill use: of a session at work i
 class SessionRowsMixin:
     def session_moved(self: TaskActor, name: str, event: str, at: float | None = None) -> None:
         """The tail read harness `event`, which happened `at` (now when none), for `name`'s session: it is at work after a
-        wake and until it stops, settles or ends. A tool or skill event older than its newest stop, settle or end was
-        exported late and wakes nothing. A start answers the task's resume, so the next end is a loss of its own."""
+        wake and until it stops, settles or ends. A wake older than its newest stop, settle or end wakes nothing: a tool
+        or skill use exported late, or a start a server restart replays. A start answers the task's resume, so the next
+        end is a loss of its own."""
         at = self._wall() if at is None else at
         if self._unheard(name, event, at):
             sieve.count("harness", "unheard", sieve.DROPPED)
@@ -42,7 +43,7 @@ class SessionRowsMixin:
         sieve.count("harness", "unheard", sieve.KEPT)
         with self._lock, self._memory.batched():
             kept = self._memory.of(name)
-            if trails(event, at, kept.get("quiet")):
+            if event in _AT_WORK and at < kept.get("quiet", 0.0):
                 return
             changes: dict[str, Any] = {}
             if event in QUIETED or event == derivation.SESSION_ENDED:
