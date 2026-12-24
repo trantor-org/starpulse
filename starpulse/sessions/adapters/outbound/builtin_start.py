@@ -16,6 +16,13 @@ from starpulse.harness.model.harnesses import Harnesses
 from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.sessions.ports.harness import SessionHarness
 
+# Names the id the board issued (`$0`) to the launched process and its telemetry, apart from the id its harness uses
+_ISSUE_ID = (
+    'export STARPULSE_LAUNCH="$0" '
+    'OTEL_RESOURCE_ATTRIBUTES="${OTEL_RESOURCE_ATTRIBUTES:+$OTEL_RESOURCE_ATTRIBUTES,}starpulse.session=$0"; '
+    'exec "$@"'
+)
+
 
 def scheduler_starter(
     url: str | None, cwd: Path, adapter: SessionHarness, harnesses: Harnesses | None = None
@@ -67,7 +74,8 @@ def builtin_starter(
         if which(launch[0]) is None:
             raise StartFailedError(f"the built-in starter needs {launch[0]} on PATH")
         name = f"starpulse-{task}"
-        argv = ["tmux", "new-session", "-d", "-s", name, "-c", str(cwd), *launch]
+        # A shell in the pane appends to what the pane inherits, which is the tmux server's environment, not this one
+        argv = ["tmux", "new-session", "-d", "-s", name, "-c", str(cwd), "sh", "-c", _ISSUE_ID, session, *launch]
         done = run(argv, capture_output=True, text=True, check=False)
         if done.returncode != 0:
             raise StartFailedError(f"tmux could not start {name}: {done.stderr.strip() or f'exit {done.returncode}'}")

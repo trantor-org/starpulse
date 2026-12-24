@@ -1241,7 +1241,8 @@ unlike one an operator opened (an operator's start has no `by`, and the page's `
 `mode` defaulting to `interactive`). With none, the built-in starter runs
 `tmux new-session -d -s starpulse-<task> -c <config directory> claude --session-id <uuid> --name <task> "Start <task>"` and
 needs `tmux` and `claude` on `PATH`, so a board with no `[scheduler]` table and no `session_start_url` starts a task out of the
-box. The task is held by that new session id, and its spend bills there; for Cursor the id is the chat
+box. A shell in the pane sets `STARPULSE_LAUNCH` to the new session id and appends `starpulse.session=<id>` to any
+`OTEL_RESOURCE_ATTRIBUTES` the pane inherits from the tmux server. The task is held by that new session id, and its spend bills there; for Cursor the id is the chat
 `cursor-agent create-chat` makes, which the launch then resumes. The built-in starter starts only the configured
 `harness`: with another one selected it refuses the start, naming `session_start_url`, and ignores `mode`. The built-in
 starter is tmux only and has no multiplexer setting: a board whose sessions run in another
