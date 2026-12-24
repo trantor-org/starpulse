@@ -1358,6 +1358,8 @@ class Lost(NamedTuple):
     count: int
     spent: StartFailure | None
     boot: float
+    parked: bool = False
+    stays_closed: bool = False  # a parked holder's one reopen ended with no turn run in it
 
 
 def _unwatched(facts: TaskFacts, agent: Agent, operators: bool) -> bool:
@@ -1411,13 +1413,15 @@ def _resume_key(agent: Agent, progress: Any, opened: list[tuple[int, str]], oper
 
 
 def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
-    """The loss of the holder of a task In Progress or Review that has no live session and has not been answered: the
-    session's end (a stop of a restart, a replay of an end a resume answered, and an end in a lane that resumes nothing,
-    as Needs attention does, are no loss), or an owed start, a release or a nudge no session could take. A task in Review,
-    whose session review-fix needs, is resumed once whatever work is left; a task In Progress is resumed once while it has
+    """The loss of the holder of a task In Progress, Review or Needs attention that has no live session and has not been
+    answered: the session's end (a stop of a restart, a replay of an end a resume answered, and an end in a lane that
+    resumes nothing are no loss), or an owed start, a release or a nudge no session could take. A task in Review, whose
+    session review-fix needs, is resumed once whatever work is left; one in Needs attention, whose session waits for the
+    operator's answer, once until a turn runs in it, then left closed; a task In Progress is resumed once while it has
     work, and parks on the next loss with no progress."""
     name, roles, state = agent["id"], facts.roles, agent["state"]
-    operators = state == roles.review
+    parked = state == roles.attention
+    operators = parked or state == roles.review
     if _unwatched(facts, agent, operators):
         return None
     memory = facts.memory(name)
@@ -1437,6 +1441,11 @@ def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
             failure = StartFailure("its holder is unreachable after its one resume", "has no holder route")
             return Lost(seq, operators, owed, unreachable, (), 1, failure, boot)
         return None  # its one resume is sent: an end heard before any session started since is the end it answered
+    if parked:
+        spent_reopen = bool(memory.get("reopened")) and not rebooted
+        if spent_reopen and not fresh:
+            return None  # said once, at the end that closed it
+        return Lost(seq, operators, False, unreachable, (), 0, None, boot, parked, spent_reopen)
     opened = unresolved(agent.get("criteria", ()))
     if not operators:
         if not owed and _no_work(facts, agent, opened, unreachable):  # a release owes its session whatever work is left
@@ -1469,7 +1478,8 @@ def _phase_spent(facts: TaskFacts, agent: Agent, exempt: bool) -> StartFailure |
 
 
 def session_lost(facts: TaskFacts, agent: Agent) -> Held:
-    """The holder lost its session with its one resume unspent at this progress: it is resumed, once."""
+    """The holder lost its session with its one resume unspent: it is resumed, once. A parked holder whose reopen is
+    spent holds it once more, for the actor to say the task stays closed."""
     lost = lost_of(facts, agent)
     if lost is None or lost.spent is not None:
         return None

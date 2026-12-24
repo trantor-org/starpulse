@@ -43,8 +43,11 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
         model: str | None = None,
         effort: str | None = None,
         text: str | None = None,
+        quiet: str | None = None,
     ) -> str:
         params: dict[str, str] = {"harness": harness, "mode": mode}
+        if quiet:  # a Resume that reopens the conversation and gives the session nothing to read
+            params["quiet"] = quiet
         if by:
             params["by"] = by
         if verb != "Start":  # the service assumes `Start`

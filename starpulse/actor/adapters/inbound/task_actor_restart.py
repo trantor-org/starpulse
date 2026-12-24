@@ -117,6 +117,10 @@ class RestartMixin:
             self._memory.keep(name, lost=True, **flags)
             self.touch([TaskTouched(name, Trigger.ON_IDLE, "holder lost")])
 
+    def _say_stays_closed(self: TaskActor, name: str) -> None:
+        why = "reopened session ended again with no turn run in it, so it stays closed until the question is answered."
+        self._apply(name, {}, f"{name}'s {why}", again=lambda: self._say_stays_closed(name))
+
     def _resume_lost(self: TaskActor, name: str, lost: derivation.Lost) -> None:
         """Resume the holder of `name` once, by the actor's `resume` verdict, the session-start service's one start (a
         transcript to reopen is resumed, none starts fresh), which moves the claim to the session; the task keeps its lane.
@@ -124,6 +128,10 @@ class RestartMixin:
         with self._lock:
             if (answered := self._session_of(name)) is not None:
                 self._memory.keep(name, lost_answered=answered.seq)
+            if lost.stays_closed:
+                self._memory.keep(name, resume_held=None, unreachable=None, lost=None)
+                self._say_stays_closed(name)
+                return
             if lost.boot:  # the host's boot is no fault of the task's: its one resume is whole again
                 self._memory.keep(name, resumed=None, resumes=None, rebooted=self._wall())
             memory = self._memory.of(name)
@@ -156,13 +164,19 @@ class RestartMixin:
         with self._lock:
             flag = _OPERATOR_RESUME if lost.operators else True
             self._memory.keep(name, resumed=flag)  # before the start, so a start heard during the hook's wait clears it
+            if lost.parked:
+                self._memory.keep(name, reopened=True)  # until a turn runs in it, or the task leaves the lane
         cause = "host_boot" if lost.boot else "operator_answer" if verb == "revive" else "holder_lost"
-        if self._resume(name, again, cause=cause):
+        if not self._resume(name, again, cause=cause):
             with self._lock:
+                self._memory.keep(name, reopened=None)  # nothing was reopened
+            return
+        with self._lock:
+            if not lost.parked:
                 self._memory.count(name, lost.key, lost.count + 1)
-                self._memory.keep(name, revive=None)
-                if not (lost.operators or lost.boot):  # a host boot is no fault of the task's
-                    self._count_phase_resume(name)
+            self._memory.keep(name, revive=None)
+            if not (lost.operators or lost.boot):  # a host boot is no fault of the task's
+                self._count_phase_resume(name)
 
     def _count_phase_resume(self: TaskActor, name: str) -> None:
         """Count a working holder's resume against the phase it is in: a phase-final event since starts the count anew."""

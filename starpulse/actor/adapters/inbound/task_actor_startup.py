@@ -101,6 +101,7 @@ class StartupMixin:
             logger.exception("task actor: cannot send the phase exits the open tasks were owed at start")
         try:
             self._resume_dropped([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.working])
+            self._reopen_parked([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.attention])
         except Exception:
             logger.exception("task actor: cannot resume the open tasks a stop left owed at start")
         self.ready.set()
@@ -237,6 +238,17 @@ class StartupMixin:
                     self._fault(agent, f"handle the {kind} change of {name}", error)
         except Exception:  # the fault itself must not end the actor
             logger.exception("task actor: cannot report the %s change of %s", kind, name)
+
+    def _reopen_parked(self: TaskActor, names: Sequence[str]) -> None:
+        """Reopen the session of each Needs attention task that has none, unless its one reopen is spent."""
+        memories = self._memories() if self._memories else None
+        for name in names:
+            try:
+                kept = self._memory.of(name) if memories is None else memories.get(name) or {}
+                if "reopened" not in kept and self._unheld(name):
+                    self._queue(name, lambda name=name: self._lose(name, resumed=None))
+            except Exception:  # one task's failure leaves the others their session
+                logger.exception("task actor: cannot reopen %s at start", name)
 
     def _resume_dropped(self: TaskActor, names: Sequence[str]) -> None:
         """Resume each In Progress task a stop left owed its release hook or its session's revival, and bound again the

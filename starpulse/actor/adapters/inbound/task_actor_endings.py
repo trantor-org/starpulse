@@ -26,12 +26,17 @@ class EndingsMixin:
         the session is idle; a session busy now is ended by its `settled_idle` row when it settles."""
         with self._lock:  # the board's read of the same move runs `_end_entered` under it
             self._end_entered(name, lane)
+            unheld = lane == self._feed.roles.attention and self._unheld(name)
+        if unheld:  # whatever moved it there, the operator's answer needs a session to land in
+            self._queue(name, lambda: self._lose(name, resumed=None))  # a start an earlier lane awaited is moot
         if lane != self._feed.roles.working:  # In Progress counts it; any other lane runs no start of it
             self._give_back(name)
 
     def _end_entered(self: TaskActor, name: str, lane: str) -> None:
         """End `name`'s session for its entry into `lane` once, from the lane event or the board's read of the move: an
         end the event queued is lost at a stop, and a board that read the move late (its fold degraded) still ends it."""
+        if lane != self._feed.roles.attention:
+            self._memory.keep(name, reopened=None)  # a later visit's session is reopened afresh
         if lane not in self._end_lanes:
             self._memory.keep(name, entered_end=None, parked_by=None)
             self._endings.retries.pop(name, None)

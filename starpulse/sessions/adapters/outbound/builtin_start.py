@@ -50,8 +50,11 @@ def builtin_starter(
         model: str | None = None,
         effort: str | None = None,
         text: str | None = None,
+        quiet: str | None = None,
     ) -> str:
         _ = mode, text  # `text` is the session-start service's Resume message; the tmux launch takes none
+        if quiet:  # every launch here is a new session on a prompt
+            raise StartFailedError("the built-in starter cannot reopen a conversation; set session_start_url to do so")
         if harness not in (None, adapter.name):
             raise StartFailedError(
                 f"the built-in starter starts only {adapter.name}; set session_start_url to start {harness}"
