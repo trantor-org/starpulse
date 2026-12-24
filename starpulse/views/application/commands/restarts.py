@@ -23,7 +23,6 @@ from starpulse.contracts.api.dto.errors import (
 )
 from starpulse.contracts.api.dto.requests import TaskRestartRequest
 from starpulse.contracts.api.dto.results import Restarted
-from starpulse.contracts.api.dto.v1 import TaskHandedV1
 from starpulse.contracts.refusals import Refusal
 from starpulse.sessions.checkpoint import checkpoint_comment, resume_prompt
 from starpulse.sessions.ports.harness import RunningSession, SessionRestarts
@@ -122,16 +121,15 @@ def ask_restart(
     sessions: SessionRestarts | None,
     ask: Callable[[str, str], bool] | None,
     asked: Callable[[str], str | None] | None,
-) -> TaskHandedV1:
+) -> None:
     """Hand the task actor the restart of the session holding `task`, refused as `restart_task` refuses it. The request
     reads whether the session is running and idle, and writes, stops and resumes nothing."""
     if sessions is None or ask is None or asked is None:
         raise NoSessionService().refused()
-    agent, holder = _held(task, feed)
+    _, holder = _held(task, feed)
     with _restarting(task, holder):  # held until the ask is recorded, so the older route cannot start between
         if asked(holder):
             raise HolderRestarting(task=task, session=holder).refused()
         _idle(task, holder, sessions)
         if not ask(holder, task):
             raise HolderRestarting(task=task, session=holder).refused()
-    return TaskHandedV1(id=agent["uuid"], key=task)

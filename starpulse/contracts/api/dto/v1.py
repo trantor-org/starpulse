@@ -153,13 +153,6 @@ def error_response(status: int, refusal: ApiError) -> ErrorResponse:
     )
 
 
-class TaskHandedV1(_Api):
-    """A 202: the task whose session work the task actor was handed."""
-
-    id: str = Field(..., description="The task's UUID, which a rename never changes.")
-    key: str
-
-
 class BoardReadV1(_Api):
     """The prefix of the board's task keys and which State plays which part."""
 
