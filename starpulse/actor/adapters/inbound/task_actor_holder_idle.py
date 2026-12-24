@@ -149,14 +149,16 @@ class HolderIdleMixin:
         """Answer the idle holder of `name`: on `idle.wake`, send it its next step and count that at its progress, else
         send nothing. False while the holder is busy (`confirm` raises), when the settle is answered again once it is
         not. The wake of an ended wait restarts the count."""
-        self._memory.keep(name, busy=None)
+        with self._lock:  # a memory write replaces the whole record, so one made off the lock can revert another's
+            self._memory.keep(name, busy=None)
         if not self._confirmed(name):
             return False  # the ended wait stays kept: it is what the settle answered once idle wakes on
         if not idle.wake:
             return True
-        self._memory.keep(name, awaited=None, resume_held=None, unreachable=None)
-        if idle.wait_ended:
-            self._memory.keep(name, resumes=self._memory.tally(idle.key, 0))
+        with self._lock:
+            self._memory.keep(name, awaited=None, resume_held=None, unreachable=None)
+            if idle.wait_ended:
+                self._memory.keep(name, resumes=self._memory.tally(idle.key, 0))
         self._send_nudge(name, lambda: self._count_nudge(name, idle.key))
         return True
 
@@ -309,18 +311,20 @@ class HolderIdleMixin:
             # a deferred settle (busy, admission, an ended wait) run after the session woke again: its next settle comes
             return not self._woke(name)
 
-    def _holder_wake(self: TaskActor, name: str, verdict: str) -> None:
+    def _holder_wake(self: TaskActor, name: str, verdict: str) -> bool | None:
         """The actor's own `idle`: `confirm` raises while a delivery or lens of the task runs (a background command is
-        `_confirmed`'s), `nudge` wakes the holder with its next step, `resume` starts its session."""
+        `_confirmed`'s), `nudge` wakes the holder with its next step and is False when it sends none, `resume` starts its
+        session."""
         if verdict == "confirm":
             with self._lock:
                 agent = self._feed.task(name, lean=True)
                 if agent is not None and self._awaits(agent):
                     raise ValueError(f"{name} has a delivery or lens running")
         elif verdict == "nudge":
-            self._wake_nudge(name)
+            return self._wake_nudge(name)
         else:
             self._start_session_of(name)
+        return None
 
     def _start_session_of(self: TaskActor, name: str) -> None:
         """Reuse the task's live session, else start one on its profile: the session-start service's `Resume`, whose
@@ -354,11 +358,11 @@ class HolderIdleMixin:
             with self._caused(name, "released"):
                 self._start_session_of(name)
 
-    def _wake_nudge(self: TaskActor, name: str) -> None:
+    def _wake_nudge(self: TaskActor, name: str) -> bool:
         with self._lock:
             agent = self._feed.task(name, lean=True)
             if agent is None or agent["state"] != self._feed.roles.working:
-                return  # parked meanwhile: no wake
+                return False  # parked meanwhile: no wake
             at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%H:%M:%S")
             # leads the step, as a wake line cuts a long value: a step due again is not the words the session already heard
             text = f"{at} nudge: {self._next_step(name, agent)}"
@@ -366,6 +370,7 @@ class HolderIdleMixin:
             raise HolderUnreachable(f"{name} is In Progress with no live session to receive its wake")
         if not self._wake_holder(name, HOLDER_RESUME, text):
             raise ValueError("the log refused the wake")
+        return True
 
     def _next_step(self: TaskActor, name: str, agent: dict[str, Any]) -> str:
         """What a holder is woken with: the recorded Review refusal, else a conflicting pull request and its rebase, else a
@@ -397,7 +402,8 @@ class HolderIdleMixin:
         """Send the holder's nudge, once: one that fails is the holder's loss, which `_nudge_failed` answers, since a
         holder whose nudge was lost settles no more and no later settle comes."""
         try:
-            self._idle(name, "nudge")
+            if self._idle(name, "nudge") is False:
+                return  # none was sent, so none is counted
         except Exception as error:
             logger.info("task actor: %s settled but its holder was not nudged: %s", name, error)
             self._nudge_failed(name, error)
