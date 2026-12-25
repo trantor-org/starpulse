@@ -187,13 +187,18 @@ describe("the In Progress level", () => {
     history.replaceState(null, "", "/");
   });
 
-  async function open(board: Snapshot, beforeSnapshot?: (r: Renderer) => void, prefs?: () => AdminPrefs) {
+  async function open(
+    board: Snapshot,
+    beforeSnapshot?: (r: Renderer) => void,
+    prefs?: () => AdminPrefs,
+    onDrawn?: (level: boolean) => void,
+  ) {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     stubContext(cv);
     const hud = new HudStore();
     const boxes = { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! };
-    const r = renderer(cv, hud, boxes, prefs);
+    const r = renderer(cv, hud, boxes, prefs, onDrawn);
     beforeSnapshot?.(r);
     r.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -208,6 +213,54 @@ describe("the In Progress level", () => {
     expect(hud.get().path).toEqual(IN_PROGRESS);
     expect(push.wantProgress).toHaveBeenCalled();
     expect(probe().states.map((s) => s.id)).toEqual(["build", "qa"]);
+    r.stop();
+  });
+
+  it.each([
+    ["once each", false, ["frame_time", "level_paint"]],
+    ["not at all when the page was hidden meanwhile", true, []],
+  ])("reports the level's first paint and the move's frame time %s", async (_name, hide, names) => {
+    vi.stubGlobal("__boot", { faroUrl: "/faro" });
+    const { r } = await open(snap("ready", "in_progress:build"));
+    const { sendThrough } = await import("../shared/timings");
+    const sent: [string, number][] = [];
+    sendThrough((name, ms) => sent.push([name, ms]));
+    const hidden = () => {
+      if (!hide) return;
+      Object.defineProperty(document, "visibilityState", { get: () => "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      delete (document as { visibilityState?: string }).visibilityState;
+    };
+    r.go(IN_PROGRESS);
+    hidden(); // before the level's first paint
+    await vi.advanceTimersByTimeAsync(100);
+    hidden(); // and again part way through the move
+    await vi.advanceTimersByTimeAsync(1400);
+    expect(sent.map(([name]) => name).sort()).toEqual(names);
+    for (const [name, ms] of sent) if (name === "frame_time") expect(ms).toBeLessThan(20); // one frame, not the move
+    r.stop();
+  });
+
+  it("reports no frame time for a move left behind another view", async () => {
+    vi.stubGlobal("__boot", { faroUrl: "/faro" });
+    const { r } = await open(snap("ready", "in_progress:build"));
+    const { sendThrough } = await import("../shared/timings");
+    const sent: string[] = [];
+    sendThrough((name) => sent.push(name));
+    r.go(IN_PROGRESS);
+    await vi.advanceTimersByTimeAsync(100);
+    r.show(false);
+    await vi.advanceTimersByTimeAsync(200);
+    r.show(true);
+    await vi.advanceTimersByTimeAsync(1400);
+    expect(sent).not.toContain("frame_time");
+    r.stop();
+  });
+
+  it("tells the page's first paint that it shows a level", async () => {
+    const drew = vi.fn();
+    const { r } = await open(snap("ready"), (r) => r.go(IN_PROGRESS), undefined, drew);
+    expect(drew.mock.calls).toEqual([[true]]);
     r.stop();
   });
 

@@ -331,8 +331,20 @@ A resumed process has a new socket and token: it registers again by running `boa
 
 ### Browser timings
 
-With [`faro_url`](#settings-reference) set, the page loads the Grafana Faro SDK after its Board has drawn and sends the web vitals and its own timings
-(`board_drawn`, `view_switch`, `task_modal`, `fly_to`, in ms, as measurements of type `board`) to that collector, every page load. It captures no console
+With [`faro_url`](#settings-reference) set, the page loads the Grafana Faro SDK after its Board has drawn and sends the web vitals and its own timings,
+in ms, as measurements of type `board`, to that collector, every page load. Each is timed from the reader's input, or from the navigation where the
+page opened on what it times, to the frame that shows it, and none is sent when the page was hidden in between:
+
+- `board_drawn`: the navigation to the first Board. It carries `board_framed`, `0` when the browser gave the page no frames for some seconds
+  beforehand (a window it was not drawing), else `1`.
+- `view_switch`: a switch to another view.
+- `task_modal`: a task's modal, until it holds its record.
+- `fly_to`: the Star Map's fly to a level's fit.
+- `level_paint`: the first frame of a Star Map level below the Board. A page that opens on one carries `board_framed` too.
+- `clusters_paint`: the first draw of the Clusters chart, once a page load.
+- `frame_time`: one value for each fly or change of level on the Star Map, the 95th percentile of the gaps between its frames.
+
+It captures no console
 output, errors or requests; each line it sends does carry the page's address (its `?task=` with it), the browser's user agent and, as the page id, one
 id per load. The URL is a Faro collector's, such as Grafana Alloy's `faro.receiver`: either absolute, with the page's origin allowed by
 the collector's CORS setting, or a path on the page's own origin that a proxy in front of `serve` forwards, since `serve` answers no such path itself.

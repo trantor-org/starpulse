@@ -9,6 +9,7 @@ import type { HudStore } from "./render/hud";
 import type { DagData } from "./features/dags/dagsModel";
 import { LIFECYCLE_ROLES } from "./tests/lifecycleRoles";
 import { card } from "./tests/cards";
+import { tasksPage } from "./features/clusters/fixtures";
 
 // the canvas renderer needs a browser's 2D context; this one only hands the test the store the page reads
 const held = vi.hoisted(() => ({
@@ -169,5 +170,49 @@ describe("a view switch", () => {
     click("Admin");
     for (let i = 0; i < 12; i++) frame();
     expect(sent.filter((n) => n === "view_switch")).toHaveLength(1);
+  });
+
+  it.each([
+    ["once", "", 1],
+    ["not at all when the page was hidden meanwhile", "hidden", 0],
+    ["not at all when the reader left before it drew", "left", 0],
+  ])("reports the first paint of Clusters %s", async (_name, meanwhile, samples) => {
+    vi.stubGlobal("__boot", { faroUrl: "/faro" });
+    // jsdom has none, and the Admin view's theme preview watches its size
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      String(url).startsWith("/api/v1/tasks?") ? Response.json(tasksPage([])) : new Response("{}"),
+    );
+    const sent: string[] = [];
+    sendThrough((name) => sent.push(name));
+    act(() => root.render(<App />));
+    act(() => held.store!.set({ tree: { states: ["ready"], subs: {}, children: {} }, roles: LIFECYCLE_ROLES }));
+    for (let i = 0; i < 12; i++) frame();
+    const click = (title: string) =>
+      act(() => host.querySelector<HTMLButtonElement>(`#nav button[title="${title}"]`)!.click());
+
+    click("Clusters");
+    if (meanwhile === "hidden") {
+      Object.defineProperty(document, "visibilityState", { get: () => "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      delete (document as { visibilityState?: string }).visibilityState;
+    }
+    if (meanwhile === "left") click("Admin");
+    await vi.waitFor(() => {
+      frame();
+      expect(mounted("#cl .cl-note")).toBe(true);
+    });
+    for (let i = 0; i < 12; i++) frame();
+    click("Admin");
+    click("Clusters");
+    for (let i = 0; i < 12; i++) frame();
+
+    expect(sent.filter((n) => n === "clusters_paint")).toHaveLength(samples);
   });
 });

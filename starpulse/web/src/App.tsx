@@ -164,6 +164,13 @@ export function App() {
     [admin, commitView, reveal],
   );
   useEffect(() => () => cancelAnimationFrame(pendingView.current), []);
+  // Clusters' first paint is timed from what asked for it: the reader's input, else the navigation (0); null drops it
+  const clustersAsked = useRef<number | null>(0);
+  const clustersPainted = useCallback((drew: boolean) => {
+    const since = clustersAsked.current;
+    clustersAsked.current = null;
+    if (drew && since !== null) timeToPaint("clusters_paint", since);
+  }, []);
   // a switch the reader asks for is timed from its input; following the server's "Opens on" is not one
   const showing = useRef(view);
   useLayoutEffect(() => void (showing.current = view), [view]);
@@ -174,6 +181,8 @@ export function App() {
         showing.current = next;
         unbuilt.current = next === "star-map" && !renderer.current ? performance.now() : null;
         if (unbuilt.current === null) timeToPaint("view_switch");
+        // picking another view before Clusters drew drops its first paint; once it drew, it says so no more
+        clustersAsked.current = next === "clusters" ? performance.now() : null;
       }
       choose(target);
     },
@@ -301,6 +310,7 @@ export function App() {
             blockersSlot={blockersSlot}
             closed={closedStates}
             names={hud.names}
+            painted={clustersPainted}
           />
           {leaf && (
             <Kanban

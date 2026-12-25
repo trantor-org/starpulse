@@ -112,8 +112,9 @@ describe("the page's sources", () => {
   });
 
   it("keeps no timed refresh anywhere but the clock-only and non-data timers", () => {
-    // each allowed timer repaints a clock stamp, a DOM busy state or a simulator; none refetches live data
-    const clockOnly = /\/(App\.tsx|Kanban\.tsx|Dags\.tsx|reload\.ts|boardFeed\.ts)$/;
+    // each allowed timer repaints a clock stamp, a DOM busy state or a simulator, or counts the frames the browser still owes
+    // before the first paint (boardMark.ts); none refetches live data
+    const clockOnly = /\/(App\.tsx|Kanban\.tsx|Dags\.tsx|reload\.ts|boardFeed\.ts|boardMark\.ts)$/;
     const timed = Object.entries(sources)
       .filter(([file, text]) => !clockOnly.test(file) && /setInterval|REFRESH_MS/.test(text))
       .map(([file]) => file);
