@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { READ_TIMEOUT_MS } from "../api/jobReads";
+import { DETAIL_TIMEOUT_MS } from "../features/kanban/taskViewModel";
 
 const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 
@@ -226,12 +227,21 @@ describe("index.html's early reads", () => {
   });
 
   it("asks for the record of the task the address names as well, and holds the answer for the boot", async () => {
-    const { win, asked } = start("?view=kanban&task=TASK-9");
+    const limit = new AbortController().signal,
+      timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit);
+    const { win, asked, signals } = start("?view=kanban&task=TASK-9");
 
     expect(asked.filter((a) => a.url.startsWith("/api/v1/tasks/"))).toEqual([
       { url: "/api/v1/tasks/TASK-9/record" },
       { url: "/api/v1/tasks/TASK-9/comments?pageSize=250" },
     ]);
+    // each given up at a Detail read's limit, so one that never answers cannot leave the modal waiting
+    expect([
+      signals["/api/v1/tasks/TASK-9/record"],
+      signals["/api/v1/tasks/TASK-9/comments?pageSize=250"],
+      timeout.mock.calls,
+    ]).toEqual([limit, limit, [[DETAIL_TIMEOUT_MS]]]);
+    timeout.mockRestore();
     const held = (await win.__earlyRecord!.read) as { json: () => Promise<unknown> };
     expect([win.__earlyRecord?.id, await held.json()]).toEqual(["TASK-9", "read /api/v1/tasks/TASK-9/record"]);
   });

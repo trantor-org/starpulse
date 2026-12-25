@@ -84,10 +84,12 @@
     }
   }
   // A task the address names: its Detail and comments are asked for now as well, so its modal does not wait for the bundle, the snapshot or the page's other
-  // fetches. src/boot.ts takes the answer over.
+  // fetches. src/boot.ts takes the answer over. Each is given up at a Detail read's limit (DETAIL_TIMEOUT_MS in
+  // src/features/kanban/taskViewModel.ts), which the read that takes it over cannot apply to it.
   var task = new URLSearchParams(window.location.search).get("task");
   if (task) {
-    var one = "/api/v1/tasks/" + encodeURIComponent(task), web = { headers: { "X-StarPulse-Client": "web" } };
+    var one = "/api/v1/tasks/" + encodeURIComponent(task);
+    var web = { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(15000) };
     window.__earlyRecord = { id: task, read: fetch(one + "/record", web), comments: fetch(one + "/comments?pageSize=250", web) };
   }
 })();

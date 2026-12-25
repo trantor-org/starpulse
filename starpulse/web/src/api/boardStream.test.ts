@@ -1431,7 +1431,7 @@ describe("openStream", () => {
         id: "TASK-2",
         state: "done",
         at: Date.now() / 1000 - 60,
-        created: null,
+        created: "1970-01-01T00:01:40.000000Z",
         title: "Shipped",
         model: "p",
         labels: [],
@@ -1459,6 +1459,8 @@ describe("openStream", () => {
         `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`archivedOn >= "${since}"`)}`,
       ]);
       expect([Object.keys(skies.at(-1)!.settled), skies.at(-1)!.archived_today]).toEqual([["TASK-2"], 2]);
+      // a task made and finished today stays one of the day's arrivals after a reload
+      expect(skies.at(-1)!.settled["TASK-2"]!.created).toBe(100);
       stream.close();
     });
 
