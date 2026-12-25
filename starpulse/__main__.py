@@ -6,8 +6,11 @@
 schema (`starpulse.runtime.store_migrate`), `revisions` prints the migration chain the release ships as JSON
 (`starpulse.runtime.store_revisions`), `rehearse` starts `serve` on a copy of a store and waits for `/api/health`
 (`starpulse.runtime.rehearse`), `import-history` adds a
-board's earlier lane changes to the store (`starpulse.runtime.history_import`); each reads the rest of the
-line with its own flags, so `starpulse serve --help` lists the server's. Any other word is a process verb (`config check`, `doctor`, `skills`, `help`) that
+board's earlier lane changes to the store (`starpulse.runtime.history_import`), `openapi` prints the API description
+(`starpulse.views.adapters.inbound.fastapi_document`), `tables` prints the table description
+(`starpulse.event_log.schema_document`), `restart-needed` says whether a config change needs `serve` restarted
+(`starpulse.runtime.closure`), `wait-ready` waits for a restarted server (`starpulse.runtime.serve_events`); each
+reads the rest of the line with its own flags, so `starpulse serve --help` lists the server's. Any other word is a process verb (`config check`, `doctor`, `skills`, `help`) that
 prints JSON (`starpulse.cli.agent_cli`); `starpulse help --agent` lists them, and the board is reached through the MCP tools.
 """
 
@@ -47,6 +50,10 @@ COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
     "reload": _lazy("starpulse.runtime.control"),
     "backup": _lazy("starpulse.runtime.backup"),
     "compact": _lazy("starpulse.runtime.compact"),
+    "openapi": _lazy("starpulse.views.adapters.inbound.fastapi_document"),
+    "tables": _lazy("starpulse.event_log.schema_document"),
+    "restart-needed": _lazy("starpulse.runtime.closure"),
+    "wait-ready": _lazy("starpulse.runtime.serve_events"),
 }
 
 

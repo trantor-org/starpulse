@@ -6,8 +6,10 @@ it starts inherit; a re-exec that adopts the reload's children keeps it. The Pag
 `serve` publishes `starpulse.<board>.serve.crashed` (`{restarted, at, worker, code}`) when a worker exits non-zero soon
 after it started. Both go straight to the bridge's NATS server, whose board stream keeps them, so a deploy that subscribes
 late still reads them, and neither needs the bridge context running. A rehearsal publishes neither: its server is not live.
+`starpulse wait-ready` is the wait as a command.
 """
 
+import argparse
 import asyncio
 import json
 import logging
@@ -16,6 +18,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import nats
@@ -24,6 +27,7 @@ from nats.js.api import ConsumerConfig, DeliverPolicy
 
 from starpulse.bridge.incident_publish import MSG_ID
 from starpulse.runtime.config import rehearsing
+from starpulse.runtime.config_file import bridge_settings, discover
 from starpulse.runtime.hold import RESTARTED_ENV
 
 __all__ = ["CRASHED", "READY", "await_event"]
@@ -190,3 +194,20 @@ def await_event(
                 await asyncio.sleep(tick)  # adr-exempt: retry
 
     return asyncio.run(wait())
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`starpulse wait-ready`: print the first `ready` or `crashed` event of a start at or after `--after` and exit 0 for
+    `ready`, 1 for `crashed`. It has no deadline: the caller, which can see the service, ends it."""
+    parser = argparse.ArgumentParser(prog="starpulse wait-ready", description="wait for a restarted serve to be ready")
+    parser.add_argument("--config", type=Path, help="the starpulse.toml, as `serve` reads it")
+    parser.add_argument("--after", type=float, required=True, help="the epoch second the restart began")
+    parser.add_argument("--unit", help="count only the serve of this systemd invocation id")
+    args = parser.parse_args(argv)
+    try:
+        bridge = bridge_settings(discover(args.config))
+    except (OSError, ValueError) as exc:
+        parser.error(f"config unreadable: {exc}")
+    event = await_event(bridge.port, bridge.board, args.after, lambda: None, args.unit)
+    print(json.dumps(event))
+    return 0 if event["event"] == READY else 1
