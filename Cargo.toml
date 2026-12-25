@@ -1,31 +1,17 @@
 # The Cargo workspace of StarPulse's Rust crates. A context's crate sits in its folder (`starpulse/<context>/<crate>`)
-# and joins here. The crate graph mirrors the `layers` contract in pyproject.toml, the store's writer program alone
-# excepted (tests/unit/contracts/test_crate_graph.py).
+# and joins by that folder's name; a new name needs a pattern below. The crate graph mirrors the `layers` contract in
+# pyproject.toml, the store's writer program alone excepted (tests/unit/contracts/test_crate_graph.py).
 [workspace]
 resolver = "3"
+# One pattern a kind of crate folder: Cargo fails on a match with no Cargo.toml, so `starpulse/*/*` cannot serve.
 members = [
-    "starpulse/board/verdicts",
-    "starpulse/board/write_rules",
-    "starpulse/contracts/verdicts",
-    "starpulse/contracts/write_rules",
-    "starpulse/event_log/writer/engine",
-    "starpulse/event_log/writer/program",
-    "starpulse/harness/verdicts",
-    "starpulse/harness/write_rules",
-    "starpulse/history/extension",
-    "starpulse/history/write_rules",
-    "starpulse/intake/verdicts",
-    "starpulse/intake/write_rules",
-    "starpulse/machine_engine/extension",
-    "starpulse/machine_engine/rules",
-    "starpulse/pulls/verdicts",
-    "starpulse/pulls/write_rules",
-    "starpulse/runs/binding",
-    "starpulse/runs/write_rules",
-    "starpulse/scheduler/verdicts",
-    "starpulse/scheduler/write_rules",
-    "starpulse/sessions/extension",
-    "starpulse/sessions/write_rules",
+    "starpulse/*/*/engine",
+    "starpulse/*/*/program",
+    "starpulse/*/binding",
+    "starpulse/*/extension",
+    "starpulse/*/rules",
+    "starpulse/*/verdicts",
+    "starpulse/*/write_rules",
 ]
 
 # Every crate's lints (`[lints] workspace = true`), the Rust counterparts of the root `[tool.ruff]` rules; CI and the
