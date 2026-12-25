@@ -359,6 +359,7 @@ class NativeBoard:
             guard,
             waiting=roles.waiting,
             done=roles.done,
+            final_lane=roles.final,
             ready=spelled.get(roles.ready or "", ""),
             holders=shelf.holders,
             names=roles.names(),

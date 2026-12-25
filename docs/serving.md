@@ -690,6 +690,9 @@ Scheduler and the task actor, which all call those verbs.
   with `Reopened from Done:`) or hand a Waiting one back to Ready, and the board's rules answer at the request. A `status`
   edit making one of these moves, or In Progress to Needs attention (`board_ask`), is refused naming the request. The fold
   ignores both Events.
+- Every write that takes a task out of Done into an open lane opens each checked Acceptance Criterion that is not struck
+  through, and adds one comment listing each with what met it. An event counts from that move on, a sign-off is approved
+  again, and a task with no criterion left to prove it closes only on a final summary other than the one it held.
 - A Task with no History takes no write (`<task> has no History, so it takes no write`) and a create over an existing
   History is refused.
 - An append that finds the head moved re-reads it and retries, up to five attempts in all; a failed or lost append fails

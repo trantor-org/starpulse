@@ -44,12 +44,16 @@ def _iso(at: float) -> str:
 Records = Mapping[str, dict[str, Any] | None]
 
 
-def _merges(records: Records, since: float, landed: Callable[[dict[str, Any]], bool]) -> dict[str, Any] | None:
+def _merged_at(record: dict[str, Any] | None) -> float | None:
+    if record is None or record.get("state") != "MERGED" or not (said := record["verdict"]["merged_at"]):
+        return None
+    return datetime.fromisoformat(said).timestamp()
+
+
+def _merges(records: Records, landed: Callable[[dict[str, Any]], bool]) -> dict[str, Any] | None:
     merged = []
     for record in records.values():
-        if record is None or record["state"] != "MERGED" or not (said := record["verdict"]["merged_at"]):
-            return None
-        if (at := datetime.fromisoformat(said).timestamp()) < since or not landed(record):
+        if record is None or (at := _merged_at(record)) is None or not landed(record):
             return None
         merged.append(at)
     return {"by": PULLS, "at": _iso(max(merged)), "refs": list(records)} if merged else None
@@ -88,6 +92,8 @@ def met(
     the pull requests it waits for by page, `trail` what the pull request machine posted for it and `landed` says
     whether a merge reached the default branch."""
     found: dict[int, dict[str, Any]] = {}
+    # a pull request merged before the task last opened delivered an earlier opening: it can post nothing more
+    records = {url: record for url, record in records.items() if (at := _merged_at(record)) is None or at >= since}
     for item in agent.get("criteria", ()):
         if item.get("proof") != "event" or resolved(item):
             continue
@@ -95,7 +101,7 @@ def met(
         if machine != PULLS:
             evidence = _posted(events.get(machine, ()), machine, event, since)
         elif event == _MERGED:
-            evidence = _merges(records, since, landed)
+            evidence = _merges(records, landed)
         else:
             evidence = _posted_for_pulls(records, trail, event, since)
         if evidence:

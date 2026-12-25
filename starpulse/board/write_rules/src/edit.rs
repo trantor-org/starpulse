@@ -231,6 +231,36 @@ fn struck(text: &str) -> bool {
     matches!(parts[..], ["", span, _] if !span.trim().is_empty())
 }
 
+/// Open each checked criterion of `new` that is not struck, holding nothing that met it, and give the comment listing
+/// them with what had; none when it opened none.
+fn opened(new: &mut [Value]) -> Option<String> {
+    const HEAD: &str = "Reopening cleared these criteria:";
+    let closed = |item: &&mut Value| item["checked"] == true && !struck(text(item, "text"));
+    let closed: Vec<&mut Value> = new.iter_mut().filter(closed).collect();
+    let room = (COMMENT_CAP - HEAD.len())
+        .checked_div(closed.len())?
+        .saturating_sub(1);
+    let mut lines = vec![HEAD.to_owned()];
+    for item in closed {
+        let met: Value = serde_json::from_str(text(item, "evidence")).unwrap_or_default();
+        let refs = met["refs"].as_array().into_iter().flatten();
+        let refs: Vec<&str> = refs.filter_map(Value::as_str).collect();
+        let by = if met.is_object() {
+            let (by, at) = (text(&met, "by"), text(&met, "at"));
+            format!(" (met by {by} at {at}: {})", refs.join(", "))
+        } else {
+            String::new()
+        };
+        // the words give way, not what met them
+        let words = format!("- #{} {}", item["n"], text(item, "text"));
+        let words = words.chars().take(room.saturating_sub(by.chars().count()));
+        lines.push(words.chain(by.chars()).take(room).collect());
+        item["checked"] = json!(false);
+        item["evidence"] = json!("");
+    }
+    Some(lines.join("\n"))
+}
+
 /// The `sent` items of a checklist as rows, and the numbers given to those sent without one. An item that names no proof
 /// keeps that of the `old` one of its number.
 fn rows_of(kind: &str, sent: &[Value], old: &[Value]) -> (Vec<Value>, Vec<i64>) {
@@ -665,6 +695,15 @@ impl EditTask {
         Ok(())
     }
 
+    /// Whether the edit takes the task out of Done into an open lane.
+    fn reopened(&self, held: &Held) -> bool {
+        let lane = self.target();
+        held.role.as_deref() == Some("done")
+            && lane.is_some()
+            && lane != self.board.done
+            && lane != self.board.final_lane
+    }
+
     /// The criteria the edit leaves, numbered, and the events that take the held ones to them.
     fn set_checklists(&self, held: &Held, made: &mut Made) -> Result<(), String> {
         let (mut events, mut saved, mut relist) = (Vec::new(), Vec::new(), false);
@@ -676,10 +715,11 @@ impl EditTask {
                 .filter(|held| held["kind"] == kind)
                 .cloned()
                 .collect();
+            let reopened = kind == "ac" && self.reopened(held);
             let met = kind == "ac" && !self.met.is_empty();
             let sent = match self.changes.get(field).and_then(Value::as_array) {
                 Some(sent) => sent,
-                None if met => &old,
+                None if met || reopened => &old,
                 None => {
                     saved.extend(old.iter().map(|held| (held.clone(), held["n"].as_i64())));
                     continue;
@@ -700,6 +740,12 @@ impl EditTask {
             let (mut new, given) = rows_of(kind, sent, &old);
             if kind == "ac" {
                 self.evidence(&old, &mut new, &given);
+            }
+            // not among the record's comments, so no rule reads it as the reopen's reason
+            if reopened && let Some(cleared) = opened(&mut new) {
+                made.events
+                    .push(("CommentAdded".to_owned(), json!({ "text": cleared })));
+                made.comments.push(cleared);
             }
             // an added criterion's event names no proof, so one with a proof relists
             let grown = new.len() >= old.len()
