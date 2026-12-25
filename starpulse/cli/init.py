@@ -35,6 +35,7 @@ machine = "board.yaml"
 [board.actor]
 
 [scheduler]
+lane = "backlog"
 
 # The producer that posts machine events and runs; set STARPULSE_TOKEN in the server's environment.
 [[producers]]
