@@ -7,11 +7,12 @@ import { boardDraw } from "./boardDraw";
 import { boardTies } from "./dagTies";
 import { drawing, type DrawCtx } from "./draw";
 import { paintLog, rgbOf } from "./paintLog";
-import { ICE } from "./palette";
+import { iceTint } from "./palette";
 import { build, orbitAngle } from "./scene";
 import { merge, Moves } from "./sky";
 import { laidOut } from "../tests/sceneFixtures";
 
+document.documentElement.style.setProperty("--ice", "#8fd3f4");
 const snap = capture as unknown as Snapshot;
 const frozen = { at: "2026-11-25T20:00:00Z", by: "operator", reason: "PR 10702 merged mid-rework" };
 
@@ -50,8 +51,8 @@ describe("a frozen task on the Star Map", () => {
       cold = tasksPaint(true);
 
     expect(cold.tasks).toBeGreaterThan(0);
-    expect(cold.seen.has(rgbOf(ICE))).toBe(true);
-    expect(warm.seen.has(rgbOf(ICE))).toBe(false);
+    expect(cold.seen.has(rgbOf(iceTint()))).toBe(true);
+    expect(warm.seen.has(rgbOf(iceTint()))).toBe(false);
   });
 
   it("holds still on its slot while an unfrozen one moves on its orbit", () => {

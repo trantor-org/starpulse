@@ -54,8 +54,13 @@ export const BOARD_COLOR: Record<string, string> = {};
 let roles: Roles = {};
 let drawn: Pick<Machine["states"][number], "id" | "role">[] = [];
 
-/** A frozen task's tint: a fixed ice blue on every theme, the same hex as the page's `--ice`. */
-export const ICE = "#8fd3f4";
+/** A token as the page has it now, read off the document; canvas code uses `token` for the ones a pack writes. */
+export const sheetToken = (name: string) =>
+  getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+
+let ice = "";
+/** A frozen task's tint: the page's `--ice`, the same on every theme. */
+export const iceTint = () => (ice ||= sheetToken("ice"));
 
 /** An agent is coloured by its model class; a task with none is the other colour. */
 export const tierColor = (model = "") =>

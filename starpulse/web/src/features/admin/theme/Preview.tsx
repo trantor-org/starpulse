@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useViewActive } from "../../../shared/Kept";
 import { labelPx } from "../adminPrefs";
 import { easeO, rgba } from "../../../render/draw";
+import { sheetToken } from "../../../render/palette";
 import { BUILTIN, SLATE, build } from "./scheme";
 
 const TAU = Math.PI * 2,
@@ -16,8 +17,7 @@ type Pt = { x: number; y: number };
 const fallback = build(BUILTIN.starpulse, SLATE).t,
   PR = 2094;
 /** A token as the page has it now, or the default theme's before one is applied. */
-const token = (k: string) =>
-  getComputedStyle(document.documentElement).getPropertyValue(`--${k}`).trim() || fallback[k];
+const token = (k: string) => sheetToken(k) || fallback[k];
 
 /**
  * Two Board states as suns with their names and counts, sized as the renderer sizes them, and a task hopping from one to the other as a
