@@ -27,7 +27,7 @@ from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
     checked,
     current_etag,
-    held_task,
+    held_state,
     naming,
     with_request,
     writer_wait_refusal,
@@ -115,13 +115,13 @@ def _edit_one(request: TaskPatchRequestV1, task: str, onto: Onto) -> tuple[bool,
     """Edit `task` as `request` says, over its `etag`: whether the task actor still has to act, and the lane rules the
     edit broke."""
     # only a change to a wait parks, so no other edit reads the task ahead of its write
-    before = held_task(onto.feed, task, lean=True) if request.changes.keys() & WAITS.keys() else None
+    before = held_state(onto.feed, task) if request.changes.keys() & WAITS.keys() else None
     # held to the write: two edits over one etag land once
     with handing() as asked, nullcontext() if request.etag is None else EDIT_LOCK:
         _unstale(request, task, onto)
         made = apply_edit(request, task, onto)
     # a park on a Waiting task is the wait itself; the task actor moves every other parked one
-    parked = isinstance(made, Parked) and before is not None and before["state"] != onto.feed.roles.waiting
+    parked = isinstance(made, Parked) and before not in (None, onto.feed.roles.waiting)
     return bool(asked) or parked, getattr(made, "warnings", None) or []
 
 

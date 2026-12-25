@@ -38,7 +38,7 @@ from starpulse.contracts.task_events import StartCriterion
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
     Who,
-    held_task,
+    held_fields,
     holder_refusal,
     is_holder,
     not_held,
@@ -138,7 +138,7 @@ def _named_waits(ids: list[str]) -> tuple[list[str], list[str]]:
 def _closed(feed: BoardFeed, name: str, done: str) -> Refusal | None:
     if feed.is_done(name):
         return AlreadyDone(task=name, consequence=done).refused()
-    if held_task(feed, name, lean=True) is not None:
+    if held_fields(feed, name) is not None:
         return None
     if feed.is_archived(name):
         return Archived(task=name).refused()
@@ -153,7 +153,8 @@ def _route_to(feed: BoardFeed, start: str, target: str) -> list[str] | None:
         route = pending.pop(0)
         if route[-1].casefold() == target.casefold():
             return route
-        for name in (feed.task(route[-1], lean=True) or {}).get("dependencies", ()):
+        held = feed.held_fields(route[-1])
+        for name in () if held is None or held["archived"] else held["dependencies"]:
             if name.casefold() not in seen:
                 seen.add(name.casefold())
                 pending.append([*route, name])
@@ -342,7 +343,7 @@ def park_task(
     An `operator` park with no ask (`None`) of a Needs attention task withdraws its open ask (`_withdraw_ask`): only its
     holder may, and the task actor then moves it back In Progress.
     """
-    if (agent := held_task(feed, task, lean=True)) is None:
+    if (agent := held_fields(feed, task)) is None:
         raise not_held(feed, task)
     if (refused := holder_refusal(feed, agent, task, who)) is not None:
         raise refused

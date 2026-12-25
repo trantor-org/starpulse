@@ -91,10 +91,17 @@ def held_task(feed: BoardFeed, task: str, *, lean: bool = False) -> dict | None:
 
 def held_state(feed: BoardFeed, task: str) -> str | None:
     """`held_task`'s state of `task`, read from its row alone, waiting for a replay as `held_task` does."""
-    if (held := feed.held_state(task)) is None and feed.wait_replayed(REPLAY_WAIT_S):
+    held = held_fields(feed, task)
+    return None if held is None else held["state"]
+
+
+def held_fields(feed: BoardFeed, task: str) -> dict | None:
+    """`held_task`'s `state`, `assignee`, `dependencies` and `archived` of `task`, read from its row alone: a write that
+    judges only those skips the card's readiness and pull-link reads."""
+    if (held := feed.held_fields(task)) is None and feed.wait_replayed(REPLAY_WAIT_S):
         feed.repin()
-        held = feed.held_state(task)
-    return None if held is None or (held[1] and held[0] != feed.roles.done) else held[0]
+        held = feed.held_fields(task)
+    return None if held is None or (held["archived"] and held["state"] != feed.roles.done) else held
 
 
 def checked[M: BaseModel](model: type[M], validate: Callable[[], M]) -> M:
