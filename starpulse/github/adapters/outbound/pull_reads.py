@@ -33,6 +33,7 @@ __all__ = [
     "PULL_READS",
     "READ_EVENTS",
     "Ended",
+    "Failed",
     "Judged",
     "KeptReader",
     "PullReads",
@@ -45,6 +46,9 @@ __all__ = [
 Judged = Callable[[dict[str, Any], str, str], None]
 #: What hears that a read found an open record's pull request merged or closed: the record, GitHub's pull request.
 Ended = Callable[[dict[str, Any], Mapping[str, Any]], None]
+#: What hears that a rule change turned a ready head's rollup failing, before it is saved: the record, the head, the
+#: contexts now required of it and each posted check's state.
+Failed = Callable[[dict[str, Any], str, frozenset[str], Mapping[str, str]], None]
 
 #: The deliveries that name a read; a `pull_request` one reads only for an action in `PULL_READS`.
 READ_EVENTS = frozenset({"push", "repository_ruleset", "pull_request"})
@@ -68,6 +72,11 @@ class PullReads:
 
     def __init__(self, client: Client, etags: Cursors) -> None:
         self._client, self._etags = client, etags
+
+    def transport(self, method: str, path: str, _body: dict | None) -> tuple[int, dict]:
+        """The client as a head reader's transport, with no ETag."""
+        reply = self._client(method, path, None)
+        return reply.status, reply.body
 
     def _read(self, path: str, etag: str | None, pages: int) -> tuple[Reply, list[dict[str, Any]]] | None:
         """Up to `pages` pages of `path`, the first sent with `etag`; None when GitHub answers 304."""
@@ -283,8 +292,10 @@ def refresh(
     ended: Ended = lambda _record, _pull: None,
     clock: Callable[[], float] = time.time,
     head_required: HeadRequired = no_head_checks,
+    failed: Failed | None = None,
 ) -> None:
-    """Make the reads `delivery` names and save what they returned in the pull requests' records. Raises `LookupError` so the
+    """Make the reads `delivery` names and save what they returned in the pull requests' records. With `failed`, a ruleset
+    change that requires more of a head reads its results, and `failed` hears a rollup they turn failing. Raises `LookupError` so the
     queue retries the delivery: for a pull request delivery whose head or base the record does not hold yet, and for a push
     after which GitHub has not said whether a pull request it moved merges, a `MERGEABLE` read within
     `_MERGEABLE_SETTLE_S` of the push not counting. A delivery a later one superseded returns with
@@ -378,8 +389,13 @@ def refresh(
             contexts = reads.required(repository, base, force=True)
             for open_pull in opened:
                 if open_pull["baseRefName"] == base:
-                    named = head_required(repository, open_pull["headRefName"] or "")
-                    _requiring(store, open_pull, contexts | named, now)
+                    wanted = contexts | head_required(repository, open_pull["headRefName"] or "")
+                    # a check newly required may have finished already, which no later delivery reports
+                    if failed and not wanted <= {check["name"] for check in open_pull["requiredChecks"]}:
+                        reader = KeptReader(reads.transport, reads)
+                        settle_checks(store, reader, open_pull, now, head_required, failed)
+                    else:
+                        _requiring(store, open_pull, wanted, now)
 
 
 def settle_checks(
@@ -388,9 +404,11 @@ def settle_checks(
     record: dict[str, Any],
     now: float,
     head_required: HeadRequired = no_head_checks,
+    failed: Failed | None = None,
 ) -> None:
-    """Store the checks of `record`'s head, read from GitHub when the record has no rollup, as GitHub reads them now: each required check's result and the rollup.
-    The pull request read for them also clears a draft flag GitHub no longer holds; it never sets one, which only a delivery does."""
+    """Store the checks of `record`'s head as GitHub reads them now, for a record with no rollup or a rule change that requires more: each required check's result and the rollup.
+    The pull request read for them also clears a draft flag GitHub no longer holds; it never sets one, which only a delivery does.
+    `failed` hears a ready head whose rollup `record` did not hold as failing, before the save, so its refusal repeats the read."""
     pull = reader.pull(record["repo"], record["number"])
     head = record["headRefOid"] or pull["head"]["sha"]
     required = reader.required(record["repo"], record["baseRefName"])
@@ -401,6 +419,9 @@ def settle_checks(
         with_missing(posted, (check["name"] for check in posted), required), key=lambda check: check["name"]
     )
     state = rollup(required, results)
+    held = record["rollup"] or {}
+    if failed and state == "failing" and not pull["draft"] and (held.get("sha"), held.get("state")) != (head, state):
+        failed(record, head, required, results)
 
     def settled(current: dict[str, Any]) -> dict[str, Any]:
         ready = not pull["draft"] and current["fetchedAt"] <= now  # a delivery since the read began is newer than it

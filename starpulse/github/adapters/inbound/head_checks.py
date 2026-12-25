@@ -10,12 +10,13 @@ only when its state changes or a required check fails again at a time not seen b
 and a commit that is still the head its last `pull_request` delivery or pull request read named: a late check of a replaced commit would swap the rollup back and forth with the new head's.
 The rollup last published is kept in memory and, after a reload, read back through `published`.
 A check that posts pending after a final result on a head whose rollup is failing is a rerun of that head: its failures read pending until they report again.
+A ruleset change is no delivery here: the `pull-reads` consumer finds the head it turned failing and `turned_failing` names its rollup.
 """
 
 import hashlib
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -67,6 +68,27 @@ def _event(
         "actor": SOURCE,
         "data": data,
     }
+
+
+def _rollup_event(
+    task: str,
+    pull: tuple[str, int],
+    sha: str,
+    key: str,
+    state: str,
+    required: frozenset[str],
+    unfinished: list[str],
+) -> dict[str, Any]:
+    repository, number = pull
+    data = {
+        "repository": repository,
+        "pr": number,
+        "sha": sha,
+        "state": state,
+        "required": sorted(required),
+        "unfinished": unfinished,
+    }
+    return _event(f"ROLLUP_{state.upper()}", task, (repository, number, sha, state, key), data)
 
 
 def _failure(check: object, at: object) -> str:
@@ -266,17 +288,10 @@ class HeadChecks:
             if last == mark or (last is not None and last[:2] == mark[:2] and not refailed):
                 continue
             rolled[repository, head.number] = mark
-            data = {
-                "repository": repository,
-                "pr": head.number,
-                "sha": sha,
-                "state": state,
-                "required": sorted(required),
-                "unfinished": unfinished,
-            }
-            if refailed and report is not None:
-                data |= {"check": report.name, "at": report.at or None}  # the wake line reads alike without them
-            events.append(_event(f"ROLLUP_{state.upper()}", task, (repository, head.number, sha, state, key), data))
+            event_of_head = _rollup_event(task, (repository, head.number), sha, key, state, required, unfinished)
+            if refailed and report is not None:  # the wake line reads alike without them
+                event_of_head["data"] |= {"check": report.name, "at": report.at or None}
+            events.append(event_of_head)
 
         def settle() -> None:
             self._last.update(rolled)
@@ -284,6 +299,31 @@ class HeadChecks:
                 _put(self._told, pull, verdict)
 
         return Plan(events, settle)
+
+    def turned_failing(
+        self,
+        task: str,
+        pull: tuple[str, int, str],
+        head: str,
+        required: frozenset[str],
+        results: Mapping[str, str],
+        key: str,
+    ) -> Plan:
+        """The `ROLLUP_FAILING` of `head`, which a rule change turned failing, `pull` being its `(repository, number, base)`.
+        Settling it keeps this rollup as the last published and forgets what was read under the old rules, so the next
+        delivery reads the new required set and every result it names."""
+        repository, number, base = pull
+        state, unfinished = self._rollup(required, results)
+
+        def settle() -> None:
+            self._required.pop((repository, base), None)
+            self._results.pop((repository, head), None)  # read under the old set, it may lack a commit status
+            self._stamps.pop((repository, head), None)
+            self._told.pop((repository, number), None)
+            self._last[repository, number] = head, state, ""
+
+        rolled = _rollup_event(task, (repository, number), head, key, state, required, unfinished)
+        return Plan([rolled], settle)
 
     @staticmethod
     def _verdict(
@@ -304,5 +344,5 @@ class HeadChecks:
         return _event(_VERDICTS[state], task, (repository, number, sha, state, settled, named_by), data, PULL_MACHINE)
 
     @staticmethod
-    def _rollup(required: frozenset[str], seen: dict[str, str]) -> tuple[str, list[str]]:
+    def _rollup(required: frozenset[str], seen: Mapping[str, str]) -> tuple[str, list[str]]:
         return rollup(required, seen), sorted(name for name in required if seen.get(name) != "passed")

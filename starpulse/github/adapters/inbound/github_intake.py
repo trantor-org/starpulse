@@ -14,6 +14,7 @@ deferral.
 import json
 import time
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from typing import Any
 
 from sqlalchemy import Engine, Table
@@ -145,6 +146,26 @@ class GitHubAdapter(GitHubRoute):
         number, name = data["pull_request"]["number"], data["label"]["name"]
         self._labelled(delivery.repository, number, name, delivery.action == "labeled")
 
+    def _turned_failing(
+        self,
+        checks: HeadChecks,
+        key: str,
+        record: dict[str, Any],
+        head: str,
+        required: frozenset[str],
+        results: Mapping[str, str],
+    ) -> None:
+        """Post the rollup a ruleset delivery turned failing; a refused ingest raises, so the delivery is read again."""
+        repository, number = record["repo"], record["number"]
+        if (task := self._links.task_for(repository, number)) is None:
+            return
+        pull = repository, number, record["baseRefName"]
+        plan = checks.turned_failing(task, pull, head, required, results, key)
+        for rolled in plan.events:
+            if (status := self._ingest.post(rolled)) != 201:
+                raise OSError(f"{repository}#{number}: the ingest answered {status} to {rolled['type']}")
+        plan.settle()
+
     def apply(self, consumer: str, event: Event, store: Engine) -> None:
         delivery = _delivery(event)
         if (number := _number(event)) is not None and self._links.task_for(delivery.repository, number) is None:
@@ -167,4 +188,5 @@ class GitHubAdapter(GitHubRoute):
                 self._clock,
                 judged=self._conflicts,
                 head_required=self._settings.required_of_head,
+                failed=partial(self._turned_failing, self._checks, delivery.delivery_id) if self._checks else None,
             )
