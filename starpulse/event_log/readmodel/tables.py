@@ -199,6 +199,8 @@ machine_tasks = Table(
     UniqueConstraint("machine_id", "run"),
     Index("ix_machine_tasks_machine_active", "machine_id", "active_on"),
     Index("ix_machine_tasks_active", "active_on"),
+    #: Holds all a count of rows by machine and state reads.
+    Index("ix_machine_tasks_machine_state", "machine_id", "state_id", "active_on", "task_id"),
     #: Only a task's rows: a run's null `task_id` would be most of the index, and a reader of one task's rows wants none of them.
     Index("ix_machine_tasks_task_id", "task_id", sqlite_where=text("task_id IS NOT NULL")),
 )

@@ -124,15 +124,35 @@ def _drawn(machine: str, feed: BoardFeed) -> list[str]:
     return drawn
 
 
-def open_rows_of_machine(
-    machine: str, feed: BoardFeed, position: Callable[[], int], after: tuple[str, str], size: int
-) -> tuple[int, bytes, int, tuple[str, str] | None]:
-    """The stream position and `BoardFeed.open_rows` of `machine` (`-`: every one's but the Board's); 404 for a machine
-    the board does not draw."""
+def _machines_read(machine: str, feed: BoardFeed, named: set[str] | None) -> list[str]:
+    """The machines a read of `machine` (`-`: every one the board draws but its own) keeps, those `named` alone when
+    given; 404 for a machine the board does not draw."""
     drawn = _drawn(machine, feed)
+    return [name for name in ([machine] if machine != EVERY else drawn) if named is None or name in named]
+
+
+def rows_following_of_machine(
+    machine: str,
+    feed: BoardFeed,
+    position: Callable[[], int],
+    after: tuple[str, str],
+    size: int,
+    *,
+    named: set[str] | None,
+    open_only: bool,
+) -> tuple[int, bytes, int, tuple[str, str] | None]:
+    """The stream position and `BoardFeed.rows_page` of the machines read."""
+    read = _machines_read(machine, feed, named)
     at = position()  # before the rows: a change after it is replayed, none is missed
-    only = None if machine == EVERY else machine
-    return at, *feed.open_rows(drawn if only is None else [only], only, after, size)
+    only = read[0] if len(read) == 1 else None
+    return at, *feed.rows_page(read, only, after, size, open_only=open_only)
+
+
+def every_row_count(feed: BoardFeed, position: Callable[[], int]) -> tuple[int, list[tuple[str, str, int]]]:
+    """The stream position and `BoardFeed.row_counts` of every machine but the Board's."""
+    drawn = _drawn(EVERY, feed)
+    at = position()
+    return at, feed.row_counts(drawn)
 
 
 def rows_of_machine(

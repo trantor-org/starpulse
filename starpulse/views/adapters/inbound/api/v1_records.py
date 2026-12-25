@@ -12,6 +12,7 @@ then returns it.
   `DELETE` archives it (a `reason` is taken and not kept) and `POST :undelete` restores it. Each answers the record's
   `BASIC` view.
 - `GET /api/v1/machines/{name}/rows`: a page of a machine's rows, `-` every machine's but the Board's.
+- `GET /api/v1/machineRowCounts`: how many rows sit in each state of each machine but the Board's.
 - `GET /api/v1/jobs` and `/api/v1/jobs/{name}`; with `Accept: text/event-stream` and `from`, each change past that position.
 """
 
@@ -41,6 +42,7 @@ from starpulse.contracts.api.dto.v1_records import (
     JobsStreamRequestV1,
     JobsV1,
     MachinePatchV1,
+    MachineRowCountsV1,
     MilestonePatchRequestV1,
     MilestonesV1,
     MilestoneV1,
@@ -50,6 +52,7 @@ from starpulse.contracts.api.dto.v1_records import (
     PolicyV1,
     RecordRequestV1,
     RecordsRequestV1,
+    RowCountsRequestV1,
     RowsRequestV1,
 )
 from starpulse.contracts.api.dto.v1_tasks import View
@@ -169,6 +172,13 @@ def machine_rows(request: Request) -> Encoded:
     asked = checked_query(RowsRequestV1, query(request))
     position = partial(stream_position, api)
     return Encoded(runtime.list_rows(asked, request.path_params["name"], api.feed, position), None)
+
+
+@answers("v1_machine_row_counts")
+def machine_row_counts(request: Request) -> MachineRowCountsV1:
+    api = seams(request)
+    asked = checked_query(RowCountsRequestV1, query(request))
+    return runtime.row_counts(asked, api.feed, partial(stream_position, api))
 
 
 @answers("v1_policies")
@@ -452,6 +462,15 @@ def routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "A page of the rows one machine holds, or with `-` every one but the Board's, none with a trail",
                 BODIES["v1_machine_rows"],
+            ),
+        ),
+        ReadRoute(
+            "/v1/machineRowCounts",
+            machine_row_counts,
+            frozenset(RowCountsRequestV1.model_fields),
+            op=Op(
+                "A page of how many rows sit in each state of each machine but the Board's",
+                BODIES["v1_machine_row_counts"],
             ),
         ),
         _list("/v1/policies", policy_list, "v1_policies", "A page of the policies a filter keeps"),

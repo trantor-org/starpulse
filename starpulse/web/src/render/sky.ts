@@ -93,6 +93,8 @@ export interface Sky {
   milestoneDone: Record<string, number>;
   /** How many tasks were archived since local midnight: archived tasks leave the board, so the final state's day count reads this, not a dot. */
   archivedToday: number;
+  /** Each machine's rows counted by the server; absent until a search asks. */
+  totals?: Record<string, number>;
   /** The day's arrivals on each starting and terminal Board state: tasks created, or settled there, since local midnight. */
   today: Record<string, RawTask[]>;
   /** The server was still reading its board, so this sky's Board is partial. */
@@ -136,9 +138,11 @@ export function hosted(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string,
   return agents.filter((a) => state.get(a.task ?? a.id) === host);
 }
 
-/** How many rows sit on `flow` under the Board state `host`, as `hosted` keeps them. */
-export function countOn(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string, host?: string): number {
-  return hosted(sky, flow, host).length;
+/** How many rows sit on `flow` under the Board state `host`, as `hosted` keeps them. A level that shows every row of the
+ * machine counts the server's total: the page holds only the open Tasks' rows until a ledger reads the rest. */
+export function countOn(sky: Pick<Sky, "flows" | "board" | "tree" | "totals">, flow: string, host?: string): number {
+  const rows = hosted(sky, flow, host);
+  return rows === sky.flows[flow]?.agents ? (sky.totals?.[flow] ?? rows.length) : rows.length;
 }
 
 /** Each Board task's state by id, built once per Board. */
@@ -310,6 +314,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     lanePaths: snap.lanePaths,
     milestoneDone: snap.milestone_done ?? {},
     archivedToday: snap.archived_today ?? 0,
+    totals: snap.row_totals,
     today: arrivals(board, snap.settled, since),
     reading: !!snap.reading,
   };

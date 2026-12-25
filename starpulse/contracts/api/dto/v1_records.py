@@ -397,6 +397,28 @@ class MachineRowsV1(_Api):
     totalSize: int
 
 
+class MachineRowCountV1(_Api):
+    machine: str
+    state: str
+    count: int
+
+
+class MachineRowCountsV1(_Api):
+    """How many rows sit in each state of each machine read."""
+
+    position: int = Field(description="The stream position the rows were counted at.")
+    counts: list[MachineRowCountV1]
+    nextPageToken: str = Field(description="Empty on the last page.")
+    totalSize: int
+
+
+class RowCountsRequestV1(_Request):
+    """The query of `GET /api/v1/machines/{name}/rowCounts`."""
+
+    pageSize: int | None = Field(None, ge=1)
+    pageToken: str = ""
+
+
 class RecordRequestV1(_Request):
     """The query of one record's read."""
 

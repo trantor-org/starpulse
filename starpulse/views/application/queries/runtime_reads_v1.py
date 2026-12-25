@@ -15,7 +15,9 @@ from starpulse.contracts.api.dto.v1_records import (
     JobItemV1,
     JobsChangeV1,
     JobsV1,
+    MachineRowCountsV1,
     RecordsRequestV1,
+    RowCountsRequestV1,
     RowsRequestV1,
 )
 from starpulse.event_log.pinned import connected
@@ -23,7 +25,11 @@ from starpulse.event_log.readmodel import task_uuid
 from starpulse.runs.adapters.outbound.run_history import stored_bodies
 from starpulse.views.application.queries.jobs_read import changed_jobs, read_job, read_job_list
 from starpulse.views.application.queries.list_filter import list_filter
-from starpulse.views.application.queries.machine_rows import open_rows_of_machine, rows_of_machine
+from starpulse.views.application.queries.machine_rows import (
+    every_row_count,
+    rows_following_of_machine,
+    rows_of_machine,
+)
 from starpulse.views.application.queries.page_tokens import NAMED, following_of, page_place, page_token
 from starpulse.views.application.queries.record_reads_v1 import size_of
 from starpulse.views.model.job_rows import job_body, job_item
@@ -97,15 +103,19 @@ def jobs_change(feed: BoardFeed, at: int, name: str, data: Mapping[str, Any]) ->
 
 def list_rows(asked: RowsRequestV1, machine: str, feed: BoardFeed, position: Callable[[], int]) -> bytes:
     """A `MachineRowsV1`, encoded as the rows are read: validating a page twice costs what its budget has no room for."""
-    tasks, open_only = _narrowing(asked.filter, feed)
+    tasks, named_machines, open_only = _narrowing(asked.filter, feed)
     size = size_of(MAX_ROWS, asked.pageSize)
-    if tasks is None and open_only:  # every open Task's rows: written by SQLite, never parsed and written again
+    if tasks is None:  # a page of them all: written by SQLite, never parsed and written again
         after = page_place(asked.pageToken, asked.filter, _ROW_PLACE)[:-1] if asked.pageToken else ("", "")
-        at, rows, total, last = open_rows_of_machine(machine, feed, position, after, size)
+        at, rows, total, last = rows_following_of_machine(
+            machine, feed, position, after, size, named=named_machines, open_only=open_only
+        )
         token = page_token(last, asked.filter) if last else ""
         return b'{"position":%d,"rows":%s,"nextPageToken":%s,"totalSize":%d}' % (at, rows, to_json(token), total)
-    found = from_json(rows_of_machine(machine, tasks or (), feed, position, open_only=open_only))
-    items = found["items"] if tasks is None or tasks else []  # two `taskId` groups with no task in common keep none
+    found = from_json(rows_of_machine(machine, tasks, feed, position, open_only=open_only))
+    items = found["items"] if tasks else []  # two `taskId` groups with no task in common keep none
+    if named_machines is not None:
+        items = [row for row in items if row["machine"] in named_machines]
     placed = sorted((((row["machine"], row["id"]), row) for row in items), key=lambda each: each[0])
     page, token = following_of(placed, size, asked.pageToken, asked.filter, _ROW_PLACE)
     ids = _task_ids((row["task"] for row in page), feed)
@@ -113,19 +123,33 @@ def list_rows(asked: RowsRequestV1, machine: str, feed: BoardFeed, position: Cal
     return to_json({"position": found["position"], "rows": named, "nextPageToken": token, "totalSize": len(placed)})
 
 
-def _narrowing(text: str, feed: BoardFeed) -> tuple[list[str] | None, bool]:
-    """The keys of the tasks a rows filter names by id or key, None where it names none, and whether it keeps open
-    Tasks' rows alone."""
+def row_counts(asked: RowCountsRequestV1, feed: BoardFeed, position: Callable[[], int]) -> MachineRowCountsV1:
+    at, counts = every_row_count(feed, position)
+    placed = [((name, state), {"machine": name, "state": state, "count": n}) for name, state, n in counts]
+    size = size_of(MAX_ROWS, asked.pageSize)
+    page, token = following_of(placed, size, asked.pageToken, "", _ROW_PLACE)
+    return MachineRowCountsV1.model_validate(
+        {"position": at, "counts": page, "nextPageToken": token, "totalSize": len(placed)}
+    )
+
+
+def _narrowing(text: str, feed: BoardFeed) -> tuple[list[str] | None, set[str] | None, bool]:
+    """The keys of the tasks a rows filter names by id or key and the machines it names, each None where it names none,
+    and whether it keeps open Tasks' rows alone."""
     tasks: list[str] | None = None
+    machines: set[str] | None = None
     open_only = False
     for group in list_filter("rows", text):
         fields = {term.field for term in group}
         if fields == {"taskId"}:
             named = [feed.locate(str(term.value))[0] for term in group]
             tasks = named if tasks is None else [task for task in tasks if task in named]
+        elif fields == {"machine"}:
+            among = {str(term.value) for term in group}
+            machines = among if machines is None else machines & among
         elif fields == {"open"} and all(term.value for term in group):
             open_only = True
         else:
-            fault = "taskId joins by OR only with taskId, and open takes `= true`"
+            fault = "a field joins by OR only with itself, and open takes `= true`"
             raise InvalidFilter(filter=text, fault=fault).refused()
-    return tasks, open_only
+    return tasks, machines, open_only
