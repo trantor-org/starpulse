@@ -1041,6 +1041,8 @@ export function TaskView(p: TaskViewProps) {
           // the next save is made over the task as it is now, with this draft's own changes alone
           setBase(fresh);
           setDraft(rebased(fresh, base, next));
+          // the page holds it too, or a Cancel would bring back the record it replaced
+          p.onSaved?.(fresh, []);
         }
         setInvalid(new Set(result.fields));
         // a refused label draws under Add label, where the operator can fix it

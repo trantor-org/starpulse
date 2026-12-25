@@ -376,12 +376,15 @@ describe("editing one section at a time", () => {
             status: 409,
           });
     });
-    const host = taskView({ record: { ...record, etag: "e1" } });
+    const onSaved = vi.fn();
+    const host = taskView({ record: { ...record, etag: "e1" }, onSaved });
 
     click(pen(host, "description"));
     type(q(host, '.sec.on textarea[aria-label="Description"]'), "mine");
     await key("Enter", { ctrlKey: true });
     await vi.waitFor(() => expect(host.textContent).toContain("changed since it was opened"));
+    // the page takes the task as read, so a Cancel or a later re-read does not bring the older record back
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ title: "Theirs", etag: "e2" }), []);
     await key("Enter", { ctrlKey: true });
 
     expect(writes).toMatchObject([
