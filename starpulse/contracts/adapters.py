@@ -20,6 +20,7 @@ from starpulse.contracts.task_keys import TaskKeys
 from starpulse.contracts.tiers import DEFAULT_TIER, TIERS, Tier
 
 __all__ = [
+    "ADAPTER_MODELS",
     "CONTRACTS",
     "DEFAULT_TIER",
     "TIERS",
@@ -55,6 +56,10 @@ __all__ = [
     "Step",
     "TaskKeys",
 ]
+
+
+#: Each adapter to the models it reports, which a policy condition can name beside StarPulse's own.
+ADAPTER_MODELS: dict[str, tuple[str, ...]] = {"github": ("pull_request",)}
 
 
 class StartFailedError(Exception):

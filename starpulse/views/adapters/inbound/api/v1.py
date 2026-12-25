@@ -128,10 +128,8 @@ _TOKEN = TypeAdapter(tuple[str, str, str])
 #: The most sessions or machine rows a page holds, and how many when `pageSize` names none.
 _MAX_PAGE, _PAGE = 250, 50
 _SESSION_FIELDS = {"session": str, "harness": str, "taskId": str, "state": str, "lastTurnOn": datetime}
-#: What a filter of a Task's rows names: the new names, and the old ones until they are deleted.
-_ROW_FIELDS = dict.fromkeys(("machine", "key", "taskId", "state", "id", "title", "model", "task"), str) | dict.fromkeys(
-    ("activeOn", "active"), datetime
-)
+#: What a filter of a Task's rows names.
+_ROW_FIELDS = dict.fromkeys(("machine", "key", "taskId", "state"), str) | {"activeOn": datetime}
 #: A machine rows `pageToken`'s parts: where `_row_order` puts the page's last row, and its filter.
 _ROW_TOKEN = TypeAdapter(tuple[bool, str, str, str])
 _SPEND_FIELDS = {"completedOn": datetime}

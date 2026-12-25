@@ -56,19 +56,25 @@ def trail_rows(key: str, feed: BoardFeed) -> list[dict[str, Any]]:
 
 
 def v1_rows(rows: list[dict[str, Any]], feed: BoardFeed) -> list[dict[str, Any]]:
-    """`rows` as `/api/v1` sends them: each subject by `key`, its Task by id, its times named as the API record says,
-    beside the old names."""
+    """`rows` as `/api/v1` sends them: each subject by `key`, its Task by id, its times named as the API record says."""
     ids = feed.uuids({row["id"] for row in rows})
     return [_v1_row(row, ids.get(row["id"])) for row in rows]
 
 
+#: The fields of a page's row that `/api/v1` names otherwise or not at all.
+_UNSENT = frozenset({"id", "title", "model", "task", "active"})
+
+
 def _v1_row(row: dict[str, Any], task_id: str | None) -> dict[str, Any]:
-    sent = row | {"key": row["id"], "taskId": task_id, "activeOn": row["active"]}
+    sent = {name: value for name, value in row.items() if name not in _UNSENT}
+    sent |= {"key": row["id"], "taskId": task_id, "activeOn": row["active"]}
     if "trail" in row:
-        sent["trail"] = [step | {"occurredOn": step["at"]} for step in row["trail"]]
-    else:  # a machine's own rows never sent the Task's key
-        del sent["task"]
+        sent["trail"] = [_v1_step(step) for step in row["trail"]]
     return sent
+
+
+def _v1_step(step: dict[str, Any]) -> dict[str, Any]:
+    return {name: value for name, value in step.items() if name != "at"} | {"occurredOn": step["at"]}
 
 
 def _with_trails(rows: str, logged: dict, feed: BoardFeed) -> list[dict[str, Any]]:
