@@ -8,9 +8,11 @@ or not: `done` holds their `calls` and `cost` totals and the case they leave ope
 may never land.
 
 `apply` merges an export into the tail, settles a prefix of it, and returns the rows of the whole session. A prefix
-settles only at a cut where nothing is in flight: every signal of the prefix ended before any of the rest began, and
-every call of either part has a request that began at or before it in the same part. There is no settle window: order
-is not tracked, only the state a signal's spend was in. A session that ends settles its whole tail. A signal at or
+settles only at a cut where nothing is in flight: every signal of the prefix ended before any of the rest began, the
+prefix holds a request, and the rest holds one, begun at or before each of its calls. A request's calls may run after it
+answers, so the last request stays raw with them. A call that ran on past a cut holds no later one back, and counts on
+a request after it. There is no settle window: order is not tracked, only the state a signal's spend was in. A session
+that ends settles its whole tail. A signal at or
 before the last cut is dropped, so an export replayed a day later changes nothing, and one whose key the tail holds is
 dropped as a replay. A signal that arrives after the cut it belongs before is not folded as the whole session would
 have: the ledger gives up exactness there rather than keep every signal.
@@ -119,9 +121,10 @@ def _start(s: Signal) -> float:
     return s.time - s.seconds if s.kind == "request" or s.kind in _CALLS else s.time
 
 
-def _settle_point(raw: list[Signal], settled: bool) -> int:
+def _settle_point(raw: list[Signal]) -> int:
     """How many of `raw`, oldest first, can settle: the most of them that is a cut (see the module docstring), or 0."""
     n = len(raw)
+    first = next((i for i, s in enumerate(raw) if s.kind == "request"), n)
     after = [(math.inf, math.inf, math.inf)] * (n + 1)  # the earliest start of any signal, request and call after i
     for i in range(n - 1, -1, -1):
         start, s = _start(raw[i]), raw[i]
@@ -130,19 +133,9 @@ def _settle_point(raw: list[Signal], settled: bool) -> int:
             min(after[i + 1][1], start if s.kind == "request" else math.inf),
             min(after[i + 1][2], start if s.kind in _CALLS else math.inf),
         )
-    before = [(math.inf, math.inf)]  # the earliest start of any request and call before i
-    for s in raw:
-        before.append(
-            (
-                min(before[-1][0], _start(s) if s.kind == "request" else math.inf),
-                min(before[-1][1], _start(s) if s.kind in _CALLS else math.inf),
-            )
-        )
-    for p in range(n - 1, 0, -1):
-        ends_first = raw[p - 1].time < after[p][0]
-        rest_owned = after[p][1] <= after[p][2]
-        prefix_owned = before[p][0] <= before[p][1] or (not settled and before[p][0] < math.inf)
-        if ends_first and rest_owned and prefix_owned:
+    for p in range(n - 1, first, -1):  # a prefix past `first` holds a request
+        start, request, call = after[p]
+        if raw[p - 1].time < start and request < math.inf and request <= call:
             return p
     return 0
 
@@ -169,7 +162,7 @@ def apply(
     built = built or {}
     raw = sorted([*(built.get(s["key"]) or signal_of(s) for s in tail), *fresh], key=lambda s: s.time)
     settled, carry = held["rows"], held["carry"]
-    p = len(raw) if ended else _settle_point(raw, bool(settled or done))
+    p = len(raw) if ended else _settle_point(raw)
     if p:
         added, carry = _fold(raw[:p], carry, bound)
         settled, cut = [*settled, *added], raw[p - 1].time
