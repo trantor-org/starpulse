@@ -114,6 +114,7 @@ from starpulse.views.application.commands.tasks_v1 import (
 from starpulse.views.application.queries.machine_rows import task_rows, v1_rows
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.record_reads_v1 import list_comments
+from starpulse.views.application.queries.task_filter import operators
 from starpulse.views.application.queries.task_list_v1 import TaskChangesV1, TaskViews
 from starpulse.views.model.encoding import encode
 from starpulse.views.model.machine_shape import BOARD
@@ -534,8 +535,7 @@ def routes(api: Api) -> list[ApiRoute]:
             or_events(task_page, task_changes),
             frozenset(TaskListRequestV1.model_fields) | {"from"},
             op=Op(
-                "A page of the tasks a filter keeps, in the BASIC or FULL view. `filter` takes state, assignee, source, "
-                "milestoneId, id, labels, q, pull, archived, ended, completedOn and archivedOn",
+                f"A page of the tasks a filter keeps, in the BASIC or FULL view. `filter` takes {operators()}",
                 BODIES["v1_tasks"],
                 extra=(
                     (

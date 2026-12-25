@@ -64,7 +64,8 @@ def _inputs(
     if not flow or not roles.get("working"):
         return None
     states = [
-        {"id": s["id"], "name": s["name"], "initial": s["initial"], "final": False}
+        # a state's name is its id with one capital, which spells the qa phase wrong
+        {"id": s["id"], "name": "QA" if s["name"] == "Qa" else s["name"], "initial": s["initial"], "final": False}
         for s in flow["states"]
         if not s.get("final")
     ]
