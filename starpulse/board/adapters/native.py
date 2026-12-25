@@ -545,9 +545,9 @@ class NativeBoard:
         record does not show the task is archived. Its `start_criteria` are always empty."""
         return self._read_archived(task)
 
-    def read_many(self, tasks: Collection[str], /) -> Mapping[str, Mapping[str, Any]]:
+    def read_many(self, tasks: Collection[str], /, *, with_comments: bool = True) -> Mapping[str, Mapping[str, Any]]:
         """The record of each of `tasks` the board holds, by id, read together."""
-        return self._read_many(tasks)
+        return self._read_many(tasks, with_comments=with_comments)
 
     def comments_page(
         self, uuid: str, groups: list[list[Term]], after: int, limit: int, /

@@ -129,12 +129,13 @@ def _documentation(owned: list[str], record: Mapping[str, Any]) -> list[str]:
 
 def _served_many(
     view: TaskView, docs: DocIndex, spelled: Mapping[str, str]
-) -> Callable[[Collection[str]], dict[str, dict[str, Any]]]:
+) -> Callable[..., dict[str, dict[str, Any]]]:
     """The records of many tasks, archived ones included, in as many statements for many as for one: each
-    `_served`'s without `start_criteria`, with the `planRevisions` and `stateTimes` its row keeps."""
+    `_served`'s without `start_criteria`, with the `planRevisions` and `stateTimes` its row keeps. Without
+    `with_comments` no record lists or reads one."""
 
-    def read(tasks: Collection[str], /) -> dict[str, dict[str, Any]]:
-        rows = view.rows(tasks)
+    def read(tasks: Collection[str], /, *, with_comments: bool = True) -> dict[str, dict[str, Any]]:
+        rows = view.rows(tasks, with_comments=with_comments)
         owned = docs.owned_by([row["uuid"] for row in rows.values()])
         found = {}
         for task, row in rows.items():
