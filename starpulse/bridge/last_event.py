@@ -9,7 +9,9 @@ A `job` machine reports a recurring job's runs: `SUCCEEDED` or `FAILED` keyed by
 first ends, `DECLARED` keyed `<job>:declared`. A park is refused on a job that has posted neither, or on another event,
 and on an alert or a deploy component that has posted no event."""
 
-from sqlalchemy import Engine, func, select
+from functools import cache
+
+from sqlalchemy import Engine, select
 
 from starpulse.bridge.subjects import token
 from starpulse.event_log.incident_scope import wait_key
@@ -57,24 +59,15 @@ def _pull(engine: Engine, number: str) -> tuple[str, str | None] | None:
 
 
 def _stored_run(engine: Engine, entity: str, run: str) -> str:
-    """The run `entity` recorded that a subject spells `run`, newest first; the events store the name untokenized."""
+    """The run `entity` recorded that a subject spells `run`, newest first; the events store the name untokenized.
+    Events are walked newest first off the machine's time index, which ends at the run's latest one; only a run that
+    never reported is looked for in all of them, each name compared once."""
     c = machine_events.c
-    newest = (
-        select(c.run)
-        .where(c.machine_id == id_of(entity), c.run.is_not(None))
-        .group_by(c.run)
-        .order_by(func.max(c.seq).desc())
-    )
+    newest = select(c.run).where(c.machine_id == id_of(entity), c.run.is_not(None)).order_by(c.occurred_on.desc())
+    sought = wait_key(f"starpulse._.{entity}.{run}._")
+    spelled = cache(lambda name: wait_key(f"starpulse._.{entity}.{token(name)}._") == sought)
     with engine.connect() as db:
-        sought = wait_key(f"starpulse._.{entity}.{run}._")
-        return next(
-            (
-                name
-                for name in db.execute(newest).scalars()
-                if wait_key(f"starpulse._.{entity}.{token(name)}._") == sought
-            ),
-            run,
-        )
+        return next(filter(spelled, db.execute(newest).scalars()), run)
 
 
 def _stored(engine: Engine, entity: str, run: str) -> tuple[str, str | None, float] | None:

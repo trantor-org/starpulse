@@ -83,6 +83,7 @@ from starpulse.views.application.commands.guard import (
     REPLAY_WAIT_S,
     Who,
     batched,
+    held_fields,
     held_state,
     held_task,
     holder_refusal,
@@ -1014,7 +1015,7 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     ((field, value), *others) = list(changes.items()) or [("", None)]
     with _read_once(task, feed, board):
         # read before the write: the dependencies it adds are those the task did not wait on
-        held = held_task(feed, task, lean=True) if "dependencies" in changes else None
+        held = held_fields(feed, task) if "dependencies" in changes else None
         unread = request.etag is None if isinstance(request, TaskPatchRequestV1) else field not in request.base
         if not others and field in WAITS and unread and request.move_to is None:
             wait = WAITS[field]

@@ -27,8 +27,9 @@ Its `alembic-check` builds a scratch SQLite store at the event-store chain's hea
 change without its migration fails; autogenerate it ([cli.md](cli.md)).
 Its `removed-fields` check (`ci/removed_fields.py`) compares the OpenAPI document at the pull request's base and head, and
 fails one that removes a response field and its reads together: make the field optional and unread first, and delete it
-in a later pull request. It also fails one that removes or renames an operation (a method and path) the base does not
-mark deprecated: mark it deprecated first, and remove it in a later pull request. When the base's document cannot render,
+in a later pull request. From version 1.0.0 it also fails one that removes or renames an operation (a method and path)
+the base does not mark deprecated: mark it deprecated first, and remove it in a later pull request. Below 1.0.0 it names
+the operation and passes. When the base's document cannot render,
 it compares the head with the newest earlier main commit whose document does, printing which, among the last 30 earlier
 states of the server package (a merge that leaves the package alone counts for none), and fails when none renders. That
 comparison misses a removal of anything added since the commit, and can fail a pull request for what main itself removed
