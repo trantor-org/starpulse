@@ -1147,6 +1147,7 @@ impl EditTask {
             made.criteria.as_ref().unwrap_or(&held.criteria),
             (&listed("dependencies"), &listed("dependencyNeeds")),
             &marks,
+            true,
         )?;
         Ok(())
     }

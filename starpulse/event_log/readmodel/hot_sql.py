@@ -10,7 +10,7 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic_core import to_json
+from pydantic_core import from_json, to_json
 from sqlalchemy import JSON, Boolean, ColumnElement
 
 from starpulse.contracts.filters import Term
@@ -380,8 +380,9 @@ _EDITABLE = [
 
 
 def etag_of(editable: bytes) -> str:
-    """The `etag` of the editable fields `editable` holds, a row of `EDITABLE`."""
-    return hashlib.sha256(editable).hexdigest()[:16]
+    """The `etag` of the editable fields `editable` holds, a row of `EDITABLE`. It hashes the values, not their text:
+    the Rust and Python writers space and escape the same JSON differently."""
+    return hashlib.sha256(to_json(from_json(editable))).hexdigest()[:16]
 
 
 def _owned(table: str, columns: str, order: str, where: str = "") -> str:
@@ -390,16 +391,18 @@ def _owned(table: str, columns: str, order: str, where: str = "") -> str:
     return f"(SELECT json_group_array(json_array({columns})) FROM ({rows}))"
 
 
+def _editable(name: str) -> str:
+    """The SQL of the editable column `name`: a JSON one as JSON, so `etag_of` reads its values and not its text."""
+    held = start_criteria(_column("uuid"), _column(name)) if name == "start_criteria" else _column(name)
+    return f"json({held})" if isinstance(tasks.c[name].type, JSON) else held
+
+
 #: A Task's editable columns, criteria, dependencies and criterion waits as one JSON array, which `etag_of` hashes. A page hashes the
 #: rows after its one step: a function SQLite calls per row takes Python's lock for each, 130 ms a page on a busy server.
 EDITABLE = "json_array({})".format(
     ", ".join(
         (
-            *(
-                # `json` hashes one spelling: a create and a move write this column spaced differently
-                f"json({start_criteria(_column('uuid'), _column(name))})" if name == "start_criteria" else _column(name)
-                for name in _EDITABLE
-            ),
+            *map(_editable, _EDITABLE),
             _owned(
                 criteria.name, '"kind", "n", "text", "checked", "evidence", "proof", "machine", "event"', '"kind", "n"'
             ),

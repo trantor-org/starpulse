@@ -16,23 +16,29 @@ fn was(item: &Value) -> Option<i64> {
 }
 
 /// Make the criteria rows of the task `uuid` the ones `criteria` lists; a row no item continues is removed. A task
-/// whose wait names a criterion that went or took another number moves on a version, so it reads as changed.
+/// whose wait names a criterion that went or took another number moves on a version, so it reads as changed. Only a
+/// task `held` before has rows to read.
 pub(crate) fn save_criteria(
     db: &dyn Store,
     uuid: &str,
     criteria: &[Value],
+    held: bool,
 ) -> rusqlite::Result<()> {
-    let stored = db.query_map(
-        "SELECT id, kind, n FROM task_criteria WHERE task_id = ?1",
-        bound![uuid],
-        |row| {
-            Ok((
-                row.get::<String>(0)?,
-                row.get::<String>(1)?,
-                row.get::<i64>(2)?,
-            ))
-        },
-    )?;
+    let stored = if held {
+        db.query_map(
+            "SELECT id, kind, n FROM task_criteria WHERE task_id = ?1",
+            bound![uuid],
+            |row| {
+                Ok((
+                    row.get::<String>(0)?,
+                    row.get::<String>(1)?,
+                    row.get::<i64>(2)?,
+                ))
+            },
+        )?
+    } else {
+        Vec::new()
+    };
     let mut lost = Vec::new();
     let mut moved = Vec::new();
     for (id, kind, n) in stored {
