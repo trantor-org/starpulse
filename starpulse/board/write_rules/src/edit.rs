@@ -114,7 +114,7 @@ pub struct EditTask {
     review: Option<String>,
     #[serde(default)]
     answer: Option<Map<String, Value>>,
-    /// What met each Acceptance Criterion it numbers, which is checked with it.
+    /// What met or struck each Acceptance Criterion it numbers, which is checked with it unless struck.
     #[serde(default)]
     met: Map<String, Value>,
     #[serde(default)]
@@ -223,6 +223,12 @@ fn proof_of(item: &Value) -> Map<String, Value> {
     keys.iter()
         .map(|key| ((*key).to_owned(), json!(text(item, key))))
         .collect()
+}
+
+/// Whether a criterion's `text` opens with its one struck span, `~~text~~`, as `struck` in `model/acceptance.py` reads it.
+fn struck(text: &str) -> bool {
+    let parts: Vec<&str> = text.trim().split("~~").collect();
+    matches!(parts[..], ["", span, _] if !span.trim().is_empty())
 }
 
 /// The `sent` items of a checklist as rows, and the numbers given to those sent without one. An item that names no proof
@@ -772,23 +778,26 @@ impl EditTask {
         Ok(())
     }
 
-    /// What met an Acceptance Criterion stays with it while it is checked and reads and is proven as before, and `met`
-    /// checks each it numbers, holding what met it.
+    /// What met or struck an Acceptance Criterion stays with it while it is resolved and reads and is proven as before,
+    /// and `met` checks each it numbers, but for a struck one, holding what met or struck it.
     fn evidence(&self, old: &[Value], new: &mut [Value], given: &[i64]) {
         for item in new {
             let Some(n) = item["n"].as_i64() else {
                 continue;
             };
             let was = old.iter().find(|was| was["n"] == n && !given.contains(&n));
+            let struck = struck(text(item, "text"));
             if let Some(was) = was
-                && item["checked"] == true
+                && (struck || item["checked"] == true)
                 && item["text"] == was["text"]
                 && proof_of(item) == proof_of(was)
             {
                 item["evidence"] = was["evidence"].clone();
             }
             if let Some(met) = self.met.get(&n.to_string()) {
-                item["checked"] = json!(true);
+                if !struck {
+                    item["checked"] = json!(true);
+                }
                 item["evidence"] = json!(to_text(met));
             }
         }
