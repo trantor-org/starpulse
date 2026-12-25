@@ -263,7 +263,14 @@ export function App() {
         selectTask={(id) => renderer.current?.selectTask(id)}
         searched={setSearched}
       />
-      <Crumb path={hud.path} states={hud.states} sources={hud.tree?.sources} open={open} off={view !== "star-map"} />
+      <Crumb
+        path={hud.path}
+        states={hud.states}
+        sources={hud.tree?.sources}
+        names={hud.tree?.names}
+        open={open}
+        off={view !== "star-map"}
+      />
       {/* dagData arrives with the cards, after the tree: until then an empty list is not an empty board */}
       {view === "star-map" && hud.dagData !== null && hud.cards.length === 0 && (
         <section id="first-run" aria-label="Get started">

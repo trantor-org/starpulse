@@ -142,8 +142,13 @@ export type ProgressLayout = {
   zoom: number;
   states: BoardPlace[];
   paths: BoardRoute[];
-  branches: ProgressBranch[];
   edges: ProgressEdge[];
+};
+
+/** The screens below In Progress as the machine reads brought them, laid out as the Board is: each phase's skills by the phase, and each machine's steps by the machine. */
+export type Suns = {
+  skills: Record<string, BoardLevel[]>;
+  steps: Record<string, BoardLevel[]>;
 };
 
 /** The In Progress level: empty when the Board declares no phase machine. */
@@ -209,6 +214,8 @@ export type BoardRoute = {
   target: string;
   /** The Board path's bends from its source's edge to its target's. */
   bends: BoardPoint[];
+  /** On a machine's steps, whether the one line of the pair stands for a move each way. */
+  both?: boolean;
 };
 
 export type BoardSunLine = {
@@ -261,14 +268,6 @@ export type Column = {
   stacks: MilestoneStack[];
 };
 
-/** A side machine's stations, in a row off the sun of the phase it runs beside. */
-export type ProgressBranch = {
-  machine: string;
-  phase: string;
-  /** One for each state of the machine, in the order of its states. */
-  stations: BoardPoint[];
-};
-
 /** A Board state that enters the working state (`entry`, joined to the first phase) or is left for (`exit`, joined to the last), as a path to the pane's edge. */
 export type ProgressEdge = {
   /** @enum {string} */
@@ -285,10 +284,6 @@ export type ProgressTask = {
   id: string;
   /** The phase machine's state the Task is in; a Task in none it draws is in its first. */
   phase: string;
-  /** The side machine the Task is in, none when it is in no unfinished one. */
-  branch: string | null;
-  /** The state of `branch` the Task stands at. */
-  station: string | null;
   /** In qa, the count of the `ROUND_STARTED` events recorded for the Task, at least one; none out of qa. */
   round: number | null;
   /** In qa, each lens's state in the last round, by lens; none out of qa. */

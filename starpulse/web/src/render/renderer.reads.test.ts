@@ -23,6 +23,7 @@ vi.mock("../api/stream", async (original) => ({
       wantRows: push.wantRows,
       view: vi.fn(),
       wantProgress: vi.fn(),
+      wantSuns: vi.fn(),
       wantTrace: push.wantTrace,
     };
   },

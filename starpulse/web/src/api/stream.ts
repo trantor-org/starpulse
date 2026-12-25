@@ -15,12 +15,14 @@ import type {
   Domain,
   GraphMachine,
   JobsModel,
+  MachineRecord,
   Pool,
   Pull,
   RawTask,
   Roles,
   Settled,
   Snapshot,
+  Suns,
   TiedJob,
 } from ".";
 import { apiFetch } from "./apiFetch";
@@ -36,6 +38,7 @@ import { followEvents, type Ended, type Post } from "./subscribe";
 import { deriveTies } from "./ties";
 import { progressRead, STAR_READS, starRead, traceUrl, type Rounds } from "./starReads";
 import { foldTaskChange, taskOfSummary } from "./taskChange";
+import { phaseLinks } from "../render/levels";
 import { newestByTask } from "../render/sky";
 
 /** One event of a page stream, which holds one of the three: the Kanban's is v1's, the Star Map's sends no session. */
@@ -248,6 +251,8 @@ export interface Held {
   lanePaths: Record<string, NonNullable<RawTask["trail"]>>;
   /** The In Progress level's model; null until the page asked for it and it answered. */
   progress: ProgressModel | null;
+  /** The screens below In Progress, each once the page asked for its machine and the read answered. */
+  suns: Suns;
   /** The Jobs model the page built from the jobs read; null until they are read. */
   jobs: JobsModel | null;
   dags: Dag[];
@@ -275,6 +280,7 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
     layout: read.board.layout,
     review: read.board.review ?? null,
     progress: null,
+    suns: { skills: {}, steps: {} },
     jobs: null,
     dags: [],
     tied: [],
@@ -357,7 +363,8 @@ function holdRows(held: Held, rows: GqlRow[]): boolean {
 
 /**
  * Each card's phase, substate and side machine, from the rows held: a listed Task carries none of them. A Task in the
- * working lane takes them as the server's `phase_of` picks them, one in any other lane has none.
+ * working lane takes them as the server's `phase_of` picks them, a skill its phase's own machine opens counted beside
+ * those the phase machine does; one in any other lane has none.
  */
 function rephase(held: Held) {
   const inner = held.machines.find(
@@ -371,7 +378,10 @@ function rephase(held: Held) {
     if (!rows) indexed.set(machine, (rows = newestByTask(held.others.get(machine)?.values() ?? [])));
     return rows.get(task);
   };
-  const links = (inner.submachines ?? []).filter((l) => l.machine !== inner.name);
+  const links = phaseLinks(
+    inner.submachines ?? [],
+    (name) => held.machines.find((m) => m.name === name)?.submachines ?? [],
+  ).filter((l) => l.machine !== inner.name);
   for (const [id, card] of held.cards) {
     const working = card.state === held.roles.working,
       row = working ? rowOf(inner.name, id) : undefined;
@@ -426,7 +436,7 @@ function foldJobs(held: Held, model: JobsModel): boolean {
 }
 
 /** The snapshot the page draws from what is held, at `now`. */
-function skyOf(held: Held, reading: boolean, now: number): Snapshot {
+export function skyOf(held: Held, reading: boolean, now: number): Snapshot {
   rephase(held);
   const flows = held.machines.map((machine) => ({
     name: machine.name,
@@ -447,6 +457,7 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     layout: held.layout,
     review: held.review,
     progress: held.progress,
+    suns: held.suns,
     jobs: held.jobs,
     dags: held.dags,
     tied: held.tied,
@@ -505,6 +516,7 @@ export function openStream(
   wantJobs(): void;
   wantProgress(): void;
   wantRows(machine: string): void;
+  wantSuns(machine: string): void;
   wantTrace(task: string): void;
 } {
   const stop = new AbortController();
@@ -520,6 +532,9 @@ export function openStream(
   /** Reads the whole rows of the machines asked for on the connection that is open, each once; null until a Star Map connection holds the board. */
   let readRowsNow: (() => void) | null = null;
   const rowsWanted = new Set<string>();
+  /** Reads the skill and step screens of the machines asked for on the connection that is open, each once; null until a Star Map connection holds the board. */
+  let readSunsNow: (() => void) | null = null;
+  const sunsWanted = new Set<string>();
   /** Reads a task's whole trail on the connection that is open, once; null until a connection holds the board. */
   let readTraceNow: ((task: string) => void) | null = null;
   let skew = 0;
@@ -650,7 +665,7 @@ export function openStream(
     [reading, connected, fresh] = [true, false, false];
     const health = watch({ health: onHealth, end });
     streams.push(health);
-    readJobsNow = readProgressNow = readRowsNow = null;
+    readJobsNow = readProgressNow = readRowsNow = readSunsNow = null;
     const name = view;
     const asked = { jobs: jobsWanted || name === "star-map" };
     let read: Read;
@@ -720,6 +735,8 @@ export function openStream(
       }
       if (over) return;
     }
+    // a screen that is open keeps its places until this connection has read them again
+    if (held) next.suns = held.suns;
     held = next;
     fresh = true;
     let progressAsked = false;
@@ -873,6 +890,33 @@ export function openStream(
             );
           }
         };
+    const sunsAsked = new Set<string>();
+    readSunsNow = kanban
+      ? null
+      : () => {
+          for (const machine of sunsWanted) {
+            if (over || sunsAsked.has(machine)) continue;
+            sunsAsked.add(machine);
+            // the list the first read holds carries no such screen: only a machine's own read does
+            void own<MachineRecord>(one(KANBAN_READS.machine, machine)).then(
+              (record) => {
+                if (over) return;
+                if (!record) return end();
+                const { skills = {}, steps = [] } = (record.geometry ?? {}) as {
+                  skills?: Suns["skills"];
+                  steps?: BoardLevel[];
+                };
+                const { suns } = held!;
+                held!.suns = keep(suns, {
+                  skills: { ...suns.skills, ...skills },
+                  steps: { ...suns.steps, [machine]: steps },
+                });
+                fold(held!.suns !== suns);
+              },
+              () => end(),
+            );
+          }
+        };
     const traced = new Set<string>();
     readTraceNow = (task) => {
       if (traced.has(task) || over) return;
@@ -889,6 +933,7 @@ export function openStream(
     // the In Progress level is the Star Map's
     if (name === "star-map" && progressWanted) void readProgressNow();
     readRowsNow?.();
+    readSunsNow?.();
   }
 
   void connect();
@@ -904,6 +949,10 @@ export function openStream(
     wantRows(machine) {
       rowsWanted.add(machine);
       readRowsNow?.();
+    },
+    wantSuns(machine) {
+      sunsWanted.add(machine);
+      readSunsNow?.();
     },
     wantTrace(task) {
       readTraceNow?.(task);

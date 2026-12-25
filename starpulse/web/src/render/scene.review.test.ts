@@ -107,7 +107,7 @@ describe("the Review level", () => {
 
   it("draws no station: no machine, branch or ledger, whatever a task did before", () => {
     expect([scene.machineTasks, scene.bEdges]).toEqual([[], []]);
-    expect([scene.galaxies, scene.top, scene.tasks.some((t) => t.h)]).toEqual([{}, undefined, false]);
+    expect([scene.galaxies, scene.top]).toEqual([{}, undefined]);
   });
 
   it("names its four lines as the server did and runs each from its dock to the edge of the canvas", () => {

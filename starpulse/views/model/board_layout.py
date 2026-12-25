@@ -41,7 +41,7 @@ def _text_width(text: str, size: float) -> float:
     return len(text) * size * 0.56 + 6
 
 
-def _label_scale(zoom: float) -> float:
+def label_scale(zoom: float) -> float:
     return min(20, max(12, 0.45 * SUN_R * zoom)) / 13
 
 
@@ -69,7 +69,7 @@ def _breaks(parts: list[str], sep: str) -> list[list[str]]:
     return sorted(cuts, key=len)
 
 
-def _sun_texts(name: str, count: str) -> list[tuple[list[tuple[str, float, float, bool]], float]]:
+def sun_texts(name: str, count: str) -> list[tuple[list[tuple[str, float, float, bool]], float]]:
     """Every way a state's name and count break into lines, fewest lines first: each line's text, size, centre offset and whether it is the
     count's, with the sun radius (at one sky unit a pixel) whose shadow holds the farthest corner."""
     texts = []
@@ -175,7 +175,7 @@ class BoardLayout:
         self.index = {s["id"]: i for i, s in enumerate(states)}
         self.moons = {s["id"]: moons and bool(subs.get(s["id"])) for s in states}
         self.texts = {
-            s["id"]: _sun_texts(s.get("name") or s["id"], _count_text(s, len(subs.get(s["id"], ())))) for s in states
+            s["id"]: sun_texts(s.get("name") or s["id"], _count_text(s, len(subs.get(s["id"], ())))) for s in states
         }
         self.tiers = [list(t) for t in tiers] or None
         places = _places(states, transitions, main_line)
@@ -331,7 +331,7 @@ class BoardLayout:
 
     def fit(self, grid: _Grid, zoom: float, rows: int, canvas: tuple[float, float], grow: bool) -> _Fit:
         """The Board in `rows` lines at `zoom`: the sky is the canvas over `zoom`, and it holds when no two cells meet and every line fits."""
-        scale = _label_scale(zoom)
+        scale = label_scale(zoom)
         unit = scale * LARGEST_TEXT / zoom
         sw, sh, gap = 0.94 * canvas[0] / zoom, 0.94 * canvas[1] / zoom, 16 / zoom
         sunr, lines, extent, footprint = {}, {}, [], {}
@@ -506,4 +506,4 @@ def _levels(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | 
     return [level for canvas in CANVAS_SHAPES for level in board.levels(canvas)]
 
 
-__all__ = ["BoardLayout", "board_layout", "board_level", "pick_rows"]
+__all__ = ["BoardLayout", "board_layout", "board_level", "label_scale", "pick_rows", "sun_texts"]

@@ -1,4 +1,92 @@
 import { describe, expect, it } from "vitest";
+import * as stream from "./stream";
+import suns from "../render/fixtures/sun-layouts.json";
+import { build } from "../render/scene";
+import { merge, Moves } from "../render/sky";
+import { machine } from "../tests/sceneFixtures";
+import type { Snapshot } from ".";
+
+describe("the skill a working Task runs, from its machine rows", () => {
+  const link = (state: string, name: string, exits = {}) => ({ state, machine: name, exits, when: "", parent: "" });
+  const named = (name: string, ids: string[], submachines: ReturnType<typeof link>[] = []) => ({
+    name,
+    ...machine(ids, { submachines }),
+  });
+  const BUILD = ["skill-authoring", "doc-audit", "doc-realignment", "dependency-update-review", "infra-audit"];
+  /** The repository's own links: ui-design hangs off the build machine and implementing-ui off the deliver machine. */
+  const MACHINES = [
+    named("board", ["ready", "in_progress"], [link("in_progress", "in-progress", { review_recorded: "REVIEW" })]),
+    named(
+      "in-progress",
+      ["build", "qa", "deliver"],
+      [
+        link("build", "build", { docs_reconciled: "BUILD_DONE" }),
+        link("deliver", "deliver", { pr_ready: "DELIVER_DONE" }),
+        link("deliver", "cr-triage"),
+        ...[...BUILD, "mitigate"].map((name) => link("build", name)),
+      ],
+    ),
+    named("build", ["discovery", "green"], [link("discovery", "ui-design")]),
+    named("deliver", ["pushed", "pr_opened"], [link("pr_opened", "implementing-ui")]),
+    ...["ui-design", "implementing-ui", "cr-triage", ...BUILD, "mitigate"].map((name) => named(name, ["start"])),
+  ];
+  const row = (id: string, on: string, state: string, active: number) => ({ machine: on, id, task: id, state, active });
+
+  /** Each task's sun on the screen of `phase`, from the rows `[task, machine, state]` in the order they moved. */
+  function sunsOn(phase: "build" | "deliver", rows: [string, string, string][]) {
+    const held = stream.hold(
+      {
+        tasks: {
+          position: 1,
+          items: [...new Set(rows.map(([id]) => id))].map((id) => ({
+            id,
+            state: "in_progress",
+            prs: [],
+            labels: [],
+            dependencies: [],
+          })),
+          settled: [],
+          milestoneDone: [],
+          archivedToday: 0,
+          machineTasks: rows.map(([id, on, state], i) => row(id, on, state, i + 1)),
+        },
+        board: { taskPrefix: "PROJ", roles: { working: "in_progress" }, machines: MACHINES, layout: [] },
+      } as never,
+      null,
+    );
+    const snap = { ...stream.skyOf(held, false, 1000), suns } as unknown as Snapshot;
+    const scene = build(
+      { S: merge(snap), moves: new Moves(), W: 1920, H: 1080, T: 1000 },
+      { kind: "phase", id: phase },
+    );
+    return Object.fromEntries(scene.tasks.map((t) => [t.id, (t.host as { id?: string }).id]));
+  }
+
+  it.each([
+    ...["ui-design", ...BUILD, "mitigate"].map((skill) => ["build", skill] as const),
+    ...["implementing-ui", "cr-triage"].map((skill) => ["deliver", skill] as const),
+  ])("puts a task in %s running %s on that skill's sun, and one running none on No Skill", (phase, skill) => {
+    expect(
+      sunsOn(phase, [
+        ["PROJ-1", "in-progress", phase],
+        ["PROJ-1", phase, "start"],
+        ["PROJ-1", skill, "start"],
+        ["PROJ-2", "in-progress", phase],
+        ["PROJ-2", phase, "start"],
+      ]),
+    ).toEqual({ "PROJ-1": skill, "PROJ-2": "no-skill" });
+  });
+
+  it("puts a task back on No Skill once its phase's own machine has moved past the skill", () => {
+    expect(
+      sunsOn("build", [
+        ["PROJ-1", "in-progress", "build"],
+        ["PROJ-1", "ui-design", "start"],
+        ["PROJ-1", "build", "green"],
+      ]),
+    ).toEqual({ "PROJ-1": "no-skill" });
+  });
+});
 
 describe("the page's sources", () => {
   const sources = import.meta.glob<string>(

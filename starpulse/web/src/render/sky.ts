@@ -21,6 +21,7 @@ import type {
   ReviewLevel,
   Settled,
   Snapshot,
+  Suns,
   TiedJob,
   Writer,
 } from "../api";
@@ -72,6 +73,7 @@ export interface Sky {
   review: ReviewLevel | null;
   /** The In Progress level as the server laid it out; none until the page has read it, which it does when the level opens. */
   progress: ProgressModel | null;
+  suns?: Suns;
   tree: Tree;
   /** The lifecycle machines each Board state opens into; the first is the state's own. */
   subs: Record<string, string[]>;
@@ -295,6 +297,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     layout: snap.layout ?? [],
     review: snap.review ?? null,
     progress: snap.progress ?? null,
+    suns: snap.suns,
     milestones: snap.milestones,
     sessions: snap.sessions,
     tree: t,

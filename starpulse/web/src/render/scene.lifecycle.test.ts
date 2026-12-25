@@ -137,7 +137,7 @@ describe("a Board whose every open state opens into lifecycle machines", () => {
     const scene = build(everyState(3), { kind: "board" });
 
     expect(scene.tasks.length).toBeGreaterThan(0);
-    expect(scene.tasks.filter((t) => t.h || !(t.R > 0)).map((t) => t.id)).toEqual([]);
+    expect(scene.tasks.filter((t) => !(t.R > 0)).map((t) => t.id)).toEqual([]);
     for (const g of Object.values(scene.galaxies)) expect(g.edge, g.id).toBeCloseTo((g.rings?.at(-1) ?? g.r) + 10);
   });
 

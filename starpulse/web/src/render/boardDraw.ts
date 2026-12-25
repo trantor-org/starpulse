@@ -98,7 +98,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       const hot = isHot("galaxy", g);
       body(g, hot);
       drawTrackRings(g, g.color);
-      sunLabel(g.text, g.x, g.y, hot, terminal(g) || !!io.scene!.progress); // a phase sun's name and count read as plainly as a hot state's
+      sunLabel(g.text, g.x, g.y, hot, terminal(g) || !!io.scene!.suns); // a phase, skill or step sun's name and count read as plainly as a hot state's
     }
   }
   /** Whether a tied writer ran at a Board move: it runs now, or its latest run ended about then (a move carries no actor). */
@@ -251,11 +251,11 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
         lit = on || (dc.hover?.kind === "tie" && dc.hover.o.anchors.some((a) => a.edge === e)),
         col = sc.galaxies[e.source].color,
         heat = io.hotEdge.has(`board:${e.source}>${e.target}`) ? 1 : 0;
-      // the In Progress level's lines are its phases' only joins, so they are drawn firmer than the Board's, each ending in an arrowhead
+      // on a level of suns below the Board the lines are the suns' only joins, so they are drawn firmer than the Board's, each ending in an arrowhead
       flowLine(
         { ...e.p0!, color: col },
         { ...e.p1!, color: sc.galaxies[e.target].color },
-        lit ? 0.95 : (sc.progress ? 0.5 : e.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55,
+        lit ? 0.95 : (sc.suns ? 0.5 : e.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55,
         heat + (lit ? 0.8 : 0),
         undefined,
         on,
@@ -265,7 +265,9 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       cx.quadraticCurveTo(e.c!.x, e.c!.y, e.p1!.x, e.p1!.y);
       cx.stroke();
       undash();
-      if (sc.progress) arrowhead(e.c!, e.p1!, sc.galaxies[e.target].color, lit ? 0.95 : 0.75);
+      if (!sc.suns) continue;
+      arrowhead(e.c!, e.p1!, sc.galaxies[e.target].color, lit ? 0.95 : 0.75);
+      if (e.both) arrowhead(e.c!, e.p0!, col, lit ? 0.95 : 0.75);
     }
   }
   // state level: the Board paths off the edges, drawn as the Board draws its transitions
@@ -291,7 +293,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
         lit,
       );
       stroke(l as Curve);
-      if (sc.progress && l.reach && !l.reach.into)
+      if (sc.suns && l.reach && !l.reach.into)
         arrowhead((l as Curve).c, l.p1!, BOARD_COLOR[l.target] ?? MUTED, lit ? 0.95 : 0.6); // a way out ends in a head, as the design's do
       if (l.lab!.align)
         text(l.lab!.name, l.lab!.x, l.lab!.y, labPx(11), rgba(MUTED, lit ? 0.95 : 0.75), l.lab!.align, 300);
@@ -381,7 +383,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       const hot = isHot("task", t),
         r = dotR(t),
         lit = io.liveTasks.has(t.id);
-      if (t.arrive) pulse(t.arrive.x, t.arrive.y, t.arrive.r || 10, t.arrive.age, t.arrive.col, t.arrive.grow);
+      if (t.arrive) pulse(t.arrive.x, t.arrive.y, t.arrive.r || 10, t.arrive.age, t.arrive.col);
       if (t.moving && t.hop) {
         const c = t.hop.c;
         comet(c.p0, c.c, c.p1, t.hop.u, 3.2, tierColor(t.model)); // the head is drawn by the comet

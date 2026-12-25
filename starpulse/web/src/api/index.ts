@@ -17,6 +17,7 @@ import type {
   JobsModel,
   KanbanModel,
   OutlineRow,
+  Suns,
 } from "./pageModels";
 
 export * from "./types.gen";
@@ -66,6 +67,7 @@ export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]> & {
   layout?: BoardLevel[];
   review?: ReviewLevel | null;
   progress?: ProgressModel | null;
+  suns?: Suns;
   milestones?: OutlineRow[] | null;
   sessions?: SessionV1[] | null;
   lanePaths?: Record<string, NonNullable<RawTask["trail"]>>;

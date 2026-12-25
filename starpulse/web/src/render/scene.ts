@@ -1,15 +1,13 @@
 // Where everything on a level sits, ported from the approved round-13 mockup:
 // the Board's states as galaxies, a state's
 // lifecycle machine as a ledger, and one machine's states.
-import type { HPlace } from "./transit";
-import { topOf, type Level } from "./levels";
+import { sunName, topOf, type Level } from "./levels";
 import { ledgerTop, sizes as ledgerSizes, type LedgerTop } from "../features/level/machineLedger";
 import { nestsOf } from "../features/level/machineChain";
 import { laneRows, type LaneNode, type LaneRow } from "../features/level/machineLanes";
 import { laneContent } from "../features/level/machineScroll";
 import { rankRows } from "../features/level/machineRows";
 import { SCALE } from "../features/admin/adminPrefs";
-import { skillOf } from "./skills";
 import { countText, daily, entry, hosted, stale, stateCount, todayCount, type Move, type Moves, type Sky } from "./sky";
 import { BOARD_COLOR, MUTED, PHASE, RAMP } from "./palette";
 import type { BoardLevel, BoardPlace, ProgressLayout, RawTask, ReviewLevel, Transition, Writer } from "../api";
@@ -116,6 +114,8 @@ export interface BEdge extends Transition, Partial<Curve> {
   writers: (Writer & { event: string })[];
   /** A stay in one state: never drawn, only kept to name its writers' criteria. */
   loop?: boolean;
+  /** On a skill's steps, whether the one line stands for a move each way: it is headed at both ends. */
+  both?: boolean;
   busy?: boolean;
   lab?: { name: string; x: number; y: number; align?: "left" | "right" };
   /** On the Review level: where the server docked the path on the sun and which side of the sky it runs to, in sky units. */
@@ -125,11 +125,9 @@ export interface Arrive extends Pt {
   r?: number;
   col: string;
   age: number;
-  /** How far its rings spread, in screen px: a step's arrival stays small. */
-  grow?: number;
 }
 /** How wide a task's dot is drawn. */
-export const dotR = (k: { big: boolean; s?: number }) => (k.big ? 4.2 : 2.6) * (k.s ?? 1);
+export const dotR = (k: { big: boolean }) => (k.big ? 4.2 : 2.6);
 /** A task orbiting its host; update() places it each frame. */
 export interface Body extends RawTask {
   host: Host;
@@ -137,8 +135,6 @@ export interface Body extends RawTask {
   a0: number;
   w: number;
   big: boolean;
-  /** The dot's size against the usual one, smaller where a crowded cell packs it. */
-  s?: number;
   x: number;
   y: number;
   ang: number;
@@ -148,8 +144,6 @@ export interface Body extends RawTask {
   via: string | null;
   hop?: { c: Curve; u: number };
   bev: Move[];
-  /** The phase-machine step it rides, which transit.ts places and draws. */
-  h?: HPlace;
   /** Its dot's opacity while it fades between suns no curve joins. */
   alpha?: number;
   /** A task in qa: its round, and each lens's state in it. */
@@ -163,15 +157,6 @@ export interface MachineTask extends RawTask {
   _y?: number;
   _state?: string;
 }
-/** A box on the Board's sky that a name prints in, which no path crosses: a tied DAG's hangar name and orbiters. */
-export interface NameBox {
-  /** The hangar's id: `hangar:` and its state or DAG. */
-  of: string;
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
 export interface Scene {
   w: number;
   h: number;
@@ -181,8 +166,6 @@ export interface Scene {
   px?: number;
   galaxies: Record<string, Galaxy>;
   bEdges: BEdge[];
-  /** Every tied-DAG hangar's name and orbiters, each in its box, which the phase machines keep off. */
-  hangars?: NameBox[];
   tasks: Body[];
   machineTasks: MachineTask[];
   mStates: Record<string, MState>;
@@ -195,8 +178,8 @@ export interface Scene {
   sid?: string;
   /** A state level that opens a primary machine: that machine drawn across the top in screen pixels, over `mStates`, `mEdges` and `machineTasks`. */
   top?: MachineTop;
-  /** The In Progress level: the working state's phases as `galaxies`, drawn as the Board draws its states. */
-  progress?: boolean;
+  /** A level of suns below the Board: the In Progress phases, a phase's skills or a skill's steps as `galaxies`, drawn as the Board draws its states. */
+  suns?: boolean;
   /** The In Progress level's qa sun: the lenses round it, and the round lanes its tasks sit on. */
   lens?: LensRing;
 }
@@ -245,6 +228,8 @@ export interface Ctx {
   T: number;
   /** The Board state a machine level opens under; a machine several states open shows only that state's tasks. */
   host?: string;
+  /** The phase whose skill a machine level is: that machine draws its steps as suns, with the tasks running it in the phase. */
+  phase?: string;
   /** The value a layout value `v` named `key` shows: the renderer eases it from the value it showed when a snapshot changes it. The layout
    *  computes its targets from the true sizes, so an eased value never moves another's target. */
   ease?: (key: string, v: number) => number;
@@ -448,14 +433,19 @@ function namesFit(
   scale: number,
   measure: (s: string, px: number, weight?: number) => number,
 ): number {
-  const half = lv.width / 2,
-    room = (name: string, gap: number) => W / 2 - gap - measure(name, (11 * scale) / 100, 300) - 4;
+  const half = lv.width / 2;
   return lv.edges.reduce((most, e) => {
     const sun = lv.states.find((q) => q.id === e.phase)!,
       out = e.side === "exit",
       reach = out ? sun.x + sun.R - half : half - (sun.x - sun.R),
-      r = room(e.name, out ? 16 : 12);
-    return reach > 0 && r > 0 ? Math.min(most, r / reach) : most;
+      room = W / 2 - (out ? 16 : 12) - 4,
+      wide = measure(e.name, (11 * scale) / 100, 300),
+      // a name is drawn at the level's label scale, which grows with the zoom between its least and its most
+      least = (room - wide * labelScale(0)) / reach,
+      largest = (room - wide * labelScale(Infinity)) / reach,
+      between = room / (reach + (wide * 0.45 * SUN_R) / 13),
+      zoom = Math.max(largest, Math.min(least, between));
+    return reach > 0 && zoom > 0 ? Math.min(most, zoom) : most;
   }, Infinity);
 }
 
@@ -682,66 +672,47 @@ export function build(ctx: Ctx, l: Level): Scene {
     scene.entries = paths.filter((p) => p.reach!.into);
     scene.exits = paths.filter((p) => !p.reach!.into);
   }
-  // The In Progress level: the phases of the working state's machine as suns the Board's way, joined by the model's flow lines, each working task
-  // round the sun of its phase or on the branch of the side machine it runs, and the Board states that enter or leave the lane as paths off the edges.
-  function buildProgress(sid: string) {
-    scene.sid = sid;
-    scene.progress = true;
-    const fit = fitted(S.progress?.layout ?? [], W, H, (lv) =>
-      namesFit(lv, W, ctx.scale ?? 100, ctx.measure ?? GUESS_WIDTH),
-    );
+  const storedOf = (a: RawTask) => (a.stored ?? {}) as { phase?: string | null; substate?: string | null };
+  const initialOf = (machine: string) => S.flows[machine]?.machine.states.find((s) => s.initial)?.id;
+  /** The phase a working task is in, an unknown or missing one the machine's first. */
+  const phaseAt = (a: RawTask) => {
+    const flow = SUBS[S.roles.working ?? ""]?.[0] ?? "",
+      { phase } = storedOf(a);
+    return S.flows[flow]?.machine.states.some((s) => s.id === phase && !s.final) ? phase : initialOf(flow);
+  };
+  const working = () => board.agents.filter((a) => a.state === S.roles.working && !stale(S, a));
+  // A level of suns below the Board, on the server's layout nearest the canvas: each task round the sun `at` names, or the first one where the level
+  // draws none by that name, and the layout's lines between the suns. `seat` places a sun's tasks itself and gives their outermost ring. It returns
+  // the layout and how far it sits in from the sky's corner, or null, with nothing drawn, until the layout is read.
+  function buildSuns<T extends BoardLevel>(
+    layouts: T[],
+    tasks: RawTask[],
+    at: (a: RawTask) => string | null | undefined,
+    {
+      most,
+      seat,
+    }: { most?: (lv: T) => number; seat?: (g: Galaxy, here: RawTask[], d: number) => number | undefined } = {},
+  ): { level: T; ox: number; oy: number } | null {
+    scene.suns = true;
+    const fit = fitted(layouts, W, H, most);
     if (!fit) {
       scene.w = 1000;
       scene.h = Math.round(scene.w / (W / H));
-      return;
+      return null;
     }
     const { level, zoom } = fit,
       sw = (0.94 * W) / zoom,
       w = ease("sky.w", sw),
-      ids = level.states.map((q) => q.id);
+      by: Record<string, RawTask[]> = Object.fromEntries(level.states.map((q) => [q.id, []]));
+    for (const a of tasks) (by[at(a) ?? ""] ?? by[level.states[0].id]).push(a);
     scene.w = w;
     scene.h = Math.round(w / (W / H));
     scene.labelScale = labelScale(zoom);
     scene.px = (ctx.scale ?? 100) / 100 / zoom;
     const ox = (sw - level.width) / 2,
       oy = (sw * (H / W) - level.height) / 2,
-      unit = (labelScale(level.zoom) * (SCALE.max / 100)) / level.zoom;
-    const flow = S.flows[SUBS[sid]?.[0] ?? ""]?.machine,
-      first = flow?.states.find((s) => s.initial)?.id ?? ids[0];
-    const storedOf = (a: RawTask) => (a.stored ?? {}) as { phase?: string | null; substate?: string | null };
-    const phaseOf = (a: RawTask) => {
-      const phase = storedOf(a).phase;
-      return phase && ids.includes(phase) ? phase : first;
-    };
-    // a task running a side machine the level branches stands on that branch's station, off the sun of the phase the branch grows from
-    const rides = (a: RawTask) => {
-      const branch = level.branches.find((b) => b.machine === a.skill?.name),
-        steps = branch && S.flows[branch.machine]?.machine.states.map((x) => x.id),
-        station = storedOf(a).substate;
-      return branch && steps?.length
-        ? {
-            phase: branch.phase,
-            h: {
-              machine: branch.machine,
-              steps,
-              j: Math.max(0, steps.indexOf(station ?? "")),
-              config: station ? [station] : undefined,
-              skill: skillOf(S.flows, branch.machine),
-            },
-          }
-        : null;
-    };
-    const working = board.agents.filter((a) => a.state === S.roles.working && !stale(S, a)),
-      by: Record<string, RawTask[]> = {},
-      riding = new Map<RawTask, NonNullable<ReturnType<typeof rides>>>();
-    for (const a of working) {
-      const ride = rides(a);
-      if (ride) riding.set(a, ride);
-      (by[ride?.phase ?? phaseOf(a)] ||= []).push(a);
-    }
-    const target = new Map<string, Pt>(),
-      qaTask = new Map((S.progress?.tasks ?? []).map((t) => [t.id, t])),
-      lenses = S.progress?.lenses ?? [];
+      unit = (labelScale(level.zoom) * (SCALE.max / 100)) / level.zoom,
+      target = new Map<string, Pt>();
     for (const q of level.states) {
       const x = ease(`${q.id}.x`, q.x + ox),
         y = ease(`${q.id}.y`, q.y + oy),
@@ -749,9 +720,9 @@ export function build(ctx: Ctx, l: Level): Scene {
         R = ease(`${q.id}.R`, q.R),
         d = q.r - SUN_R,
         outer = FOOT.task1 + d,
-        here = by[q.id] ?? [];
+        here = by[q.id];
       target.set(q.id, { x: q.x + ox, y: q.y + oy });
-      // the layout reserves the Board's count lines under the name; a phase has one count, so the first holds it and the rest stay empty
+      // the layout reserves the Board's count lines under the name; a sun here has one count, so the first holds it and the rest stay empty
       let counted = false;
       const text = q.lines.map((l) => ({
         text: l.sub ? (counted ? "" : ((counted = true), countText(here.length))) : l.text,
@@ -761,10 +732,7 @@ export function build(ctx: Ctx, l: Level): Scene {
       }));
       const g: Galaxy = {
         id: q.id,
-        name: q.lines
-          .filter((l) => !l.sub)
-          .map((l) => l.text)
-          .join(" "),
+        name: sunName(q),
         x,
         y,
         r,
@@ -779,72 +747,17 @@ export function build(ctx: Ctx, l: Level): Scene {
         text,
         loops: [],
       };
-      const free = here.filter((a) => !riding.has(a));
-      if (q.id === QA_PHASE && lenses.length) {
-        // qa: a task sits on the lane of its round (r1 innermost, r3 holding round 3 and beyond), the lenses at even angles round the sun
-        const lanes = Array.from({ length: LANES }, (_, i) => FOOT.task0 + d + i * LANE_GAP),
-          onLane = lanes.map(() => [] as RawTask[]);
-        for (const a of free) onLane[Math.min(LANES, Math.max(1, qaTask.get(a.id)?.round ?? 1)) - 1].push(a);
-        onLane.forEach((list, i) =>
-          list.forEach((a, j) => {
-            const t = qaTask.get(a.id);
-            scene.tasks.push({
-              ...a,
-              host: g,
-              R: lanes[i],
-              a0: (j / list.length) * TAU - Math.PI / 2 + i * 0.37,
-              w: (i % 2 ? -1 : 1) * (TAU / 240) * (lanes[0] / lanes[i]),
-              big: false,
-              x,
-              y,
-              ang: 0,
-              moving: false,
-              arrive: null,
-              gone: false,
-              via: null,
-              bev: [],
-              round: t?.round ?? 1,
-              lensStates: t?.lenses ?? undefined,
-            });
-          }),
-        );
-        g.rings = lanes;
-        scene.lens = { host: g, R: LENS_R + d, names: lenses, lanes };
-      }
-      const packed = pack(free.length, FOOT.task0 + d, outer, 11, 12),
+      const packed = pack(here.length, FOOT.task0 + d, outer, 11, 12),
         ring =
-          scene.lens?.host === g
-            ? scene.lens.lanes[LANES - 1]
-            : free.length
-              ? attach(free, g, FOOT.task0 + d, packed.gap, packed.ringGap, false)
-              : q.r;
-      g.edge = ease(`${q.id}.edge`, here.length > free.length ? Math.max(52 + d, ring + 10) : ring + 10);
+          seat?.(g, here, d) ??
+          (here.length ? attach(here, g, FOOT.task0 + d, packed.gap, packed.ringGap, false) : q.r);
+      g.edge = ease(`${q.id}.edge`, ring + 10);
       g.hangarR = ease(`${q.id}.hangarR`, outer + 16);
       scene.galaxies[q.id] = g;
-      for (const a of here)
-        if (riding.has(a))
-          scene.tasks.push({
-            ...a,
-            host: g,
-            R: 0,
-            a0: 0,
-            w: 0,
-            big: false,
-            s: 1,
-            x,
-            y,
-            ang: 0,
-            moving: false,
-            arrive: null,
-            gone: false,
-            via: null,
-            bev: [],
-            h: riding.get(a)!.h,
-          });
     }
     const bendsOf = bendsBy(level.paths, ox, oy);
-    for (const [key, bends] of bendsOf) {
-      const [from, to] = key.split(">"),
+    for (const { source: from, target: to, both } of level.paths) {
+      const key = `${from}>${to}`,
         a = scene.galaxies[from],
         b = scene.galaxies[to],
         ta = target.get(from),
@@ -856,9 +769,57 @@ export function build(ctx: Ctx, l: Level): Scene {
         event: "",
         events: [],
         writers: [],
-        ...bentPath(ease, key, a, b, ta, tb, bends),
+        both,
+        ...bentPath(ease, key, a, b, ta, tb, bendsOf.get(key)!),
       });
     }
+    return { level, ox, oy };
+  }
+  // The In Progress level: the phases of the working state's machine as suns, each working task round the sun of its phase, and the Board states
+  // that enter or leave the lane as paths off the edges.
+  function buildProgress(sid: string) {
+    scene.sid = sid;
+    const qaTask = new Map((S.progress?.tasks ?? []).map((t) => [t.id, t])),
+      lenses = S.progress?.lenses ?? [];
+    // qa: a task sits on the lane of its round (r1 innermost, r3 holding round 3 and beyond), the lenses at even angles round the sun
+    const seat = (g: Galaxy, here: RawTask[], d: number) => {
+      if (g.id !== QA_PHASE || !lenses.length) return undefined;
+      const lanes = Array.from({ length: LANES }, (_, i) => FOOT.task0 + d + i * LANE_GAP),
+        onLane = lanes.map(() => [] as RawTask[]);
+      for (const a of here) onLane[Math.min(LANES, Math.max(1, qaTask.get(a.id)?.round ?? 1)) - 1].push(a);
+      onLane.forEach((list, i) =>
+        list.forEach((a, j) => {
+          const t = qaTask.get(a.id);
+          scene.tasks.push({
+            ...a,
+            host: g,
+            R: lanes[i],
+            a0: (j / list.length) * TAU - Math.PI / 2 + i * 0.37,
+            w: (i % 2 ? -1 : 1) * (TAU / 240) * (lanes[0] / lanes[i]),
+            big: false,
+            x: g.x,
+            y: g.y,
+            ang: 0,
+            moving: false,
+            arrive: null,
+            gone: false,
+            via: null,
+            bev: [],
+            round: t?.round ?? 1,
+            lensStates: t?.lenses ?? undefined,
+          });
+        }),
+      );
+      g.rings = lanes;
+      scene.lens = { host: g, R: LENS_R + d, names: lenses, lanes };
+      return lanes[LANES - 1];
+    };
+    const laid = buildSuns(S.progress?.layout ?? [], working(), phaseAt, {
+      most: (lv) => namesFit(lv, W, ctx.scale ?? 100, ctx.measure ?? GUESS_WIDTH),
+      seat,
+    });
+    if (!laid) return;
+    const { level, ox, oy } = laid;
     // each way in and out runs from the dock the server gave on its sun to the edge of the canvas, where its name sits
     for (const e of level.edges) {
       const into = e.side === "entry",
@@ -880,6 +841,20 @@ export function build(ctx: Ctx, l: Level): Scene {
       (into ? scene.entries : scene.exits).push(path);
     }
   }
+  /** A phase's skills: each task of the phase round the skill it runs, or round the first sun, No Skill, when it runs none. */
+  const buildSkills = (phase: string) =>
+    buildSuns(
+      S.suns?.skills[phase] ?? [],
+      working().filter((a) => phaseAt(a) === phase),
+      (a) => a.skill?.name,
+    );
+  /** A skill's steps: each task of the phase that runs the skill round the step it is on. */
+  const buildSteps = (phase: string, skill: string) =>
+    buildSuns(
+      S.suns?.steps[skill] ?? [],
+      working().filter((a) => phaseAt(a) === phase && a.skill?.name === skill),
+      (a) => storedOf(a).substate ?? initialOf(skill),
+    );
   function buildState(sid: string) {
     if (sid === S.roles.working) return buildProgress(sid);
     if (S.review?.state === sid) return buildReview(S.review);
@@ -1035,8 +1010,10 @@ export function build(ctx: Ctx, l: Level): Scene {
   else if (l.kind === "state") {
     buildState(l.id);
     const top = topOf(SUBS, l);
-    if (top && !scene.progress) buildTop(top);
-  } else buildTop(l.flow, topOf(SUBS, { kind: "state", id: ctx.host ?? "" }) ?? Object.values(SUBS)[0]?.[0]);
+    if (top && !scene.suns) buildTop(top);
+  } else if (l.kind === "phase") buildSkills(l.id);
+  else if (ctx.phase) buildSteps(ctx.phase, l.flow);
+  else buildTop(l.flow, topOf(SUBS, { kind: "state", id: ctx.host ?? "" }) ?? Object.values(SUBS)[0]?.[0]);
   return scene;
 }
 
@@ -1054,7 +1031,9 @@ export function edgePaths(scene: Scene, fit: { k: number; x: number }, W: number
       edge = side < 0 ? (0 - fit.x) * F : (W - fit.x) * F - 10 * F,
       end = { x: edge, y };
     Object.assign(l, into ? curveOf(end, dock, bend) : curveOf(dock, end, bend));
-    l.lab = { ...l.lab!, x: edge + (side < 0 ? 12 : -6) * F, y: y - 8 * F };
+    // the name stands over the line by its arrowhead and by the tails of its own letters, which grow with the type
+    const type = (scene.px ?? F) * (scene.labelScale ?? 1);
+    l.lab = { ...l.lab!, x: edge + (side < 0 ? 12 : -6) * F, y: y - 4 * F - 4 * type };
   }
   if (paths.length) return;
   const pivot = scene.sun!,

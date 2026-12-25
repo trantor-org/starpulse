@@ -136,8 +136,8 @@ export function lensStates(trail: readonly Step[], lenses: readonly string[], qa
 export type Rounds = Map<string, Promise<{ round: number; lenses: Record<string, string> }>>;
 
 /**
- * The In Progress level of the Board: the phase machine's `geometry`, and each working Task of `cards` with its phase, side
- * machine and, in qa, its round and lens states, counted from its own rows read, one a Task `rounds` does not hold. Empty when the Board declares no phase machine.
+ * The In Progress level of the Board: the phase machine's `geometry`, and each working Task of `cards` with its phase and, in
+ * qa, its round and lens states, counted from its own rows read, one a Task `rounds` does not hold. Empty when the Board declares no phase machine.
  */
 export async function progressRead(
   ask: Ask,
@@ -158,7 +158,6 @@ export async function progressRead(
   const states = (record.states as unknown as State[]).filter((s) => !s.final);
   const ids = new Set(states.map((s) => s.id)),
     first = (states.find((s) => s.initial) ?? states[0])?.id ?? "";
-  const branches = new Set(layout[0]?.branches.map((b) => b.machine));
   const link = record.children.find((c) => (machines.record(c.machine)?.starMap as Round | undefined)?.round);
   const qa = link && {
     phase: link.state,
@@ -177,17 +176,12 @@ export async function progressRead(
     [...cards]
       .filter((c) => c.state === working)
       .map(async (card) => {
-        const stored = (card.stored ?? {}) as { phase?: string | null; substate?: string | null };
+        const stored = card.stored?.phase as string | null | undefined;
         // an unknown phase orbits the entry, as on the Board
-        const at = stored.phase && ids.has(stored.phase) ? stored.phase : first;
-        // the machine the Task runs: a side machine is a branch
-        const running = card.skill?.name,
-          branch = running && branches.has(running) ? running : null;
+        const at = stored && ids.has(stored) ? stored : first;
         const held = {
           id: card.id,
           phase: at,
-          branch,
-          station: branch ? (stored.substate ?? null) : null,
           round: null as number | null,
           lenses: null as Record<string, string> | null,
         };

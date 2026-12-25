@@ -547,7 +547,7 @@ def _restorer(
         moved = lane != held
         change = {"changes": {"status": lane}, "ruleless": False} if moved else {}
         written = _settled(shelf, history, row, OPERATOR, guard, lane, archived=False, **change)
-        return _moved(written, lane) if moved else written
+        return _moved(written, lane)  # it leaves the final lane even when its status is unchanged
 
     def restore(task: str, /) -> Written:
         if (row := shelf.view.row(task)) is None:

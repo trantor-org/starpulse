@@ -29,7 +29,6 @@ export {
   EXT,
   LABEL,
   MACHINE,
-  MOON,
   MUTED,
   OFF,
   PHASE,
