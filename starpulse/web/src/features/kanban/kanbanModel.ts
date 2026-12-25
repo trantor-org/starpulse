@@ -324,8 +324,8 @@ export const prReadState = (p: Pull): PrReadState =>
       };
 
 const CI_OF_CHECKS = { failing: "failing", pending: "running", pass: "passing" } as const;
-/** The `ci` state a card shows: while the machine is running, passing or failing, the worst check status of the task's open read pull requests, the one status the Review gate reads; else the machine's own state. */
-const ciState = (state: string, prs: Pull[]): string => {
+/** The `ci` state a card and a task page's pull request row show: while the machine is running, passing or failing, the worst check status of the task's open read pull requests, the one status the Review gate reads; else the machine's own state. */
+export const ciState = (state: string, prs: Pull[]): string => {
   if (!(state === "running" || state === "passing" || state === "failing")) return state;
   const worst = (["failing", "pending", "pass"] as const).find((c) =>
     prs.some((p) => !p.stale && !p.merged && !p.closed && p.checks === c),

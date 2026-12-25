@@ -10,3 +10,5 @@ workspace = true
 
 [dependencies]
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+# it declares the third-party features every built package shares
+starpulse-contracts = { path = "../../contracts/write_rules" }
