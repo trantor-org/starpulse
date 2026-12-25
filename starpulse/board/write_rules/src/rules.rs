@@ -1077,9 +1077,14 @@ fn pulls_linked(spec: &Spec) -> Result<Primitive, String> {
 }
 
 fn pulls_failing(spec: &Spec) -> Result<Primitive, String> {
-    spec.only(&[])?;
+    spec.only(&["delivered"])?;
+    let roles: &[&str] = match spec.body.get("delivered") {
+        None | Some(Value::Bool(false)) => ROLES,
+        Some(Value::Bool(true)) => &["delivers"],
+        Some(_) => return spec.refused("pulls_failing `delivered` is true or false"),
+    };
     Ok(Box::new(move |record, board| {
-        Ok(pulls(record, board, ROLES)
+        Ok(pulls(record, board, roles)
             .iter()
             .flatten()
             .any(|pull| pull["state"] == "open" && pull["checks"] == "failed"))

@@ -36,7 +36,6 @@ from starpulse.contracts.api.dto.results import Parked
 from starpulse.contracts.operator_ask import OperatorAsk, render
 from starpulse.contracts.task_events import StartCriterion
 from starpulse.views.application.commands.guard import (
-    EDIT_LOCK,
     Who,
     held_fields,
     holder_refusal,
@@ -75,7 +74,8 @@ def _lifecycle_edit(
     The board's rules judge the record the edit makes, so a refusal raises their reason and skill with nothing written;
     a `plan` that refuses raises its own. `waits` names what the plan read of the rest of the store, once it has passed.
     """
-    with EDIT_LOCK, afresh(task):  # `plan` builds whole fields, so it draws them from the record as it is now
+    # `plan` builds whole fields, so it draws them from the record as it is now
+    with feed.recording_of(task), afresh(task):
         if (current := read(task)) is None:
             raise NoRecord(task=task).refused()
         changes = plan(dict(current))

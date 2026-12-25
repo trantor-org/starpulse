@@ -117,6 +117,11 @@ def github_pulls(log: EventLog) -> PullStore:
     return GitHubPulls(log.engine)
 
 
+def task_links(log: EventLog) -> TaskLinks:
+    """The store of the task links `log` holds, for a caller that may not import the adapter."""
+    return TaskLinks(log.engine)
+
+
 def _forge() -> GitHubForge | None:
     """The forge the policies write to: GitHub as the token the install holds signs in, a merge as the App; none without
     a token."""

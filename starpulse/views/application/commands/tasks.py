@@ -489,8 +489,11 @@ def _edited(
     if not changes and not comment.strip() and not noted(task):
         raise EmptyPatch().refused()
     who = who_of(request)
-    # lean: judging the task's moves costs more than the rest of a write, and only a change of lane reads them
-    if (agent := held_task(feed, task, lean=True)) is None:
+    # only a move or a criterion's resolution judges the task's card, whose reads any other edit skips; lean, since
+    # judging the task's moves costs more than the rest of a write and only a change of lane reads them
+    needs_card = changes.keys() & {"status", "acceptanceCriteria"} or request.move_to or request.reason is not None
+    agent = held_task(feed, task, lean=True) if needs_card else held_fields(feed, task)
+    if agent is None:
         raise not_held(feed, task)
     lane = (
         (feed.roles.key_of(changes["status"]) or str(changes["status"]).strip().casefold())
@@ -520,7 +523,8 @@ def _edited(
     if holder_refusal(feed, agent, task, who) is not None and not comment.strip():
         comment = f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes)) or 'parkNote'}"
     write_steps.step("check")
-    with EDIT_LOCK, board.one_row(task):  # read afresh: what the stale check compares is what the edit writes over
+    # read afresh under the task's lock: what the stale check compares is what the edit writes over
+    with feed.recording_of(task), board.one_row(task):
         write_steps.step("edit_lock")
         if (current := board.read(task)) is None:
             raise NoRecord(task=task).refused()
