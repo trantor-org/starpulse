@@ -31,7 +31,7 @@ from starpulse.board.adapters import project_machines
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
 from starpulse.board.adapters.holder_idle import dispatcher, teller
 from starpulse.board.model import declared_views
-from starpulse.event_log import child_cpu, incident_requests, latest, served_tools, start_requests
+from starpulse.event_log import child_cpu, incident_requests, latest, link_events, served_tools, start_requests
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.readmodel.adopt_latest import adopt_stored
 from starpulse.event_log.store.policy_registry import PolicyRegistry
@@ -265,6 +265,7 @@ def serve_page(
         harness=config.harness,
         sessions=SessionStates(log.engine, config.session_harnesses()).rows,
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
+        ask_link=partial(link_events.ask, log) if config.task_actor else None,
         dispatch=dispatcher(
             log, config.session_harness().local_id, partial(identity.harness_of, default=config.harness)
         ),

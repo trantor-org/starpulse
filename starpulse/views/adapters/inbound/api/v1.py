@@ -11,6 +11,8 @@
   task's `BASIC` view, 202 while the task actor still has to act, and lands once per `requestId`.
 - `POST /api/v1/tasks:batchCreate` and `:batchUpdate` create or edit up to 25 tasks, all of them or none, 202 while the
   task actor still has to act on any of them.
+- `POST /api/v1/tasks/{id}:link` and `:unlink` hand the pull request link ask to the task actor, wait for it and answer
+  whether it wrote.
 - `POST /api/v1/tasks/{id}:start` and `:restart` hand the request to the task actor and answer 202 with the `BASIC`
   view.
 - `DELETE /api/v1/tasks/{id}` (`reason`) archives a task and `POST :undelete` restores it, by whom the
@@ -66,6 +68,8 @@ from starpulse.contracts.api.dto.v1_tasks import (
     SpendListRequestV1,
     SpendListV1,
     TaskChangeV1,
+    TaskLinkAnswerV1,
+    TaskLinkRequestV1,
     TaskListRequestV1,
     TaskPatchRequestV1,
     TaskReadRequestV1,
@@ -74,6 +78,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
 )
 from starpulse.contracts.filters import Term, holds, parse_filter
 from starpulse.contracts.writer import HEADER as WRITER_HEADER
+from starpulse.event_log import link_events
 from starpulse.views.adapters.inbound.api import alert_owners, board, page_stream, scheduler, sessions
 from starpulse.views.adapters.inbound.api.answering import answers, client, on_worker, query, seams
 from starpulse.views.adapters.inbound.api.streams import or_events
@@ -92,6 +97,7 @@ from starpulse.views.adapters.inbound.api.v1_records import viewed
 from starpulse.views.adapters.inbound.api.writing import encoded, etagged, returned, whole
 from starpulse.views.adapters.inbound.compression import Encoded, accepts_gzip
 from starpulse.views.application.commands.guard import checked_query
+from starpulse.views.application.commands.links import ask_link_v1
 from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.restarts import ask_restart
 from starpulse.views.application.commands.settings import put_harnesses
@@ -430,6 +436,10 @@ def routes(api: Api) -> list[ApiRoute]:
         task = feed.locate(request.path_params["id"])[0]
         return edit_task_v1(client(request), whole(request), task, onto, view)
 
+    def link(event: str, request: Request) -> TaskLinkAnswerV1:
+        token = request.path_params["id"]  # the actor resolves it, and answers an unknown one with a refusal
+        return ask_link_v1(client(request), whole(request), token, services.ask_link, event)
+
     def start(request: Request) -> Answer:
         task = feed.locate(request.path_params["id"])[0]
         sent, harnesses = whole(request), services.harness_config()
@@ -459,6 +469,26 @@ def routes(api: Api) -> list[ApiRoute]:
 
     event_stream = ("200", "text/event-stream")
     return [
+        WriteRoute(
+            "/v1/tasks/{id:path}:link",
+            ("POST",),
+            returned("v1_task_link", partial(link, link_events.EVENT)),
+            op=Op(
+                "Link a pull request to a task, and answer whether the task actor wrote it",
+                BODIES["v1_task_link"],
+                TaskLinkRequestV1,
+            ),
+        ),
+        WriteRoute(
+            "/v1/tasks/{id:path}:unlink",
+            ("POST",),
+            returned("v1_task_link", partial(link, link_events.UNREQUESTED)),
+            op=Op(
+                "Remove a pull request's link from a task, and answer whether the task actor removed it",
+                BODIES["v1_task_link"],
+                TaskLinkRequestV1,
+            ),
+        ),
         WriteRoute(
             "/v1/tasks/{id:path}:start",
             ("POST",),
