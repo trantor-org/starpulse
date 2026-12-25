@@ -809,8 +809,9 @@ def resumed_at(phase: str, placed: dict[str, Any], entered: float, delivery: str
     # work resuming. Once merged, a step outside a started run is a leftover, as is the docs check the lint publishes
     # to the other phases too.
     if phase != delivery:
-        if merged and placed["trail"][-1]["event"] == "DOCS_RECONCILED":
-            return None
+        if merged:
+            work = (step["at"] for step in placed["trail"] if step["event"] != "DOCS_RECONCILED")
+            return max((at for at in work if at > entered), default=None)
         return placed["active"] if placed["active"] > entered else None
     began: float | None = None
     newest = None
