@@ -173,13 +173,28 @@ class TemplateReadsV1(_Api):
     detail: str
 
 
+class BoardStateV1(_Api):
+    """A State of the Board machine."""
+
+    id: str = Field(description="The state's id, as a Task's `state` holds it.")
+    label: str = Field(description="The name a person reads.")
+    ended: bool = Field(
+        description="Whether the machine marks this state as an end, final or resting. A Task in it has ended.",
+        json_schema_extra={"readOnly": True},
+    )
+
+
 class BoardReadV1(_Api):
-    """The prefix of the board's task keys, which State plays which part and the Views the board declares."""
+    """The prefix of the board's task keys, which State plays which part, its States and the Views the board declares."""
 
     taskPrefix: str = Field(
         description="The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it."
     )
     roles: Roles
+    states: list[BoardStateV1] = Field(
+        description="The Board machine's states, in the order the machine lists them.",
+        json_schema_extra={"readOnly": True},
+    )
     views: dict[str, TemplateReadsV1] = Field(
         ..., description="The Views the board file declares, by name; empty when it declares none."
     )
