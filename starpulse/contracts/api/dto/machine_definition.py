@@ -17,7 +17,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.api._base import _Request
 
 _NAME = r"^[A-Za-z][A-Za-z0-9_-]*$"
 _WORDS = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
@@ -206,30 +206,16 @@ class MachineLink(_Request):
 MachineType = Literal["machine", "phase machine", "sub-machine"]
 
 
-class LedgerPlace(_Api):
-    """Where one state sits on the Star Map's machine screen, before the page scales it to its canvas."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    column: int = Field(..., description="Its breadth-first depth from the initial state, from 0.")
-    row: int = Field(..., description="0 on the main line, below zero above it, above zero below it.")
-    inColumn: int = Field(..., description="How many states share its column, itself included.")
-    sides: list[Literal["above", "below", "right", "left"]] = Field(
-        ..., description="The sides of the state its name tries, in order."
-    )
-
-
 @with_config(ConfigDict(extra="forbid"))
 class MachineGeometry(TypedDict, total=False):
-    """A machine's computed layout: every machine's `ledger` by state id, the Board's and the phase machine's `levels`
-    and the Board's `review`. A single machine's read, never a list's, also holds its `steps` as suns and the phase
-    machine's `skills` screens by phase."""
+    """A machine's computed layout: the Board's and the phase machine's `levels` and the Board's `review`. A single
+    machine's read, never a list's, also holds its `steps` as suns and the phase machine's `skills` screens by
+    phase."""
 
     levels: JsonValue
     review: JsonValue
     steps: JsonValue
     skills: JsonValue
-    ledger: dict[str, LedgerPlace]
 
 
 class MachineRecord(_Request):
@@ -261,10 +247,10 @@ class MachineRecord(_Request):
         Field(
             default_factory=MachineGeometry,
             json_schema_extra={"readOnly": True},
-            description="D8: the machine's computed layout: its `ledger` (each state's column, row and name sides) and "
-            "the Board's and the phase machine's `levels` (state places, tier grid, zoom per line count, path routes), "
-            "computed once per version of the machines it is worked out from, so it can change while this machine's "
-            "`hash` does not. A single machine's read, never a list's, also holds its `steps` (a sun a state and a line "
-            "a joined pair) and the phase machine's `skills` (a sun a skill, by phase).",
+            description="D8: the machine's computed layout: the Board's and the phase machine's `levels` (state places, "
+            "tier grid, zoom per line count, path routes), computed once per version of the machines it is worked out "
+            "from, so it can change while this machine's `hash` does not. A single machine's read, never a list's, also "
+            "holds its `steps` (a sun a state and a line a joined pair) and the phase machine's `skills` (a sun a skill, "
+            "by phase).",
         ),
     ]

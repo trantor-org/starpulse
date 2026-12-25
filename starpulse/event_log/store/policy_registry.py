@@ -3,21 +3,18 @@ write governs as soon as it commits; an archive only leaves the policy with no g
 
 import json
 import threading
-import time
 from collections.abc import Callable, Mapping, Sequence
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from sqlalchemy import Connection, Engine, delete, insert, select, update
-from sqlalchemy.dialects import sqlite
+import _starpulse_board
+from sqlalchemy import Connection, Engine, select
 
-from starpulse.contracts.stamps import utc
 from starpulse.contracts.store_values import PolicyEnd
 from starpulse.contracts.writer import writer
-from starpulse.event_log import changes
 from starpulse.event_log.held import drop, forget
 from starpulse.event_log.held import held as held_read
-from starpulse.event_log.store.tables import policies, policy_states, policy_versions
+from starpulse.event_log.store.tables import policies, policy_versions
 from starpulse.event_log.tables import adapter_config
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
@@ -62,30 +59,20 @@ class PolicyRegistry:
         from starpulse.event_log.writer.writes import PutPolicy  # noqa: PLC0415 -- loading a board loads no pydantic
 
         by, refs = writer(), [ref._asdict() for ref in states]
-        if (held := self._sent(PutPolicy(document=dict(document), digest=digest, states=refs, by=by))) is not None:
-            return PolicyVersion(held, digest, document)
-        upsert = sqlite.insert(policies).values(name=document["name"], hash=digest, created_by=by, updated_by=by)
-        upsert = upsert.on_conflict_do_update(index_elements=[policies.c.name], set_={"hash": digest, "updated_by": by})
-        with self._engine.begin() as db:
-            forget(db)
-            # one statement, and the first: it takes the write lock, so two first writes of a name cannot both create it
-            held = db.execute(upsert.returning(policies.c.id)).scalar_one()
-            write = {"policy_id": held, "hash": digest, "document": dict(document), "created_on": utc(time.time())}
-            db.execute(insert(policy_versions).values(write))
-            db.execute(delete(policy_states).where(policy_states.c.policy_id == held))
-            if states:
-                db.execute(insert(policy_states), [ref._asdict() | {"policy_id": held} for ref in states])
-            changes.raise_change(db, changes.POLICY, {})
-        return PolicyVersion(held, digest, document)
+        write = PutPolicy(document=dict(document), digest=digest, states=refs, by=by)
+        return PolicyVersion(self._saved(write, _starpulse_board.put_policy), digest, document)
 
-    def _sent(self, write: Any) -> Any:
-        """The store writer's answer to `write`, None when no writer holds the store."""
+    def _saved(self, write: Any, rules: Callable[[Connection, str], str]) -> Any:
+        """What `write` answered, made by the store's writer, or here by its `rules` when none holds the store."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic
 
-        answer = client.send(self._engine.url.database, write)
-        if answer is not None:
+        if (answer := client.send(self._engine.url.database, write)) is not None:
             drop(self._engine)
-        return answer
+            return answer
+        # the rules' first write takes the write lock, so two cannot both create a name
+        with self._engine.begin() as db:
+            forget(db)
+            return json.loads(rules(db, write.model_dump_json()))
 
     @staticmethod
     def running(db: Connection) -> bool:
@@ -161,18 +148,7 @@ class PolicyRegistry:
         """Leave the policy `name` with no governing version, keeping every write; False when it had none."""
         from starpulse.event_log.writer.writes import RetirePolicy  # noqa: PLC0415 -- loading a board loads no pydantic
 
-        if (found := self._sent(RetirePolicy(policy=name, by=writer()))) is not None:
-            return found
-        governing = update(policies).where(policies.c.name == name, policies.c.hash.is_not(None))
-        archived = governing.values(hash=None, updated_by=writer())
-        with self._engine.begin() as db:
-            forget(db)
-            found = db.execute(archived.returning(policies.c.id)).scalar()
-            if found is None:
-                return False
-            db.execute(delete(policy_states).where(policy_states.c.policy_id == found))
-            changes.raise_change(db, changes.POLICY, {})
-        return True
+        return self._saved(RetirePolicy(policy=name, by=writer()), _starpulse_board.retire_policy)
 
 
 def revision(engine: Engine) -> tuple[Any, ...]:

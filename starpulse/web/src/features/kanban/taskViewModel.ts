@@ -68,8 +68,6 @@ export interface TaskRecord {
   createdBy?: string;
   /** The id of the finished task this one follows up, empty when it follows none. Read-only: an edit never carries it. */
   follows?: string;
-  /** The task's comments, oldest first. Read-only: a comment is posted through `postComment`, never an edit's changes. */
-  comments?: TaskComment[];
   /** The lane as the board names it (`Done`). Read-only: a task moves through its moves, never an edit. */
   status?: string;
   /** The links the task cites, its pull requests among them. Read-only: an edit never carries it. */
@@ -86,7 +84,7 @@ export interface TaskComment {
 
 export type TaskField = Exclude<
   keyof TaskRecord,
-  "session" | "createdBy" | "follows" | "comments" | "documentation" | "status" | "references" | "etag"
+  "session" | "createdBy" | "follows" | "documentation" | "status" | "references" | "etag"
 >;
 export interface TaskDiff {
   fields: TaskField[];
@@ -496,7 +494,6 @@ export interface TaskDetail {
   description: string;
   plan: string;
   notes: string;
-  comments: { n: number; at: number; actor: string; text: string }[];
   references: string[];
   documentation: string[];
   criteria: Item[];
@@ -568,14 +565,12 @@ function startCriteria(d: TaskDetail, roles?: CriteriaLanes): StartCriterion[] {
 
 const SESSION_LINE = /^\*\*Session Link:\*\* (?:local \w+ session `([^`]+)`|(\S+))/gm;
 
-/** The holder, else the link of the newest comment's Session Link line, else the notes'. */
-const sessionLink = (d: TaskDetail): string =>
-  d.assignee ||
-  [d.notes, ...d.comments.map((c) => c.text)]
+/** The link of the last Session Link line in `texts`, or "" when none names one. */
+export const linkedSession = (texts: string[]): string =>
+  texts
     .flatMap((text) => [...text.matchAll(SESSION_LINE)])
     .map((m) => m[1] || m[2])
-    .at(-1) ||
-  "";
+    .at(-1) || "";
 
 /** The record the view draws and an edit diffs against, from the Detail's fields; `roles` say which lane holds which Start Criteria. */
 export function recordOf(d: TaskDetail, roles?: CriteriaLanes): TaskRecord {
@@ -598,14 +593,9 @@ export function recordOf(d: TaskDetail, roles?: CriteriaLanes): TaskRecord {
     acceptanceCriteria: d.criteria,
     definitionOfDone: d.definitionOfDone,
     start_criteria: startCriteria(d, roles),
-    session: sessionLink(d),
+    session: d.assignee || linkedSession([d.notes]),
     follows: d.follows ?? "",
     etag: d.etag,
-    comments: d.comments.map(({ at, actor, text }) => ({
-      created: new Date(at * 1000).toISOString(),
-      text,
-      ...(actor && { author: actor }),
-    })),
     status: d.state,
     references: d.references,
   };
@@ -698,6 +688,38 @@ export async function fetchRecord(
 ): Promise<TaskRecord | null> {
   const detail = await fetchDetail(id, fetcher);
   return detail && recordOf(detail, roles);
+}
+
+/** The task's comments from their own read, oldest first, or null as `fetchDetail` is. index.html's early read asks the same first page. */
+export async function fetchComments(id: string, fetcher: typeof apiFetch = apiFetch): Promise<TaskComment[] | null> {
+  const ask: Ask = async <T>(url: string) => (await readJson<T>(url, fetcher)) ?? undefined;
+  const url = `${one(KANBAN_READS.taskComments, id)}?pageSize=${PAGE_SIZE}`;
+  const read = await listed<{ at: number; actor: string; text: string }>(ask, url, "comments").catch(() => null);
+  return (
+    read &&
+    read.items.map(({ at, actor, text }) => ({
+      created: new Date(at * 1000).toISOString(),
+      text,
+      ...(actor && { author: actor }),
+    }))
+  );
+}
+
+/** The comments reads started before their view mounted, by task. */
+const commentsAhead = new Map<string, { at: number; read: Promise<TaskComment[] | null> }>();
+
+/** Reads a linked task's comments through the answer index.html's head started, for the view's first open to take. */
+export function readCommentsAhead(id: string, early: () => ReturnType<typeof apiFetch>): void {
+  const fetcher: typeof apiFetch = (url, init) => (String(url).includes("pageToken") ? apiFetch(url, init) : early());
+  commentsAhead.set(id, { at: Date.now(), read: fetchComments(id, fetcher) });
+}
+
+/** The task's comments: a read ahead no older than `READ_AHEAD_MS`, once, else a new one. */
+export function openComments(id: string): Promise<TaskComment[] | null> {
+  const ahead = commentsAhead.get(id);
+  commentsAhead.delete(id);
+  if (!ahead || Date.now() - ahead.at >= READ_AHEAD_MS) return fetchComments(id);
+  return ahead.read.then((comments) => comments ?? fetchComments(id));
 }
 
 /** A task's row as the API answers it, its trail beside it. */

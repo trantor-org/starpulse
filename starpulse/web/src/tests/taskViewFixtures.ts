@@ -40,12 +40,6 @@ export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDe
     description: r.description ?? "",
     plan: r.plan ?? "",
     notes: r.notes ?? "",
-    comments: (r.comments ?? []).map((c, i) => ({
-      n: i + 1,
-      at: Date.parse(c.created.replace(" ", "T")) / 1000,
-      actor: c.author ?? "",
-      text: c.text,
-    })),
     references: r.references ?? [],
     documentation: r.documentation ?? [],
     criteria: r.acceptanceCriteria ?? [],
@@ -144,10 +138,13 @@ export const props = (over: Partial<Parameters<typeof TaskView>[0]> = {}): Param
   ...over,
 });
 
-/** Install `writer` as fetch, except that the dialog's board spend read and a read of the task itself are answered "not found" and never reach it, so it sees only the writes. The spend read is cached for a minute, so a loaded run lands it in whichever case runs when the cache expires. */
+/** Install `writer` as fetch, except that the dialog's board spend read and a read of the task itself are answered "not found", its comments with none, and never reach it, so it sees only the writes. The spend read is cached for a minute, so a loaded run lands it in whichever case runs when the cache expires. */
 export const stubWrites = (writer: typeof fetch) =>
   vi.stubGlobal("fetch", (url: string | URL | Request, init?: RequestInit) =>
-    /^\/(api\/analytics\/spend$)/.test(String(url)) || (!init?.method && /^\/api\/v1\/tasks\/[^/]+$/.test(String(url)))
-      ? Promise.resolve(new Response("{}", { status: 404 }))
-      : writer(url, init),
+    !init?.method && String(url).includes("/comments?")
+      ? Promise.resolve(Response.json({ comments: [], nextPageToken: "" }))
+      : /^\/(api\/analytics\/spend$)/.test(String(url)) ||
+          (!init?.method && /^\/api\/v1\/tasks\/[^/]+$/.test(String(url)))
+        ? Promise.resolve(new Response("{}", { status: 404 }))
+        : writer(url, init),
   );

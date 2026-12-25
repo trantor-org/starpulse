@@ -55,6 +55,10 @@ import {
   saveTask,
   changedFields,
   sessionOf,
+  linkedSession,
+  openComments,
+  fetchComments,
+  type TaskComment,
   setArea,
   struck,
   taskActivity,
@@ -915,6 +919,18 @@ const fromSnapshot = (task: KanbanTask): TaskRecord => ({
 const CHECKLIST_FIELDS = ["acceptanceCriteria", "definitionOfDone"] as const;
 const unnumbered = (r: TaskRecord) => CHECKLIST_FIELDS.some((field) => r[field].some((item) => !item.n));
 
+/** A read of the task that failed, with the button that reads it again. */
+export function UnreadNote({ retry }: { retry: () => void }) {
+  return (
+    <div className="editrefusal" role="alert">
+      <b>The full record could not be read.</b>{" "}
+      <button className="hidebtn" onClick={retry}>
+        Retry
+      </button>
+    </div>
+  );
+}
+
 export function TaskView(p: TaskViewProps) {
   const phone = usePhone();
   const stacked = useMedia(STACKED);
@@ -943,6 +959,21 @@ export function TaskView(p: TaskViewProps) {
   const names = p.names ?? {};
   const { roles } = p;
   const canEdit = Boolean(p.record);
+  const [thread, setThread] = useState<{ task: string; comments: TaskComment[]; failed?: boolean } | null>(null);
+  // the newest read alone is drawn, so one asked before a comment was written cannot take it away
+  const asked = useRef(0);
+  const readComments = useCallback(async (task: string, read = fetchComments) => {
+    const turn = ++asked.current;
+    const comments = await read(task);
+    if (turn !== asked.current) return;
+    // a failed read keeps what an earlier one drew
+    setThread((had) =>
+      comments ? { task, comments } : { task, comments: had?.task === task ? had.comments : [], failed: true },
+    );
+  }, []);
+  useEffect(() => void readComments(p.task.id, openComments), [p.task.id, readComments]);
+  const held = thread?.task === p.task.id ? thread : null;
+  const written = held?.comments ?? [];
   const change = (field: TaskField, value: TaskRecord[TaskField]) => {
     setDraft((record) => ({ ...record, [field]: value }) as TaskRecord);
     setInvalid((fields) => {
@@ -999,6 +1030,8 @@ export function TaskView(p: TaskViewProps) {
           result.changed.length && unnumbered(result.record)
             ? ((await fetchRecord(p.task.id, undefined, roles)) ?? result.record)
             : result.record;
+        // checking a criterion writes its evidence as a comment
+        if (result.changed.length) void readComments(p.task.id);
         clear();
         setBase(saved);
         setDraft(saved);
@@ -1023,7 +1056,7 @@ export function TaskView(p: TaskViewProps) {
       // last, so no other write starts while a save is still reading the task back
       setWriting(false);
     },
-    [base, clear, p, planReason, roles, writing],
+    [base, clear, p, planReason, readComments, roles, writing],
   );
   const typed = pending.trim();
   const typedError = typed
@@ -1049,6 +1082,7 @@ export function TaskView(p: TaskViewProps) {
     setPosting(false);
     if (!ok) return setToast("Comment not posted");
     setComment("");
+    void readComments(p.task.id);
     const fresh = await fetchRecord(p.task.id, undefined, roles);
     if (fresh) p.onSaved?.(fresh, []);
     setToast("✓ Comment posted");
@@ -1077,7 +1111,10 @@ export function TaskView(p: TaskViewProps) {
   }, [toast]);
 
   const criteria = base.start_criteria ?? [];
-  const { activity, machines, comments } = taskActivity(p.task, base.comments ?? []);
+  const { activity, machines, comments } = taskActivity(p.task, written);
+  // a comment's Session Link line outranks the notes', and the holder outranks both
+  const link = !p.detail?.assignee && linkedSession(written.map((c) => c.text));
+  const sessionRecord = p.record && link ? { ...p.record, session: link } : p.record;
   /** A checkpoint's AC tag brings its criterion into view and flashes it, as the approved mockup does. */
   const jump = (event: MouseEvent<HTMLAnchorElement>, n: number) => {
     event.preventDefault();
@@ -1166,6 +1203,7 @@ export function TaskView(p: TaskViewProps) {
     setWriting(true);
     setApprovalRefusal(null);
     const reason = await approveCriterion(p.task.id, item);
+    void readComments(p.task.id);
     const fresh = await fetchRecord(p.task.id, undefined, roles);
     if (fresh) {
       setBase(fresh);
@@ -1419,7 +1457,7 @@ export function TaskView(p: TaskViewProps) {
       </RailSection>
       <RailSection name="Session">
         <SessionRows
-          session={sessionOf(p.task, p.record, p.now, unheldLane(p.task, roles))}
+          session={sessionOf(p.task, sessionRecord, p.now, unheldLane(p.task, roles))}
           assignee={p.task.assignee}
           worked={p.task.lane === roles.working}
           startLane={startLane(p.task, roles)}
@@ -1672,7 +1710,9 @@ export function TaskView(p: TaskViewProps) {
             </div>
             {phone && action && <div className="mainrow">{action}</div>}
           </div>
-          {p.readNote && <div className="tvnote">{p.readNote}</div>}
+          {(p.readNote || held?.failed) && (
+            <div className="tvnote">{p.readNote || <UnreadNote retry={() => void readComments(p.task.id)} />}</div>
+          )}
           <div className="tvbody">
             {stacked && rail}
             <div key="left" className="tvcol tvleft">
@@ -1746,7 +1786,9 @@ export function TaskView(p: TaskViewProps) {
                         <div className="acts2">{m.steps.map(ev)}</div>
                       </details>
                     ))}
-                    {activity.length === 0 && machines.length === 0 && <span className="none">No activity yet</span>}
+                    {held && !held.failed && activity.length === 0 && machines.length === 0 && (
+                      <span className="none">No activity yet</span>
+                    )}
                   </section>
                   <section className="sec" id="comments">
                     <div className="sh">
