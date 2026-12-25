@@ -1,6 +1,7 @@
 // Adds a background: the neutral ramp of one picked color, or of base00-07 of a scheme file. A ramp whose surface is not dark
 // (`bgRefusal`) is refused and saves nothing.
 import { useMemo, useState } from "react";
+import { sheetToken } from "../../../render/palette";
 import { Modal, Nudges, Ramp, Sample, SchemeSource, parseScheme } from "./parts";
 import { bgRefusal, build, rampFrom } from "./scheme";
 import type { ThemeStore } from "./themeStore";
@@ -9,7 +10,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 
 export function BgDialog({ theme, close }: { theme: ThemeStore; close: () => void }) {
   const [from, setFrom] = useState<"color" | "scheme">("color");
-  const [pick, setPick] = useState("#2a1f3d");
+  const [pick, setPick] = useState(() => sheetToken("pick-start"));
   const [draft, setDraft] = useState(pick);
   const [text, setText] = useState("");
   const [name, setName] = useState("");

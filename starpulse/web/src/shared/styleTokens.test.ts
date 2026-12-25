@@ -1,6 +1,7 @@
 // @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { BUILTIN, SLATE, build } from "../features/admin/theme/scheme";
 
 const styles = readFileSync(new URL("../style.css", import.meta.url), "utf8");
 const sheet = readFileSync(new URL("../../../../design/elements/index.html", import.meta.url), "utf8");
@@ -99,5 +100,46 @@ describe("colorLiterals", () => {
 
   it("allows literals inside :root, braces and all", () => {
     expect(colorLiterals(":root { --ok: #34d399; --fs: 1; } a { color: var(--ok); }")).toEqual([]);
+  });
+});
+
+const web = new URL("../../", import.meta.url);
+
+/** Every source file the page is built from, but the stylesheet, the packs file (neither is listed) and the tests. */
+const sources: string[] = [
+  "index.html",
+  ...(readdirSync(new URL("src/", web), { recursive: true }) as string[])
+    .filter((f) => /\.tsx?$/.test(f) && !/\.test\.|(^|\/)tests\//.test(f))
+    .map((f) => `src/${f}`),
+];
+
+/** A color value in script: a hex that is not an element's id, a color function given numbers, or a named color given to a style. */
+function sourceColors(code: string, ids: Set<string>): string[] {
+  const value = new RegExp(
+    `#[0-9a-f]{3,8}\\b|%23[0-9a-f]{3,8}\\b|\\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\\(\\s*[0-9.]` +
+      `|(?:color|background|fill|stroke|style|shadow)["']?\\s*[:=]\\s*["'\`](?:${NAMED})\\b`,
+    "gi",
+  );
+  return (code.match(value) ?? []).filter((v) => !ids.has(v.slice(1)));
+}
+
+describe("page source palette", () => {
+  const read = (f: string) => readFileSync(new URL(f, web), "utf8") as string;
+  const ids = new Set(sources.flatMap((f) => [...read(f).matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1])));
+
+  it("writes no color value outside the stylesheet and the packs file", () => {
+    expect(sources.length).toBeGreaterThan(50); // the scan reads the tree rather than nothing
+    expect(sources.flatMap((f) => sourceColors(read(f), ids).map((v) => `${f}: ${v}`))).toEqual([]);
+  });
+
+  it("finds a hex, a color function and a named style color, and leaves an id selector alone", () => {
+    const code = `const a = "#2a1f3d", b = "rgb(0 0 0)"; cx.fillStyle = "white"; q("#efa a");`;
+    expect(sourceColors(code, new Set(["efa"]))).toEqual(["#2a1f3d", "rgb(0", 'Style = "white']);
+  });
+
+  it("declares in the stylesheet every name a pack writes to the page", () => {
+    const declared = new Set([...styles.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+    const written = new Set(Object.values(BUILTIN).flatMap((p) => Object.keys(build(p, SLATE).t)));
+    expect([...written].filter((k) => !declared.has(`--${k}`)).sort()).toEqual([]);
   });
 });

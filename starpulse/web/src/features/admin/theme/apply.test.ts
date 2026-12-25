@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ROLES, SLATE, build, BUILTIN } from "./scheme";
+import { ROLES, SLATE, build, BUILTIN, HI_ROLES } from "./scheme";
 import { applyTheme, readTokens } from "./apply";
 
 const root = () => {
@@ -28,7 +28,8 @@ describe("applyTheme", () => {
     const { t } = build(BUILTIN.nord, SLATE);
     applyTheme(t);
     for (const role of ROLES) {
-      for (const key of [role, `${role}-hi`, `${role}-text`]) expect(el.vars.get(`--${key}`), key).toBe(t[key]);
+      for (const key of [role, `${role}-text`, ...(HI_ROLES.has(role) ? [`${role}-hi`] : [])])
+        expect(el.vars.get(`--${key}`), key).toBe(t[key]);
     }
     for (const key of ["bg0", "surface", "ink", "ink-2", "ghost", "slate"])
       expect(el.vars.get(`--${key}`), key).toBe(t[key]);

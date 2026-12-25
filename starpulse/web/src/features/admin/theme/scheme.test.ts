@@ -12,6 +12,7 @@ import {
   fromBase16,
   rampFrom,
   resolve,
+  HI_ROLES,
 } from "./scheme";
 import { hex, lch } from "./color";
 
@@ -86,7 +87,8 @@ describe("built-in packs", () => {
     it(`${id} resolves every role token on Slate`, () => {
       const { t } = build(BUILTIN[id], SLATE);
       for (const role of ROLES) {
-        for (const key of [role, `${role}-hi`, `${role}-text`]) expect(t[key], key).toMatch(HEX);
+        for (const key of [role, `${role}-text`, ...(HI_ROLES.has(role) ? [`${role}-hi`] : [])])
+          expect(t[key], key).toMatch(HEX);
       }
     });
   }
