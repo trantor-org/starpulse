@@ -38,6 +38,18 @@ _FIELDS = {field: datetime if field in _TIMES else str for field in _TAKES}
 _REACHING = ("id", "archived", *_TIMES)
 
 
+def _listed(words: tuple[str, ...] | list[str], joint: str) -> str:
+    return f" {joint} ".join(filter(None, (", ".join(words[:-1]), words[-1])))
+
+
+def operators() -> str:
+    """Each field with the operators it takes, the fields that take the same ones named together."""
+    fields: dict[tuple[str, ...], list[str]] = {}
+    for field, ops in _TAKES.items():
+        fields.setdefault(ops, []).append(field)
+    return "; ".join(f"{_listed(names, 'and')} with {_listed(ops, 'or')}" for ops, names in fields.items())
+
+
 def filtered(text: str, feed: BoardFeed) -> Selection:
     """The Tasks `text` keeps; raises its 400."""
     try:

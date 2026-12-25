@@ -271,7 +271,15 @@ class TaskPatchRequestV1(TaskPatchRequest):
 
     base: SkipJsonSchema[EditBase] = Field(default_factory=EditBase)
     request_key: SkipJsonSchema[None] = None
-    etag: str | None = Field(None, description="The etag the caller read; 409 ABORTED when the record changed since.")
+    etag: str | None = Field(
+        None,
+        description=(
+            "The etag the caller read; 409 ABORTED when the record changed since. A field edit must send it (400 "
+            "without it). None is needed for `appendNotes`, `answer`, `approve`, `frozen`, `landedBy`, `completed`, "
+            "`retired`, `archived`, reopening a Done task, a `comment` or `moveTo` with no `changes`, or a wait "
+            "(`dependencies`, `ask` or `startCriteria`) named alone, with no `moveTo`, which parks the task on it."
+        ),
+    )
     # fewer keys than the parent's, every one optional, so a reader of the parent's type reads a subset
     changes: PatchChangesV1 = Field(default_factory=dict)  # ty: ignore[incompatible-attribute-override]
     requestId: str | None = Field(

@@ -162,6 +162,8 @@ class RecordsMixin:
                 owed = verb in (_LAUNCH, "revive") or self._memory.has(name, "release_due")
                 # the scheduler may read a task's move into Ready before this actor does: that move keeps its pick
                 keeps = now[0] == working and (owed or verb == _ASK)  # an asked start waits for its move into work only
+                # an entry older than the ask is heard late: the asker saw that lane, so it withdraws nothing
+                keeps = keeps or self._asked_since(name, derivation.entered(agent))
                 if not keeps and not self._picked_in(name, now[0]):
                     self._stop_waiting(name, verb)  # a start kept since that read is its sender's
                 if before is not None and before[0] == working:
