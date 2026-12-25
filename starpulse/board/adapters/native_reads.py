@@ -27,8 +27,8 @@ def _standing(guard: Judge, view: TaskView) -> Callable[[str, Collection[str]], 
     """The board rules' verdict on moving the task `task` to each of `lanes` as its History stands now: a lane with no
     refusing rule maps to None, and a task with no History to no lane.
 
-    A task is read once and each lane judged once while it stands (its History row) under the same rules, the verdicts
-    shared by every reader thread: judging the rules costs tens of milliseconds, the read and parse under one. A machine
+    A task is read once and each lane judged once while it stands (its History row) under the same rules, the lanes asked
+    together in one judgement, the verdicts shared by every reader thread: judging the rules is the read's largest cost. A machine
     trail a rule read is no part of the row, so each later read reads it again and judges anew once it has moved."""
 
     versions: dict[str, tuple[tuple, dict, str, dict[str, dict[str, Any] | None], dict[tuple[str, str], list]]] = {}
@@ -58,10 +58,9 @@ def _standing(guard: Judge, view: TaskView) -> Callable[[str, Collection[str]], 
                     trails[machine, key] = list(guard.trail_of(machine, key))
                 return trails[machine, key]
 
-            for lane in lanes:
-                if lane not in held[3]:
-                    judge = replace(guard, rules=lambda: rules, trail_of=trail_of)
-                    held[3][lane] = judge.standing(held[1], held[2], lane)
+            if unjudged := [lane for lane in lanes if lane not in held[3]]:
+                judge = replace(guard, rules=lambda: rules, trail_of=trail_of)
+                held[3].update(judge.standings(held[1], held[2], unjudged))
             return {lane: held[3][lane] for lane in lanes}
 
     return standing

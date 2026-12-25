@@ -508,6 +508,7 @@ class NativeBoard:
         self._governing.held = policy_store.current(
             log, self._started, compiled
         )  # a policy write governs with no reload
+        self._governing()  # loaded and compiled here, so no first read after a start pays for it
         if isinstance(watched := self.waits, Watches):  # a board with no machine file watches nothing
             watched.read = policy_store.current(
                 log, dict(watched), lambda held: waits_of(held) if held is not None else {}

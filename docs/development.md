@@ -93,7 +93,13 @@ imports them, and `runtime` owns the root config loader (`starpulse/runtime/conf
 hands each context its typed section, which lives in that context (`[scheduler]` in `scheduler/model/config.py`, for
 one); `cli` reads the same loader. The `store-table-private` contract lets only the event store import its tables, so
 every stream write goes through `EventStore`. The `context-layers` contract keeps each context's
-`model` and `ports` from importing its `application`, `adapters` or `bin`.
+`model` and `ports` from importing its `application`, `adapters` or `bin`. The `context-adapters-private` contract
+lets only `runtime` import another context's `adapters`. Its `ignored_imports` list names the imports that still do:
+it only shrinks, a line whose import is gone fails the check, and a new import is fixed rather than listed.
+
+A file goes where its subject is. A subject's code, scripts, pipelines and host files share one folder. A folder is
+named for its subject or its job. No folder is named `common`, `utils` or `helpers`. A vendor's name is a folder only
+inside a subject, for the code that talks to that vendor.
 The top level holds only the public modules the [Public surface](public-surface.md#public-surface) lists, each a facade over its feature.
 `pnpm --dir starpulse/web run check` typechecks, lints, checks the format, tests and builds the page.
 Prettier formats the page's TypeScript at 120 columns (`starpulse/web/.prettierrc.json`), and

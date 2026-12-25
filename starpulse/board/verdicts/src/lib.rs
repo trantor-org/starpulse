@@ -20,6 +20,7 @@ use starpulse_board::edit::EditTask;
 use starpulse_board::event_log::FilingLog;
 use starpulse_board::guard::{self, Config, Task};
 use starpulse_board::milestones::{self, CreateMilestone, UpdateMilestone};
+use starpulse_board::pattern::Reuse;
 use starpulse_board::policies::{PutPolicy, RetirePolicy};
 use starpulse_board::rules::Board;
 use starpulse_board::{ask_rules, criteria, entry, links, readable};
@@ -160,23 +161,32 @@ impl Rules {
         spelled(&verdict)
     }
 
-    /// The move update of the rule that refuses moving the task to `lane`, as JSON; None when none does.
-    fn standing(
+    /// For each of `lanes`, the move update of the rule that refuses moving the task there, null when none does, as one
+    /// JSON object; the task and `config` are parsed once for them all, and a text check they share runs once.
+    fn standings(
         &self,
         config: &str,
         board: &Bound<'_, PyAny>,
         front: &str,
         body: &str,
-        lane: &str,
-    ) -> PyResult<Option<String>> {
+        lanes: Vec<String>,
+    ) -> PyResult<String> {
         let config: Config = parsed(config)?;
         let reads = Reads {
             board,
             config: &config,
             failed: RefCell::new(None),
         };
-        let found = self.0.standing(&config, &reads, &task(front, body)?, lane);
-        reads.done(found)?.as_ref().map(spelled).transpose()
+        let task = task(front, body)?;
+        let _reuse = Reuse::start();
+        let found: Result<Map<String, Value>, String> = lanes
+            .into_iter()
+            .map(|lane| {
+                let refused = self.0.standing(&config, &reads, &task, &lane)?;
+                Ok((lane, refused.unwrap_or_default()))
+            })
+            .collect();
+        spelled(&reads.done(found)?)
     }
 
     /// What the first `readable` rule finds broken in the description, or "".
