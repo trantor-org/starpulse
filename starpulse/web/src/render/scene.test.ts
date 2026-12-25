@@ -490,8 +490,8 @@ describe("Board paths", () => {
   describe("on an ultrawide canvas", () => {
     // the sizes the server lays the eight-state board machine out at, on one line, for its two ultrawide shapes
     const EIGHT = [
-        { shape: 32 / 9, width: 1511.85, height: 425 },
-        { shape: 9 / 4, width: 960.51, height: 427 },
+        { shape: 32 / 9, width: 2844.44, height: 800 },
+        { shape: 9 / 4, width: 1912.42, height: 850 },
       ],
       zoomAt = (W: number, H: number, sizes = EIGHT) => {
         const sky = savedBoardSky(W, H, (snap) => {
@@ -501,6 +501,12 @@ describe("Board paths", () => {
         return (0.94 * W) / build(sky, { kind: "board" }).w;
       };
 
+    it("draws dots, ring bands and circles at their approved size", () => {
+      // everything drawn in sky units scales with the zoom, which was 1.327 in a 3127x1163 window as the operator approved it
+      const zoom = zoomAt(3127, 1163);
+      expect(Math.abs(zoom / 1.327 - 1)).toBeLessThanOrEqual(0.05);
+    });
+
     it("never changes size by more than 5% for 5 px of height", () => {
       const zooms = Array.from({ length: 129 }, (_, i) => zoomAt(3190, 800 + 5 * i)),
         steps = zooms.slice(1).map((k, i) => Math.max(k, zooms[i]) / Math.min(k, zooms[i]));
@@ -508,7 +514,7 @@ describe("Board paths", () => {
     });
 
     it("keeps the widest layout at 32:9, where a narrower one draws about as large", () => {
-      expect(zoomAt(4870, 1440)).toBeCloseTo((0.94 * 4870) / 1511.85, 6);
+      expect(zoomAt(4870, 1440)).toBeCloseTo((0.94 * 4870) / 2844.44, 6);
     });
 
     it("never yields to a 16:9 layout, though it draws larger: that one leaves the sides empty", () => {
