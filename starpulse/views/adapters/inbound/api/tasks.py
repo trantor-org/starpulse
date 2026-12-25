@@ -323,7 +323,7 @@ def onto_of(api: Api) -> Onto:
 
 def routes(api: Api) -> list[ApiRoute]:
     feed, board, services = api.feed, api.board, api.services
-    assign, create = board.assign, board.create
+    assign = board.assign
     onto = onto_of(api)
 
     def on_one_connection(request: Request) -> object:
@@ -445,7 +445,6 @@ def routes(api: Api) -> list[ApiRoute]:
                     lambda client, raw: create_task(
                         client,
                         raw,
-                        create,
                         feed,
                         board,
                         dispatch=services.dispatch,
@@ -461,7 +460,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/tasks/batch",
             ("POST",),
-            returned("task_batch", whole_body(lambda client, raw: write_tasks(client, raw, onto, create))),
+            returned("task_batch", whole_body(lambda client, raw: write_tasks(client, raw, onto))),
             op=Op("Create many tasks in one write, then patch many, in order", BODIES["task_batch"], TaskBatchRequest),
         ),
         WriteRoute(

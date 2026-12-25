@@ -646,15 +646,6 @@ class RefusedPosition(Conflict):
         return f"dependsOnNew[{self.at}]: creates[{self.position}] was refused"
 
 
-class NoBlocks(Conflict):
-    """A create with `blocks` on a board that cannot check them."""
-
-    code: Literal["no_blocks"] = "no_blocks"
-
-    def _message(self) -> str:
-        return "this board takes no blocks: it has no feed to check the blocked tasks against"
-
-
 class OpenTwin(Conflict):
     """A create whose title and description an open task already holds."""
 
@@ -1495,7 +1486,6 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         WorkShipped,
         UnclaimableLane,
         RefusedPosition,
-        NoBlocks,
         OpenTwin,
         SessionClaimed,
         OnlyDoneReopens,
