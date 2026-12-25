@@ -10,8 +10,8 @@ rebuild it, and every crate on it, over a build another checkout already made.
 A wheel or editable install built in a repository checkout builds without LTO and in 16 codegen units, so a source
 change does not outlast the hook that syncs it; it keeps no incremental state, which every checkout would hold on disk.
 A release or CI build names `CARGO_TARGET_DIR`, a finished release holds `.rollout/ready` when its venvs are rebuilt,
-and an sdist or archive has no `.git`: those take the profile their environment names, release otherwise. CI's StarPulse
-image names the fast one."""
+and an sdist or archive has no `.git`: those take the profile their environment names, release otherwise. CI's images
+name the fast one."""
 
 import os
 import shutil

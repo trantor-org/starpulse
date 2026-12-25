@@ -1559,13 +1559,15 @@ describe("openStream", () => {
           init?.signal?.addEventListener("abort", () => fail(init.signal?.reason)),
         );
       };
-      const stream = openStream({ snapshot: () => {}, live: () => {} }, post, undefined, "star-map");
+      const traceFailed = vi.fn();
+      const stream = openStream({ snapshot: () => {}, live: () => {}, traceFailed }, post, undefined, "star-map");
       await settle();
       s.push("health", HEALTH);
       await settle();
 
       stream.wantTrace("TASK-1");
       await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+      expect(traceFailed.mock.calls).toEqual([["TASK-1"]]);
       stream.wantTrace("TASK-1");
       await settle();
 

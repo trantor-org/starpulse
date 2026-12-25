@@ -3,11 +3,16 @@
 // for its whole trail when it is hovered or clicked, and its machine rows when it is clicked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RawTask, Snapshot } from "../api";
+import { layoutOf } from "../tests/sceneFixtures";
 import { HudStore } from "./hud";
 import { BOARD } from "./levels";
 
 const push = vi.hoisted(() => ({
-  handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void },
+  handlers: null as null | {
+    snapshot: (s: Snapshot) => void;
+    live: (on: boolean) => void;
+    traceFailed?: (task: string) => void;
+  },
   wantTrace: null as unknown as (t: string) => void,
   wantRows: null as unknown as (m: string[]) => void,
   wantCounts: null as unknown as () => void,
@@ -81,13 +86,17 @@ const SNAP = {
   ],
 } as unknown as Snapshot;
 
+/** The colour stops of every gradient made since the last reset: a traced route's are drawn at 0.95. */
+const stops: string[] = [];
+const routeStops = () => stops.filter((c) => c.endsWith("0.95)"));
 function stubContext(cv: HTMLCanvasElement) {
   const store: Record<string, unknown> = {};
   const cx = new Proxy({} as Record<string, unknown>, {
     get: (_, p: string) => {
       if (p in store) return store[p];
       if (p === "canvas") return cv;
-      if (p === "createRadialGradient" || p === "createLinearGradient") return () => ({ addColorStop() {} });
+      if (p === "createRadialGradient" || p === "createLinearGradient")
+        return () => ({ addColorStop: (_: number, c: string) => void stops.push(c) });
       if (p === "measureText") return (s: string) => ({ width: String(s).length * 6 });
       return () => {};
     },
@@ -194,9 +203,8 @@ describe("the Star Map's later reads", () => {
   const hopsIn = (panel: HTMLElement) =>
     [...panel.querySelectorAll("#trace-slot table.trace tr")].map((row) => row.querySelectorAll("td")[2].textContent);
 
-  /** Hovers the dot of `id`, hands over `after` as the trace read's snapshot, and answers the tip's text before clicking the dot. */
-  async function trace(before: Snapshot, after: Snapshot, id: string) {
-    const r = await open(before);
+  /** Moves the pointer onto the dot of `id`, and waits for its trace read to be asked. */
+  async function hoverDot(id: string) {
     const cv = document.getElementById("c") as HTMLCanvasElement,
       tip = document.getElementById("tip")!;
     const dot = (window as unknown as { flowProbe: () => { tasks: { id: string; x: number; y: number }[] } })
@@ -206,6 +214,13 @@ describe("the Star Map's later reads", () => {
     cv.dispatchEvent(new MouseEvent("mousemove", pointer));
     await vi.advanceTimersByTimeAsync(100);
     expect(push.wantTrace).toHaveBeenCalledWith(id);
+    return { cv, tip, pointer };
+  }
+
+  /** Hovers the dot of `id`, hands over `after` as the trace read's snapshot, and answers the tip's text before clicking the dot. */
+  async function trace(before: Snapshot, after: Snapshot, id: string) {
+    const r = await open(before);
+    const { cv, tip, pointer } = await hoverDot(id);
     push.handlers!.snapshot(after);
     await vi.advanceTimersByTimeAsync(500);
     const card = tip.textContent;
@@ -232,6 +247,76 @@ describe("the Star Map's later reads", () => {
       "in_progress → review",
       "review → done",
     ]);
+    r.stop();
+  });
+
+  /** A Board with declared paths, holding a settled TASK-9 whose lane path is unread and `agents`: a route needs a path to draw. */
+  const unread = (agents: RawTask[] = []) => {
+    const at = Math.floor(Date.now() / 1000);
+    const board = flows(agents)[0];
+    const transitions = [{ source: "review", target: "done", event: "done" }];
+    const sky = lanes({
+      flows: [{ ...board, machine: { ...board.machine, transitions } }],
+      settled: { "TASK-9": { state: "done", at, created: at - 500, title: "Finished" } },
+    });
+    const path = [step("review", at - 500), step("done", at)];
+    return {
+      sky: { ...sky, layout: layoutOf(sky) },
+      read: { ...sky, layout: layoutOf(sky), lanePaths: { "TASK-9": path } } as Snapshot,
+    };
+  };
+
+  it("shows no route and no card for a settled task until its lane path is read, then both", async () => {
+    const { sky, read } = unread();
+    const r = await open(sky);
+    stops.length = 0;
+    const { tip } = await hoverDot("TASK-9");
+    expect([routeStops(), tip.style.opacity]).toEqual([[], "0"]);
+
+    push.handlers!.snapshot(read);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(routeStops().length).toBeGreaterThan(0);
+    expect(tip.style.opacity).toBe("1");
+    expect(tip.textContent).toContain("1 step");
+    expect(tip.textContent).toContain("8m start to end");
+    r.stop();
+  });
+
+  it("hides the last task's card on an unread one, and shows nothing of a read that lands after the pointer left", async () => {
+    const { sky, read } = unread([{ ...task("TASK-2", "review"), entered: 1_699_999_000 }]);
+    const r = await open(sky);
+    const { cv, tip } = await hoverDot("TASK-2");
+    expect(tip.style.opacity).toBe("1");
+    await hoverDot("TASK-9");
+    expect(tip.style.opacity).toBe("0");
+
+    cv.dispatchEvent(new MouseEvent("mousemove", { clientX: 2, clientY: 2, bubbles: true }));
+    await vi.advanceTimersByTimeAsync(100);
+    stops.length = 0;
+    push.handlers!.snapshot(read);
+    await vi.advanceTimersByTimeAsync(500);
+    expect([routeStops(), tip.style.opacity]).toEqual([[], "0"]);
+    r.stop();
+  });
+
+  it("shows the card as unavailable when the lane path read fails", async () => {
+    const { sky } = unread();
+    const r = await open(sky);
+    const { cv, tip, pointer } = await hoverDot("TASK-9");
+
+    push.handlers!.traceFailed!("TASK-9");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(tip.style.opacity).toBe("1");
+    expect(tip.textContent).toContain("history unavailable");
+
+    // a click asks again, and the pinned panel's section stays empty until that read lands or fails
+    const slot = () => document.querySelector("#trace-slot")!.textContent;
+    cv.dispatchEvent(new MouseEvent("mousedown", pointer));
+    cv.dispatchEvent(new MouseEvent("mouseup", pointer));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(slot()).toBe("");
+    push.handlers!.traceFailed!("TASK-9");
+    expect(slot()).toBe("history unavailable");
     r.stop();
   });
 

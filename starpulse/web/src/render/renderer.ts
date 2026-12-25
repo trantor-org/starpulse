@@ -439,6 +439,11 @@ export function renderer(
     live: onLive,
     ...notes,
     clock: (offset: number) => void (skew = offset),
+    traceFailed: (task: string) => {
+      unreadable.add(task);
+      paintTable();
+      wake();
+    },
   };
   function apply(next: Snapshot) {
     const first = !S;
@@ -620,11 +625,13 @@ export function renderer(
     return nearestWithin(lines, (l) => l.d, px(14))?.h ?? null;
   }
   let tipSize = { width: 0, height: 0 },
-    tipLive = false;
+    tipLive = false,
+    tipWaiting = false;
   const isLive = (h: Hover) => h.kind === "task" && liveTasks.has(h.o.id);
   /** Rewrites the tip's text and measures it, so placement uses the size of what is shown. */
   function retip(h: Hover) {
     tip.innerHTML = tipHtml(h);
+    tipWaiting = awaitsPath(h);
     tipLive = isLive(h);
     tipSize = tip.getBoundingClientRect();
   }
@@ -633,7 +640,9 @@ export function renderer(
     h.kind === "task" ? h.o.id : h.kind === "mtask" ? (h.o.task ?? h.o.id) : null;
   function askTrace(h: Hover) {
     const task = tracedOf(h);
-    if (task) stream?.wantTrace(task);
+    if (!task) return;
+    unreadable.delete(task);
+    stream?.wantTrace(task);
   }
   function setHover(h: Hover | null, mx = 0, my = 0) {
     const same = h && hover && h.kind === hover.kind && h.o === hover.o;
@@ -644,11 +653,11 @@ export function renderer(
     }
     if (!same) askTrace(h);
     // measured only when the text changes: reading it every frame after moving the tip forces a layout per frame
-    if (!same || isLive(h) !== tipLive) retip(h);
+    if (!same || isLive(h) !== tipLive || awaitsPath(h) !== tipWaiting) retip(h);
     const at = placeTip({ x: mx, y: my }, tipSize, { width: innerWidth, height: innerHeight });
     tip.style.left = `${at.left}px`;
     tip.style.top = `${at.top}px`;
-    tip.style.opacity = "1";
+    tip.style.opacity = tipWaiting ? "0" : "1";
   }
   // ---- the back-trace: the path a hovered or pinned task took through this level's machine ----
   const goalOf = (m?: Machine) => m?.states.find((x) => x.final)?.name ?? "its end";
@@ -678,9 +687,18 @@ export function renderer(
     if (latest && latest.at > end.at && latest.to !== end.to) path.push({ ...latest, from: end.to });
     return path;
   }
+  /** A settled task's one entry names no lane it came from, so it has no run until its lane path is read. */
+  const lanePathUnread = (task: string) =>
+    !S!.lanePaths?.[task] && !!S!.settled[task] && !S!.board.agents.some((a) => a.id === task);
+  /** The tasks whose last trace read failed. */
+  const unreadable = new Set<string>();
+  const awaitsPath = (h: Hover) => h.kind === "task" && lanePathUnread(h.o.id) && !unreadable.has(h.o.id);
   /** A task's run. */
-  function runFor(s: Subject): Run | "unavailable" {
-    if (s.kind === "task") return laneRun(laneStepsOf(s.id), S!.board.machine, T);
+  function runFor(s: Subject): Run | "loading" | "unavailable" {
+    if (s.kind === "task") {
+      if (lanePathUnread(s.id)) return unreadable.has(s.id) ? "unavailable" : "loading";
+      return laneRun(laneStepsOf(s.id), S!.board.machine, T);
+    }
     const rows = stepsOn(s.id, s.flow),
       m = S!.flows[s.flow]?.machine;
     return m ? machineRun(rows.path, m, rows.steps, T) : "unavailable";
@@ -691,10 +709,13 @@ export function renderer(
     const slot = panel.querySelector<HTMLElement>("#trace-slot");
     if (!slot || !pin || !S) return;
     const run = runFor(pin);
+    // empty while a task's lane path is still being read
     slot.innerHTML =
-      typeof run === "string"
-        ? `<div class="k" style="margin-top:12px">history unavailable</div>`
-        : traceTable(run, pin.kind === "task" ? stateName : (id) => id, prefs().clock);
+      run === "loading"
+        ? ""
+        : run === "unavailable"
+          ? `<div class="k" style="margin-top:12px">history unavailable</div>`
+          : traceTable(run, pin.kind === "task" ? stateName : (id) => id, prefs().clock);
   }
   const writerLine = (w: Writer & { event?: string }) =>
     `${esc(w.actor)} <span class="k">${w.event ? `writes ${esc(w.event)} ` : ""}via ${esc(w.trigger)}</span>`;

@@ -55,6 +55,8 @@ export interface StreamHandlers {
   build?(id: string): void;
   /** How many seconds the server's clock is ahead of the page's, from the server's time on each health event. */
   clock?(skew: number): void;
+  /** A task's trace read failed, so its lane path stays unread until it is asked again. */
+  traceFailed?(task: string): void;
 }
 
 /** What a page reads: the Kanban's list and detail reads (`kanbanReads`) or the Star Map's (`starRead`). */
@@ -927,7 +929,10 @@ export function openStream(
       if (traced.has(task) || over) return;
       traced.add(task);
       // a read that fails is asked again by the next hover that wants it
-      const forget = () => void traced.delete(task);
+      const forget = () => {
+        traced.delete(task);
+        if (!over) handlers.traceFailed?.(task);
+      };
       void traceRows(own, task).then((rows) => (over ? forget() : fold(holdRows(held!, rows))), forget);
     };
     hand();
