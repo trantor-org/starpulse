@@ -26,7 +26,6 @@ members = [
     "starpulse/scheduler/write_rules",
     "starpulse/sessions/extension",
     "starpulse/sessions/write_rules",
-    "starpulse/views/tile",
 ]
 
 # Every crate's lints (`[lints] workspace = true`), the Rust counterparts of the root `[tool.ruff]` rules; CI and the

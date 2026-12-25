@@ -1004,13 +1004,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "starpulse-layout"
-version = "0.1.0"
-dependencies = [
- "pyo3",
-]
-
-[[package]]
 name = "starpulse-machine"
 version = "0.1.0"
 dependencies = [

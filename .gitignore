@@ -21,7 +21,6 @@ target/
 /_starpulse_harness*.so
 /_starpulse_history*.so
 /_starpulse_intake*.so
-/_starpulse_layout*.so
 /_starpulse_machines*.so
 /_starpulse_pulls*.so
 /_starpulse_runs*.so
