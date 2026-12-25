@@ -135,12 +135,13 @@ def _tell_listen_child(
     base: str,
     served: Callable[[str], None],
     document: Callable[[], Mapping[str, Any]],
+    search_url: str | None,
 ) -> None:
     """Record the tools this child serves and tell `mcp-listen` of them, once no older child answers the shared socket:
     a session told sooner could list the old tools again."""
     if gone is not None:
         gone.wait()
-    current = served_fingerprint(document(), board_tools.tools(base, os.environ))
+    current = served_fingerprint(document(), board_tools.tools(base, os.environ, search_url))
     served(current)
     served_tools.tell(listen_port, current)
 
@@ -313,14 +314,14 @@ def serve_page(
         return json.loads(app.fastapi.rendered().body)
 
     retell = partial(served_tools.retell, listen_port) if listen_port else lambda current, session: None
-    mcp = mcp_app(document, served, retell, partial(log.signal_version, BOARD_ACTIVATIONS))
+    mcp = mcp_app(document, served, retell, partial(log.signal_version, BOARD_ACTIVATIONS), config.task_search_url)
     app = page_app(feed, snapshots, static, store, board, services, mcp=mcp)
     gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it
     if listen_port:
         base_url = f"http://127.0.0.1:{port}"
         threading.Thread(
             target=_tell_listen_child,
-            args=(gone, listen_port, base_url, served, document),
+            args=(gone, listen_port, base_url, served, document, config.task_search_url),
             name="tools-told",
             daemon=True,
         ).start()

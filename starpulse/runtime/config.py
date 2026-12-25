@@ -188,6 +188,8 @@ class Config:
     """The policy the scheduler runs under (`[scheduler]`); every key is optional, so no block is the defaults."""
     faro_url: str | None = None
     """The Faro collector the page sends its web vitals and timings to; none: it sends nothing."""
+    task_search_url: str | None = None
+    """The task search `board_search` asks; none: the tool is not listed."""
     alert_owner_prefix: str | None = None
     """The label prefix of an alert's owner task, which `/metrics` ages; none: no owner series."""
     github_token_env: str | None = None
@@ -253,6 +255,11 @@ class Config:
     enabled: none runs."""
     bridge: Bridge = field(default_factory=Bridge)
     """The NATS server `serve` supervises as its `nats` child (`[bridge]`), which it requires; a rehearsal starts its own on a scratch port and store."""
+
+    @property
+    def timezone(self) -> str:
+        """`[board] timezone`, the IANA zone the board's day starts at midnight in."""
+        return str(self.board.get("timezone", "UTC"))
 
     @property
     def receiver_address(self) -> tuple[str, int] | None:
@@ -518,6 +525,7 @@ _OUTBOUND = (
     "tls_key",
     "session_start_url",
     "faro_url",
+    "task_search_url",
     "github_token_env",
     "webhook_producer",
     "webhook_token_env",
@@ -612,6 +620,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         database_url=file.database_url,
         session_start_url=file.session_start_url,
         faro_url=file.faro_url,
+        task_search_url=file.task_search_url,
         producers=_producers(file.producers),
         start_sessions=file.start_sessions,
         start_stored_adapters=file.start_stored_adapters,

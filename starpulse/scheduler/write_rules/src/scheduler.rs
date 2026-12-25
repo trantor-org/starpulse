@@ -218,7 +218,7 @@ pub fn quiet_hours(window: &Value) -> Result<Map<String, Value>, Invalid> {
     }
     if !entries["timezone"].as_str().is_some_and(zone) {
         return Err(Invalid::setting(format!(
-            "quiet hours timezone must be an IANA zone name such as America/Phoenix; got {}",
+            "quiet hours timezone must be an IANA zone name such as Europe/Berlin; got {}",
             repr(&entries["timezone"])
         )));
     }

@@ -20,7 +20,8 @@ _ADMIN_USAGE = (
     '"sessionCap": <whole number above zero>|null, "cpuLimit": <percent above 0, at most 100>|null, '
     '"memoryLimit": <percent above 0, at most 100>|null, "theme": {"pack", "background", "imported"}, '
     '"prefs": {"scale", "motion", "opensOn", "density", "clock"}, '
-    '"board": {"starmap"|"kanban": {"keep": "midnight"|"hours"|"off", "hours": <1 to 720>}}}; pauses are the scheduler\'s to set'
+    '"board": {"starmap"|"kanban": {"keep": "midnight"|"hours"|"off", "hours": <1 to 720>}}}; pauses are the scheduler\'s to set, '
+    "and timezone is `[board] timezone` of starpulse.toml"
 )
 _HARNESSES_USAGE = 'harnesses takes {"tiers": [<name>, ...]} and/or {"selected": <harness name>} and/or {"harnesses": [<harness as GET answers it>, ...]}'
 

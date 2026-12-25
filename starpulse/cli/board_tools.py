@@ -57,8 +57,6 @@ SEARCH_LIMIT = 100
 _BRIEFS_LIMIT = 25
 #: A brief's fields. Comments are not among them: with them a page does not fit one tool answer.
 _BRIEF = ("key", "title", "state", "description", "criteria")
-#: The task search the board's tasks are searched through: memory-search's, which indexes them apart from its docs.
-SEARCH_URL = "http://127.0.0.1:8937"
 SEARCH_SECONDS = 15.0
 _OWN_SESSION = "the session (default: this one)"
 _RELATIVE = "; a relative path is read from the MCP server's directory"
@@ -370,9 +368,10 @@ def _tool(
     return LocalTool(description, model, answered, read_only=read_only)
 
 
-def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
+def tools(base: str, environ: Mapping[str, str], search_url: str | None = None) -> dict[str, LocalTool]:
     """The tools of this module's functions, against the server at `base`; a relative path is read from the MCP
-    server's directory, and the config is the `starpulse.toml` there."""
+    server's directory, and the config is the `starpulse.toml` there. `board_search` asks the task search at
+    `search_url`; with none it is left out."""
 
     def path(value: str | None) -> Path | None:
         return Path(value) if value else None
@@ -397,7 +396,7 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
         )
         return agent_incident.open_incident(named, environ)
 
-    return {
+    named = {
         "board_briefs": _tool(
             "The key, title, state, description and criteria of up to 25 tasks in one read, an archived task's too, "
             "with no comments (`board_task` reads a task's). Left out: a key that names no task, and a Done task not "
@@ -406,18 +405,6 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
             _Briefs,
             lambda a: briefs(base, a["ids"]),
             read_only=True,
-        ),
-        "board_search": _tool(
-            "The tasks the task search ranks nearest the words in meaning, best first, each with the text of its nearest piece.",
-            _Search,
-            lambda a: search(
-                environ.get("MEMORY_SEARCH_URL", SEARCH_URL),
-                a["query"],
-                limit=a.get("limit", 10),
-                days=a.get("finished_within_days"),
-                labels=a.get("labels", ()),
-                before=a.get("before"),
-            ),
         ),
         "board_trace": _tool(
             "A task's creation and Board lane changes, with its count of plan revisions.",
@@ -462,3 +449,17 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
             lambda a: import_mermaid(Path(a["source"]), path(a.get("out"))),
         ),
     }
+    if search_url:
+        named["board_search"] = _tool(
+            "The tasks the task search ranks nearest the words in meaning, best first, each with the text of its nearest piece.",
+            _Search,
+            lambda a: search(
+                search_url,
+                a["query"],
+                limit=a.get("limit", 10),
+                days=a.get("finished_within_days"),
+                labels=a.get("labels", ()),
+                before=a.get("before"),
+            ),
+        )
+    return named

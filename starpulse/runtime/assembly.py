@@ -189,6 +189,7 @@ def assemble(
         default_profiles=config.board.get("default_profiles", {}),
         time_budgets=cast("Budgets", config.board.get("time_budgets", {})),
         changes=GitHubAdapter(),
+        timezone=config.timezone,
     )
     return board, feed
 

@@ -2,30 +2,39 @@ import { describe, expect, it, vi } from "vitest";
 import { KEEP_DEFAULT, keptSince, loadKeeps } from "../../shared/boardKeep";
 import { BoardKeepStore } from "./boardKeep";
 
-const NOON_PHOENIX = Date.UTC(2026, 10, 26, 19, 0) / 1000; // 12:00 America/Phoenix on 2026-11-26
-const MIDNIGHT_PHOENIX = Date.UTC(2026, 10, 26, 7, 0) / 1000;
+const NOON = Date.UTC(2026, 10, 26, 19, 0) / 1000; // 12:00 America/Denver on 2026-11-26
 
 const answering = (status: number, body: object = {}) =>
   vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
 describe("keptSince", () => {
-  it("is America/Phoenix midnight for Until midnight, and the next day's once the clock passes it", () => {
-    expect(keptSince({ keep: "midnight", hours: 24 }, NOON_PHOENIX)).toBe(MIDNIGHT_PHOENIX);
-    expect(keptSince({ keep: "midnight", hours: 24 }, MIDNIGHT_PHOENIX + 86400 + 1)).toBe(MIDNIGHT_PHOENIX + 86400);
+  // Each row is the start of a 2026 day in its zone, then of the next day, across a clock change for the last two
+  it.each([
+    ["Europe/Berlin", Date.UTC(2026, 10, 25, 23), Date.UTC(2026, 10, 26, 23)],
+    ["America/Denver", Date.UTC(2026, 2, 8, 7), Date.UTC(2026, 2, 9, 6)],
+    ["America/Santiago", Date.UTC(2026, 8, 6, 4), Date.UTC(2026, 8, 7, 3)],
+  ])("is %s's midnight for Until midnight, and the next day's once the clock passes it", (zone, from, next) => {
+    const midnight = { keep: "midnight", hours: 24 } as const;
+    expect(keptSince(midnight, from / 1000 + 12 * 3600, zone)).toBe(from / 1000);
+    expect(keptSince(midnight, next / 1000 - 1, zone)).toBe(from / 1000);
+    expect(keptSince(midnight, next / 1000, zone)).toBe(next / 1000);
   });
   it("counts back the hours for For, and keeps nothing for Not kept", () => {
-    expect(keptSince({ keep: "hours", hours: 6 }, NOON_PHOENIX)).toBe(NOON_PHOENIX - 6 * 3600);
-    expect(keptSince({ keep: "off", hours: 6 }, NOON_PHOENIX)).toBe(Infinity);
+    expect(keptSince({ keep: "hours", hours: 6 }, NOON, "UTC")).toBe(NOON - 6 * 3600);
+    expect(keptSince({ keep: "off", hours: 6 }, NOON, "UTC")).toBe(Infinity);
   });
 });
 
 describe("loadKeeps", () => {
   it("reads each view and falls back to the default for anything unreadable", () => {
-    expect(loadKeeps({ starmap: { keep: "midnight", hours: 6 }, kanban: { keep: "x", hours: 0 } })).toEqual({
+    const raw = { starmap: { keep: "midnight", hours: 6 }, kanban: { keep: "x", hours: 0 } };
+    expect(loadKeeps(raw, "Europe/Berlin")).toEqual({
       starmap: { keep: "midnight", hours: 6 },
       kanban: KEEP_DEFAULT,
+      timezone: "Europe/Berlin",
     });
     expect(loadKeeps(undefined).starmap).toEqual(KEEP_DEFAULT);
+    expect(loadKeeps(undefined).timezone).toBe("UTC");
   });
 });
 

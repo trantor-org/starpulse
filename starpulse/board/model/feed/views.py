@@ -11,7 +11,6 @@ from pydantic_core import from_json
 
 from starpulse.board.model.acceptance import proof_of
 from starpulse.board.model.cells import Cells, default_cell
-from starpulse.board.model.feed.keep import local_midnight
 from starpulse.board.model.feed.shared import (
     DELIVERS,
     FEED_EVENT_RESEND,
@@ -275,6 +274,8 @@ class ViewMethods:
 
         def continuation(self, task_id: str) -> str: ...
 
+        def day_start(self, at: float) -> float: ...
+
     def archived_count(self, milestone: str | None = None, label: str | None = None) -> int:
         """How many Tasks are archived, of `milestone` and carrying `label` when given."""
         return self._read_model.archived_count(milestone, label)
@@ -420,8 +421,8 @@ class ViewMethods:
         return self._read_model.milestone_done(self._roles.done, self.done_since())
 
     def archived_today(self) -> int:
-        """How many Tasks of the Archived lane were archived since local midnight."""
-        return self._read_model.archived_since(local_midnight(self._clock()))
+        """How many Tasks of the Archived lane were archived since the board's midnight."""
+        return self._read_model.archived_since(self.day_start(self._clock()))
 
     def done_fields(self) -> dict[str, Any]:
         """The snapshot's account of Done Tasks off the board."""

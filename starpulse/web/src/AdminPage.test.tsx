@@ -36,7 +36,7 @@ describe("the Admin view", () => {
     const admin = {
       autopilot: true,
       harness: "claude-code",
-      quietHours: { start: "22:00", end: "07:00", timezone: "America/Phoenix" },
+      quietHours: { start: "22:00", end: "07:00", timezone: "America/Denver" },
     };
     const scheduler = {
       position: 1,
@@ -67,7 +67,7 @@ describe("the Admin view", () => {
     expect(sw?.getAttribute("aria-checked")).toBe("true");
     expect(host.querySelector<HTMLInputElement>('[aria-label="Quiet hours start"]')?.value).toBe("22:00");
     expect(host.querySelector<HTMLInputElement>('[aria-label="Quiet hours end"]')?.value).toBe("07:00");
-    expect(host.textContent).toContain("Times in America/Phoenix");
+    expect(host.textContent).toContain("Times in America/Denver");
   });
 
   const theme = () => new ThemeStore(applyTheme);
@@ -172,7 +172,10 @@ describe("the Board card", () => {
 
   it("draws a row for each view with Until midnight, For and Not kept, and the hours field enabled only for For", async () => {
     const store = board(vi.fn() as never);
-    store.adopt({ board: { starmap: { keep: "midnight", hours: 6 }, kanban: { keep: "hours", hours: 24 } } });
+    store.adopt({
+      board: { starmap: { keep: "midnight", hours: 6 }, kanban: { keep: "hours", hours: 24 } },
+      timezone: "America/Denver",
+    });
     await mountBoard(store);
 
     expect(host.querySelector("#board h2")?.textContent).toBe(
@@ -186,7 +189,7 @@ describe("the Board card", () => {
       ["Not kept", "false"],
     ]);
     expect(row("Star Map").querySelector("input")?.disabled).toBe(true);
-    expect(row("Star Map").textContent).toContain("Midnight in America/Phoenix");
+    expect(row("Star Map").textContent).toContain("Midnight in America/Denver");
     expect(row("Kanban").querySelector("input")?.disabled).toBe(false);
     expect(row("Kanban").textContent).toContain("1 to 720 hours");
   });

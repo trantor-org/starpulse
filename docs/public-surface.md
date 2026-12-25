@@ -19,7 +19,7 @@ internal and can change in any release.
   deprecation warning until release 0.7.0.
 - The `spend` field of `GET /api/tasks/{id}` (`SpendPhase` in the OpenAPI document): the task's tokens by phase with the weighted total and
   norm flag (see [Connect sources](sources.md#report-each-tasks-spend-by-phase)).
-- Task search by meaning is not a StarPulse surface: the `board_search` tool reads memory-search's task index. The task list's `completeTime` filter keeps the tasks completed at or after an instant; the `doneWithinDays` filter is removed, as are `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`, `criteria` and `sessionActivity` from a listed task, each still on `GET /api/tasks/{id}`.
+- Task search by meaning is not a StarPulse surface: the `board_search` tool reads the task search at `task_search_url`, and is not listed without one. The task list's `completeTime` filter keeps the tasks completed at or after an instant; the `doneWithinDays` filter is removed, as are `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`, `criteria` and `sessionActivity` from a listed task, each still on `GET /api/tasks/{id}`.
 - The board machine's `mainLine` and `tiers` in the `Machine` record of the OpenAPI document: `tiers` is a list of
   tiers, each a list of state ids, that the Star Map draws left to right, one grid cell per tier with a tier's states
   stacked in its cell. A tier of one state beside another such tier sits high or low by its state id, so the state
@@ -135,6 +135,8 @@ Release 0.y deleted the top-level facade modules and the `_internal` package; a 
 | `starpulse._internal.*` | not public; use the context packages above |
 
 Release note: `POST /graphql`, its schema `starpulse/schemas/tasks.graphql` and `starpulse.cli.agent_wire.graphql` are removed. A client reads the REST resources that `GET /api/openapi` lists (`/api/tasks`, `/api/tasks/{id}`, `/api/board`, `/api/jobs`, `/api/scheduler`, `/api/health`) and follows changes by asking the same read with `Accept: text/event-stream`.
+
+Release note: `board_search` has no built-in search address and no longer reads `MEMORY_SEARCH_URL`: set `task_search_url` in the config, or the tool is not listed.
 
 Release note: the in-memory events stream fake moved out of the event log package to `starpulse.testing.memory_stream`; an adapter test that imports the old path must change it.
 

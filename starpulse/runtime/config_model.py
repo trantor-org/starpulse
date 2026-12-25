@@ -10,8 +10,10 @@ coercion), and refuses the first violation as one line naming its key; a check t
 
 from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -438,6 +440,17 @@ def _topics_agree(bridge: BridgeFile) -> None:
             raise ValueError(f"subscriptions.{kind}.topics {undeclared} name no [bridge.topics.<topic>] table")
 
 
+def _known_zone(board: dict[str, Any]) -> dict[str, Any]:
+    name = board.get("timezone", "UTC")
+    try:
+        ZoneInfo(name)
+        if name in ("localtime", "posixrules", "Factory"):  # zones of this host that no browser reads
+            raise ValueError(name)
+    except ZoneInfoNotFoundError, TypeError, ValueError:
+        raise ValueError("timezone must be an IANA zone name such as Europe/Berlin") from None
+    return board
+
+
 class ConfigFile(_Table):
     """The whole `starpulse.toml`."""
 
@@ -526,6 +539,12 @@ class ConfigFile(_Table):
             "on the page's own origin that a proxy forwards. Unset: the page sends nothing."
         ),
     )
+    task_search_url: Text | None = Field(
+        default=None,
+        description=(
+            "The task search the `board_search` tool asks (`POST <url>/tasks/search`); unset: the tool is not listed."
+        ),
+    )
     start_sessions: bool = Field(
         default=True,
         description=(
@@ -612,7 +631,7 @@ class ConfigFile(_Table):
             "must edit tasks and draw `waiting` and `ready` lanes, else `serve` refuses to start."
         ),
     )
-    board: dict[str, Any] = Field(
+    board: Annotated[dict[str, Any], AfterValidator(_known_zone)] = Field(
         default={},
         description=(
             "The native board's settings, shown in the Board examples above. With no `[board]` table the view draws "

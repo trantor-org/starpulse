@@ -98,7 +98,7 @@ class SchedulerSettings(_Row):
     quiet_end: str | None = Field(
         default=None, description="`HH:MM`, before `quiet_start` when the window passes midnight."
     )
-    quiet_timezone: str | None = Field(default=None, description="An IANA zone name such as America/Phoenix.")
+    quiet_timezone: str | None = Field(default=None, description="An IANA zone name such as Europe/Berlin.")
     cpu_limit: Percent | None = None
     memory_limit: Percent | None = None
 

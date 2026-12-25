@@ -16,6 +16,20 @@ def phase_machine(machines: Mapping[str, Mapping[str, Any]], board: str, state: 
     )
 
 
+def waits(machine: Mapping[str, Any] | None, phase: str | None) -> bool:
+    """Whether the drawn phase machine `machine` types `phase` with the `waiting` role: a task there waits, whatever
+    lane the board holds."""
+    states = (machine or {}).get("states", ())
+    return any(state["id"] == phase and state.get("role") == "waiting" for state in states)  # lane-rule: a role
+
+
+def linked_phases(snapshot: dict[str, Any]) -> dict[str, Any] | None:
+    """The snapshot's entry for the machine the Board machine links first, whose states are a working task's phases."""
+    board = next(f for f in snapshot["flows"] if f["name"] == "board")
+    inner = board["machine"].get("submachines") or [{}]
+    return next((f for f in snapshot["flows"] if f["name"] == inner[0].get("machine")), None)
+
+
 def _newest(snapshot: dict[str, Any], flow: str, task: str) -> dict[str, Any] | None:
     """`task`'s newest row in machine `flow`, the earlier on a tie; None when the machine holds none."""
     machine = next((f for f in snapshot["flows"] if f["name"] == flow), None)
@@ -36,9 +50,7 @@ def phase_of(agent: dict[str, Any], snapshot: dict[str, Any]) -> tuple[str | Non
     the submachines its In Progress row's state links, else among all the In Progress machine links, names the phase
     (that link's state), the substate (that row's state) and the flow. A task held by no submachine reads the In
     Progress row's state alone. A caller asks only for a task in the working lane: one in any other has no phase."""
-    board = next(flow for flow in snapshot["flows"] if flow["name"] == "board")
-    inner = board["machine"].get("submachines") or [{}]
-    machine = next((f for f in snapshot["flows"] if f["name"] == inner[0].get("machine")), None)
+    machine = linked_phases(snapshot)
     if machine is None:
         return None, None, None
     row = _newest(snapshot, machine["name"], agent["id"])

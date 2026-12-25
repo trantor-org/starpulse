@@ -33,7 +33,7 @@ describe("the cards drawn from a snapshot with renamed States", () => {
   });
 
   describe("under a view's keep", () => {
-    const NOON = Date.UTC(2026, 10, 26, 19, 0) / 1000; // 12:00 America/Phoenix
+    const NOON = Date.UTC(2026, 10, 26, 19, 0) / 1000; // 12:00 America/Denver
     const at = (state: string, id: string, ago: number) => ({ id, state, entered: NOON - ago }) as never;
     const ids = (keeps: BoardKeeps, now = NOON) =>
       kanbanTasks({
@@ -53,14 +53,19 @@ describe("the cards drawn from a snapshot with renamed States", () => {
       expect(ids({ ...KEEPS_DEFAULT, kanban: { keep: "hours", hours: 48 } })).toEqual(["D-new", "D-old", "OPEN"]);
     });
 
-    it("drop a Done card at America/Phoenix midnight, and once the clock passes any window keep the open task", () => {
-      expect(ids({ ...KEEPS_DEFAULT, kanban: { keep: "midnight", hours: 24 } })).toEqual(["D-new", "OPEN"]);
-      expect(ids({ ...KEEPS_DEFAULT, kanban: { keep: "midnight", hours: 24 } }, NOON + 13 * 3600)).toEqual(["OPEN"]);
+    it("drop a Done card at the zone's midnight, and once the clock passes any window keep the open task", () => {
+      const midnight: BoardKeeps = {
+        ...KEEPS_DEFAULT,
+        kanban: { keep: "midnight", hours: 24 },
+        timezone: "America/Denver",
+      };
+      expect(ids(midnight)).toEqual(["D-new", "OPEN"]);
+      expect(ids(midnight, NOON + 13 * 3600)).toEqual(["OPEN"]);
       expect(ids({ ...KEEPS_DEFAULT, kanban: { keep: "hours", hours: 720 } }, NOON + 1000 * 3600)).toEqual(["OPEN"]);
     });
 
     it("drop every Done card when the Kanban keeps none, whatever the Star Map keeps", () => {
-      expect(ids({ starmap: { keep: "hours", hours: 720 }, kanban: { keep: "off", hours: 24 } })).toEqual(["OPEN"]);
+      expect(ids({ ...KEEPS_DEFAULT, kanban: { keep: "off", hours: 24 } })).toEqual(["OPEN"]);
     });
   });
 

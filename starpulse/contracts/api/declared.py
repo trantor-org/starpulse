@@ -226,8 +226,8 @@ class Op(NamedTuple):
     headers the route requires, `required` the query names it requires, `status` the codes the handler answers
     success with, `extra` the answers beside those, each a status, a media type and what the answer means,
     `description` what the route's document shows beyond its summary, `bare` the refusal a request naming nothing
-    is answered on a board with no optional service, and `writer` whether it takes the optional header naming who
-    writes."""
+    is answered on a board with no optional service, `writer` whether it takes the optional header naming who
+    writes, and `deprecated` whether a later change may remove the operation."""
 
     summary: str
     body: Any = None
@@ -241,6 +241,7 @@ class Op(NamedTuple):
     description: str = ""
     bare: type[ApiError] | None = None
     writer: bool = False
+    deprecated: bool = False
 
 
 #: Pydantic leaves a bound on a number union under its own name; JSON Schema names it like this.

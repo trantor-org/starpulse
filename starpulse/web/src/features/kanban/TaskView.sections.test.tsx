@@ -150,7 +150,7 @@ describe("repo paths in the description", () => {
   it("draws a file path repo-relative and linked to the file on the task's repository", () => {
     const html = draw({
       task: { ...task, prs: [pull] },
-      record: { ...record, description: "## Scope\n\n- edit `/home/adinb/trantor/starpulse/web/src/style.css`" },
+      record: { ...record, description: "## Scope\n\n- edit `/home/dev/project/starpulse/web/src/style.css`" },
     });
 
     expect(html).toContain(

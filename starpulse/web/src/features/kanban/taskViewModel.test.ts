@@ -842,8 +842,8 @@ describe("the doc read", () => {
 describe("repo paths", () => {
   it("reads a file path repo-relative, dropping a checkout prefix", () => {
     expect(repoPath("starpulse/web/src/style.css")).toBe("starpulse/web/src/style.css");
-    expect(repoPath("/home/adinb/trantor/.claude/worktrees/task-1-x/starpulse/web/a.ts")).toBe("starpulse/web/a.ts");
-    expect(repoPath("/home/adinb/trantor/docs/a.md")).toBe("docs/a.md");
+    expect(repoPath("/home/dev/project/.claude/worktrees/task-1-x/starpulse/web/a.ts")).toBe("starpulse/web/a.ts");
+    expect(repoPath("/home/dev/project/docs/a.md")).toBe("docs/a.md");
   });
 
   it("leaves commands, directories, URLs and parent paths as plain code", () => {

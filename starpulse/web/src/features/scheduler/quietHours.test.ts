@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { keepBootRead } from "../../shared/bootRead";
 import { QuietHoursStore, type Window } from "./quietHours";
 
-const NIGHT: Window = { start: "22:00", end: "07:00", timezone: "America/Phoenix" };
+const NIGHT: Window = { start: "22:00", end: "07:00", timezone: "America/Denver" };
 
 /** A server that keeps the window as `PATCH /api/v1/admin` does: a window or null, with an unreadable one refused. */
 function server(opts: { window?: Window | null; status?: number } = {}) {
@@ -58,17 +58,17 @@ describe("the Autopilot card's quiet hours", () => {
       loaded: true,
       draft: { on: true, start: "22:00", end: "07:00" },
     });
-    expect(store.zone()).toBe("America/Phoenix"); // the window's own zone, not the browser's
+    expect(store.zone()).toBe("America/Denver"); // the window's own zone, not the browser's
     expect(store.dirty()).toBe(false);
   });
 
   it("with no window offers one off, in the browser's zone", async () => {
-    const store = new QuietHoursStore(server().fetcher, () => "America/Phoenix");
+    const store = new QuietHoursStore(server().fetcher, () => "America/Denver");
 
     await store.load();
 
     expect(store.get()).toMatchObject({ current: null, loaded: true, draft: { on: false } });
-    expect(store.zone()).toBe("America/Phoenix");
+    expect(store.zone()).toBe("America/Denver");
   });
 
   it("names why it cannot be read, as on a server with no scheduler", async () => {
@@ -87,14 +87,14 @@ describe("the Autopilot card's quiet hours", () => {
     store.edit({ start: "21:30" });
     await store.save();
 
-    expect(sent).toEqual([{ quietHours: { start: "21:30", end: "07:00", timezone: "America/Phoenix" } }]);
+    expect(sent).toEqual([{ quietHours: { start: "21:30", end: "07:00", timezone: "America/Denver" } }]);
   });
 
   it("saves a window turned on in the browser's zone, and the server's answer becomes the window", async () => {
     const { fetcher, sent } = server();
     const store = new QuietHoursStore(
       fetcher,
-      () => "America/Phoenix",
+      () => "America/Denver",
       () => 1000,
     );
     await store.load();
@@ -103,7 +103,7 @@ describe("the Autopilot card's quiet hours", () => {
     expect(store.dirty()).toBe(true);
     await store.save();
 
-    expect(sent).toEqual([{ quietHours: { start: "21:30", end: "07:00", timezone: "America/Phoenix" } }]);
+    expect(sent).toEqual([{ quietHours: { start: "21:30", end: "07:00", timezone: "America/Denver" } }]);
     expect(store.get()).toMatchObject({
       current: { start: "21:30", end: "07:00" },
       phase: { kind: "saved", at: 1000 },

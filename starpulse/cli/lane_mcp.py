@@ -823,6 +823,7 @@ def session_tools(
     retell: Callable[[str, str], None] = lambda fingerprint, session: None,
     *,
     document: Callable[[], Mapping[str, Any]],
+    search_url: str | None = None,
 ) -> LaneTools:
     """The tools of `caller`'s session against the service at `base`: the lane of the task it holds, and none of a lane's
     exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
@@ -848,7 +849,7 @@ def session_tools(
         task = None  # a header that names no task of this board is a session on none
     elif task is not None:
         task = keys.canonical(task)
-    board = board_tools.tools(server, environ)
+    board = board_tools.tools(server, environ, search_url)
     local = {**command_tools(root, task, environ), **board}
 
     def read_document() -> Mapping[str, Any]:
@@ -905,13 +906,15 @@ def mcp_app(
     served: Callable[[str], None] = lambda fingerprint: None,
     retell: Callable[[str, str], None] = lambda fingerprint, session: None,
     activation: Callable[[], Hashable] | None = None,
+    search_url: str | None = None,
 ) -> StarletteWithLifespan:
     """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of
     the service leaves a session nothing to reconnect. `document` is the OpenAPI document of the app it is mounted on,
     which its API tools are built from; `served` is told the fingerprint of the tools it serves, `retell` again when the
-    listening sessions must list them again; `activation` moves at each activation of the Board machine."""
+    listening sessions must list them again; `activation` moves at each activation of the Board machine; `search_url`
+    is the task search `board_search` asks."""
     reads = Reads(activation)
-    make = partial(session_tools, served=served, reads=reads, retell=retell, document=document)
+    make = partial(session_tools, served=served, reads=reads, retell=retell, document=document, search_url=search_url)
     return shared_server(lambda caller, base: make(base, caller)).http_app(
         path="/mcp", stateless_http=True, host_origin_protection=False
     )

@@ -369,7 +369,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
 /** Whether `a` has left the Star Map: it entered a terminal Board state before the point the Star Map's keep names. A task the server gave no time for stays. */
 export const stale = (sky: Pick<Sky, "board" | "now" | "keeps">, a: RawTask): boolean =>
   !!a.entered &&
-  a.entered < keptSince((sky.keeps ?? KEEPS_DEFAULT).starmap, sky.now) &&
+  a.entered < keptSince((sky.keeps ?? KEEPS_DEFAULT).starmap, sky.now, (sky.keeps ?? KEEPS_DEFAULT).timezone) &&
   !!sky.board.machine.states.find((s) => s.id === a.state)?.final;
 
 /** The tasks archived today, counted on the final state when that is not the Done state: an archived task leaves the board, so no dot draws it, and it never counts as Done. */

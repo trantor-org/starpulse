@@ -83,6 +83,7 @@ def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
         "operation_id": f"{method.lower()}_{re.sub(r'\W+', '_', path).strip('_')}",
         "summary": op.summary,
         "description": op.description or None,
+        "deprecated": op.deprecated or None,  # an unmarked operation holds no key
         "tags": [tag(path)],
         "status_code": int(op.status[0]),
         "response_model": answer,

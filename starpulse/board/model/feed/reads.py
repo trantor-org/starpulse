@@ -7,6 +7,7 @@ from collections.abc import Callable, Collection, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine
 
@@ -34,6 +35,7 @@ class ReadMethods:
     _machine_index: MachineIndex
     _default_profiles: Mapping[str, Any]
     _roles: Any  # the board's `StateRoles`, set by the feed
+    zone: ZoneInfo
     _publish: Callable[[str, dict], None]
 
     def continuation(self, task_id: str) -> str:
@@ -174,7 +176,7 @@ class ReadMethods:
         Task, as the Scheduler's loop does, costs no judging of the board's rules."""
         changed = self._read_model.since(self._followed, limit)
         archived_today = (
-            self._read_model.archived_since(local_midnight(self._clock())) if changed and not states_only else None
+            self._read_model.archived_since(self.day_start(self._clock())) if changed and not states_only else None
         )
         for summary in changed:
             for alias in summary["aliases"]:
@@ -452,11 +454,15 @@ class ReadMethods:
         """How each view keeps a Done card, as Admin sets it now."""
         return tuple(self._keeps())
 
+    def day_start(self, at: float) -> float:
+        """The midnight that opened the board's day `at` falls in."""
+        return local_midnight(at, self.zone)
+
     def done_since(self, now: float | None = None) -> float:
         """The earliest finish a Done card counts from at `now`: the longest keep of any view, as the views each draw
         what they keep from what the snapshot holds. An open task has no such bound."""
         at = self._clock() if now is None else now
-        return min((keep.since(at) for keep in self._keeps()), default=Keep().since(at))
+        return min((keep.since(at, self.zone) for keep in self._keeps()), default=Keep().since(at, self.zone))
 
     def machine_task(self, flow: str, task_id: str) -> dict | None:
         """The task as `flow`'s machine last placed it, or None when it has not been placed there."""

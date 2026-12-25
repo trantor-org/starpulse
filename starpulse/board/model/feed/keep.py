@@ -7,14 +7,10 @@ from zoneinfo import ZoneInfo
 
 from starpulse.board.model.feed.shared import LIVE_WINDOW_S
 
-_DAY_ZONE = ZoneInfo(
-    "America/Phoenix"
-)  # the zone the Admin card and the page's `keptSince` name, whatever the host runs in
 
-
-def local_midnight(at: float) -> float:
-    """The start of the America/Phoenix day `at` falls in, in epoch seconds."""
-    return datetime.fromtimestamp(at, _DAY_ZONE).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+def local_midnight(at: float, zone: ZoneInfo) -> float:
+    """The start of the `zone` day `at` falls in, in epoch seconds; the first of a midnight the clock reads twice."""
+    return datetime.fromtimestamp(at, zone).replace(hour=0, minute=0, second=0, microsecond=0, fold=0).timestamp()
 
 
 class Keep(NamedTuple):
@@ -23,8 +19,8 @@ class Keep(NamedTuple):
     mode: str = "hours"
     hours: float = LIVE_WINDOW_S / 3600
 
-    def since(self, now: float) -> float:
-        """The earliest finish a card still counts from at `now`; infinity when none does."""
+    def since(self, now: float, zone: ZoneInfo) -> float:
+        """The earliest finish a card still counts from at `now`, its day read in `zone`; infinity when none does."""
         if self.mode == "midnight":
-            return local_midnight(now)
+            return local_midnight(now, zone)
         return now - self.hours * 3600 if self.mode == "hours" else math.inf

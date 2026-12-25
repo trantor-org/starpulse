@@ -112,6 +112,7 @@ _SETTINGS = {
     "default_profiles",
     "time_budgets",
     "alert_rules",  # read by the park, not the board: `[board] alert_rules`
+    "timezone",  # read by the feed, not the board: `[board] timezone`
     "entry",
     "warn_actors",
     "transcripts",

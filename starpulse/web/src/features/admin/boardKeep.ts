@@ -43,7 +43,7 @@ export class BoardKeepStore {
 
   /** Bring in the server's choices once they arrive. */
   adopt(settings: Settings) {
-    const keeps = loadKeeps(settings.board);
+    const keeps = loadKeeps(settings.board, settings.timezone);
     this.set({ keeps, drafts: draftsOf(keeps) });
   }
 

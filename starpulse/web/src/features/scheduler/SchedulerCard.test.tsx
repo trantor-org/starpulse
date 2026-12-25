@@ -147,7 +147,7 @@ async function draw(
     });
   });
   const store = new SchedulerStore(fetcher);
-  const quiet = new QuietHoursStore(fetcher, () => "America/Phoenix");
+  const quiet = new QuietHoursStore(fetcher, () => "America/Denver");
   await act(async () => root.render(<SchedulerCard store={store} quiet={quiet} clock="24" />));
   await settle();
   return store;
@@ -360,7 +360,7 @@ describe("the Admin view's Autopilot card", () => {
   });
 
   it("holds the quiet-hours row", async () => {
-    await draw({ quietHours: { start: "22:00", end: "07:00", timezone: "America/Phoenix" } });
+    await draw({ quietHours: { start: "22:00", end: "07:00", timezone: "America/Denver" } });
 
     expect(q('[role="switch"][aria-label="Autopilot quiet hours"]')?.getAttribute("aria-checked")).toBe("true");
     expect(q<HTMLInputElement>('[aria-label="Quiet hours start"]')?.value).toBe("22:00");

@@ -80,7 +80,7 @@ class Snapshot(_Api):
     )
     archived_today: int | None = Field(
         default=None,
-        description="How many tasks of the Archived lane, never Done ones, were archived since local midnight.",
+        description="How many tasks of the Archived lane, never Done ones, were archived since the board's midnight.",
     )
     error: str | None
     reading: bool | None = Field(

@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
 from starpulse.board.model.cells import Budgets, Cells
 from starpulse.contracts.adapters import TaskKeys
@@ -108,6 +109,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         phase_machine: str | None = None,
         delivery_phase: str | None = None,
         sequences: Mapping[str, Sequence[str]] | None = None,
+        timezone: str = "UTC",
     ) -> None:
         #: Set by `stop`: every thread an adapter runs for this feed (`spawn`) waits on it.
         self.stopped = StopEvent()
@@ -169,6 +171,8 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         #: How many `task` and `move` deltas were published, so an answer built from the rows is rebuilt only after one.
         self.row_revision = 0
         self._keeps = keeps or (lambda: (Keep(),))
+        #: The zone a view's day starts at midnight in (`[board] timezone`).
+        self.zone = ZoneInfo(timezone)
         #: Each key a task was known by before, to the key it holds now.
         self._aliases: dict[str, str] = {}
         self._runs_errors: dict[str, str] = {}

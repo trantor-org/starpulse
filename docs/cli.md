@@ -109,7 +109,7 @@ fields its operation declares (on each op of a batch) from the same two when the
 to open.
 
 `board_briefs`, `board_search`, `board_trace`, `board_machine_trail`, `board_subscribe`, `board_unsubscribe`, `board_incident`,
-`board_session_records`, `machine_validate` and `machine_import_mermaid` are served in every lane: none writes a task through the OpenAPI document. A relative path they take is read from the service's directory.
+`board_session_records`, `machine_validate` and `machine_import_mermaid` are served in every lane: none writes a task through the OpenAPI document. `board_search` is listed only with [`task_search_url`](serving.md#settings-reference) set. A relative path they take is read from the service's directory.
 
 `board_briefs(ids)` answers the key, title, state, description and criteria of at most 25 tasks, archived ones too,
 from one `GET /api/v1/tasks?view=FULL`, and is listed with `readOnlyHint`. It leaves out a key that names no task and a

@@ -428,7 +428,8 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
   }
   const harness = new Map<string, SessionV1[]>();
   for (const s of sky.sessions ?? []) if (s.taskId) harness.set(s.taskId, [...(harness.get(s.taskId) ?? []), s]);
-  const since = keptSince((sky.keeps ?? KEEPS_DEFAULT).kanban, sky.now);
+  const { kanban, timezone } = sky.keeps ?? KEEPS_DEFAULT,
+    since = keptSince(kanban, sky.now, timezone);
   // a Done card the Kanban's keep no longer holds leaves the column; a task the server gave no time for, and every open task, stays
   return sky.board.agents
     .filter((a) => a.state !== roles.done || !a.entered || a.entered >= since)
