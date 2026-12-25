@@ -609,18 +609,20 @@ def _stamp_of(at: datetime) -> str:
     return stamp
 
 
+def comment_record(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """The comment a record lists for the `stored` one."""
+    return {
+        "created": stored.get("created") or _stamp_of(stored["at"]),
+        "text": stored["text"],
+        **({"author": stored["actor"]} if stored.get("actor") else {}),
+        **({"parkNote": True} if stored.get("park_note") else {}),
+    }
+
+
 def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str, Any]:
     """The record `_record_of` draws from a task's file, drawn from its History's replayed `row`: a status is spelled as the
     board spells it, and a comment as the Backlog this workspace runs stamps it."""
-    comments = [
-        {
-            "created": item.get("created") or _stamp_of(item["at"]),
-            "text": item["text"],
-            **({"author": item["actor"]} if item.get("actor") else {}),
-            **({"parkNote": True} if item.get("park_note") else {}),
-        }
-        for item in row["comments"]
-    ]
+    comments = [comment_record(item) for item in row["comments"]]
     items = {
         kind: [
             {key: item[key] for key in ("n", "text", "checked")} | proof_of(item) | evidence_of(item)

@@ -42,16 +42,18 @@ def owned_fields(record: Mapping[str, Any]) -> dict[str, Any]:
         **{name: record.get(name) or None for name in ("model", "effort")},
         "criteria": _numbered(record.get("acceptanceCriteria")),
         "definitionOfDone": _numbered(record.get("definitionOfDone")),
-        "comments": [
-            {
-                "n": n,
-                "at": _written(each.get("created", "")),
-                "actor": each.get("author", ""),
-                "text": each["text"],
-                "parkNote": bool(each.get("parkNote")),
-            }
-            for n, each in enumerate(record.get("comments") or [], start=1)
-        ],
+        "comments": [comment_fields(n, each) for n, each in enumerate(record.get("comments") or [], start=1)],
+    }
+
+
+def comment_fields(n: int, comment: Mapping[str, Any]) -> dict[str, Any]:
+    """A record's `comment`, the `n`th of its Task, as the API gives it."""
+    return {
+        "n": n,
+        "at": _written(comment.get("created", "")),
+        "actor": comment.get("author", ""),
+        "text": comment["text"],
+        "parkNote": bool(comment.get("parkNote")),
     }
 
 

@@ -3,7 +3,7 @@
 import json
 import sqlite3
 from collections import Counter
-from collections.abc import Collection, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
 from functools import cache
@@ -11,6 +11,7 @@ from typing import Any, cast
 
 from pydantic_core import from_json
 from sqlalchemy import (
+    ColumnElement,
     CompoundSelect,
     Connection,
     Engine,
@@ -31,7 +32,7 @@ from starpulse.event_log.pinned import connected, pin
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine_fold import agent_of
-from starpulse.event_log.readmodel.tables import machine_tasks, tasks
+from starpulse.event_log.readmodel.tables import comments, machine_tasks, tasks
 from starpulse.event_log.tables import RUN_TRAIL_MACHINES, epoch, epoch_sql, from_stored, machine_events, stored
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import StoreCardPulls
@@ -191,6 +192,18 @@ class ReadModel:
         """`task` of each of `ids` a Task is stored under, spelled as stored, read together (`rows.load_many`)."""
         with self._reading() as db:
             return rows.load_many(db, ids)
+
+    def comments_page(
+        self, uuid: str, kept: Callable[[ColumnElement[str]], list[ColumnElement[bool]]], after: int, limit: int
+    ) -> tuple[list[Mapping[str, Any]], int]:
+        """The first `limit` stored comments past number `after` of the Task `uuid` that meet the conditions `kept`
+        makes of the actor column, oldest first, and how many meet them in all."""
+        c = comments.c
+        held = [c.task_id == uuid, *kept(c.actor)]
+        read = select(c.n, c.at, c.actor, c.text, c.created, c.park_note).where(*held, c.n > after)
+        with self._reading() as db:
+            found = db.execute(read.order_by(c.n).limit(limit)).mappings().all()
+            return list(found), db.execute(select(func.count()).select_from(comments).where(*held)).scalar_one()
 
     def stub(self, task_id: str) -> Mapping[str, Any] | None:
         """The id, UUID, archived flag, state and last change of the Task `task` finds, without the criteria, comments and
