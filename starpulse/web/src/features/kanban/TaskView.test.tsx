@@ -386,10 +386,16 @@ describe("the task view's right rail", () => {
   });
 
   describe("a dependency the snapshot leaves out", () => {
+    const FAILED = { title: "An unread task", status: "done" };
+
     const mounted = async (answer: object | null) => {
       vi.stubGlobal(
         "fetch",
-        vi.fn(async () => ({ ok: answer !== null, json: async () => detailOf(answer ?? {}) })),
+        vi.fn(async () => {
+          const named = answer && { key: "TASK-404", labels: [], state: (answer as { status: string }).status };
+          const body = { nextPageToken: "", tasks: named ? [{ ...answer, ...named }] : [] };
+          return Response.json(body, { status: answer === FAILED ? 500 : 200 });
+        }),
       );
       const open = vi.fn();
       const host = document.body.appendChild(document.createElement("div"));
@@ -420,6 +426,12 @@ describe("the task view's right rail", () => {
       expect(className).toBe("dep off");
       expect(text).toContain("not on the board");
       expect(open).not.toHaveBeenCalled();
+    });
+
+    it("is not on the board when the read of it fails", async () => {
+      const { className, text } = await mounted(FAILED);
+      expect(className).toBe("dep off");
+      expect(text).toContain("not on the board");
     });
 
     it("draws an archived task's title with an Archived label, and opens nothing", async () => {

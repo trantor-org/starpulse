@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import description from "./fixtures/task-9251.md?raw";
 import { Card } from "../../templates/kanban/Kanban";
 import { SECTIONS_KEY } from "./Markdown";
@@ -163,5 +165,44 @@ describe("repo paths in the description", () => {
     });
 
     expect(html).toContain("<code>starpulse/web/src/style.css</code>");
+  });
+});
+
+describe("the task dialog's off-board dependencies", () => {
+  it("reads all four in one request, a long-Done one among them, and draws each row", async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const read = vi.fn(async (_url: string) =>
+      Response.json({
+        nextPageToken: "",
+        tasks: [
+          { key: "TASK-401", title: "Done last week", state: "done", labels: [] },
+          { key: "TASK-402", title: "Done long ago", state: "done", labels: ["incident"] },
+          { key: "TASK-403", title: "A dropped task", state: "archived", labels: [] },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", read);
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    const dependencies = ["TASK-401", "TASK-402", "TASK-403", "TASK-404"];
+    await act(async () => {
+      root.render(<TaskView {...props({ task: { ...task, dependencies } })} />);
+      await new Promise((done) => setTimeout(done));
+    });
+    const drawn = [...host.querySelectorAll(".dep")].map((dep) => [dep.className, dep.textContent]);
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+
+    expect(read).toHaveBeenCalledOnce();
+    const url = new URL(String(read.mock.calls[0]![0]), "http://board");
+    expect(url.pathname).toBe("/api/v1/tasks");
+    expect(url.searchParams.get("filter")).toBe(dependencies.map((id) => `id = "${id}"`).join(" OR "));
+    expect(drawn).toEqual([
+      ["dep", "TASK-401Done last weekDone"],
+      ["dep", "TASK-402⚡ Done long agoDone"],
+      ["dep off", "TASK-403A dropped taskArchived"],
+      ["dep off", "TASK-404not on the board"],
+    ]);
   });
 });

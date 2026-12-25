@@ -22,7 +22,7 @@ const PARKED = "Waiting on TASK-7: incident.ci.wedged reaches this task; it is r
 
 afterEach(() => vi.unstubAllGlobals());
 
-/** The dialog once every read it starts has answered, with `reads` answering each other task's Detail by its record. */
+/** The dialog once every read it starts has answered, with `reads` answering the list of other tasks by its record. */
 async function mounted(
   over: Partial<Parameters<typeof TaskView>[0]>,
   reads: Record<string, object>,
@@ -30,8 +30,12 @@ async function mounted(
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
-      const answer = reads[url.split("?")[0]!.split("/").pop()!];
-      return { ok: Boolean(answer), json: async () => detailOf(answer ?? {}) };
+      const asked = [...decodeURIComponent(url).matchAll(/id = "([^"]+)"/g)].map((m) => m[1]!);
+      const found = asked.flatMap((key) => {
+        const read = reads[key] as { status: string } | undefined;
+        return read ? [{ ...read, key, state: read.status }] : [];
+      });
+      return Response.json({ nextPageToken: "", tasks: found });
     }),
   );
   const host = document.createElement("div"),

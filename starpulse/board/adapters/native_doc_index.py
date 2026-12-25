@@ -5,6 +5,7 @@ A path is relative to the board's root, so `docs/` or `archive/docs/` says wheth
 reads a doc file: a lookup is a query, so a moved doc of any file type is found by its id.
 """
 
+import json
 import sys
 import time
 import uuid
@@ -79,6 +80,10 @@ class Entry(NamedTuple):
 _HIGHEST = (
     'SELECT max(CAST(substr("key", 5) AS INTEGER)) FROM "documents" WHERE "key" LIKE \'doc-%\''
     " AND substr(\"key\", 5) != '' AND substr(\"key\", 5) NOT GLOB '*[^0-9]*'"
+)
+#: `owned_by`, as fixed SQL: each open of a task runs it, and building the statement costs many times running it.
+_OWNED = (
+    'SELECT "task_id", "key" FROM "documents" WHERE "task_id" IN (SELECT value FROM json_each(:tasks)) ORDER BY "path"'
 )
 _STORED = ("path", "key", "title", "type", "names", "task_id", "milestone_id")
 #: The task read model's key and UUID columns, read without its table, which only the read model imports.
@@ -181,11 +186,9 @@ class DocIndex:
         """`owned` of each Task UUID in `tasks` that owns a doc, read in one statement."""
         if self.engine is None:
             return {}
-        c = documents.c
-        found = select(c.task_id, c.key).where(c.task_id.in_(list(tasks))).order_by(c.path)
         held: dict[str, list[str]] = {}
         with connected(self.engine) as db:
-            for task, doc in db.execute(found):
+            for task, doc in db.exec_driver_sql(_OWNED, {"tasks": json.dumps(list(tasks))}):
                 held.setdefault(task, []).append(doc)
         return {task: _numbered(docs) for task, docs in held.items()}
 

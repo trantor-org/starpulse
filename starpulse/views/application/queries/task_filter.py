@@ -3,8 +3,8 @@
 Fields: `state`, `assignee`, `source`, `milestoneId` (a UUID or key) take `=` and `!=`, and `id` (a UUID or key) `:`
 too; `labels` and `q` (text in a key, title or label) take `:`; `pull` takes `=`; `archived` takes `=` and `!=` of
 `true` or `false`; `completedOn` and `archivedOn` take `<`, `<=`, `>` and `>=`. A list keeps the Board's open Tasks and
-the Done ones it draws; `id` reaches the archived too, and `archived`, `completedOn` and `archivedOn` choose what is in
-reach, so each of the four joins by `OR` only with itself."""
+the Done ones it draws; `id =` reaches every Task named, archived and long done too, and `archived`, `completedOn` and
+`archivedOn` choose what is in reach, so each of the four joins by `OR` only with itself."""
 
 from dataclasses import replace
 from datetime import datetime
@@ -92,7 +92,7 @@ def _reaching(selection: Selection) -> Selection:
         lows = [term.value for term in group if term.op.startswith(">")]
         low = min(lows) if len(lows) == len(group) else None
         if field == "id" and all(term.op == "=" for term in group):
-            selection = replace(selection, reaches_archived=True)
+            selection = replace(selection, reaches_archived=True, every=True)
         elif field == "archived":
             kept = {term.value for term in group}
             if len(kept) == 1:
