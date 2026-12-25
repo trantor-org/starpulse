@@ -1,0 +1,21 @@
+[package]
+name = "starpulse-events-extension"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# How a machine event is placed and folded, as a Python module for appends no writer makes.
+[lib]
+name = "_starpulse_events"
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py315"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+starpulse-engine = { path = "../writer/engine" }
+starpulse-events = { path = "../write_rules" }

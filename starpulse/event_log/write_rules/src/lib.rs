@@ -1,0 +1,425 @@
+//! A `machine:events` entry placed on its task's `machine_tasks` row, folded into the row's state and trail, and a
+//! working card's phase. The writer and Python (`event_log/extension`) both place through here: the caller's `Store`
+//! runs each statement on its own connection, so this crate opens no store.
+
+use std::rc::Rc;
+
+use rusqlite::OptionalExtension;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use starpulse_engine::{
+    NAMED, Stop, Store, bound, declare_state, from_text, machine_id, seconds, time, to_text,
+};
+use uuid::Uuid;
+
+/// The machine whose rows live in the `latest` bucket, which no store statement reaches: its caller places it.
+const BUCKET_KEPT: &str = "harness";
+/// How many of a task's latest steps travel with it; a machine a third party moves keeps more.
+pub const TRAIL: usize = 12;
+pub const TRAIL_SOURCED: usize = 120;
+/// The steps a reader needs past the cap, each event's newest.
+const PINNED: [&str; 5] = [
+    "SESSION_DISPATCHED",
+    "SESSION_STARTED",
+    "SESSION_ENDED",
+    "DELIVER_STARTED",
+    "DELIVER_FINISHED",
+];
+
+/// A machine as events are placed on it.
+pub trait Drawn {
+    /// Where `event` leaves a subject now at `current`, or None when the machine declares it from there nowhere
+    /// definite.
+    ///
+    /// # Errors
+    /// When the caller's machine cannot answer.
+    fn target(&self, current: Option<&str>, event: &str) -> Result<Option<String>, Stop>;
+    /// Whether a third party moves it: its steps name their subject, and more of them are kept.
+    fn sourced(&self) -> bool;
+    /// Each `(state, machine)` a state of it links to the machine that opens under it.
+    fn links(&self) -> Vec<(&str, &str)>;
+}
+
+/// What the caller alone knows of the machines it places on.
+pub trait Caller {
+    /// The machine `name`, None for one the caller does not draw.
+    ///
+    /// # Errors
+    /// When the caller cannot read it.
+    fn drawn(&mut self, name: &str) -> Result<Option<Rc<dyn Drawn>>, Stop>;
+    /// The lane working tasks stand in on the Board.
+    ///
+    /// # Errors
+    /// When the caller cannot read it.
+    fn working(&mut self) -> Result<Option<String>, Stop>;
+    /// Whether `task` is a key of the caller's task scheme.
+    ///
+    /// # Errors
+    /// When the caller cannot judge it.
+    fn is_key(&mut self, task: &str) -> Result<bool, Stop>;
+}
+
+/// One step of a trail. Its data is stored beside the trail, not in it.
+#[derive(Deserialize, Serialize)]
+pub struct Step {
+    pub state: String,
+    pub event: String,
+    pub at: f64,
+    pub id: Option<String>,
+    #[serde(skip)]
+    pub data: Option<Value>,
+}
+
+/// A task's row of one machine.
+#[derive(Default)]
+pub struct Agent {
+    pub state: Option<String>,
+    pub steps: i64,
+    pub trail: Vec<Step>,
+}
+
+/// What an event says of the step it takes.
+pub struct Event {
+    pub event_id: String,
+    pub event: String,
+    pub at: f64,
+    pub data: Option<Map<String, Value>>,
+}
+
+/// A `machine:events` entry's fields, as `MachineEvent` reads them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    #[serde(default)]
+    event_id: String,
+    machine: String,
+    event: String,
+    task: Option<String>,
+    run: Option<String>,
+    time: Value,
+    data: Option<Map<String, Value>>,
+    #[serde(default, rename = "actor")]
+    _actor: String,
+    #[serde(default, rename = "source")]
+    _source: String,
+}
+
+/// Place the entry `event_id` just appended with `fields` on its task's row and card, and mark its outbox row, so a
+/// replay of it places nothing. An entry that is no machine event, or of a machine the caller does not draw, places
+/// nothing.
+///
+/// # Errors
+/// When the store refuses a statement or the caller cannot answer.
+pub fn place(
+    store: &dyn Store,
+    caller: &mut dyn Caller,
+    event_id: &str,
+    fields: &Map<String, Value>,
+) -> Result<(), Stop> {
+    let Ok(entry) = Entry::deserialize(Value::Object(fields.clone())) else {
+        return Ok(());
+    };
+    let (Some(at), Some(task), true) = (
+        seconds(&entry.time),
+        entry.task.as_ref().or(entry.run.as_ref()),
+        entry.task.is_some() != entry.run.is_some(),
+    ) else {
+        return Ok(());
+    };
+    if entry.machine == BUCKET_KEPT {
+        return Ok(());
+    }
+    let Some(drawn) = caller.drawn(&entry.machine)? else {
+        return Ok(());
+    };
+    let marked = store.execute(
+        "UPDATE event_outbox SET placed = 1 WHERE event_id = ?1 AND placed IS NOT 1",
+        bound![event_id],
+    )?;
+    // the Board's tasks come from their own writes
+    if marked == 0 || entry.machine == "board" || entry.run.is_none() && !caller.is_key(task)? {
+        return Ok(());
+    }
+    let event = Event {
+        event_id: entry.event_id,
+        event: entry.event,
+        at,
+        data: entry.data,
+    };
+    let before = load(store, &entry.machine, task)?;
+    let Some(agent) = fold(before, drawn.as_ref(), event)? else {
+        return Ok(());
+    };
+    save(store, &entry.machine, task, at, &agent)?;
+    restate_phase(store, caller, task)
+}
+
+/// The row `event` leaves a task whose row is `before`, or None when it takes no step: its step is placed already, or
+/// the machine declares the event from the task's state nowhere.
+///
+/// # Errors
+/// When the caller's machine cannot answer.
+pub fn fold(before: Agent, drawn: &dyn Drawn, event: Event) -> Result<Option<Agent>, Stop> {
+    // an event the stream acked appends again when sent again; its step is placed already
+    // a step that names its subject is matched by it alone, so two subjects may move at once
+    let placed =
+        before.trail.iter().any(
+            |step| match step.id.as_deref().filter(|id| !id.is_empty()) {
+                Some(id) => id == event.event_id,
+                None => step.event == event.event && step.at.to_bits() == event.at.to_bits(),
+            },
+        );
+    if placed {
+        return Ok(None);
+    }
+    let Some(state) = drawn.target(before.state.as_deref(), &event.event)? else {
+        return Ok(None);
+    };
+    let sourced = drawn.sourced();
+    let mut trail = before.trail;
+    trail.push(Step {
+        state: state.clone(),
+        event: event.event,
+        at: event.at,
+        // a third party's step names its subject for readers
+        id: sourced.then_some(event.event_id),
+        data: event
+            .data
+            .filter(|data| !data.is_empty())
+            .map(Value::Object),
+    });
+    Ok(Some(Agent {
+        state: Some(state),
+        steps: before.steps + 1,
+        trail: cut(trail, if sourced { TRAIL_SOURCED } else { TRAIL }),
+    }))
+}
+
+/// The newest `cap` steps, and from those the cap cut off the newest step of each pinned event and
+/// the step that entered the state the task is in, which times its stay there. A pinned step of an
+/// earlier stay in that state can come to read as its start once the steps between are cut.
+fn cut(mut trail: Vec<Step>, cap: usize) -> Vec<Step> {
+    let state = trail.last().map(|step| step.state.as_str());
+    let entry = trail
+        .iter()
+        .rposition(|step| Some(step.state.as_str()) != state)
+        .map_or(0, |left| left + 1);
+    let kept = trail.split_off(trail.len().saturating_sub(cap));
+    let keeps: Vec<bool> = trail
+        .iter()
+        .enumerate()
+        .map(|(index, step)| {
+            let mut later = trail[index + 1..].iter().chain(&kept);
+            index == entry
+                || PINNED.contains(&step.event.as_str())
+                    && !later.any(|held| held.event == step.event)
+        })
+        .collect();
+    let mut older: Vec<Step> = trail
+        .into_iter()
+        .zip(keeps)
+        .filter_map(|(step, keep)| keep.then_some(step))
+        .collect();
+    older.sort_by(|a, b| a.at.total_cmp(&b.at));
+    older.extend(kept);
+    older
+}
+
+fn load(store: &dyn Store, machine: &str, task: &str) -> Result<Agent, Stop> {
+    let query = format!(
+        "SELECT s.key, t.steps, t.trail, t.step_data FROM machine_tasks t \
+         JOIN machine_states s ON s.id = t.state_id JOIN machines m ON m.id = t.machine_id \
+         WHERE m.name = ?2 AND (t.task_id = {NAMED} OR t.run = ?1)"
+    );
+    let held = store
+        .query_row(&query, bound![task, machine], |row| {
+            let mut trail: Vec<Step> = from_text(2, &row.get::<String>(2)?)?;
+            if let Some(data) = row.get::<Option<String>>(3)? {
+                let data: Vec<Option<Value>> = from_text(3, &data)?;
+                for (step, data) in trail.iter_mut().zip(data) {
+                    step.data = data;
+                }
+            }
+            Ok(Agent {
+                state: Some(row.get(0)?),
+                steps: row.get(1)?,
+                trail,
+            })
+        })
+        .optional()?;
+    Ok(held.unwrap_or_default())
+}
+
+/// Whether a Task row holds the UUID `key` names.
+fn held(store: &dyn Store, key: &str) -> rusqlite::Result<bool> {
+    store.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM tasks WHERE id = {NAMED})"),
+        bound![key],
+        |row| row.get(0),
+    )
+}
+
+/// Make `agent` the row `machine` holds for `task`, active at `at`: a task's when a Task row holds it, else a run's.
+///
+/// # Errors
+/// When the store refuses a statement or `at` is no time.
+pub fn save(
+    store: &dyn Store,
+    machine: &str,
+    task: &str,
+    at: f64,
+    agent: &Agent,
+) -> Result<(), Stop> {
+    let machine = machine_id(store, machine)?;
+    if let Some(state) = &agent.state {
+        declare_state(store, &machine, state)?;
+    }
+    let of_task = held(store, task)?;
+    store.execute(
+        &format!(
+            "DELETE FROM machine_tasks WHERE machine_id = ?2 AND (task_id = {NAMED} OR run = ?1)"
+        ),
+        bound![task, machine],
+    )?;
+    let data: Vec<&Option<Value>> = agent.trail.iter().map(|step| &step.data).collect();
+    let data = data
+        .iter()
+        .any(|data| data.is_some())
+        .then(|| to_text(&data));
+    let (kind, column, subject) = if of_task {
+        ("task", "task_id", NAMED)
+    } else {
+        ("run", "run", "?1")
+    };
+    store.execute(
+        &format!(
+            "INSERT INTO machine_tasks (id, machine_id, state_id, machine_version_id, steps, trail, step_data, \
+             active_on, subject_kind, {column}) VALUES (?2, ?3, \
+             (SELECT id FROM machine_states WHERE machine_id = ?3 AND key = ?4), \
+             (SELECT machine_version_id FROM machine_active WHERE machine_id = ?3), ?5, ?6, ?7, ?8, '{kind}', \
+             {subject})"
+        ),
+        bound![
+            task,
+            Uuid::now_v7().to_string(),
+            machine,
+            agent.state,
+            agent.steps,
+            to_text(&agent.trail),
+            data,
+            time::stored(store, at)?,
+        ],
+    )?;
+    Ok(())
+}
+
+/// The state a task's row of a machine holds, and when it was last active.
+fn row_of(
+    store: &dyn Store,
+    machine: &str,
+    task: &str,
+) -> rusqlite::Result<Option<(String, String)>> {
+    store
+        .query_row(
+            "SELECT s.key, t.active_on FROM machine_tasks t JOIN machine_states s ON s.id = t.state_id \
+             JOIN machines m ON m.id = t.machine_id WHERE m.name = ?1 AND t.task_id = ?2",
+            bound![machine, task],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+}
+
+/// A working task's phase, substate and skill flow, as they are read from the rows it holds.
+struct Card {
+    phase: String,
+    substate: Option<String>,
+    skill: Option<String>,
+}
+
+fn phase_of(
+    store: &dyn Store,
+    inner: &str,
+    drawn: &dyn Drawn,
+    uuid: &str,
+) -> rusqlite::Result<Option<Card>> {
+    let row = row_of(store, inner, uuid)?;
+    let mut held = Vec::new();
+    for (state, machine) in drawn.links() {
+        if machine != inner
+            && let Some(found) = row_of(store, machine, uuid)?
+        {
+            held.push((state, machine, found));
+        }
+    }
+    // the links of the row's own state first, then all of them; the first of those equally new
+    let here = |state: &str| row.as_ref().is_some_and(|(at, _)| at == state);
+    let linked = held.iter().any(|(state, ..)| here(state));
+    let newest = held
+        .into_iter()
+        .filter(|(state, ..)| !linked || here(state))
+        .reduce(|best, next| if next.2.1 > best.2.1 { next } else { best });
+    Ok(match newest {
+        Some((phase, machine, (state, _))) => Some(Card {
+            phase: phase.to_owned(),
+            substate: Some(state),
+            skill: Some(machine.to_owned()),
+        }),
+        None => row.map(|(state, _)| Card {
+            phase: state,
+            substate: None,
+            skill: None,
+        }),
+    })
+}
+
+/// Set the card of task `key` from the machine rows it holds; null off the working lane.
+///
+/// # Errors
+/// When the store refuses a statement or the caller cannot answer.
+pub fn restate_phase(store: &dyn Store, caller: &mut dyn Caller, key: &str) -> Result<(), Stop> {
+    let held: Option<(String, Option<String>)> = store
+        .query_row(
+            "SELECT t.id, s.key FROM tasks t LEFT JOIN machine_states s ON s.id = t.state_id \
+             WHERE t.\"key\" = ?1",
+            bound![key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((uuid, state)) = held else {
+        return Ok(());
+    };
+    let Some(board) = caller.drawn("board")? else {
+        return Ok(());
+    };
+    let inner = board.links().first().map(|(_, machine)| *machine);
+    let drawn = match inner {
+        Some(name) => caller.drawn(name)?.map(|drawn| (name, drawn)),
+        None => None,
+    };
+    let phase = match drawn {
+        Some((name, drawn)) if state == caller.working()? => {
+            phase_of(store, name, drawn.as_ref(), &uuid)?
+        }
+        _ => None,
+    };
+    let (phase, substate, skill) = match phase {
+        Some(found) => (Some(found.phase), found.substate, found.skill),
+        None => (None, None, None),
+    };
+    let state_id = |machine: &str, state: &str| {
+        format!(
+            "(SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
+             WHERE m.name = {machine} AND s.key = {state})"
+        )
+    };
+    store.execute(
+        &format!(
+            "UPDATE tasks SET phase_id = {}, substate_id = {}, \
+             skill_id = (SELECT id FROM machines WHERE name = ?4) WHERE \"key\" = ?1",
+            state_id("?2", "?3"),
+            state_id("?4", "?5"),
+        ),
+        bound![key, inner.map(str::to_owned), phase, skill, substate],
+    )?;
+    Ok(())
+}

@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any, get_args
 
+import _starpulse_contracts
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -503,11 +504,11 @@ BOARD_MACHINE = "board"
 #: The machines whose events keep no history: a harness session's or task's state stands on its `machine_tasks` row and a
 #: pull request's checks on its `github_pulls` row, and their moves are counted on `/metrics`.
 #: No machine-event row, Stay or Trajectory point is stored for them.
-STATE_ONLY_MACHINES = frozenset({"harness", "pr-checks"})
+STATE_ONLY_MACHINES = frozenset(_starpulse_contracts.STATE_ONLY)
 
 #: The run-keyed machines whose events are all kept: an unattended job's trail starts at its first step. Any other event
 #: with no task keeps only its latest state.
-RUN_TRAIL_MACHINES = frozenset({"alert-investigation", "dependency-update-review"})
+RUN_TRAIL_MACHINES = frozenset(_starpulse_contracts.RUN_TRAIL)
 
 #: Each milestone as the API last wrote it, keyed by its UUID `id`, minted at the create, with its `key` (`m-N`) unique
 #: beside it. `at` is the last write's. Read by `stored_milestones`, the only milestone source.

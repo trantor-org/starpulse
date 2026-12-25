@@ -54,6 +54,7 @@ known_first_party = [
     "starpulse",
     "_starpulse_board",
     "_starpulse_contracts",
+    "_starpulse_events",
     "_starpulse_harness",
     "_starpulse_history",
     "_starpulse_intake",
@@ -95,6 +96,14 @@ debug = false
 [[tool.setuptools-rust.ext-modules]]
 target = "_starpulse_harness"
 path = "starpulse/harness/verdicts/Cargo.toml"
+binding = "PyO3"
+py-limited-api = "auto"
+debug = false
+
+# How a machine event is placed and folded (starpulse/event_log/extension over event_log/write_rules).
+[[tool.setuptools-rust.ext-modules]]
+target = "_starpulse_events"
+path = "starpulse/event_log/extension/Cargo.toml"
 binding = "PyO3"
 py-limited-api = "auto"
 debug = false
@@ -169,7 +178,7 @@ py-limited-api = "cp315"
 where = ["."]
 include = ["starpulse*"]
 # A crate's folder inside a context is a Cargo crate, not a package: its compiled module is the extension above.
-exclude = ["starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.contracts.verdicts*", "starpulse.contracts.write_rules*", "starpulse.harness.verdicts*", "starpulse.harness.write_rules*", "starpulse.history.extension*", "starpulse.history.write_rules*", "starpulse.intake.verdicts*", "starpulse.intake.write_rules*", "starpulse.event_log.writer.engine*", "starpulse.event_log.writer.program*", "starpulse.pulls.verdicts*", "starpulse.pulls.write_rules*", "starpulse.runs.binding*", "starpulse.runs.write_rules*", "starpulse.scheduler.verdicts*", "starpulse.scheduler.write_rules*", "starpulse.sessions.extension*", "starpulse.sessions.write_rules*", "starpulse.machine_engine.extension*", "starpulse.machine_engine.rules*"]
+exclude = ["starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.contracts.verdicts*", "starpulse.contracts.write_rules*", "starpulse.harness.verdicts*", "starpulse.harness.write_rules*", "starpulse.history.extension*", "starpulse.history.write_rules*", "starpulse.intake.verdicts*", "starpulse.intake.write_rules*", "starpulse.event_log.extension*", "starpulse.event_log.write_rules*", "starpulse.event_log.writer.engine*", "starpulse.event_log.writer.program*", "starpulse.pulls.verdicts*", "starpulse.pulls.write_rules*", "starpulse.runs.binding*", "starpulse.runs.write_rules*", "starpulse.scheduler.verdicts*", "starpulse.scheduler.write_rules*", "starpulse.sessions.extension*", "starpulse.sessions.write_rules*", "starpulse.machine_engine.extension*", "starpulse.machine_engine.rules*"]
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
@@ -226,6 +235,10 @@ cache-keys = [
     { file = "starpulse/intake/verdicts/src/**/*.rs" },
     { file = "starpulse/intake/write_rules/Cargo.toml" },
     { file = "starpulse/intake/write_rules/src/**/*.rs" },
+    { file = "starpulse/event_log/extension/Cargo.toml" },
+    { file = "starpulse/event_log/extension/src/**/*.rs" },
+    { file = "starpulse/event_log/write_rules/Cargo.toml" },
+    { file = "starpulse/event_log/write_rules/src/**/*.rs" },
     { file = "starpulse/event_log/writer/engine/Cargo.toml" },
     { file = "starpulse/event_log/writer/engine/src/**/*.rs" },
     { file = "starpulse/event_log/writer/program/Cargo.toml" },

@@ -1,0 +1,19 @@
+[package]
+name = "starpulse-events"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# How a machine event is placed and folded, linked by the writer program and by the Python extension beside it.
+[lib]
+name = "starpulse_events"
+
+[lints]
+workspace = true
+
+[dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+starpulse-engine = { path = "../writer/engine" }
+uuid = { version = "1.29.3", features = ["v7"] }

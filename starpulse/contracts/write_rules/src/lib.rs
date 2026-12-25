@@ -6,6 +6,11 @@ use serde_json::Value;
 
 pub mod preferences;
 
+/// The machines that keep no history: their caller reads where they stand, and names the edge taken.
+pub const STATE_ONLY: [&str; 2] = ["harness", "pr-checks"];
+/// The run-keyed machines whose events are all kept; any other event with no task keeps only its latest state.
+pub const RUN_TRAIL: [&str; 2] = ["alert-investigation", "dependency-update-review"];
+
 /// `text` as Python's `repr` writes a string.
 #[must_use]
 pub fn quoted(text: &str) -> String {
