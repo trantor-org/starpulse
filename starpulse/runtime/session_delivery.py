@@ -342,6 +342,29 @@ def held_task(board: BoardFeed, session: str) -> str | None:
     return next((row["id"] for row in held_tasks(board, session)), None)
 
 
+def _continued(
+    registry: Registry, harness: SessionHarness, registration: Registration, branch: str
+) -> Registration | None:
+    # after a branch the process is recorded under the branch's id, and may hold a newer socket than `registration`.
+    # Named for the branch, a post it refuses is delivered again: the notifier resumes only a session with no process
+    if not branch or not (socket := harness.socket(branch)):
+        return None
+    branched = registry.get(branch) or registration
+    return dataclasses.replace(registration, session=branch, socket=socket, token=branched.token)
+
+
+def continuation_of(feed: Callable[[], BoardFeed | None]) -> Callable[[str], str]:
+    """The id a branch or resume gave the conversation of a task `session` holds; empty for none, or while the board is
+    not built."""
+
+    def of(session: str) -> str:
+        if (board := feed()) is None:
+            return ""
+        return next((later for row in held_tasks(board, session) if (later := board.continuation(row["id"]))), "")
+
+    return of
+
+
 def handing(
     state: Bucket,
     feed: Callable[[], BoardFeed | None],
@@ -383,6 +406,7 @@ def route(
     waking: Callable[[str, str | None], None] | None = None,
     waiting: Callable[[str], bool] | None = None,
     hand_over: HandOver | None = None,
+    continuation: Callable[[str], str] | None = None,
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer. A consumer named for a
     holder URL is the running session the harness resolves it to, which registered
@@ -405,7 +429,9 @@ def route(
     act on, and only a subscription naming the event asks for it. Before lines resume an ended session, `waking` is
     told that session's local id and what woke it, for the session the resume starts, and None once no new one can be:
     the resume failed, or reopened the session itself. `hand_over` (`handing`) takes the newest line of each subject of
-    an ended task session in place of that resume: only the task actor starts a task's session."""
+    an ended task session in place of that resume: only the task actor starts a task's session. A session whose process
+    runs under the id `continuation` (`continuation_of`) gives it, as after a branch, has not ended: its lines are
+    posted to that process."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
     for session, heard in ((load(state, _HEARD_STATE) if state is not None else None) or {}).items():
         seen[session] = dict.fromkeys((subject, event_id) for subject, event_id in heard["seen"])
@@ -443,7 +469,7 @@ def route(
         elif kept.get(key) != registration:
             kept.put(key, registration)
 
-        session = registration.session
+        session, target = registration.session, registration
 
         def deliver(events: list[Event]) -> bool:
             own = harness.local_id(session)
@@ -488,8 +514,16 @@ def route(
                 received.update(before)
                 keep_heard()
 
+            recipient, alive = target, running(harness)(key)
+            if (
+                lines
+                and not alive
+                and continuation
+                and (found := _continued(registry, harness, target, continuation(own)))
+            ):
+                recipient, alive = found, True
             # a resume outlives this process: a restart mid-resume must not resend what its start prompt carries
-            resuming = bool(lines) and not running(harness)(key)
+            resuming = bool(lines) and not alive
             if resuming:
                 remember()
                 keep_heard()
@@ -501,7 +535,7 @@ def route(
                 if taken is None:
                     if resuming:
                         woke(reason)
-                    notified = notifier.notify(registration, lines) if lines else True
+                    notified = notifier.notify(recipient, lines) if lines else True
                 else:
                     notified = taken
             except Exception:
