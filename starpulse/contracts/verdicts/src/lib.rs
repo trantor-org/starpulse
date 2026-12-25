@@ -16,6 +16,8 @@ fn preference_faults(row: &str) -> PyResult<String> {
 #[pymodule(name = "_starpulse_contracts")]
 fn contracts_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("BUILTIN_PACKS", preferences::BUILTIN_PACKS.to_vec())?;
+    module.add("STATE_ONLY", starpulse_contracts::STATE_ONLY.to_vec())?;
+    module.add("RUN_TRAIL", starpulse_contracts::RUN_TRAIL.to_vec())?;
     module.add_function(wrap_pyfunction!(preference_faults, module)?)?;
     Ok(())
 }

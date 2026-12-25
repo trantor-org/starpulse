@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
+use starpulse_contracts::{RUN_TRAIL, STATE_ONLY};
 use starpulse_engine::{NAMED, Stop, seconds, time};
 use uuid::Uuid;
 
@@ -15,10 +16,6 @@ const LANES_STREAM: &str = "board:lanes";
 const BOARD: &str = "board";
 /// An event timed before this is a fixture's, not a run: 2023-01-01.
 const EARLIEST_TIME: f64 = 1_672_531_200.0;
-/// The machines that keep no history: their caller reads where they stand, and names the edge taken.
-const STATE_ONLY: [&str; 2] = ["harness", "pr-checks"];
-/// The run-keyed machines whose events are all kept; any other event with no task keeps only its latest state.
-const RUN_TRAIL: [&str; 2] = ["alert-investigation", "dependency-update-review"];
 
 /// The next history row's place among them.
 const NEXT: &str = "(SELECT coalesce(max(seq), 0) + 1 FROM machine_events)";

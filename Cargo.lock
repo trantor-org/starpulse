@@ -951,6 +951,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "starpulse-events"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "starpulse-engine",
+ "uuid",
+]
+
+[[package]]
+name = "starpulse-events-extension"
+version = "0.1.0"
+dependencies = [
+ "pyo3",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "starpulse-engine",
+ "starpulse-events",
+]
+
+[[package]]
 name = "starpulse-harness"
 version = "0.1.0"
 dependencies = [
@@ -975,6 +998,7 @@ name = "starpulse-history"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "starpulse-contracts",
  "starpulse-engine",
  "uuid",
 ]
@@ -1123,6 +1147,7 @@ dependencies = [
  "starpulse-board",
  "starpulse-contracts",
  "starpulse-engine",
+ "starpulse-events",
  "starpulse-harness",
  "starpulse-history",
  "starpulse-intake",

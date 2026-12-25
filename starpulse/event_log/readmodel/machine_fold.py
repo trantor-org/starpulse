@@ -1,59 +1,30 @@
-"""The fold of one `machine:events` entry into its machine's task row: the machine's transition table decides the state,
-and the trail keeps the task's latest steps."""
+"""A machine's row for a task or run, read back, and the fold of one `machine:events` entry into it, which the Rust
+rules (`_starpulse_events`) make of the machines a caller draws."""
 
 from collections.abc import Mapping
 from functools import cached_property
-from itertools import takewhile, zip_longest
+from itertools import zip_longest
 from typing import Any
 
+import _starpulse_events
 from pydantic import ValidationError
 from pydantic_core import from_json, to_json
 
 from starpulse.contracts.adapters import MachineEvent, TaskKeys
 from starpulse.contracts.signals import QUIETED, trails
-from starpulse.contracts.stamps import utc
 from starpulse.event_log.store.event_store import UUID
-from starpulse.machine_engine.model.transitions import Table, tables
+from starpulse.machine_engine.model.state_roles import StateRoles
+from starpulse.machine_engine.model.transitions import Table
 
 #: How many of a task's latest steps travel with it, so a page that connected after several steps can still walk each one.
-TRAIL = 12
+TRAIL = _starpulse_events.TRAIL
 #: A machine a third party moves (`source`) keeps more: its history is the data the task view totals, not a recent-steps strip.
-TRAIL_SOURCED = 120
-#: The steps a reader needs past the cap, each event's newest: a task's harness dispatch, start and end, kept as the log's
-#: latest-event rows kept them, and its delivery run's start and finish, which say whether one ever ran and still is.
-PINNED = frozenset({"SESSION_DISPATCHED", "SESSION_STARTED", "SESSION_ENDED", "DELIVER_STARTED", "DELIVER_FINISHED"})
-#: A step's fields a list sends, in the order a stored trail names them.
-STEP_FIELDS = ("state", "event", "at", "id")
-
-
-def _cut(trail: list[dict], cap: int) -> list[dict]:
-    """The newest `cap` steps, and from those the cap cut off the newest step of each pinned event and the step that
-    entered the state the task is in, which times its stay there. A pinned step of an earlier stay in that state can
-    come to read as its start once the steps between are cut; the phase machine has no pinned event."""
-    kept, older = trail[-cap:], trail[:-cap]
-    seen = {step["event"] for step in kept}
-    pinned = {step["event"]: index for index, step in enumerate(older) if step["event"] in PINNED - seen}
-    stayed = takewhile(lambda step: step["state"] == trail[-1]["state"], reversed(trail))
-    entry = len(trail) - sum(1 for _ in stayed)
-    past = sorted({*pinned.values(), entry} if entry < len(older) else pinned.values())
-    return [*sorted((older[index] for index in past), key=lambda step: step["at"]), *kept]
+TRAIL_SOURCED = _starpulse_events.TRAIL_SOURCED
 
 
 def title_of(machine: str, task: str) -> str:
     """What names a machine's row: its task, or the machine for a session id, which never names one."""
     return machine if UUID.fullmatch(task) else task
-
-
-def columns_of(agent: Mapping[str, Any]) -> dict[str, Any]:
-    """The `machine_tasks` columns that hold an agent but for its machine, state and subject, which name rows by id; the
-    task's own details are not stored."""
-    trail = agent["trail"]
-    return {
-        "steps": agent["steps"],
-        "active_on": utc(agent["active"]),
-        "trail": to_json([{field: step.get(field) for field in STEP_FIELDS} for step in trail]).decode(),
-        "step_data": [step.get("data") for step in trail] if any("data" in step for step in trail) else None,
-    }
 
 
 def agent_of(machine: str, task: str, row: Any) -> dict[str, Any]:
@@ -88,47 +59,88 @@ def event_of(fields: Mapping[str, Any]) -> MachineEvent | None:
         return None
 
 
+class _Drawn:
+    """A drawn machine as events are placed on it."""
+
+    def __init__(self, machine: Mapping[str, Any]) -> None:
+        self._machine = machine
+        self.sourced = bool(machine.get("source"))
+        self.links = [(link["state"], link["machine"]) for link in machine.get("submachines", ())]
+
+    @cached_property
+    def _table(self) -> Table:
+        """Built at the first event: a Board is asked for its links alone."""
+        return Table(dict(self._machine))
+
+    def target(self, current: str | None, event: str) -> str | None:
+        return self._table.target(current, event)
+
+
+class Machines:
+    """The machines `drawn`, as `_starpulse_events` asks for them: a task is a key by `keys`, any with none, and works in
+    the Board lane `roles` names."""
+
+    def __init__(
+        self, drawn: Mapping[str, dict], keys: TaskKeys | None = None, roles: StateRoles | None = None
+    ) -> None:
+        self._machines = drawn
+        self._keys = keys
+        self._roles = roles
+        self._held: dict[str, _Drawn] = {}
+
+    def drawn(self, name: str) -> _Drawn | None:
+        if (held := self._held.get(name)) is None and (machine := self._machines.get(name)) is not None:
+            held = self._held[name] = _Drawn(machine)
+        return held
+
+    def working(self) -> str | None:
+        return None if self._roles is None else self._roles.working
+
+    def is_key(self, task: str) -> bool:
+        return self._keys is None or self._keys.matches(task)
+
+
 class Placer:
     """Places a machine event on the task it moved, given the task's agent as the machine last placed it (None if none).
 
     With `keys`, an event whose task is not a key of that scheme places nothing; a run is no task key, so `keys` leaves it be.
-    `drawn` are the machines the page draws; an event for any other machine places nothing.
+    `drawn` are the machines the page draws; an event for any other machine places nothing, as one of the Board does: its
+    tasks come from their own writes.
     """
 
-    def __init__(self, drawn: Mapping[str, dict], keys: TaskKeys | None = None) -> None:
-        self._keys = keys
-        self._drawn = drawn
-        self._sourced = {name: bool(machine.get("source")) for name, machine in drawn.items()}
-        self._trail = {name: TRAIL_SOURCED if sourced else TRAIL for name, sourced in self._sourced.items()}
-
-    @cached_property
-    def _tables(self) -> dict[str, Table]:
-        """Built at the first event: most placers never place one."""
-        return tables(self._drawn)
+    def __init__(
+        self, drawn: Mapping[str, dict], keys: TaskKeys | None = None, roles: StateRoles | None = None
+    ) -> None:
+        self.machines = Machines(drawn, keys, roles)
 
     def place(self, before: dict | None, event: MachineEvent) -> tuple[str, str, dict] | None:
         """The (machine, task, agent) the event leaves, or None when it places nothing, as a harness event exported after
         the session went quiet or ended does (`trails`)."""
         flow, run = event.machine, event.run
         task = event.task or run
-        table = self._tables.get(flow)
-        if task is None or table is None or run is None and self._keys is not None and not self._keys.matches(task):
+        drawn = self.machines.drawn(flow)
+        if task is None or drawn is None or flow == "board" or run is None and not self.machines.is_key(task):
             return None
         if flow == "harness" and before:
             quieted = max((step["at"] for step in before["trail"] if step["event"] in QUIETED), default=None)
             ended = max((step["at"] for step in before["trail"] if step["event"] == "SESSION_ENDED"), default=None)
             if trails(event.event, event.time, quieted, ended):
                 return None
-        if event.event_id and before and any(step.get("id") == event.event_id for step in before["trail"]):
-            return None  # an event the stream acked appends again when sent again; its step is placed already
-        state = table.target(before["state"] if before else None, event.event)
-        if state is None:
+        row = None if before is None else {field: before[field] for field in ("state", "steps", "trail")}
+        folded = _starpulse_events.fold(
+            None if row is None else to_json(row).decode(),
+            drawn,
+            event.event_id,
+            event.event,
+            event.time,
+            None if event.data is None else to_json(event.data).decode(),
+        )
+        if folded is None:
             return None
-        step = {"state": state, "event": event.event, "at": event.time} | ({"data": event.data} if event.data else {})
-        if self._sourced[flow]:
-            # a third party's step names its subject (a CI step, the pull request) for readers
-            step["id"] = event.event_id
-        trail = [*(before["trail"] if before else []), step]
-        steps = (before["steps"] if before else 0) + 1
-        agent = _agent(flow, task, state, steps, _cut(trail, self._trail[flow]), event.time)
-        return flow, task, agent | ({"gone": True} if flow == "harness" and state == "ended" and not event.task else {})
+        row = from_json(folded)
+        agent = _agent(flow, task, row["state"], row["steps"], row["trail"], event.time)
+        return (
+            flow,
+            task,
+            agent | ({"gone": True} if flow == "harness" and row["state"] == "ended" and not event.task else {}),
+        )

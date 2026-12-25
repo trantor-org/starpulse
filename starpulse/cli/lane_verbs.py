@@ -105,7 +105,9 @@ def _check(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
         numbers = ", ".join(str(item["n"]) for item in held) or "none"
         raise agent_wire.CliError("not_found", f"{task} has no acceptance criterion {n}: it has {numbers}")
     checked = arguments.get("checked", True)
-    changed = [{**item, "checked": checked} if item["n"] == n else item for item in held]
+    # `evidence` sets nothing on a write and the board keeps what it holds; as read here its time is no longer text
+    changed = [{key: value for key, value in item.items() if key != "evidence"} for item in held]
+    changed = [{**item, "checked": checked} if item["n"] == n else item for item in changed]
     return {
         "etag": (found or {})["etag"],
         "changes": {"acceptanceCriteria": changed},

@@ -18,6 +18,7 @@ build/
 target/
 /_starpulse_board*.so
 /_starpulse_contracts*.so
+/_starpulse_events*.so
 /_starpulse_harness*.so
 /_starpulse_history*.so
 /_starpulse_intake*.so

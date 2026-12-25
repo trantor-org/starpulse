@@ -13,5 +13,6 @@ workspace = true
 
 [dependencies]
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+starpulse-contracts = { path = "../../contracts/write_rules" }
 starpulse-engine = { path = "../../event_log/writer/engine" }
 uuid = { version = "1.29.3", features = ["v7"] }
