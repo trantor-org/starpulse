@@ -455,6 +455,9 @@ milestone; the other resources are under `/api` only. It follows
 - `tasks/{id}/rows` answers `{position, rows, nextPageToken, totalSize}`, the board's row first, then by machine. It takes
   `pageSize` (default 50, at most 250), `pageToken` (of the same `filter`) and `filter`, which compares `machine`, `id`,
   `title`, `model`, `task`, `state` or `active` as the `sessions` filter does.
+- `tasks/{id}/comments` answers `{comments, nextPageToken, totalSize}`, oldest first, each comment as the `FULL` view
+  gives it. It takes `pageSize` (default 50, at most 250), `pageToken` (of the same task and `filter`) and `filter`, which
+  compares `actor` with `=` or `!=`.
 - `tasks/{id}/moves` answers as the unversioned route does. `tasks/{id}/spend` answers `{items}` with each phase's names in
   camelCase (`cacheRead`, `backgroundModels`, `taskWte`).
 - A task carries an `etag` over the fields a caller can edit, so a comment or a lane move leaves it. An edit of a field

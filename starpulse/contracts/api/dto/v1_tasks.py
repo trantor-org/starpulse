@@ -116,6 +116,22 @@ class TaskCommentV1(_Api):
     parkNote: bool = Field(..., description="Whether it is where a park left the work and its next step.")
 
 
+class CommentListRequestV1(_Request):
+    """The query of `GET /api/v1/tasks/{id}/comments`."""
+
+    pageSize: int | None = Field(None, ge=1)
+    pageToken: str = ""
+    filter: str = ""
+
+
+class CommentsV1(_Api):
+    """A page of a Task's comments, oldest first."""
+
+    comments: list[TaskCommentV1]
+    nextPageToken: str = Field(description="Empty on the last page.")
+    totalSize: int
+
+
 class SessionLinkV1(_Api):
     """A harness session bound to a Task."""
 

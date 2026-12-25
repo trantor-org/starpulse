@@ -6,6 +6,7 @@
 - `GET /api/v1/tasks/{id}`: one task by UUID or key (`view`).
 - `GET /api/v1/tasks/{id}/rows` (`pageSize`, `pageToken`, `filter`), `/moves` and `/spend`: its machine rows with their
   trails a page at a time, the verdict on each move and its spend by phase.
+- `GET /api/v1/tasks/{id}/comments` (`pageSize`, `pageToken`, `filter`): a page of its comments, oldest first.
 - `POST /api/v1/tasks` creates a task and `PATCH /api/v1/tasks/{id}` edits one, over the `etag` read; each answers the
   task's `BASIC` view, 202 while the task actor still has to act, and lands once per `requestId`.
 - `POST /api/v1/tasks:batchCreate` and `:batchUpdate` create or edit up to 25 tasks, all of them or none, 202 while the
@@ -56,6 +57,8 @@ from starpulse.contracts.api.dto.v1 import (
 from starpulse.contracts.api.dto.v1_tasks import (
     BatchCreateRequestV1,
     BatchUpdateRequestV1,
+    CommentListRequestV1,
+    CommentsV1,
     CreateRequestV1,
     MachineTaskListRequestV1,
     SpendListRequestV1,
@@ -102,6 +105,7 @@ from starpulse.views.application.commands.tasks_v1 import (
 )
 from starpulse.views.application.queries.machine_rows import task_rows
 from starpulse.views.application.queries.page_tokens import page_place, page_token
+from starpulse.views.application.queries.record_reads_v1 import list_comments
 from starpulse.views.application.queries.task_list_v1 import TaskChangesV1, TaskViews
 from starpulse.views.model.encoding import encode
 from starpulse.views.model.machine_shape import BOARD
@@ -157,6 +161,15 @@ def task_read(request: Request) -> Encoded:
     with api.feed.pinned_rows():
         key = located(api.feed, request.path_params["id"])[0]
         return Encoded(_views(api).one(key, asked.view), None)
+
+
+@answers("v1_task_comments")
+def task_comments_read(request: Request) -> CommentsV1:
+    api = seams(request)
+    asked = checked_query(CommentListRequestV1, query(request))
+    with api.feed.pinned_rows():
+        key = located(api.feed, request.path_params["id"])[0]
+        return list_comments(asked, api.board, api.feed.uuids([key])[key])
 
 
 @answers("v1_task_record")
@@ -544,6 +557,12 @@ def routes(api: Api) -> list[ApiRoute]:
                 "A page of a task's machine rows, each with every step the event log holds of it",
                 BODIES["v1_task_rows"],
             ),
+        ),
+        ReadRoute(
+            "/v1/tasks/{id}/comments",
+            task_comments_read,
+            frozenset(CommentListRequestV1.model_fields),
+            op=Op("A page of a task's comments, oldest first. `filter` takes actor", BODIES["v1_task_comments"]),
         ),
         ReadRoute(
             "/v1/tasks/{id}/moves", moves, op=Op("The verdict on each column a task may move to", BODIES["task_moves"])

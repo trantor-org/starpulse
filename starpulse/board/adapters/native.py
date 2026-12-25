@@ -35,6 +35,7 @@ from starpulse.board.adapters.native_reads import (
 from starpulse.board.adapters.native_record import (
     _column_values,
     _Spelled,
+    comment_record,
 )
 from starpulse.board.adapters.native_scan import (
     DEFAULT_PREFIX,
@@ -69,6 +70,7 @@ from starpulse.board.model.writes import (
     Written,
 )
 from starpulse.contracts.classification import TaskType
+from starpulse.contracts.filters import Term
 from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -551,6 +553,14 @@ class NativeBoard:
     def read_many(self, tasks: Collection[str], /) -> Mapping[str, Mapping[str, Any]]:
         """The record of each of `tasks` the board holds, by id, read together."""
         return self._read_many(tasks)
+
+    def comments_page(
+        self, uuid: str, groups: list[list[Term]], after: int, limit: int, /
+    ) -> tuple[list[tuple[int, Mapping[str, Any]]], int]:
+        """The first `limit` comments past number `after` of the Task `uuid` that the terms of `groups` (`actor`) keep,
+        each with its number and as its record lists it, oldest first, and how many they keep."""
+        found, total = self._view.comments_page(uuid, groups, after, limit)
+        return [(item["n"], comment_record(item)) for item in found], total
 
     def edit(
         self,

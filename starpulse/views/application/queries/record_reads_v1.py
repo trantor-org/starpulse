@@ -12,6 +12,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.errors import NotHere
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachineRow
+from starpulse.contracts.api.dto.v1 import InvalidPageToken
 from starpulse.contracts.api.dto.v1_records import (
     DocRecordV1,
     DocSummaryV1,
@@ -22,12 +23,14 @@ from starpulse.contracts.api.dto.v1_records import (
     PolicyV1,
     RecordsRequestV1,
 )
+from starpulse.contracts.api.dto.v1_tasks import CommentListRequestV1, CommentsV1
 from starpulse.contracts.filters import Term
 from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.store.machine_registry import active_versions
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion
 from starpulse.views.application.queries.list_filter import list_filter, matches, scoped
 from starpulse.views.application.queries.page_tokens import NAMED, NUMBERED, following_of, page_place, page_token
+from starpulse.views.application.queries.task_detail import comment_fields
 from starpulse.views.model.etags import doc_etag, milestone_etag
 from starpulse.views.model.identity import served
 from starpulse.views.model.machine_ledger import machine_ledger
@@ -42,6 +45,7 @@ MAX_SIZE = {
     "policies": {"BASIC": 250, "FULL": 250},
 }
 _SIZE = 50
+_MAX_COMMENTS = 250
 
 Documents = Mapping[str, Mapping[str, Any]]
 
@@ -99,6 +103,22 @@ def list_milestones(asked: RecordsRequestV1, board: NativeBoard) -> MilestonesV1
     records, token, total = _numbered(board.milestones_page, "milestones", asked)
     found = [milestone_view(record) for record in records]
     return MilestonesV1(milestones=found, nextPageToken=token, totalSize=total)
+
+
+def list_comments(asked: CommentListRequestV1, board: NativeBoard, uuid: str) -> CommentsV1:
+    """The page `asked` for of the comments of the Task `uuid`, oldest first."""
+    groups = list_filter("comments", asked.filter)
+    after = 0
+    if asked.pageToken:
+        after, paged, _ = page_place(asked.pageToken, asked.filter, NUMBERED)
+        if paged != uuid:
+            raise InvalidPageToken().refused()
+    size = size_of(_MAX_COMMENTS, asked.pageSize)
+    found, total = board.comments_page(uuid, groups, after, size + 1)
+    page = found[:size]
+    token = page_token((page[-1][0], uuid), asked.filter) if len(found) > size else ""
+    comments = [comment_fields(n, comment) for n, comment in page]
+    return CommentsV1.model_validate({"comments": comments, "nextPageToken": token, "totalSize": total})
 
 
 def _archived_asked(groups: list[list[Term]]) -> bool:

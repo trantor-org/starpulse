@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Engine
 
+from starpulse.board.adapters.sql_filter import conditions
+from starpulse.contracts.filters import Term
 from starpulse.event_log.pinned import connected, writing
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import Row
@@ -89,6 +91,17 @@ class TaskView:
     def rows(self, tasks: Collection[str]) -> dict[str, Row]:
         """The row of each of `tasks`, ids as stored, read together."""
         return self._model.tasks(tasks) if self._model is not None else {}
+
+    def comments_page(
+        self, uuid: str, groups: list[list[Term]], after: int, limit: int
+    ) -> tuple[list[Mapping[str, Any]], int]:
+        """The first `limit` stored comments past number `after` of the Task `uuid` that the `actor` terms of `groups`
+        keep, oldest first, and how many they keep in all."""
+        if self._model is None:
+            return [], 0
+        return self._model.comments_page(
+            uuid, lambda actor: conditions(groups, {"actor": lambda value: actor == value}), after, limit
+        )
 
     def row(self, task: str) -> Row | None:
         """`task`'s row at its current version, found by its id, then an alias, then its id in any case; None for a task
