@@ -83,7 +83,7 @@ export interface Motion {
   /** Epoch seconds. */
   now: number;
   moves: readonly { at: number }[];
-  dags: readonly { status: string; finishedAt: string; phase?: string; stepStatus?: Record<string, string> }[];
+  dags: readonly { status: string; finishedOn: string; phase?: string; stepStatus?: Record<string, string> }[];
   /** A fly-to is easing the view. */
   flying: boolean;
   /** A level transition is running. */

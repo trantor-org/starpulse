@@ -10,9 +10,9 @@ import { Dags } from "./Dags";
 const running = {
   runId: "r1",
   status: "running" as const,
-  startedAt: "1970-01-01T00:55:00Z",
+  startedOn: "1970-01-01T00:55:00Z",
   step: "fix",
-  stepStartedAt: "",
+  stepStartedOn: "",
   steps: { fix: "running" as const },
 };
 const data: DagData = jobsData({
@@ -22,8 +22,8 @@ const data: DagData = jobsData({
       name: "runs/deploy",
       status: "succeeded",
       runId: "",
-      startedAt: "",
-      finishedAt: "",
+      startedOn: "",
+      finishedOn: "",
       schedule: [],
       rerun: null,
       startUrl: "",

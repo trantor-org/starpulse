@@ -46,6 +46,8 @@ let host: HTMLDivElement,
   status: () => unknown,
   fetcher: ReturnType<typeof vi.fn<typeof fetch>>;
 const reply = (body: unknown, code = 200) => Promise.resolve(new Response(JSON.stringify(body), { status: code }));
+/** The body `/api/v1` refuses with. */
+const refused = (message: string) => ({ error: { message } });
 const settle = () =>
   act(async () => {
     for (let i = 0; i < 6; i++) await Promise.resolve();
@@ -63,7 +65,7 @@ async function draw(
   enabled = (body.enabled as boolean | undefined) ?? true;
   harness = (body.harness as string | undefined) ?? "claude-code";
   status = () => ({
-    sampledAt: NOW,
+    sampledOn: NOW,
     dimensions: dims(),
     inFlight: SESSIONS,
     next: NEXT,
@@ -88,7 +90,7 @@ async function draw(
       ]),
     ),
   });
-  /** The status as `GET /api/scheduler` answers it: the wire has no maps, so `sessionsByHarness` is a list. */
+  /** The status as `GET /api/v1/scheduler` answers it: the wire has no maps, so `sessionsByHarness` is a list. */
   const read = () => {
     const { sessionsByHarness, ...rest } = status() as { sessionsByHarness?: Record<string, object> };
     return {
@@ -101,10 +103,10 @@ async function draw(
     };
   };
   fetcher = vi.fn<typeof fetch>((url, init) => {
-    if (String(url).endsWith("/api/harnesses")) return reply(HARNESSES);
-    if (url === "/api/scheduler")
-      return opts.down ? reply({ error: "This server has no scheduler." }, 404) : reply(read());
-    if (String(url).startsWith("/api/scheduler?from=") && !opts.down) {
+    if (url === "/api/v1/harnesses") return reply(HARNESSES);
+    if (url === "/api/v1/scheduler")
+      return opts.down ? reply(refused("This server has no scheduler."), 404) : reply(read());
+    if (String(url).startsWith("/api/v1/scheduler?from=") && !opts.down) {
       return Promise.resolve({
         ok: true,
         status: 200,
@@ -117,8 +119,8 @@ async function draw(
         },
       } as unknown as Response);
     }
-    if (opts.down) return reply({ error: "This server has no scheduler." }, 404);
-    if (init?.method === "PUT") {
+    if (opts.down) return reply(refused("This server has no scheduler."), 404);
+    if (init?.method === "PATCH") {
       if (opts.put) return opts.put();
       const sent = JSON.parse(String(init.body)) as {
         autopilot?: boolean;
@@ -175,7 +177,7 @@ describe("the Admin view's Autopilot card", () => {
     expect(q(".ap.off")).toBeNull();
   });
 
-  it("shows the Full accounts switch off by default and PUTs the flip", async () => {
+  it("shows the Full accounts switch off by default and PATCHes the flip", async () => {
     await draw();
     const full = q('[role="switch"][aria-label="Full accounts"]');
     expect(full?.getAttribute("aria-checked")).toBe("false");
@@ -183,7 +185,10 @@ describe("the Admin view's Autopilot card", () => {
     await act(async () => full?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     await settle();
 
-    expect(fetcher).toHaveBeenCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ fullAccounts: true }) });
+    expect(fetcher).toHaveBeenCalledWith("/api/v1/admin", {
+      method: "PATCH",
+      body: JSON.stringify({ fullAccounts: true }),
+    });
   });
 
   it("draws the Full accounts switch on when the status says so", async () => {
@@ -191,7 +196,7 @@ describe("the Admin view's Autopilot card", () => {
     expect(q('[role="switch"][aria-label="Full accounts"]')?.getAttribute("aria-checked")).toBe("true");
   });
 
-  it("offers harness Segments beside On/Paused and selects another with a PUT", async () => {
+  it("offers harness Segments beside On/Paused and selects another with a PATCH", async () => {
     await draw();
 
     const radios = [...host.querySelectorAll(`${HARNESS} [role="radio"]`)] as HTMLButtonElement[];
@@ -204,7 +209,10 @@ describe("the Admin view's Autopilot card", () => {
     await act(async () => radios[1].click());
     await settle();
 
-    expect(fetcher).toHaveBeenCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ harness: "cursor" }) });
+    expect(fetcher).toHaveBeenCalledWith("/api/v1/admin", {
+      method: "PATCH",
+      body: JSON.stringify({ harness: "cursor" }),
+    });
     expect(radios[1].getAttribute("aria-pressed")).toBe("true");
   });
 
@@ -319,8 +327,8 @@ describe("the Admin view's Autopilot card", () => {
     await act(async () => q<HTMLButtonElement>(SWITCH)!.click());
     await settle();
 
-    expect(fetcher).toHaveBeenLastCalledWith("/api/admin", {
-      method: "PUT",
+    expect(fetcher).toHaveBeenLastCalledWith("/api/v1/admin", {
+      method: "PATCH",
       body: JSON.stringify({ autopilot: false }),
     });
     expect(q(SWITCH)?.getAttribute("aria-checked")).toBe("false");
@@ -335,7 +343,7 @@ describe("the Admin view's Autopilot card", () => {
   it("alerts why a switch change was refused, leaves the switch where it was, and dismisses", async () => {
     await draw(
       {},
-      { put: () => reply({ error: "Autopilot changes are taken only from loopback or a private address" }, 403) },
+      { put: () => reply(refused("Autopilot changes are taken only from loopback or a private address"), 403) },
     );
 
     await act(async () => q<HTMLButtonElement>(SWITCH)!.click());
@@ -378,7 +386,7 @@ describe("the Admin view's Autopilot card", () => {
 
     await act(async () => {
       send({
-        sampledAt: NOW,
+        sampledOn: NOW,
         harness: "claude-code",
         dimensions: dims({ cpu: 10 }),
         inFlight: SESSIONS,
@@ -424,20 +432,26 @@ describe("the Admin view's Autopilot card", () => {
       await act(async () => button("Save")!.click());
       await settle();
 
-      expect(fetcher).toHaveBeenCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ sessionCap: 6 }) });
+      expect(fetcher).toHaveBeenCalledWith("/api/v1/admin", {
+        method: "PATCH",
+        body: JSON.stringify({ sessionCap: 6 }),
+      });
       expect(input().value).toBe("6");
       expect(row().textContent).toContain("Admin override");
       expect(row().textContent).toContain("starpulse.toml sets 4");
     });
 
-    it("clears the override with a PUT of null and falls back to the configured cap", async () => {
+    it("clears the override with a PATCH of null and falls back to the configured cap", async () => {
       await draw({}, { cap: 9 });
       expect(input().value).toBe("9");
 
       await act(async () => button("Use starpulse.toml")!.click());
       await settle();
 
-      expect(fetcher).toHaveBeenCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ sessionCap: null }) });
+      expect(fetcher).toHaveBeenCalledWith("/api/v1/admin", {
+        method: "PATCH",
+        body: JSON.stringify({ sessionCap: null }),
+      });
       expect(input().value).toBe("4");
       expect(row().textContent).not.toContain("Admin override");
     });
@@ -451,7 +465,7 @@ describe("the Admin view's Autopilot card", () => {
     });
 
     it("names the server's reason when it refuses the cap", async () => {
-      await draw({}, { put: () => reply({ error: "session cap must be a whole number above zero; got 6" }, 400) });
+      await draw({}, { put: () => reply(refused("session cap must be a whole number above zero; got 6"), 400) });
 
       await type("6");
       await act(async () => button("Save")!.click());
@@ -491,20 +505,26 @@ describe("the Admin view's Autopilot card", () => {
       await act(async () => button("Save")!.click());
       await settle();
 
-      expect(fetcher).toHaveBeenCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ [field]: 62.5 }) });
+      expect(fetcher).toHaveBeenCalledWith("/api/v1/admin", {
+        method: "PATCH",
+        body: JSON.stringify({ [field]: 62.5 }),
+      });
       expect(input().value).toBe("62.5");
       expect(row().textContent).toContain("Admin override");
       expect(row().textContent).toContain("starpulse.toml sets " + config);
     });
 
-    it("clears the override with a PUT of null and falls back to the configured limit", async () => {
+    it("clears the override with a PATCH of null and falls back to the configured limit", async () => {
       await draw({}, { limits: { [name]: 55 } });
       expect(input().value).toBe("55");
 
       await act(async () => button("Use starpulse.toml")!.click());
       await settle();
 
-      expect(fetcher).toHaveBeenCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ [field]: null }) });
+      expect(fetcher).toHaveBeenCalledWith("/api/v1/admin", {
+        method: "PATCH",
+        body: JSON.stringify({ [field]: null }),
+      });
       expect(input().value).toBe(String(config));
       expect(row().textContent).not.toContain("Admin override");
     });
@@ -523,7 +543,7 @@ describe("the Admin view's Autopilot card", () => {
     it("names the server's reason when it refuses the limit", async () => {
       await draw(
         {},
-        { put: () => reply({ error: name + " limit must be a percent above 0 and at most 100; got 60" }, 400) },
+        { put: () => reply(refused(name + " limit must be a percent above 0 and at most 100; got 60"), 400) },
       );
 
       await type("60");

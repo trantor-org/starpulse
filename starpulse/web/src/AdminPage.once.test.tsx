@@ -15,7 +15,7 @@ vi.mock("./render/renderer", () => ({
 const page = readFileSync(new NodeURL("../index.html", import.meta.url), "utf8");
 const frames = page.slice(page.indexOf("<body>") + 6, page.indexOf('<script type="module"'));
 const NIGHT = { start: "22:00", end: "07:00", timezone: "America/Phoenix" };
-const SCHEDULER = { position: 1, status: { enabled: true, harness: "claude-code", sampledAt: null, dimensions: [] } };
+const SCHEDULER = { position: 1, status: { enabled: true, harness: "claude-code", sampledOn: null, dimensions: [] } };
 
 let root: Root, host: HTMLElement;
 /** The settings reads the page sends, newest answer last in `answers`; a status in `answers` fails that read. */
@@ -25,8 +25,9 @@ const serve = (...answers: (number | undefined)[]) => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
-      if (String(url).startsWith("/api/scheduler")) return new Response(JSON.stringify(SCHEDULER));
-      if (!String(url).endsWith("/api/admin") || init?.method === "PUT") return new Response("{}", { status: 503 });
+      if (String(url).startsWith("/api/v1/scheduler")) return new Response(JSON.stringify(SCHEDULER));
+      if (!String(url).endsWith("/api/v1/admin") || init?.method === "PATCH")
+        return new Response("{}", { status: 503 });
       const status = answers[Math.min(reads++, answers.length - 1)];
       return status ? new Response("{}", { status }) : new Response(JSON.stringify({ prefs: {}, quietHours: NIGHT }));
     }),
@@ -69,7 +70,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("a page load's read of /api/admin", () => {
+describe("a page load's read of /api/v1/admin", () => {
   it("is one GET, which the boot and the quiet hours share, and the card draws the window the server keeps", async () => {
     serve(undefined);
 

@@ -32,8 +32,8 @@ const dag = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => (
   name,
   status,
   runId: "",
-  startedAt: "1970-01-01T00:09:00Z",
-  finishedAt: "1970-01-01T00:10:00Z",
+  startedOn: "1970-01-01T00:09:00Z",
+  finishedOn: "1970-01-01T00:10:00Z",
   schedule: [],
   rerun: null,
   startUrl: "",
@@ -60,9 +60,9 @@ const spec: JobsSpec = {
         {
           runId: "r1",
           status: "running",
-          startedAt: "1970-01-01T00:55:00Z",
+          startedOn: "1970-01-01T00:55:00Z",
           step: "fix",
-          stepStartedAt: "",
+          stepStartedOn: "",
           steps: { scan: "succeeded", fix: "running" },
         },
       ],
@@ -442,12 +442,12 @@ describe("a row's last run cell for a run with no recorded time", () => {
     renderToStaticMarkup(<>{lastLine(withDags([d]).model.rows[0], 3600)}</>).replace(/<[^>]+>/g, "");
 
   it("names the step of a running DAG with no start time and no duration, rather than an age since the epoch", () => {
-    expect(cell(dag("runs/a", "running", { startedAt: "", finishedAt: "" }))).toBe("starting");
+    expect(cell(dag("runs/a", "running", { startedOn: "", finishedOn: "" }))).toBe("starting");
   });
 
   it("leaves out the age and duration of a healthy DAG that has no finish or start time", () => {
-    expect(cell(dag("runs/a", "succeeded", { startedAt: "", finishedAt: "" }))).toBe("ran");
-    expect(cell(dag("runs/a", "succeeded", { startedAt: "", finishedAt: "1970-01-01T00:55:00Z" }))).toBe("5m ago");
+    expect(cell(dag("runs/a", "succeeded", { startedOn: "", finishedOn: "" }))).toBe("ran");
+    expect(cell(dag("runs/a", "succeeded", { startedOn: "", finishedOn: "1970-01-01T00:55:00Z" }))).toBe("5m ago");
   });
 });
 
@@ -488,7 +488,7 @@ describe("a jobs change", () => {
     // never starts after deploy did, so it joins the bottom of Processing and no other row changes slot
     const next = withDags(
       spec.dags.map((d) =>
-        d.name === "runs/never" ? { ...d, status: "running" as const, startedAt: "1970-01-01T00:58:00Z" } : d,
+        d.name === "runs/never" ? { ...d, status: "running" as const, startedOn: "1970-01-01T00:58:00Z" } : d,
       ),
     );
     const model = keep(data.model, wire(next.model));

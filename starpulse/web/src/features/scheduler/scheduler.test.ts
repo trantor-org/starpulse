@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SchedulerStore, level, type Dimension } from "./scheduler";
 
-/** What `GET /api/scheduler` answers as its status: the switch, harness, when the sampler last read, and each dimension's use against its limit. */
+/** What `GET /api/v1/scheduler` answers as its status: the switch, harness, when the sampler last read, and each dimension's use against its limit. */
 const STATUS = {
   enabled: true,
   harness: "claude-code",
-  sampledAt: 100,
+  sampledOn: 100,
   sessionCap: { harness: "claude-code", limit: 4, source: "starpulse.toml", configLimit: 4 },
   dimensions: [
     { name: "cpu", use: 41, limit: 80 },
@@ -35,6 +35,8 @@ class Store extends SchedulerStore {
 afterEach(() => made.splice(0).forEach((store) => store.dispose()));
 
 const answer = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+/** The body `/api/v1` refuses with. */
+const refused = (message: string) => ({ error: { message } });
 
 /** A `scheduler` stream that sends each change and stays open, as the server's does while idle. */
 const open = (...changes: unknown[]) =>
@@ -62,13 +64,13 @@ const CHANGE = {
 };
 
 /** The `scheduler` reads a fetcher was asked, as against the event streams it opened. */
-const reads = (fetcher: ReturnType<typeof server>) => fetcher.mock.calls.filter(([url]) => url === "/api/scheduler");
+const reads = (fetcher: ReturnType<typeof server>) => fetcher.mock.calls.filter(([url]) => url === "/api/v1/scheduler");
 const scheduler = (fetcher: ReturnType<typeof server>) =>
-  fetcher.mock.calls.filter(([url]) => String(url).startsWith("/api/scheduler"));
+  fetcher.mock.calls.filter(([url]) => String(url).startsWith("/api/v1/scheduler"));
 
-/** A server that keeps the scheduler's settings as `PUT /api/admin` does and answers Admin's settings; a bad body is refused. The
- * `GET /api/scheduler` answers `status` at position 7, or `read` whole; `stream` answers each event stream, else each open one
- * carries the status after every kept PUT, as the server's push does. */
+/** A server that keeps the scheduler's settings as `PATCH /api/v1/admin` does and answers Admin's settings; a bad body is refused. The
+ * `GET /api/v1/scheduler` answers `status` at position 7, or `read` whole; `stream` answers each event stream, else each open one
+ * carries the status after every kept PATCH, as the server's push does. */
 function server(
   opts: {
     down?: boolean;
@@ -106,9 +108,9 @@ function server(
     });
   return vi.fn<typeof fetch>((url, init) => {
     if (opts.down) return Promise.reject(new Error("offline"));
-    if (String(url).endsWith("/api/harnesses")) return answer(HARNESSES);
-    if (String(url).startsWith("/api/scheduler?from=")) return Promise.resolve((opts.stream ?? pushed)(opened++));
-    if (url === "/api/scheduler") {
+    if (url === "/api/v1/harnesses") return answer(HARNESSES);
+    if (String(url).startsWith("/api/v1/scheduler?from=")) return Promise.resolve((opts.stream ?? pushed)(opened++));
+    if (url === "/api/v1/scheduler") {
       if (opts.read) return answer(opts.read.body, opts.read.status);
       return answer({ position: 7, status: opts.status ?? { ...STATUS, ...settings() } });
     }
@@ -125,13 +127,13 @@ function server(
     ] as const) {
       if (value === undefined) continue;
       if (value !== null && !(typeof value === "number" && value > 0 && value <= 100)) {
-        return answer({ error: name + " limit must be a percent above 0 and at most 100" }, 400);
+        return answer(refused(name + " limit must be a percent above 0 and at most 100"), 400);
       }
       limits[name] = value;
     }
     if ("sessionCap" in sent) {
       if (sent.sessionCap !== null && !(Number.isInteger(sent.sessionCap) && (sent.sessionCap as number) > 0)) {
-        return answer({ error: "session cap must be a whole number above zero" }, 400);
+        return answer(refused("session cap must be a whole number above zero"), 400);
       }
       cap = sent.sessionCap as number | null;
     }
@@ -166,7 +168,7 @@ describe("the Autopilot card's store", () => {
     await vi.waitFor(() => expect(store.get().current?.on).toBe(false));
 
     expect(fetcher).toHaveBeenCalledWith(
-      "/api/scheduler?from=7",
+      "/api/v1/scheduler?from=7",
       expect.objectContaining({ headers: { accept: "text/event-stream" } }),
     );
     expect(fetcher.mock.calls.map(([url]) => String(url))).not.toContain("/graphql");
@@ -245,15 +247,15 @@ describe("the Autopilot card's store", () => {
     });
   });
 
-  it("selects another harness with a PUT and shows the change the server pushes", async () => {
+  it("selects another harness with a PATCH and shows the change the server pushes", async () => {
     const fetcher = server();
     const store = new Store(fetcher);
     await store.load();
 
     await store.setHarness("cursor");
 
-    expect(fetcher).toHaveBeenLastCalledWith("/api/admin", {
-      method: "PUT",
+    expect(fetcher).toHaveBeenLastCalledWith("/api/v1/admin", {
+      method: "PATCH",
       body: JSON.stringify({ harness: "cursor" }),
     });
     await vi.waitFor(() => expect(store.get().current?.harness).toBe("cursor"));
@@ -303,7 +305,7 @@ describe("the Autopilot card's store", () => {
 
   it("names why the status cannot be read", async () => {
     const down = new Store(server({ down: true }));
-    const none = new Store(server({ read: { body: { error: "this instance runs no scheduler" }, status: 404 } }));
+    const none = new Store(server({ read: { body: refused("this instance runs no scheduler"), status: 404 } }));
     const failed = new Store(server({ read: { body: {}, status: 503 } }));
 
     await down.load();
@@ -327,15 +329,15 @@ describe("the Autopilot card's store", () => {
     expect(store.get().unavailable).toBe("the server did not answer");
   });
 
-  it("turns admission off by PUTting {autopilot} and shows the change the server pushes", async () => {
+  it("turns admission off by PATCHing {autopilot} and shows the change the server pushes", async () => {
     const fetcher = server();
     const store = new Store(fetcher);
     await store.load();
 
     await store.setOn(false);
 
-    expect(fetcher).toHaveBeenLastCalledWith("/api/admin", {
-      method: "PUT",
+    expect(fetcher).toHaveBeenLastCalledWith("/api/v1/admin", {
+      method: "PATCH",
       body: JSON.stringify({ autopilot: false }),
     });
     await vi.waitFor(() => expect(store.get().current?.on).toBe(false));
@@ -345,8 +347,8 @@ describe("the Autopilot card's store", () => {
   it("says why a change was refused, leaves the switch as it was, and clears on dismiss", async () => {
     const read = server();
     const fetcher = vi.fn<typeof fetch>((url, init) =>
-      init?.method === "PUT"
-        ? answer({ error: "Autopilot changes are taken only from loopback or a private address" }, 403)
+      init?.method === "PATCH"
+        ? answer(refused("Autopilot changes are taken only from loopback or a private address"), 403)
         : read(url, init),
     );
     const store = new Store(fetcher);
@@ -408,19 +410,25 @@ describe("the Autopilot card's store", () => {
   it.each([
     ["cpu", "cpuLimit"],
     ["memory", "memoryLimit"],
-  ] as const)("sets the %s limit by PUTting {%s} and clears it with null", async (name, field) => {
+  ] as const)("sets the %s limit by PATCHing {%s} and clears it with null", async (name, field) => {
     const fetcher = server();
     const store = new Store(fetcher);
     await store.load();
 
     await store.setLimit(name, 62.5);
-    expect(fetcher).toHaveBeenLastCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ [field]: 62.5 }) });
+    expect(fetcher).toHaveBeenLastCalledWith("/api/v1/admin", {
+      method: "PATCH",
+      body: JSON.stringify({ [field]: 62.5 }),
+    });
     await vi.waitFor(() =>
       expect(store.get().current!.capacityLimits![name]).toMatchObject({ limit: 62.5, source: "admin" }),
     );
 
     await store.setLimit(name, null);
-    expect(fetcher).toHaveBeenLastCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ [field]: null }) });
+    expect(fetcher).toHaveBeenLastCalledWith("/api/v1/admin", {
+      method: "PATCH",
+      body: JSON.stringify({ [field]: null }),
+    });
     await vi.waitFor(() => expect(store.get().current!.capacityLimits![name].source).toBe("starpulse.toml"));
   });
 
@@ -454,13 +462,16 @@ describe("the Autopilot card's store", () => {
     expect(bare.get().current!.blockedBy).toEqual([]);
   });
 
-  it("sets the session cap by PUTting {sessionCap} and clears it with null", async () => {
+  it("sets the session cap by PATCHing {sessionCap} and clears it with null", async () => {
     const fetcher = server();
     const store = new Store(fetcher);
     await store.load();
 
     await store.setSessionCap(7);
-    expect(fetcher).toHaveBeenLastCalledWith("/api/admin", { method: "PUT", body: JSON.stringify({ sessionCap: 7 }) });
+    expect(fetcher).toHaveBeenLastCalledWith("/api/v1/admin", {
+      method: "PATCH",
+      body: JSON.stringify({ sessionCap: 7 }),
+    });
     await vi.waitFor(() =>
       expect(store.get().current!.sessionCap).toEqual({
         harness: "claude-code",
@@ -471,8 +482,8 @@ describe("the Autopilot card's store", () => {
     );
 
     await store.setSessionCap(null);
-    expect(fetcher).toHaveBeenLastCalledWith("/api/admin", {
-      method: "PUT",
+    expect(fetcher).toHaveBeenLastCalledWith("/api/v1/admin", {
+      method: "PATCH",
       body: JSON.stringify({ sessionCap: null }),
     });
     await vi.waitFor(() => expect(store.get().current!.sessionCap!.source).toBe("starpulse.toml"));
@@ -496,7 +507,7 @@ describe("the Autopilot card's store", () => {
 
     await Promise.all([store.setOn(false), store.setOn(true)]);
 
-    expect(fetcher.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1);
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);
   });
 });
 

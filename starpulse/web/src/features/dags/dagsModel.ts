@@ -39,7 +39,7 @@ export const dagData = (sky: Sky): DagData => ({
 
 /** Whether a job's last run has left the last 24 hours with none in flight: the list holds it no longer. */
 export const agedOut = (r: Row, now: number) =>
-  r.phase !== "running" && r.phase !== "queued" && now - (r.finishedAt || r.startedAt) > 86_400;
+  r.phase !== "running" && r.phase !== "queued" && now - (r.finishedOn || r.startedOn) > 86_400;
 
 export { runner };
 export const short = (n: string) => n.replace(/^[^/]+\//, "");
@@ -180,8 +180,8 @@ export function ties(data: DagData, name: string): Tie[] {
 
 /** How long a run took, so far while it is live: empty when the run has no start or no end to read. */
 export function runTook(x: JobRun, now: number) {
-  const end = x.live ? now : x.endedAt;
-  return x.startedAt === null || end === null ? "" : took(x.startedAt, end);
+  const end = x.live ? now : x.endedOn;
+  return x.startedOn === null || end === null ? "" : took(x.startedOn, end);
 }
 
 export function ago(now: number, t: number) {

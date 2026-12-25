@@ -39,5 +39,5 @@ export function tieTip(o: Orbiter, { sky, stateName, last }: Ctx & { last: (d: T
     return `cued by ${esc(a.event)}`;
   });
   for (const s of o.subs) rows.push(`writes the states of ${esc(s.flow)}`);
-  return `<div class="k">DAG tied to the Board · ${esc(tieStatus(d))}</div><div class="n">${esc(o.dag)}</div>${rows.join("<br>")}${d?.finishedAt ? `<div class="k">${esc(last(d))}</div>` : ""}`;
+  return `<div class="k">DAG tied to the Board · ${esc(tieStatus(d))}</div><div class="n">${esc(o.dag)}</div>${rows.join("<br>")}${d?.finishedOn ? `<div class="k">${esc(last(d))}</div>` : ""}`;
 }

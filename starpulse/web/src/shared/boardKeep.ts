@@ -1,4 +1,4 @@
-// How long each view keeps a Done card, as the server keeps it for every device (`board` of /api/admin). The server drops a Done card beyond the
+// How long each view keeps a Done card, as the server keeps it for every device (`board` of /api/v1/admin). The server drops a Done card beyond the
 // longest of the two and validates the hours (1 to 720); each view filters its own on the page. An open task is never filtered.
 export type KeepMode = "midnight" | "hours" | "off";
 export interface Keep {

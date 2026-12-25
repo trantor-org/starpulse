@@ -16,7 +16,7 @@ import {
 import { createPortal } from "react-dom";
 import { DAG_PREFS_KEY, NO_DAG_FILTERS, useFilters } from "../../shared/viewPrefs";
 import { DagModal } from "./DagModal";
-import { jobsDerived } from "../../api/jobs";
+import { jobsDerived } from "../../api/jobReads";
 import { IdleCells, Orb, RunCells, Strip } from "./DagParts";
 import { agedOut, captions, filterRows, panesOf, places, runner, short, type DagData, type Row } from "./dagsModel";
 import { ChoiceMenu } from "../../shared/ChoiceMenu";

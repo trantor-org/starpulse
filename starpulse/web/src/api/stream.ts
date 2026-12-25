@@ -29,7 +29,7 @@ import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
 import { dayBefore, KANBAN_READS, kanbanReads } from "./kanbanReads";
 import { one, type Ask } from "./v1";
-import { applyJobsChange, followJobs, READ_TIMEOUT_MS, readJobs, type JobsRead } from "./jobs";
+import { applyJobsChange, followJobs, READ_TIMEOUT_MS, readJobs, type JobsRead } from "./jobReads";
 import { GRACE_MS, LOST_MS, retryWait } from "./retry";
 import { keep } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
@@ -499,9 +499,9 @@ function takeEarlyRead(): EarlyRead | undefined {
 
 /**
  * One read of the board (the reads of the view shown; the Star Map's holds the open Tasks' machine rows alone, so `wantRows`
- * reads the machines' whole ones and `wantCounts` how many each holds), the jobs of GET /api/jobs for the Star Map's view or once `wantJobs` asked,
+ * reads the machines' whole ones and `wantCounts` how many each holds), the jobs of GET /api/v1/jobs for the Star Map's view or once `wantJobs` asked,
  * and, until the board is read, the health stream (`watch`), which the view's one stream (v1's on the Kanban) then replaces: the health, the
- * Task changes from the position the read answered and on the Kanban the sessions, beside the job runs' stream of GET /api/jobs. The health
+ * Task changes from the position the read answered and on the Kanban the sessions, beside the job runs' stream of GET /api/v1/jobs. The health
  * says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
  * is. Any of them ending ends the connection: the page reads again at once, then after 250 ms, 500 ms and so on up to RETRY_CAP_MS, and
  * a position the server no longer holds (a 410) is read again at once. A page holds what it drew through the drop; its link says so,

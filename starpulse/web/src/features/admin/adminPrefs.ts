@@ -1,4 +1,4 @@
-// The Admin view's display choices, which the server keeps for every device (`prefs` of /api/admin). Font size is one scale that
+// The Admin view's display choices, which the server keeps for every device (`prefs` of /api/v1/admin). Font size is one scale that
 // every CSS font size multiplies through `--fs` and the renderer applies to its canvas labels; Motion, Opens on, Kanban cards and Clock
 // follow it.
 import { apiFetch } from "../../api/apiFetch";

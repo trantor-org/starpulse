@@ -23,14 +23,14 @@ const watch = (post: () => Promise<Response>) => {
 };
 
 describe("the health stream", () => {
-  it("is one GET /api/health for its event stream, handing over each health the server sends", async () => {
+  it("is one GET /api/v1/health for its event stream, handing over each health the server sends", async () => {
     const post = vi.fn(async () => sse(HEALTH, { ...HEALTH, restarting: true }));
     const { seen, ended } = watch(post);
 
     await ended;
 
     expect(post).toHaveBeenCalledWith(
-      "/api/health",
+      "/api/v1/health",
       expect.objectContaining({ headers: { accept: "text/event-stream" } }),
     );
     expect(seen.map((h) => h.restarting)).toEqual([false, true]);

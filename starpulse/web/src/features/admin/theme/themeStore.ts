@@ -1,4 +1,4 @@
-// The theme every device draws: a color pack and a background, each built in or imported, kept by the server (`theme` of /api/admin).
+// The theme every device draws: a color pack and a background, each built in or imported, kept by the server (`theme` of /api/v1/admin).
 // Every change rebuilds the tokens and hands them to `apply`, which redraws the page in them.
 import { apiFetch } from "../../../api/apiFetch";
 import { readSettings, writeSettings, type Saved, type Settings } from "../adminSettings";

@@ -32,7 +32,7 @@ const snap = (
   now: number,
   tasks: RawTask[],
   machineTasks: RawTask[],
-  finishedAt = "2026-09-30T20:00:00Z",
+  finishedOn = "2026-09-30T20:00:00Z",
 ): Snapshot => ({
   graphs: ["board", "in-progress", "triaging-cr-reviews", "auditing-docs", "runs"],
   flows: [
@@ -71,8 +71,8 @@ const snap = (
       name: "board-scheduler",
       status: "succeeded",
       runId: "r",
-      startedAt: "",
-      finishedAt,
+      startedOn: "",
+      finishedOn,
       schedule: [],
       rerun: null,
       startUrl: "",

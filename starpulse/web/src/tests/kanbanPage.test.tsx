@@ -107,21 +107,21 @@ const phaseRow = (machine: string, state: string) => ({
 /** The reads of a board whose working state runs the In Progress machine, whose build phase runs the build machine. */
 const phased = (cards: ReturnType<typeof summary>[]) => ({
   ...served(cards),
-  "/api/machines/board": record("board", [...LIFECYCLE_ROLES.lanes!, "done"], {
+  "/api/v1/machines/board": record("board", [...LIFECYCLE_ROLES.lanes!, "done"], {
     children: [{ machine: "in-progress", state: "in_progress" }],
   }),
-  "/api/machines/in-progress": record("in-progress", ["build", "deliver"], {
+  "/api/v1/machines/in-progress": record("in-progress", ["build", "deliver"], {
     children: [
       { machine: "build", state: "build", skill: "tdd" },
       { machine: "review-fix", state: "deliver" },
     ],
     parents: [{ machine: "board", state: "in_progress" }],
   }),
-  "/api/machines/review-fix": record("review-fix", ["start"], {
+  "/api/v1/machines/review-fix": record("review-fix", ["start"], {
     children: [{ machine: "review-triage", state: "start" }],
   }),
-  "/api/machines/review-triage": record("review-triage", ["replies_posted"]),
-  "/api/machines/build": record("build", ["worktree_ready", "red_proven", "green"], {
+  "/api/v1/machines/review-triage": record("review-triage", ["replies_posted"]),
+  "/api/v1/machines/build": record("build", ["worktree_ready", "red_proven", "green"], {
     parents: [{ machine: "in-progress", state: "build", skill: "tdd" }],
   }),
   "/api/sessions": { position: 7, items: [session("idle", AT - 600)] },
@@ -163,9 +163,9 @@ const served = (
   },
   "/api/tasks?limit=250": page(cards),
   "/api/tasks?completeTime=&limit=250": page(done),
-  "/api/machines/board": record("board", [...LIFECYCLE_ROLES.lanes!, "done"]),
-  "/api/machines/harness": record("harness", ["running"]),
-  "/api/machines/ci": record("ci", ["running", "passing"], { source: "GitHub" }),
+  "/api/v1/machines/board": record("board", [...LIFECYCLE_ROLES.lanes!, "done"]),
+  "/api/v1/machines/harness": record("harness", ["running"]),
+  "/api/v1/machines/ci": record("ci", ["running", "passing"], { source: "GitHub" }),
   "/api/milestones?ids=m-1&limit=250": {
     items: [{ id: "01a2", key: "m-1", done: 3, total: cards.length + 3 }],
     total: 1,
@@ -210,27 +210,27 @@ function server(reads: Record<string, unknown>) {
     vi.fn(async (url: string) => {
       asked.push(url);
       const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
-      if (url === "/api/health") return health.response;
+      if (url === "/api/v1/health") return health.response;
       if (url === "/api/v1/stream?from=7&sessions=true") return one.response;
       const v1 = v1Read(url, reads);
       if (v1) return answer(v1);
       // every definition `reads` holds, as the one list answers them
       if (url === "/api/v1/machines?view=FULL&pageSize=25")
         return answer({
-          machines: Object.keys(reads).flatMap((path) => (/^\/api\/machines\/[\w-]+$/.test(path) ? [reads[path]] : [])),
+          machines: Object.keys(reads).flatMap((path) =>
+            /^\/api\/v1\/machines\/[\w-]+$/.test(path) ? [reads[path]] : [],
+          ),
           nextPageToken: "",
         });
       // the status rows of a listed Done task, which no test here gives one
-      if (/^\/api\/machines\/\w+\/rows\?task=/.test(url)) return answer({ position: 7, items: [] });
+      if (/^\/api\/v1\/machines\/\w+\/rows\?pageSize=500&filter=taskId/.test(url))
+        return answer({ position: 7, rows: [], nextPageToken: "" });
       // PROJ-4's phase machine is one no step of its leads to, so its row places no phase
-      if (url === "/api/machines/-/rows?open=true")
+      if (url === "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue")
         return answer({
           position: 7,
-          items: [
-            ciRow,
-            ...phaseRows,
-            { ...phaseRow("review-triage", "replies_posted"), id: "PROJ-4", task: "PROJ-4" },
-          ],
+          rows: [ciRow, ...phaseRows, { ...phaseRow("review-triage", "replies_posted"), id: "PROJ-4", task: "PROJ-4" }],
+          nextPageToken: "",
         });
       if (url === "/api/v1/tasks/PROJ-1/rows?pageSize=250")
         return answer({

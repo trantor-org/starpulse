@@ -5,8 +5,6 @@ import type {
   GraphMachine,
   MachineRecord,
   MachinesV1,
-  MachineRowPage,
-  MachineTaskPage,
   MilestoneV1,
   OutlineRow,
   SessionV1,
@@ -21,6 +19,7 @@ import {
   cardOfV1,
   holdMilestones,
   listed,
+  listedRows,
   milestoneKey,
   milestonesUrl,
   need,
@@ -32,7 +31,7 @@ import {
 /** The paths the Kanban reads, each as the OpenAPI document names it (`src/tests/templateReads.test.ts`). */
 export const KANBAN_READS = {
   board: "/api/v1/board",
-  health: "/api/health",
+  health: "/api/v1/health",
   tasks: "/api/v1/tasks",
   task: "/api/v1/tasks/{id}",
   taskRows: "/api/v1/tasks/{id}/rows",
@@ -40,8 +39,8 @@ export const KANBAN_READS = {
   taskRecord: "/api/v1/tasks/{id}/record",
   milestones: "/api/v1/milestones",
   machines: "/api/v1/machines",
-  machine: "/api/machines/{name}",
-  rows: "/api/machines/{name}/rows",
+  machine: "/api/v1/machines/{name}",
+  rows: "/api/v1/machines/{name}/rows",
   sessions: "/api/v1/sessions",
   stream: "/api/v1/stream",
 } as const;
@@ -50,6 +49,8 @@ export const KANBAN_READS = {
 const DAY = 86_400;
 /** The status-line machines of a board whose config declares no Kanban View. */
 const STATUS_MACHINES = ["harness", "ci"];
+/** The most Tasks one rows read names: a request line holds only so many. */
+const NAMED = 100;
 
 /** The instant the day's finished and archived Tasks are read from, at `now` seconds. */
 export const dayBefore = (now: number) => new Date((now - DAY) * 1000).toISOString();
@@ -246,20 +247,18 @@ export function kanbanReads(ask: Ask) {
   /** The status machines' rows of the Tasks `ids`, read by name. */
   async function named(ids: string[]): Promise<GqlRow[]> {
     // a request line holds only so many ids
-    const queries = Array.from({ length: Math.ceil(ids.length / PAGE_SIZE) }, (_, i) =>
+    const filters = Array.from({ length: Math.ceil(ids.length / NAMED) }, (_, i) =>
       ids
-        .slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE)
-        .map((id) => `task=${encodeURIComponent(id)}`)
-        .join("&"),
+        .slice(i * NAMED, (i + 1) * NAMED)
+        .map((id) => `taskId=${id}`)
+        .join(" OR "),
     );
-    const pages = await Promise.all(
+    const reads = await Promise.all(
       status
         .filter((n) => drawn.has(n))
-        .flatMap((name) =>
-          queries.map((query) => need<MachineTaskPage>(ask, `${one(KANBAN_READS.rows, name)}?${query}`)),
-        ),
+        .flatMap((name) => filters.map((filter) => listedRows(ask, one(KANBAN_READS.rows, name), filter))),
     );
-    return pages.flatMap((page) => page.items as GqlRow[]);
+    return reads.flatMap((read) => read.items);
   }
 
   /**
@@ -269,14 +268,16 @@ export function kanbanReads(ask: Ask) {
    */
   async function rows(ids: Set<string>, working: Set<string>, done: string[]): Promise<GqlRow[]> {
     const [open, finished] = await Promise.all([
-      need<MachineRowPage>(ask, `${one(KANBAN_READS.rows, "-")}?open=true`),
+      listedRows(ask, one(KANBAN_READS.rows, "-"), "open=true"),
       named(done),
     ]);
-    const read = open.items as unknown as GqlRow[];
-    const found = [...read.filter((r) => status.includes(r.machine) && ids.has(r.id)), ...finished].filter(
+    const found = [...open.items.filter((r) => status.includes(r.machine) && ids.has(r.id)), ...finished].filter(
       (r) => (r.steps ?? 0) > 0,
     );
-    return [...found.map((r) => ({ ...r, trail: [] })), ...(await phaseRows(read.filter((r) => working.has(r.id))))];
+    return [
+      ...found.map((r) => ({ ...r, trail: [] })),
+      ...(await phaseRows(open.items.filter((r) => working.has(r.id)))),
+    ];
   }
 
   /**

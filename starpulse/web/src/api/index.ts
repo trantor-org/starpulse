@@ -1,14 +1,13 @@
 // The wire types are generated (types.gen.ts) and the page's own models are in pageModels.ts; this file names what the page derives from them.
 import type {
   LedgerPlace,
-  DagBody,
   FlowSnapshot as WireFlow,
   RawTask as WireAgent,
   Snapshot as WireSnapshot,
   Step,
   Worked,
 } from "./types.gen";
-import type { SessionV1, TiedJob } from "./types.gen";
+import type { JobBodyV1, SessionV1, TiedJobV1 as TiedJob } from "./types.gen";
 import type {
   GraphMachine as WireMachine,
   BoardLevel,
@@ -22,13 +21,26 @@ import type {
 
 export * from "./types.gen";
 export * from "./pageModels";
+// The jobs as `/api/v1` answers them: a name declared here wins over the same one in `types.gen`.
+export type {
+  JobBodyV1 as JobBody,
+  JobItemV1 as JobItem,
+  JobRowV1 as JobRow,
+  JobRunV1 as JobRun,
+  JobsChangeV1 as JobsChange,
+  TiedJobV1 as TiedJob,
+} from "./types.gen";
 
 /** The Kanban's derived values, which the page works out from the tasks it holds (`features/kanban/kanbanDerived`). */
 export type KanbanDerived = Pick<KanbanModel, "stacks" | "holds" | "holders" | "outline" | "options" | "cross">;
 /** The closed set of statuses a run or a step reports. */
 export type RunStatus = Step["status"];
 export type DagStep = Step;
-export type Dag = DagBody;
+/** A job as the map draws it: what the server says of it, without what only its row or its one-job read adds. */
+export type Dag = Omit<
+  JobBodyV1,
+  "phase" | "note" | "stepStatus" | "step" | "runStartedOn" | "runCount" | "failureShare" | "runs" | "p95Seconds"
+>;
 
 /** One step of a machine task's trail as the page reads it; `id` names a third-party machine's subject. */
 export interface TrailStep {
@@ -61,7 +73,7 @@ export type GraphMachine = WireMachine & Ledgered;
 /** A flow as the page holds it: its agents' trails decoded, its `names` the table they were interned in. */
 export type FlowSnapshot = With<With<WireFlow, "agents", RawTask[]>, "machine", WireFlow["machine"] & Ledgered>;
 /** The sky as the page draws it; `jobsRead` is false while the page has not asked for the jobs, so an empty list of them is not yet an answer. */
-export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]> & {
+export type Snapshot = With<With<WireSnapshot, "flows", FlowSnapshot[]>, "dags", Dag[]> & {
   jobsRead?: boolean;
   jobs?: JobsModel | null;
   layout?: BoardLevel[];

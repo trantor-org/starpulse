@@ -355,7 +355,7 @@ export interface Move {
   from: string | null;
 }
 
-const finished = (d: TiedJob) => (d.finishedAt ? Date.parse(d.finishedAt) / 1000 : NaN);
+const finished = (d: TiedJob) => (d.finishedOn ? Date.parse(d.finishedOn) / 1000 : NaN);
 
 /**
  * The moves the page plays, on the page's clock: only a step taken while the page is open, played when the stream delivers it, and a

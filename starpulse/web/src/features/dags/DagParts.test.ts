@@ -59,7 +59,7 @@ describe("row cells", () => {
       .replace(/<[^>]+>/g, "|")
       .replace(/\|+/g, "|");
   it("gives a running row its elapsed time, then steps done and running", () => {
-    const r = row({ phase: "running", startedAt: 1000, steps: { a: "succeeded", b: "running", c: "not_started" } });
+    const r = row({ phase: "running", startedOn: 1000, steps: { a: "succeeded", b: "running", c: "not_started" } });
     expect(text(createElement(RunCells, { r, now: 1060 }))).toBe("|1m 0s|1/3 done| · 1 running|");
   });
   it("gives a queued row a waiting elapsed cell and a queued progress cell", () => {
@@ -69,7 +69,7 @@ describe("row cells", () => {
   });
   it("gives an Idle row its last result, when it ended, and its runs and failure share over 24h", () => {
     const facts = { runCount: 12, failureShare: 0.25 } as Row["facts"];
-    const out = text(createElement(IdleCells, { r: row({ phase: "ok", finishedAt: 1000, facts }), now: 4000 }));
+    const out = text(createElement(IdleCells, { r: row({ phase: "ok", finishedOn: 1000, facts }), now: 4000 }));
     expect(out).toContain("50m ago");
     expect(out).toContain("12");
     expect(out).toContain("25% fail");

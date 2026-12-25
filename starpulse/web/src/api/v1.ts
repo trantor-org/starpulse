@@ -1,6 +1,6 @@
 // The `/api/v1` answers as the page holds them. v1 names a task and a milestone by UUID; the page names both by key.
 import type { DependencyV1, TaskSummaryV1 } from ".";
-import type { GqlTask } from "./stream";
+import type { GqlRow, GqlTask } from "./stream";
 
 /** The most a page of a v1 list holds. */
 export const PAGE_SIZE = 250;
@@ -25,6 +25,17 @@ export async function listed<T>(ask: Ask, url: string, field: string) {
     token = page.nextPageToken;
   }
   return { position: first.position, items };
+}
+
+/** The most rows a page of the v1 rows read holds. */
+const ROWS_PAGE = 500;
+
+/** Every row the v1 rows read at `path` keeps under `filter`, over all its pages, and its stream position; throws when a page is refused. */
+export async function listedRows(ask: Ask, path: string, filter: string) {
+  const url = `${path}?pageSize=${ROWS_PAGE}&filter=${encodeURIComponent(filter)}`;
+  const { position, items } = await listed<GqlRow>(ask, url, "rows");
+  // v1 names a Task by UUID: the page names it by key, which is the row's id
+  return { position, items: items.map((row) => ({ ...row, task: row.id })) };
 }
 
 /** `path` with its `{id}` or `{name}` as `key`. */

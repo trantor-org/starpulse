@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GRACE_MS, LOST_MS, QUIET_MS, RETRY_CAP_MS } from "./retry";
-import { READ_TIMEOUT_MS } from "./jobs";
+import { READ_TIMEOUT_MS } from "./jobReads";
 import { openStream } from "./stream";
 import type { Snapshot } from ".";
 import { jobsData } from "../tests/jobsFixtures";
@@ -75,7 +75,9 @@ const READ = {
     error: null,
   },
 };
-const JOBS_READ = "/api/jobs?limit=500";
+const JOBS_READ = "/api/v1/jobs?pageSize=250";
+/** The read of the open tasks' rows on every machine. */
+const OPEN = "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue";
 /** The In Progress level of `PHASED`, worked out from its machines, its cards and TASK-1's rows. */
 const LEVEL = {
   layout: [{ name: "in-progress", edges: [] }],
@@ -90,7 +92,7 @@ const LEVEL = {
     { id: "TASK-2", phase: "build", round: null, lenses: null },
   ],
 };
-const JOBS = { position: 3, items: [], total: 0, error: null, domains: [], cues: [], pools: [] };
+const JOBS = { position: 3, jobs: [], nextPageToken: "", totalSize: 0, error: null, domains: [], cues: [], pools: [] };
 /** A task's row on the build machine with a trail longer than the five steps a streamed row keeps. */
 const ROWS = [
   {
@@ -228,30 +230,26 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   if (path === "/api/v1/machines")
     return Response.json({ machines: board.machines.map((m) => definition(m.name)), nextPageToken: "" });
   const stored = (tasks.machineTasks ?? []) as { machine: string; task?: string }[];
-  if (path === "/api/v1/machines/-/rows") {
-    const named = [...new URLSearchParams(query).get("filter")!.matchAll(/machine = "([^"]+)"/g)].map((m) => m[1]);
-    const rows = stored
-      .filter((r) => named.includes(r.machine))
-      .map(({ task: _task, ...r }) => ({ ...r, taskId: null }));
-    return Response.json({ position: 7, rows, nextPageToken: "", totalSize: rows.length });
-  }
   if (path === "/api/v1/machineRowCounts") {
     const counts = stored.map((r) => ({ machine: r.machine, state: "s2", count: 1 }));
     return Response.json({ position: 7, counts, nextPageToken: "" });
   }
-  const [, name, rows] = /^\/api\/machines\/([^/]+)(\/rows)?$/.exec(path) ?? [];
-  // as the server answers: `open=true` leaves a Done task out, `task=` keeps the tasks named alone
-  const named = new URLSearchParams(query).getAll("task");
+  const [, name, rows] = /^\/api\/v1\/machines\/([^/]+)(\/rows)?$/.exec(path) ?? [];
+  // as the server answers: `machine =` keeps the machines named, `taskId=` the tasks named, `open=true` no Done task
+  const filter = new URLSearchParams(query).get("filter") ?? "";
+  const machines = [...filter.matchAll(/machine = "([^"]+)"/g)].map((m) => m[1]);
+  const named = [...filter.matchAll(/taskId=([^ ]+)/g)].map((m) => m[1]);
   const asked = (r: { task?: string }) =>
-    query === "open=true"
+    filter === "open=true"
       ? tasks.items.some((t) => t.id === r.task && t.state !== (board.roles as { done?: string }).done)
       : !named.length || named.includes(r.task!);
-  if (rows)
-    return page(
-      ((tasks.machineTasks ?? []) as { machine: string; task?: string }[]).filter(
-        (r) => (name === "-" || r.machine === name) && asked(r),
-      ),
-    );
+  if (rows) {
+    const found = stored
+      .filter((r) => (name === "-" || r.machine === name) && (!machines.length || machines.includes(r.machine)))
+      .filter(asked)
+      .map(({ task: _task, ...r }) => ({ ...r, taskId: null }));
+    return Response.json({ position: 7, rows: found, nextPageToken: "", totalSize: found.length });
+  }
   if (name) {
     const found = definition(name);
     return found ? Response.json(found) : new Response("{}", { status: 404 });
@@ -291,9 +289,9 @@ function server(read: typeof READ = READ) {
     // a view's document holds its query and its subscription both: the operation it names says which one runs
     const events = url.startsWith("/api/stream?") || url.startsWith("/api/v1/stream?");
     if (events) versioned = url.startsWith("/api/v1/");
-    const jobsEvents = url.startsWith("/api/jobs?from=");
+    const jobsEvents = url.startsWith("/api/v1/jobs?from=");
     const field =
-      url === "/api/health"
+      url === "/api/v1/health"
         ? "health"
         : jobsEvents
           ? "jobs"
@@ -405,7 +403,7 @@ describe("openStream", () => {
 
   it.each([
     ["kanban", ["/api/v1/stream?from=7&sessions=true"]],
-    ["star-map", ["/api/stream?from=7", "/api/jobs?from=3"]],
+    ["star-map", ["/api/stream?from=7", "/api/v1/jobs?from=3"]],
   ] as const)(
     "holds open on the %s only %j once the Board is drawn, so a second tab has connections left to read with",
     async (view, held) => {
@@ -608,7 +606,9 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([s.seen.filter((q) => q === "read").length, lanes(skies.at(-1)!)]).toEqual([reads, ["TASK-1:ready"]]);
+    // a head read under another spelling of the rows URL would be read a second time
+    const asked = ["read", OPEN].map((url) => s.seen.filter((q) => q === url).length);
+    expect([asked, lanes(skies.at(-1)!)]).toEqual([[reads, reads], ["TASK-1:ready"]]);
     stream.close();
     vi.unstubAllGlobals();
   });
@@ -817,7 +817,7 @@ describe("openStream", () => {
   it("drops the connection when a rows read is refused, rather than leaving the status lines blank", async () => {
     const s = server({ ...READ, board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "harness" }] } });
     const post = async (url: string, init?: RequestInit) =>
-      url.startsWith("/api/machines/-/rows") ? new Response("{}", { status: 404 }) : s.post(url, init);
+      url.startsWith("/api/v1/machines/-/rows") ? new Response("{}", { status: 404 }) : s.post(url, init);
     const skies: Snapshot[] = [];
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
@@ -855,7 +855,7 @@ describe("openStream", () => {
         .agents.map((a) => a.id)
         .sort();
     expect([s.seen.filter((q) => q.includes("/rows")), drawn("harness"), drawn("build")]).toEqual([
-      ["/api/machines/-/rows?open=true"],
+      [OPEN],
       [...working, "TASK-4"],
       working,
     ]);
@@ -879,7 +879,7 @@ describe("openStream", () => {
 
     const harness = skies.at(-1)!.flows.find((f) => f.name === "harness")!.agents;
     expect([s.seen.filter((q) => q.includes("/rows")), harness.map((a) => a.id).sort()]).toEqual([
-      ["/api/machines/-/rows?open=true", "/api/machines/harness/rows?task=TASK-2"],
+      [OPEN, "/api/v1/machines/harness/rows?pageSize=500&filter=taskId%3DTASK-2"],
       ["TASK-1", "TASK-2"],
     ]);
     stream.close();
@@ -905,7 +905,7 @@ describe("openStream", () => {
     let answer = () => {};
     const gate = new Promise<void>((go) => (answer = go));
     const post = async (url: string, init?: RequestInit) => {
-      if (url.startsWith("/api/machines/-/rows")) await gate;
+      if (url.startsWith("/api/v1/machines/-/rows")) await gate;
       return s.post(url, init);
     };
     const skies: Snapshot[] = [];
@@ -1177,7 +1177,7 @@ describe("openStream", () => {
       const { s, last, stream } = await open(PHASED);
       s.push("health", HEALTH);
       await settle();
-      const reads = () => ["in-progress", "qa"].map((m) => s.seen.filter((q) => q === `/api/machines/${m}`).length);
+      const reads = () => ["in-progress", "qa"].map((m) => s.seen.filter((q) => q === `/api/v1/machines/${m}`).length);
       const before = reads();
       expect(last().suns).toEqual({ skills: {}, steps: {} });
 
@@ -1317,10 +1317,7 @@ describe("openStream", () => {
       const { s, last, stream } = await open(RAN);
       s.push("health", HEALTH);
       await settle();
-      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q))]).toEqual([
-        ["TASK-1"],
-        ["/api/machines/-/rows?open=true"],
-      ]);
+      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q))]).toEqual([["TASK-1"], [OPEN]]);
 
       stream.wantRows(["build", "harness"]);
       stream.wantRows(["build"]);
@@ -1373,7 +1370,7 @@ describe("openStream", () => {
       stream.wantCounts();
       await settle();
 
-      expect(s.seen.filter((q) => ROWS_READ.test(q) && q.startsWith("/api/v1/"))).toEqual([]);
+      expect(s.seen.filter((q) => ROWS_READ.test(q) && q.startsWith("/api/v1/") && q !== OPEN)).toEqual([]);
       stream.close();
     });
 
@@ -1419,7 +1416,7 @@ describe("openStream", () => {
       });
       await settle();
 
-      expect(s.seen).toEqual(expect.arrayContaining(["read", "/api/machines/-/rows?open=true", TRACE]));
+      expect(s.seen).toEqual(expect.arrayContaining(["read", OPEN, TRACE]));
       stream.close();
     });
 

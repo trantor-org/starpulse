@@ -1,4 +1,4 @@
-// A page load sends one `GET /api/admin`: the boot reads it for the stores, and the first card that needs a part of it takes that read.
+// A page load sends one `GET /api/v1/admin`: the boot reads it for the stores, and the first card that needs a part of it takes that read.
 let held: Promise<unknown> | null = null;
 
 /** Keeps the boot's read of the settings, and hands it back to be followed. */

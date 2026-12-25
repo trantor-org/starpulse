@@ -25,8 +25,8 @@ const dagData: DagData = jobsData({
       name: "runs/pr-watch",
       status: "succeeded",
       runId: "",
-      startedAt: "",
-      finishedAt: "1970-01-01T00:01:00Z",
+      startedOn: "",
+      finishedOn: "1970-01-01T00:01:00Z",
       schedule: [],
       rerun: null,
       startUrl: "",
@@ -37,8 +37,8 @@ const dagData: DagData = jobsData({
       name: "runs/sweep",
       status: "not_started",
       runId: "",
-      startedAt: "",
-      finishedAt: "",
+      startedOn: "",
+      finishedOn: "",
       schedule: [],
       rerun: null,
       startUrl: "",
@@ -73,7 +73,7 @@ beforeEach(async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) =>
-      url === "/api/health" ? new Promise<Response>(() => {}) : new Response("{}", { status: 200 }),
+      url === "/api/v1/health" ? new Promise<Response>(() => {}) : new Response("{}", { status: 200 }),
     ),
   );
   localStorage.clear();

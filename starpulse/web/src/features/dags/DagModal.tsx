@@ -2,7 +2,7 @@
 // declared rerun safety, the full step chart, each step's history, this or the last run, the pool's queue slots, every Board tie with its note, and the links to its runner (its start page, and its newest run) in the footer.
 import { useEffect, useState, type CSSProperties } from "react";
 import type { JobBody, RunStatus } from "../../api";
-import { readJob } from "../../api/jobs";
+import { readJob } from "../../api/jobReads";
 import { chartBox, lastLine, Orb, StepHistory, Strip, TieChip } from "./DagParts";
 import { ago, rerunLine, runTook, took, runner, short, ties, type DagData, type Row } from "./dagsModel";
 
@@ -133,8 +133,8 @@ export function DagModal({ data, r, now, close }: { data: DagData; r: Row; now: 
               <tr>
                 <td>started</td>
                 <td>
-                  {r.startedAt
-                    ? `${new Date(r.startedAt * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} (${ago(now, r.startedAt)})`
+                  {r.startedOn
+                    ? `${new Date(r.startedOn * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} (${ago(now, r.startedOn)})`
                     : "—"}
                 </td>
               </tr>

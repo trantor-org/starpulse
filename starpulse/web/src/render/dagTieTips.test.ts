@@ -7,8 +7,8 @@ const dag = (name: string, status: Dag["status"]): Dag => ({
   name,
   status,
   runId: "r",
-  startedAt: "",
-  finishedAt: "",
+  startedOn: "",
+  finishedOn: "",
   schedule: [],
   rerun: null,
   startUrl: "",
@@ -16,7 +16,7 @@ const dag = (name: string, status: Dag["status"]): Dag => ({
 });
 const sky = {
   dagBy: {
-    "temporal/main-follow": { ...dag("temporal/main-follow", "running"), finishedAt: "2026-10-07T16:12:00Z" },
+    "temporal/main-follow": { ...dag("temporal/main-follow", "running"), finishedOn: "2026-10-07T16:12:00Z" },
     "temporal/apply-on-merge": dag("temporal/apply-on-merge", "failed"),
     "temporal/backlog-sweep": dag("temporal/backlog-sweep", "succeeded"),
   },

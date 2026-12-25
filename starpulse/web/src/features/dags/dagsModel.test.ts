@@ -31,8 +31,8 @@ const dag = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => (
   name,
   status,
   runId: "",
-  startedAt: "",
-  finishedAt: "",
+  startedOn: "",
+  finishedOn: "",
   schedule: [],
   rerun: null,
   startUrl: "",
@@ -54,22 +54,22 @@ const board: Machine = {
 const data: DagData = jobsData({
   now: 1000,
   dags: [
-    dag("runs/pr-watch", "succeeded", { finishedAt: "1970-01-01T00:10:00Z", startedAt: "1970-01-01T00:09:00Z" }),
+    dag("runs/pr-watch", "succeeded", { finishedOn: "1970-01-01T00:10:00Z", startedOn: "1970-01-01T00:09:00Z" }),
     dag("runs/triage", "failed", {
       steps: [step("scan"), step("fix", ["scan"], "failed")],
-      finishedAt: "1970-01-01T00:12:00Z",
+      finishedOn: "1970-01-01T00:12:00Z",
     }),
     dag("runs/reaper", "not_started"),
     dag("runs/backup", "queued"),
     dag("runs/deploy", "succeeded", {
-      finishedAt: "1970-01-01T00:11:00Z",
+      finishedOn: "1970-01-01T00:11:00Z",
       active: [
         {
           runId: "r1",
           status: "running",
-          startedAt: "1970-01-01T00:15:00Z",
+          startedOn: "1970-01-01T00:15:00Z",
           step: "b",
-          stepStartedAt: "",
+          stepStartedOn: "",
           steps: { a: "succeeded", b: "running" },
         },
       ],
@@ -364,15 +364,15 @@ describe("how long a run took", () => {
     line: "",
     url: "",
     live: false,
-    startedAt: 100,
-    endedAt: 280,
+    startedOn: 100,
+    endedOn: 280,
     ...over,
   });
 
   it("is its start to its end, or to now while it is live, and empty for a run with no start or end to read", () => {
     expect(runTook(run({}), 9999)).toBe("3m 0s");
-    expect(runTook(run({ live: true, endedAt: null }), 400)).toBe("5m 0s");
-    expect(runTook(run({ startedAt: null }), 400)).toBe("");
-    expect(runTook(run({ endedAt: null }), 400)).toBe("");
+    expect(runTook(run({ live: true, endedOn: null }), 400)).toBe("5m 0s");
+    expect(runTook(run({ startedOn: null }), 400)).toBe("");
+    expect(runTook(run({ endedOn: null }), 400)).toBe("");
   });
 });

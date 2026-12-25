@@ -4,27 +4,31 @@ import { QuietHoursStore, type Window } from "./quietHours";
 
 const NIGHT: Window = { start: "22:00", end: "07:00", timezone: "America/Phoenix" };
 
-/** A server that keeps the window as `PUT /api/admin` does: a window or null, with an unreadable one refused. */
+/** A server that keeps the window as `PATCH /api/v1/admin` does: a window or null, with an unreadable one refused. */
 function server(opts: { window?: Window | null; status?: number } = {}) {
   let window = opts.window ?? null;
   const sent: unknown[] = [];
   const fetcher = vi.fn<typeof fetch>((_url, init) => {
     if (opts.status)
       return Promise.resolve(
-        new Response(JSON.stringify({ error: "this instance runs no scheduler" }), { status: opts.status }),
+        new Response(JSON.stringify({ error: { message: "this instance runs no scheduler" } }), {
+          status: opts.status,
+        }),
       );
-    if (init?.method === "PUT") {
+    if (init?.method === "PATCH") {
       const body = JSON.parse(String(init.body)) as { quietHours: Window | null };
       sent.push(body);
       if (body.quietHours && body.quietHours.start === body.quietHours.end) {
         return Promise.resolve(
-          new Response(JSON.stringify({ error: "quiet hours start and end must differ" }), { status: 400 }),
+          new Response(JSON.stringify({ error: { message: "quiet hours start and end must differ" } }), {
+            status: 400,
+          }),
         );
       }
       window = body.quietHours;
     }
     return Promise.resolve(
-      new Response(JSON.stringify({ enabled: true, quietHours: window, sampledAt: null, dimensions: [] })),
+      new Response(JSON.stringify({ enabled: true, quietHours: window, sampledOn: null, dimensions: [] })),
     );
   });
   return { fetcher, sent };
