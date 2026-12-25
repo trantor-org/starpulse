@@ -1,8 +1,8 @@
 """The `filter` string of `GET /api/v1/tasks` as a selection of Tasks.
 
 Fields: `state`, `assignee`, `source`, `milestoneId` (a UUID or key) take `=` and `!=`, and `id` (a UUID or key) `:`
-too; `labels` and `q` (text in a key, title or label) take `:`; `pull` takes `=`; `archived` takes `=` and `!=` of
-`true` or `false`; `completedOn` and `archivedOn` take `<`, `<=`, `>` and `>=`. A list keeps the Board's open Tasks and
+too; `labels` and `q` (text in a key, title or label) take `:`; `pull` takes `=`; `archived` and `ended` take `=` and
+`!=` of `true` or `false`; `completedOn` and `archivedOn` take `<`, `<=`, `>` and `>=`. A list keeps the Board's open Tasks and
 the Done ones it draws; `id =` reaches every Task named, archived and long done too, and `archived`, `completedOn` and
 `archivedOn` choose what is in reach, so each of the four joins by `OR` only with itself."""
 
@@ -28,6 +28,7 @@ _TAKES = {
     "q": (":",),
     "pull": ("=",),
     "archived": _EQUALS,
+    "ended": _EQUALS,
     "completedOn": _COMPARES,
     "archivedOn": _COMPARES,
 }
@@ -58,8 +59,8 @@ def _group(group: list[Term], feed: BoardFeed) -> list[Term]:
             raise ValueError(f"{field} takes {' or '.join(_TAKES[field])}")
         if field in _TIMES:
             out.append(Term(field, op, value.timestamp()))
-        elif field == "archived":
-            out.append(Term(field, "=", _flag(value) == (op == "=")))
+        elif field in ("archived", "ended"):
+            out.append(Term(field, "=", _flag(field, value) == (op == "=")))
         elif field == "q":
             out.append(Term(field, op, value.lower()))
         elif field == "pull":
@@ -73,9 +74,9 @@ def _group(group: list[Term], feed: BoardFeed) -> list[Term]:
     return out + [Term(field, "=", values) for field, values in listed.items()]
 
 
-def _flag(value: str) -> bool:
+def _flag(field: str, value: str) -> bool:
     if value.lower() not in ("true", "false"):
-        raise ValueError(f"archived takes true or false, not {value!r}")
+        raise ValueError(f"{field} takes true or false, not {value!r}")
     return value.lower() == "true"
 
 

@@ -765,13 +765,15 @@ const machinesOf = (items: ReadRow[]): KanbanTask["machines"] =>
     .filter((r) => r.machine !== "board")
     .map(({ active, ...row }) => ({ ...row, at: active ?? 0, trail: row.trail ?? [] }));
 
-/** The task's row on each machine but the board, from its rows read, or null as `fetchDetail` is. */
+/** The task's row on each machine but the board, none with a trail, or null as `fetchDetail` is. */
 export async function fetchRows(
   id: string,
   fetcher: typeof apiFetch = apiFetch,
 ): Promise<KanbanTask["machines"] | null> {
-  const read = await readJson<{ rows?: ReadRow[] }>(`${one(KANBAN_READS.taskRows, id)}?pageSize=${PAGE_SIZE}`, fetcher);
-  return read?.rows ? machinesOf(read.rows) : null;
+  const url = tasksUrl(one(KANBAN_READS.rows, "-"), [`taskId=${id}`]);
+  const read = await readJson<{ rows?: ReadRow[] }>(url, fetcher);
+  // this read answers a row of no steps for each machine the task never ran on
+  return read?.rows ? machinesOf(read.rows.filter((r) => r.steps)) : null;
 }
 
 /** Everything one open of a task draws, over `GET /api/v1/tasks/{id}/record`. */

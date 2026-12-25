@@ -5,13 +5,22 @@ import type { Snapshot } from "../api";
 import { laidOut } from "../tests/sceneFixtures";
 import { HudStore } from "./hud";
 
-const push = vi.hoisted(() => ({ snapshot: null as null | ((s: Snapshot) => void) }));
+const push = vi.hoisted(() => ({
+  snapshot: null as null | ((s: Snapshot) => void),
+  traced: [] as unknown[][],
+}));
 
 vi.mock("../api/pageStream", async (original) => ({
   ...(await original<typeof import("../api/pageStream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void }) => {
     push.snapshot = handlers.snapshot;
-    return { close: vi.fn(), wantJobs: vi.fn(), wantRows: vi.fn(), view: vi.fn(), wantTrace: vi.fn() };
+    return {
+      close: vi.fn(),
+      wantJobs: vi.fn(),
+      wantRows: vi.fn(),
+      view: vi.fn(),
+      wantTrace: (...asked: unknown[]) => void push.traced.push(asked),
+    };
   },
 }));
 vi.mock("./fonts", () => ({ loadFonts: () => Promise.resolve(), loadLateFonts: () => Promise.resolve() }));
@@ -80,13 +89,20 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     vi.setSystemTime(NOW * 1000);
     asked.length = 0;
     push.snapshot = null;
+    push.traced = [];
     document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
     vi.stubGlobal("devicePixelRatio", 1);
     vi.stubGlobal("innerWidth", 1000);
     vi.stubGlobal("innerHeight", 900);
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
       asked.push({ url, body: String(init?.body) });
-      throw new Error("the page reads no history");
+      if (!url.startsWith("/api/v1/machines/-/rows?")) throw new Error("the page reads no history");
+      // a machine the task never ran on answers a row of no steps
+      const rows = [
+        { machine: "build", id: "TASK-9", state: "merged", steps: 3, active: NOW - 90 },
+        { machine: "qa", id: "TASK-9", state: "queued", steps: 0, active: NOW - 90 },
+      ];
+      return Response.json({ position: 1, rows, nextPageToken: "" });
     });
   });
   afterEach(() => {
@@ -96,7 +112,8 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     document.body.innerHTML = "";
   });
 
-  it("lists nothing until its lane path is read, then lists it and lights the hop into the state, asking only for its machine rows", async () => {
+  it("lists nothing until its lane path is read, then lists it and lights the hop into the state, reading no other machine's trail", async () => {
+    const READ = "/api/v1/machines/-/rows?pageSize=250&filter=taskId%3DTASK-9";
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement,
       panel = document.getElementById("panel")!;
@@ -123,7 +140,9 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     push.snapshot!({ ...snap, lanePaths } as unknown as Snapshot);
     await vi.advanceTimersByTimeAsync(2000);
 
-    expect(asked.map((a) => a.url)).toEqual(["/api/v1/tasks/TASK-9/rows?pageSize=250"]);
+    expect(asked.map((a) => a.url)).toEqual([READ]);
+    expect(push.traced).toEqual([["TASK-9", "board"]]);
+    expect(panel.querySelector(".machines")!.textContent).toBe("build · merged");
     expect(panel.textContent).not.toContain("history unavailable");
     expect(panel.querySelector("#trace-slot")!.textContent).toContain("done");
     expect(lines.length).toBeGreaterThan(0);
@@ -147,7 +166,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(panel.querySelector("#trace-slot")!.textContent).toContain("review");
-    expect(asked.map((a) => a.url)).toEqual(["/api/v1/tasks/TASK-9/rows?pageSize=250"]);
+    expect(asked.map((a) => a.url)).toEqual([READ]);
     r.stop();
   });
 });

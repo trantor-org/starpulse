@@ -641,20 +641,19 @@ describe("a task's rows read over those the stream held", () => {
 });
 
 describe("a task's machine rows", () => {
-  it("are read from GET /api/v1/tasks/{id}/rows without the board's, each with its trail, and are null when that read fails", async () => {
+  it("are read from every machine's rows without trails, only those it ran on, and are null when that read fails", async () => {
     const asked: string[] = [];
-    const trail = [{ state: "s", event: "E", at: 1 }];
     const items = [
-      { machine: "board", state: "ready", trail },
-      { machine: "ci", state: "s", steps: 1, active: 1, trail },
+      { machine: "ci", state: "s", steps: 1, active: 1 },
+      { machine: "qa", state: "queued", steps: 0, active: 1 },
     ];
     const fetcher = async (url: string) => {
       asked.push(url);
       return new Response(JSON.stringify({ position: 1, rows: items, nextPageToken: "" }));
     };
 
-    expect(await fetchRows("TASK-1", fetcher)).toEqual([{ machine: "ci", state: "s", steps: 1, at: 1, trail }]);
-    expect(asked).toEqual(["/api/v1/tasks/TASK-1/rows?pageSize=250"]);
+    expect(await fetchRows("TASK-1", fetcher)).toEqual([{ machine: "ci", state: "s", steps: 1, at: 1, trail: [] }]);
+    expect(asked).toEqual(["/api/v1/machines/-/rows?pageSize=250&filter=taskId%3DTASK-1"]);
     expect(await fetchRows("TASK-1", async () => new Response("no", { status: 500 }))).toBeNull();
     expect(
       await fetchRows("TASK-1", async () => {

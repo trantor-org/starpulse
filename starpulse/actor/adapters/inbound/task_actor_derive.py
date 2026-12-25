@@ -537,7 +537,8 @@ class DeriveMixin:
         if (
             row.idle or answered
         ):  # an answered question, or the actor's own that a wait, finish or cleared merge replaces
-            changes = {"ask": None}
+            # its own ask owes no answer: left unmet, the criterion bars the next park
+            changes = {"ask": None} | ({start_criteria.WITHDRAW_ASK: True} if row.idle else {})
         if fact == "start_failed_board":
             event = {"id": self._deployed, "kind": "event", "subject": self._deployed}
             spent = start_criteria.spent(agent["start_criteria"])  # its start met these, or each blocks it again

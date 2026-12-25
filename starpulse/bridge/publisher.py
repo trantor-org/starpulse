@@ -121,18 +121,22 @@ class Publisher:
             )  # a signal sent once this returns reaches the listener: the server has the subscription
             self._subscribed += 1
 
-    def signal(self, subject: str, *, wait: bool = True) -> None:
+    def signal(self, subject: str, *, wait: bool = True, within_s: float | None = None) -> None:
         """Publish an empty core message on `subject` (outside any stream) to whoever listens.
 
         Without `wait` it is sent from the loop and a failure is logged, not raised: for a caller that must not stall on
-        the server."""
+        the server. One that waits but has only so long passes `within_s`."""
 
         async def send(_js: Any) -> None:
             await self._client.publish(subject)
             await self._client.flush(timeout=_TIMEOUT_S)
 
         if wait:
-            self.run(send)
+            give_up: concurrent.futures.Future[float] | None = None
+            if within_s is not None:
+                give_up = concurrent.futures.Future()
+                give_up.set_result(within_s)
+            self.run(send, give_up)
             return
 
         def failed(sent: concurrent.futures.Future[None]) -> None:

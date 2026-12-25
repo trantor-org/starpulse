@@ -171,12 +171,12 @@ describe("the Star Map's later reads", () => {
     r.stop();
   });
 
-  it("reads a task's whole trail when it is hovered", async () => {
+  it("asks for a task's Board row alone when it is hovered on the Board", async () => {
     const r = await open();
     expect(push.wantTrace).not.toHaveBeenCalled();
     r.spot({ kind: "task", id: "TASK-1", lane: "review" });
     await vi.advanceTimersByTimeAsync(100);
-    expect(push.wantTrace).toHaveBeenCalledWith("TASK-1");
+    expect(vi.mocked(push.wantTrace).mock.calls).toEqual([["TASK-1", "board"]]);
     r.stop();
   });
 
@@ -213,7 +213,7 @@ describe("the Star Map's later reads", () => {
     const pointer = { clientX: dot.x + cv.getBoundingClientRect().left, clientY: dot.y, bubbles: true };
     cv.dispatchEvent(new MouseEvent("mousemove", pointer));
     await vi.advanceTimersByTimeAsync(100);
-    expect(push.wantTrace).toHaveBeenCalledWith(id);
+    expect(push.wantTrace).toHaveBeenCalledWith(id, "board");
     return { cv, tip, pointer };
   }
 
@@ -349,16 +349,18 @@ describe("the Star Map's later reads", () => {
     vi.mocked(push.wantTrace).mockClear();
     push.handlers!.live(false);
     push.handlers!.snapshot(sky);
-    expect(push.wantTrace).toHaveBeenCalledWith("TASK-2");
+    expect(push.wantTrace).toHaveBeenCalledWith("TASK-2", "board");
     r.stop();
   });
 
-  it("reads a clicked task's rows and lists the machines it holds from them", async () => {
+  it("lists a clicked task's machines from their rows, read without trails", async () => {
     const r = await open();
     r.selectTask("TASK-1");
     await vi.advanceTimersByTimeAsync(100);
-    expect(push.wantTrace).toHaveBeenCalledWith("TASK-1");
-    expect(fetches.filter((u) => u.includes("/tasks/"))).toEqual(["/api/v1/tasks/TASK-1/rows?pageSize=250"]);
+    expect(push.wantTrace).toHaveBeenCalledWith("TASK-1", "board");
+    expect(fetches.filter((u) => u.includes("TASK-1"))).toEqual([
+      "/api/v1/machines/-/rows?pageSize=250&filter=taskId%3DTASK-1",
+    ]);
     expect(document.getElementById("panel")!.textContent).toContain("ci · passing");
     r.stop();
   });
@@ -400,6 +402,27 @@ describe("the Star Map's later reads", () => {
       },
     ],
   } as unknown as Snapshot;
+
+  it("asks for the level's machine row alone on a task hovered on the Board first", async () => {
+    const r = await open(ciSnap);
+    r.spot({ kind: "task", id: "TASK-1", lane: "review" });
+    await vi.advanceTimersByTimeAsync(100);
+    r.spot(null);
+    r.go([...BOARD, { kind: "state", id: "review" }]);
+    await vi.advanceTimersByTimeAsync(2500);
+    vi.mocked(push.wantTrace).mockClear();
+    const dot = (window as unknown as { flowProbe: () => { targets: { name: string; x: number; y: number }[] } })
+      .flowProbe()
+      .targets.find((t) => t.name === "TASK-1")!;
+    const cv = document.getElementById("c") as HTMLCanvasElement;
+    cv.dispatchEvent(
+      new MouseEvent("mousemove", { clientX: dot.x + cv.getBoundingClientRect().left, clientY: dot.y, bubbles: true }),
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    expect(vi.mocked(push.wantTrace).mock.calls).toEqual([["TASK-1", "ci"]]);
+    expect(document.getElementById("tip")!.textContent).toContain("1 step");
+    r.stop();
+  });
 
   it("lists a clicked machine task's steps, and is not drawn again by a later snapshot once the map has moved to another level", async () => {
     const r = await open(ciSnap);

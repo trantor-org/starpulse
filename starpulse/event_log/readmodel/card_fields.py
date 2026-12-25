@@ -7,9 +7,9 @@ from typing import Any
 import _starpulse_events
 from sqlalchemy import Connection, bindparam, update
 
-from starpulse.event_log.readmodel.machine_fold import Machines
 from starpulse.event_log.readmodel.tables import tasks
 from starpulse.machine_engine.model.state_roles import StateRoles
+lazy from starpulse.event_log.readmodel.machine_fold import Machines  # it imports pydantic
 
 #: The `tasks` columns a fold neither reads nor writes: derived.
 STORED = ("phase_id", "substate_id", "skill_id", "prs")

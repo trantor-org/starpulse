@@ -92,5 +92,7 @@ class QueriesMixin:
         self: TaskActor, name: str, woken: frozenset[str] = WOKE, passed: frozenset[str] = frozenset({_STOPPED})
     ) -> bool:
         # a stop apart, as `follow_holder_idle` reads it: a reply exported mid-turn stops too, and a real end settles
+        # the newest by event time: a start may be stored after a later-timed settle
         trail = (self._feed.machine_task(HARNESS_MACHINE, name) or {}).get("trail") or []
-        return next((step["event"] for step in reversed(trail) if step["event"] not in passed), "") in woken
+        heard = (step for step in reversed(trail) if step["event"] not in passed)
+        return max(heard, key=lambda step: step["at"], default={"event": ""})["event"] in woken

@@ -80,6 +80,10 @@ def _column(field: str, table: str = _T) -> str:
     return f'{table}."{tasks.c[field].name}"'
 
 
+#: Whether the Task has ended: archived, or in the done state. The card field `ended` and its filter both read this.
+_ENDED = f"({_column('archived_on')} IS NOT NULL OR coalesce({_column('state_id')} = {_DONE}, 0))"
+
+
 def _named(field: str) -> str:
     """`_column`, selected under the field's name; a milestone as the key its id names, empty when the Task names none."""
     if field == "archived":
@@ -143,10 +147,9 @@ LINKS = f'SELECT "role", "ref", "requested_by", {epoch_sql('"at"')} AS "at" FROM
 
 
 def finished(ids: Collection[str], done: str) -> tuple[str, dict[str, Any]]:
-    """The ids among `ids` of Tasks archived or in a done lane, each one a primary-key seek: the SQL and its parameters."""
+    """The ids among `ids` of Tasks that have ended, each one a primary-key seek: the SQL and its parameters."""
     params: dict[str, Any] = done_params(done)
-    settled = f"{_column('archived_on')} IS NOT NULL OR {_column('state_id')} = {_DONE}"
-    return f"SELECT {_column('id')} FROM {_T} WHERE {_in_ids(ids, params)} AND ({settled})", params
+    return f"SELECT {_column('id')} FROM {_T} WHERE {_in_ids(ids, params)} AND {_ENDED}", params
 
 
 def stored_prs(ids: Collection[str]) -> tuple[str, dict[str, Any]]:
@@ -391,7 +394,8 @@ EDITABLE = "json_array({})".format(
     ", ".join(
         (
             *(
-                start_criteria(_column("uuid"), _column(name)) if name == "start_criteria" else _column(name)
+                # `json` hashes one spelling: a create and a move write this column spaced differently
+                f"json({start_criteria(_column('uuid'), _column(name))})" if name == "start_criteria" else _column(name)
                 for name in _EDITABLE
             ),
             _owned(
@@ -450,6 +454,7 @@ _PLAIN: dict[str, str] = {
     "followsId": f"(SELECT {_column('uuid', 'f')} FROM {_T} AS f WHERE {_column('id', 'f')} = {_column('follows')})",
     "completeTime": iso_sql(_column("completed_on")),
     "archiveTime": iso_sql(_column("archived_on")),
+    "ended": f"json(CASE WHEN {_ENDED} THEN 'true' ELSE 'false' END)",
     # the closed stays in the lane the Task is in now, which the stay it is in is not among
     "stateTime": f"json(coalesce({_column('state_times')} -> ('$.\"' || {_key_of(_column('state_id'))} || '\"'), "
     """'{"seconds":0.0,"stays":0}'))""",
@@ -657,6 +662,8 @@ def _term(term: Term, name: str, params: dict[str, Any]) -> str:
     field, op, value = term
     if field == "archived":
         return f"{_column('archived_on')} IS {'NOT NULL' if value else 'NULL'}"
+    if field == "ended":
+        return _ENDED if value else f"NOT {_ENDED}"
     if column := _TIME_COLUMNS.get(field):
         params[name] = stored(value)
         return f"{_column(column)} {op} :{name}"

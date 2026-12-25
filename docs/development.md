@@ -28,7 +28,11 @@ change without its migration fails; autogenerate it ([cli.md](cli.md)).
 Its `removed-fields` check (`ci/removed_fields.py`) compares the OpenAPI document at the pull request's base and head, and
 fails one that removes a response field and its reads together: make the field optional and unread first, and delete it
 in a later pull request. It also fails one that removes or renames an operation (a method and path) the base does not
-mark deprecated: mark it deprecated first, and remove it in a later pull request.
+mark deprecated: mark it deprecated first, and remove it in a later pull request. When the base's document cannot render,
+it compares the head with the newest earlier main commit whose document does, printing which, among the last 30 earlier
+states of the server package (a merge that leaves the package alone counts for none), and fails when none renders. That
+comparison misses a removal of anything added since the commit, and can fail a pull request for what main itself removed
+since. A head that cannot render fails.
 A revision that rebuilds a table holds the live store's write lock far longer than it takes on a copy. Before shipping
 one, time it on a throwaway `VACUUM INTO` copy of the live store (`starpulse backup`, [cli.md](cli.md)) with `uv run python ci/migrate_lock_time.py <copy>`. It
 migrates the copy in place, prints the copy time and the predicted live hold (seven times the copy time: revision

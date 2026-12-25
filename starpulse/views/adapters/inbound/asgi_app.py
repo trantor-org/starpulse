@@ -736,11 +736,18 @@ class PageApp:
                     methods=["GET"],
                     middleware=[observed, traced],
                     include_in_schema=listed,
+                    deprecated=route.deprecated,
                 )
             case WriteRoute(_, methods, handler, op):
                 guard = [Depends(write_guard)] if prefix else []  # `prefix` is `/api`: the intake answers to its own
                 return FastRoute(
-                    prefix + at, handler, op=op, methods=list(methods), dependencies=guard, middleware=[traced]
+                    prefix + at,
+                    handler,
+                    op=op,
+                    methods=list(methods),
+                    dependencies=guard,
+                    middleware=[traced],
+                    deprecated=route.deprecated,
                 )
 
     async def _page(self, request: Incoming) -> Reply:
