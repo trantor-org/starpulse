@@ -9,7 +9,7 @@ import type {
   OutlineRow,
   SessionV1,
   TaskChangeV1,
-  TaskSummaryV1,
+  TaskListedV1,
 } from ".";
 import type { GqlRow, Read } from "./stream";
 import type { PageChange } from "./taskChange";
@@ -136,7 +136,7 @@ export function kanbanReads(ask: Ask) {
   let built: GraphMachine[] | null = null;
   /** Each Task's key by the UUID a change of the stream names it by. */
   const tasks = new Map<string, string>();
-  const cardOf = (task: TaskSummaryV1) => (tasks.set(task.id, task.key), cardOfV1(task));
+  const cardOf = (task: TaskListedV1) => (tasks.set(task.id, task.key), cardOfV1(task));
 
   const hold = (found: MachineRecord) => {
     records.set(found.name, found);
@@ -296,7 +296,7 @@ export function kanbanReads(ask: Ask) {
       done = board.roles.done;
     status = view?.machines ?? STATUS_MACHINES;
     const tasksOf = (filter?: string) =>
-      listed<TaskSummaryV1>(ask, tasksUrl(path, [view?.list.filter, filter]), "tasks");
+      listed<TaskListedV1>(ask, tasksUrl(path, [view?.list.filter, filter]), "tasks");
     const [open, finished] = await Promise.all([tasksOf(), tasksOf(`completedOn >= "${since}"`), everyMachine()]);
     // without its machine the page would draw no card and call the Board live
     if (!drawn.has("board")) throw new Error("no answer: the board's machine");

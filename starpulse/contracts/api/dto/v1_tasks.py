@@ -61,8 +61,8 @@ class TaskSummaryRelV1(_Api):
     pullRequests: list[PullRequestCard]
 
 
-class TaskSummaryV1(_Api):
-    """The `BASIC` view of a Task."""
+class TaskListedV1(_Api):
+    """The `BASIC` view of a Task in a list and its change stream."""
 
     id: UUID = Field(..., description="The identity a rename never changes.", json_schema_extra=_SET)
     key: str = Field(..., json_schema_extra=_SET)
@@ -95,15 +95,26 @@ class TaskSummaryV1(_Api):
     workable: bool = Field(..., json_schema_extra=_SET)
     awaiting: Awaiting | None = Field(..., json_schema_extra=_SET)
     frozen: Frozen | None = Field(..., json_schema_extra=_SET)
-    startCriteria: list[JsonValue]
+    startCriteria: list[JsonValue] = Field(
+        ..., description="The open event waits alone: kind `event`, gate not `stop`, not met."
+    )
     pauseReason: str = Field(..., json_schema_extra=_SET)
     stateTime: StateTime = Field(
         ..., description="The closed stays in the lane the Task is in now.", json_schema_extra=_SET
     )
     completedOn: AwareDatetime | None = Field(..., json_schema_extra=_SET)
     archivedOn: AwareDatetime | None = Field(..., json_schema_extra=_SET)
-    etag: str = Field(..., description="Covers the fields a caller can edit.", json_schema_extra=_SET)
+    etag: str | None = Field(
+        None, description="Not sent in a list or on the stream: read the task alone for it.", json_schema_extra=_SET
+    )
     rel: TaskSummaryRelV1 = Field(..., json_schema_extra=_SET)
+
+
+class TaskSummaryV1(TaskListedV1):
+    """The `BASIC` view of a Task read alone or answered by a write."""
+
+    startCriteria: list[JsonValue] = Field(..., description="Every entry.")
+    etag: str = Field(..., description="Covers the fields a caller can edit.", json_schema_extra=_SET)
 
 
 class TaskCommentV1(_Api):
@@ -304,7 +315,7 @@ class TasksWrittenV1(_Api):
 class TasksV1(_Api):
     """One page of the Tasks a filter keeps and the stream position it was read at."""
 
-    tasks: list[TaskSummaryV1 | TaskDetailV1]
+    tasks: list[TaskListedV1 | TaskDetailV1]
     nextPageToken: str = Field(description="Empty on the last page.")
     totalSize: int
     position: int
@@ -328,7 +339,7 @@ class TaskChangeV1(_Api):
     position: int
     id: UUID = Field(..., description="The Task's UUID.")
     event: TaskEventV1 | None
-    card: TaskSummaryV1 | None = Field(..., description="Null when `event` is set, or when the Task left the list.")
+    card: TaskListedV1 | None = Field(..., description="Null when `event` is set, or when the Task left the list.")
 
 
 class MachineTaskPageV1(_Api):

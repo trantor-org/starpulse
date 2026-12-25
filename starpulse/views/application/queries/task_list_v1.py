@@ -10,7 +10,7 @@ from pydantic_core import from_json, to_json
 from sqlalchemy import Engine
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.feed.summaries import V1_FIELDS, Phase
+from starpulse.board.model.feed.summaries import V1_FIELDS, V1_LISTED, Phase
 from starpulse.contracts.api.dto.errors import NotHere
 from starpulse.contracts.api.dto.v1_tasks import TaskListRequestV1, TaskOwnedV1, TaskStreamRequestV1, View
 from starpulse.event_log import session_tasks
@@ -55,7 +55,8 @@ class TaskViews:
                 after = page_place(asked.pageToken, asked.filter, _TOKEN)[:2]
             at = position()  # before the rows are read: a change after it is replayed, none is missed
         size = min(asked.pageSize or _PAGE, MAX_PAGE[asked.view])
-        cards, following = self._feed.summary_rows(selection, size, after, phase=phase, shape=V1_FIELDS)
+        shape = V1_FIELDS if asked.view == "FULL" else V1_LISTED
+        cards, following = self._feed.summary_rows(selection, size, after, phase=phase, shape=shape)
         rows(len(cards))
         if asked.view == "FULL":
             with phase("owned_fields"):
@@ -129,7 +130,7 @@ class TaskChangesV1(TaskChanges):
         return filtered(self._filter, self._feed)
 
     def _card(self, held: Selection) -> bytes:
-        cards, _ = self._feed.summary_rows(held, 1, shape=V1_FIELDS)
+        cards, _ = self._feed.summary_rows(held, 1, shape=V1_LISTED)
         return cards[0] if cards else b""
 
     def _gone(self, one: Selection) -> Selection:

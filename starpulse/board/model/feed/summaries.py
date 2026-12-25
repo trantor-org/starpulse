@@ -51,6 +51,11 @@ V1_FIELDS = _fields(
     frozen=_fields("by at reason"),
     awaiting=_fields("event pr"),
 )
+#: Its list form (`TaskListedV1`): no `etag`, and of the Start Criteria the open event waits alone. Both are large text
+#: that no list reader uses, so a page does not build them.
+V1_LISTED = tuple(
+    (key, "openWaits" if name == "startCriteria" else name, nested) for key, name, nested in V1_FIELDS if name != "etag"
+)
 #: Those past them a caller names in `also`, as the Detail does: what other contexts write of a Task.
 OTHER_FIELDS = _fields(
     "phase substate skill kind impact urgency finishedDependencies waitingForRoom worked sessionActivity planRevisions "
