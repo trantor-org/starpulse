@@ -2,8 +2,6 @@
 graft build_backend
 # The Rust crates, which a wheel built from the sdist compiles: the workspace root and each crate.
 include Cargo.toml Cargo.lock
-include starpulse/views/tile/Cargo.toml
-graft starpulse/views/tile/src
 include starpulse/board/verdicts/Cargo.toml
 graft starpulse/board/verdicts/src
 include starpulse/board/write_rules/Cargo.toml

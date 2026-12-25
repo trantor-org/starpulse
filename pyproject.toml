@@ -57,7 +57,6 @@ known_first_party = [
     "_starpulse_harness",
     "_starpulse_history",
     "_starpulse_intake",
-    "_starpulse_layout",
     "_starpulse_machines",
     "_starpulse_pulls",
     "_starpulse_runs",
@@ -72,15 +71,8 @@ requires = ["setuptools>=75", "setuptools-rust>=1.14"]
 build-backend = "clean_setuptools"
 backend-path = ["build_backend"]
 
-# The Rust extension (starpulse/views/tile): the Clusters layout's power-diagram `tile`, a top-level module beside the
-# package so a checkout that imports `starpulse` from source still finds the installed build.
-[[tool.setuptools-rust.ext-modules]]
-target = "_starpulse_layout"
-path = "starpulse/views/tile/Cargo.toml"
-binding = "PyO3"
-py-limited-api = "auto"
-# An editable install builds in debug by default, about five times slower, and its module shadows a release build.
-debug = false
+# Each Rust extension is a top-level module beside the package, so a checkout that imports `starpulse` from source still
+# finds the installed build.
 
 # The Board's write rules (starpulse/board/verdicts over board/write_rules), for Python's lane verdicts.
 [[tool.setuptools-rust.ext-modules]]
@@ -88,6 +80,7 @@ target = "_starpulse_board"
 path = "starpulse/board/verdicts/Cargo.toml"
 binding = "PyO3"
 py-limited-api = "auto"
+# An editable install builds in debug by default, about five times slower, and its module shadows a release build.
 debug = false
 
 # The shared rows' write rules (starpulse/contracts/verdicts over contracts/write_rules).
@@ -176,7 +169,7 @@ py-limited-api = "cp315"
 where = ["."]
 include = ["starpulse*"]
 # A crate's folder inside a context is a Cargo crate, not a package: its compiled module is the extension above.
-exclude = ["starpulse.views.tile*", "starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.contracts.verdicts*", "starpulse.contracts.write_rules*", "starpulse.harness.verdicts*", "starpulse.harness.write_rules*", "starpulse.history.extension*", "starpulse.history.write_rules*", "starpulse.intake.verdicts*", "starpulse.intake.write_rules*", "starpulse.event_log.writer.engine*", "starpulse.event_log.writer.program*", "starpulse.pulls.verdicts*", "starpulse.pulls.write_rules*", "starpulse.runs.binding*", "starpulse.runs.write_rules*", "starpulse.scheduler.verdicts*", "starpulse.scheduler.write_rules*", "starpulse.sessions.extension*", "starpulse.sessions.write_rules*", "starpulse.machine_engine.extension*", "starpulse.machine_engine.rules*"]
+exclude = ["starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.contracts.verdicts*", "starpulse.contracts.write_rules*", "starpulse.harness.verdicts*", "starpulse.harness.write_rules*", "starpulse.history.extension*", "starpulse.history.write_rules*", "starpulse.intake.verdicts*", "starpulse.intake.write_rules*", "starpulse.event_log.writer.engine*", "starpulse.event_log.writer.program*", "starpulse.pulls.verdicts*", "starpulse.pulls.write_rules*", "starpulse.runs.binding*", "starpulse.runs.write_rules*", "starpulse.scheduler.verdicts*", "starpulse.scheduler.write_rules*", "starpulse.sessions.extension*", "starpulse.sessions.write_rules*", "starpulse.machine_engine.extension*", "starpulse.machine_engine.rules*"]
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
@@ -221,8 +214,6 @@ cache-keys = [
     { file = "starpulse/skills/**/*" },
     { file = "Cargo.toml" },
     { file = "Cargo.lock" },
-    { file = "starpulse/views/tile/Cargo.toml" },
-    { file = "starpulse/views/tile/src/**/*.rs" },
     { file = "starpulse/board/verdicts/Cargo.toml" },
     { file = "starpulse/board/verdicts/src/**/*.rs" },
     { file = "starpulse/board/write_rules/Cargo.toml" },
