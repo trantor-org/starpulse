@@ -10,8 +10,8 @@ const push = vi.hoisted(() => ({
   build: null as null | ((id: string) => void),
 }));
 
-vi.mock("../api/stream", async (original) => ({
-  ...(await original<typeof import("../api/stream")>()),
+vi.mock("../api/pageStream", async (original) => ({
+  ...(await original<typeof import("../api/pageStream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void; build: (id: string) => void }) => {
     push.snapshot = handlers.snapshot;
     push.build = handlers.build;

@@ -1,26 +1,10 @@
-// A Task's Summary as the page holds it, and one `TaskChange` of the Tasks stream applied to what a page holds.
+// One change of the Tasks stream applied to what a page holds.
 
-import type { TaskEvent, TaskSummary } from ".";
-import { recount, settledOf, upsertCard, type GqlTask, type Held } from "./stream";
+import type { TaskEvent } from ".";
+import { recount, settledOf, upsertCard, type GqlTask, type Held } from "./pageStream";
 
 /** The newest steps a row's trail keeps. */
 export const TRAIL = 5;
-
-/** The Summary's fields no card draws, blanked so a write that moves only them leaves the card as it was. */
-const UNDRAWN = {
-  uuid: undefined,
-  key: undefined,
-  updatedAt: undefined,
-  profile: undefined,
-  size: undefined,
-  follows: undefined,
-};
-
-/** A Summary as the page holds a task. Spreads, not a filter over its fields: the first read builds every card. */
-export function taskOfSummary(summary: TaskSummary): GqlTask {
-  const { milestone, rel, ...t } = { ...summary, ...UNDRAWN };
-  return { ...t, milestone: milestone ? { key: milestone } : null, prs: rel.pull_requests } as unknown as GqlTask;
-}
 
 /** One change of a Tasks stream as the page folds it: `id` the Task's key, `card` null when it left the list. */
 export interface PageChange {

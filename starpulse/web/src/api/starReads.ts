@@ -1,111 +1,68 @@
 // The Star Map's reads: the list and detail reads the page arranges into its Board, and the machine and task rows its
 // In Progress level is worked out from. The page counts the rows and works out the steps itself (`render/sky.ts`).
-import type {
-  BoardRead,
-  MachineTaskPage,
-  ProgressLayout,
-  ProgressModel,
-  RawTask,
-  ReviewLevel,
-  BoardLevel,
-  TaskSummary,
-  TaskSummaryPage,
-} from ".";
-import type { kanbanReads } from "./kanbanReads";
+import type { BoardLevel, BoardReadV1, ProgressLayout, ProgressModel, RawTask, ReviewLevel, TaskListedV1 } from ".";
+import { KANBAN_READS, tasksUrl, traceRows, type kanbanReads } from "./kanbanReads";
 import { midnight } from "../render/sky";
-import type { GqlRow, GqlSettled, Read } from "./stream";
-import { taskOfSummary } from "./taskChange";
-import { PAGE_SIZE, listed, listedRows, need, one, type Ask } from "./v1";
+import type { GqlRow, Read } from "./pageStream";
+import { listed, listedRows, milestoneKeys, milestoneList, need, one, settledOfV1, type Ask } from "./v1";
 
-/** The Star Map's Board and Task reads, and the stream it follows them with. */
-export const STAR_READS = {
-  board: "/api/board",
-  tasks: "/api/tasks",
-  taskRows: "/api/tasks/{id}/rows",
-  rows: "/api/v1/machines/{name}/rows",
-  rowCounts: "/api/v1/machineRowCounts",
-  stream: "/api/stream",
-} as const;
+/** How many rows each machine holds, a read the Star Map alone makes. */
+const ROW_COUNTS = "/api/v1/machineRowCounts";
 
 /** The whole rows of `machines`, over all their pages, as the page holds a row; throws when a page is refused. */
 export async function wholeRows(ask: Ask, machines: readonly string[]): Promise<GqlRow[]> {
   const filter = machines.map((name) => `machine = "${name}"`).join(" OR ");
-  return (await listedRows(ask, one(STAR_READS.rows, "-"), filter)).items;
+  return (await listedRows(ask, one(KANBAN_READS.rows, "-"), filter)).items;
 }
 
 /** How many runs of no Task each machine holds, the rows the first read leaves out; throws when the read is refused. */
 export async function runTotals(ask: Ask): Promise<Record<string, number>> {
-  const url = `${STAR_READS.rowCounts}?pageSize=500`;
+  const url = `${ROW_COUNTS}?pageSize=500`;
   const { items } = await listed<{ machine: string; runs: number }>(ask, url, "counts");
   const totals: Record<string, number> = {};
   for (const { machine, runs } of items) totals[machine] = (totals[machine] ?? 0) + runs;
   return totals;
 }
 
-/** Every Task a list read keeps, over all its pages, and the stream position its first page was read at. */
-async function every(ask: Ask, path: string, query = "") {
-  const url = `${path}?${query}limit=${PAGE_SIZE}`;
-  const first = await need<TaskSummaryPage>(ask, url);
-  const items = [...first.items];
-  for (let next = first.next; next;) {
-    const page = await need<TaskSummaryPage>(ask, `${url}&cursor=${encodeURIComponent(next)}`);
-    items.push(...page.items);
-    next = page.next;
-  }
-  return { position: first.position, items };
-}
-
-/** A task's rows on every machine, each with its whole trail, which a hover or a click on it draws. */
-export const traceUrl = (task: string) => one(STAR_READS.taskRows, task);
-
 type Machines = ReturnType<typeof kanbanReads>;
 
 /** The Board as the Star Map draws it, reading the finished and archived Tasks since `since`; throws when a read is refused. */
 export async function starRead(ask: Ask, machines: Machines, since: string): Promise<Read> {
+  // a task names its milestone by UUID alone, so the cards wait on the milestones' keys
+  const keyed = milestoneList(ask);
+  const tasksOf = (filter?: string) => listed<TaskListedV1>(ask, tasksUrl(KANBAN_READS.tasks, [filter]), "tasks");
   const [board, open, completed, archived, rows] = await Promise.all([
-    need<BoardRead>(ask, STAR_READS.board),
-    every(ask, STAR_READS.tasks),
-    every(ask, STAR_READS.tasks, `completeTime=${since}&`),
-    every(ask, STAR_READS.tasks, `archiveTime=${since}&`),
+    need<BoardReadV1>(ask, KANBAN_READS.board),
+    tasksOf(),
+    tasksOf(`completedOn >= "${since}"`),
+    tasksOf(`archivedOn >= "${since}"`),
     // every machine's rows of the open Tasks at once (AIP-159): a level reads its machines' whole rows
-    listedRows(ask, one(STAR_READS.rows, "-"), "open=true"),
+    listedRows(ask, one(KANBAN_READS.rows, "-"), "open=true"),
     machines.every(),
   ]);
   const geometry = machines.record("board")?.geometry as
     { levels?: BoardLevel[]; review?: ReviewLevel | null } | undefined;
   // without its machine the page would draw no task and call the Board live
   if (!geometry) throw new Error("no answer: the board's machine");
-  const listed = new Set(open.items.map((t) => t.id));
+  const listedKeys = new Set(open.items.map((t) => t.key));
   const gone = new Map(
     [...completed.items, ...archived.items]
-      .filter((t) => !listed.has(t.id) && t.state === board.roles.done)
-      .map((t) => [t.id, t]),
+      .filter((t) => !listedKeys.has(t.key) && t.state === board.roles.done)
+      .map((t) => [t.key, t]),
   );
-  const settled: GqlSettled[] = [...gone.values()].map(
-    ({ id, state, completeTime, title, model, effort, milestone, labels }) => ({
-      id,
-      state,
-      at: completeTime ?? null,
-      created: null,
-      title,
-      model: model ?? null,
-      effort: effort ?? null,
-      milestone: milestone ?? "",
-      labels,
-    }),
-  );
+  await milestoneKeys(ask, [...open.items, ...gone.values()], keyed);
+  const settled = [...gone.values()].map((t) => settledOfV1(t, t.completedOn));
   const today = midnight();
   return {
     tasks: {
       // the oldest of the reads: a change one of them lacks is replayed, and one it holds folds to nothing
       position: Math.min(open.position, completed.position, archived.position, rows.position),
-      items: open.items.map(taskOfSummary),
+      items: open.items.map(machines.cardOf),
       settled,
       milestoneDone: [],
       // Done Tasks take an archive time too when they leave the board: they are not the Archived lane's
       archivedToday: archived.items.filter(
-        (t: TaskSummary) =>
-          t.state === board.roles.final && t.state !== board.roles.done && (t.archiveTime ?? 0) >= today,
+        (t) => t.state === board.roles.final && t.state !== board.roles.done && (t.archivedOn ?? 0) >= today,
       ).length,
       machineTasks: rows.items,
     },
@@ -206,8 +163,8 @@ export async function progressRead(
         if (!counted)
           rounds.set(
             card.id,
-            (counted = need<MachineTaskPage>(ask, traceUrl(card.id)).then(({ items }) => {
-              const trail = items.find((r) => r.machine === qa.machine)?.trail ?? [];
+            (counted = traceRows(ask, card.id).then((rows) => {
+              const trail = rows.find((r) => r.machine === qa.machine)?.trail ?? [];
               return {
                 round: Math.max(trail.filter((s) => s.event === qa.round).length, 1),
                 lenses: lensStates(trail, lenses, qa),

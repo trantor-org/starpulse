@@ -4,7 +4,7 @@ import { KEEPS_DEFAULT, keptSince } from "../../shared/boardKeep";
 import { descend, type Sky } from "../../render/sky";
 import { instant } from "../../api/instants";
 import { skillOf } from "../../render/skills";
-import { parksOf, waitedKey } from "../../api/stream";
+import { parksOf, waitedKey } from "../../api/pageStream";
 import type { TaskDetail, TaskRecord } from "./taskViewModel";
 import type { Frozen, SessionV1, IncidentPark, MachineState, Move, Pull, RawTask, Roles, TrailStep } from "../../api";
 import { ago } from "../../shared/clock";

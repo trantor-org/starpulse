@@ -24,7 +24,7 @@ import { sessionNickname } from "./nickname";
 import { asOperator, warnsOf } from "./move";
 import { SpendRail, plural } from "./spend";
 import type { Incident, Pull, Roles } from "../../api";
-import { waitedKey } from "../../api/stream";
+import { waitedKey } from "../../api/pageStream";
 import {
   FIELD_VALUES,
   LABEL_RULE,

@@ -1,4 +1,4 @@
-import type { BoardView } from "../api/stream";
+import type { BoardView } from "../api/pageStream";
 import type { Target } from "../features/level/search";
 import type { Path } from "./levels";
 import type { Pt } from "./scene";

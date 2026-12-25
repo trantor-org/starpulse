@@ -1,6 +1,6 @@
 // What the HUD shows of a sky, written the same way by the Star Map's renderer and by the feed a page without the Star Map runs.
 import { keep as reuse } from "../api/same";
-import type { Link } from "../api/stream";
+import type { Link } from "../api/pageStream";
 import { stamp, type ClockMode } from "../shared/clock";
 import type { KanbanTask } from "../features/kanban/kanbanModel";
 import { pageBuild } from "../api/pageBuild";

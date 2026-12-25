@@ -14,8 +14,8 @@ const push = vi.hoisted(() => ({
   wantSuns: null as unknown as (m: string) => void,
 }));
 
-vi.mock("../api/stream", async (original) => ({
-  ...(await original<typeof import("../api/stream")>()),
+vi.mock("../api/pageStream", async (original) => ({
+  ...(await original<typeof import("../api/pageStream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
     return {

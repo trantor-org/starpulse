@@ -1,4 +1,6 @@
-import type { ClusterCell, ClusterPlace, ClustersModel, TaskSummary, TaskSummaryPage } from "../../api";
+import type { ClusterCell, ClusterPlace, ClustersModel } from "../../api";
+import { v1Tasks } from "../../tests/v1Answers";
+import type { ClusterTask } from "./foldClusters";
 
 type P = [number, number];
 const rect = (x0: number, y0: number, x1: number, y1: number): P[] => [
@@ -171,36 +173,34 @@ export const clustersModel = (): ClustersModel => {
 };
 
 /** What a listed task or a stream card holds that the chart reads: a ready story that waits on nothing, `over` naming what differs. */
-export const listed = (id: string, over: Partial<TaskSummary> = {}): TaskSummary =>
-  ({
-    id,
-    title: `title ${id}`,
-    state: "ready",
-    type: "story",
-    milestone: null,
-    dependencies: [],
-    ...over,
-  }) as TaskSummary;
-export const waitsOn = (...ids: string[]) =>
-  ids.map((id) => ({ kind: "TASK" as const, task: { id, key: id }, criterion: null, question: null }));
-
-/** A Board's task list: TASK-10 holds 11 (which holds 12) and 13, TASK-20 holds 21, which is parked on its incident; three tasks link to nothing and TASK-40 is Done. */
-export const tasksPage = (): TaskSummaryPage => ({
-  position: 1,
-  next: null,
-  items: [
-    listed("TASK-10", { state: "waiting", milestone: "m-500" }),
-    listed("TASK-11", { state: "waiting", dependencies: waitsOn("TASK-10") }),
-    listed("TASK-12", { state: "working", milestone: "m-500", dependencies: waitsOn("TASK-11") }),
-    listed("TASK-13", { milestone: "m-500", dependencies: waitsOn("TASK-10", "TASK-40") }),
-    listed("TASK-20", { state: "review" }),
-    listed("TASK-21", {
-      state: "attention",
-      dependencies: [{ kind: "INCIDENT", task: { id: "TASK-20", key: "TASK-20" }, criterion: null, question: null }],
-    }),
-    listed("TASK-30"),
-    listed("TASK-31"),
-    listed("TASK-32"),
-    listed("TASK-40", { state: "done" }),
-  ],
+export const listed = (id: string, over: Partial<ClusterTask> = {}): ClusterTask => ({
+  id,
+  title: `title ${id}`,
+  state: "ready",
+  type: "story",
+  milestone: null,
+  dependencies: [],
+  ...over,
 });
+export const waitsOn = (...ids: string[]) =>
+  ids.map((id) => ({ kind: "TASK" as const, task: { id, key: id }, done: false }));
+
+/** A Board's tasks: TASK-10 holds 11 (which holds 12) and 13, TASK-20 holds 21, which is parked on its incident; three tasks link to nothing and TASK-40 is Done. */
+export const boardTasks = (): ClusterTask[] => [
+  listed("TASK-10", { state: "waiting", milestone: "m-500" }),
+  listed("TASK-11", { state: "waiting", dependencies: waitsOn("TASK-10") }),
+  listed("TASK-12", { state: "working", milestone: "m-500", dependencies: waitsOn("TASK-11") }),
+  listed("TASK-13", { milestone: "m-500", dependencies: waitsOn("TASK-10", "TASK-40") }),
+  listed("TASK-20", { state: "review" }),
+  listed("TASK-21", {
+    state: "attention",
+    dependencies: waitsOn("TASK-20").map((d) => ({ ...d, kind: "INCIDENT" })),
+  }),
+  listed("TASK-30"),
+  listed("TASK-31"),
+  listed("TASK-32"),
+  listed("TASK-40", { state: "done" }),
+];
+
+/** `tasks` as one page of `GET /api/v1/tasks` answers them. */
+export const tasksPage = (tasks = boardTasks(), position = 1) => v1Tasks(position, tasks);

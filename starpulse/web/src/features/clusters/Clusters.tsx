@@ -1,12 +1,13 @@
-// The Clusters view: the linked open tasks as a star chart of nested cells, derived in the page from `GET /api/tasks`.
+// The Clusters view: the linked open tasks as a star chart of nested cells, derived in the page from `GET /api/v1/tasks`.
 // It follows the Tasks stream from the list's position: a change to what the chart reads of a task is derived again, so a link or
 // open-state change animates to the new layout, a lane move recolours a star in place, and a 410 REREAD reads the list again.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { readTasks } from "../../api/clusters";
+import { clusterTaskOf, readKeys, readTasks } from "../../api/clusters";
 import { followEvents } from "../../api/subscribe";
 import { retryWait } from "../../api/retry";
-import type { ClusterCell, TaskChange, TaskSummary } from "../../api";
+import { milestoneKey } from "../../api/v1";
+import type { ClusterCell, TaskChangeV1 } from "../../api";
 import { ClusterTip, type Action } from "./ClusterTip";
 import { ClustersBlockers } from "./ClustersBlockers";
 import { ClustersChart } from "./ClustersChart";
@@ -38,16 +39,6 @@ function useStage(el: React.RefObject<HTMLElement | null>): Stage {
 
 const NONE: Record<string, string> = {};
 
-/** What the chart reads of a card, so a change that moves nothing else is not derived again. */
-const drawnOf = ({ id, title, state, type, milestone, dependencies }: TaskSummary): ClusterTask => ({
-  id,
-  title,
-  state,
-  type,
-  milestone,
-  dependencies,
-});
-
 /** `blockersSlot` is the navigator's section, where Biggest blockers draws for the scope drilled to; `closed` are the states that close a task, null until the Board's roles are known, and `names` the label of each state. */
 export function Clusters({
   roleOf,
@@ -78,12 +69,16 @@ export function Clusters({
       held: Map<string, ClusterTask> | null = null,
       stream: { close(): void } | null = null,
       timer: ReturnType<typeof setTimeout> | undefined;
+    // `held` is by the UUID a change names a task by, its milestone too: the chart names both by key
     const publish = () => {
-      const tasks = [...held!.values()];
+      const tasks = [...held!.values()].map((t) => ({
+        ...t,
+        milestone: (t.milestone && milestoneKey(t.milestone)) || null,
+      }));
       setRead((p) => ({ tasks, epoch: (p?.epoch ?? 0) + 1 }));
     };
     const follow = () => {
-      stream = followEvents<TaskChange>(`/api/tasks?from=${at}`, { change, end });
+      stream = followEvents<TaskChangeV1>(`/api/v1/tasks?from=${at}`, { change, end });
     };
     const pull = async () => {
       const list = await readTasks().catch(() => null);
@@ -95,12 +90,12 @@ export function Clusters({
         return;
       }
       at = list.position;
-      held = new Map(list.items.map((t) => [t.id, drawnOf(t)]));
+      held = new Map(list.items.map((t) => [t.id, clusterTaskOf(t)]));
       setFailed(false);
       publish();
       follow();
     };
-    const change = ({ position, id, event, card }: TaskChange) => {
+    const change = ({ position, id, event, card }: TaskChangeV1) => {
       lost = 0;
       at = Math.max(at, position);
       if (event) return; // a machine move carries no card
@@ -108,11 +103,14 @@ export function Clusters({
         if (held!.delete(id)) publish();
         return;
       }
-      const next = drawnOf(card),
+      const next = clusterTaskOf(card),
         was = held!.get(id);
-      if (was && JSON.stringify(was) === JSON.stringify(next)) return;
+      // a milestone not yet read is asked before the chart draws it; a refused read draws it unnamed, and the next change asks again
+      const keyed = readKeys([card.milestoneId]);
+      if (!keyed && was && JSON.stringify(was) === JSON.stringify(next)) return;
       held!.set(id, next);
-      publish();
+      if (keyed) void keyed.catch(() => {}).then(() => !over && publish());
+      else publish();
     };
     // a position the server no longer holds is read again at once; a stream that closed is followed again from the last position it sent, after a wait that grows to a cap
     const end = (why: "closed" | "reread") => {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GRACE_MS, LOST_MS, QUIET_MS, RETRY_CAP_MS } from "./retry";
 import { READ_TIMEOUT_MS } from "./jobReads";
-import { openStream } from "./stream";
+import { openStream } from "./pageStream";
 import type { Snapshot } from ".";
 import { jobsData } from "../tests/jobsFixtures";
 import { v1Change, v1Milestones, v1Session, v1Tasks } from "../tests/v1Answers";
@@ -107,7 +107,7 @@ const ROWS = [
     trail: Array.from({ length: 7 }, (_, i) => ({ state: `s${i}`, event: `E${i}`, at: 100 + i })),
   },
 ];
-const TRACE = "/api/tasks/TASK-1/rows";
+const TRACE = "/api/v1/tasks/TASK-1/rows?pageSize=250";
 const LANE_ROW = {
   machine: "board",
   id: "TASK-1",
@@ -184,34 +184,35 @@ const milestoneOf = (t: { milestone?: { key: string } | string | null }) =>
 
 /** What a list or detail read at `url` answers over the same tasks; undefined for any other URL. */
 function listed(url: string, { tasks, board }: typeof READ): Response | undefined {
-  const page = (items: object[]) => Response.json({ position: tasks.position, items, next: null });
   const [path, query = ""] = url.split("?");
-  if (path === "/api/board" || path === "/api/v1/board")
-    return Response.json({ taskPrefix: board.taskPrefix, roles: board.roles, views: {} });
+  if (path === "/api/v1/board") return Response.json({ taskPrefix: board.taskPrefix, roles: board.roles, views: {} });
   const finished = () =>
     (tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => ({
       ...summary({ ...task(done.id, "done"), ...done, entered: at }),
       updatedAt: at,
       completeTime: at,
     }));
-  if (path === "/api/v1/tasks")
-    return Response.json(v1Tasks(tasks.position, query.includes("filter=") ? finished() : tasks.items.map(summary)));
+  // as the server answers `archivedOn`: the Archived Tasks and every Done one that left the board
+  const archived = () =>
+    [
+      ...Array.from({ length: tasks.archivedToday }, (_, i) => task(`TASK-${900 + i}`, board.roles.final)),
+      ...(tasks.settled as { id: string }[]).map((done) => task(done.id, "done")),
+    ].map((t) => ({ ...summary(t), archiveTime: Date.now() / 1000 }));
+  if (path === "/api/v1/tasks") {
+    const filter = new URLSearchParams(query).get("filter") ?? "";
+    const found = filter.startsWith("completedOn")
+      ? finished()
+      : filter.startsWith("archivedOn")
+        ? archived()
+        : tasks.items.map(summary);
+    return Response.json(v1Tasks(tasks.position, found));
+  }
   if (path === "/api/v1/milestones") {
     const named = [...decodeURIComponent(query).matchAll(/id = "([^"]+)"/g)].map((m) => m[1]);
     const held = [...tasks.items, ...(tasks.settled as typeof tasks.items)].map(milestoneOf);
     return Response.json(v1Milestones(named.length ? named : held));
   }
   if (path === "/api/v1/sessions") return Response.json({ sessions: [], nextPageToken: "", position: tasks.position });
-  if (path === "/api/tasks" && /^completeTime=/.test(query)) return page(finished());
-  if (path === "/api/tasks" && query.startsWith("archiveTime=")) {
-    // as the server answers: the Archived Tasks and every Done one that left the board
-    const gone = [
-      ...Array.from({ length: tasks.archivedToday }, (_, i) => task(`TASK-${900 + i}`, board.roles.final)),
-      ...(tasks.settled as { id: string }[]).map((done) => task(done.id, "done")),
-    ];
-    return page(gone.map((t) => ({ ...summary(t), archiveTime: Date.now() / 1000 })));
-  }
-  if (path === "/api/tasks" && query === "limit=250") return page(tasks.items.map(summary));
   /** A machine's record, as both the list and the read by name answer it. */
   const definition = (name: string) => {
     const machine = board.machines.find((m) => m.name === name) as (typeof MACHINE & { record?: object }) | undefined;
@@ -283,17 +284,15 @@ function server(read: typeof READ = READ) {
   const holds: (() => void)[] = [];
   const models: string[] = [];
   const operations: string[] = [];
-  let rest = false; // whether the open tasks stream is GET /api/stream, whose events each hold a health, a task or a session
+  let rest = false; // whether the open tasks stream is GET /api/v1/stream, whose events each hold a health, a task or a session
   let combined: ReadableStreamDefaultController<Uint8Array> | undefined;
-  let versioned = false; // whether that stream is v1's
   const post = async (url: string, init?: RequestInit) => {
     if (control.down) throw new Error("unreachable");
     const body =
       url === "/graphql" ? (JSON.parse(String(init?.body)) as { query: string; operationName?: string }) : null;
     if (body?.operationName) operations.push(body.operationName);
     // a view's document holds its query and its subscription both: the operation it names says which one runs
-    const events = url.startsWith("/api/stream?") || url.startsWith("/api/v1/stream?");
-    if (events) versioned = url.startsWith("/api/v1/");
+    const events = url.startsWith("/api/v1/stream?");
     const jobsEvents = url.startsWith("/api/v1/jobs?from=");
     const field =
       url === "/api/v1/health"
@@ -308,14 +307,12 @@ function server(read: typeof READ = READ) {
                 : undefined
               : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
     // the one request each view's read starts with
-    const model = url === "/api/board" || url === "/api/v1/board";
+    const model = url === "/api/v1/board";
     if (model) models.push(url);
     seen.push(field ?? (url === "/graphql" || model ? "read" : url));
     if (events) rest = true;
     else if (field === "tasks") rest = false;
     if (url === TRACE && control.badProgress) return new Response("not json");
-    if (/^\/api\/tasks\/[^/]+\/rows$/.test(url))
-      return Response.json({ position: 7, items: url === TRACE ? [LANE_ROW, ...ROWS] : [] });
     if (/^\/api\/v1\/tasks\/[^/]+\/rows\?/.test(url))
       return Response.json({
         position: 7,
@@ -360,9 +357,9 @@ function server(read: typeof READ = READ) {
     return listed(url, read) ?? Response.json({ data: read });
   };
   const push = (field: string, data: unknown) => {
-    // a fixture's change or session, as the Kanban's stream sends it
+    // a fixture's change or session, as the page's stream sends it
     const wire = (value: unknown) =>
-      !versioned || open[field] !== combined
+      open[field] !== combined
         ? value
         : field === "tasks"
           ? v1Change(value as object)
@@ -408,7 +405,7 @@ describe("openStream", () => {
 
   it.each([
     ["kanban", ["/api/v1/stream?from=7&sessions=true"]],
-    ["star-map", ["/api/stream?from=7", "/api/v1/jobs?from=3"]],
+    ["star-map", ["/api/v1/stream?from=7", "/api/v1/jobs?from=3"]],
   ] as const)(
     "holds open on the %s only %j once the Board is drawn, so a second tab has connections left to read with",
     async (view, held) => {
@@ -745,7 +742,9 @@ describe("openStream", () => {
     const s = server();
     vi.stubGlobal("__earlyRead", {
       name: "star-map",
-      urls: { "/api/board": Promise.resolve({ ok: true, json: () => new Promise(() => {}) } as unknown as Response) },
+      urls: {
+        "/api/v1/board": Promise.resolve({ ok: true, json: () => new Promise(() => {}) } as unknown as Response),
+      },
     });
     vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
       const c = new AbortController();
@@ -1106,7 +1105,7 @@ describe("openStream", () => {
 
     stream.view("star-map");
     await settle();
-    expect(s.models).toEqual(["/api/v1/board", "/api/board"]);
+    expect(s.models).toEqual(["/api/v1/board", "/api/v1/board"]);
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:ready"]);
     stream.close();
   });
@@ -1291,7 +1290,7 @@ describe("openStream", () => {
       s.push("tasks", phased("qa", 12));
       await settle();
       // TASK-2 has moved into the qa phase, with no lens run yet: its rows are read, and TASK-1's are not read again
-      expect([reads(), s.seen.filter((q) => q === "/api/tasks/TASK-2/rows").length]).toEqual([2, 1]);
+      expect([reads(), s.seen.filter((q) => q === "/api/v1/tasks/TASK-2/rows?pageSize=250").length]).toEqual([2, 1]);
       expect(last().progress).toEqual({
         ...LEVEL,
         tasks: [LEVEL.tasks[0], { ...LEVEL.tasks[1], phase: "qa", round: 1, lenses: LEVEL.tasks[0]!.lenses }],
@@ -1360,7 +1359,8 @@ describe("openStream", () => {
       s.push("tasks", moved("TASK-1", 8));
       await settle();
       expect(s.seen.filter((q) => q === COUNTS).length).toBe(1);
-      s.push("tasks", moved("run-2", 9));
+      s.push("tasks", changed("TASK-2", {}, 9));
+      s.push("tasks", moved("TASK-2", 10));
       await settle();
       expect(s.seen.filter((q) => q === COUNTS).length).toBe(2);
       stream.close();
@@ -1394,7 +1394,7 @@ describe("openStream", () => {
       const { s, stream } = await open({ ...FINISHING, tasks: { ...READ.tasks, settled: [settled] as never } });
       s.push("health", HEALTH);
       await settle();
-      const reads = () => s.seen.filter((q) => q === "/api/tasks/TASK-2/rows").length;
+      const reads = () => s.seen.filter((q) => q === "/api/v1/tasks/TASK-2/rows?pageSize=250").length;
       expect(reads()).toBe(0);
 
       s.push("tasks", { position: 8, id: "TASK-2", event: null, card: summary(task("TASK-2", "ready")) });
@@ -1402,7 +1402,7 @@ describe("openStream", () => {
       s.push("tasks", { position: 9, id: "TASK-1", event: null, card: summary(task("TASK-1", "done")) });
       await settle();
 
-      expect([reads(), s.seen.filter((q) => q === "/api/tasks/TASK-1/rows").length]).toEqual([1, 0]);
+      expect([reads(), s.seen.filter((q) => q === TRACE).length]).toEqual([1, 0]);
       stream.close();
     });
 
@@ -1425,7 +1425,7 @@ describe("openStream", () => {
       stream.close();
     });
 
-    it("lists the Tasks finished and archived in the last day, by completeTime and archiveTime", async () => {
+    it("lists the Tasks finished and archived in the last day, by completedOn and archivedOn", async () => {
       vi.setSystemTime(new Date("2026-12-19T12:00:00Z"));
       const gone = {
         id: "TASK-2",
@@ -1453,10 +1453,10 @@ describe("openStream", () => {
       await settle();
 
       const since = "2026-12-18T12:00:00.000Z";
-      expect(asked.filter((url) => url.startsWith("/api/tasks?"))).toEqual([
-        "/api/tasks?limit=250",
-        `/api/tasks?completeTime=${since}&limit=250`,
-        `/api/tasks?archiveTime=${since}&limit=250`,
+      expect(asked.filter((url) => url.startsWith("/api/v1/tasks?"))).toEqual([
+        "/api/v1/tasks?pageSize=250",
+        `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
+        `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`archivedOn >= "${since}"`)}`,
       ]);
       expect([Object.keys(skies.at(-1)!.settled), skies.at(-1)!.archived_today]).toEqual([["TASK-2"], 2]);
       stream.close();
@@ -1518,9 +1518,9 @@ describe("openStream", () => {
       let traces = 0;
       const post = async (url: string, init?: RequestInit) => {
         if (url !== TRACE) return s.post(url, init);
-        if (++traces > 1) return Response.json({ position: 9, items: [longer] });
+        if (++traces > 1) return Response.json({ position: 9, rows: [longer], nextPageToken: "" });
         await gate;
-        return Response.json({ position: 7, items: [LANE_ROW] });
+        return Response.json({ position: 7, rows: [LANE_ROW], nextPageToken: "" });
       };
       const skies: Snapshot[] = [];
       const stream = openStream(

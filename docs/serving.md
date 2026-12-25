@@ -82,8 +82,8 @@ included; a `HEAD` of a read or a stream is the headers of its `GET` with no bod
 
 `GZipMiddleware` (subclassed as `Gzip`) compresses a body over 64 KB at level 6 for a client that accepts gzip, on a
 thread, and each event of a stream with a flush so a page decodes it as it arrives; `gzip;q=0` is a refusal. A
-snapshot body (`Encoded`) carries its own gzip, level 1, made by the request that encodes it, and is sent as it is. A file
-of 64 KB or less is sent uncompressed.
+snapshot body or a `/api/v1/tasks` page (`Encoded`) carries its own gzip, level 1, made by the request that encodes it,
+and is sent as it is. A file of 64 KB or less is sent uncompressed.
 
 The snapshot is taken and encoded for each request that asks for it (`views.adapters.inbound.snapshots`); no process
 holds a Task, an encoded snapshot or its gzip between requests.
@@ -361,11 +361,11 @@ The dot does not pulse under `prefers-reduced-motion`.
 The page reconnects at once after a drop, then waits 250 ms, 500 ms, 1 s, 2 s and 3 s between tries and keeps trying at 3 s.
 Each connect replaces the page's Board with a fresh snapshot.
 
-The page keeps nothing between loads. The Kanban reads `GET /api/board`, the `GET /api/tasks` list and its `completeTime=` list of the last day and `GET /api/machines/<name>`,
-then `GET /api/milestones?ids=` and `GET /api/machines/-/rows?open=true`, plus `GET /api/machines/<name>/rows?task=` when its list holds Done tasks, which that read leaves out (a task that enters the working lane later has its own rows read from `GET /api/tasks/<id>/rows`); the Star Map reads the Board, the open list and the `completeTime=` and `archiveTime=` lists of the last day, every machine's definition (`GET /api/v1/machines?view=FULL`, at most 25 a page) and the open tasks' rows (`GET /api/v1/machines/-/rows?filter=open=true`); a machine's level that draws its own rows then reads them whole from `GET /api/v1/machines/-/rows?filter=machine = "<name>"`, 500 a page, and a search reads how many runs of no task each machine holds from `GET /api/v1/machineRowCounts`, again whenever a change places a row the page does not hold.
+The page keeps nothing between loads. The Kanban reads `GET /api/v1/board`, the `GET /api/v1/tasks` list and its `completedOn` list of the last day and `GET /api/v1/machines/<name>`,
+then `GET /api/v1/milestones` and `GET /api/v1/machines/-/rows?filter=open = true`, plus the rows of the Done tasks its list holds, which that read leaves out (a task that enters the working lane later has its own rows read from `GET /api/v1/tasks/<id>/rows`); the Star Map reads the Board, the milestones, the open list and the `completedOn` and `archivedOn` lists of the last day, every machine's definition (`GET /api/v1/machines?view=FULL`, at most 25 a page) and the open tasks' rows; a machine's level that draws its own rows then reads them whole from `GET /api/v1/machines/-/rows?filter=machine = "<name>"`, 500 a page, and a search reads how many runs of no task each machine holds from `GET /api/v1/machineRowCounts`, again whenever a change places a row the page does not hold.
 A view that draws jobs also reads `GET /api/jobs` (`limit=500`, again with `limit` set to `total` when the server lists more) and builds the job rows and panes itself; that list holds the jobs active or run in the last 24 hours (the Star Map also draws the read's `tied` jobs), and opening one reads `GET /api/jobs/<name>`. Until its Board is read the page follows `GET /api/health`'s event stream ({components, build, restarting, at}), which drives the link dot, the
-build check and the clock. It then closes it and follows `GET /api/stream`, which carries the health, each Task change from the list's `position` and, on the Kanban, each session, and follows the `GET /api/jobs` event stream from that read's position. A browser opens six HTTP/1.1 connections to an origin and a
-cleartext port speaks HTTP/1.1 to it, so a tab holds one of them, one more once it reads the jobs and one more on the Clusters view, which follows `GET /api/tasks` itself; a port with `tls_cert` negotiates HTTP/2 and has no such limit. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
+build check and the clock. It then closes it and follows `GET /api/v1/stream`, which carries the health, each Task change from the list's `position` and, on the Kanban, each session, and follows the `GET /api/jobs` event stream from that read's position. A browser opens six HTTP/1.1 connections to an origin and a
+cleartext port speaks HTTP/1.1 to it, so a tab holds one of them, one more once it reads the jobs and one more on the Clusters view, which follows `GET /api/v1/tasks` itself; a port with `tls_cert` negotiates HTTP/2 and has no such limit. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
 still `reading` its board does not replace it. A position the server no longer holds answers `410` and is read again at once.
 
 While the Board is replaying after a start, the feed publishes no delta, so a consumer such as the
