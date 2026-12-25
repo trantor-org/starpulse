@@ -20,7 +20,7 @@ use starpulse_board::edit::EditTask;
 use starpulse_board::event_log::FilingLog;
 use starpulse_board::guard::{self, Config, Task};
 use starpulse_board::milestones::{self, CreateMilestone, UpdateMilestone};
-use starpulse_board::pattern::Reuse;
+use starpulse_board::pattern::{self, Reuse};
 use starpulse_board::policies::{PutPolicy, RetirePolicy};
 use starpulse_board::roles::PutRoles;
 use starpulse_board::rules::Board;
@@ -197,6 +197,12 @@ impl Rules {
             .readable(&task(front, body)?)
             .map_err(PyValueError::new_err)
     }
+}
+
+/// How many text checks this thread's judgements have run on the pattern engine, for a test that they repeat none.
+#[pyfunction]
+fn text_searches() -> u64 {
+    pattern::text_searches()
 }
 
 /// `front` once the effects of the lane it enters from `earlier` have filled it.
@@ -452,6 +458,7 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("Refused", module.py().get_type::<Refused>())?;
     for function in [
         wrap_pyfunction!(entered, module)?,
+        wrap_pyfunction!(text_searches, module)?,
         wrap_pyfunction!(made_edit, module)?,
         wrap_pyfunction!(create_tasks, module)?,
         wrap_pyfunction!(default_cell, module)?,

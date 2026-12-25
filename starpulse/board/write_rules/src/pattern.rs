@@ -6,7 +6,7 @@
 //! matched through a stand-in of the class Python gives each one, and what matched is read from the text itself.
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::iter::Peekable;
 use std::ops::Deref;
@@ -39,6 +39,13 @@ const KEPT: usize = 512;
 /// Each pattern's answers by text, held with the pattern, which keeps its address its own.
 type Checked = HashMap<usize, (Pattern, HashMap<Box<str>, bool>)>;
 thread_local!(static CHECKED: RefCell<Option<Checked>> = const { RefCell::new(None) });
+thread_local!(static SEARCHES: Cell<u64> = const { Cell::new(0) });
+
+/// How many checks this thread has run on the engine, one a `Reuse` answered not among them.
+#[must_use]
+pub fn text_searches() -> u64 {
+    SEARCHES.get()
+}
 
 /// While one lives, this thread answers a pattern's check of a text it already made: a read judges every lane by the
 /// same rules over the same task, so most of its checks repeat. Dropping it forgets them all.
@@ -121,6 +128,7 @@ impl Pattern {
         if let Some(answer) = held {
             return Ok(answer);
         }
+        SEARCHES.set(SEARCHES.get() + 1);
         let answer = self
             .regex
             .is_match(self.shown(text).as_ref())

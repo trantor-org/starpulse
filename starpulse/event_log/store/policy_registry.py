@@ -23,9 +23,10 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.wake import StopEvent
 
 #: What every write and archive moves, in its own transaction: each policy's governing version, which a running board
-#: follows, and the adapters enabled, which a policy's `requires` reads.
+#: follows, the versions ever written, and the adapters enabled, which a policy's `requires` reads. The commit watch reads
+#: it after every commit, so the versions are counted once, not once per policy: a count per policy scans them all each time.
 REVISION = (
-    f'SELECT "id", "hash", (SELECT count(*) FROM "{policy_versions.name}" WHERE "policy_id" = "{policies.name}"."id"),'
+    f'SELECT "id", "hash", (SELECT count(*) FROM "{policy_versions.name}"),'
     f' (SELECT group_concat("name") FROM (SELECT "name" FROM "{adapter_config.name}" WHERE "enabled" ORDER BY "name"))'
     f' FROM "{policies.name}" ORDER BY "id"'
 )

@@ -51,7 +51,7 @@ from starpulse.event_log.writer import client as writer_client
 from starpulse.event_log.writer.upkeep import DeclareMachines
 from starpulse.event_log.writer.writes import RecordLane
 from starpulse.history.adapters.outbound import machine_moves, trajectory_rows
-from starpulse.history.adapters.outbound.completed_spend import Place, completed_spend
+from starpulse.history.adapters.outbound.completed_spend import Place, completed_spend, finished_spend
 from starpulse.history.adapters.outbound.stays import (
     keep_state_times,
     totals_in,
@@ -420,6 +420,10 @@ class HistoryStore:
     ) -> tuple[list[dict], int]:
         """A page of what completed tasks spent per model and effort (`completed_spend.completed_spend`)."""
         return completed_spend(self.engine, groups, after, limit)
+
+    def finished_spend(self, groups: Sequence[Sequence[Term]]) -> list[dict]:
+        """The completed tasks that hold spend (`completed_spend.finished_spend`)."""
+        return finished_spend(self.engine, groups)
 
     def worked(self, tasks: Iterable[str], state: str | None) -> dict[str, dict]:
         """Each task's closed Stays in the Board lane `state`, as their total `seconds` and count."""

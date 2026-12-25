@@ -17,6 +17,7 @@ import os
 import shutil
 from pathlib import Path
 
+from cargo_sources import recording
 from setuptools import build_meta
 from setuptools.build_meta import *  # noqa: F403
 
@@ -36,4 +37,10 @@ if not release and Path("../.git").exists():
 
 def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
     shutil.rmtree("build", ignore_errors=True)
-    return build_meta.build_wheel(wheel_directory, config_settings, metadata_directory)
+    with recording(Path()):
+        return build_meta.build_wheel(wheel_directory, config_settings, metadata_directory)
+
+
+def build_editable(wheel_directory, config_settings=None, metadata_directory=None):
+    with recording(Path()):
+        return build_meta.build_editable(wheel_directory, config_settings, metadata_directory)

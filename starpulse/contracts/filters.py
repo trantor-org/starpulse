@@ -12,7 +12,8 @@ _OPS: dict[str, Callable[[Any, Any], bool]] = {"=": eq, "!=": ne, "<": lt, ">": 
 
 
 class Term(NamedTuple):
-    """One comparison of a filter; `value` is a datetime where the field holds a time."""
+    """One comparison of a filter; `value` is a datetime where the field holds a time and a float where it holds a
+    number."""
 
     field: str
     op: str
@@ -20,7 +21,7 @@ class Term(NamedTuple):
 
 
 def parse_filter(text: str, fields: Mapping[str, type]) -> list[list[Term]]:
-    """The terms `text` names over `fields` (each `str` or `datetime`), as groups that must all hold, each by any one of
+    """The terms `text` names over `fields` (each `str`, `float` or `datetime`), as groups that must all hold, each by any one of
     its terms (`OR` binds tighter than `AND`, as AIP-160 has it); raises `ValueError` saying what it cannot read."""
     groups: list[list[Term]] = []
     text, at, joined = text.strip(), 0, "AND"
@@ -45,10 +46,15 @@ def _term(field: str, op: str, value: str, fields: Mapping[str, type]) -> Term:
         raise ValueError(f"{field!r} is not a field of this list: name one of {', '.join(fields)}")
     if value.startswith('"'):
         value = re.sub(r"\\(.)", r"\1", value[1:-1])
-    if fields[field] is not datetime:
+    if fields[field] is str:
         return Term(field, op, value)
     if op == ":":
-        raise ValueError(f"{field} is a time, which `:` does not compare")
+        raise ValueError(f"{field} is {'a number' if fields[field] is float else 'a time'}, which `:` does not compare")
+    if fields[field] is float:
+        try:
+            return Term(field, op, float(value))
+        except ValueError:
+            raise ValueError(f"{field} takes a number, not {value!r}") from None
     try:
         at = datetime.fromisoformat(value)
     except ValueError:

@@ -55,9 +55,7 @@ def skill_levels(machines: Mapping[str, Mapping[str, Any]], phase: str | None) -
     if not flow:
         return {}
     return {
-        state: _level(
-            f"skills:{state}", _skills_laid_out, [NO_SKILL, *((s["machine"], _title(s["machine"])) for s in skills)]
-        )
+        state: _level(f"skills:{state}", _skills_laid_out, [NO_SKILL, *((skill, _title(skill)) for skill in skills)])
         for state, skills in branches_of(machines, flow).items()
     }
 

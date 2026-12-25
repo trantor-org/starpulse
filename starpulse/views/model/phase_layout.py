@@ -3,7 +3,6 @@ depends on the machines alone, so it is worked out once per version of them as t
 
 import hashlib
 import json
-import math
 from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
@@ -16,9 +15,6 @@ from starpulse.views.model.held_layout import HeldLayout, Level, apart
 # lazy: the layout's own interpreter loads this module, and this loads extensions it cannot
 lazy from starpulse.views.model.machine_shape import BOARD
 
-#: How far a branch's first station stands off its sun's rim, and the gap between its stations, in sky units.
-BRANCH_GAP = 26
-STATION_GAP = 22
 #: The gap between the entry paths, or the exit paths, off one phase's sun.
 EDGE_GAP = 36
 #: How far past a sun's footprint its edge paths start, as the Board's paths do.
@@ -96,17 +92,16 @@ def _inputs(
     }
 
 
-def branches_of(machines: Mapping[str, Mapping[str, Any]], flow: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
+def branches_of(machines: Mapping[str, Mapping[str, Any]], flow: Mapping[str, Any]) -> dict[str, list[str]]:
     """The side machines of each phase: a machine its link declares no exits for runs beside the phase it is linked at, and so does
     one the phase's own machine links so; a link with exits is the phase's own machine."""
-    found: dict[str, list[dict[str, Any]]] = {}
+    found: dict[str, list[str]] = {}
     seen: set[str] = set()
 
     def grow(link: Mapping[str, Any], phase: str) -> None:
         if link["machine"] not in seen and link["machine"] in machines:
             seen.add(link["machine"])
-            count = len(machines[link["machine"]]["states"])
-            found.setdefault(phase, []).append({"machine": link["machine"], "count": count})
+            found.setdefault(phase, []).append(link["machine"])
 
     for link in flow.get("submachines", ()):
         if not link.get("exits"):
@@ -126,34 +121,21 @@ def _level(inputs: dict[str, Any]) -> Level:
 def _laid_out(inputs: dict[str, Any]) -> list[dict[str, Any]]:
     board = BoardLayout(inputs["states"], inputs["transitions"], (), (), _moons(inputs))
     levels = [level for canvas in CANVAS_SHAPES for level in board.levels(canvas)]
-    return [{**level, "branches": _stations(level, inputs), "edges": _edges(level, inputs)} for level in levels]
+    return [{**level, "edges": _edges(level, inputs)} for level in levels]
 
 
 def _moons(inputs: dict[str, Any]) -> dict[str, list[str]]:
     """The side machines of each phase, as the room a sun keeps round it for a machine's moons, and the qa lenses, which circle the
     qa sun at a moon's distance."""
-    beside = {phase: [branch["machine"] for branch in branches] for phase, branches in inputs["branches"].items()}
+    beside = dict(inputs["branches"])
     if inputs["lenses"]:
         phase = inputs["qa"]["phase"]
         beside[phase] = [*beside.get(phase, ()), *inputs["lenses"]]
     return beside
 
 
-def _stations(level: Mapping[str, Any], inputs: dict[str, Any]) -> list[dict[str, Any]]:
-    """Each side machine's stations, in the order of its states, in a row off its sun: the machines of a phase fan across the half of the
-    sky below it. A point holds a tenth of a unit, so a read carries no more digits than the page can draw."""
-    out = []
-    for sun in level["states"]:
-        beside = inputs["branches"].get(sun["id"], ())
-        for i, branch in enumerate(beside):
-            turn = math.pi * (i + 1) / (len(beside) + 1)
-            reach = [sun["r"] + BRANCH_GAP + n * STATION_GAP for n in range(branch["count"])]
-            stations = [_point(sun["x"] + math.cos(turn) * r, sun["y"] + math.sin(turn) * r) for r in reach]
-            out.append({"machine": branch["machine"], "phase": sun["id"], "stations": stations})
-    return out
-
-
 def _point(x: float, y: float) -> dict[str, float]:
+    # a tenth of a unit: a read carries no more digits than the page can draw
     return {"x": round(x, 1), "y": round(y, 1)}
 
 

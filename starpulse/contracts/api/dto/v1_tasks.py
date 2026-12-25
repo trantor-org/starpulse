@@ -464,6 +464,41 @@ class SpendListRequestV1(_Request):
     filter: str = ""
 
 
+class TaskSpendV1Row(_Api):
+    """A completed Task's spend against the norm of its kind and size. A Task whose spend reads high has no norm or
+    ratio."""
+
+    taskId: UUID
+    key: str
+    title: str
+    kind: str
+    size: int | None
+    profile: str | None
+    completedOn: AwareDatetime
+    steps: int
+    wte: float
+    normWte: float | None = Field(..., description="The norm of the Task's cell; null when the cell has none.")
+    normRatio: float | None = Field(..., description="The Task's spend over its cell's norm.")
+    stepsRatio: float | None = Field(..., description="The Task's steps over its cell's median.")
+    wtePerStepRatio: float | None = Field(..., description="The Task's spend per step over its cell's median.")
+
+
+class TaskSpendListV1(_Api):
+    """A page of the spend of completed Tasks against the norm, oldest completion first."""
+
+    items: list[TaskSpendV1Row]
+    nextPageToken: str = Field(description="Empty on the last page.")
+    totalSize: int
+
+
+class TaskSpendListRequestV1(_Request):
+    """The query of `GET /api/v1/taskSpend`."""
+
+    pageSize: int | None = Field(None, ge=1)
+    pageToken: str = ""
+    filter: str = ""
+
+
 class TaskReadRequestV1(_Request):
     """The query of `GET /api/v1/tasks/{id}`."""
 
