@@ -190,33 +190,65 @@ def machine_rows(shape: Shape) -> str:
     return f"group_concat({written}, ',' ORDER BY \"task\")"
 
 
-#: Every open Task's row on the machines bound as `:drawn`, reached from the open Tasks, then each row of `:held`, those
-#: of the `latest` bucket, an array of the same columns but the last. Names are joined: a subquery runs once a row.
-_OPEN_PLACED = (
-    f'SELECT m."name" AS machine, {_column("id")} AS task, s."key" AS state, mt."steps" AS steps, '
-    f'mt."active_on" AS active_on, {_column("uuid")} AS uuid '
-    f'FROM {_T} CROSS JOIN "{machine_tasks.name}" AS mt ON mt."task_id" = {_column("uuid")} '
-    f'JOIN "{machines.name}" AS m ON m."id" = mt."machine_id" LEFT JOIN {_STATES} AS s ON s."id" = mt."state_id" '
-    f"WHERE {_column('archived_on')} IS NULL AND {_column('state_id')} IS NOT {_DONE} "
-    'AND m."name" IN (SELECT value FROM json_each(:drawn)) '
+#: A placed row's columns over `_JOINS`, its subject and the Task's UUID given. Names are joined: a subquery runs once a
+#: row.
+_PLACED = 'SELECT m."name" AS machine, {task} AS task, s."key" AS state, mt."steps" AS steps, mt."active_on" AS active_on, {uuid} AS uuid '
+_JOINS = f'JOIN "{machines.name}" AS m ON m."id" = mt."machine_id" LEFT JOIN {_STATES} AS s ON s."id" = mt."state_id" '
+_DRAWN = 'm."name" IN (SELECT value FROM json_each(:drawn))'
+#: The rows on the machines bound as `:drawn` of the Tasks `{kept}` keeps, reached from those Tasks.
+_OF_TASKS = (
+    _PLACED.format(task=_column("id"), uuid=_column("uuid"))
+    + f'FROM {_T} CROSS JOIN "{machine_tasks.name}" AS mt ON mt."task_id" = {_column("uuid")} '
+    + _JOINS
+    + f"WHERE {{kept}} AND {_DRAWN} "
+)
+#: Each row of `:held`, those of the `latest` bucket, an array of `_PLACED`'s columns but the last.
+_HELD = (
     "UNION ALL SELECT held.value ->> 0, held.value ->> 1, held.value ->> 2, held.value ->> 3, held.value ->> 4, "
     f"(SELECT {_column('uuid')} FROM {_T} WHERE {_column('id')} = held.value ->> 1) "
     "FROM json_each(:held) AS held"
+)
+#: Every open Task's rows (`queries.open_task`).
+_OPEN_PLACED = (
+    _OF_TASKS.format(kept=f"{_column('archived_on')} IS NULL AND {_column('state_id')} IS NOT {_DONE}") + _HELD
+)
+#: `_LIVE` for a Board that has a done State: one without (`:done` empty) has no live window.
+_WINDOWED = f"(:done <> '' AND {_LIVE})"
+#: Every live Task's rows, then those of the rest, runs that are no Task among them, placed at or after `:since`.
+_WINDOW_PLACED = (
+    _OF_TASKS.format(kept=_WINDOWED)
+    + "UNION ALL "
+    + _PLACED.format(task=f'coalesce({_column("id")}, mt."run")', uuid=_column("uuid"))
+    + f'FROM "{machine_tasks.name}" AS mt {_JOINS}LEFT JOIN {_T} ON {_column("uuid")} = mt."task_id" '
+    + f'WHERE mt."active_on" >= :since AND {_DRAWN} AND ({_column("uuid")} IS NULL OR {_WINDOWED} IS NOT TRUE) '
+    + _HELD
+)
+#: How many rows of `_WINDOW_PLACED`, but those of `:held`, sit in each state of each machine bound as `:drawn`, as
+#: `(machine, state, count)`. Grouped first and joined after: joined first, SQLite walks far more than the index.
+WINDOW_COUNTS = (
+    'SELECT m."name", s."key", c.n FROM (SELECT mt."machine_id" AS machine_id, mt."state_id" AS state_id, count(*) AS n '
+    f'FROM "{machine_tasks.name}" AS mt WHERE mt."machine_id" IN (SELECT "id" FROM "{machines.name}" AS m WHERE {_DRAWN}) '
+    f'AND (mt."active_on" >= :since OR mt."task_id" IN (SELECT {_column("uuid")} FROM {_T} WHERE {_WINDOWED})) '
+    'GROUP BY mt."machine_id", mt."state_id") AS c '
+    f'CROSS JOIN "{machines.name}" AS m ON m."id" = c.machine_id LEFT JOIN {_STATES} AS s ON s."id" = c.state_id'
 )
 #: `_MACHINE_ROW` as `/api/v1` sends it: the Task named by its id.
 _V1_MACHINE_ROW = "json_object({}, 'taskId', uuid)".format(
     ", ".join(f"{_q(name)}, {column}" for name, column in _MACHINE_ROW.items() if name != "task")
 )
-#: One row for a page of `_OPEN_PLACED` in (machine, id) order past `(:after_machine, :after_id)`: its `/api/v1` rows as
+#: One row for a page of `{placed}` in (machine, id) order past `(:after_machine, :after_id)`: its `/api/v1` rows as
 #: the UTF-8 bytes of a JSON array, how many rows there are in all and past that place, and the place of the `:size`th of
 #: those. Binds `done_params` too.
-OPEN_ROWS = (
+_ROWS_PAGE = (
     "SELECT CAST(json_group_array("
     f"{_V1_MACHINE_ROW} ORDER BY n) FILTER (WHERE n BETWEEN 1 AND :size) AS BLOB), count(*), max(n), "
     "max(CASE WHEN n = :size THEN json_array(machine, task) END) FROM (SELECT *, "
     "sum((machine, task) > (:after_machine, :after_id)) OVER (ORDER BY machine, task) AS n "
-    f"FROM ({_OPEN_PLACED}))"
+    "FROM ({placed}))"
 )
+OPEN_ROWS_PAGE = _ROWS_PAGE.replace("{placed}", _OPEN_PLACED)
+#: Binds `:since`, the start of the live window.
+WINDOW_ROWS_PAGE = _ROWS_PAGE.replace("{placed}", _WINDOW_PLACED)
 
 
 def _keyed(shape: Shape, value: Callable[[str], str]) -> str:

@@ -10,7 +10,8 @@ import { BOARD } from "./levels";
 const push = vi.hoisted(() => ({
   handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void },
   wantTrace: null as unknown as (t: string) => void,
-  wantRows: null as unknown as (m: string) => void,
+  wantRows: null as unknown as (m: string[]) => void,
+  wantCounts: null as unknown as () => void,
 }));
 
 vi.mock("../api/stream", async (original) => ({
@@ -21,6 +22,7 @@ vi.mock("../api/stream", async (original) => ({
       close: vi.fn(),
       wantJobs: vi.fn(),
       wantRows: push.wantRows,
+      wantCounts: push.wantCounts,
       view: vi.fn(),
       wantProgress: vi.fn(),
       wantSuns: vi.fn(),
@@ -101,6 +103,7 @@ describe("the Star Map's later reads", () => {
     push.handlers = null;
     push.wantTrace = vi.fn();
     push.wantRows = vi.fn();
+    push.wantCounts = vi.fn();
     fetches.length = 0;
     vi.stubGlobal("fetch", (url: string) => {
       fetches.push(String(url));
@@ -140,19 +143,23 @@ describe("the Star Map's later reads", () => {
     return r;
   }
 
-  it("asks for a machine's whole rows when its ledger opens, and for none on the Board", async () => {
-    const r = await open();
+  it("asks for the whole rows of the machines its ledger draws when it opens, and for none on the Board", async () => {
+    const [board, ci] = SNAP.flows;
+    const r = await open({
+      ...SNAP,
+      flows: [board!, { ...ci!, nested: ["deploy"] }, { ...ci!, name: "deploy", parent: "ci" }, { ...ci!, name: "qa" }],
+    });
     expect(push.wantRows).not.toHaveBeenCalled();
     r.go([...BOARD, { kind: "state", id: "review" }]);
     await vi.advanceTimersByTimeAsync(200);
-    expect(vi.mocked(push.wantRows).mock.calls).toEqual([["ci"]]);
+    expect(vi.mocked(push.wantRows).mock.calls).toEqual([[["ci", "deploy"]]]);
     r.stop();
   });
 
-  it("asks for every machine's whole rows when a search is shown", async () => {
+  it("asks for the rows counted, and for no machine's rows, when a search is shown", async () => {
     const r = await open();
-    r.wantRows();
-    expect(vi.mocked(push.wantRows).mock.calls).toEqual([["-"]]);
+    r.wantCounts();
+    expect([vi.mocked(push.wantCounts).mock.calls, vi.mocked(push.wantRows).mock.calls]).toEqual([[[]], []]);
     r.stop();
   });
 

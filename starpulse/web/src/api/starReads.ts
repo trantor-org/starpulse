@@ -16,15 +16,38 @@ import { KANBAN_READS, type kanbanReads } from "./kanbanReads";
 import { midnight } from "../render/sky";
 import type { GqlRow, GqlSettled, Read } from "./stream";
 import { taskOfSummary } from "./taskChange";
-import { PAGE_SIZE, need, one, type Ask } from "./v1";
+import { PAGE_SIZE, listed, need, one, type Ask } from "./v1";
 
 /** The Star Map's Board and Task reads, and the stream it follows them with. */
 export const STAR_READS = {
   board: "/api/board",
   tasks: "/api/tasks",
   taskRows: "/api/tasks/{id}/rows",
+  rows: "/api/v1/machines/{name}/rows",
+  rowCounts: "/api/v1/machineRowCounts",
   stream: "/api/stream",
 } as const;
+
+/** The most rows a page of the v1 rows read holds. */
+const ROWS_PAGE = 500;
+
+/** The whole rows of `machines`, over all their pages, as the page holds a row; throws when a page is refused. */
+export async function wholeRows(ask: Ask, machines: readonly string[]): Promise<GqlRow[]> {
+  const filter = machines.map((name) => `machine = "${name}"`).join(" OR ");
+  const url = `${one(STAR_READS.rows, "-")}?pageSize=${ROWS_PAGE}&filter=${encodeURIComponent(filter)}`;
+  const { items } = await listed<GqlRow>(ask, url, "rows");
+  // v1 names a Task by UUID: the page names it by key, which is the row's id
+  return items.map((row) => ({ ...row, task: row.id }));
+}
+
+/** How many rows each machine holds, those of done Tasks and runs too; throws when the read is refused. */
+export async function rowTotals(ask: Ask): Promise<Record<string, number>> {
+  const url = `${STAR_READS.rowCounts}?pageSize=${ROWS_PAGE}`;
+  const { items } = await listed<{ machine: string; count: number }>(ask, url, "counts");
+  const totals: Record<string, number> = {};
+  for (const { machine, count } of items) totals[machine] = (totals[machine] ?? 0) + count;
+  return totals;
+}
 
 /** Every Task a list read keeps, over all its pages, and the stream position its first page was read at. */
 async function every(ask: Ask, path: string, query = "") {
@@ -51,7 +74,7 @@ export async function starRead(ask: Ask, machines: Machines, since: string): Pro
     every(ask, STAR_READS.tasks),
     every(ask, STAR_READS.tasks, `completeTime=${since}&`),
     every(ask, STAR_READS.tasks, `archiveTime=${since}&`),
-    // every machine's rows of the open Tasks at once (AIP-159): a level or a search reads a machine's whole rows
+    // every machine's rows of the open Tasks at once (AIP-159): a level reads its machines' whole rows
     need<MachineRowPage>(ask, `${one(KANBAN_READS.rows, "-")}?open=true`),
     machines.every(),
   ]);

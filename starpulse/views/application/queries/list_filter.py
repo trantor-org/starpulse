@@ -17,7 +17,7 @@ TAKES: Mapping[str, Mapping[str, tuple[str, ...]]] = {
     "machines": {"name": _EQUALS, **_ARCHIVED},
     "policies": {"name": _EQUALS, "on": _EQUALS, **_ARCHIVED},
     "jobs": {},
-    "rows": {"taskId": ("=",), "open": _EQUALS},
+    "rows": {"taskId": ("=",), "machine": ("=",), "open": _EQUALS},
 }
 _FLAGS = ("archived", "on", "open")
 

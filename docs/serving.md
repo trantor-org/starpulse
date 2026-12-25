@@ -362,7 +362,7 @@ The page reconnects at once after a drop, then waits 250 ms, 500 ms, 1 s, 2 s an
 Each connect replaces the page's Board with a fresh snapshot.
 
 The page keeps nothing between loads. The Kanban reads `GET /api/board`, the `GET /api/tasks` list and its `completeTime=` list of the last day and `GET /api/machines/<name>`,
-then `GET /api/milestones?ids=` and `GET /api/machines/-/rows?open=true`, plus `GET /api/machines/<name>/rows?task=` when its list holds Done tasks, which that read leaves out (a task that enters the working lane later has its own rows read from `GET /api/tasks/<id>/rows`); the Star Map reads the Board, the open list and the `completeTime=` and `archiveTime=` lists of the last day, every machine's definition (`GET /api/v1/machines?view=FULL`, at most 25 a page) and `GET /api/machines/-/rows?open=true`; a machine's ledger then reads its whole rows from `GET /api/machines/<name>/rows` (`-` for a machine with machines of its own), and a search `GET /api/machines/-/rows`.
+then `GET /api/milestones?ids=` and `GET /api/machines/-/rows?open=true`, plus `GET /api/machines/<name>/rows?task=` when its list holds Done tasks, which that read leaves out (a task that enters the working lane later has its own rows read from `GET /api/tasks/<id>/rows`); the Star Map reads the Board, the open list and the `completeTime=` and `archiveTime=` lists of the last day, every machine's definition (`GET /api/v1/machines?view=FULL`, at most 25 a page) and `GET /api/machines/-/rows?open=true`; a machine's ledger then reads the whole rows of the machines it draws (its own and those nested under it) from `GET /api/v1/machines/-/rows?filter=machine = "<name>" OR …`, 500 a page, and a search reads each machine's row counts from `GET /api/v1/machineRowCounts`, again whenever a change places a row the page does not hold.
 A view that draws jobs also reads `GET /api/jobs` (`limit=500`, again with `limit` set to `total` when the server lists more) and builds the job rows and panes itself; that list holds the jobs active or run in the last 24 hours (the Star Map also draws the read's `tied` jobs), and opening one reads `GET /api/jobs/<name>`. Until its Board is read the page follows `GET /api/health`'s event stream ({components, build, restarting, at}), which drives the link dot, the
 build check and the clock. It then closes it and follows `GET /api/stream`, which carries the health, each Task change from the list's `position` and, on the Kanban, each session, and follows the `GET /api/jobs` event stream from that read's position. A browser opens six HTTP/1.1 connections to an origin and a
 cleartext port speaks HTTP/1.1 to it, so a tab holds one of them, one more once it reads the jobs and one more on the Clusters view, which follows `GET /api/tasks` itself; a port with `tls_cert` negotiates HTTP/2 and has no such limit. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
@@ -400,7 +400,7 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 `/api/v1` is served beside the unversioned routes and listed in the same document. It holds `GET /api/v1/board`, `/doctor`, `/health`,
 `/harnesses`, `/sessions`, `/scheduler`, `/spend`, `/stream`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves`, `/spend` and
 `/record`, `/docs`, `/milestones`, `/machines`, `/policies` and `/jobs`, one record of each of those last five by id or name,
-`GET /api/v1/machines/{name}/rows`, `POST /api/v1/tasks`, `PATCH /api/v1/tasks/{id}`, `POST /api/v1/tasks:batchCreate` and
+`GET /api/v1/machines/{name}/rows`, `/api/v1/machineRowCounts`, `POST /api/v1/tasks`, `PATCH /api/v1/tasks/{id}`, `POST /api/v1/tasks:batchCreate` and
 `:batchUpdate`, `/api/v1/harnesses`, `/api/v1/admin`
 and `/api/v1/admin/adapters/{name}`, `DELETE /api/v1/tasks/{id}`, and `POST /api/v1/incidents` and
 `/api/v1/tasks/{id}:start`, `:restart` and `:undelete`, and the create, edit, archive and restore of a doc and a
@@ -476,7 +476,9 @@ milestone; the other resources are under `/api` only. It follows
   `{position, rows, pools, error}`.
 - `machines/{name}/rows` answers `{position, rows, nextPageToken, totalSize}`, no row with a trail; `-` reads every machine's
   but the Board's. It takes `pageSize` (default 50, at most 500), `pageToken` and `filter`: `taskId =` a task's UUID or
-  key (joined by `OR` with `taskId` alone) and `open = true`.
+  key, `machine =` a machine's name (each joined by `OR` with its own field alone) and `open = true`.
+- `machineRowCounts` answers `{position, counts, nextPageToken, totalSize}`, each count a `{machine, state, count}` of the
+  rows `machines/-/rows` holds. It takes `pageSize` (at most 500) and `pageToken`.
 - A server that is not ready refuses `health` with reason `NOT_READY`, its `components` in the `metadata`.
 - `tasks/{id}:start` and `:restart` take the unversioned bodies and answer 202 with the task's `BASIC` view and `etag` once the
   task actor has been handed the request. `:restart` refuses as `/restart` does, save that it takes a busy session: the actor

@@ -231,9 +231,15 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         """The machines the page draws, the Board's as `board`."""
         return self._drawn
 
-    def open_rows(
-        self, drawn: Sequence[str], only: str | None, after: tuple[str, str], size: int
+    def rows_page(
+        self, drawn: Sequence[str], only: str | None, after: tuple[str, str], size: int, *, open_only: bool
     ) -> tuple[bytes, int, tuple[str, str] | None]:
-        """`ReadModel.open_rows` of the machines `drawn` (`only`: that one, their one, when a single machine is read)."""
+        """`ReadModel.rows_page` of the machines `drawn` (`only`: that one, their one, when a single machine is read), of
+        the open Tasks alone or of what `machine_array` keeps."""
         done = self._roles.done or ""  # a Board with no done State keeps every unarchived Task open
-        return self._read_model.open_rows(drawn, done, only, after, size)
+        since = None if open_only else self.done_since()
+        return self._read_model.rows_page(drawn, done, only, after, size, since)
+
+    def row_counts(self, drawn: Sequence[str]) -> list[tuple[str, str, int]]:
+        """`ReadModel.row_counts` of the machines `drawn`, over the rows `machine_array` keeps."""
+        return self._read_model.row_counts(drawn, self._roles.done or "", self.done_since())

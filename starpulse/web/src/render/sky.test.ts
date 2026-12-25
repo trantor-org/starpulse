@@ -328,6 +328,13 @@ describe("the rows counted on a machine", () => {
       ),
     ).toBe(1);
   });
+
+  it("are the server's count of the machine, of which the page holds only the open Tasks' rows", () => {
+    const rows = [placed("PROJ-9", [["worktree_ready", "WORKTREE_READY", 900]])];
+    const sky = merge({ ...snap(1000, [], rows), row_totals: { "in-progress": 4 } });
+
+    expect([countOn(sky, "in-progress"), countOn(sky, "in-progress", "in_progress")]).toEqual([4, 4]);
+  });
 });
 
 describe("a machine's tasks", () => {

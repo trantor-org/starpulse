@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from collections import Counter
 from collections.abc import Collection, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
@@ -606,18 +607,30 @@ class ReadModel:
             name: (",".join(_shaped(shape, name, a) for a in agents), len(agents)) for name, agents in kept.items()
         }
 
-    def open_rows(
-        self, drawn: Collection[str], done: str, machine: str | None, after: tuple[str, str], size: int
+    def rows_page(
+        self,
+        drawn: Collection[str],
+        done: str,
+        machine: str | None,
+        after: tuple[str, str],
+        size: int,
+        since: float | None = None,
     ) -> tuple[bytes, int, tuple[str, str] | None]:
-        """A page of the open Tasks' rows on the machines `drawn` (`machine` alone when named) in (machine, id) order past
-        `after`, in one statement: the `/api/v1` rows as a JSON array, how many rows there are in all, and the place of the
-        page's last row when more follow it."""
+        """A page of the rows on the machines `drawn` (`machine` alone when named) in (machine, id) order past `after`, in
+        one statement: the `/api/v1` rows as a JSON array, how many rows there are in all, and the place of the page's last
+        row when more follow it. They are the open Tasks' rows, or with `since` those `machine_arrays` keeps from then."""
+        if since is None:
+            found, statement = self._latest_open(machine, done), hot_sql.OPEN_ROWS_PAGE
+        else:
+            found = self._latest_rows(machine, since, done or None, since, None)
+            statement = hot_sql.WINDOW_ROWS_PAGE
         held = [
             [name, a["id"], a["state"], a["steps"], stored(a["active"])]  # title and model follow from the first two
-            for name, a in self._latest_open(machine, done)
+            for name, a in found
             if name in drawn
         ]
         params = hot_sql.done_params(done) | {
+            "since": None if since is None else stored(since),
             "drawn": json.dumps([name for name in drawn if name not in latest.MACHINES]),
             "held": json.dumps(held),
             "after_machine": after[0],
@@ -625,9 +638,26 @@ class ReadModel:
             "size": size,
         }
         with self._reading() as db:
-            page, total, remaining, last = db.exec_driver_sql(hot_sql.OPEN_ROWS, params).one()
+            page, total, remaining, last = db.exec_driver_sql(statement, params).one()
         place = cast("tuple[str, str]", tuple(json.loads(last))) if (remaining or 0) > size else None
         return page, total, place
+
+    def row_counts(self, drawn: Collection[str], done: str, since: float) -> list[tuple[str, str, int]]:
+        """How many of the rows `machine_arrays` keeps from `since` sit in each state of each machine `drawn`, as (machine,
+        state, count) in order."""
+        found: Counter[tuple[str, str]] = Counter(
+            (name, agent["state"])
+            for name, agent in self._latest_rows(None, since, done or None, since, None)
+            if name in drawn
+        )
+        params = hot_sql.done_params(done) | {
+            "since": stored(since),
+            "drawn": json.dumps([name for name in drawn if name not in latest.MACHINES]),
+        }
+        with self._reading() as db:
+            for name, state, count in db.exec_driver_sql(hot_sql.WINDOW_COUNTS, params).all():
+                found[name, state] += count
+        return [(name, state, count) for (name, state), count in sorted(found.items())]
 
     def _placed(
         self,

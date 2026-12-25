@@ -227,6 +227,18 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   };
   if (path === "/api/v1/machines")
     return Response.json({ machines: board.machines.map((m) => definition(m.name)), nextPageToken: "" });
+  const stored = (tasks.machineTasks ?? []) as { machine: string; task?: string }[];
+  if (path === "/api/v1/machines/-/rows") {
+    const named = [...new URLSearchParams(query).get("filter")!.matchAll(/machine = "([^"]+)"/g)].map((m) => m[1]);
+    const rows = stored
+      .filter((r) => named.includes(r.machine))
+      .map(({ task: _task, ...r }) => ({ ...r, taskId: null }));
+    return Response.json({ position: 7, rows, nextPageToken: "", totalSize: rows.length });
+  }
+  if (path === "/api/v1/machineRowCounts") {
+    const counts = stored.map((r) => ({ machine: r.machine, state: "s2", count: 1 }));
+    return Response.json({ position: 7, counts, nextPageToken: "" });
+  }
   const [, name, rows] = /^\/api\/machines\/([^/]+)(\/rows)?$/.exec(path) ?? [];
   // as the server answers: `open=true` leaves a Done task out, `task=` keeps the tasks named alone
   const named = new URLSearchParams(query).getAll("task");
@@ -1282,7 +1294,9 @@ describe("openStream", () => {
       stream.close();
     });
 
-    const ROWS_READ = /^\/api\/machines\/[^/]+\/rows/;
+    const ROWS_READ = /^\/api\/(v1\/)?(machines\/[^/]+\/rows|machineRowCounts)/;
+    const ledgerRead = (filter: string) => `/api/v1/machines/-/rows?pageSize=500&filter=${encodeURIComponent(filter)}`;
+    const COUNTS = "/api/v1/machineRowCounts?pageSize=500";
     const machineRow = (id: string, at: string) => ({
       machine: "build",
       id,
@@ -1299,7 +1313,7 @@ describe("openStream", () => {
     };
     const built = (sky: Snapshot) => sky.flows.find((f) => f.name === "build")!.agents.map((a) => a.id);
 
-    it("reads the open Tasks' rows alone first, then a machine's whole rows once when a level asks, again after a drop", async () => {
+    it("reads the open Tasks' rows alone first, then the rows of the machines a level asks for, each once, again after a drop", async () => {
       const { s, last, stream } = await open(RAN);
       s.push("health", HEALTH);
       await settle();
@@ -1308,51 +1322,58 @@ describe("openStream", () => {
         ["/api/machines/-/rows?open=true"],
       ]);
 
-      stream.wantRows("build");
-      stream.wantRows("build");
+      stream.wantRows(["build", "harness"]);
+      stream.wantRows(["build"]);
       await settle();
-      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([
-        ["TASK-1", "run-1"],
-        ["/api/machines/build/rows"],
-      ]);
+      const asked = ledgerRead('machine = "build" OR machine = "harness"');
+      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([["TASK-1", "run-1"], [asked]]);
 
       s.end("health");
       await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
       s.push("health", HEALTH);
       await settle();
-      expect([built(last()), s.seen.filter((q) => q === "/api/machines/build/rows").length]).toEqual([
-        ["TASK-1", "run-1"],
-        2,
-      ]);
+      expect([built(last()), s.seen.filter((q) => q === asked).length]).toEqual([["TASK-1", "run-1"], 2]);
       stream.close();
     });
 
-    it("reads every machine's whole rows once, and none of one machine's after them, when a search asks", async () => {
+    it("counts the rows when a search asks, reading none, and again once a change places a row it does not hold", async () => {
       const { s, last, stream } = await open(RAN);
       s.push("health", HEALTH);
       await settle();
 
-      stream.wantRows("-");
+      stream.wantCounts();
       await settle();
-      stream.wantRows("build");
-      await settle();
-
-      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([
-        ["TASK-1", "run-1"],
-        ["/api/machines/-/rows"],
+      expect([built(last()), last().row_totals, s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([
+        ["TASK-1"],
+        { build: 2 },
+        [COUNTS],
       ]);
+
+      const moved = (id: string, position: number) => ({
+        position,
+        id,
+        card: null,
+        event: { id: `e${position}`, machine: "build", event: "TURN", actor: "agent", from: "s2", to: "s6", at: 300 },
+      });
+      s.push("tasks", moved("TASK-1", 8));
+      await settle();
+      expect(s.seen.filter((q) => q === COUNTS).length).toBe(1);
+      s.push("tasks", moved("run-2", 9));
+      await settle();
+      expect(s.seen.filter((q) => q === COUNTS).length).toBe(2);
       stream.close();
     });
 
-    it("reads no machine's whole rows for the Kanban's view", async () => {
+    it("reads no machine's whole rows nor their counts for the Kanban's view", async () => {
       const { s, stream } = await open(RAN, {}, "kanban");
       s.push("health", HEALTH);
       await settle();
 
-      stream.wantRows("-");
+      stream.wantRows(["build"]);
+      stream.wantCounts();
       await settle();
 
-      expect(s.seen).not.toContain("/api/machines/-/rows");
+      expect(s.seen.filter((q) => ROWS_READ.test(q) && q.startsWith("/api/v1/"))).toEqual([]);
       stream.close();
     });
 

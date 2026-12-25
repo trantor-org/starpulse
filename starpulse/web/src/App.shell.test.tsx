@@ -11,12 +11,15 @@ import { LIFECYCLE_ROLES } from "./tests/lifecycleRoles";
 import { card } from "./tests/cards";
 
 // the canvas renderer needs a browser's 2D context; this one only hands the test the store the page reads
-const held = vi.hoisted(() => ({ store: undefined as HudStore | undefined, wantRows: null as unknown as () => void }));
+const held = vi.hoisted(() => ({
+  store: undefined as HudStore | undefined,
+  wantCounts: null as unknown as () => void,
+}));
 vi.mock("./render/renderer", async (original) => ({
   ...(await original<typeof import("./render/renderer")>()),
   renderer: (_canvas: HTMLCanvasElement, store: HudStore) => {
     held.store = store;
-    return new Proxy({}, { get: (_, p) => (p === "wantRows" ? held.wantRows : () => undefined) });
+    return new Proxy({}, { get: (_, p) => (p === "wantCounts" ? held.wantCounts : () => undefined) });
   },
 }));
 // the SDK needs a browser's performance timeline; the timings it would send are read through `sendThrough`
@@ -98,13 +101,13 @@ describe("the page's first tree", () => {
     expect([...host.querySelectorAll("h3")].map((h) => h.textContent)).not.toContain("Recent");
   });
 
-  it("asks the Star Map for every machine's whole rows once a search is typed", async () => {
-    held.wantRows = vi.fn();
+  it("asks the Star Map for each machine's rows counted once a search is typed", async () => {
+    held.wantCounts = vi.fn();
     act(() => root.render(<App />));
     act(() => held.store!.set({ tree: { states: ["ready"], subs: {}, children: {} } }));
     frame();
     await act(async () => {});
-    expect(held.wantRows).not.toHaveBeenCalled();
+    expect(held.wantCounts).not.toHaveBeenCalled();
 
     const input = host.querySelector<HTMLInputElement>("#q")!;
     act(() => {
@@ -112,7 +115,7 @@ describe("the page's first tree", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
 
-    expect(held.wantRows).toHaveBeenCalled();
+    expect(held.wantCounts).toHaveBeenCalled();
   });
 
   it("counts on the Kanban entry only the cards the Kanban draws, no Done ones", () => {

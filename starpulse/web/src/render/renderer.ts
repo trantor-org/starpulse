@@ -148,13 +148,16 @@ export function renderer(
         stream?.wantSuns(machine);
       }
   }
-  /** The machines whose whole rows a ledger or a search asked for (`-`: every one's): the first read holds the open Tasks' alone. */
+  /** The machines whose whole rows a ledger asked for: the first read holds the open Tasks' alone. */
   const rowsAsked = new Set<string>();
-  function askRows(machine: string) {
-    if (rowsAsked.has(machine)) return;
-    rowsAsked.add(machine);
-    stream?.wantRows(machine);
+  function askRows(machines: string[]) {
+    const fresh = machines.filter((machine) => !rowsAsked.has(machine));
+    if (!fresh.length) return;
+    fresh.forEach((machine) => rowsAsked.add(machine));
+    stream?.wantRows(fresh);
   }
+  /** Whether a search asked for each machine's rows counted. */
+  let countsAsked = false;
   function snapshot() {
     const shot = document.createElement("canvas");
     shot.width = cv.width;
@@ -349,7 +352,7 @@ export function renderer(
       // a ledger draws done Tasks' rows and runs' too, and those of the machines entered from its own; the working state's stands only until its level is read
       const at = level();
       if (!(at.kind === "state" && at.id === S.roles.working && !S.progress))
-        askRows(S.flows[scene.top.machine]?.nested?.length ? "-" : scene.top.machine);
+        askRows([scene.top.machine, ...(S.flows[scene.top.machine]?.nested ?? [])]);
     }
     // the machine across a level's top is laid out in screen pixels: it is drawn at 1:1 from the fit box's left edge and never zooms or pans
     fit = scene.top ? { k: 1, x: 0, y: 0 } : fitScene();
@@ -1440,8 +1443,9 @@ export function renderer(
         // the jobs the phase machines tie to stay followed once this renderer is built, whichever view's document it reads
         stream.wantJobs();
         if (progressAsked) stream.wantProgress();
-        rowsAsked.forEach((machine) => stream!.wantRows(machine));
+        if (rowsAsked.size) stream.wantRows([...rowsAsked]);
         sunsAsked.forEach((machine) => stream!.wantSuns(machine));
+        if (countsAsked) stream.wantCounts();
       });
     },
     stop() {
@@ -1508,7 +1512,10 @@ export function renderer(
       heartbeat();
       if (laidScale !== prefs().scale) loop.wake(); // the next frame lays the level out for the new text size
     },
-    wantRows: () => askRows("-"),
+    wantCounts() {
+      countsAsked = true;
+      stream?.wantCounts();
+    },
     selectTask(id) {
       relay.settle();
       if (!S) return;

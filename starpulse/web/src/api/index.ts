@@ -72,4 +72,6 @@ export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]> & {
   sessions?: SessionV1[] | null;
   lanePaths?: Record<string, NonNullable<RawTask["trail"]>>;
   tied?: TiedJob[];
+  /** Each machine's rows counted by the server, done Tasks' and runs' among them; absent until a search asks. */
+  row_totals?: Record<string, number>;
 };
