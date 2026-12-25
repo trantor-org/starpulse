@@ -28,6 +28,10 @@ fn busy_wait() -> Duration {
         .map_or(BUSY_TIMEOUT, Duration::from_millis)
 }
 
+/// The prepared statements each connection keeps. One task edit runs more distinct ones than `rusqlite`'s default of 16,
+/// which then prepares them again on every write.
+const STATEMENTS_KEPT: usize = 256;
+
 /// The most the -wal file keeps after a checkpoint resets it; every connection to the store sets the same.
 const WAL_SIZE_LIMIT: u32 = 64 * 1024 * 1024;
 
@@ -225,6 +229,8 @@ impl Store {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let reader = Connection::open_with_flags(path, flags)?;
         reader.busy_timeout(busy_wait())?;
+        connection.set_prepared_statement_cache_capacity(STATEMENTS_KEPT);
+        reader.set_prepared_statement_cache_capacity(STATEMENTS_KEPT);
         Ok(Self {
             connection,
             reader,
