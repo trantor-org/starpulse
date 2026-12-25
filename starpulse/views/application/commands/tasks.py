@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -33,7 +33,6 @@ from starpulse.contracts.api.dto.errors import (
     FinalSummaryMissing,
     MoveRequestRefused,
     NoBase,
-    NoBlocks,
     NoDispatchEvents,
     NoEtag,
     NoRecord,
@@ -722,9 +721,8 @@ def _create_details(request: CreateSpec) -> dict[str, Any]:
 class Into(NamedTuple):
     """What a create files into, and what its `claim` is held to and published through."""
 
-    create: Callable[..., Written]
-    feed: BoardFeed | None
-    board: NativeBoard | None
+    feed: BoardFeed
+    board: NativeBoard
     dispatch: Dispatcher | None
     entrypoint: Entrypoint | None
     live: Live | None
@@ -734,7 +732,7 @@ class Into(NamedTuple):
 
 def _claim_barred(spec: CreateRequest, session: str, into: Into) -> Refusal | None:
     """Why `spec`'s claim is refused for a reason that needs no store."""
-    if into.feed is None or into.dispatch is None:
+    if into.dispatch is None:
         return NoDispatchEvents(claim=True).refused()
     roles, status = into.feed.roles, spec.status
     if roles.ready is None or (status and roles.key_of(status) not in (roles.ready, roles.attention, roles.working)):
@@ -749,16 +747,12 @@ def _locked(error: OperationalError) -> Refusal:
     return DatabaseLocked(holders=list(error.detail)).refused()
 
 
-def _one_write(board: NativeBoard | None) -> AbstractContextManager[Any]:
-    return nullcontext() if board is None else board.one_write()
-
-
 def _settled(spec: CreateRequest, task: str, into: Into, unblocked: Mapping[str, str]) -> Created:
     """`task`, filed for `spec`, its `claim` published; what could not be done is named under `unblocked` (the tasks its
     `blocks` names that the create could not make wait) and `unheld`."""
     who, feed = who_of(spec), into.feed
     left: dict[str, Any] = {"unblocked": unblocked} if unblocked else {}  # an answer omits what was done
-    if spec.claim and feed is not None:
+    if spec.claim:
         try:
             dispatch_task(task, who.session, "", feed, into.dispatch, False, into.entrypoint, into.live)
         except Refusal as refused:
@@ -779,12 +773,12 @@ def _on_board(
     specs: Sequence[CreateRequest],
     into: Into,
     filing: Filing,
-    feed: BoardFeed,
     replays: Replays | None,
     all_or_none: bool,
 ) -> list[Created | Refusal]:
     """`_creates` on a board, which checks and files the specs in one write and makes the tasks their `blocks` name
     wait."""
+    feed = into.feed
     keys = [] if replays is None else [spec.request_key for spec in specs if spec.request_key]
     first: dict[str, int] = {}
     with nullcontext(dict[str, Any]()) if replays is None else replays.holding(keys) as kept:
@@ -824,42 +818,16 @@ def _creates(
     raises it and files none; then publish each filed one's `claim` once it commits: per spec, in order, its answer or its
     refusal. A `dependsOnNew` position names an earlier spec's task, and a session claims one task of them.
 
-    With `replays`, a spec's `request_key` an earlier send carried answers that send's task and files nothing more. An
-    `into` with no board to file on hands each spec to its `create`, which checks it (`_by_creator`)."""
+    With `replays`, a spec's `request_key` an earlier send carried answers that send's task and files nothing more. A
+    board with no History yet refuses each spec."""
     for at, spec in enumerate(specs):  # a name no machine posts fails the request, as its schema does
         with naming(at) if len(specs) > 1 else nullcontext():
             if refused := _unaccepted(spec.acceptanceCriteria, [], into.accepted):
                 raise refused
-    filing = None if into.board is None else into.board.filing()
-    if filing is None or into.feed is None:
-        return [_by_creator(spec, into, replays) for spec in specs]
-    return _on_board(specs, into, filing, into.feed, replays, all_or_none)
-
-
-def _by_creator(spec: CreateRequest, into: Into, replays: Replays | None) -> Created | Refusal:
-    """File `spec` through `into.create` alone."""
-    who = who_of(spec)
-    ran: list[bool] = []
-
-    def file_one() -> str:
-        ran.append(True)
-        if spec.claim and (refused := _claim_barred(spec, who.session, into)):
-            raise refused
-        if spec.blocks:
-            raise NoBlocks().refused()
-        details = {**_create_details(spec), "created_by": writer() or who.writer}
-        written = into.create(spec.title, details, actor=who.actor)
-        if not written.ok:
-            raise SkillConflict(error=written.output, skill=written.skill, rule=written.rule).refused()
-        return written.output
-
-    try:
-        task = file_one() if replays is None else replays.run(spec.request_key, file_one)
-    except OperationalError as error:
-        raise _locked(error) from error
-    except Refusal as refused:
-        return refused
-    return _settled(spec, task, into, {}) if ran else Created(task=task)
+    if (filing := into.board.filing()) is None:
+        error = "the board has no History to file it in"
+        return [SkillConflict(error=f"{spec.title}: {error}", skill="", rule="").refused() for spec in specs]
+    return _on_board(specs, into, filing, replays, all_or_none)
 
 
 def _created(made: Created | Refusal) -> Created:
@@ -901,10 +869,10 @@ def _edit_each(edits: Sequence[BatchPatch], onto: Onto) -> list[Any]:
     if not edits:
         return []
     tasks = [onto.feed.locate(edit.task)[0] for edit in edits]
-    with batch_of(tasks, onto) as held, _one_write(onto.board):
+    with batch_of(tasks, onto) as held, onto.board.one_write():
 
         def one(at: int) -> BaseModel:
-            with _one_write(onto.board):  # a refused edit undoes its writes alone
+            with onto.board.one_write():  # a refused edit undoes its writes alone
                 return apply_edit(edits[at], tasks[at], held)
 
         return batched(range(len(edits)), one)
@@ -916,21 +884,11 @@ def _batched(request: TaskBatchRequest, into: Into, onto: Onto) -> TasksBatched:
     return TasksBatched(creates=creates, patches=_edit_each(request.patches, onto))
 
 
-def _board_keys(
-    create: Callable[..., Written],
-    feed: BoardFeed | None = None,
-    board: NativeBoard | None = None,
-    **_: Any,
-) -> dict[str, Any]:
-    return {"keys": getattr(board, "keys", None)}
-
-
-@with_request(CreateRequest, "Creating a task", context=_board_keys)
+@with_request(CreateRequest, "Creating a task", context=lambda feed, board, **_: {"keys": board.keys})
 def create_task(
     request: CreateRequest,
-    create: Callable[..., Written],
-    feed: BoardFeed | None = None,
-    board: NativeBoard | None = None,
+    feed: BoardFeed,
+    board: NativeBoard,
     *,
     dispatch: Dispatcher | None = None,
     entrypoint: Entrypoint | None = None,
@@ -954,7 +912,7 @@ def create_task(
 
     The card appears in its column when the board adapter next reports the task, not on this answer.
     """
-    into = Into(create, feed, board, dispatch, entrypoint, live, accepted)
+    into = Into(feed, board, dispatch, entrypoint, live, accepted)
     return _CREATES.run(request.request_key, lambda: create_one(request, into))
 
 
@@ -1103,13 +1061,9 @@ def _tell_parked(agent: dict, task: str, names: list[str], who: Who, onto: Onto)
 @with_request(
     TaskBatchRequest,
     "Writing tasks",
-    context=lambda onto, create, **__: {"keys": getattr(onto.board, "keys", None)},
+    context=lambda onto: {"keys": onto.board.keys},
 )
-def write_tasks(
-    request: TaskBatchRequest,
-    onto: Onto,
-    create: Callable[..., Written],
-) -> TasksBatched:
+def write_tasks(request: TaskBatchRequest, onto: Onto) -> TasksBatched:
     """File `request.creates` in one write, then run each of `request.patches` as `PATCH /api/tasks/{id}` does in a
     second (`_edit_each`): per item, in order, its route's body or the `error` that refused it. One refusal leaves the
     others written.
@@ -1118,7 +1072,7 @@ def write_tasks(
     `dependsOnNew` positions name the earlier creates whose new tasks it waits on, and it is refused when one of those
     was. A session claims one task of a batch.
     """
-    into = Into(create, onto.feed, onto.board, onto.dispatch, onto.entrypoint, onto.live, onto.accepted)
+    into = Into(onto.feed, onto.board, onto.dispatch, onto.entrypoint, onto.live, onto.accepted)
     return _BATCHES.run(request.request_key, lambda: _batched(request, into, onto))
 
 

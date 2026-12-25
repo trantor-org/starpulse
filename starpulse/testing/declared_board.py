@@ -117,9 +117,7 @@ def declared_board(base: Path, host: Path, bindings: Sequence[Mapping[str, Any]]
     moved: list[str] = []
 
     def create(body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
-        status, reply = _answered(
-            lambda: create_task(_LOCAL, json.dumps(body).encode(), built.create, feed, built), 201
-        )
+        status, reply = _answered(lambda: create_task(_LOCAL, json.dumps(body).encode(), feed, built), 201)
         if status == 201:
             made.append(reply["task"])
         return status, reply

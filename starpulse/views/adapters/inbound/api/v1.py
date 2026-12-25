@@ -394,9 +394,7 @@ def routes(api: Api) -> list[ApiRoute]:
     settings = api.services.harness_settings
     feed, services, assign = api.feed, api.services, api.board.assign
     onto = onto_of(api)
-    into = Into(
-        api.board.create, feed, api.board, services.dispatch, services.entrypoint, services.live, accepted_of(services)
-    )
+    into = Into(feed, api.board, services.dispatch, services.entrypoint, services.live, accepted_of(services))
 
     def view(task: str) -> bytes:
         with feed.pinned_rows():
