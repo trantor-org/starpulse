@@ -35,7 +35,6 @@ from starpulse.board.model.writes import (
     moving_event,
     noted,
     request_settled,
-    seed_event,
     wait_refusal,
 )
 from starpulse.contracts import routing
@@ -296,15 +295,13 @@ def _mark_note(events: list[Event]) -> None:
 
 
 def _request_events() -> list[Event]:
-    """The `LaneRequested` of the request the write is made for, the `LaneRequestSettled` of the one it answers and the typed seed Event it carries."""
+    """The `LaneRequested` of the request the write is made for and the `LaneRequestSettled` of the one it answers."""
     events: list[Event] = []
     if request := lane_request():
         payload = {"kind": request.kind, "by": request.by, "reason": request.reason}
         events.append(("LaneRequested", payload | ({"lane": request.lane} if request.lane else {})))
     if (version := request_settled()) is not None:
         events.append(("LaneRequestSettled", {"request": version}))
-    if (seed := seed_event()) is not None:
-        events.append(seed)
     return events
 
 

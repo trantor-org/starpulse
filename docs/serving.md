@@ -549,8 +549,9 @@ only record. The `EventStore` name stays because the board still speaks in Event
   write.
 - What a reader took from a task's stream is a column of its row: `plan_revisions` (the count of `PlanRevised`),
   `pins` (the session each `Claimed` pinned, once, at its first claim) and `lane_request` (the `LaneRequested` the task
-  actor has yet to settle, with its version and time) and `seed` (the `SeedReopened` that reopened the task, with the
-  `SeedCleared` that cleared it once one did; the task's entry to Done again empties it). The task record serves it as `seed`.
+  actor has yet to settle, with its version and time) and `seed` (a recorded `SeedReopened`, with the `SeedCleared`
+  that cleared it if one did; nothing writes either now, and the task's entry to Done empties it). The task record serves it
+  as `seed`.
 - `state_times` holds the closed time the task spent in each state, `{seconds, stays}` by state key, a stay's length added
   when the task leaves the state (`import-history` totals it again from the machine events); `completed_on` is when it reached a done state, kept once archived from there and null
   again once reopened; a dependency's `task_waits.met` is whether the task waited on is archived or done, restated by a
@@ -688,11 +689,6 @@ Scheduler and the task actor, which all call those verbs.
   with `Reopened from Done:`) or hand a Waiting one back to Ready, and the board's rules answer at the request. A `status`
   edit making one of these moves, or In Progress to Needs attention (`board_ask`), is refused naming the request. The fold
   ignores both Events.
-- A red post-merge check that reopens a task from Done sends `PATCH /api/tasks/{id}` with `changes.seedReopened`
-  (`check`, `commit`, `pipeline`) beside the `move_to` request and its `Reopened from Done:` comment, which appends
-  `SeedReopened` last in the write. The next green run that contains the red commit sends `changes.seedCleared` (`commit`,
-  `pipeline`, `red`) alone, which appends `SeedCleared` beside a comment saying so. The task actor reads the clear from the
-  task's `seed`, never from comment text; a clear naming another red commit than the held one changes nothing.
 - A Task with no History takes no write (`<task> has no History, so it takes no write`) and a create over an existing
   History is refused.
 - An append that finds the head moved re-reads it and retries, up to five attempts in all; a failed or lost append fails
@@ -1397,8 +1393,8 @@ The facts:
   a read of GitHub) is not terminal until the store's next read settles it.
 - `pr_merged`: `pr_terminal` holds and at least one cited pull request merged, so a task whose every pull request
   closed unmerged stays. It closes a task parked for a person too, when its delivery merged while it waited. In the working lane a merge older than the task's latest entry (a
-  reopened task) holds only when the task's `SeedReopened` event (a red post-merge check's reopen) has a `SeedCleared`
-  event after it, the reopening check's word that its failure cleared without a change, or when its holder's session
+  reopened task) holds only when a recorded `SeedReopened` (a red post-merge check's reopen) has a `SeedCleared`
+  after it (nothing writes either now), or when its holder's session
   settles on a final summary recorded since the task entered the working lane, the holder's word that the reopen left
   nothing to fix.
 - A park the task actor makes by itself stores a `stuck` mark, not an `ask`: the ask the operator reads and `lifted_by`,

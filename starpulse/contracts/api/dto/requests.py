@@ -129,9 +129,6 @@ class TaskPatchRequest(_Writer):
       (anyone lifts an agent's freeze of a never-started task);
     - `landedBy: {"repo": ..., "number": ...}` asks to close Done as landed by another task's pull request, merged to the
       default branch, all criteria checked, else it comments;
-    - `seedReopened: {"check", "commit", "pipeline"}` beside a `status` or `move_to` out of Done records the red post-merge seed that
-      reopened the task as a typed event; `seedCleared: {"commit", "pipeline", "red"}` alone records the green seed that
-      clears the reopen of the red seed at commit `red`;
     - `assignee` is refused: `POST /api/tasks/{id}/start` pins it.
 
     A session (an agent, or a caller naming no actor) writes no lane. To cut a Planned task, resume a Needs attention
@@ -184,19 +181,13 @@ class TaskPatchRequest(_Writer):
             raise ValueError("an archive changes only `archived`: a task moves to Archived without a `status`")
         if self.reason is not None and "status" not in changes and not archives:
             raise ValueError("a reason goes only with a move to or from Done (name changes.status) or `archived: true`")
-        alone = [
-            name
-            for name in ("completed", "retired", "frozen", "landedBy", "seedCleared", "archived")
-            if name in changes
-        ]
+        alone = [name for name in ("completed", "retired", "frozen", "landedBy", "archived") if name in changes]
         beside = {"status"} if alone == ["archived"] and self.reason is not None else set()
         if alone and (self.comment or set(changes) - beside != {alone[0]}):
             reopen = "; a reopen also names `reason`" if alone == ["archived"] and "status" in changes else ""
             raise ValueError(f"{alone[0]} is changed on its own: name no other change and no comment{reopen}")
         if archives and self.reason is None and (self.actor == "agent" or (self.actor is None and self.session)):
             raise ValueError("an agent's archive names its `reason`")
-        if "seedReopened" in changes and "status" not in changes and self.move_to is None:
-            raise ValueError("a seed reopen goes beside the `status` or `move_to` out of Done it records")
         frozen = changes.get("frozen")
         if frozen is not None and (set(frozen) != {"reason"} or not str(frozen["reason"] or "").strip()):
             raise ValueError('a freeze names only why: changes.frozen is {"reason": ...}, or null to lift it')

@@ -100,7 +100,7 @@ pub struct EditTask {
     #[serde(default)]
     noted: bool,
     /// The `(type, payload)` of each event the write carries beside what it changes: a request of the task actor, its
-    /// answer, a seed.
+    /// answer.
     #[serde(default)]
     events: Vec<(String, Value)>,
     #[serde(default)]
@@ -922,7 +922,7 @@ impl EditTask {
         Ok(entered.declared)
     }
 
-    /// The columns the claim, request and seed events set over what the row holds.
+    /// The columns the claim and request events set over what the row holds.
     fn pinned(
         db: &Connection,
         held: &Held,
@@ -958,23 +958,10 @@ impl EditTask {
                     request["at"] = json!(time);
                     columns.push(("lane_request", Sql::Text(to_text(&request))));
                 }
-                "LaneRequestSettled" => {
-                    if document("lane_request")?["version"] == payload["request"] {
-                        columns.push(("lane_request", Sql::Text(to_text(&Value::Null))));
-                    }
-                }
-                "SeedReopened" => {
-                    let mut seed = payload.clone();
-                    seed["cleared"] = Value::Null;
-                    columns.push(("seed", Sql::Text(to_text(&seed))));
-                }
-                "SeedCleared" => {
-                    let mut seed = document("seed")?;
-                    if truthy(&seed) && seed["commit"] == payload["red"] {
-                        seed["cleared"] =
-                            json!({ "commit": payload["commit"], "pipeline": payload["pipeline"] });
-                        columns.push(("seed", Sql::Text(to_text(&seed))));
-                    }
+                "LaneRequestSettled"
+                    if document("lane_request")?["version"] == payload["request"] =>
+                {
+                    columns.push(("lane_request", Sql::Text(to_text(&Value::Null))));
                 }
                 _ => {}
             }
