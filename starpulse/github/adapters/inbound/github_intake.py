@@ -12,6 +12,7 @@ deferral.
 """
 
 import json
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
@@ -133,6 +134,9 @@ class GitHubAdapter(GitHubRoute):
         self._ingest, self._links, self._pulls, self._reads, self._checks = ingest, links, pulls, reads, checks
         self._merged, self._checked, self._kept, self._clock = merged, checked, kept, clock
         self._labelled = labelled
+        # `events` and `pull-reads` run on their own threads and share `checks`: a rollup is planned, posted and settled
+        # whole, or one planned under an older required set lands after the failing one
+        self._rollups = threading.Lock()
         self._conflicts, self._threads = Conflicts(ingest, links), Threads(ingest, links, pulls)
         self.consumers: Mapping[str, Sequence[str]] = consumer_types(reads is not None)
         self.external: Mapping[str, Sequence[str]] = external_types(settings.external_consumers)
@@ -160,11 +164,12 @@ class GitHubAdapter(GitHubRoute):
         if (task := self._links.task_for(repository, number)) is None:
             return
         pull = repository, number, record["baseRefName"]
-        plan = checks.turned_failing(task, pull, head, required, results, key)
-        for rolled in plan.events:
-            if (status := self._ingest.post(rolled)) != 201:
-                raise OSError(f"{repository}#{number}: the ingest answered {status} to {rolled['type']}")
-        plan.settle()
+        with self._rollups:
+            plan = checks.turned_failing(task, pull, head, required, results, key)
+            for rolled in plan.events:
+                if (status := self._ingest.post(rolled)) != 201:
+                    raise OSError(f"{repository}#{number}: the ingest answered {status} to {rolled['type']}")
+            plan.settle()
 
     def apply(self, consumer: str, event: Event, store: Engine) -> None:
         delivery = _delivery(event)
@@ -174,7 +179,8 @@ class GitHubAdapter(GitHubRoute):
             note_merges(self._pulls, delivery, self._clock())
         if consumer == "events":
             entry = Entry(delivery, event.attempt, self._clock())
-            one(_Settle(), self._ingest, self._links, entry, self._checks)
+            with self._rollups:
+                one(_Settle(), self._ingest, self._links, entry, self._checks)
         elif consumer == "pulls":
             handle(self._pulls, delivery, self._clock(), self._clock, self._merged, self._checked, self._kept)
             self._threads(delivery)

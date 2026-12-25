@@ -532,6 +532,25 @@ describe("openStream", () => {
     stream.close();
   });
 
+  it("draws a board whose tasks name no milestone when the milestones' list is refused", async () => {
+    const s = server();
+    const refused: typeof s.post = (url, init) =>
+      url.startsWith("/api/v1/milestones") ? Promise.resolve(new Response("{}", { status: 500 })) : s.post(url, init);
+    const skies: Snapshot[] = [];
+    const stream = openStream(
+      { snapshot: (sky) => void skies.push(sky), live: () => {} },
+      refused,
+      undefined,
+      "kanban",
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(skies.map(lanes).at(-1)).toEqual(["TASK-1:ready"]);
+    stream.close();
+  });
+
   it("reconnects with no delay after each drop of a stream that had answered", async () => {
     const s = server();
     const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post, undefined, "kanban");
