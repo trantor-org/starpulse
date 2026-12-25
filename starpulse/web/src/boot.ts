@@ -33,7 +33,7 @@ export interface Booted {
   /** The Board's data while there is no renderer: it hands the stream over when the renderer is built. */
   feed: BoardFeed | null;
   /** The renderer, built the first time it is asked for. */
-  star(onDrawn?: () => void): Renderer;
+  star(onDrawn?: (level: boolean) => void): Renderer;
   canvas: HTMLCanvasElement;
   tip: HTMLDivElement;
   panel: HTMLDivElement;
@@ -93,7 +93,7 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
     panel,
   };
   held = mine;
-  const build = (onDrawn?: () => void): Renderer => {
+  const build = (onDrawn?: (level: boolean) => void): Renderer => {
     if (mine.renderer) return mine.renderer;
     // the renderer reads the stream itself from here on
     mine.feed?.stop();
@@ -109,8 +109,8 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
     mount();
   };
   // the draw's own frame: the mark is the page's first paint, and the page mounts a frame behind it
-  const drawn = () => {
-    markDrawn();
+  const drawn = (level: boolean) => {
+    markDrawn(level);
     void loadLateFonts(); // Inter 500 and JetBrains: chrome after the board, not on the critical path
     requestAnimationFrame(open);
   };

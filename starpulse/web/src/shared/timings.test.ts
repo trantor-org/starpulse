@@ -54,12 +54,51 @@ describe("the page's timings", () => {
     const sent: string[] = [];
     sendThrough((name) => sent.push(name));
 
-    markDrawn();
+    markDrawn(true);
 
     expect(sent).toEqual([]);
     await vi.dynamicImportSettled(); // the SDK's import, while it is still the stub
     delete (document as { visibilityState?: string }).visibilityState;
     vi.doUnmock("./faro");
+  });
+
+  it.each([
+    ["got no frames", () => 0, 0],
+    ["was getting frames", (f: FrameRequestCallback) => (setTimeout(() => f(0), 16), 0), 1],
+  ])("say on a board draw, and on the level it opened, that the page %s", async (_name, raf, framed) => {
+    vi.useFakeTimers();
+    vi.stubGlobal("__boot", { faroUrl: "/faro" });
+    vi.stubGlobal("requestAnimationFrame", raf);
+    vi.doMock("./faro", () => ({ startFaro: () => undefined }));
+    const { markDrawn } = await import("./boardMark");
+    const { sendThrough } = await import("./timings");
+    const sent: unknown[] = [];
+    sendThrough((name, _ms, also) => sent.push([name, also]));
+    await vi.advanceTimersByTimeAsync(5000);
+
+    markDrawn(true);
+
+    expect(sent).toEqual([
+      ["board_drawn", { board_framed: framed }],
+      ["level_paint", { board_framed: framed }],
+    ]);
+    await vi.dynamicImportSettled();
+    vi.doUnmock("./faro");
+  });
+
+  it("give a move one frame time, the 95th percentile of the gaps between its frames", async () => {
+    vi.stubGlobal("__boot", { faroUrl: "/faro" });
+    const { moveFrames, sendThrough } = await import("./timings");
+    const sent: [string, number][] = [];
+    sendThrough((name, ms) => sent.push([name, ms]));
+    const move = moveFrames();
+
+    let now = 1000;
+    for (const gap of [0, ...Array<number>(18).fill(16), 100, 50]) move.frame((now += gap));
+    move.end();
+    move.end(); // a frame with no move running
+
+    expect(sent).toEqual([["frame_time", 50]]);
   });
 
   it("are sent nowhere, with no SDK loaded, when the configuration names no collector", async () => {
@@ -97,6 +136,9 @@ describe("the page's timings", () => {
       { timeout: 20_000 },
     );
     expect(posted()).toContainEqual(expect.objectContaining({ type: "board", values: { view_switch: 12 } }));
+    expect(posted()).toContainEqual(
+      expect.objectContaining({ values: { board_drawn: expect.any(Number), board_framed: 1 } }),
+    );
     // the page's id is what picks one load's values out of the collector's lines
     expect(JSON.parse(posts.mock.calls.find(([url]) => url === "/faro")![1].body as string).meta.page.id).toBeTruthy();
   });

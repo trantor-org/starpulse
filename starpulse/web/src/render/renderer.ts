@@ -80,7 +80,7 @@ import { boardDraw } from "./boardDraw";
 import { staged } from "./staged";
 import { whenShown } from "./shown";
 import { fitLevel, refitView, toScreen, wheelFactor, zoomAbout, zoomedIn, type View } from "./zoom";
-import { timeToPaint } from "../shared/timings";
+import { moveFrames, timeToPaint } from "../shared/timings";
 import { loadFonts } from "./fonts";
 import { finished } from "./feed";
 import { beatHud, composeHud, linkHandlers, writeHud, type Linked } from "./hudCompose";
@@ -97,13 +97,14 @@ const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const STAR_LEVELS = 4;
 const STARS = Array.from({ length: 160 }, () => ({ x: rnd(), y: rnd(), r: rnd() * 1.1 + 0.2, p: rnd() * TAU }));
 
-/** `onDrawn` runs once, in the frame whose canvas first shows the level (the page's first paint). */
+/** `onDrawn` runs once, in the frame whose canvas first shows the level (the page's first paint), told whether that level
+ *  is below the Board. */
 export function renderer(
   cv: HTMLCanvasElement,
   hud: HudStore,
   els: { tip: HTMLElement; panel: HTMLElement },
   prefs: () => AdminPrefs = () => ADMIN_DEFAULTS,
-  onDrawn?: () => void,
+  onDrawn?: (level: boolean) => void,
   keeps: () => BoardKeeps = () => KEEPS_DEFAULT,
 ): Renderer {
   const cx = cv.getContext("2d")!,
@@ -333,6 +334,8 @@ export function renderer(
     syncUrl();
     hud.set({ path });
     trans = { snap: shot, inward, f: { x: fx, y: fy }, t0: performance.now() };
+    // the Board's own first paint is `board_drawn`; behind another view, the switch is what the reader sees
+    if (!away && path.length > 1) timeToPaint("level_paint");
     loop.wake();
   }
   const zoomedOut = () => view.k <= fit.k * 1.02;
@@ -919,6 +922,7 @@ export function renderer(
   }
   /** The night sky's gradient is the canvas element's own background (style.css), sized once per canvas size: shading it into the canvas each frame cost more than the rest of a fly-to's draws, and the theme's colors reach it through their variables. */
   let wash = { w: 0, h: 0 };
+  const moved = moveFrames();
   const frame = (now: number) => {
     if (away) return; // the canvas is hidden behind another view
     // The ambient clock (orbits, twinkle, dash drift) advances only across frames drawn back to back, so it freezes at rest and resumes where it stopped.
@@ -927,7 +931,10 @@ export function renderer(
     if (requestedAt && now - requestedAt > STALL_MS) {
       requestedAt = 0;
       placeAsStands();
+      moved.drop(); // the wait is no frame of the page's
     }
+    // the map moves while the view flies to a fit or crosses to another level
+    if (anim || trans) moved.frame(now);
     last = now;
     T = Date.now() / 1000;
     const resized = laidScale !== prefs().scale;
@@ -983,8 +990,9 @@ export function renderer(
         if (q >= 1) trans = null;
       }
     }
+    if (!anim && !trans) moved.end();
     if (scene && !trans && shown < 2 && ++shown === 1 && onDrawn) {
-      onDrawn();
+      onDrawn(path.length > 1);
       const afterPaint = () => {
         void loadHudViews().then(() => {
           if (!stopped) publish();
@@ -1170,6 +1178,7 @@ export function renderer(
     show(on) {
       const back = on && away;
       away = !on;
+      if (away) moved.drop(); // a move left behind another view ends with no frame of it seen
       if (away && S)
         void loadHudViews().then(() => {
           if (!stopped) publish();

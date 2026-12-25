@@ -14,5 +14,7 @@ export function startFaro(url: string) {
     instrumentations: [new WebVitalsInstrumentation()],
   });
   // two equal timings in a row are two samples, not one
-  sendThrough((name, ms) => api.pushMeasurement({ type: "board", values: { [name]: ms } }, { skipDedupe: true }));
+  sendThrough((name, ms, also) =>
+    api.pushMeasurement({ type: "board", values: { [name]: ms, ...also } }, { skipDedupe: true }),
+  );
 }

@@ -1,7 +1,7 @@
 // The Clusters view: the linked open tasks as a star chart of nested cells, derived in the page from `GET /api/v1/tasks`.
 // It follows the Tasks stream from the list's position: a change to what the chart reads of a task is derived again, so a link or
 // open-state change animates to the new layout, a lane move recolours a star in place, and a 410 REREAD reads the list again.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { clusterTaskOf, readKeys, readTasks } from "../../api/clusters";
 import { followEvents } from "../../api/subscribe";
@@ -39,19 +39,21 @@ function useStage(el: React.RefObject<HTMLElement | null>): Stage {
 
 const NONE: Record<string, string> = {};
 
-/** `blockersSlot` is the navigator's section, where Biggest blockers draws for the scope drilled to; `closed` are the states that close a task, null until the Board's roles are known, and `names` the label of each state. */
+/** `blockersSlot` is the navigator's section, where Biggest blockers draws for the scope drilled to; `closed` are the states that close a task, null until the Board's roles are known, and `names` the label of each state. `painted` is told when the chart, or its note that nothing links, is first drawn (true), or its read failed (false). */
 export function Clusters({
   roleOf,
   open,
   blockersSlot = null,
   closed = [],
   names = NONE,
+  painted,
 }: {
   roleOf: (state: string) => string | undefined;
   open: (id: string) => void;
   blockersSlot?: HTMLElement | null;
   closed?: readonly string[] | null;
   names?: Record<string, string>;
+  painted?: (drew: boolean) => void;
 }) {
   const [read, setRead] = useState<{ tasks: ClusterTask[]; epoch: number } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -169,6 +171,11 @@ export function Clusters({
     }
   };
   const empty = model !== null && model.sectors.length === 0;
+  const drew = empty || !!(model && scope && frame);
+  // before the browser paints this commit, so the second frame from here is the one after it
+  useLayoutEffect(() => {
+    if (drew || failed) painted?.(drew);
+  }, [drew, failed, painted]);
   return (
     <main
       id="cl"
