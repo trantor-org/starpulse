@@ -305,6 +305,7 @@ def default_starters(
         from starpulse.runtime import buckets
         from starpulse.runtime.session_delivery import (
             bound_task,
+            continuation_of,
             exit_watcher,
             forget_ended,
             handing,
@@ -391,6 +392,7 @@ def default_starters(
                 hand_over=handing(state, lambda: built[1] if (built := shared.peek()) else None, wakes)
                 if config.task_actor and config.start_sessions
                 else None,
+                continuation=continuation_of(lambda: built[1] if (built := shared.peek()) else None),
             ),
             forget_ended(registry, harness),
             exit_watcher(log, registry, harness, held_by, session_ledger()),
