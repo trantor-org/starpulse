@@ -2,7 +2,6 @@
 // At phone width the Board draws before React mounts the view bar along the bottom edge: the first layout must already leave the bar's
 // height, or the bar's arrival lays the Board out again and its states and flow lines glide into place with no viewport change.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { held } from "../tests/ledgerOf";
 import type { RawTask, Snapshot } from "../api";
 import { laidOut } from "../tests/sceneFixtures";
 import { HudStore } from "./hud";
@@ -22,11 +21,10 @@ vi.mock("./fonts", () => ({
   loadLateFonts: () => Promise.resolve(),
 }));
 
-const machine = (ids: string[]) =>
-  held({
-    states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
-    transitions: [],
-  });
+const machine = (ids: string[]) => ({
+  states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
+  transitions: [],
+});
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
 const snap = (tasks: RawTask[]): Snapshot =>
   laidOut({

@@ -1,5 +1,5 @@
 // The Board's and the state levels' drawing: the galaxies and their orbiting tasks, the DAG hangars tied to a
-// state, the Board's and machines' flow lines and the sun. It draws from the frame's context and primitives (draw.ts)
+// state, the flow lines and the sun. It draws from the frame's context and primitives (draw.ts)
 // and from what the renderer owns (`BoardIO`, read as it draws); the renderer calls each in its frame order (`drawScene`).
 import {
   ACT,
@@ -14,26 +14,9 @@ import {
   type Drawing,
   type DrawCtx,
 } from "./draw";
-import { CORE } from "./boardPalette";
-import { ICE, token } from "./palette";
+import { CORE, ICE, token } from "./palette";
 import { activeDag, dagTurn, IDLE, nameLines, touches, turnDags, type Pivot, type Ties } from "./dagTies";
-import {
-  BOARD_COLOR,
-  SUN_R,
-  TAU,
-  bez,
-  curveOf,
-  dotR,
-  stateR,
-  taskSlot,
-  terminal,
-  type BEdge,
-  type Curve,
-  type MEdge,
-  type MState,
-  type Pt,
-  type Scene,
-} from "./scene";
+import { BOARD_COLOR, SUN_R, TAU, bez, dotR, terminal, type BEdge, type Curve, type Pt, type Scene } from "./scene";
 import { FLARE, PULSE, TRAVEL, type Move, type Moves, type Sky } from "./sky";
 
 /** How a tied DAG's orbiter looks: the Spinner while its DAG runs, else its last run's colour, with a dashed ring after a failed run. */
@@ -300,77 +283,6 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       else label(l.lab!.name, l.lab!.x, l.lab!.y - 12 / dc.K, lit, null, 10.5);
     }
   }
-  function drawMachineEdges(edges: MEdge[], thin = false) {
-    for (const e of edges) {
-      if (!e.a || !e.b) continue;
-      const lit = isHot("medge", e),
-        heat = io.hotEdge.has(`${e.machine}:${e.source}>${e.target}`) ? 1 : 0;
-      if (e.a === e.b) continue; // a self-transition would sit under the orbiting tasks, so the state's tooltip lists it
-      const c = curveOf(e.a, e.b),
-        L = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y),
-        t0 = Math.min(0.4, stateR(e.a) / L),
-        tEnd = 1 - Math.min(0.4, (stateR(e.b) + 2) / L);
-      flowLine(e.a, e.b, lit ? 0.95 : 0.2 + heat * 0.55, heat + (lit ? 0.8 : 0), thin ? [1.5, 4] : [2, 5], lit);
-      cx.beginPath();
-      for (let i = 0; i <= 16; i++) {
-        const p = bez(c.p0, c.c, c.p1, t0 + ((tEnd - t0) * i) / 16);
-        if (i) cx.lineTo(p.x, p.y);
-        else cx.moveTo(p.x, p.y);
-      }
-      cx.stroke();
-      undash();
-    }
-  }
-  function drawStates(states: Record<string, MState>, labels: boolean) {
-    for (const s of Object.values(states)) {
-      const R = io.sized(`state|${s.machine}:${s.id}`, stateR(s)),
-        hot = isHot("state", s);
-      if (terminal(s)) {
-        hole(s.x, s.y, R, s.color, hot);
-        if (labels) label(s.name, s.x, s.y + R + 16, hot);
-        continue;
-      }
-      dot(s.x, s.y, R, rgba(token("bg0"), 0.9));
-      circle(s.x, s.y, R, rgba(s.color, hot ? 1 : s.n ? 0.85 : 0.45), hot ? 2.2 : 1.6);
-      dot(s.x, s.y, s.initial ? 4 : 2.5, rgba(s.color, 0.9));
-      if (labels) label(s.name, s.x, s.y + R + 16, hot);
-    }
-  }
-  // machine level: each task sits on the state its latest machine event left it in; a move the page has just seen slides it along its edge as a comet
-  function drawMachineTasks() {
-    const sc = io.scene!,
-      at: Record<string, number> = {};
-    for (const s of sc.machineTasks) {
-      s._x = undefined;
-      const ev = io.events().findLast((e) => e.task === s.id && e.machine === s.machine && e.at <= io.T),
-        state = ev ? ev.to : s.state;
-      const cur = sc.mStates[state];
-      if (!cur) continue;
-      s._state = state;
-      const prev = ev?.from ? sc.mStates[ev.from] : null,
-        u = ev ? (io.T - ev.at) / TRAVEL : 9;
-      if (prev && prev !== cur && u < 1) {
-        const c = curveOf(prev, cur),
-          q = bez(c.p0, c.c, c.p1, easeO(u));
-        comet(c.p0, c.c, c.p1, easeO(u), 3.4, tierColor(s.model));
-        s._x = q.x;
-        s._y = q.y;
-        continue;
-      }
-      const pa = ev ? (io.T - ev.at - TRAVEL) / PULSE : 9;
-      if (prev && prev !== cur && pa >= 0 && pa < 1) pulse(cur.x, cur.y, stateR(cur), pa, cur.color); // the state it landed on rings once
-      const k = (at[state] = (at[state] || 0) + 1) - 1,
-        { t, rr } = taskSlot(io.sized(`state|${cur.machine}:${cur.id}`, stateR(cur)) + 7, k);
-      s._x = cur.x + Math.cos(t) * rr;
-      s._y = cur.y + Math.sin(t) * rr;
-      const hot = isHot("mtask", s),
-        r = hot ? 4.5 : 2.8;
-      cx.fillStyle = rgba(tierColor(s.model), 0.9);
-      cx.beginPath();
-      cx.arc(s._x, s._y, r, 0, TAU);
-      cx.fill();
-    }
-  }
   /** The qa task the pointer is on or a click pinned, whose lenses light and whose neighbours dim; none when it is on no qa task. */
   const focused = () => {
     const id = dc.hover?.kind === "task" ? dc.hover.o.id : io.pinned;
@@ -380,7 +292,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
     const held = focused();
     for (const t of io.scene!.tasks) {
       if (t.gone || t.alpha === 0) continue;
-      const hot = isHot("task", t),
+      const hot = isHot("task", t) || isHot("mtask", t),
         r = dotR(t),
         lit = io.liveTasks.has(t.id);
       if (t.arrive) pulse(t.arrive.x, t.arrive.y, t.arrive.r || 10, t.arrive.age, t.arrive.col);
@@ -493,8 +405,5 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
     drawSun,
     drawTasks,
     drawLenses,
-    drawMachineEdges,
-    drawStates,
-    drawMachineTasks,
   };
 }

@@ -148,7 +148,7 @@ def rows_following_of_machine(
     return at, *feed.rows_page(read, only, after, size, open_only=open_only)
 
 
-def every_row_count(feed: BoardFeed, position: Callable[[], int]) -> tuple[int, list[tuple[str, str, int]]]:
+def every_row_count(feed: BoardFeed, position: Callable[[], int]) -> tuple[int, list[tuple[str, str, int, int]]]:
     """The stream position and `BoardFeed.row_counts` of every machine but the Board's."""
     drawn = _drawn(EVERY, feed)
     at = position()

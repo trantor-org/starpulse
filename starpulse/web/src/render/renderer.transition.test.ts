@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 // A Board transition arrow and a tied DAG's hangar name are not links: hovering names them and clicking stays on the Board with no panel.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { held } from "../tests/ledgerOf";
 import type { Dag, Snapshot } from "../api";
 import { laidOut } from "../tests/sceneFixtures";
 import type { Ties } from "./dagTies";
@@ -25,7 +24,7 @@ vi.mock("../api/stream", async (original) => ({
 vi.mock("./fonts", () => ({ loadFonts: () => Promise.resolve(), loadLateFonts: () => Promise.resolve() }));
 
 const NOW = 1_700_000_000;
-const machine = held({
+const machine = {
   states: ["ready", "review", "done"].map((id, i) => ({ id, name: id, initial: i === 0, final: id === "done" })),
   transitions: [
     { source: "ready", target: "review", event: "PR_OPENED" },
@@ -33,7 +32,7 @@ const machine = held({
   ],
   writers: { MERGED: [{ actor: "ci/apply", trigger: "schedule" }] },
   dagActors: ["ci/apply"],
-});
+};
 const apply: Dag = {
   name: "ci/apply",
   status: "succeeded",

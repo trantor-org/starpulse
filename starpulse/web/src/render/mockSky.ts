@@ -40,11 +40,11 @@ export function mocked(snap: Snapshot): Snapshot {
   // then green, the review triage Deliver opens, and Review Fix, half a walk apart
   // `&sim=3`: both tasks open a PR in Deliver, then sit on the same step of the CI it opens, failing, so their dots stack on one station
   const sim = ["1", "2", "3"].includes(q.get("sim") ?? ""),
-    walked: Record<string, number> = {};
+    walked = new Set<string>();
   if (q.get("sim") === "3") {
     for (const id of pair)
       at[id] = performance.now() < SIM_PERIOD * 1000 ? ["deliver", "pr_opened"] : ["ci", "failing"];
-    Object.assign(walked, { ci: now, deliver: now - SIM_PERIOD, build: now - 2 * SIM_PERIOD });
+    walked.add("ci");
   } else if (q.get("sim") === "2") {
     const walk = [
       ["board", "ready"],
@@ -72,15 +72,8 @@ export function mocked(snap: Snapshot): Snapshot {
       ["board", "review"],
     ] as [string, string][];
     const n = Math.floor(Date.now() / 1000 / SIM_PERIOD);
-    pair.forEach((id, i) => {
-      const k = (n + i * Math.floor(walk.length / 2)) % walk.length;
-      at[id] = walk[k];
-      // a machine's last activity is the newest step either task took in it, so the drill-down ranks the machines in use first
-      for (let j = walk.length - 1; j >= 0; j--) {
-        const [flow] = walk[(k - j + walk.length) % walk.length];
-        if (flow !== "board") walked[flow] = Math.max(walked[flow] ?? 0, (n - j) * SIM_PERIOD);
-      }
-    });
+    pair.forEach((id, i) => (at[id] = walk[(n + i * Math.floor(walk.length / 2)) % walk.length]));
+    for (const [flow] of walk) walked.add(flow);
   } else if (sim) {
     const steps = (name: string) =>
       (snap.flows.find((f) => f.name === name)?.machine.states ?? [])
@@ -140,16 +133,11 @@ export function mocked(snap: Snapshot): Snapshot {
     }
     // the skills a phase runs mid-way are tied by observation in a live board; the preview's history is empty, so the walk's own ties stand in
     const opens = Object.entries(simTies)
-      .filter(([child, t]) => t.machine === f.name && walked[child] !== undefined)
+      .filter(([child, t]) => t.machine === f.name && walked.has(child))
       .map(([child, t]) => ({ state: t.state, machine: child, exits: {}, parent: f.name, when: "" }));
     if (opens.length)
       f = { ...f, machine: { ...f.machine, submachines: [...(f.machine.submachines ?? []), ...opens] } } as typeof f;
-    if (walked[f.name] !== undefined)
-      f = {
-        ...f,
-        last: walked[f.name],
-        ...(simTies[f.name] && !f.ties?.length && { ties: [simTies[f.name]] }),
-      } as typeof f;
+    if (walked.has(f.name) && simTies[f.name] && !f.ties?.length) f = { ...f, ties: [simTies[f.name]] } as typeof f;
     const mine = held(f.name);
     if (!mine.length) return f;
     const model = (id: string) =>

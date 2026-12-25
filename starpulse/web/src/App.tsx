@@ -132,12 +132,12 @@ export function App() {
     return true;
   }, []);
   const commitView = useCallback(
-    (next: ViewName, url: string) => {
+    (next: ViewName, url: () => string) => {
       cancelAnimationFrame(pendingView.current);
       let frames = REVEAL_SETTLE_FRAMES;
       const frame = () => {
         if (frames-- > 1) return void (pendingView.current = requestAnimationFrame(frame));
-        history.replaceState(null, "", url);
+        history.replaceState(null, "", url()); // read now: the Star Map may have named the level it opened in these frames
         // a view opened and left inside the window leaves the page's view as it was, so its effects do not run: restore the settled chrome and the Star Map's frames here
         reveal(next, true);
         showStar(next === "star-map");
@@ -152,10 +152,10 @@ export function App() {
     (target: ViewName) => {
       moved.current = true;
       const v = shownView(target, onPhone());
-      const url = `${location.pathname}${viewSearch(location.search, v, admin.get().opensOn)}`;
+      const url = () => `${location.pathname}${viewSearch(location.search, v, admin.get().opensOn)}`;
       cancelAnimationFrame(pendingView.current);
       if (!reveal(v)) {
-        history.replaceState(null, "", url);
+        history.replaceState(null, "", url());
         return void setView(v);
       }
       // The view shows now, opened in its own render the first time; page-wide React bookkeeping follows after the measured reveal frames.

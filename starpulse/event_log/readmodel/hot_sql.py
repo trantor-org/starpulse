@@ -224,9 +224,11 @@ _WINDOW_PLACED = (
     + _HELD
 )
 #: How many rows of `_WINDOW_PLACED`, but those of `:held`, sit in each state of each machine bound as `:drawn`, as
-#: `(machine, state, count)`. Grouped first and joined after: joined first, SQLite walks far more than the index.
+#: `(machine, state, count, runs)`, `runs` those of no Task. Grouped first and joined after: joined first, SQLite walks
+#: far more than the index.
 WINDOW_COUNTS = (
-    'SELECT m."name", s."key", c.n FROM (SELECT mt."machine_id" AS machine_id, mt."state_id" AS state_id, count(*) AS n '
+    'SELECT m."name", s."key", c.n, c.runs FROM (SELECT mt."machine_id" AS machine_id, mt."state_id" AS state_id, '
+    'count(*) AS n, count(*) - count(mt."task_id") AS runs '
     f'FROM "{machine_tasks.name}" AS mt WHERE mt."machine_id" IN (SELECT "id" FROM "{machines.name}" AS m WHERE {_DRAWN}) '
     f'AND (mt."active_on" >= :since OR mt."task_id" IN (SELECT {_column("uuid")} FROM {_T} WHERE {_WINDOWED})) '
     'GROUP BY mt."machine_id", mt."state_id") AS c '

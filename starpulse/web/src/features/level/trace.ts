@@ -170,7 +170,6 @@ export function layout(
   run: Run,
   places: Record<string, Place>,
   edgeOf: (from: string, to: string) => Lit | null,
-  board: boolean,
   K: number,
 ): Layout {
   const routes = new Map<string, Route>();
@@ -187,16 +186,16 @@ export function layout(
         c: { x: (a.x + b.x) / 2 - (b.y - a.y) * 0.28, y: (a.y + b.y) / 2 + (b.x - a.x) * 0.28 },
         p1: b,
       };
-      const L = Math.hypot(curve.p1.x - curve.p0.x, curve.p1.y - curve.p0.y) || 1,
-        flush = board && !off;
+      const L = Math.hypot(curve.p1.x - curve.p0.x, curve.p1.y - curve.p0.y) || 1;
       routes.set(key, {
         from: a,
         to: b,
         curve,
         off,
         nums: [],
-        t0: flush ? 0 : Math.min(0.4, (a.r + 2) / L),
-        t1: flush ? 1 : 1 - Math.min(0.4, (b.r + 4) / L),
+        // a path of the Board's already runs rim to rim
+        t0: off ? Math.min(0.4, (a.r + 2) / L) : 0,
+        t1: off ? 1 - Math.min(0.4, (b.r + 4) / L) : 1,
         badge: curve.c,
       });
     }
@@ -244,11 +243,11 @@ export interface Traced {
 type Hovered = { kind: string; o: unknown } | null;
 /** The task a hover rests on, when it rests on one. */
 export function subjectOf(h: Hovered): Subject | null {
-  const o = h?.o as { id: string; flow: string } | undefined;
+  const o = h?.o as { id: string; machine: string } | undefined;
   return h?.kind === "task"
     ? { kind: "task", id: o!.id }
     : h?.kind === "mtask"
-      ? { kind: "mtask", id: o!.id, flow: o!.flow }
+      ? { kind: "mtask", id: o!.id, flow: o!.machine }
       : null;
 }
 const same = (a: Subject, b: Subject | null) =>

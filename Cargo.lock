@@ -915,9 +915,11 @@ name = "starpulse-board-verdicts"
 version = "0.1.0"
 dependencies = [
  "pyo3",
+ "rusqlite",
  "serde",
  "serde_json",
  "starpulse-board",
+ "starpulse-engine",
 ]
 
 [[package]]

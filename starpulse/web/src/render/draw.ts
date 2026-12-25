@@ -1,7 +1,5 @@
 // The canvas drawing primitives every level shares: text, names, rings, discs, black holes, comets, pulses, flow lines, arrows and
-// badges. `drawing(dc)` binds them to a canvas and the zoom, scale and clock of the frame being drawn; the renderer and the machine
-// ledger's drawing (machineLedgerDraw.ts) take the same set, so the two draw in one hand.
-import type { RawTask } from "../api";
+// badges. `drawing(dc)` binds them to a canvas and the zoom, scale and clock of the frame being drawn.
 import { labelPx } from "../features/admin/adminPrefs";
 import type { Pivot, Orbiter } from "./dagTies";
 import { ACT, LABEL, MUTED, token } from "./palette";
@@ -14,30 +12,12 @@ import {
   type BEdge,
   type Body,
   type Galaxy,
-  type MachineTask,
-  type MEdge,
-  type MState,
   type Pt,
-  type RowView,
   type Sun,
   type SunLine,
 } from "./scene";
 
-export {
-  ACT,
-  DAG_COLOR,
-  EXT,
-  LABEL,
-  MACHINE,
-  MUTED,
-  OFF,
-  PHASE,
-  PHASE_TEXT,
-  SUBM,
-  SUBM_TEXT,
-  TRACE,
-  tierColor,
-} from "./palette";
+export { ACT, DAG_COLOR, LABEL, MACHINE, MUTED, OFF, PHASE, TRACE, tierColor } from "./palette";
 export const rgba = (h: string, a: number) => {
   const n = parseInt(h.slice(1), 16);
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
@@ -48,19 +28,12 @@ export const easeO = (u: number) => 1 - Math.pow(1 - u, 3);
 /** The ring an arrival shows at `age`, 0 to 1 over PULSE: one ring, never a second a beat behind it. */
 export const arrivalRings = (age: number): number[] => (age > 0 && age < 1 ? [age] : []);
 
-/** A task's session in one machine of the machine ledger. */
-export type LTask = { flow: string; agent: RawTask };
-/** What the pointer is over, or what a navigator search result stands for. */
+/** What the pointer is over, or what a navigator search result stands for; `mtask` is a machine's own row on its level. */
 export type Hover =
-  | { kind: "mtask"; o: MachineTask }
-  | { kind: "ltask"; o: LTask }
+  | { kind: "mtask"; o: Body }
   | { kind: "task"; o: Body }
-  | { kind: "state"; o: MState }
   | { kind: "sun"; o: Sun }
   | { kind: "galaxy"; o: Galaxy }
-  | { kind: "medge"; o: MEdge }
-  | { kind: "row"; o: RowView }
-  | { kind: "rstate"; o: RowView["nodes"][number] }
   | { kind: "bedge"; o: BEdge }
   | { kind: "tie"; o: Orbiter }
   | { kind: "pivot"; o: Pivot };
@@ -79,7 +52,7 @@ export interface DrawCtx {
 export function drawing(dc: DrawCtx) {
   const { cx } = dc;
   const isHot = (kind: Hover["kind"], o: unknown) => !!dc.hover && dc.hover.kind === kind && dc.hover.o === o;
-  /** A name's width in the type the ledger draws it in, so the layout places names by the width they take. */
+  /** A name's width in the type it is drawn in, so the layout places names by the width they take. */
   const nameWidth = (s: string, size: number, weight = 300) => {
     const was = cx.letterSpacing;
     cx.font = `${weight} ${size}px Inter, system-ui, sans-serif`;
@@ -88,7 +61,6 @@ export function drawing(dc: DrawCtx) {
     cx.letterSpacing = was; // measured mid-draw, so the text drawn after it keeps its spacing
     return w;
   };
-  /** The page's crumb and clock float over the canvas: the boxes they cover, in the ledger's own pixels, and where the crumb ends. */
   function text(
     s: string,
     x: number,
@@ -230,29 +202,6 @@ export function drawing(dc: DrawCtx) {
     cx.setLineDash([]);
     cx.lineDashOffset = 0;
   }
-  /** `s` cut to `max` px at `size`, ending in an ellipsis when it was cut. */
-  function fitText(s: string, max: number, size: number) {
-    cx.font = `400 ${size}px Inter, system-ui, sans-serif`;
-    if (cx.measureText(s).width <= max) return s;
-    let lo = 0,
-      hi = s.length;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (cx.measureText(`${s.slice(0, mid)}…`).width <= max) lo = mid;
-      else hi = mid - 1;
-    }
-    return `${s.slice(0, lo)}…`;
-  }
-  /** A stroked polyline at screen weight `w`. */
-  function stroke(pts: Pt[], col: string, w = 1, dash?: number[]) {
-    cx.strokeStyle = col;
-    cx.lineWidth = w / dc.K ** 0.5;
-    cx.setLineDash((dash ?? []).map((d) => d / dc.K));
-    cx.beginPath();
-    pts.forEach((p, i) => (i ? cx.lineTo(p.x, p.y) : cx.moveTo(p.x, p.y)));
-    cx.stroke();
-    cx.setLineDash([]);
-  }
   function arrow(from: Pt, to: Pt, col: string, size: number) {
     const a = Math.atan2(to.y - from.y, to.x - from.x),
       s = size / dc.K;
@@ -308,14 +257,11 @@ export function drawing(dc: DrawCtx) {
     circle,
     dot,
     isHot,
-    disc,
     hole,
     comet,
     pulse,
     flowLine,
     undash,
-    fitText,
-    stroke,
     arrow,
     badge,
     pill,

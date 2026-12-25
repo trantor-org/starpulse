@@ -125,7 +125,9 @@ def list_rows(asked: RowsRequestV1, machine: str, feed: BoardFeed, position: Cal
 
 def row_counts(asked: RowCountsRequestV1, feed: BoardFeed, position: Callable[[], int]) -> MachineRowCountsV1:
     at, counts = every_row_count(feed, position)
-    placed = [((name, state), {"machine": name, "state": state, "count": n}) for name, state, n in counts]
+    placed = [
+        ((name, state), {"machine": name, "state": state, "count": n, "runs": runs}) for name, state, n, runs in counts
+    ]
     size = size_of(MAX_ROWS, asked.pageSize)
     page, token = following_of(placed, size, asked.pageToken, "", _ROW_PLACE)
     return MachineRowCountsV1.model_validate(

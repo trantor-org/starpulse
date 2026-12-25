@@ -5,8 +5,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
+use rusqlite::OptionalExtension;
 use serde_json::{Map, Value, json};
+use starpulse_engine::{Row, Store, Value as Sql, bound};
 
 use crate::guard::Config;
 use crate::pattern::Pattern;
@@ -45,13 +46,15 @@ const START_CRITERIA: &str = "CASE WHEN NOT EXISTS (SELECT 1 FROM task_waits w W
     SELECT value, row_number() OVER (ORDER BY key) - 1, 1, key FROM json_each(t.start_criteria))) END";
 
 /// The UUID of the row `task` names: by its key or UUID, then by an alias, then by its key in any case.
-pub fn found(db: &Connection, task: &str) -> rusqlite::Result<Option<String>> {
+pub fn found(db: &dyn Store, task: &str) -> rusqlite::Result<Option<String>> {
     for query in [
         "SELECT id FROM tasks WHERE \"key\" = ?1 OR id = ?1",
         "SELECT t.id FROM tasks t, json_each(t.aliases) a WHERE t.aliases != '[]' AND lower(a.value) = lower(?1)",
         "SELECT id FROM tasks WHERE lower(\"key\") = lower(?1)",
     ] {
-        let row = db.query_row(query, [task], |row| row.get(0)).optional()?;
+        let row = db
+            .query_row(query, bound![task], |row| row.get(0))
+            .optional()?;
         if row.is_some() {
             return Ok(row);
         }
@@ -60,27 +63,29 @@ pub fn found(db: &Connection, task: &str) -> rusqlite::Result<Option<String>> {
 }
 
 /// Whether the row `task` names is archived, which no write is made over until it is restored.
-pub(crate) fn archived(db: &Connection, task: &str) -> rusqlite::Result<bool> {
+pub(crate) fn archived(db: &dyn Store, task: &str) -> rusqlite::Result<bool> {
     let Some(id) = found(db, task)? else {
         return Ok(false);
     };
     let query = format!("SELECT {ARCHIVED} FROM tasks t WHERE t.id = ?1");
-    db.query_row(&query, [id], |row| row.get(0))
+    db.query_row(&query, bound![id], |row| row.get(0))
 }
 
 /// The version of the row `task` names, none when there is no such row.
-pub fn version(db: &Connection, task: &str) -> rusqlite::Result<Option<i64>> {
+pub fn version(db: &dyn Store, task: &str) -> rusqlite::Result<Option<i64>> {
     let Some(id) = found(db, task)? else {
         return Ok(None);
     };
-    db.query_row("SELECT version FROM tasks WHERE id = ?1", [id], |row| {
-        row.get(0)
-    })
+    db.query_row(
+        "SELECT version FROM tasks WHERE id = ?1",
+        bound![id],
+        |row| row.get(0),
+    )
     .optional()
 }
 
-fn json_column(row: &Row, name: &str) -> rusqlite::Result<Value> {
-    let text: Option<String> = row.get(name)?;
+fn json_column(row: &Row, at: usize) -> rusqlite::Result<Value> {
+    let text: Option<String> = row.get(at)?;
     text.map_or(Ok(Value::Null), |text| {
         serde_json::from_str(&text).map_err(|error| {
             rusqlite::Error::FromSqlConversionFailure(
@@ -123,79 +128,90 @@ pub(crate) fn deduplicated<T: PartialEq>(items: impl Iterator<Item = T>) -> Vec<
     kept
 }
 
+/// The text fields of a drawn record, each with the column that holds it.
+const RECORD_TEXTS: [(&str, &str); 24] = [
+    ("id", "t.\"key\""),
+    ("uuid", "t.id"),
+    ("title", "t.title"),
+    ("type", "t.\"type\""),
+    ("priority", "t.priority"),
+    ("impact", "t.impact"),
+    ("urgency", "t.urgency"),
+    ("tier", "t.tier"),
+    ("kind", "t.kind"),
+    ("model", "t.model"),
+    ("effort", "t.effort"),
+    (
+        "milestone",
+        "(SELECT m.key FROM milestones m WHERE m.id = t.milestone_id)",
+    ),
+    ("source", "t.source"),
+    ("follows", "t.follows"),
+    ("causedBy", "t.caused_by"),
+    ("adrNeeded", "t.adr_needed"),
+    ("duplicateSearch", "t.duplicate_search"),
+    ("duplicateResolution", "t.duplicate_resolution"),
+    ("assignee", "t.assignee"),
+    ("createdBy", "t.created_by"),
+    ("description", "t.description"),
+    ("plan", "t.plan"),
+    ("notes", "t.notes"),
+    ("finalSummary", "t.final_summary"),
+];
+
+/// The JSON fields of a drawn record, each with the column that holds it.
+const RECORD_DOCUMENTS: [(&str, &str); 12] = [
+    ("labels", "t.labels"),
+    ("references", "t.\"references\""),
+    ("documentation", "t.documentation"),
+    ("modifiedFiles", "t.modified_files"),
+    ("dependencyNeeds", DEPENDENCY_NEEDS),
+    ("dependencies", DEPENDENCIES),
+    ("aliases", "t.aliases"),
+    ("actorMemory", "t.actor_memory"),
+    ("startCriteria", START_CRITERIA),
+    ("ask", "t.ask"),
+    ("stuck", "t.stuck"),
+    ("frozen", "t.frozen"),
+];
+
 /// The record of the row `task` names, by the field names a write changes it by; none when there is no such row.
 pub fn drawn(
-    db: &Connection,
+    db: &dyn Store,
     config: &Config,
     task: &str,
 ) -> rusqlite::Result<Option<Map<String, Value>>> {
     let Some(id) = found(db, task)? else {
         return Ok(None);
     };
+    let columns: Vec<&str> = RECORD_TEXTS
+        .iter()
+        .chain(&RECORD_DOCUMENTS)
+        .map(|(_, column)| *column)
+        .collect();
     let query = format!(
-        "SELECT t.*, {DEPENDENCIES} AS dependency_keys, {DEPENDENCY_NEEDS} AS dependency_needs, \
-         {START_CRITERIA} AS criteria_and_waits, \
-         (SELECT s.key FROM machine_states s WHERE s.id = t.state_id) AS state_key, \
-         (SELECT s.label FROM machine_states s WHERE s.id = t.state_id) AS state_label, \
-         (SELECT m.key FROM milestones m WHERE m.id = t.milestone_id) AS milestone \
-         FROM tasks t WHERE t.id = ?1"
+        "SELECT {}, t.size, (SELECT s.key FROM machine_states s WHERE s.id = t.state_id), \
+         (SELECT s.label FROM machine_states s WHERE s.id = t.state_id) FROM tasks t WHERE t.id = ?1",
+        columns.join(", ")
     );
-    let mut record = db.query_row(&query, [&id], |row| {
+    let mut record = db.query_row(&query, bound![id], |row| {
         let mut record = Map::new();
-        for (field, column) in [
-            ("id", "key"),
-            ("uuid", "id"),
-            ("title", "title"),
-            ("type", "type"),
-            ("priority", "priority"),
-            ("impact", "impact"),
-            ("urgency", "urgency"),
-            ("tier", "tier"),
-            ("kind", "kind"),
-            ("model", "model"),
-            ("effort", "effort"),
-            ("milestone", "milestone"),
-            ("source", "source"),
-            ("follows", "follows"),
-            ("causedBy", "caused_by"),
-            ("adrNeeded", "adr_needed"),
-            ("duplicateSearch", "duplicate_search"),
-            ("duplicateResolution", "duplicate_resolution"),
-            ("assignee", "assignee"),
-            ("createdBy", "created_by"),
-            ("description", "description"),
-            ("plan", "plan"),
-            ("notes", "notes"),
-            ("finalSummary", "final_summary"),
-        ] {
-            let value: Option<String> = row.get(column)?;
-            record.insert(field.to_owned(), Value::from(value.unwrap_or_default()));
+        for (at, (field, _)) in RECORD_TEXTS.iter().enumerate() {
+            let value: Option<String> = row.get(at)?;
+            record.insert((*field).to_owned(), Value::from(value.unwrap_or_default()));
         }
-        let size: Option<i64> = row.get("size")?;
+        for (at, (field, _)) in (RECORD_TEXTS.len()..).zip(&RECORD_DOCUMENTS) {
+            record.insert((*field).to_owned(), json_column(row, at)?);
+        }
+        let size: Option<i64> = row.get(columns.len())?;
         record.insert("size".to_owned(), json!(size));
-        let state: Option<String> = row.get("state_key")?;
-        let label: Option<String> = row.get("state_label")?;
+        let state: Option<String> = row.get(columns.len() + 1)?;
+        let label: Option<String> = row.get(columns.len() + 2)?;
         let status = state
             .and_then(|state| config.statuses.get(&state).cloned())
             .or(label)
             .unwrap_or_default();
         record.insert("status".to_owned(), Value::from(status));
-        for (field, column) in [
-            ("labels", "labels"),
-            ("references", "references"),
-            ("documentation", "documentation"),
-            ("modifiedFiles", "modified_files"),
-            ("dependencyNeeds", "dependency_needs"),
-            ("dependencies", "dependency_keys"),
-            ("aliases", "aliases"),
-            ("actorMemory", "actor_memory"),
-            ("startCriteria", "criteria_and_waits"),
-            ("ask", "ask"),
-            ("stuck", "stuck"),
-            ("frozen", "frozen"),
-        ] {
-            record.insert(field.to_owned(), json_column(row, column)?);
-        }
         Ok(record)
     })?;
     if let Some(Value::Array(links)) = record.get_mut("documentation") {
@@ -206,34 +222,33 @@ pub fn drawn(
         "SELECT json_group_object(target.\"key\", json_object('kind', d.dependency_kind, 'source', d.source)) \
          FROM task_waits d JOIN tasks target ON target.id = d.depends_on_task_id \
          WHERE d.task_id = ?1 AND d.dependency_kind != 'task'",
-        [&id],
+        bound![id],
         |row| row.get(0),
     )?;
     record.insert(
         "dependencyKinds".to_owned(),
         serde_json::from_str(&marks).unwrap_or_default(),
     );
-    let mut criteria = db.prepare(
+    let criteria = db.query_map(
         "SELECT n, text, checked, proof, machine, event FROM task_criteria WHERE task_id = ?1 AND kind = 'ac' ORDER BY n",
-    )?;
-    let criteria = criteria
-        .query_map([&id], |row| {
+        bound![id],
+        |row| {
             Ok(json!({
-                "n": row.get::<_, i64>(0)?,
-                "text": row.get::<_, String>(1)?,
-                "checked": row.get::<_, bool>(2)?,
-                "proof": row.get::<_, String>(3)?,
-                "machine": row.get::<_, String>(4)?,
-                "event": row.get::<_, String>(5)?,
+                "n": row.get::<i64>(0)?,
+                "text": row.get::<String>(1)?,
+                "checked": row.get::<bool>(2)?,
+                "proof": row.get::<String>(3)?,
+                "machine": row.get::<String>(4)?,
+                "event": row.get::<String>(5)?,
             }))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        },
+    )?;
     record.insert("acceptanceCriteria".to_owned(), Value::from(criteria));
-    let mut comments =
-        db.prepare("SELECT text FROM task_comments WHERE task_id = ?1 ORDER BY n")?;
-    let comments = comments
-        .query_map([&id], |row| row.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let comments = db.query_map(
+        "SELECT text FROM task_comments WHERE task_id = ?1 ORDER BY n",
+        bound![id],
+        |row| row.get::<String>(0),
+    )?;
     record.insert("comments".to_owned(), Value::from(comments));
     Ok(Some(record))
 }
@@ -241,7 +256,7 @@ pub fn drawn(
 /// What a rule reads beside its record. A read that fails answers as if it found nothing and keeps the error, which the
 /// judgement raises once it is done.
 pub struct Stored<'a> {
-    pub db: &'a Connection,
+    pub db: &'a dyn Store,
     pub config: &'a Config,
     /// The forge's conflict verdict of each `repo#number` the caller asked for, a read that leaves the store.
     pub conflicts: &'a HashMap<String, String>,
@@ -249,7 +264,7 @@ pub struct Stored<'a> {
 }
 
 impl Stored<'_> {
-    fn read<T: Default>(&self, read: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> T {
+    fn read<T: Default>(&self, read: impl FnOnce(&dyn Store) -> rusqlite::Result<T>) -> T {
         read(self.db).unwrap_or_else(|error| {
             self.failed.borrow_mut().get_or_insert(error);
             T::default()
@@ -258,19 +273,13 @@ impl Stored<'_> {
 }
 
 /// The two text columns of each row of `query`.
-fn texts(
-    db: &Connection,
-    query: &str,
-    bound: impl rusqlite::Params,
-) -> rusqlite::Result<Vec<(String, String)>> {
-    let mut statement = db.prepare(query)?;
-    let rows = statement.query_map(bound, |row| {
+fn texts(db: &dyn Store, query: &str, values: &[Sql]) -> rusqlite::Result<Vec<(String, String)>> {
+    db.query_map(query, values, |row| {
         Ok((
             row.get(0)?,
-            row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            row.get::<Option<String>>(1)?.unwrap_or_default(),
         ))
-    })?;
-    rows.collect()
+    })
 }
 
 impl Board for Stored<'_> {
@@ -281,7 +290,7 @@ impl Board for Stored<'_> {
             };
             db.query_row(
                 "SELECT s.key FROM tasks t JOIN machine_states s ON s.id = t.state_id WHERE t.id = ?1",
-                [id],
+                bound![id],
                 |row| row.get(0),
             )
             .optional()
@@ -326,7 +335,7 @@ impl Board for Stored<'_> {
              WHERE m.name = 'board' AND s.key = ?1) AND EXISTS ({each}) ORDER BY t.\"key\""
         );
         let done = self.config.done.as_deref().unwrap_or_default();
-        let held = self.read(|db| texts(db, &query, params![done, value]));
+        let held = self.read(|db| texts(db, &query, bound![done, value]));
         held.into_iter().map(|(task, _)| task).collect()
     }
 
@@ -339,7 +348,7 @@ impl Board for Stored<'_> {
             "SELECT t.\"key\", {DEPENDENCIES} FROM tasks t WHERE t.\"key\" IN (SELECT value FROM json_each(?1))"
         );
         let wanted = Value::from(wanted).to_string();
-        let held = self.read(|db| texts(db, &query, [wanted]));
+        let held = self.read(|db| texts(db, &query, bound![wanted]));
         held.into_iter()
             .map(|(task, on)| (task, serde_json::from_str(&on).unwrap_or_default()))
             .collect()
@@ -354,7 +363,7 @@ impl Board for Stored<'_> {
             texts(
                 db,
                 "SELECT role, ref FROM task_links WHERE task_id = ?1 AND role IN ('delivers', 'cites') ORDER BY at",
-                [uuid],
+                bound![uuid],
             )
         });
         links
@@ -373,11 +382,9 @@ impl Board for Stored<'_> {
     fn pull_of(&self, repo: &str, number: i64) -> Option<Value> {
         let stored: Option<String> = self.read(|db| {
             let query = "SELECT verdict FROM pull_requests WHERE repo = ?1 AND number = ?2";
-            let found = db.query_row(
-                query,
-                params_from_iter([&repo as &dyn rusqlite::ToSql, &number]),
-                |row| row.get::<_, Option<String>>(0),
-            );
+            let found = db.query_row(query, bound![repo, number], |row| {
+                row.get::<Option<String>>(0)
+            });
             found.optional().map(Option::flatten)
         });
         let verdict: Value = serde_json::from_str(&stored?).ok()?;
@@ -406,7 +413,7 @@ impl Board for Stored<'_> {
         let query = "SELECT coalesce((SELECT s.key FROM machine_states s WHERE s.id = e.state_id), ''), e.event \
             FROM machine_events e WHERE e.task_id = coalesce((SELECT id FROM tasks WHERE \"key\" = ?1), ?1) \
             AND e.machine_id = (SELECT id FROM machines WHERE name = ?2) ORDER BY e.occurred_on, e.seq";
-        let steps = self.read(|db| texts(db, query, [task, machine]));
+        let steps = self.read(|db| texts(db, query, bound![task, machine]));
         steps
             .into_iter()
             .map(|(state, event)| json!({ "state": state, "event": event }))

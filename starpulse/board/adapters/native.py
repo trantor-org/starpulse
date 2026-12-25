@@ -5,7 +5,6 @@ The files use the front matter Backlog.md's tasks use, and `starpulse.board.adap
 verbs; this adapter creates the board, empty, when its directory is absent. `NativeBoard` is the only board StarPulse has.
 """
 
-import contextlib
 import logging
 import re
 import shutil
@@ -48,7 +47,6 @@ from starpulse.board.adapters.native_writes import (
     _archiver,
     _commenter,
     _completer,
-    _creator,
     _doc_linker,
     _edited,
     _editor,
@@ -457,10 +455,7 @@ class NativeBoard:
         self._read_many = _served_many(view, docs_index, spelled)
         self._writer = reopening(completing(history.recorded(_writer(shelf, history, roles, gate))))
         self._assign = history.recorded(assign)
-        self._filed_task = history.filed_again
-        self._open_twin = history.open_twin
         cohort = bool(settings.get("cohort_milestone"))
-        self._create = history.recorded(_creator(shelf, config, gate, link, cohort))
         self._filing = Filing(history, view, config, spelled, link, gate, roles, cohort)
         history.judged_by(self._filing.board)
         self._edit = edit_recorded
@@ -631,40 +626,28 @@ class NativeBoard:
         unknown task is refused."""
         return self._retire(task)
 
-    def filed_task(self, title: str, created_by: str, *, since: float, besides: Collection[str] = ()) -> str | None:
-        """The id of the first task `created_by` filed as `title` since `since`, epoch seconds, one archived without
-        being Done and one `besides` names left out, or None; inside `one_write`, read in that write."""
-        return self._filed_task(title, created_by, since=since, besides=besides)
-
-    def open_twin(self, title: str, description: str) -> tuple[str, str] | None:
-        """The id and lane of the first task, neither Done nor archived, holding this title and description, or None;
-        inside `one_write`, read in that write."""
-        return self._open_twin(title, description.replace("\r\n", "\n").strip())  # as a create stores it
-
-    def create(self, title: str, details: Mapping[str, Any], /, actor: str = OPERATOR, cohort: bool = False) -> Written:
+    def create(self, title: str, details: Mapping[str, Any], /, actor: str = OPERATOR) -> Written:
         """Create a task with this title and details in the starting lane. `details` holds only the fields the page filled
         (`description`, `priority`, `impact`, `urgency`, `tier`, `labels`, `milestone`, `assignee`, `dependencies`,
-        `acceptanceCriteria`); a caller in the same process may pass any other field `edit` sets. `cohort` says the task is
-        one of a batch of two or more. A successful `Written.output` is the new task's id."""
-        if (filing := self.filing()) is not None and (
-            written := filing.file(title, details, actor, cohort)
-        ) is not None:
-            return written
-        return self._create(title, details, actor=actor, cohort=cohort)
+        `acceptanceCriteria`); a caller in the same process may pass any other field `edit` sets. A successful
+        `Written.output` is the new task's id."""
+        if (filing := self.filing()) is None:
+            return Written(False, f"{title}: the board has no History to file it in", unavailable=True)
+        return filing.file(title, details, actor)
 
     def filing(self) -> Filing | None:
-        """The creates the store's writer makes for this process; None when this process makes them itself."""
-        return self._filing if self._filing is not None and self._filing.routed() else None
+        """The board's creates; None before the History is attached."""
+        return None if self._filing is None or self._history.engine is None else self._filing
 
     def one_write(self) -> AbstractContextManager[Any]:
         """A block whose creates and edits on this thread land in one write transaction under one write lock, each in a
         savepoint of it; inside another such block, a savepoint of that one, whose raise undoes its writes alone. A process
         that sends its writes to the store's writer holds none: each write is the writer's one transaction."""
-        return contextlib.nullcontext() if self.filing() is not None else self._history.writing()
+        return self._history.writing()
 
     def together(self) -> AbstractContextManager[native_together.Together]:
         """A block whose task edits land as one or not at all, a writer's process included (`native_together`)."""
-        return native_together.together(self._history, self._view, routed=self.filing() is not None)
+        return native_together.together(self._history, self._view, routed=self._history.routed())
 
     def one_row(self, task: str) -> AbstractContextManager[Mapping[str, Any] | None]:
         """A block over one read of a task's stored row, which it yields (None where the board holds none): this thread's

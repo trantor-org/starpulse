@@ -1,19 +1,29 @@
 // Where everything on a level sits, ported from the approved round-13 mockup:
-// the Board's states as galaxies, a state's
-// lifecycle machine as a ledger, and one machine's states.
-import { sunName, topOf, type Level } from "./levels";
-import { ledgerTop, sizes as ledgerSizes, type LedgerTop } from "../features/level/machineLedger";
-import { nestsOf } from "../features/level/machineChain";
-import { laneRows, type LaneNode, type LaneRow } from "../features/level/machineLanes";
-import { laneContent } from "../features/level/machineScroll";
-import { rankRows } from "../features/level/machineRows";
+// the Board's states as galaxies, and the levels of suns below it: the In Progress
+// phases, a phase's skills and one machine's states.
+import { drawnFlow, sunName, type Level } from "./levels";
 import { SCALE } from "../features/admin/adminPrefs";
-import { countText, daily, entry, hosted, stale, stateCount, todayCount, type Move, type Moves, type Sky } from "./sky";
-import { BOARD_COLOR, MUTED, PHASE, RAMP } from "./palette";
+import {
+  countText,
+  daily,
+  drawnOn,
+  entry,
+  initialOf,
+  phaseAt,
+  stale,
+  stateCount,
+  storedOf,
+  todayCount,
+  working,
+  type Move,
+  type Moves,
+  type Sky,
+} from "./sky";
+import { BOARD_COLOR, MUTED, PHASE } from "./palette";
 import type { BoardLevel, BoardPlace, ProgressLayout, RawTask, ReviewLevel, Transition, Writer } from "../api";
 
 export const TAU = Math.PI * 2;
-export { BOARD_COLOR, RAMP } from "./palette";
+export { BOARD_COLOR } from "./palette";
 /** Where a task's lifecycle ends, drawn as a black hole: a final Board state, Done once the board machine declares it final. A nested
  *  machine's final state is not one: it hands its task back to the state that runs the machine. */
 export const terminal = (s: { final: boolean; flow?: string }) => s.final && !s.flow;
@@ -76,24 +86,6 @@ export interface Sun extends Host {
   /** The Review level's name and count lines, as the server set them. */
   text?: SunLine[];
 }
-export interface MState extends Pt {
-  id: string;
-  name: string;
-  final: boolean;
-  initial: boolean;
-  machine: string;
-  n: number;
-  color: string;
-  /** The events that take the state back to itself: drawn nowhere, listed in the state's tooltip. */
-  loops: string[];
-}
-export interface MEdge extends Transition {
-  machine: string;
-  /** How far the line bows from the chord, as a fraction of its length; the ledger bows a back edge more than a forward one. */
-  bend?: number;
-  a?: MState;
-  b?: MState;
-}
 /** One Board path per ordered pair of states: every event between them, and every writer with the event it writes. */
 export const merged = (trs: Transition[], writers: Record<string, Writer[]>): BEdge[] => {
   const by = new Map<string, BEdge>();
@@ -149,13 +141,8 @@ export interface Body extends RawTask {
   /** A task in qa: its round, and each lens's state in it. */
   round?: number;
   lensStates?: Record<string, string>;
-}
-/** A task a lifecycle machine placed, drawn on the state its latest event left it in. */
-export interface MachineTask extends RawTask {
-  machine: string;
-  _x?: number;
-  _y?: number;
-  _state?: string;
+  /** The machine whose row it is, on that machine's level: its card and panel tell its steps there; none for a Board task. */
+  machine?: string;
 }
 export interface Scene {
   w: number;
@@ -167,18 +154,12 @@ export interface Scene {
   galaxies: Record<string, Galaxy>;
   bEdges: BEdge[];
   tasks: Body[];
-  machineTasks: MachineTask[];
-  mStates: Record<string, MState>;
-  mEdges: MEdge[];
   sun: Sun | null;
-  machine: string | null;
   entries: BEdge[];
   exits: BEdge[];
   box?: [number, number, number, number];
   sid?: string;
-  /** A state level that opens a primary machine: that machine drawn across the top in screen pixels, over `mStates`, `mEdges` and `machineTasks`. */
-  top?: MachineTop;
-  /** A level of suns below the Board: the In Progress phases, a phase's skills or a skill's steps as `galaxies`, drawn as the Board draws its states. */
+  /** A level of suns below the Board: the In Progress phases, a phase's skills or a machine's states as `galaxies`, drawn as the Board draws its states. */
   suns?: boolean;
   /** The In Progress level's qa sun: the lenses round it, and the round lanes its tasks sit on. */
   lens?: LensRing;
@@ -190,34 +171,6 @@ export interface LensRing {
   names: string[];
   lanes: number[];
 }
-/** The machine across a level's top: where each state and name sits, how tall it is, and the states some other machine is entered from. */
-export interface MachineTop extends LedgerTop {
-  machine: string;
-  entered: string[];
-  /** The machines entered from this one, newest activity first: each row's height and states, the lane's top and bottom in canvas pixels. */
-  rows: RowView[];
-  laneTop: number;
-  laneBottom: number;
-  /** The tasks on this machine that the level holds. */
-  held: number;
-  /** Every machine entered from this one. */
-  total: number;
-  /** Every machine entered from this one, in the order the rows run. */
-  ranked: string[];
-  /** The pinned task the rows are narrowed to, when one is. */
-  task?: string;
-  /** How tall the rows are together and how far they scroll. */
-  content: number;
-  max: number;
-}
-/** One machine entered from the top, placed in the lane; `y` is down from the lane's top. */
-export interface RowView extends Omit<LaneRow, "nodes"> {
-  nodes: (LaneNode & { color: string })[];
-  /** The machine's first state, where a tie or a DAG launch arrives. */
-  init: string;
-  /** A phase of the machine on top (blue) or another machine it opens (teal); none for a row that is neither. */
-  kind?: "phase" | "sub";
-}
 export interface Ctx {
   S: Sky;
   moves: Moves;
@@ -228,21 +181,15 @@ export interface Ctx {
   T: number;
   /** The Board state a machine level opens under; a machine several states open shows only that state's tasks. */
   host?: string;
-  /** The phase whose skill a machine level is: that machine draws its steps as suns, with the tasks running it in the phase. */
+  /** The phase whose skill a machine level is: only the tasks running it in that phase are drawn. */
   phase?: string;
   /** The value a layout value `v` named `key` shows: the renderer eases it from the value it showed when a snapshot changes it. The layout
    *  computes its targets from the true sizes, so an eased value never moves another's target. */
   ease?: (key: string, v: number) => number;
-  /** The page's text size, as a percentage: a Ledger's captions are type, so its columns widen with it. */
+  /** The page's text size, as a percentage. */
   scale?: number;
   /** A string's width on the canvas at a font size and weight, in the type the names are drawn in; the layout estimates it when absent. */
   measure?: (s: string, px: number, weight?: number) => number;
-  /** The boxes the page draws over the canvas (its crumb and clock), and how far down the crumb ends: a state level's top keeps its names and header clear of them. */
-  chrome?: { avoid: { x0: number; y0: number; x1: number; y1: number }[]; inset: number };
-  /** The order the page is holding its machine ledger rows in while the pointer is over them: the rows keep it, and a new machine goes last. */
-  held?: string[];
-  /** A pinned task and the machines it has a session in: the ledger shows only those rows, every one the snapshot holds, with no footer. */
-  only?: { task: string; machines: readonly string[] };
 }
 
 export const bez = (p0: Pt, c: Pt, p1: Pt, t: number): Pt => {
@@ -289,9 +236,6 @@ export const nearestWithin = <T>(items: Iterable<T>, dist: (t: T) => number, ban
 const GUESS_WIDTH = (t: string, px: number) => t.length * (px * 0.56 + 0.6);
 export const textW = (s: string, size: number) => s.length * size * 0.56 + 6;
 
-/** The events a machine takes from one of its states back to the same state. */
-const loopsOf = (flow: { machine: { transitions: Transition[] } }, id: string) =>
-  flow.machine.transitions.filter((t) => t.source === id && t.target === id).map((t) => t.event);
 /**
  * Every Board state's sun, on the Board and on its own level: one size, so neither its tasks nor its share of the moves resizes it. On the Board
  * it is the least: each sun grows on its own, in sky units, to hold its name and count at the type size the zoom gives.
@@ -311,20 +255,9 @@ export const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" 
 /** A Board state's count line: its tasks, and its lifecycles when it holds any. */
 export const tally = (g: { n: number; today?: number; subs: unknown[] }) =>
   `${countText(g.n, g.today)}${g.subs.length ? ` · ${counted(g.subs.length, "lifecycle")}` : ""}`;
-/**
- * A machine state's radius from its task count, growing with its square root to a fixed maximum (near 150 tasks).
- */
-export const stateR = (s: MState) => Math.min(40, 10 + 2.4 * Math.sqrt(s.n));
 /** A task's angle on its orbit at page time `t`: a frozen task holds its slot. */
 export const orbitAngle = (k: { a0: number; w: number; frozen?: unknown }, t: number) =>
   k.frozen ? k.a0 : k.a0 + k.w * t;
-
-/** The `k`th task on a machine state's orbit of radius `R`: rings of tasks 8 apart, each ring 7 further out and turned a little. */
-export const taskSlot = (R: number, k: number) => {
-  const per = Math.max(8, Math.floor((TAU * R) / 8)),
-    ring = Math.floor(k / per);
-  return { t: ((k % per) / per) * TAU - Math.PI / 2 + ring * 0.2, rr: R + ring * 7 };
-};
 
 /** Where a path bending through a point meets `g`'s rim: the point on the rim facing it. */
 const rimOf = (g: Pick<Galaxy, "x" | "y" | "edge">) => (c: Pt) => {
@@ -491,11 +424,7 @@ export function build(ctx: Ctx, l: Level): Scene {
     galaxies: {},
     bEdges: [],
     tasks: [],
-    machineTasks: [],
-    mStates: {},
-    mEdges: [],
     sun: null,
-    machine: null,
     entries: [],
     exits: [],
   };
@@ -672,15 +601,6 @@ export function build(ctx: Ctx, l: Level): Scene {
     scene.entries = paths.filter((p) => p.reach!.into);
     scene.exits = paths.filter((p) => !p.reach!.into);
   }
-  const storedOf = (a: RawTask) => (a.stored ?? {}) as { phase?: string | null; substate?: string | null };
-  const initialOf = (machine: string) => S.flows[machine]?.machine.states.find((s) => s.initial)?.id;
-  /** The phase a working task is in, an unknown or missing one the machine's first. */
-  const phaseAt = (a: RawTask) => {
-    const flow = SUBS[S.roles.working ?? ""]?.[0] ?? "",
-      { phase } = storedOf(a);
-    return S.flows[flow]?.machine.states.some((s) => s.id === phase && !s.final) ? phase : initialOf(flow);
-  };
-  const working = () => board.agents.filter((a) => a.state === S.roles.working && !stale(S, a));
   // A level of suns below the Board, on the server's layout nearest the canvas: each task round the sun `at` names, or the first one where the level
   // draws none by that name, and the layout's lines between the suns. `seat` places a sun's tasks itself and gives their outermost ring. It returns
   // the layout and how far it sits in from the sky's corner, or null, with nothing drawn, until the layout is read.
@@ -814,7 +734,7 @@ export function build(ctx: Ctx, l: Level): Scene {
       scene.lens = { host: g, R: LENS_R + d, names: lenses, lanes };
       return lanes[LANES - 1];
     };
-    const laid = buildSuns(S.progress?.layout ?? [], working(), phaseAt, {
+    const laid = buildSuns(S.progress?.layout ?? [], working(S), (a) => phaseAt(S, a), {
       most: (lv) => namesFit(lv, W, ctx.scale ?? 100, ctx.measure ?? GUESS_WIDTH),
       seat,
     });
@@ -843,21 +763,25 @@ export function build(ctx: Ctx, l: Level): Scene {
   }
   /** A phase's skills: each task of the phase round the skill it runs, or round the first sun, No Skill, when it runs none. */
   const buildSkills = (phase: string) =>
-    buildSuns(
-      S.suns?.skills[phase] ?? [],
-      working().filter((a) => phaseAt(a) === phase),
-      (a) => a.skill?.name,
+    buildSuns(S.suns?.skills[phase] ?? [], drawnOn(S, phase), (a) => a.skill?.name);
+  /** A machine's states. A machine the In Progress one links draws the working tasks that run it now, each round the step it is on; any other draws
+   *  its own rows, each round the state it is in. */
+  const buildSteps = (flow: string, host?: string) => {
+    const layout = S.suns?.steps[flow] ?? [];
+    const drawn = drawnOn(S, flow, host, ctx.phase);
+    if (S.tree.linked?.includes(flow))
+      return buildSuns(layout, drawn, (a) => storedOf(a).substate ?? initialOf(S, flow));
+    return buildSuns(
+      layout,
+      drawn.map((a) => ({ ...a, machine: flow })),
+      (a) => a.state,
     );
-  /** A skill's steps: each task of the phase that runs the skill round the step it is on. */
-  const buildSteps = (phase: string, skill: string) =>
-    buildSuns(
-      S.suns?.steps[skill] ?? [],
-      working().filter((a) => phaseAt(a) === phase && a.skill?.name === skill),
-      (a) => storedOf(a).substate ?? initialOf(skill),
-    );
+  };
   function buildState(sid: string) {
     if (sid === S.roles.working) return buildProgress(sid);
     if (S.review?.state === sid) return buildReview(S.review);
+    const flow = drawnFlow(SUBS, l);
+    if (flow && S.flows[flow]) return buildSteps(flow, sid);
     const bevOf = (id: string) => EVENTS.filter((e) => e.machine === "board" && e.task === id);
     // a task in the state or passing through it is drawn once, and on a terminal state a day's arrival there only when it is neither; a starting
     // state draws none
@@ -870,30 +794,24 @@ export function build(ctx: Ctx, l: Level): Scene {
     const today = S.today[sid] ?? [],
       list = [...here, ...(st?.final ? today.filter((t) => !here.some((a) => a.id === t.id)) : [])];
     scene.sid = sid;
-    // a state with lifecycle machines draws only its first machine's ledger over the whole level (buildTop), so only a state with none has a sun
-    if (!S.flows[topOf(SUBS, { kind: "state", id: sid }) ?? ""]) {
-      scene.h = 820;
-      scene.w = Math.max(1000, Math.round((scene.h * W) / H));
-      const cx0 = scene.w / 2,
-        cy0 = scene.h / 2;
-      const n = stateCount(S, sid);
-      const sun: Sun = {
-        id: sid,
-        name: stateName(sid),
-        final: !!st?.final,
-        today: st && daily(st) ? todayCount(S, sid) : undefined,
-        x: cx0,
-        y: cy0,
-        r: SUN_R,
-        R: 0,
-        n,
-        color: BOARD_COLOR[sid] ?? MUTED,
-      };
-      scene.sun = sun;
-      sun.R = attach(list, sun, sun.r + 30, 16, 16, true);
-      sun.rim = sun.R + 8;
-      scene.box = [sun.x - sun.R - 120, sun.y - sun.R - 120, sun.x + sun.R + 120, sun.y + sun.R + 120];
-    }
+    scene.h = 820;
+    scene.w = Math.max(1000, Math.round((scene.h * W) / H));
+    const sun: Sun = {
+      id: sid,
+      name: stateName(sid),
+      final: !!st?.final,
+      today: st && daily(st) ? todayCount(S, sid) : undefined,
+      x: scene.w / 2,
+      y: scene.h / 2,
+      r: SUN_R,
+      R: 0,
+      n: stateCount(S, sid),
+      color: BOARD_COLOR[sid] ?? MUTED,
+    };
+    scene.sun = sun;
+    sun.R = attach(list, sun, sun.r + 30, 16, 16, true);
+    sun.rim = sun.R + 8;
+    scene.box = [sun.x - sun.R - 120, sun.y - sun.R - 120, sun.x + sun.R + 120, sun.y + sun.R + 120];
     // the Board transitions into this state and out of it; edgePaths lays them out to the screen edges once the fit is known
     const tr = merged(
       board.machine.transitions.filter((t) => t.source !== t.target),
@@ -904,116 +822,10 @@ export function build(ctx: Ctx, l: Level): Scene {
     for (const k of scene.tasks) k.bev = bevOf(k.id);
   }
 
-  // The machine across the top of a state level that opens a primary machine (machineLedger.ts): its states, flow lines and tasks in screen
-  // pixels, so the hover and panels the machine level has work on it unchanged.
-  const tasksOf = (f: { agents: { state: string }[] }) => {
-    const n: Record<string, number> = {};
-    for (const a of f.agents) n[a.state] = (n[a.state] ?? 0) + 1;
-    return n;
-  };
-  function buildTop(name: string, like?: string) {
-    const flow = S.flows[name];
-    if (!flow) return;
-    const agents = hosted(S, name, ctx.host),
-      tasks = tasksOf({ agents });
-    const frame = { W, H, scale: ctx.scale ?? 100, measure: ctx.measure ?? GUESS_WIDTH, ...ctx.chrome };
-    // a machine opened from a row stands as tall as the machine it was opened from
-    const model = like && S.flows[like],
-      height = model
-        ? ledgerTop(
-            { states: model.machine.states, ledger: model.machine.ledger, tasks: tasksOf(model), entered: [] },
-            frame,
-          ).hdrB
-        : undefined;
-    const entered = [
-      ...new Set([
-        ...Object.keys(S.child[name] ?? {}),
-        ...Object.values(S.flows).flatMap((f) =>
-          f.ties?.[0]?.machine === name && f.ties[0].state ? [f.ties[0].state] : [],
-        ),
-      ]),
-    ];
-    const top = ledgerTop(
-      { states: flow.machine.states, ledger: flow.machine.ledger, tasks, entered },
-      { ...frame, height },
-    );
-    const { fs } = ledgerSizes(ctx.scale ?? 100),
-      laneTop = top.hdrB + 6,
-      laneBottom = H - 50 * fs;
-    const kids = S.tree.children[name] ?? [],
-      phases = new Set(
-        kids.map(
-          (c) =>
-            (kids.find((k) => k.state === c.state && k.machine === c.state) ?? kids.find((k) => k.state === c.state))!
-              .machine,
-        ),
-      );
-    const only = ctx.only,
-      ranked = rankRows(S.flows, name, ctx.held).filter((m) => !only || only.machines.includes(m));
-    const machines = ranked.map((m) => ({
-      name: m,
-      states: S.flows[m].machine.states,
-      ledger: S.flows[m].machine.ledger,
-      tasks: tasksOf(S.flows[m]),
-      nested: nestsOf(S.flows, m),
-      phase: phases.has(m),
-    }));
-    const lane = laneRows(
-      machines,
-      { x0: top.x0, x1: top.xEnd },
-      { scale: ctx.scale ?? 100, laneH: laneBottom - laneTop, total: ranked.length, measure: frame.measure },
-    );
-    const rows = lane.rows.map((r): RowView => {
-      const st = S.flows[r.name].machine.states;
-      return {
-        ...r,
-        kind: phases.has(r.name) ? "phase" : kids.some((k) => k.machine === r.name) ? "sub" : undefined,
-        init: (st.find((x) => x.initial) ?? st[0]).id,
-        nodes: r.nodes.map((n) => ({ ...n, color: RAMP[Math.round(n.u * (RAMP.length - 1))] })),
-      };
-    });
-    scene.top = {
-      ...top,
-      machine: name,
-      entered,
-      rows,
-      laneTop,
-      laneBottom,
-      held: agents.length,
-      total: ranked.length,
-      ranked,
-      task: only?.task,
-      ...laneContent(rows, { h: laneBottom - laneTop, fs }),
-    };
-    for (const n of top.nodes)
-      scene.mStates[n.id] = {
-        id: n.id,
-        name: n.name,
-        final: n.final,
-        initial: n.initial,
-        machine: name,
-        n: n.n,
-        x: n.x,
-        y: n.y,
-        loops: loopsOf(flow, n.id),
-        color: RAMP[Math.round(n.u * (RAMP.length - 1))],
-      };
-    scene.mEdges = flow.machine.transitions.map((t) => {
-      const a = scene.mStates[t.source],
-        b = scene.mStates[t.target];
-      return { ...t, machine: name, a, b, bend: a && b && b.x < a.x - 1 ? 0.28 : 0.08 };
-    });
-    agents.forEach((a) => scene.machineTasks.push({ ...a, machine: name }));
-  }
-
   if (l.kind === "board") buildBoard();
-  else if (l.kind === "state") {
-    buildState(l.id);
-    const top = topOf(SUBS, l);
-    if (top && !scene.suns) buildTop(top);
-  } else if (l.kind === "phase") buildSkills(l.id);
-  else if (ctx.phase) buildSteps(ctx.phase, l.flow);
-  else buildTop(l.flow, topOf(SUBS, { kind: "state", id: ctx.host ?? "" }) ?? Object.values(SUBS)[0]?.[0]);
+  else if (l.kind === "state") buildState(l.id);
+  else if (l.kind === "phase") buildSkills(l.id);
+  else buildSteps(l.flow, ctx.host);
   return scene;
 }
 

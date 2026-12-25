@@ -29,3 +29,37 @@ pub trait EventLog {
         edge: Option<&(String, String)>,
     ) -> Result<bool, Stop>;
 }
+
+/// The part of the event code a create asks for, on the store `Db` it writes: the writer's `EventLog` on its
+/// transaction, or a Python caller's on its connection.
+pub trait FilingLog<Db: ?Sized> {
+    /// `EventLog::restate_phase`.
+    fn restate_phase(&mut self, db: &Db, key: &str) -> Result<(), Stop>;
+
+    /// `EventLog::lane`.
+    fn lane(
+        &mut self,
+        db: &Db,
+        moved: (&str, &str, &str),
+        at: f64,
+        actor: &str,
+        entry: Option<&Map<String, Value>>,
+    ) -> Result<(), Stop>;
+}
+
+impl<'t, L: EventLog + ?Sized> FilingLog<Transaction<'t>> for L {
+    fn restate_phase(&mut self, db: &Transaction<'t>, key: &str) -> Result<(), Stop> {
+        EventLog::restate_phase(self, db, key)
+    }
+
+    fn lane(
+        &mut self,
+        db: &Transaction<'t>,
+        moved: (&str, &str, &str),
+        at: f64,
+        actor: &str,
+        entry: Option<&Map<String, Value>>,
+    ) -> Result<(), Stop> {
+        EventLog::lane(self, db, moved, at, actor, entry)
+    }
+}

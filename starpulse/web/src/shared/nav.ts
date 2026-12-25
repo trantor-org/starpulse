@@ -66,21 +66,20 @@ export function queryString(params: URLSearchParams): string {
   return text ? `?${text}` : "";
 }
 
-/** What Escape, Backspace and a right-click undo next: the open panel, the focused row, the scroll, then a level up. */
-export type Back = "panel" | "focus" | "scroll" | "up";
+/** What Escape, Backspace and a right-click undo next: the open panel, the zoom, then a level up. */
+export type Back = "panel" | "zoom" | "up";
 
 /** The next thing to undo, one per press, or null on the Board. `depth` is the path's length. */
-export function backStep(at: { panel: boolean; focus: string | null; scrolled: boolean; depth: number }): Back | null {
+export function backStep(at: { panel: boolean; zoomed: boolean; depth: number }): Back | null {
   if (at.panel) return "panel";
-  if (at.focus) return "focus";
-  if (at.scrolled) return "scroll";
+  if (at.zoomed) return "zoom";
   return at.depth > 1 ? "up" : null;
 }
 
-/** The machine level and the row focused on it that an address names; each null when absent. */
-export function levelParams(search: string): { open: string | null; focus: string | null } {
+/** The machine an address names, in `open` or, in a saved address, in `focus`; null when it names none. */
+export function levelParam(search: string): string | null {
   const params = new URLSearchParams(search);
-  return { open: params.get("open"), focus: params.get("focus") };
+  return params.get("open") ?? params.get("focus");
 }
 
 /** Rewrites the address's query in place, unless it already reads `search`: a history replace is a synchronous round trip to the browser process, tens of milliseconds on a loaded host. */
@@ -92,12 +91,11 @@ export function replaceSearch(
   if (search !== at.search) replace(at.pathname + search + at.hash);
 }
 
-/** The query string that reproduces a machine level and its focused row, keeping every other parameter. */
-export function levelSearch(search: string, at: { open: string | null; focus: string | null }): string {
+/** The query string that reproduces the level `open` names, or one that names none, keeping every other parameter. */
+export function levelSearch(search: string, open: string | null): string {
   const params = new URLSearchParams(search);
   params.delete("open");
   params.delete("focus");
-  if (at.open) params.set("open", at.open);
-  if (at.focus) params.set("focus", at.focus);
+  if (open) params.set("open", open);
   return queryString(params);
 }

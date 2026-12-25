@@ -35,7 +35,7 @@ import { keep } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
 import { followEvents, type Ended, type Post } from "./subscribe";
 import { deriveTies } from "./ties";
-import { progressRead, rowTotals, STAR_READS, starRead, traceUrl, wholeRows, type Rounds } from "./starReads";
+import { progressRead, runTotals, STAR_READS, starRead, traceUrl, wholeRows, type Rounds } from "./starReads";
 import { foldTaskChange, taskOfSummary } from "./taskChange";
 import { phaseLinks } from "../render/levels";
 import { newestByTask } from "../render/sky";
@@ -248,8 +248,8 @@ export interface Held {
   review: ReviewLevel | null;
   /** Each traced task's lane path as its trace read brought it: every lane it entered, oldest first. */
   lanePaths: Record<string, NonNullable<RawTask["trail"]>>;
-  /** Each machine's rows counted by the server; absent until a search asks. */
-  totals?: Record<string, number>;
+  /** Each machine's runs of no Task, counted by the server; absent until a search asks. */
+  runTotals?: Record<string, number>;
   /** The In Progress level's model; null until the page asked for it and it answered. */
   progress: ProgressModel | null;
   /** The screens below In Progress, each once the page asked for its machine and the read answered. */
@@ -450,7 +450,7 @@ export function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     ],
     names: [] as string[],
   }));
-  const ties = deriveTies(flows, now);
+  const ties = deriveTies(flows);
   return {
     flows: flows.map((f) => (f.name === "board" ? f : { ...f, ...ties[f.name] })),
     graphs: [...flows.map((f) => f.name), "runs"],
@@ -470,7 +470,7 @@ export function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     settled: held.settled,
     milestone_done: held.done,
     archived_today: held.archived,
-    row_totals: held.totals,
+    run_totals: held.runTotals,
     pulls: held.pulls,
     jobsRead: held.jobsRead,
     reading,
@@ -924,10 +924,10 @@ export function openStream(
     readCountsNow = kanban
       ? null
       : coalesced(async () => {
-          const totals = await rowTotals(own).catch(() => null);
+          const totals = await runTotals(own).catch(() => null);
           if (over) return;
           if (!totals) return end();
-          fold(held!.totals !== (held!.totals = keep(held!.totals, totals)));
+          fold(held!.runTotals !== (held!.runTotals = keep(held!.runTotals, totals)));
         });
     const traced = new Set<string>();
     readTraceNow = (task) => {

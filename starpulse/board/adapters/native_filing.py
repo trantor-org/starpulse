@@ -1,22 +1,31 @@
-"""A native board's creates as the store's writer files them: the row, `TaskCreated` payload and guard inputs each task
-leaves are composed here, and the writer checks, judges and stores them (`writes.CreateTasks`)."""
+"""A native board's creates: the row, `TaskCreated` payload and guard inputs each task leaves are composed here, and the
+Board crate checks, judges and stores them (`writes.CreateTasks`), in the store's writer or, with none, in this process."""
 
 import json
 import time
 from collections.abc import Mapping
-from typing import Any
+from functools import partial
+from typing import TYPE_CHECKING, Any
+
+import _starpulse_board
+from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.adapters.native_record import _plain, _record_in, _Spelled, _typed
-from starpulse.board.adapters.native_writes import _drafted, _Linker, _moved, _uncohorted
+from starpulse.board.adapters.native_writes import _drafted, _Linker, _moved
 from starpulse.board.adapters.task_history import WRITER, TaskHistory, seed
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model.judge import Judge
 from starpulse.board.model.writes import Written, chain_depth
 from starpulse.contracts.writer import writer
 from starpulse.event_log import held as held_reads
+from starpulse.event_log.pinned import writing
 from starpulse.event_log.readmodel.fold import apply
 from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StoredEvent
 from starpulse.machine_engine.model.state_roles import StateRoles
+
+if TYPE_CHECKING:
+    from starpulse.board.model.feed.shared import LaneRecorder
+    from starpulse.event_log.writer.writes import CreateTasks
 
 #: The columns of a folded row the writer draws itself.
 _DRAWN = frozenset(
@@ -26,7 +35,7 @@ _DRAWN = frozenset(
 
 
 class Filing:
-    """The creates of one native board, composed for the writer and sent to it."""
+    """The creates of one native board, composed for the Board crate and made by the writer or this process."""
 
     def __init__(
         self,
@@ -41,12 +50,6 @@ class Filing:
     ) -> None:
         self._history, self._view, self._config, self._spelled, self._link = history, view, config, spelled, link
         self._guard, self._roles, self._cohort = guard, roles, cohort_milestone
-
-    def routed(self) -> bool:
-        """Whether this process sends the writes of the History's store to its writer."""
-        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
-
-        return (engine := self._history.engine) is not None and client.routes(engine.url.database)
 
     def draft(self, title: str, details: Mapping[str, Any], actor: str) -> dict[str, Any]:
         """The writer's record of the task `details` names: its `front`, `body`, `typed`, `row`, `seed`, `status` and
@@ -113,24 +116,28 @@ class Filing:
             "logged": False,
         }
 
-    def file(self, title: str, details: Mapping[str, Any], actor: str, cohort: bool) -> Written | None:
-        """One create of a caller in this process. None when no writer holds the store."""
+    def file(self, title: str, details: Mapping[str, Any], actor: str) -> Written:
+        """One create of a caller in this process, which records no lane."""
         task = self.record(title, details, actor)
-        if cohort and self._cohort and not task["milestone"]:
-            return _uncohorted(title)
-        if (answers := self.send([task], time.time())) is None:
-            return None
-        [answer] = answers
+        try:
+            [answer] = self.send([task], time.time())
+        except (OSError, SQLAlchemyError) as error:  # this caller takes a refusal for a store that cannot take it
+            return Written(False, f"{title}: its History could not be appended to: {error}")
         if "refused" not in answer:
             return _moved(Written(True, answer["task"]), task["status"])
         said = str(answer.get("error") or f"{title}: the create was refused: {answer}")
         return Written(False, said, skill=answer.get("skill", ""))
 
     def send(
-        self, tasks: list[dict[str, Any]], since: float, *, all_or_none: bool = False
-    ) -> list[dict[str, Any]] | None:
-        """What the writer answered for each of `tasks`, None when no writer holds the store. With `all_or_none` a
-        refused one files none of them."""
+        self,
+        tasks: list[dict[str, Any]],
+        since: float,
+        *,
+        all_or_none: bool = False,
+        lanes: LaneRecorder | None = None,
+    ) -> list[dict[str, Any]]:
+        """What the Board crate answered for each of `tasks`, filed by the writer or, when none holds the store, here,
+        each lane move then kept by `lanes`. With `all_or_none` a refused one files none of them."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
         from starpulse.event_log.writer.writes import CreateTasks  # noqa: PLC0415 -- same
 
@@ -150,7 +157,22 @@ class Filing:
             all_or_none=all_or_none,
         )
         if (answer := client.send(engine.url.database, write)) is None:
-            return None
+            answer = self._filed_here(write, lanes)
         held_reads.drop(engine)
         self._view.release()
         return answer
+
+    def _filed_here(self, write: CreateTasks, lanes: LaneRecorder | None) -> list[dict[str, Any]]:
+        engine = self._history.engine
+        assert engine is not None
+        with writing(engine) as db:
+
+            def lane(event_id: str, task: str, status: str, at: float, actor: str, entry: str | None) -> None:
+                if lanes is not None:
+                    event = None if entry is None else json.loads(entry)
+                    lanes.record_lane(event_id, task, status, at, event=event, actor=actor, connection=db)
+
+            restate = partial(self._history.restate_phase, db)
+            return json.loads(
+                _starpulse_board.create_tasks(db, self._guard.rules(), write.model_dump_json(), restate, lane)
+            )

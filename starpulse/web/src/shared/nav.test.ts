@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   backStep,
   canvasSpace,
-  levelParams,
+  levelParam,
   levelSearch,
   replaceSearch,
   renamedView,
@@ -92,40 +92,38 @@ describe("a retired per-graph address", () => {
 });
 
 describe("stepping out with Escape, Backspace or a right-click", () => {
-  it("closes the panel, drops the focused row, scrolls back to newest, steps up one machine at a time, then returns to the Board", () => {
+  it("closes the panel, undoes the zoom, steps up one screen at a time, then returns to the Board", () => {
     const seen: Back[] = [];
-    let at = { panel: true, focus: "audit" as string | null, scrolled: true, depth: 4 };
+    let at = { panel: true, zoomed: true, depth: 4 };
     for (let step = backStep(at); step; step = backStep(at)) {
       seen.push(step);
       at = {
         panel: step === "panel" ? false : at.panel,
-        focus: step === "focus" ? null : at.focus,
-        scrolled: step === "scroll" ? false : at.scrolled,
+        zoomed: step === "zoom" ? false : at.zoomed,
         depth: step === "up" ? at.depth - 1 : at.depth,
       };
     }
-    expect(seen).toEqual(["panel", "focus", "scroll", "up", "up", "up"]);
+    expect(seen).toEqual(["panel", "zoom", "up", "up", "up"]);
   });
 
   it("does nothing on the Board, where there is nothing to step out of", () => {
-    expect(backStep({ panel: false, focus: null, scrolled: false, depth: 1 })).toBeNull();
+    expect(backStep({ panel: false, zoomed: false, depth: 1 })).toBeNull();
   });
 
-  it("steps up at once when nothing is open, focused or scrolled", () => {
-    expect(backStep({ panel: false, focus: null, scrolled: false, depth: 3 })).toBe("up");
+  it("steps up at once when nothing is open or zoomed", () => {
+    expect(backStep({ panel: false, zoomed: false, depth: 3 })).toBe("up");
   });
 });
 
 describe("the address that reproduces a machine level", () => {
-  it("reads `open=` and `focus=`, each absent as null", () => {
-    expect(levelParams("?view=jobs&open=scan&focus=lint")).toEqual({ open: "scan", focus: "lint" });
-    expect(levelParams("")).toEqual({ open: null, focus: null });
+  it("reads `open=` and a saved address's `focus=`, each absent as null", () => {
+    expect(["?view=jobs&open=scan&focus=lint", "?focus=lint", ""].map(levelParam)).toEqual(["scan", "lint", null]);
   });
 
-  it("writes them beside the other parameters and drops each that has no value", () => {
-    expect(levelSearch("?view=jobs", { open: "scan", focus: "lint" })).toBe("?view=jobs&open=scan&focus=lint");
-    expect(levelSearch("?open=scan&focus=lint&view=jobs", { open: "scan", focus: null })).toBe("?view=jobs&open=scan");
-    expect(levelSearch("?open=scan&focus=lint", { open: null, focus: null })).toBe("");
+  it("writes `open=` beside the other parameters, and drops it with no value and `focus=` always", () => {
+    expect(levelSearch("?view=jobs", "scan")).toBe("?view=jobs&open=scan");
+    expect(levelSearch("?open=lint&focus=lint&view=jobs", "scan")).toBe("?view=jobs&open=scan");
+    expect(levelSearch("?open=scan&focus=lint", null)).toBe("");
   });
 });
 

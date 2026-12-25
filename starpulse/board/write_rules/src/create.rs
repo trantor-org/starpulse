@@ -1,27 +1,25 @@
-//! Task creates: the checks a new task must pass (`views/application/commands/tasks.py`, `lifecycle.py`), its guard rules
-//! and the rows, events and lane entry it leaves (`board/adapters/task_history.py`, `event_log/readmodel/rows.py`). The
+//! Task creates: the checks a new task must pass, its guard rules and the rows, events and lane entry it leaves. The
 //! caller composes the row; each task of a write lands in a savepoint of its own, so a refused one leaves the others.
+//! The writer files them on its transaction, and a Python caller with no writer on its own connection.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::rc::Rc;
 
-use rusqlite::types::Value as Sql;
-use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::board::{self, Stored};
 use crate::criterion_rows;
-use crate::event_log::EventLog;
+use crate::event_log::{EventLog, FilingLog};
 use crate::guard::{Config, Rules, Task, Verdict};
 use crate::loaded::{Cache, loaded};
 use crate::refusal::{Invalid, truthy};
 use crate::task_write::{TaskWrite, now};
 use starpulse_engine::outbox::queue;
 use starpulse_engine::time::stored;
-use starpulse_engine::{Stop, declare_state, machine_id, to_text};
+use starpulse_engine::{Stop, Store, Value as Sql, bound, declare_state, machine_id, to_text};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -144,14 +142,15 @@ pub(crate) fn document(row: &Map<String, Value>, name: &str) -> String {
 }
 
 /// The position of the row written last: every task write moves it on.
-pub(crate) fn newest(db: &Connection) -> rusqlite::Result<i64> {
-    db.prepare_cached("SELECT coalesce(max(seq), 0) FROM tasks")?
-        .query_row([], |row| row.get(0))
+pub(crate) fn newest(db: &dyn Store) -> rusqlite::Result<i64> {
+    db.query_row("SELECT coalesce(max(seq), 0) FROM tasks", bound![], |row| {
+        row.get(0)
+    })
 }
 
 /// The verdict on filing `item` as `key`, waiting also on the tasks `waits` names.
 fn verdict(
-    db: &Connection,
+    db: &dyn Store,
     rules: &Rules,
     config: &Config,
     item: &NewTask,
@@ -213,8 +212,7 @@ impl CreateTasks {
         Ok(Judged { stamp, verdicts })
     }
 
-    /// File each task, answering per task `{task, again, unblocked}` or `{refused, ...}`. With `all_or_none`, a
-    /// refused one rolls back every task of the write, whatever the others answer.
+    /// `file` under the rules the store's governing policies bind.
     pub fn apply(
         &self,
         transaction: &Transaction,
@@ -223,13 +221,27 @@ impl CreateTasks {
         judged: Option<Judged>,
     ) -> Result<Value, Stop> {
         let rules = loaded(transaction, cache)?.map_err(Stop::Malformed)?;
+        self.file(transaction, log, &rules, judged)
+    }
+
+    /// File each task on the caller's `store`, inside its transaction, answering per task `{task, again, unblocked}` or
+    /// `{refused, ...}`. With `all_or_none`, a refused one rolls back every task of the write, whatever the others
+    /// answer.
+    pub fn file<D: Store, L: FilingLog<D> + ?Sized>(
+        &self,
+        store: &D,
+        log: &mut L,
+        rules: &Rules,
+        judged: Option<Judged>,
+    ) -> Result<Value, Stop> {
+        let db: &dyn Store = store;
         let (stamp, mut verdicts) = judged.map_or((None, Vec::new()), |judged| {
             (Some(judged.stamp), judged.verdicts)
         });
         verdicts.resize_with(self.tasks.len(), || None);
         let mut filing = Filing {
             write: self,
-            transaction,
+            store,
             log,
             rules,
             stamp,
@@ -238,10 +250,10 @@ impl CreateTasks {
         };
         let mut answers = Vec::new();
         let mut refused = false;
-        transaction.execute_batch("SAVEPOINT cohort")?;
+        db.execute("SAVEPOINT cohort", bound![])?;
         for (item, judged) in self.tasks.iter().zip(verdicts) {
             let replayed = filing.replayed(item).is_some();
-            transaction.execute_batch("SAVEPOINT filing")?;
+            db.execute("SAVEPOINT filing", bound![])?;
             let (key, answer) = match filing.one(item, judged) {
                 Ok((key, again)) => {
                     // an earlier send of the same request did its blocks
@@ -254,13 +266,13 @@ impl CreateTasks {
                     (Some(key), answer)
                 }
                 Err(Refusal::Refused(answer)) => {
-                    transaction.execute_batch("ROLLBACK TO filing")?;
+                    db.execute("ROLLBACK TO filing", bound![])?;
                     refused = true;
                     (None, answer)
                 }
                 Err(Refusal::Stop(stop)) => return Err(stop),
             };
-            transaction.execute_batch("RELEASE filing")?;
+            db.execute("RELEASE filing", bound![])?;
             if let (Some(_), true) = (&key, item.claim && !replayed) {
                 filing.claimed.insert(item.session.clone());
             }
@@ -268,9 +280,9 @@ impl CreateTasks {
             answers.push(answer);
         }
         if self.all_or_none && refused {
-            transaction.execute_batch("ROLLBACK TO cohort")?;
+            db.execute("ROLLBACK TO cohort", bound![])?;
         }
-        transaction.execute_batch("RELEASE cohort")?;
+        db.execute("RELEASE cohort", bound![])?;
         Ok(Value::from(answers))
     }
 }
@@ -308,7 +320,7 @@ pub(crate) struct Held {
     dependencies: Vec<String>,
 }
 
-pub(crate) fn held(db: &Connection, name: &str) -> rusqlite::Result<Option<Held>> {
+pub(crate) fn held(db: &dyn Store, name: &str) -> rusqlite::Result<Option<Held>> {
     let Some(id) = board::found(db, name)? else {
         return Ok(None);
     };
@@ -318,19 +330,18 @@ pub(crate) fn held(db: &Connection, name: &str) -> rusqlite::Result<Option<Held>
         board::ARCHIVED,
         board::DEPENDENCIES
     );
-    db.prepare_cached(&query)?
-        .query_row([&id], |row| {
-            let waits: String = row.get(5)?;
-            Ok(Held {
-                key: row.get(0)?,
-                lane: row.get(1)?,
-                role: row.get(2)?,
-                archived_on: row.get(3)?,
-                archived: row.get(4)?,
-                dependencies: serde_json::from_str(&waits).unwrap_or_default(),
-            })
+    db.query_row(&query, bound![id], |row| {
+        let waits: String = row.get(5)?;
+        Ok(Held {
+            key: row.get(0)?,
+            lane: row.get(1)?,
+            role: row.get(2)?,
+            archived_on: row.get(3)?,
+            archived: row.get(4)?,
+            dependencies: serde_json::from_str(&waits).unwrap_or_default(),
         })
-        .optional()
+    })
+    .optional()
 }
 
 /// The row a wait or a block may name, or the code that refuses one on it.
@@ -346,7 +357,7 @@ pub(crate) fn open(task: Option<Held>) -> Result<Held, &'static str> {
 
 /// The names no row answers to, each once.
 pub(crate) fn unknown<'a>(
-    db: &Connection,
+    db: &dyn Store,
     names: &'a [String],
 ) -> rusqlite::Result<Vec<&'a String>> {
     let mut unknown: Vec<&String> = Vec::new();
@@ -360,7 +371,7 @@ pub(crate) fn unknown<'a>(
 
 /// The chain of task keys from `start` through the dependencies each names to `target`.
 pub(crate) fn route(
-    db: &Connection,
+    db: &dyn Store,
     start: &str,
     target: &str,
 ) -> rusqlite::Result<Option<Vec<String>>> {
@@ -390,11 +401,11 @@ fn in_role(role: &str) -> String {
     format!("EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id AND s.role = '{role}')")
 }
 
-struct Filing<'a> {
+struct Filing<'a, D: Store, L: FilingLog<D> + ?Sized> {
     write: &'a CreateTasks,
-    transaction: &'a Transaction<'a>,
-    log: &'a mut dyn EventLog,
-    rules: Rc<Rules>,
+    store: &'a D,
+    log: &'a mut L,
+    rules: &'a Rules,
     /// `Judged::stamp`: the store the verdicts were read over.
     stamp: Option<i64>,
     /// Per task done so far, its key, none for a refused one.
@@ -402,7 +413,11 @@ struct Filing<'a> {
     claimed: HashSet<String>,
 }
 
-impl Filing<'_> {
+impl<D: Store, L: FilingLog<D> + ?Sized> Filing<'_, D, L> {
+    fn db(&self) -> &dyn Store {
+        self.store
+    }
+
     /// The task an earlier send of `item`, in this write or before it, filed: nothing more is done for it.
     fn replayed(&self, item: &NewTask) -> Option<String> {
         let earlier = || item.repeats.and_then(|at| self.filed.get(at)?.clone());
@@ -446,18 +461,18 @@ impl Filing<'_> {
     /// Add the new task `key` to the dependencies of each task `blocks` names, each edit in a savepoint of its own: why
     /// each one the rules refuse was not made, by task.
     fn block(&self, item: &NewTask, key: &str) -> Result<Map<String, Value>, Stop> {
-        let db = self.transaction;
+        let db = self.db();
         let mut unblocked = Map::new();
         for (at, name) in item.blocks.iter().enumerate() {
             if item.blocks[..at].contains(name) {
                 continue;
             }
-            db.execute_batch("SAVEPOINT blocking")?;
+            db.execute("SAVEPOINT blocking", bound![])?;
             match self.wait_on(item, name, key) {
                 Ok(()) => {}
                 Err(Stop::Store(error)) => return Err(error.into()),
                 Err(stop) => {
-                    db.execute_batch("ROLLBACK TO blocking")?;
+                    db.execute("ROLLBACK TO blocking", bound![])?;
                     let why = match stop {
                         Stop::Invalid(invalid) => invalid.error,
                         Stop::Malformed(reason) => reason,
@@ -466,7 +481,7 @@ impl Filing<'_> {
                     unblocked.insert(name.clone(), json!(why));
                 }
             }
-            db.execute_batch("RELEASE blocking")?;
+            db.execute("RELEASE blocking", bound![])?;
         }
         Ok(unblocked)
     }
@@ -475,7 +490,7 @@ impl Filing<'_> {
     /// A Waiting task is past none. A task that waits on it already takes no second write, which a create sent again
     /// would otherwise make.
     fn wait_on(&self, item: &NewTask, name: &str, key: &str) -> Result<(), Stop> {
-        let db = self.transaction;
+        let db = self.db();
         let gone = || Stop::Malformed(format!("{name} is not on the board"));
         let task = held(db, name)?.ok_or_else(gone)?;
         if task.dependencies.iter().any(|on| on == key) {
@@ -501,7 +516,7 @@ impl Filing<'_> {
             changes.insert("ask".to_owned(), Value::Null);
         }
         let write = TaskWrite::edit(&task.key, &item.actor, changes.clone(), &self.write.board);
-        let judged = write.judge(db, &self.rules)?;
+        let judged = write.judge(db, self.rules)?;
         if !judged.verdict.ok {
             let mut invalid = Invalid::new("rule_refused", judged.verdict.message);
             invalid.skill = judged.verdict.skill.into();
@@ -524,7 +539,7 @@ impl Filing<'_> {
         if item.session.is_empty() {
             return Ok(None);
         }
-        let db = self.transaction;
+        let db = self.db();
         // the least UUIDv7 of the window's start, which bounds the read to the tasks minted since
         #[expect(
             clippy::cast_possible_truncation,
@@ -538,12 +553,11 @@ impl Filing<'_> {
             board::ARCHIVED
         );
         let since = stored(db, self.write.since)?;
-        let mut found = db.prepare_cached(&query)?;
-        let found = found
-            .query_map(params![floor, since, item.created_by, item.title], |row| {
-                row.get(0)
-            })?
-            .collect::<rusqlite::Result<Vec<String>>>()?;
+        let found = db.query_map(
+            &query,
+            bound![floor, since, item.created_by, item.title],
+            |row| row.get::<String>(0),
+        )?;
         for key in found {
             if self.filed.iter().any(|filed| filed.as_ref() == Some(&key)) {
                 continue;
@@ -558,9 +572,9 @@ impl Filing<'_> {
         Ok(None)
     }
 
-    /// Every refusal that needs no key, in the order the Python create answers them.
+    /// Every refusal that needs no key, in the order a create answers them.
     fn checked(&self, item: &NewTask, waits: &[String]) -> Result<(), Refusal> {
-        let db = self.transaction;
+        let db = self.db();
         let query = format!(
             "SELECT t.\"key\", coalesce((SELECT s.label FROM machine_states s WHERE s.id = t.state_id), '') \
              FROM tasks t WHERE t.archived_on IS NULL AND t.title = ?1 AND t.description = ?2 AND NOT {} \
@@ -569,8 +583,7 @@ impl Filing<'_> {
             board::ARCHIVED
         );
         let twin: Option<(String, String)> = db
-            .prepare_cached(&query)?
-            .query_row([&item.title, &item.description], |row| {
+            .query_row(&query, bound![item.title, item.description], |row| {
                 Ok((row.get(0)?, row.get(1)?))
             })
             .optional()?;
@@ -588,7 +601,7 @@ impl Filing<'_> {
         if !item.milestone.is_empty() {
             let open: bool = db.query_row(
                 "SELECT EXISTS (SELECT 1 FROM milestones WHERE \"key\" = ?1 AND NOT archived)",
-                [&item.milestone],
+                bound![item.milestone],
                 |row| row.get(0),
             )?;
             if !open {
@@ -624,19 +637,20 @@ impl Filing<'_> {
         let Some(working) = &self.write.working else {
             return Ok(None);
         };
-        self.transaction
-            .prepare_cached(
+        self.db()
+            .query_row(
                 "SELECT t.\"key\" FROM tasks t JOIN machine_states s ON s.id = t.state_id \
                  WHERE t.archived_on IS NULL AND s.key = ?1 AND t.assignee IN (SELECT value FROM json_each(?2)) \
                  ORDER BY t.id LIMIT 1",
-            )?
-            .query_row(params![working, to_text(&item.holding)], |row| row.get(0))
+                bound![working, to_text(&item.holding)],
+                |row| row.get(0),
+            )
             .optional()
     }
 
     /// Each task `blocks` names is open in a lane that can wait, and none is one the new task reaches.
     fn blockable(&self, item: &NewTask, waits: &[String]) -> Result<(), Refusal> {
-        let db = self.transaction;
+        let db = self.db();
         let mut named: Vec<&String> = Vec::new();
         for name in &item.blocks {
             if named.contains(&name) {
@@ -673,11 +687,11 @@ impl Filing<'_> {
         waits: &[String],
         judged: Option<(String, Verdict, Task)>,
     ) -> Result<String, Refusal> {
-        let db = self.transaction;
+        let db = self.db();
         let number: i64 = db.query_row(
             "INSERT INTO task_counters (id, prefix, last_number) VALUES (?1, lower(?2), 1) \
              ON CONFLICT (prefix) DO UPDATE SET last_number = last_number + 1 RETURNING last_number",
-            [&Uuid::now_v7().to_string(), &self.write.prefix],
+            bound![Uuid::now_v7().to_string(), self.write.prefix],
             |row| row.get(0),
         )?;
         let key = format!("{}-{number}", self.write.prefix);
@@ -686,7 +700,7 @@ impl Filing<'_> {
             Some((drawn, verdict, task)) if self.stamp == Some(newest(db)?) && drawn == key => {
                 (verdict, task)
             }
-            _ => match verdict(db, &self.rules, &self.write.board, item, &key, waits) {
+            _ => match verdict(db, self.rules, &self.write.board, item, &key, waits) {
                 // a task the rules cannot read is refused alone, as the others of its batch are filed
                 Err(Stop::Malformed(reason)) => {
                     return Err(refused("rules", json!({ "error": reason, "skill": "" })));
@@ -712,7 +726,7 @@ impl Filing<'_> {
         waits: &[String],
         task: &Task,
     ) -> Result<(), Stop> {
-        let db = self.transaction;
+        let db: &dyn Store = self.store;
         let mut row = item.row.clone();
         let mut seed = item.seed.clone();
         // what entering the lane filled
@@ -749,7 +763,7 @@ impl Filing<'_> {
             ],
         )?;
         if item.lane.as_str() == self.write.working.as_deref().unwrap_or_default() {
-            self.log.restate_phase(db, key)?;
+            self.log.restate_phase(self.store, key)?;
         }
         self.moved(item, key, now)?;
         Ok(())
@@ -783,7 +797,7 @@ impl Filing<'_> {
             }
         }
         self.log.lane(
-            self.transaction,
+            self.store,
             (&format!("{key}@{}@{at:?}", item.lane), key, &item.lane),
             at,
             actor,
@@ -793,7 +807,7 @@ impl Filing<'_> {
 }
 
 fn insert(
-    db: &Transaction,
+    db: &dyn Store,
     item: &NewTask,
     key: &str,
     uuid: &str,
@@ -804,7 +818,7 @@ fn insert(
     let at = stored(db, now)?;
     let done: bool = db.query_row(
         "SELECT EXISTS (SELECT 1 FROM machine_states WHERE id = ?1 AND role = 'done')",
-        [state],
+        bound![state.map(str::to_owned)],
         |found| found.get(0),
     )?;
     let text = |value: Option<&str>| value.map_or(Sql::Null, |value| Sql::Text(value.to_owned()));
@@ -816,7 +830,7 @@ fn insert(
     let milestone: Option<String> = db
         .query_row(
             "SELECT id FROM milestones WHERE \"key\" = ?1",
-            [&item.milestone],
+            bound![item.milestone],
             |found| found.get(0),
         )
         .optional()?;
@@ -854,16 +868,17 @@ fn insert(
         .map(|(name, _)| format!("\"{name}\""))
         .collect();
     let marks = vec!["?"; columns.len()].join(", ");
+    let values: Vec<Sql> = columns.into_iter().map(|(_, value)| value).collect();
     db.execute(
         &format!("INSERT INTO tasks ({}) VALUES ({marks})", names.join(", ")),
-        params_from_iter(columns.into_iter().map(|(_, value)| value)),
+        &values,
     )?;
     Ok(())
 }
 
 /// The criteria and dependency rows, and the rows that named the task before a row held it.
 fn children(
-    db: &Connection,
+    db: &dyn Store,
     uuid: &str,
     key: &str,
     row: &Map<String, Value>,
@@ -888,7 +903,7 @@ fn children(
                 &format!(
                     "UPDATE OR IGNORE {table} SET task_id = ?2, run = NULL{extra} WHERE run = ?1 AND task_id IS NULL"
                 ),
-                [name, uuid],
+                bound![name, uuid],
             )?;
         }
     }
@@ -898,7 +913,7 @@ fn children(
 /// Save the edit that made the task `uuid` wait: its dependencies, the waits and question it cleared, its comment and
 /// the events they raise.
 fn edited(
-    db: &Transaction,
+    db: &dyn Store,
     item: &NewTask,
     (key, uuid): (&str, &str),
     dependencies: &[String],
@@ -915,7 +930,7 @@ fn edited(
         let stored = stored.unwrap_or_else(|| json!([]));
         db.execute(
             "UPDATE tasks SET start_criteria = ?2 WHERE id = ?1",
-            params![uuid, to_text(&kept(&stored))],
+            bound![uuid, to_text(&kept(&stored))],
         )?;
         save_entry_waits(db, uuid, &stored)?;
         fields.insert("start_criteria".to_owned(), stored);
@@ -923,7 +938,7 @@ fn edited(
     if changes.contains_key("ask") {
         db.execute(
             "UPDATE tasks SET ask = 'null', stuck = 'null' WHERE id = ?1",
-            [uuid],
+            bound![uuid],
         )?;
         fields.insert("ask".to_owned(), Value::Null);
         fields.insert("stuck".to_owned(), Value::Null);
@@ -936,7 +951,7 @@ fn edited(
     {
         let n = db.query_row(
             "SELECT coalesce(max(n) + 1, 0) FROM task_waits WHERE task_id = ?1 AND depends_on_task_id IS NOT NULL",
-            [uuid],
+            bound![uuid],
             |row| row.get(0),
         )?;
         depend(db, uuid, &target, n)?;
@@ -962,7 +977,7 @@ fn edited(
 
 /// Move the row `uuid` on by `events` versions, last changed at `at` by `by`, and give the version it reaches.
 pub fn touched(
-    db: &Connection,
+    db: &dyn Store,
     uuid: &str,
     events: i64,
     at: &str,
@@ -971,28 +986,28 @@ pub fn touched(
     db.query_row(
         "UPDATE tasks SET version = version + ?2, seq = ?3, updated_on = ?4, updated_by = ?5 WHERE id = ?1 \
          RETURNING version",
-        params![uuid, events, newest(db)? + events, at, by],
+        bound![uuid, events, newest(db)? + events, at, by],
         |row| row.get(0),
     )
 }
 
 /// Make the task `uuid` wait on `target`, its `n`th dependency.
-pub(crate) fn depend(db: &Connection, uuid: &str, target: &str, n: i64) -> rusqlite::Result<()> {
-    db.prepare_cached(
+pub(crate) fn depend(db: &dyn Store, uuid: &str, target: &str, n: i64) -> rusqlite::Result<()> {
+    db.execute(
         "INSERT INTO task_waits (task_id, depends_on_task_id, n, kind, id) VALUES (?1, ?2, ?3, 'task', ?4)",
-    )?
-    .execute(params![uuid, target, n, Uuid::now_v7().to_string()])?;
+        bound![uuid, target, n, Uuid::now_v7().to_string()],
+    )?;
     Ok(())
 }
 
 /// Restate `met` on the dependency rows of the task `uuid` and on those of the tasks waiting on it.
-pub fn mark_done(db: &Connection, uuid: &str) -> rusqlite::Result<()> {
+pub fn mark_done(db: &dyn Store, uuid: &str) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE task_waits SET met = NOT met WHERE depends_on_task_id IS NOT NULL \
          AND (task_id = ?1 OR depends_on_task_id = ?1) AND met IS NOT \
          (SELECT t.archived_on IS NOT NULL OR EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id \
          AND s.role = 'done') FROM tasks t WHERE t.id = task_waits.depends_on_task_id)",
-        [uuid],
+        bound![uuid],
     )?;
     Ok(())
 }
@@ -1015,26 +1030,26 @@ pub(crate) fn kept(held: &Value) -> Value {
 }
 
 /// Make the `event` and `milestone` rows of the task `uuid` the entries the Start Criteria `held` hold, each at its place.
-pub(crate) fn save_entry_waits(db: &Connection, uuid: &str, held: &Value) -> rusqlite::Result<()> {
+pub(crate) fn save_entry_waits(db: &dyn Store, uuid: &str, held: &Value) -> rusqlite::Result<()> {
     db.execute(
         "DELETE FROM task_waits WHERE task_id = ?1 AND depends_on_task_id IS NULL",
-        [uuid],
+        bound![uuid],
     )?;
     for (n, entry) in (0_i64..).zip(held.as_array().into_iter().flatten()) {
         if !is_wait(entry) {
             continue;
         }
-        db.prepare_cached(
+        db.execute(
             "INSERT INTO task_waits (id, task_id, kind, n, met, entry) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        )?
-        .execute(params![
-            Uuid::now_v7().to_string(),
-            uuid,
-            entry["kind"].as_str(),
-            n,
-            truthy(&entry["met"]),
-            to_text(entry),
-        ])?;
+            bound![
+                Uuid::now_v7().to_string(),
+                uuid,
+                entry["kind"].as_str().map(str::to_owned),
+                n,
+                truthy(&entry["met"]),
+                to_text(entry),
+            ],
+        )?;
     }
     Ok(())
 }
@@ -1042,25 +1057,21 @@ pub(crate) fn save_entry_waits(db: &Connection, uuid: &str, held: &Value) -> rus
 /// Queue the change entry of a task write and, while a policy is on, the moment each of its `events` raises, each a
 /// `(version, type, payload)`; `changed` names the fields set and the other events.
 pub fn raise(
-    db: &Transaction,
+    db: &dyn Store,
     (depth, actor): (&str, &str),
     (key, uuid): (&str, &str),
     changed: &[String],
     events: Vec<(i64, &str, Value)>,
 ) -> rusqlite::Result<()> {
-    let on = {
-        let mut governing = db.prepare_cached(
-            "SELECT v.document FROM policies p JOIN policy_versions v ON v.policy_id = p.id AND v.hash = p.hash",
-        )?;
-        // a row for every time a version was written, so reading ends at the first document that is on
-        let mut documents = governing.query([])?;
-        let mut on = false;
-        while !on && let Some(row) = documents.next()? {
-            let text: String = row.get(0)?;
-            on = serde_json::from_str::<Value>(&text).is_ok_and(|document| truthy(&document["on"]));
-        }
-        on
-    };
+    // a row for every time a version was written
+    let documents = db.query_map(
+        "SELECT v.document FROM policies p JOIN policy_versions v ON v.policy_id = p.id AND v.hash = p.hash",
+        bound![],
+        |row| row.get::<String>(0),
+    )?;
+    let on = documents.iter().any(|text| {
+        serde_json::from_str::<Value>(text).is_ok_and(|document| truthy(&document["on"]))
+    });
     let version = events.last().map_or(0, |event| event.0);
     for (version, kind, payload) in events.into_iter().filter(|_| on) {
         let mut fields =
@@ -1079,7 +1090,7 @@ pub fn raise(
 
 /// The id of the board state of `lane`, declared with no role when the machine has none.
 pub(crate) fn state_of(
-    db: &Connection,
+    db: &dyn Store,
     lane: &str,
     status: &str,
 ) -> rusqlite::Result<(Option<String>, bool)> {
@@ -1091,7 +1102,7 @@ pub(crate) fn state_of(
         db.query_row(
             "SELECT id FROM machine_states WHERE machine_id = ?1 AND \
              (key = ?2 OR lower(label) = lower(?3) OR lower(key) = lower(?3)) ORDER BY key != ?2 LIMIT 1",
-            [board.as_str(), lane, status],
+            bound![board, lane, status],
             |row| row.get(0),
         )
         .optional()
@@ -1105,7 +1116,7 @@ pub(crate) fn state_of(
 
 /// Add `text` to the comments of the task `uuid`, numbered after the ones it holds; `park_note` marks a park's note.
 pub(crate) fn add_comment(
-    db: &Connection,
+    db: &dyn Store,
     uuid: &str,
     (at, actor, text): (&str, &str, &str),
     park_note: bool,
@@ -1113,7 +1124,7 @@ pub(crate) fn add_comment(
     db.execute(
         "INSERT INTO task_comments (task_id, n, at, actor, text, id, park_note) \
          SELECT ?1, coalesce(max(n), 0) + 1, ?2, ?3, ?4, ?5, ?6 FROM task_comments WHERE task_id = ?1",
-        params![uuid, at, actor, text, Uuid::now_v7().to_string(), park_note],
+        bound![uuid, at, actor, text, Uuid::now_v7().to_string(), park_note],
     )?;
     Ok(())
 }
@@ -1131,7 +1142,7 @@ pub(crate) fn texts(row: &Map<String, Value>, name: &str) -> Vec<String> {
 /// Make the criteria, dependency and criterion wait rows of the task `uuid` the ones `criteria`, `dependencies` and
 /// `needs` list, `marks` naming the kind and source of a dependency by its lowercased key.
 pub(crate) fn child_rows(
-    db: &Connection,
+    db: &dyn Store,
     uuid: &str,
     criteria: &[Value],
     (dependencies, needs): (&[String], &[String]),
@@ -1151,26 +1162,28 @@ pub(crate) fn child_rows(
         let kind = mark
             .and_then(|mark| mark["kind"].as_str())
             .unwrap_or("task");
-        let source = mark.and_then(|mark| mark["source"].as_str());
-        db.prepare_cached(
+        let source = mark
+            .and_then(|mark| mark["source"].as_str())
+            .map(str::to_owned);
+        db.execute(
             "INSERT INTO task_waits (task_id, depends_on_task_id, n, dependency_kind, source, id, kind) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'task') ON CONFLICT (task_id, depends_on_task_id) DO UPDATE SET \
              n = excluded.n, dependency_kind = excluded.dependency_kind, source = excluded.source",
-        )?
-        .execute(params![
-            uuid,
-            target,
-            n,
-            kind,
-            source,
-            Uuid::now_v7().to_string()
-        ])?;
+            bound![
+                uuid,
+                target,
+                n,
+                kind,
+                source,
+                Uuid::now_v7().to_string()
+            ],
+        )?;
     }
     let kept: Vec<&String> = targets.iter().map(|(target, _)| target).collect();
     db.execute(
         "DELETE FROM task_waits WHERE task_id = ?1 AND depends_on_task_id IS NOT NULL AND depends_on_task_id NOT IN \
          (SELECT value FROM json_each(?2))",
-        params![uuid, to_text(&kept)],
+        bound![uuid, to_text(&kept)],
     )?;
     criterion_rows::save_waits(db, uuid, needs)?;
     Ok(())

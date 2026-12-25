@@ -1,13 +1,12 @@
 //! A task's criterion rows and the waits linked to them: a criterion keeps its row, so its `id`, whatever number it
 //! takes. The Python row writer (`readmodel/criterion_rows.py`) runs the same statements.
 
-use rusqlite::{Connection, params};
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::board;
 use crate::refusal::truthy;
-use starpulse_engine::to_text;
+use starpulse_engine::{Store, bound, to_text};
 
 const CHANGED: &str = "(SELECT value FROM json_each(?1))";
 
@@ -19,20 +18,21 @@ fn was(item: &Value) -> Option<i64> {
 /// Make the criteria rows of the task `uuid` the ones `criteria` lists; a row no item continues is removed. A task
 /// whose wait names a criterion that went or took another number moves on a version, so it reads as changed.
 pub(crate) fn save_criteria(
-    db: &Connection,
+    db: &dyn Store,
     uuid: &str,
     criteria: &[Value],
 ) -> rusqlite::Result<()> {
-    let stored = db
-        .prepare_cached("SELECT id, kind, n FROM task_criteria WHERE task_id = ?1")?
-        .query_map([uuid], |row| {
+    let stored = db.query_map(
+        "SELECT id, kind, n FROM task_criteria WHERE task_id = ?1",
+        bound![uuid],
+        |row| {
             Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
+                row.get::<String>(0)?,
+                row.get::<String>(1)?,
+                row.get::<i64>(2)?,
             ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        },
+    )?;
     let mut lost = Vec::new();
     let mut moved = Vec::new();
     for (id, kind, n) in stored {
@@ -53,7 +53,7 @@ pub(crate) fn save_criteria(
                  (SELECT d.task_id FROM task_wait_criteria w JOIN task_waits d ON d.id = w.task_wait_id \
                  WHERE w.task_criterion_id IN {CHANGED})"
             ),
-            [to_text(&changed)],
+            bound![to_text(&changed)],
         )?;
     }
     if !lost.is_empty() {
@@ -63,11 +63,11 @@ pub(crate) fn save_criteria(
                 "DELETE FROM task_wait_criteria WHERE task_wait_id IN (SELECT task_wait_id FROM \
                  task_wait_criteria WHERE task_criterion_id IN {CHANGED})"
             ),
-            [to_text(&lost)],
+            bound![to_text(&lost)],
         )?;
         db.execute(
             &format!("DELETE FROM task_criteria WHERE id IN {CHANGED}"),
-            [to_text(&lost)],
+            bound![to_text(&lost)],
         )?;
     }
     if !moved.is_empty() {
@@ -75,45 +75,45 @@ pub(crate) fn save_criteria(
         let ids: Vec<&String> = moved.iter().map(|(id, _)| id).collect();
         db.execute(
             &format!("UPDATE task_criteria SET n = -n WHERE id IN {CHANGED}"),
-            [to_text(&ids)],
+            bound![to_text(&ids)],
         )?;
         for (id, now) in &moved {
             db.execute(
                 "UPDATE task_criteria SET n = ?2 WHERE id = ?1",
-                params![id, now],
+                bound![id, now],
             )?;
         }
     }
     for item in criteria {
-        db.prepare_cached(
+        db.execute(
             "INSERT INTO task_criteria (task_id, kind, n, text, checked, evidence, id, proof, machine, event) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT (task_id, kind, n) DO UPDATE SET \
              text = excluded.text, checked = excluded.checked, evidence = excluded.evidence, proof = excluded.proof, \
              machine = excluded.machine, event = excluded.event",
-        )?
-        .execute(params![
-            uuid,
-            item["kind"].as_str(),
-            item["n"].as_i64(),
-            item["text"].as_str(),
-            truthy(&item["checked"]),
-            item["evidence"].as_str().unwrap_or_default(),
-            Uuid::now_v7().to_string(),
-            item["proof"].as_str().unwrap_or("word"),
-            item["machine"].as_str().unwrap_or_default(),
-            item["event"].as_str().unwrap_or_default(),
-        ])?;
+            bound![
+                uuid,
+                item["kind"].as_str().map(str::to_owned),
+                item["n"].as_i64(),
+                item["text"].as_str().map(str::to_owned),
+                truthy(&item["checked"]),
+                item["evidence"].as_str().unwrap_or_default(),
+                Uuid::now_v7().to_string(),
+                item["proof"].as_str().unwrap_or("word"),
+                item["machine"].as_str().unwrap_or_default(),
+                item["event"].as_str().unwrap_or_default(),
+            ],
+        )?;
     }
     Ok(())
 }
 
 /// Link the dependencies of the task `uuid` to the criteria `needs` names as `TASK-N#K`, and to no others. A need naming
 /// no criterion of a dependency links nothing.
-pub(crate) fn save_waits(db: &Connection, uuid: &str, needs: &[String]) -> rusqlite::Result<()> {
+pub(crate) fn save_waits(db: &dyn Store, uuid: &str, needs: &[String]) -> rusqlite::Result<()> {
     db.execute(
         "DELETE FROM task_wait_criteria WHERE task_wait_id IN \
          (SELECT id FROM task_waits WHERE task_id = ?1)",
-        [uuid],
+        bound![uuid],
     )?;
     for need in needs {
         let (name, number) = need.split_once('#').unwrap_or((need, ""));
@@ -126,7 +126,7 @@ pub(crate) fn save_waits(db: &Connection, uuid: &str, needs: &[String]) -> rusql
              ON c.task_id = d.depends_on_task_id AND c.kind = 'ac' AND c.n = ?4 \
              WHERE d.task_id = ?2 AND d.depends_on_task_id = ?3 \
              ON CONFLICT (task_wait_id, task_criterion_id) DO NOTHING",
-            params![Uuid::now_v7().to_string(), uuid, target, number],
+            bound![Uuid::now_v7().to_string(), uuid, target, number],
         )?;
     }
     Ok(())

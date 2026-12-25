@@ -12,8 +12,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const UNSPLIT_ENTRY_BYTES = 566_872;
 /** The views the Board does not draw first: each loads on demand, so none belongs to the entry chunk. */
 const LAZY_VIEWS = ["templates/kanban/Kanban.tsx", "features/dags/Dags.tsx", "features/admin/Admin.tsx"];
-/** Machine-ledger drawing and the other views load after the Board's first paint; none belongs to the sync first-paint chunks. */
-const LAZY_BOARD_EXTRAS = ["render/machineLedgerDraw.ts", "features/kanban/kanban.ts", "features/dags/dags.ts"];
+/** The other views load after the Board's first paint; none belongs to the sync first-paint chunks. */
+const LAZY_BOARD_EXTRAS = ["features/kanban/kanban.ts", "features/dags/dags.ts"];
 
 const root = new URL("../..", import.meta.url).pathname;
 const vite = join(root, "node_modules/.bin/vite");
@@ -67,7 +67,7 @@ describe("the built page", () => {
     expect(LAZY_VIEWS.filter((v) => holds(main.sources, v))).toEqual([]);
   });
 
-  it("keeps machine-ledger drawing out of the sync first-paint chunks", () => {
+  it("keeps the other views out of the sync first-paint chunks", () => {
     const html = readFileSync(join(served, "index.html"), "utf8");
     const entry = /<script type="module"[^>]*src="\/assets\/([^"]+)"/.exec(html)![1];
     const preloads = [...html.matchAll(/modulepreload[^>]*href="\/assets\/([^"]+)"/g)].map((m) => m[1]);

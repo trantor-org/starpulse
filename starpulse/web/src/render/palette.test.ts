@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { applyTheme } from "../features/admin/theme/apply";
 import { BUILTIN, SLATE, build } from "../features/admin/theme/scheme";
 import { ACT, DAG_COLOR, MACHINE, MUTED, drawing, rgba } from "./draw";
-import { BOARD_COLOR, RAMP, REVIEW, boardRoles, tierColor, token } from "./palette";
+import { BOARD_COLOR, REVIEW, boardRoles, tierColor, token } from "./palette";
 import { RENAMED_ROLES } from "../features/kanban/rolesFixtures";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 import type { Roles } from "../api";
@@ -45,12 +45,7 @@ describe("the Star Map palette", () => {
     applyTheme(t);
     expect([ACT, MUTED, MACHINE]).toEqual([t.run, t.slate, t.agent]);
     expect([DAG_COLOR.failed, DAG_COLOR.not_started]).toEqual([t.fail, t.track]);
-    expect([BOARD_COLOR.ready, BOARD_COLOR.completed, RAMP[0], RAMP[RAMP.length - 1]]).toEqual([
-      t.ready,
-      t.faint,
-      t.slate,
-      t.ok,
-    ]);
+    expect([BOARD_COLOR.ready, BOARD_COLOR.completed]).toEqual([t.ready, t.faint]);
     expect(BOARD_COLOR.in_progress).toBe(MACHINE);
     expect([tierColor("deep"), tierColor("standard"), tierColor("")]).toEqual([
       t["agent-text"],

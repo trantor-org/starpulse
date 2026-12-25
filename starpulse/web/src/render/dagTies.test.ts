@@ -12,7 +12,6 @@ import {
   TURN,
   type Pivot,
 } from "./dagTies";
-import { held } from "../tests/ledgerOf";
 import { build, sample, type Curve, type Scene } from "./scene";
 import { fitLevel } from "./zoom";
 import { merge, Moves, PULSE, TRAVEL, type Move } from "./sky";
@@ -71,7 +70,7 @@ const dag = (name: string, status: Dag["status"] = "succeeded"): Dag => ({
   startUrl: "",
   steps: [],
 });
-const machine = held({
+const machine = {
   states: STATES.map((id, i) => ({
     id,
     name: id,
@@ -89,18 +88,17 @@ const machine = held({
     ["temporal/board-scheduler", ...LAUNCH_ONLY].map((d) => [d, { skill: "delivering", machine: null }]),
   ),
   dagActors: Object.keys(WRITES),
-});
+};
 /** A machine the Board's DAGs launch: `writer` writes its events itself, as dependency-update-investigation does. */
-const launched = (writer: string) =>
-  held({
-    states: [
-      { id: "open", name: "open", initial: true, final: false },
-      { id: "closed", name: "closed", initial: false, final: true },
-    ],
-    transitions: [{ source: "open", target: "closed", event: "CLOSE" }],
-    mainLine: ["open", "closed"],
-    writers: { CLOSE: [{ actor: writer, trigger: "temporal" }] },
-  });
+const launched = (writer: string) => ({
+  states: [
+    { id: "open", name: "open", initial: true, final: false },
+    { id: "closed", name: "closed", initial: false, final: true },
+  ],
+  transitions: [{ source: "open", target: "closed", event: "CLOSE" }],
+  mainLine: ["open", "closed"],
+  writers: { CLOSE: [{ actor: writer, trigger: "temporal" }] },
+});
 const liveSky = (status: Record<string, Dag["status"]> = {}, sub: Record<string, string> = {}, tiers?: string[][]) => {
   const names = [...Object.keys(WRITES), ...CUES.map((c) => c.dag), ...LAUNCH_ONLY, ...UNTIED];
   const snap: Snapshot = {

@@ -25,12 +25,10 @@ from starpulse.board.adapters.native_record import (
     _dump,
     _file_of,
     _front_of,
-    _items,
     _one_line_each,
     _plain,
     _proofs,
     _record_from,
-    _record_in,
     _set_front,
     _Spelled,
     _stamped,
@@ -38,15 +36,12 @@ from starpulse.board.adapters.native_record import (
     _text,
     _texts,
     _tier,
-    _typed,
     _unasked,
 )
 from starpulse.board.adapters.native_scan import (
-    _CRITERIA,
-    BacklogConfig,
     _strings,
 )
-from starpulse.board.adapters.task_history import TaskHistory, created
+from starpulse.board.adapters.task_history import TaskHistory
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import start_criteria, write_steps
 from starpulse.board.model.acceptance import ADD_CRITERION, proof_of
@@ -129,7 +124,7 @@ class _Shelf(NamedTuple):
         ]
 
 
-#: Returned by `_land` when the task's History moved after the write was made over it.
+#: Returned when the task's History moved after the write was made over it.
 _STALE = Written(False, "the task's History changed while it was being written")
 #: How many times `_edited` redoes an edit on a task that changed under it before it gives up.
 _ATTEMPTS = 5
@@ -152,26 +147,6 @@ def _scanned() -> Generator[None]:
     finally:
         _SCANNED.reset(scan)
         _LINKS.reset(links)
-
-
-def _land(task: str, frontmatter: dict, body: str, guard: Judge, actor: str) -> Written:
-    """Append the new task `task` to its History unless `guard` refuses `actor`'s write: the refusal, or once it landed an
-    ok `Written` naming the lane rules it broke. The lane it enters runs its entry effects first."""
-    text = body.replace("\r\n", "\n")
-    criteria = [item["text"] for item in _items(_CRITERIA, text)]
-    frontmatter = dict(guard.entered(frontmatter, None, criteria))
-    record = _record_in(_plain(frontmatter), text)
-    with _scanned():
-        judged = guard.verdict(None, frontmatter, body, actor, typed=_typed(record))
-    write_steps.step("guard")
-    if not judged.ok:
-        return judged
-    try:
-        created(str(record["id"] or task), record, actor)
-    except StaleVersion:
-        return _STALE
-    write_steps.step("land")
-    return Written(True, warnings=judged.warnings)
 
 
 def _held_record(shelf: _Shelf, row: Row) -> dict[str, Any]:
@@ -671,11 +646,6 @@ def _completer(
     return complete
 
 
-def _next_id(view: TaskView, prefix: str) -> str:
-    """`<prefix>-N` with N the prefix's next number, one no task, archived or pruned, ever held."""
-    return f"{prefix}-{view.allocate(prefix)}"
-
-
 #: The details `_new_task` writes itself; any other detail is set as `edit` sets that field.
 _NEW_TASK_DETAILS = {
     "labels",
@@ -740,42 +710,3 @@ def _drafted(
     body = _apply(task, frontmatter, body, link(rest), spelled)
     write_steps.step("apply")
     return _stamped(frontmatter, created=True), body
-
-
-def _uncohorted(title: str) -> Written:
-    return Written(False, f"{title}: a batch of two or more tasks is a cohort and needs a `milestone` on each spec")
-
-
-def _creator(
-    shelf: _Shelf,
-    config: BacklogConfig,
-    guard: Judge = _NO_RULES,
-    link: _Linker = _unlinked,
-    cohort_milestone: bool = False,
-) -> Callable[..., Written]:
-    """A board writer that makes a task, its History, with the next id, in one write.
-
-    It starts in the first lane; any detail beyond the ones the page fills (a `status`, `type`, `references`,
-    `documentation`, `definitionOfDone`, `plan`, `notes` or other field `edit` sets) is set as `edit` sets it, so a
-    detail it cannot set refuses the create and nothing is written. A refused create keeps the number it took: a counter only rises.
-    With `cohort_milestone`, a task created as one of a batch of two or more (`cohort`) must name a `milestone`.
-    """
-    spelled = shelf.spelled
-
-    def create(title: str, details: Mapping[str, Any], /, actor: str = OPERATOR, cohort: bool = False) -> Written:
-        if cohort and cohort_milestone and not str(details.get("milestone") or "").strip():
-            return _uncohorted(title)
-        task = _next_id(shelf.view, config.prefix)
-        write_steps.step("allocate")
-        try:
-            stamped, body = _drafted(task, title, details, config.statuses[0], link, spelled)
-            landed = _land(task, stamped, body, guard, actor)
-            if not landed.ok:
-                return landed
-        except ValueError as refusal:
-            return Written(False, f"{title}: {refusal}")
-        except OSError as error:
-            return Written(False, f"{shelf.root}: {error}")
-        return _moved(Written(True, task, warnings=landed.warnings), str(stamped.get("status") or config.statuses[0]))
-
-    return create

@@ -1,8 +1,6 @@
 //! A time of the epoch, spelled as the store's columns and steps hold it.
 
-use rusqlite::{Transaction, params};
-
-use crate::Stop;
+use crate::{Stop, Store, bound};
 
 /// 1000-01-01 and 10000-01-01: a time past either is stored as the nearest one a column holds.
 const EARLIEST: f64 = -30_610_224_000.0;
@@ -28,14 +26,12 @@ pub fn split(at: f64) -> (i64, u32) {
     (seconds as i64, micros as u32)
 }
 
-fn formatted(
-    transaction: &Transaction,
-    format: &str,
-    seconds: i64,
-) -> rusqlite::Result<Option<String>> {
-    transaction
-        .prepare_cached("SELECT strftime(?1, ?2, 'unixepoch')")?
-        .query_row(params![format, seconds], |row| row.get(0))
+fn formatted(db: &dyn Store, format: &str, seconds: i64) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT strftime(?1, ?2, 'unixepoch')",
+        bound![format, seconds],
+        |row| row.get(0),
+    )
 }
 
 /// `at` in UTC to the second, `YYYY-MM-DDTHH:MM:SSZ`, else None outside the years 1 to 9999. It needs no store.
@@ -70,9 +66,9 @@ pub fn iso_utc(at: f64) -> Option<String> {
 }
 
 /// `at` as a time column holds it.
-pub fn stored(transaction: &Transaction, at: f64) -> Result<String, Stop> {
+pub fn stored(db: &dyn Store, at: f64) -> Result<String, Stop> {
     stored_with(at, |seconds| {
-        Ok(formatted(transaction, "%Y-%m-%d %H:%M:%S", seconds)?)
+        Ok(formatted(db, "%Y-%m-%d %H:%M:%S", seconds)?)
     })
 }
 

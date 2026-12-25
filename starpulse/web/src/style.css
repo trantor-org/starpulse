@@ -19,7 +19,7 @@
   /* Status. Each hue has a base, a lighter -hi for hover and emphasis, and a -text for type on its own tint. */
   --ok: #34d399; --ok-hi: #6ee7b7; --ok-text: #a7f3d0; --ok-ink: #052e1f;               /* checks pass, done, start, saved */
   --run: #fbbf24; --run-text: #fcd34d;                                                  /* pending, running, in progress, a guard */
-  --phase: #818cf8; --submachine: #737bb4;                                             /* the Star Map's phase machine rows and their sub-machine rays (draw.ts PHASE, SUBM) */
+  --phase: #818cf8; --submachine: #737bb4;                                             /* a phase, a skill or a step's sun on the Star Map (palette.ts PHASE); a sub-machine on the Kanban's phase track */
   --fail: #fb7185; --fail-text: #fda4af; --fail-hi: #fecdd3; --fail-bg: #3c0e1c;        /* failing, needs attention, a refusal */
   --danger: #f87171; --danger-text: #fca5a5; --danger-hi: #fecaca;                      /* a destructive action: archive */
   --agent: #a78bfa; --agent-text: #c4b5fd; --agent-hi: #ede9fe; --agent-deep: #7c3aed; --agent-soft: #ddd6fe;  /* merged, agent, review, links, focus */
@@ -133,7 +133,6 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #panel .x { position: absolute; top: 10px; right: 14px; color: var(--muted); }
 #panel table { border-collapse: collapse; margin-top: 8px; width: 100%; }
 #panel td { padding: 2px 8px 2px 0; vertical-align: top; } #panel td:first-child { color: var(--muted); white-space: nowrap; }
-#panel .mrow td:first-child i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; }
 #panel table.trace td:first-child { color: var(--run); width: 22px; } #panel table.trace td:last-child { text-align: right; color: var(--muted); }
 #panel .note { margin-top: 6px; color: var(--muted); font-size: calc(11px * var(--fs)); }
 #panel a { color: var(--agent); text-decoration: none; } #panel a:hover { text-decoration: underline; }

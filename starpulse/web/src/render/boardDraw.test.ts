@@ -3,6 +3,7 @@
 // none of the colors it once hard-coded.
 import { afterEach, describe, expect, it } from "vitest";
 import capture from "./fixtures/events-snapshot.json";
+import suns from "./fixtures/sun-layouts.json";
 import type { Snapshot } from "../api";
 import { applyTheme } from "../features/admin/theme/apply";
 import { BUILTIN, SLATE, build as buildTheme } from "../features/admin/theme/scheme";
@@ -13,10 +14,9 @@ import { paintLog, rgbOf } from "./paintLog";
 import { MUTED } from "./palette";
 import { build, type Scene } from "./scene";
 import { merge, Moves } from "./sky";
-import { withLedgers } from "../tests/ledgerOf";
 import { laidOut } from "../tests/sceneFixtures";
 
-const snap = withLedgers(capture as unknown as Snapshot);
+const snap = { ...capture, suns } as unknown as Snapshot;
 const base = buildTheme(BUILTIN.starpulse, SLATE).t;
 /** A token set of colors no drawing used to hard-code: every token its own, none a mix of two others. */
 const stub = Object.fromEntries(
@@ -72,9 +72,6 @@ function paint(level: Parameters<typeof build>[1], pick: (sc: Scene) => unknown 
   b.drawStateLinks();
   b.drawSun();
   b.drawTasks();
-  b.drawMachineEdges(sc.mEdges);
-  b.drawStates(sc.mStates, true);
-  b.drawMachineTasks();
   return seen;
 }
 
@@ -83,7 +80,7 @@ const everything = () =>
   new Set(
     ["new", "in_progress", "review"]
       .flatMap((id) => [...paint({ kind: "state", id })])
-      .concat([...paint({ kind: "board" })]),
+      .concat([...paint({ kind: "board" }), ...paint({ kind: "machine", flow: "cr-triage" })]),
   );
 
 afterEach(() => applyTheme(base));

@@ -1,6 +1,9 @@
 # The Rust extension's interface (starpulse/board/verdicts/src/lib.rs), for the type checker: the module ships compiled.
 # Documents cross as JSON text; `board` answers what a rule reads beyond them.
+from collections.abc import Callable
 from typing import Protocol
+
+from sqlalchemy import Connection
 
 class Reads(Protocol):
     def state_of(self, task: str, /) -> str | None: ...
@@ -28,6 +31,13 @@ class Rules:
 
 def entered(config: str, front: str, earlier: str | None, criteria: list[str] | None) -> str: ...
 def made_edit(write: str, record: str, held: str) -> str: ...
+def create_tasks(
+    connection: Connection,
+    rules: Rules,
+    write: str,
+    restate_phase: Callable[[str], None],
+    lane: Callable[[str, str, str, float, str, str | None], None],
+) -> str: ...
 def default_cell(task: str, matrix: str) -> str: ...
 def frozen_refusal(earlier: str | None, front: str, actor: str) -> str | None: ...
 def written(held: str, entries: str | None, ask: str | None, now: float) -> str: ...

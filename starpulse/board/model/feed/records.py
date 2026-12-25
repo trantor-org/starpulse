@@ -53,6 +53,10 @@ class RecordsMixin:
         """Whether a board write records the lane it puts a task in, and whether it logs a `lane_events` entry of it."""
         return self._lanes is not None, self._lane_log is not None
 
+    def lane_recorder(self) -> LaneRecorder | None:
+        """Where `record_lanes` keeps each lane change, None before it."""
+        return self._lanes
+
     def lanes_committed(self) -> None:
         """Wake the readers of the lane log after another process recorded a lane in the store."""
         if self._lane_log is not None:
