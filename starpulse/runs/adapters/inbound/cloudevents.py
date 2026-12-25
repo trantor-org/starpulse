@@ -11,6 +11,10 @@ it moved, or the extension `run` the run it moved: exactly one of the two. `mach
 `time` and `data` (a JSON object under `MAX_DATA`) are optional. Each token belongs to one producer, which writes only
 its own machines and actors. A batch is checked whole before any entry is appended, so a refused entry writes none. A 503 is not checked ahead: entries before the one the log refused stay committed.
 
+The producer's row and each machine's events are its declaration: an event outside it (a machine the row lacks, a type the
+machine or the ingest lacks) is refused and counted on `starpulse_sieve_events_total`. A `data` field no declaration names
+is dropped (`starpulse.intake.stored` for a machine event, the entry's own record for the rest).
+
 A run's Step event rides the same ingest: `type` is `StepStarted` or `StepFinished`, there is no `machine`, `subject`
 is the run id and `data` carries `workflow`, `status` and, for a step's entry, `step` and `depends`, and may carry `task`, `pr`,
 `commit`, `attempt`, `failure`, `url`, `raw`, `params` and, for a step, `startedAt`. A workflow's own facts are `WorkflowDeclared` and
@@ -49,12 +53,13 @@ from pydantic import ValidationError
 
 from starpulse.board.model import write_steps
 from starpulse.board.model.adapter_types import module_name
-from starpulse.contracts.adapters import CloudEvent, SessionEndRequest, VerdictEvent
+from starpulse.contracts.adapters import CloudEvent, LinkRequest, SessionEndRequest, StartIntent, VerdictEvent
 from starpulse.contracts.refusals import InvalidBody
 from starpulse.event_log import link_events, session_end_requests, start_intents, verdict_events
 from starpulse.event_log.events import STREAM
+from starpulse.history.adapters.outbound import sieve
 from starpulse.intake.declaration import Kept, project
-from starpulse.intake.stored import FIELDS
+from starpulse.intake.stored import FIELDS, SHARED
 from starpulse.runs.adapters.inbound.ingest import run_event, run_facts, token_owner, workflow_facts
 from starpulse.runs.adapters.outbound import run_history
 from starpulse.runs.model import run_events
@@ -79,6 +84,12 @@ class _Refused(Exception):
         self.body = (
             {"error": reason} if isinstance(reason, str) else reason.model_dump(by_alias=True, exclude_unset=True)
         )
+
+
+def _undeclared(producer: Producer, status: int, reason: str) -> _Refused:
+    """The refusal of an event `producer` did not declare, counted."""
+    sieve.count(producer.name, "undeclared", sieve.DROPPED)
+    return _Refused(status, reason)
 
 
 class CloudEventsIngest:
@@ -237,21 +248,22 @@ class CloudEventsIngest:
 
     def _link_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
         """The `task:link-requests` fields of a link or link removal ask: the task actor answers a fault in the rest with a refusal."""
-        data = event.data or {}
+        data = project(event.data or {}, LinkRequest.model_fields)
         if not isinstance(data.get("task"), str) or not data["task"]:
             raise _Refused(400, "a link ask carries data with the task it links")
         return link_events.entry(event.id, data, self._at(event), producer.name, event.type)
 
     def _start_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
         """The `task:intents` fields of a start intent, which names the task and the session that starts it."""
-        data = event.data or {}
+        data = project(event.data or {}, StartIntent.model_fields)
         if not all(isinstance(data.get(key), str) and data[key] for key in ("task", "session")):
             raise _Refused(400, "a start intent carries data with the task and the session that starts it")
         return start_intents.entry(event.id, data, self._at(event), producer.name)
 
     def _session_end_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
         """The `task:session-ends` fields of a session-end signal."""
-        fields = {**(event.data or {}), "request": event.id, "time": self._at(event), "source": producer.name}
+        data = project(event.data or {}, SessionEndRequest.model_fields)
+        fields = {**data, "request": event.id, "time": self._at(event), "source": producer.name}
         try:
             SessionEndRequest.model_validate(fields)
         except ValidationError as invalid:
@@ -261,27 +273,17 @@ class CloudEventsIngest:
     def _machine_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
         """The `machine:events` fields of one machine CloudEvent."""
         if event.machine is None or event.actor is None:
-            raise _Refused(400, "a machine event names its machine and actor")
+            refusal = "a machine event names its machine and actor"
+            raise _undeclared(producer, 400, refusal) if event.machine is None else _Refused(400, refusal)
         machine = event.machine
         if machine not in producer.machines:
-            raise _Refused(403, f"producer {producer.name} may not write machine {machine}")
+            raise _undeclared(producer, 403, f"producer {producer.name} may not write machine {machine}")
         if event.actor not in producer.actors:
             raise _Refused(403, f"producer {producer.name} may not write as {event.actor}")
-        self._declared(machine, event.type, event.actor)
-        if (
-            event.data
-            and (kept := self._stored.get(machine)) is not None
-            and (extra := sorted(set(event.data) - {path.split(".")[0] for path in kept}))
-        ):
-            raise _Refused(
-                422,
-                f"machine {machine} stores no field {', '.join(extra)}: its adapter declares {', '.join(sorted(kept)) or 'none'}",
-            )
+        self._declared(producer, machine, event.type, event.actor)
         if (event.subject is None) == (event.run is None):
             raise _Refused(400, "key an event by exactly one of subject (a task) and run")
-        data = event.data
-        if data and (kept := self._stored.get(machine)) is not None:
-            data = project(data, kept)
+        data = project(event.data or {}, {*self._stored.get(machine, SHARED), *self._guarded(machine)})
         return {
             "event_id": f"{producer.name}/{event.id}",
             "machine": machine,
@@ -290,16 +292,21 @@ class CloudEventsIngest:
             "actor": event.actor,
             "time": self._at(event),
             "source": producer.name,
-            **({"data": data} if data is not None else {}),
+            **({"data": data} if data else {}),
         }
 
-    def _declared(self, machine: str, name: str, actor: str) -> None:
+    def _guarded(self, machine: str) -> set[str]:
+        """The `data` fields `machine`'s guards read, which its file so declares."""
+        guards = (t.get("guard", {}) for t in self._machines[machine]["transitions"])
+        return {field for guard in guards for fields in guard.values() if fields for field in fields}
+
+    def _declared(self, producer: Producer, machine: str, name: str, actor: str) -> None:
         """Refuse an event the machine does not declare and an actor outside its writers; none declared allows any."""
         drawn = self._machines.get(machine)
         if drawn is None or machine == "board":
-            raise _Refused(400, f"machine {machine} is not one this server draws events for")
+            raise _undeclared(producer, 400, f"machine {machine} is not one this server draws events for")
         if name not in {t["event"] for t in drawn["transitions"]}:
-            raise _Refused(400, f"machine {machine} declares no event {name}")
+            raise _undeclared(producer, 400, f"machine {machine} declares no event {name}")
         writers = [w["actor"] for w in drawn.get("writers", {}).get(name, [])]
         if writers and actor not in writers:
             raise _Refused(400, f"{actor} is not a writer of {machine} {name}; its writers are {', '.join(writers)}")

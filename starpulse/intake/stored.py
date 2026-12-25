@@ -1,9 +1,8 @@
 """The machine events adapters write, and the `data` fields each keeps.
 
-A machine an adapter feeds stores only the fields its adapter declares: the CloudEvents ingest refuses an event whose
-`data` holds another, so a change that stores a new field fails until the adapter declares it, with its reader. A dotted
-field (`alerts.labels`) narrows inside one: the Grafana receiver and the CloudEvents ingest drop what is left undeclared. A machine
-named by no adapter is written in-process (the task actor, hooks, an agent's `event emit`) and checks nothing here;
+The CloudEvents ingest and the intake receiver store only declared fields and drop the rest, so a change that stores a
+new field declares it here with its reader. A dotted field (`alerts.labels`) narrows inside one. A machine an adapter
+feeds keeps its own fields, any other `SHARED`, and both the fields its guards name.
 `tests/unit/intake/test_adapter_declarations.py` fails a machine of the repository that is neither named here nor
 declares `writers:`.
 """
@@ -12,7 +11,14 @@ from collections.abc import Mapping
 
 from starpulse.intake.declaration import Kept
 
-__all__ = ["FIELDS", "STORED"]
+__all__ = ["FIELDS", "SHARED", "STORED"]
+
+#: The fields StarPulse reads from an event of any machine, which the ingest keeps on a machine no adapter feeds.
+SHARED: Kept = {
+    "sha": "the history store: the commit on the event's row",
+    "depth": "the write rules: how many policy actions led to the event",
+    "verdict": "the task actor: a green delivery run pushed its commit",
+}
 
 #: Each adapter to the machines it feeds, and each machine to the `data` fields its events store with their readers.
 STORED: dict[str, dict[str, Kept]] = {
