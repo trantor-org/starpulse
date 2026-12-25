@@ -21,13 +21,7 @@ from starpulse.contracts.doc_links import PATTERN, doc_link
 from starpulse.contracts.operator_ask import Approval, OperatorAnswer, OperatorAsk
 from starpulse.contracts.routing import Level, cause
 from starpulse.contracts.store_values import Proof
-from starpulse.contracts.task_events import (
-    FrozenEdit,
-    FrozenRequest,
-    SeedCleared,
-    SeedReopened,
-    StartCriteria,
-)
+from starpulse.contracts.task_events import FrozenEdit, FrozenRequest, StartCriteria
 from starpulse.contracts.task_keys import native_keys
 from starpulse.contracts.tiers import Override
 from starpulse.contracts.tool_arguments import Checkpoint
@@ -182,8 +176,6 @@ class Changes(_Fields, total=False):
     approve: Approval
     frozen: FrozenRequest | None
     landedBy: LandedRequest
-    seedReopened: SeedReopened
-    seedCleared: SeedCleared
 
 
 @with_config(ConfigDict(extra="forbid"))

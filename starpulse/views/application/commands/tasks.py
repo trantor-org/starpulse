@@ -26,7 +26,6 @@ from starpulse.board.model.writes import (
     noted,
     noting,
     requesting,
-    seeding,
 )
 from starpulse.contracts.api.dto.errors import (
     DatabaseLocked,
@@ -79,7 +78,7 @@ from starpulse.contracts.api.dto.task_fields import LandedRequest
 from starpulse.contracts.api.dto.v1_tasks import TaskPatchRequestV1
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.pull_urls import pull_url
-from starpulse.contracts.task_events import FrozenRequest, SeedCleared, SeedReopened
+from starpulse.contracts.task_events import FrozenRequest
 from starpulse.contracts.tool_arguments import note_text
 from starpulse.contracts.writer import writer
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -188,7 +187,6 @@ _ANSWER = "answer"
 _APPROVE = "approve"
 #: The edit change the board's writer takes for the criteria an approval met; no request names it.
 _MET = "met"
-_SEED_REOPENED = "seedReopened"
 
 
 def _spelled(field: str, value: Any, roles: StateRoles) -> Any:
@@ -536,7 +534,7 @@ def _edited(
         fields = {
             field: value
             for field, value in changes.items()
-            if field not in (_APPEND_NOTES, _PLAN_REASON, _ANSWER, _APPROVE, _SEED_REOPENED)
+            if field not in (_APPEND_NOTES, _PLAN_REASON, _ANSWER, _APPROVE)
         }
         if isinstance(request, TaskPatchRequestV1):
             refused = _etag_refusal(task, request.etag, fields, current)
@@ -581,10 +579,9 @@ def _edited(
         if not todo and not comment.strip() and not noted(task):
             return Edited(task=task, changed=[])
         write_steps.step("load")
-        seed = changes.get(_SEED_REOPENED)
         with awaiting({"depends": list(todo.get("dependencies") or [])}, writer_wait_refusal):
             written = record_written(
-                feed, task, who, lambda: _edited_seeded(seed, asked, board.edit, task, todo, comment, who.actor)
+                feed, task, who, lambda: _edited_as(asked, board.edit, task, todo, comment, who.actor)
             )
         reply = _edit_reply(task, todo, written)
         if warned:
@@ -595,36 +592,6 @@ def _edited(
         ):
             reply.changed.remove("startCriteria")
     return reply
-
-
-def _edited_seeded(
-    seed: SeedReopened | None,
-    request: LaneRequest | None,
-    edit: Callable[..., Written],
-    task: str,
-    todo: Mapping[str, Any],
-    comment: str,
-    actor: str,
-) -> Written:
-    """`_edited_as`, recording the red `seed` that reopens the task as a typed event beside the move when there is one."""
-    if seed is None:
-        return _edited_as(request, edit, task, todo, comment, actor)
-    with seeding("SeedReopened", seed):
-        return _edited_as(request, edit, task, todo, comment, actor)
-
-
-def _seed_cleared(task: str, cleared: SeedCleared, who: Who, feed: BoardFeed, edit: Callable[..., Written]) -> Edited:
-    """Record that the green seed run `cleared` names clears the reopen of the red seed it names: a typed event the task
-    actor reads, with the comment that says so to a person."""
-    if held_task(feed, task) is None:
-        raise not_held(feed, task)
-    comment = (
-        f"A green run of the post-merge check at {cleared['commit'][:10]} (pipeline {cleared['pipeline']}) "
-        f"cleared the red run at {cleared['red'][:10]} that reopened this task."
-    )
-    with seeding("SeedCleared", cleared):
-        taken(record_written(feed, task, who, lambda: edit(task, {}, comment, actor=who.actor)))
-    return Edited(task=task, changed=[])
 
 
 def _archive_one(
@@ -1180,9 +1147,6 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     if "landedBy" in changes:
         with _read_once(task, feed, board):
             return _landed_requested(task, changes["landedBy"], who, feed, board.edit)
-    if "seedCleared" in changes:
-        with _read_once(task, feed, board):
-            return _seed_cleared(task, changes["seedCleared"], who, feed, board.edit)
     if "completed" in changes:
         return _completed(task, feed, board.complete)
     if "retired" in changes:

@@ -27,8 +27,6 @@ __all__ = [
     "moving_event",
     "request_settled",
     "requesting",
-    "seed_event",
-    "seeding",
     "settling",
     "wait_refusal",
 ]
@@ -187,24 +185,6 @@ def settling(version: int) -> Generator[None]:
 def request_settled() -> int | None:
     """The request version `settling` names, None outside one."""
     return _SETTLING.get()
-
-
-_SEEDING: ContextVar[tuple[str, dict[str, Any]] | None] = ContextVar("seed_event", default=None)
-
-
-@contextmanager
-def seeding(event: str, payload: Mapping[str, Any]) -> Generator[None]:
-    """Make the write inside append the typed seed Event `event` (`SeedReopened` or `SeedCleared`) of `payload` beside its other Events."""
-    token = _SEEDING.set((event, dict(payload)))
-    try:
-        yield
-    finally:
-        _SEEDING.reset(token)
-
-
-def seed_event() -> tuple[str, dict[str, Any]] | None:
-    """The Event and payload `seeding` names, None outside one."""
-    return _SEEDING.get()
 
 
 def locked(text: str) -> bool:
