@@ -28,6 +28,9 @@ LARGEST_TEXT = 1.5
 AXIS_Y = 675
 EDGE_PAD = 10
 CANVAS_SHAPES = ((3840, 1080), (2430, 1080), (1920, 1080), (1440, 1080), (1080, 1080))
+#: The most the Board zooms at its ultrawide shapes: a sky about as tall as the 16:9 one, so dots, rings and circles draw no larger there. 9:4 has
+#: the lower one, so the page keeps the 32:9 layout on a 32:9 screen with both side panels open (`NARROWER_GAIN` in `render/scene.ts`).
+WIDE_ZOOM: Mapping[tuple[float, float], float] = {CANVAS_SHAPES[0]: 1.269, CANVAS_SHAPES[1]: 1.1944}
 
 type State = Mapping[str, Any]
 type Pair = tuple[str, str]
@@ -161,8 +164,10 @@ class BoardLayout:
         tiers: Sequence[Sequence[str]],
         subs: Mapping[str, Sequence[str]],
         moons: bool = True,
+        most: Mapping[tuple[float, float], float] = {},
     ) -> None:
-        """`moons` keeps room round each state in `subs` for what circles or branches off its sun."""
+        """`moons` keeps room round each state in `subs` for what circles or branches off its sun; `most` caps the zoom at the canvas
+        shapes it names, where the tiers spread to both edges of the sky the cap leaves."""
         self.states, self.transitions = states, transitions
         self.spec = [
             states,
@@ -171,6 +176,7 @@ class BoardLayout:
             [list(t) for t in tiers],
             {k: list(v) for k, v in subs.items()},
         ]
+        self.most = most
         self.ids = {s["id"] for s in states}
         self.index = {s["id"]: i for i, s in enumerate(states)}
         self.moons = {s["id"]: moons and bool(subs.get(s["id"])) for s in states}
@@ -247,9 +253,17 @@ class BoardLayout:
         return sum(ord(ch) for ch in state) % 2 if any(self._lone(b) for b in beside) else -1
 
     def _place(
-        self, grid: _Grid, extent: list[tuple[float, float, float, float]], rows: int, sw: float, sh: float, gap: float
+        self,
+        grid: _Grid,
+        extent: list[tuple[float, float, float, float]],
+        rows: int,
+        sw: float,
+        sh: float,
+        gap: float,
+        edges: bool,
     ):
-        """A tier's states stacked in the slots it names them in, and each tier as far left as its states clear every state placed before it."""
+        """A tier's states stacked in the slots it names them in, and each tier as far left as its states clear every state placed before it.
+        The width left over goes between the tiers, and beside the first and last too unless `edges` puts those at the sky's edges."""
         cols, slot = grid.cols, grid.slot
         per = math.ceil(len(cols) / rows)
         xs = [0.0] * len(self.states)
@@ -321,11 +335,12 @@ class BoardLayout:
                 cx.append(x)
                 done.extend(tier)
             width = cx[-1] + max(e(s)[1] + gap / 2 for s in line[-1])
-            spread = (sw - width) / len(line)
+            margin = 0 if edges and len(line) > 1 else 0.5
+            spread = (sw - width) / (len(line) - 1 + 2 * margin)
             ok = ok and width <= sw
             for c, tier in enumerate(line):
                 for s in tier:
-                    xs[self.index[s]] = cx[c] + spread * (c + 0.5)
+                    xs[self.index[s]] = cx[c] + spread * (c + margin)
             y0 += band
         return xs, ys, ok
 
@@ -349,7 +364,7 @@ class BoardLayout:
             extent.append(
                 (max(half, footprint[sid][1]), max(half, footprint[sid][1]), footprint[sid][0], footprint[sid][0])
             )
-        xs, ys, ok = self._place(grid, extent, rows, sw, sh, gap)
+        xs, ys, ok = self._place(grid, extent, rows, sw, sh, gap, canvas in self.most)
         at = {s["id"]: (xs[i], ys[i]) for i, s in enumerate(self.states)}
         for i, (left, right, up, down) in enumerate(extent):
             x, y = xs[i], ys[i]
@@ -366,7 +381,7 @@ class BoardLayout:
         return _Fit(ok, sunr, lines, at, sw, sh, unit)
 
     def zoom(self, grid: _Grid, rows: int, canvas: tuple[float, float], grow: bool) -> float:
-        lo, hi = ZOOM_MIN, ZOOM_MAX
+        lo, hi = ZOOM_MIN, self.most.get(canvas, ZOOM_MAX)
         for _ in range(30):
             mid = (lo + hi) / 2
             if self.fit(grid, mid, rows, canvas, grow).ok:
@@ -479,7 +494,8 @@ def _board_of(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] 
         subs[submachines[0]["state"]].extend(n for n in machines if n not in ("board", "runs") and n not in inner)
     states = [s for s in board["states"] if not lanes or s["id"] in lanes or s.get("initial") or s.get("final")]
     tiers = board.get("tiers") or ()
-    return BoardLayout(states, board["transitions"], board.get("mainLine") or (), tiers, subs, moons=False)
+    main_line = board.get("mainLine") or ()
+    return BoardLayout(states, board["transitions"], main_line, tiers, subs, moons=False, most=WIDE_ZOOM)
 
 
 #: The code a layout comes from, as part of its version: a release that lays out otherwise reads no older layout.
