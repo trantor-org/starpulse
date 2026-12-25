@@ -16,6 +16,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
     logger,
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
+from starpulse.actor.model import met as criteria
 from starpulse.actor.model.lane_order import watched
 from starpulse.board.model import start_criteria
 from starpulse.board.model.bindings import Watches
@@ -251,7 +252,10 @@ class RecordsMixin:
                 self._touch_awaited(name)
             self._settle_busy(data)
             agent = self._feed.task(data["id"], lean=True)
-            if agent and (fact := self._raised_fact(agent["state"], data.get("machine"))):
+            if agent and criteria.awaits(agent, data.get("machine")):
+                self._unsettle([name])  # its event is no digest fact
+                self.touch([TaskTouched(name, Trigger.ON_SUBSTATE_CHANGE, "criteria")])
+            elif agent and (fact := self._raised_fact(agent["state"], data.get("machine"))):
                 self.touch([TaskTouched(data["id"], Trigger.ON_SUBSTATE_CHANGE, fact)])
 
     def _raised_fact(self: TaskActor, state: str, machine: str | None) -> str | None:
@@ -264,12 +268,14 @@ class RecordsMixin:
     def _listens(self: TaskActor, name: str, machine: str | None) -> bool:
         """Whether a move of one of `name`'s machines can change anything the actor holds, read without the lock so the
         moves nothing waits on never queue behind it: a wait on an event it ends, a busy hold it settles, a lane whose
-        fact it raises, or a phase exit it owes."""
+        fact it raises, an event criterion it can meet, or a phase exit it owes."""
         memory = self._memory.of(name)
         if "awaited" in memory or "busy" in memory or name in self._unread_settles:
             return True
         with self._feed.pinned_rows():
             agent = self._feed.task(name, lean=True)
+            if agent and criteria.awaits(agent, machine):
+                return True
             return bool(agent and self._raised_fact(agent["state"], machine)) or self._exit_owed(name, memory, agent)
 
     def _unsettle(self: TaskActor, names: Iterable[str]) -> None:

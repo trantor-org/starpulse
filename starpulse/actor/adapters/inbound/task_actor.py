@@ -48,6 +48,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from starpulse.actor.adapters.inbound.actor_metrics import ActorMetrics
+from starpulse.actor.adapters.inbound.task_actor_criteria import CriteriaMixin
 from starpulse.actor.adapters.inbound.task_actor_deadlines import DeadlinesMixin
 from starpulse.actor.adapters.inbound.task_actor_derive import DeriveMixin
 from starpulse.actor.adapters.inbound.task_actor_dispatch import DispatchMixin
@@ -159,6 +160,7 @@ class TaskActor(
     StartupMixin,
     RecordsMixin,
     UntilEventMixin,
+    CriteriaMixin,
     MilestoneLinksMixin,
     PhasesMixin,
     PullReadsMixin,

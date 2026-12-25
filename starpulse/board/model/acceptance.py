@@ -1,6 +1,7 @@
 """Which acceptance criteria of a task are still open, neither checked nor struck through (`~~text~~`), what proves each
 one, and what a writer may not meet."""
 
+import json
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -10,10 +11,12 @@ __all__ = [
     "ADD_CRITERION",
     "RENDER_APPROVAL",
     "appended",
+    "evidence_of",
     "open_criteria",
     "proof_of",
     "proven",
     "resolved",
+    "signable",
     "unmet_by",
     "worded",
 ]
@@ -45,14 +48,36 @@ def worded(criterion: Mapping[str, Any]) -> bool:
     return not proof_of(criterion)
 
 
+def evidence_of(criterion: Mapping[str, Any]) -> dict[str, Any]:
+    """The `evidence` field of what met `criterion`, none while nothing did; a stored row holds it as JSON text."""
+    held = criterion.get("evidence")
+    if isinstance(held, str):
+        held = json.loads(held) if held.startswith("{") else None
+    return {"evidence": held} if held else {}
+
+
 def proven(held: Iterable[Mapping[str, Any]], written: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """The `written` criteria, each holding its proof: the one it names, else that of the `held` one of its number."""
-    kept = {item["n"]: proof_of(item) for item in held}
-    return [
-        {key: value for key, value in item.items() if key not in _PROOF_KEYS}
-        | (proof_of(item) if item.get("proof") else kept.get(item.get("n"), {}))
-        for item in written
-    ]
+    """The `written` criteria, each holding its proof: the one it names, else that of the `held` one of its number.
+
+    What met a criterion stays with it while it is checked and reads and is proven as before; no writer names it."""
+    before = {item["n"]: item for item in held}
+    listed = []
+    for item in written:
+        old = before.get(item.get("n"), {})
+        proof = proof_of(item) if item.get("proof") else proof_of(old)
+        same = item.get("checked") and item.get("text") == old.get("text") and proof == proof_of(old)
+        kept = {key: value for key, value in item.items() if key not in (*_PROOF_KEYS, "evidence")}
+        listed.append(kept | proof | (evidence_of(old) if same else {}))
+    return listed
+
+
+def signable(held: Iterable[Mapping[str, Any]], read: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The sign-off criterion of `held` that an approval of `read`, its number and text, approves; None when it no
+    longer reads so or is no sign-off."""
+    for item in held:
+        if (item["n"], item["text"]) == (read["n"], read["text"]) and proof_of(item).get("proof") == _SIGN_OFF:
+            return item
+    return None
 
 
 def _strike_note(text: str) -> str | None:
@@ -108,8 +133,10 @@ def unmet_by(
         # the held proof first: a write that turns a criterion into a word one does not check it
         proof = proof_of(old or {}).get("proof") or proof_of(item).get("proof") or _WORD
         was_checked = bool(old and old["checked"])
-        # checked before stays checked only under the proof it was met by, or as a word criterion
-        kept = was_checked and (worded(item) or proof_of(old) == proof_of(item))
+        # checked before stays checked only as it was met, proof and text, or as a word criterion or a struck one
+        same = was_checked and proof_of(old) == proof_of(item)
+        same = same and (old["text"] == item["text"] or _strike_note(item["text"]) is not None)
+        kept = was_checked and (worded(item) or same)
         if not operator and proof != _WORD and item["checked"] and not kept:
             return "check", item.get("n"), proof
         if _strike_note(item["text"]) == "" and (old is None or old["text"] != item["text"]):

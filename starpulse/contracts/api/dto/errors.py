@@ -876,6 +876,8 @@ class ProofRefused(Unprocessable):
         criterion = f"{self.task} criterion {'(new)' if self.number is None else f'#{self.number}'}"
         if self.deed == "no_reason":
             return f"{criterion} is struck with no reason: say why after the closing ~~"
+        if self.deed == "approval":
+            return f"{criterion} takes no approval from this writer: a session records the operator's words as their answer"
         if self.proof == "sign-off":
             met = "only the operator approves, strikes or removes it"
         else:

@@ -59,6 +59,16 @@ class TaskCriterion(_Api):
     checked: bool
 
 
+class CriterionEvidence(_Api):
+    """Who or what met a criterion, and when."""
+
+    by: str = Field(description="`operator` for a sign-off, else who posted the event.")
+    at: str = Field(description="When it was met, as ISO 8601 in UTC.")
+    refs: list[str] = Field(default_factory=list, description="The event ids or merged pull request pages that met it.")
+    citation: str | None = Field(None, description="Where the operator wrote an approval given in words.")
+    words: str | None = Field(None, description="The operator's own words of that approval.")
+
+
 class NumberedCriterion(TaskCriterion):
     """A checklist item with the number the board gave it, and what proves it."""
 
@@ -68,6 +78,7 @@ class NumberedCriterion(TaskCriterion):
     )
     machine: str | None = Field(None, description="The machine of an `event` proof.")
     event: str | None = Field(None, description="The event of that machine that meets an `event` proof.")
+    evidence: CriterionEvidence | None = Field(None, description="What met it; null while open or met by word.")
 
 
 class TaskRun(_Api):

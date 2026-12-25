@@ -24,7 +24,7 @@ from starpulse.board.adapters.native_scan import (
     assigned_fields,
 )
 from starpulse.board.model import start_criteria
-from starpulse.board.model.acceptance import ADD_CRITERION, appended, proof_of, proven, worded
+from starpulse.board.model.acceptance import ADD_CRITERION, appended, evidence_of, proof_of, proven, worded
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.writes import FLAGGED, HELD, MERGE_EVIDENCE, OPERATOR
 from starpulse.contracts import routing
@@ -143,8 +143,8 @@ def _proved(frontmatter: Mapping[str, Any], listed: list[dict[str, Any]]) -> lis
 
 
 def _proofs(criteria: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, str]]:
-    """The proof of each of the `criteria` that the agent's word does not prove, by its number."""
-    return {str(each["n"]): proof for each in criteria if (proof := proof_of(each))}
+    """The proof of each of the `criteria` that the agent's word does not prove, and what met it, by its number."""
+    return {str(each["n"]): proof | evidence_of(each) for each in criteria if (proof := proof_of(each))}
 
 
 # `^` under `re.M` and a lazy `.*?` each cost tens of milliseconds over a megabyte of comments; a literal-prefixed pattern
@@ -391,23 +391,36 @@ def _set_checklist(task: str, frontmatter: dict, body: str, field: str, value: A
     if unknown := [item["n"] for item in value if "n" in item and item["n"] not in known]:
         raise ValueError(f"{task} has no {heading} item #{unknown[0]}")
     following = max((item["n"] for item in value if "n" in item), default=0)
-    lines = []
     given = set()
     listed = []
     for item in proven(held, value) if field == "acceptanceCriteria" else value:
         if "n" not in item:
             following += 1
             given.add(following)
-        number = item.get("n", following)
-        listed.append(item | {"n": number})
-        lines.append(f"- [{'x' if item['checked'] else ' '}] #{number} {item['text'].strip()}\n")
-    if field == "acceptanceCriteria":
-        _set_front(frontmatter, "criterionProofs", _proofs(listed), {})
-    elif any(proof_of(item) for item in value):
+        listed.append(item | {"n": item.get("n", following)})
+    if field != "acceptanceCriteria" and any(proof_of(item) for item in value):
         raise ValueError("only an Acceptance Criterion names a proof")
     if (seen := _NUMBERED.get()) is not None:
         seen[field] = given
+    return _listed(frontmatter, body, field, listed)
+
+
+def _listed(frontmatter: dict, body: str, field: str, listed: list[dict[str, Any]]) -> str:
+    """`body` with the numbered checklist `listed` as `field`, the front matter holding each criterion's proof."""
+    marker, heading, _ = _CHECKLISTS[field]
+    if field == "acceptanceCriteria":
+        _set_front(frontmatter, "criterionProofs", _proofs(listed), {})
+    lines = [f"- [{'x' if each['checked'] else ' '}] #{each['n']} {str(each['text']).strip()}\n" for each in listed]
     return _marked(body, marker, heading, "\n" + "".join(lines), after="")
+
+
+def _meet(frontmatter: dict, body: str, met: Mapping[int, Mapping[str, Any]]) -> str:
+    """`body` with each Acceptance Criterion `met` numbers checked, its front matter holding what met it."""
+    listed = [
+        item | ({"checked": True, "evidence": dict(met[item["n"]])} if item["n"] in met else {})
+        for item in _proved(frontmatter, _items(_CRITERIA, body))
+    ]
+    return _listed(frontmatter, body, "acceptanceCriteria", listed)
 
 
 def _comment(body: str, text: str, actor: str = OPERATOR) -> str:
@@ -674,7 +687,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
     ]
     items = {
         kind: [
-            {key: item[key] for key in ("n", "text", "checked")} | proof_of(item)
+            {key: item[key] for key in ("n", "text", "checked")} | proof_of(item) | evidence_of(item)
             for item in row["criteria"]
             if item["kind"] == kind
         ]

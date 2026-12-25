@@ -159,7 +159,10 @@ def _lint_record(agent: Mapping[str, Any]) -> tuple[Any, ...]:
 def _view(agent: Mapping[str, Any]) -> View:
     """The parts of a task's record the actor re-derives on: its lane, dependencies, pull requests, checked criteria,
     a digest of its final summary, its freeze, its milestone, the pull requests it delivers and its references (the Review guard reads them; a link the task already holds leaves its pull requests unchanged). A Done task the feed publishes as a dot (`done_dot`) holds neither dependencies nor pull requests."""
-    ticks = tuple(criterion["checked"] for criterion in agent.get("criteria", ()))
+    ticks = tuple(
+        (criterion["checked"], criterion.get("machine"), criterion.get("event"))  # a proof newly named may be met
+        for criterion in agent.get("criteria", ())
+    )
     return (
         agent["state"],
         tuple(agent.get("dependencies", ())),

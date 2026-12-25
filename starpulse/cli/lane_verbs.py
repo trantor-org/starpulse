@@ -15,7 +15,7 @@ from pydantic_core import PydanticCustomError
 
 from starpulse.cli import agent_wire
 from starpulse.cli.lane_api import ApiTool
-from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk
+from starpulse.contracts.operator_ask import AnswerChoice, Approval, OperatorAsk
 from starpulse.contracts.tool_arguments import Text, schema_of
 
 __all__ = ["verb_tools"]
@@ -76,6 +76,9 @@ class _Answer(_Verb):
         "and the task actor resumes the task, and is pushback to restate and turn into a criterion only when the words "
         "reject or change the ask"
     )
+    approves: Approval | SkipJsonSchema[None] = Field(
+        None, description="the sign-off criterion their words approve: its number and the text they read"
+    )
 
 
 class _Freeze(_Verb):
@@ -123,10 +126,10 @@ def _ask(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
 def _answer(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
     words = " ".join(arguments["words"].split())
     citation = arguments["citation"]
-    return {
-        "changes": {"answer": {"citation": citation, "words": words, "choice": arguments["choice"]}},
-        "comment": f"Operator answer ({citation}): {words}",
-    }
+    answer = {"citation": citation, "words": words, "choice": arguments["choice"]}
+    if (approves := arguments.get("approves")) is not None:
+        answer["approves"] = approves
+    return {"changes": {"answer": answer}, "comment": f"Operator answer ({citation}): {words}"}
 
 
 def _freeze(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:

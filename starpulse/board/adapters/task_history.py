@@ -22,7 +22,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.adapters.native_record import numbered
 from starpulse.board.model import lane_writes
-from starpulse.board.model.acceptance import proof_of
+from starpulse.board.model.acceptance import evidence_of, proof_of
 from starpulse.board.model.cells import keyed
 from starpulse.board.model.markdown import ARCHIVED_PREFIX
 from starpulse.board.model.writes import (
@@ -102,6 +102,11 @@ def _criteria(record: Record) -> dict[str, list[dict[str, Any]]]:
     return {kind: list(record.get(key) or []) for kind, key in _KINDS.items()}
 
 
+def _evidence(criterion: Mapping[str, Any]) -> dict[str, str]:
+    """The `evidence` a criterion row or `CriterionChecked` holds of the criterion: what met it, as JSON text."""
+    return {key: json.dumps(value) for key, value in evidence_of(criterion).items()}
+
+
 def _fold_criteria(record: Record) -> list[dict[str, Any]]:
     """The record's criteria as the fold keeps them, `ac` before `dod`."""
     rows = []
@@ -116,6 +121,7 @@ def _fold_criteria(record: Record) -> list[dict[str, Any]]:
                     "evidence": "",
                 }
                 | proof_of(item)
+                | _evidence(item)
             )
     return rows
 
@@ -228,9 +234,8 @@ def _criteria_events(before: Record, after: Record) -> list[Event]:
             return [("FieldsEdited", {"changes": {"criteria": _relisted(before, after)}})]
         for old_item, item in zip(kept, items, strict=False):
             if bool(old_item.get("checked")) != bool(item.get("checked")):
-                events.append(
-                    ("CriterionChecked", {"kind": kind, "n": item["n"], "checked": bool(item.get("checked"))})
-                )
+                checked = {"kind": kind, "n": item["n"], "checked": bool(item.get("checked"))}
+                events.append(("CriterionChecked", checked | _evidence(item)))
         for item in items[len(kept) :]:
             events.append(("CriterionAdded", {"kind": kind, "text": item["text"]}))
             if item.get("checked"):
