@@ -33,7 +33,7 @@ from starpulse.board.adapters.native_reads import (
     _statuses,
 )
 from starpulse.board.adapters.native_record import (
-    _set_front,
+    _column_values,
     _Spelled,
 )
 from starpulse.board.adapters.native_scan import (
@@ -49,13 +49,13 @@ from starpulse.board.adapters.native_writes import (
     _completer,
     _creator,
     _doc_linker,
+    _edited,
     _editor,
     _reopener,
     _restorer,
     _retirer,
     _Shelf,
     _unstarted,
-    _update,
     _writer,
 )
 from starpulse.board.adapters.task_history import TaskHistory
@@ -366,14 +366,10 @@ class NativeBoard:
         )
 
         def assign(task: str, model: str, effort: str | None, /, actor: str = OPERATOR) -> Written:
-            def edit(frontmatter: dict, body: str) -> str:
-                for field, value in (("model", model), ("effort", effort)):
-                    _set_front(frontmatter, field, value, spelled)
-                return body
+            values = _column_values({"model": model, "effort": effort}, spelled)
+            return _edited(shelf, history, task, lambda _: {"actor": actor, "changes": values}, gate)
 
-            return _update(shelf, task, edit, gate, actor)
-
-        complete = history.recorded(_completer(shelf, roles, settings.get("complete_keep_labels"), gate))
+        complete = history.recorded(_completer(shelf, history, roles, settings.get("complete_keep_labels"), gate))
         reopen_milestone = stored_milestones.reopener(lambda: store.engine, restore_doc)
 
         def completing(write: Callable[[str, str, str], Written]) -> Callable[[str, str, str], Written]:
@@ -425,8 +421,7 @@ class NativeBoard:
         edit_recorded = reopening_edit(
             completing_edit(
                 history.recorded(
-                    _editor(shelf, gate, link, roles.attention, _unstarted(roles), review=roles.review),
-                    unstarted=_unstarted(roles),
+                    _editor(shelf, history, gate, link, roles.attention, _unstarted(roles), review=roles.review)
                 )
             )
         )
@@ -457,7 +452,7 @@ class NativeBoard:
         self._read = _served(view, docs_index, spelled, roles.done, archived=False, waiting=roles.waiting)
         self._read_archived = _served(view, docs_index, spelled, roles.done, archived=True)
         self._read_many = _served_many(view, docs_index, spelled)
-        self._writer = reopening(completing(history.recorded(_writer(shelf, roles, gate), moves=True)))
+        self._writer = reopening(completing(history.recorded(_writer(shelf, history, roles, gate))))
         self._assign = history.recorded(assign)
         self._filed_task = history.filed_again
         self._open_twin = history.open_twin
@@ -466,13 +461,13 @@ class NativeBoard:
         self._filing = Filing(history, view, config, spelled, link, gate, roles, cohort)
         history.judged_by(self._filing.board)
         self._edit = edit_recorded
-        self._judge = _editor(shelf, gate, link, roles.attention, _unstarted(roles), True, roles.review)
+        self._judge = _editor(shelf, history, gate, link, roles.attention, _unstarted(roles), True, roles.review)
         self._comment = _commenter(shelf, history)
         self._remember = remember
-        self._archive = history.recorded(_archiver(shelf, gate))
-        self._restore = history.recorded(_restorer(shelf, migrations, gate))
-        self._reopen = reopening(history.recorded(_reopener(shelf, roles, gate)))
-        self._retire = history.recorded(_retirer(shelf, roles))
+        self._archive = history.recorded(_archiver(shelf, history, gate))
+        self._restore = history.recorded(_restorer(shelf, history, migrations, gate))
+        self._reopen = reopening(history.recorded(_reopener(shelf, history, roles, gate)))
+        self._retire = history.recorded(_retirer(shelf, history, roles))
         self._milestones = stored_milestones.lister(stored, roles.done)
         self._read_milestones = stored_milestones.reader(stored, roles.done)
         self._read_milestone = lambda milestone: self._read_milestones([milestone])[0]

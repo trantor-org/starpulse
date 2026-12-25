@@ -19,10 +19,11 @@ from prometheus_client import Counter, generate_latest
 from sqlalchemy import select
 
 from starpulse.board.adapters.milestone_machine import TASKLESS
-from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, FIELD_NAMES
+from starpulse.board.adapters.task_history import FIELD_NAMES
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.acceptance import ADD_CRITERION
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.board.model.markdown import ARCHIVED_PREFIX
 from starpulse.board.model.writes import TASK_ACTOR, Written, chain_depth, chained
 from starpulse.contracts.pull_urls import pull_url
 from starpulse.event_log import events, moments, series

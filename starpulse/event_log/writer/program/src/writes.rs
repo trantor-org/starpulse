@@ -16,7 +16,6 @@ use crate::milestones::{CreateMilestone, UpdateMilestone};
 use crate::notes::{CommentTask, RememberTask};
 use crate::policies::{PutPolicy, RetirePolicy};
 use crate::refusal::Invalid;
-use crate::save::SaveTask;
 use crate::task_write::TaskWrite;
 use crate::upkeep::{DeclareMachines, DropMachineRows, Prune, PutGeometry, SettleOutbox};
 use crate::{adapters, create, events, harness, history, links, preferences, runs, scheduler};
@@ -43,7 +42,6 @@ pub(crate) enum Write {
     /// Judged before its batch; no task write keeps a row of it yet.
     Judged(Box<TaskWrite>),
     CreateTasks(Box<CreateTasks>),
-    SaveTask(Box<SaveTask>),
     EditTask(Box<EditTask>),
     CommentTask(CommentTask),
     RememberTask(RememberTask),
@@ -141,7 +139,6 @@ impl Write {
             "put_adapter_config" => typed(record).map(Self::AdapterConfig),
             "judge_task_write" => typed(record).map(Self::Judged),
             "create_tasks" => typed(record).map(Self::CreateTasks),
-            "save_task" => typed(record).map(Self::SaveTask),
             "edit_task" => typed(record).map(Self::EditTask),
             "comment_task" => typed(record).map(Self::CommentTask),
             "remember_task" => typed(record).map(Self::RememberTask),
@@ -240,9 +237,6 @@ impl Write {
             Self::Together(writes) => return together(writes, transaction, machines, rules),
             Self::CreateTasks(record) => {
                 return record.apply(transaction, &mut events::Placing(machines), rules, judged);
-            }
-            Self::SaveTask(record) => {
-                return record.apply(transaction, &mut events::Placing(machines), rules);
             }
             Self::EditTask(record) => {
                 return record.apply(transaction, &mut events::Placing(machines), rules);

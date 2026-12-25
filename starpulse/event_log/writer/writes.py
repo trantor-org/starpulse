@@ -41,7 +41,6 @@ __all__ = [
     "RetireMachine",
     "RetirePolicy",
     "RemoveTaskLink",
-    "SaveTask",
     "SavePulls",
     "SetHarness",
     "SetLimits",
@@ -265,38 +264,6 @@ class CreateTasks(Write):
     all_or_none: bool = Field(default=False, exclude_if=lambda off: not off)
 
 
-class SaveTask(Write):
-    """Save the write that composed `row` over version `head` of the stored task `task`: the writer refuses it
-    (`stale_version`) when the task moved past `head`, reads `waits` again over the store, judges `after` (None: an
-    archive's or restore's write, which no rule judges) against `earlier` under the board rules (none for a `ruleless`
-    write), then saves the row, its children and `comments`, and queues what `events` raise. The answer is
-    `{version, warnings}`, or `{refused, ...}` for a wait the store refuses."""
-
-    name: ClassVar[str] = "save_task"
-    held: ClassVar[Any] = {"warnings": []}
-    board: dict[str, Any]
-    task: str
-    head: int
-    actor: str
-    by: str
-    depth: str
-    earlier: dict[str, Any] | None
-    after: dict[str, Any] | None
-    typed: dict[str, Any]
-    # sent only when set: the writer refuses a field it does not know
-    ruleless: bool = Field(default=False, exclude_if=lambda off: not off)
-    row: dict[str, Any]
-    milestone: str
-    events: list[tuple[str, dict[str, Any]]]
-    fields: list[str]
-    comments: list[dict[str, Any]]
-    children: bool
-    moved: dict[str, str] | None
-    phase: bool
-    archived: bool | None = None
-    waits: dict[str, list[str]] = {}
-
-
 class EditTask(Write):
     """Make a field edit or lane move of the stored task `task` over version `head`, from the change alone: the writer
     refuses it (`stale_version`) when the task moved past `head`, reads the task once, sets each of `changes` (a record
@@ -322,6 +289,8 @@ class EditTask(Write):
     unstarted: list[str] = []
     review: str | None = None
     answer: dict[str, Any] | None = None
+    #: What met each Acceptance Criterion it numbers, which is checked with it. Sent only when set.
+    met: dict[int, dict[str, Any]] = Field(default_factory=dict, exclude_if=lambda met: not met)
     withdraw_ask: bool = False
     clear_stops: bool = False
     drop_waits: list[str] = []
@@ -329,6 +298,8 @@ class EditTask(Write):
     #: The machine event a move is made by, and the lane an edit may leave the waiting lane for and keep its ask.
     event: str = ""
     attention: str | None = None
+    #: Whether the edit is the reopen verb's, whose reason the comment cap does not bind. Sent only when set.
+    reopens: bool = Field(default=False, exclude_if=lambda off: not off)
     #: Whether the edit is the move verb's: its move is from the lane the History holds, and it drops no ask.
     moves: bool = False
     #: Whether the edit takes the task off the board (an archive, retire or complete) or brings it back (a restore), and

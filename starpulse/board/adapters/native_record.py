@@ -4,9 +4,7 @@ Pure text and data, no I/O and no board state: `native` composes it with the His
 """
 
 import re
-from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import cache
 from typing import Any
@@ -26,9 +24,9 @@ from starpulse.board.adapters.native_scan import (
 from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import ADD_CRITERION, appended, evidence_of, proof_of, proven, worded
 from starpulse.board.model.claims import assignee_of
-from starpulse.board.model.writes import FLAGGED, HELD, MERGE_EVIDENCE, OPERATOR
+from starpulse.board.model.writes import OPERATOR
 from starpulse.contracts import routing
-from starpulse.contracts.classification import ALLOWED, settled
+from starpulse.contracts.classification import ALLOWED, RETIRED_TYPES, settled
 from starpulse.contracts.doc_links import upcast
 from starpulse.contracts.stamps import Stamp
 from starpulse.contracts.tiers import OVERRIDE, derived_tier
@@ -116,11 +114,6 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def _split_record(text: str) -> tuple[dict, str]:
-    frontmatter, body = _split(text)
-    return (frontmatter if isinstance(frontmatter, dict) else {}), body
-
-
 def _section(pattern: re.Pattern[str], body: str) -> str:
     """The text between a section's markers, trimmed; empty when the section is absent."""
     found = pattern.search(body)
@@ -168,16 +161,6 @@ def _comments(body: str) -> list[dict[str, str]]:
         }
         for head, end in zip(heads, ends, strict=False)
     ]
-
-
-def _recorded(text: str, comments: list[dict[str, str]]) -> bool:
-    """Whether the task already records `text`: merge evidence anywhere, a hold or flag only as its latest of its kind."""
-    texts = [c["text"] for c in comments]
-    if text.startswith(MERGE_EVIDENCE):
-        return text.strip() in texts
-    prefix = next((each for each in (HELD, FLAGGED) if text.startswith(each)), None)
-    latest = [t for t in texts if prefix and t.startswith(prefix)]
-    return bool(latest) and latest[-1] == text.strip()
 
 
 def _session(notes: str, comments: list[dict[str, Any]]) -> str:
@@ -342,25 +325,6 @@ def _set_text(body: str, field: str, value: Any) -> str:
     return _marked(body, f"SECTION:{name}", heading, f"\n{text}\n", after="\n")
 
 
-#: The checklist numbers the write in hand gave items sent without one, by field: such an item is new unless its text
-#: says which it was.
-_NUMBERED: ContextVar[dict[str, set[int]] | None] = ContextVar("checklist_numbers", default=None)
-
-
-@contextmanager
-def numbering() -> Generator[None]:
-    """Keep the numbers the block's edits give, for `numbered` to answer."""
-    token = _NUMBERED.set({})
-    try:
-        yield
-    finally:
-        _NUMBERED.reset(token)
-
-
-def numbered(field: str) -> set[int]:
-    return (_NUMBERED.get() or {}).get(field, set())
-
-
 def _checklist(field: str, value: Any) -> list[dict[str, Any]]:
     """`value` as a checklist's items, or raise."""
     if not isinstance(value, list) or not all(
@@ -391,17 +355,13 @@ def _set_checklist(task: str, frontmatter: dict, body: str, field: str, value: A
     if unknown := [item["n"] for item in value if "n" in item and item["n"] not in known]:
         raise ValueError(f"{task} has no {heading} item #{unknown[0]}")
     following = max((item["n"] for item in value if "n" in item), default=0)
-    given = set()
     listed = []
     for item in proven(held, value) if field == "acceptanceCriteria" else value:
         if "n" not in item:
             following += 1
-            given.add(following)
         listed.append(item | {"n": item.get("n", following)})
     if field != "acceptanceCriteria" and any(proof_of(item) for item in value):
         raise ValueError("only an Acceptance Criterion names a proof")
-    if (seen := _NUMBERED.get()) is not None:
-        seen[field] = given
     return _listed(frontmatter, body, field, listed)
 
 
@@ -412,15 +372,6 @@ def _listed(frontmatter: dict, body: str, field: str, listed: list[dict[str, Any
         _set_front(frontmatter, "criterionProofs", _proofs(listed), {})
     lines = [f"- [{'x' if each['checked'] else ' '}] #{each['n']} {str(each['text']).strip()}\n" for each in listed]
     return _marked(body, marker, heading, "\n" + "".join(lines), after="")
-
-
-def _meet(frontmatter: dict, body: str, met: Mapping[int, Mapping[str, Any]]) -> str:
-    """`body` with each Acceptance Criterion `met` numbers checked, its front matter holding what met it."""
-    listed = [
-        item | ({"checked": True, "evidence": dict(met[item["n"]])} if item["n"] in met else {})
-        for item in _proved(frontmatter, _items(_CRITERIA, body))
-    ]
-    return _listed(frontmatter, body, "acceptanceCriteria", listed)
 
 
 def _comment(body: str, text: str, actor: str = OPERATOR) -> str:
@@ -439,23 +390,6 @@ def _appended_comments(body: str, written: Sequence[tuple[str, str, str]]) -> st
         start = len(body[:end].rstrip(" \t"))
         return body[:start] + entry + body[start:]
     return body.rstrip("\n") + f"\n\n## Comments\n\n<!-- COMMENTS:BEGIN -->\n{entry}<!-- COMMENTS:END -->\n"
-
-
-def _storing(frontmatter: Mapping[str, Any], changes: Mapping[str, Any]) -> Mapping[str, Any]:
-    """`changes` with what they store beside their own fields: an `ask`'s paragraph as the `## Needs attention` section,
-    and the Start Criteria, their own and the ask's `operator_answer` one. A `stuck` mark's ask does both too, and a task
-    holds it or an `ask`, never both: writing one drops the other."""
-    if "ask" in changes or "stuck" in changes:
-        stuck = _checked_stuck(changes.get("stuck"))
-        ask = stuck["ask"] if stuck else _checked_ask(changes.get("ask")) or None
-        stored: dict[str, Any] = {"ask": None, "stuck": None, **changes, "needsAttention": _asked(ask)}
-        changes = stored
-    else:
-        ask = None
-    if not ask and "startCriteria" not in changes:
-        return changes
-    held = frontmatter.get("start_criteria") or []
-    return {**changes, "startCriteria": start_criteria.written(held, changes.get("startCriteria"), ask)}
 
 
 def _adding(frontmatter: Mapping[str, Any], body: str, changes: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -488,10 +422,6 @@ def _dump(frontmatter: Mapping[str, Any]) -> str:
     return yaml.dump(
         frontmatter, Dumper=getattr(yaml, "CSafeDumper", yaml.SafeDumper), sort_keys=False, allow_unicode=True
     )
-
-
-def _pushbacks(frontmatter: Mapping[str, Any]) -> int:
-    return sum(each["kind"] == start_criteria.PUSHBACK for each in frontmatter.get("start_criteria") or [])
 
 
 @cache
@@ -589,9 +519,9 @@ def _apply(task: str, frontmatter: dict, body: str, changes: Mapping[str, Any], 
 _PROSE = ("description", "plan", "notes", "finalSummary")
 
 
-def _column_values(changes: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str, Any] | None:
-    """Each of `changes` as the column holding its field takes it, checked as `_apply` checks it, for the store's writer
-    to set; None when one is a field only `_apply` sets."""
+def _column_values(changes: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str, Any]:
+    """Each of `changes` as the column holding its field takes it, checked as `_apply` checks it, for the Board crate's
+    edit to set; a field no edit sets raises ValueError."""
     values: dict[str, Any] = {}
     for field, value in changes.items():
         front: dict = {}
@@ -599,12 +529,15 @@ def _column_values(changes: Mapping[str, Any], spelled: Mapping[str, str]) -> di
             _set_front(front, field, value, spelled)
             text = front.get(_SCALARS[field], "")
             if field in ("type", "priority"):
-                values[field] = settled(field, text)
+                value = settled(field, text)
+                named = text.strip().lower()
+                unknown = field == "type" and named and value != named and named not in RETIRED_TYPES
+                values[field] = text if unknown else value  # an unknown type stays, for the board's rules to refuse
             elif field in routing.ROUTED:
                 values[field] = routing.held({field: text})[routing.ROUTED[field]]
             else:
                 values[field] = text
-        elif field in ALLOWED:
+        elif field in ALLOWED or field == "frozen":
             _set_front(front, field, value, spelled)
             values[field] = front.get(field)
         elif field in _LISTS:
@@ -623,8 +556,11 @@ def _column_values(changes: Mapping[str, Any], spelled: Mapping[str, str]) -> di
         elif field == "status":
             _set_front(front, field, value, spelled)
             values[field] = front[field]
+        elif field in ("actorMemory", "dependencyKinds"):
+            _set_front(front, field, value, spelled)
+            values[field] = front.get(_MARKS[field], {})
         else:
-            return None
+            raise ValueError(f"{field} is not an editable field")
     return values
 
 

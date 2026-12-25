@@ -10,6 +10,7 @@ use pyo3::prelude::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+use starpulse_board::edit::EditTask;
 use starpulse_board::guard::{self, Config, Task};
 use starpulse_board::rules::Board;
 use starpulse_board::{ask_rules, criteria, entry, readable};
@@ -190,6 +191,15 @@ fn entered(
     spelled(&config.entered(&parsed(front)?, earlier.as_ref(), criteria.as_deref()))
 }
 
+/// The edit of `write` (the writer's `edit_task` record) made on the `record` and `held` state of a task its caller
+/// read, as JSON: what it appends and what the rules judge.
+#[pyfunction]
+fn made_edit(write: &str, record: &str, held: &str) -> PyResult<String> {
+    let write: EditTask = parsed(write)?;
+    let made = write.preview(&parsed(record)?, parsed(held)?);
+    spelled(&made.map_err(PyValueError::new_err)?)
+}
+
 #[pyfunction]
 fn default_cell(task: &str, matrix: &str) -> PyResult<String> {
     spelled(&entry::default_cell(&parsed(task)?, &parsed(matrix)?))
@@ -259,6 +269,7 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<Rules>()?;
     for function in [
         wrap_pyfunction!(entered, module)?,
+        wrap_pyfunction!(made_edit, module)?,
         wrap_pyfunction!(default_cell, module)?,
         wrap_pyfunction!(frozen_refusal, module)?,
         wrap_pyfunction!(written, module)?,
