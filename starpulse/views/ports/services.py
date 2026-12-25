@@ -81,6 +81,8 @@ class Services:
     policy_registry: PolicyRegistry | None = None
     #: The adapters the Admin API configures; None refuses the adapter routes.
     adapters: Adapters | None = None
+    #: The label prefix naming the alert a task answers; None lists no alert owner task.
+    alert_owner_prefix: str | None = None
     #: Seconds a rendered `/metrics` page is served again; 0 renders each scrape.
     scrape_cache_s: float = 0.0
     #: Whether the app builds its OpenAPI document before it accepts; False leaves it to the first request for it.

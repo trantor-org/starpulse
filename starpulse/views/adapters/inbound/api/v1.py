@@ -23,6 +23,7 @@
   and effort, oldest completion first.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
+- `GET /api/v1/alertOwnerTasks` (`pageSize`, `pageToken`): the open tasks that answer an alert.
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
 """
 
@@ -54,6 +55,7 @@ from starpulse.contracts.api.dto.v1 import (
     SessionListRequestV1,
     SessionsV1,
 )
+from starpulse.contracts.api.dto.v1_records import AlertOwnerTaskListRequestV1
 from starpulse.contracts.api.dto.v1_tasks import (
     BatchCreateRequestV1,
     BatchUpdateRequestV1,
@@ -72,7 +74,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
 )
 from starpulse.contracts.filters import Term, holds, parse_filter
 from starpulse.contracts.writer import HEADER as WRITER_HEADER
-from starpulse.views.adapters.inbound.api import board, page_stream, scheduler, sessions
+from starpulse.views.adapters.inbound.api import alert_owners, board, page_stream, scheduler, sessions
 from starpulse.views.adapters.inbound.api.answering import answers, client, on_worker, query, seams
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
@@ -603,6 +605,12 @@ def routes(api: Api) -> list[ApiRoute]:
                 "A page of what completed tasks spent, a row per task, model and effort. `filter` takes completedOn",
                 BODIES["v1_spend"],
             ),
+        ),
+        ReadRoute(
+            "/v1/alertOwnerTasks",
+            alert_owners.listed,
+            frozenset(AlertOwnerTaskListRequestV1.model_fields),
+            op=Op("The open tasks that answer an alert, a row per alert and task", BODIES["v1_alert_owner_tasks"]),
         ),
         ReadRoute("/v1/board", board_read, op=Op("The board's task prefix, state roles and views", BODIES["v1_board"])),
         ReadRoute("/v1/doctor", board.doctor, op=Op("The contract report", BODIES["doctor"])),

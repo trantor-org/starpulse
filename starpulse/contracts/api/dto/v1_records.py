@@ -447,3 +447,29 @@ class RowsRequestV1(_Request):
     pageSize: int | None = Field(None, ge=1)
     pageToken: str = ""
     filter: str = ""
+
+
+class AlertOwnerTaskV1(_Api):
+    """An alert and an open task that answers it."""
+
+    alert: str = Field(description="The alert's name, the owner label with its configured prefix removed.")
+    taskId: UUID
+    key: str = Field(description="The task's key, such as TASK-1.")
+    title: str
+    state: str
+    createdOn: AwareDatetime
+
+
+class AlertOwnerTaskListV1(_Api):
+    """A page of the open tasks that answer an alert, by alert then key."""
+
+    items: list[AlertOwnerTaskV1]
+    nextPageToken: str = Field(description="Empty on the last page.")
+    totalSize: int
+
+
+class AlertOwnerTaskListRequestV1(_Request):
+    """The query of `GET /api/v1/alertOwnerTasks`."""
+
+    pageSize: int | None = Field(None, ge=1)
+    pageToken: str = ""
