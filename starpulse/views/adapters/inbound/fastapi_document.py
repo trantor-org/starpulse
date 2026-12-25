@@ -1,6 +1,8 @@
 """The OpenAPI document FastAPI generates from the routes the page app serves, written to the untracked
-`schemas/openapi.json` the web build generates its types from: `python -m starpulse.views.adapters.inbound.fastapi_document`."""
+`schemas/openapi.json` the web build generates its types from: `python -m starpulse.views.adapters.inbound.fastapi_document`.
+`starpulse openapi` prints the same document."""
 
+import argparse
 import os
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -27,6 +29,16 @@ def write(target: Path) -> None:
     staged = target.with_name(f"{target.name}.{os.getpid()}")
     staged.write_text(render())
     staged.replace(target)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`starpulse openapi`: print the document."""
+    parser = argparse.ArgumentParser(
+        prog="starpulse openapi", description="print the OpenAPI document of every JSON route"
+    )
+    parser.parse_args(argv)
+    print(render())
+    return 0
 
 
 if __name__ == "__main__":

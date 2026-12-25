@@ -1,7 +1,8 @@
 # Command line
 
 The `starpulse` command runs and maintains the server: `init`, `serve`, `worker`, `reload`, `doctor`, `config check`,
-`import-history`, `machines`, `migrate`, `backup`, `help` and `skills`. It has no verb that reads or writes the board.
+`import-history`, `machines`, `migrate`, `backup`, `prune`, `openapi`, `tables`, `restart-needed`, `wait-ready`, `help`
+and `skills`. It has no verb that reads or writes the board.
 An agent, a hook or a worker reaches the board through the MCP tools of the lane server (`board_task`, `board_edit`,
 `board_park`, `board_search`, `command_run` and the rest) or, in Python, through `starpulse.cli.agent_wire`.
 
@@ -290,6 +291,30 @@ It prints one JSON object, which a `serve` that re-executes writes before it rep
 | 0 | The reload ran; the JSON names what each did. |
 | 1 | No supervisor is running: the config's state file is absent or names a process that is gone. Says so on stderr. |
 | 2 | The reload failed, such as a replacement that exited before serving; the reason is on stderr. Also: `serve` exited or did not answer before the result, or may not be signalled. |
+
+## Describing a release and deploying it
+
+None of these is an agent verb, and `help --agent` leaves them out. `openapi`, `tables` and `restart-needed` need no
+running server and open no store.
+
+- `starpulse openapi` prints the OpenAPI document of every JSON route.
+- `starpulse tables` prints the tables the table models declare as a JSON list of `{name, columns, fks}`.
+- `starpulse restart-needed OLD NEW` compares two `starpulse.toml` files and prints `{"restart": true}` when the change
+  needs `serve` itself restarted, false when a [reload](#reloading-a-running-serve) applies it. A file it cannot read or
+  parse exits 2. An environment variable the new file newly names is not considered: the caller provides it to `serve`.
+- `starpulse wait-ready --after EPOCH [--config starpulse.toml] [--unit ID]` waits for the `serve` of that config to
+  report the first start at or after `EPOCH`, reading the event stream and never polling `/api/health`. It prints the
+  event as JSON and exits 0 for `ready`, or 1 for `crashed` (a worker that exited non-zero soon after the start). A
+  `serve` that never starts publishes neither, and the wait has no deadline: the caller, which can see its service, ends
+  it. `--unit` counts only the `serve` of that systemd invocation id.
+
+## Pruning old tasks and pull requests
+
+`starpulse prune [--config starpulse.toml]` runs one pass of the retention prune, which deletes each task that entered
+Done, or an archive's final state, 30 days ago, with every row naming it and the doc files it owns, and each pull request
+closed or merged that long ago that no remaining task links. It runs beside `serve`, whose writer makes the deletes, so
+schedule it as you schedule any job. It prints `prune: N tasks and pull requests` and exits 0, or 1 for a config it
+cannot read.
 
 ## Rebuilding the Run read model
 
