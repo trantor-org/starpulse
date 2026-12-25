@@ -1,5 +1,6 @@
 """The figures the `contexts` worker draws at each scrape of its `/metrics`: what the store, the board and NATS hold."""
 
+import logging
 import time
 from collections.abc import Callable
 from functools import partial
@@ -30,15 +31,19 @@ from starpulse.views.adapters.outbound.storage_metrics import SCRAPE_CACHE_S, He
 
 __all__ = ["figures"]
 
+logger = logging.getLogger(__name__)
+
 
 def _board_text(config: Config, feed: Any, store: Any) -> str:
     """The open tasks' figures and the open alert owners of `feed`."""
     now, roles = time.time(), feed.roles
+    cards = feed.scheduled_tasks()
+    # read together: each statement releases the interpreter, and one for each dependency held a scrape for seconds
+    known = feed.titled({dep for card in cards for dep in card["dependencies"]})
 
     def never_done(task: str) -> bool:
-        return feed.placement(task)[2] is None  # an archived one is finished
+        return task not in known and feed.placement(task)[2] is None  # an archived one is finished
 
-    cards = feed.scheduled_tasks()
     ids = [card["id"] for card in cards]
     paths = store.lane_paths(ids)
     ready_lane = config.scheduler.eligible_lane(Table(feed.machines["board"]).initial)
@@ -67,15 +72,20 @@ def figures(
     pulls = PullStore(log.engine)
     url = f"nats://127.0.0.1:{config.bridge.port}"
     lags = {down_incidents.CONSUMER: partial(down_incidents.lag_of, log, config.bridge.board)}
+    storage = Held(
+        lambda: (
+            storage_exposition(database=Path(database) if database else None, board=board_dir)
+            + docs_exposition(board_dir, log.engine)
+        )
+    )
+    try:
+        storage.current()  # read before the contexts start: beside them its thousands of stats hold a scrape for seconds
+    except Exception:  # a gauge that fails fails its scrape, never the worker's start
+        logger.exception("StarPulse: the first storage read failed")
     drawn: list[Callable[[], str]] = [
         flow_aggregates_metrics_of(state),
         partial(autopilot_exposition, log, state),
-        Held(
-            lambda: (
-                storage_exposition(database=Path(database) if database else None, board=board_dir)
-                + docs_exposition(board_dir, log.engine)
-            )
-        ),
+        storage.current,
         bridge_metrics_of(url, config.bridge.board),
         follower_lag_metrics_of(log, state, others=lags),
         lambda: slice_outliers.exposition(
@@ -92,6 +102,7 @@ def figures(
         if board_and_feed := built():
             _, feed = board_and_feed
             parts.append(_board_text(config, feed, history(config, base, feed.machines)))
+        storage.refresh_if_due()  # last: its walk, started earlier, slows every figure drawn beside it
         return "".join(parts)
 
     return text
