@@ -47,9 +47,8 @@ export let PHASE = "",
 /** A node's printed name, and the grey of its second line. */
 export let LABEL = "",
   MUTED = "";
-/** A lifecycle machine, a machine's lighter text shade, and Review's shade toward fail: the agent's violet. */
+/** A lifecycle machine, and Review's shade toward fail: the agent's violet. */
 export let MACHINE = "",
-  MOON = "",
   REVIEW = "";
 /** A DAG run's, or a step's, colour by its state. */
 export const DAG_COLOR: Record<string, string> = {};
@@ -76,7 +75,7 @@ onTheme(() => {
     token("submachine-text"),
   ];
   [LABEL, MUTED] = [token("ink-2"), token("slate")];
-  [MACHINE, MOON, REVIEW] = [token("agent"), token("agent-text"), mix("agent", "fail", 0.3)];
+  [MACHINE, REVIEW] = [token("agent"), mix("agent", "fail", 0.3)];
   Object.assign(DAG_COLOR, {
     running: ACT,
     queued: token("ready-text"),

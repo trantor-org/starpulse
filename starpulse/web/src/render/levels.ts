@@ -1,10 +1,23 @@
 // The page's level stack: Board, then a Board state's lifecycle system, then one
-// machine (and a machine's child). Pure: which machines open where, the path to
-// any of them, and where an old URL lands.
-import type { Snapshot } from "../api";
+// machine (and a machine's child), or a phase's skills and then one skill's steps.
+// Pure: which machines open where, the path to any of them, and where an old URL lands.
+import type { BoardPlace, Machine, Snapshot } from "../api";
 
-export type Level = { kind: "board" } | { kind: "state"; id: string } | { kind: "machine"; flow: string };
+/** `phase` is the skills of one phase of the In Progress machine; a `machine` under it is that skill's steps as suns, and any other one the ledger. */
+export type Level =
+  { kind: "board" } | { kind: "state"; id: string } | { kind: "phase"; id: string } | { kind: "machine"; flow: string };
 export type Path = Level[];
+type Links = NonNullable<Machine["submachines"]>;
+/** Whether a link opens a skill that runs beside its state: the state's own machine names the exits that end it. */
+const isSkill = (link: Links[number]) => !Object.keys(link.exits ?? {}).length;
+
+/** The links of a phase machine, with the skills a phase's own machine opens added at that phase. */
+export const phaseLinks = (links: Links, linksOf: (machine: string) => Links): Links =>
+  links.flatMap((link) =>
+    isSkill(link)
+      ? [link]
+      : [link, ...linksOf(link.machine).flatMap((under) => (isSkill(under) ? [{ ...under, state: link.state }] : []))],
+  );
 /** A machine that opens under one state of another machine. */
 export interface Child {
   state: string;
@@ -24,15 +37,26 @@ export interface Tree {
   chains?: Record<string, string[]>;
   /** The Board state whose first machine is the one the server derives the rest from (the In Progress machine), if the snapshot names one. */
   ipState?: string;
+  /** The skills beside each phase of the In Progress machine, by the phase; a phase with none is left out. */
+  skills?: Record<string, string[]>;
+  /** The display names of the phases, and of the skills once their screen's layout is read. */
+  names?: Record<string, string>;
 }
 export const BOARD: Path = [{ kind: "board" }];
+
+/** A sun's name, whole: its layout breaks it into lines, ahead of the count's. */
+export const sunName = (sun: Pick<BoardPlace, "lines">) =>
+  sun.lines
+    .filter((l) => !l.sub)
+    .map((l) => l.text)
+    .join(" ");
 
 /**
  * Which machines open where, from a Board snapshot. The Board's sub-flows open
  * under their states; every other lifecycle machine is a skill a delivery
  * session runs, so it joins the state of the Board's first sub-flow.
  */
-export function tree(snap: Pick<Snapshot, "graphs" | "flows">): Tree {
+export function tree(snap: Pick<Snapshot, "graphs" | "flows" | "suns">): Tree {
   const board = snap.flows.find((f) => f.name === "board")?.machine;
   const t: Tree = { states: board?.states.map((s) => s.id) ?? [], subs: {}, children: {}, sources: {} };
   for (const f of snap.flows) if (f.machine.source) t.sources![f.name] = f.machine.source;
@@ -52,6 +76,14 @@ export function tree(snap: Pick<Snapshot, "graphs" | "flows">): Tree {
   if (primary && ip && t.subs[primary]?.[0] === ip) {
     t.ipState = primary;
     t.chains = Object.fromEntries(snap.flows.flatMap((f) => (f.parent && f.chain ? [[f.name, f.chain]] : [])));
+    const machineOf = (name: string) => snap.flows.find((f) => f.name === name)?.machine;
+    t.skills = {};
+    for (const link of phaseLinks(machineOf(ip)?.submachines ?? [], (name) => machineOf(name)?.submachines ?? []))
+      if (isSkill(link)) (t.skills[link.state] ??= []).push(link.machine);
+    t.names = Object.fromEntries([
+      ...machineOf(ip)!.states.map((s) => [s.id, s.name]),
+      ...Object.values(snap.suns?.skills ?? {}).flatMap(([layout]) => layout.states.map((q) => [q.id, sunName(q)])),
+    ]);
   }
   if (primary) for (const g of snap.graphs) if (g !== "board" && g !== "runs" && !inner.has(g)) t.subs[primary].push(g);
   return t;
@@ -64,6 +96,19 @@ export const taskKicker = (flow: string, state: string, source?: string): string
 /** The Board state a path runs under, which scopes the tasks a machine level shows; undefined above any state. */
 export const hostOf = (path: Path): string | undefined =>
   path.find((l): l is Extract<Level, { kind: "state" }> => l.kind === "state")?.id;
+
+/** The phase whose skills a path runs through; undefined on every level outside a phase's screens. */
+export const phaseOf = (path: Path): string | undefined =>
+  path.find((l): l is Extract<Level, { kind: "phase" }> => l.kind === "phase")?.id;
+
+/** The level a click on the sun `id` opens from the last level of `path`; null for a sun that opens none: No Skill, a step, a phase with no skills. */
+export function opens(t: Tree, path: Path, id: string): Level | null {
+  const last = path[path.length - 1];
+  if (last.kind === "board") return { kind: "state", id };
+  if (last.kind === "state") return last.id === t.ipState && t.skills?.[id] ? { kind: "phase", id } : null;
+  if (last.kind === "phase") return t.skills?.[last.id]?.includes(id) ? { kind: "machine", flow: id } : null;
+  return null;
+}
 
 /**
  * The path down to a machine, or null when no level holds it. A flow several Board states open is one level
@@ -107,12 +152,13 @@ export const topFlow = (subs: Record<string, string[]>, path: Path): string | nu
   return last?.kind === "machine" ? last.flow : last ? topOf(subs, last) : null;
 };
 
-const same = (a: Path | null, b: Path) => JSON.stringify(a) === JSON.stringify(b);
+const same = <T extends Path | Level>(a: T | null, b: T) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Whether every level of a path still exists; a cached path can outlive a machine or a Board state. */
 function valid(t: Tree, path: Path): boolean {
   if (path[0]?.kind !== "board") return false;
   const last = path[path.length - 1];
+  if (phaseOf(path)) return path.every((l, i) => !i || same(opens(t, path.slice(0, i), levelKey(l)), l));
   if (last.kind === "machine") return same(pathTo(t, last.flow, hostOf(path)), path);
   if (last.kind === "state") return path.length === 2 && t.states.includes(last.id);
   return false;
@@ -141,9 +187,10 @@ export function startPath(
   return cached && valid(t, cached) ? cached : BOARD;
 }
 
-/** A level's name as the navigator and the cache key show it. */
-export const levelKey = (l: Level) => (l.kind === "board" ? "board" : l.kind === "state" ? l.id : l.flow);
-export const pathKey = (p: Path) => p.map(levelKey).join("/");
+/** A level's name as the navigator shows it. */
+export const levelKey = (l: Level) => (l.kind === "board" ? "board" : l.kind === "machine" ? l.flow : l.id);
+/** One name for each path. A phase's skills are marked, since the machine of the same name opens a ledger under the same state. */
+export const pathKey = (p: Path) => p.map((l) => (l.kind === "phase" ? `${l.id}:skills` : levelKey(l))).join("/");
 
 /** What a task dot's colour and glow say on its tooltip: its model class, and whether it has activity now. */
 export const taskTraits = (model: string | undefined, live: boolean): string =>

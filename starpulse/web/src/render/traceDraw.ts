@@ -6,9 +6,11 @@ import { EXT, MUTED, OFF, TRACE, rgba, tierColor, type Drawing, type DrawCtx, ty
 import type { Level } from "./levels";
 import { BOARD_COLOR, bez, curveOf, stateR, textW, type Pt, type Scene } from "./scene";
 import type { Sky } from "./sky";
-import { HOVER_RING } from "./transit";
 import type { Target } from "../features/level/search";
 import { draws, layout as traceLayout, type Lit, type Place, type Run, type Subject } from "../features/level/trace";
+
+/** The ring drawn round a hovered or pinned task, in screen px. */
+const HOVER_RING = { r: 9, w: 1.6 };
 
 /** What the renderer owns and the trace's drawing reads as it draws; each is read when a frame draws, so the renderer's own state is never copied. */
 export interface TraceIO {
@@ -138,7 +140,7 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
     if (!t || !S || !sc || !io.pinnable(t.subject) || sc.tasks.some((k) => k.id === t.subject.id && k.lensStates))
       return;
     const body = bodyOf(t.subject),
-      mode = io.level().kind as Mode,
+      mode = (sc.suns ? "state" : io.level().kind) as Mode, // no Board path runs through a level of suns below the Board: the dot alone is ringed
       board = mode === "board",
       run = io.runFor(t.subject);
     if (typeof run !== "string" && (board ? sc.bEdges.length : mode === "state" ? sc.sun : sc.mEdges.length)) {

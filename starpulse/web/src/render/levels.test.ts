@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BOARD,
   hostOf,
+  opens,
   pathKey,
   pathTo,
   startPath,
@@ -13,6 +14,8 @@ import {
   type Level,
   type Path,
 } from "./levels";
+import { crumbs } from "../features/level/Crumb";
+import { backStep } from "../shared/nav";
 import { held } from "../tests/ledgerOf";
 import type { Machine, Snapshot } from "../api";
 
@@ -262,6 +265,95 @@ describe("machines entered from the top, each a level of its own", () => {
     expect(startPath("/starpulse-demo/pr-1/starpulse.html", "", null, D, { open: "scan" })).toEqual(
       down("audit", "scan"),
     );
+  });
+});
+
+describe("the screens of a phase's skills and of a skill's steps", () => {
+  const link = (state: string, name: string, exits = {}) => ({ state, machine: name, exits, parent: "", when: "" });
+  const flow = (name: string, ids: string[], links: ReturnType<typeof link>[] = [], parent?: string | null) => ({
+    name,
+    agents: [],
+    machine: machine(ids, links),
+    ...(parent !== undefined && { parent }),
+  });
+  const snap = {
+    graphs: ["board", "in-progress", "build", "ui-design", "doc-audit"],
+    flows: [
+      flow("board", ["ready", "in_progress"], [link("in_progress", "in-progress", { recorded: "REVIEW" })]),
+      flow("in-progress", ["build", "qa"], [link("build", "build", { done: "QA" }), link("build", "doc-audit")], null),
+      flow("build", ["discovery"], [link("discovery", "ui-design")]),
+      flow("ui-design", ["start"]),
+      flow("doc-audit", ["start", "reading"]),
+    ],
+    dags: [],
+    settled: {},
+    error: null,
+    now: 0,
+    suns: {
+      skills: {
+        build: [
+          {
+            states: [
+              { id: "no-skill", lines: [{ text: "No Skill", sub: false }] },
+              {
+                id: "doc-audit",
+                lines: [
+                  { text: "Doc", sub: false },
+                  { text: "Audit", sub: false },
+                  { text: "9999", sub: true },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      steps: {},
+    },
+  } as unknown as Snapshot;
+  const P = tree(snap),
+    BUILD: Path = [...IN_PROGRESS, { kind: "phase", id: "build" }],
+    AUDIT: Path = [...BUILD, { kind: "machine", flow: "doc-audit" }];
+  /** The path a click on each sun in turn opens from the Board. */
+  const clicked = (...suns: string[]) =>
+    suns.reduce<Path>((path, sun) => {
+      const next = opens(P, path, sun);
+      return next ? [...path, next] : path;
+    }, BOARD);
+
+  it("open one below the other, from the Board down to the steps, and a step opens nothing", () => {
+    expect(clicked("in_progress", "build")).toEqual(BUILD);
+    expect(clicked("in_progress", "build", "doc-audit")).toEqual(AUDIT);
+    expect(clicked("in_progress", "build", "ui-design").at(-1)).toEqual({ kind: "machine", flow: "ui-design" });
+    expect(clicked("in_progress", "build", "doc-audit", "reading")).toEqual(AUDIT);
+  });
+
+  it("have a key apart from the ledger of the phase's own machine, which the navigator opens under the same state", () => {
+    const ledger: Path = [...IN_PROGRESS, { kind: "machine", flow: "build" }];
+    expect(pathKey(BUILD)).not.toBe(pathKey(ledger));
+    expect(pathKey(AUDIT)).not.toBe(pathKey([...ledger, { kind: "machine", flow: "doc-audit" }]));
+  });
+
+  it("are named in the trail, each name the way back to its own screen", () => {
+    expect(crumbs(AUDIT, [{ id: "in_progress", name: "In Progress", count: 1 }], P.names)).toEqual([
+      { label: "Board", path: BOARD },
+      { label: "In Progress", path: IN_PROGRESS },
+      { label: "build", path: BUILD },
+      { label: "Doc Audit", path: AUDIT },
+    ]);
+  });
+
+  it("step back one screen at a time on Escape and right-click, once no panel is open and no zoom is held", () => {
+    const back = (path: Path) => backStep({ panel: false, focus: null, scrolled: false, depth: path.length });
+    expect([AUDIT, BUILD, IN_PROGRESS, BOARD].map(back)).toEqual(["up", "up", "up", null]);
+    expect(backStep({ panel: true, focus: null, scrolled: false, depth: AUDIT.length })).toBe("panel");
+  });
+
+  it("reopen on a reload, and fall back to the Board once the skill is gone or the path skips a screen", () => {
+    expect(startPath("/", "", AUDIT, P)).toEqual(AUDIT);
+    expect(startPath("/", "", BUILD, P)).toEqual(BUILD);
+    expect(startPath("/", "", [...BUILD, { kind: "machine", flow: "retired" }], P)).toEqual(BOARD);
+    expect(startPath("/", "", [...BOARD, { kind: "phase", id: "build" }], P)).toEqual(BOARD);
+    expect(startPath("/", "", [...IN_PROGRESS, { kind: "phase", id: "qa" }], P)).toEqual(BOARD);
   });
 });
 

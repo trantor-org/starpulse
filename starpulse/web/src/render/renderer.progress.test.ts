@@ -2,6 +2,7 @@
 // The Board's working state opens as the In Progress level: every path into it (a click, the address, the tab's last level) draws the phases as suns and asks for the level's model once.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Machine, RawTask, Snapshot } from "../api";
+import { ADMIN_DEFAULTS, type AdminPrefs } from "../features/admin/adminPrefs";
 import { HudStore } from "./hud";
 import { BOARD } from "./levels";
 import { orbiterLook } from "./boardDraw";
@@ -10,6 +11,7 @@ import type { Renderer } from "./rendererTypes";
 const push = vi.hoisted(() => ({
   handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void },
   wantProgress: null as unknown as () => void,
+  wantSuns: null as unknown as (machine: string) => void,
 }));
 
 vi.mock("../api/stream", async (original) => ({
@@ -23,6 +25,7 @@ vi.mock("../api/stream", async (original) => ({
       view: vi.fn(),
       whole: vi.fn(),
       wantProgress: push.wantProgress,
+      wantSuns: push.wantSuns,
       wantTrace: vi.fn(),
     };
   },
@@ -59,7 +62,6 @@ const PROGRESS = {
       zoom: 1.3,
       states: [place("build", "Build", 250, 320), place("qa", "QA", 750, 320)],
       paths: [{ source: "build", target: "qa", bends: [at(250, 320), at(500, 300), at(750, 320)] }],
-      branches: [],
       edges: [
         {
           side: "entry",
@@ -125,7 +127,10 @@ function stubContext(cv: HTMLCanvasElement) {
           recording && path.forEach((args) => drawn.push({ call: "arc", args, stroke: String(store.strokeStyle) }));
       if (recording && ["lineTo", "bezierCurveTo", "quadraticCurveTo"].includes(p))
         return (...args: number[]) => void drawn.push({ call: p, args, stroke: String(store.strokeStyle) });
-      if (p === "measureText") return (s: string) => ({ width: String(s).length * 6 });
+      if (p === "measureText")
+        return (s: string) => ({
+          width: String(s).length * 0.55 * Number(/([\d.]+)px/.exec(String(store.font))?.[1] ?? 11),
+        });
       return () => {};
     },
     set: (_, p: string, v) => ((store[p] = v), true),
@@ -163,6 +168,7 @@ describe("the In Progress level", () => {
     vi.useFakeTimers();
     push.handlers = null;
     push.wantProgress = vi.fn();
+    push.wantSuns = vi.fn();
     document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 200 });
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 800 });
@@ -181,12 +187,13 @@ describe("the In Progress level", () => {
     history.replaceState(null, "", "/");
   });
 
-  async function open(board: Snapshot, beforeSnapshot?: (r: Renderer) => void) {
+  async function open(board: Snapshot, beforeSnapshot?: (r: Renderer) => void, prefs?: () => AdminPrefs) {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     stubContext(cv);
     const hud = new HudStore();
-    const r = renderer(cv, hud, { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
+    const boxes = { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! };
+    const r = renderer(cv, hud, boxes, prefs);
     beforeSnapshot?.(r);
     r.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -231,6 +238,28 @@ describe("the In Progress level", () => {
     r.stop();
   });
 
+  it("makes room for its names when the page's text size arrives after the level is drawn", async () => {
+    let scale = ADMIN_DEFAULTS.scale;
+    const board = snap("in_progress:build"),
+      layout = structuredClone(PROGRESS.layout);
+    layout[0].states[1].R = 140;
+    layout[0].edges.push({ ...layout[0].edges[0], side: "exit", name: "Needs Attention", phase: "qa" });
+    Object.assign(board, { progress: { ...PROGRESS, layout } });
+    const { r } = await open(board, undefined, () => ({ ...ADMIN_DEFAULTS, scale }));
+    r.go(IN_PROGRESS);
+    await vi.advanceTimersByTimeAsync(1500);
+    const right = () => probe().states.find((s) => s.id === "qa")!.x,
+      before = right();
+    scale = 150;
+    r.refresh(); // what the page calls when a setting changes
+    await vi.advanceTimersByTimeAsync(100);
+    const after = right();
+    expect(after).toBeLessThan(before);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(right()).toBe(after); // taken at once: a second of easing frames would hold back the sidebar beside it
+    r.stop();
+  });
+
   it("opens every other level as before", async () => {
     const { r, hud } = await open(snap("in_progress"));
     r.go(REVIEW);
@@ -254,13 +283,81 @@ describe("the In Progress level", () => {
     r.stop();
   });
 
+  describe("the screens below it", () => {
+    const BUILD = [...IN_PROGRESS, { kind: "phase", id: "build" } as const],
+      AUDIT = [...BUILD, { kind: "machine", flow: "doc-audit" } as const];
+    const screen = (...states: ReturnType<typeof place>[]) => [{ ...PROGRESS.layout[0], states, paths: [], edges: [] }];
+    /** The Board of `snap` whose build phase links the doc-audit skill, which TASK-1 runs, with both screens read. */
+    const board = (): Snapshot => {
+      const sky = snap("in_progress:build") as Snapshot,
+        [top, phases] = sky.flows;
+      Object.assign(top.agents[0], {
+        skill: { name: "doc-audit" },
+        stored: { phase: "build", substate: "reading" },
+      });
+      phases.machine.submachines = [{ state: "build", machine: "doc-audit", exits: {}, when: "" }] as never;
+      return {
+        ...sky,
+        flows: [top, phases, { name: "doc-audit", agents: [], machine: machine(["start", "reading"]) }] as never,
+        suns: {
+          skills: { build: screen(place("no-skill", "No Skill", 250, 320), place("doc-audit", "Doc Audit", 750, 320)) },
+          steps: { "doc-audit": screen(place("start", "Start", 250, 320), place("reading", "Reading", 750, 320)) },
+        } as never,
+      };
+    };
+    const cv = () => document.getElementById("c") as HTMLCanvasElement;
+    /** A click on the sun `id`, then the frames of the fly into what it opens. */
+    async function click(id: string) {
+      const sun = probe().states.find((s) => s.id === id)!,
+        at = { clientX: sun.x + cv().getBoundingClientRect().left, clientY: sun.y, bubbles: true, button: 0 };
+      cv().dispatchEvent(new MouseEvent("mousemove", at));
+      await vi.advanceTimersByTimeAsync(100); // a click lands on what the last frame found under the pointer
+      for (const type of ["mousedown", "mouseup"]) cv().dispatchEvent(new MouseEvent(type, at));
+      await vi.advanceTimersByTimeAsync(1500);
+    }
+
+    it("opens Build from its sun and a skill's steps from the skill's, with the task on the sun it runs, and nothing from No Skill", async () => {
+      const { r, hud } = await open(board());
+      r.go(IN_PROGRESS);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(push.wantSuns).toHaveBeenCalledWith("in-progress"); // Build opens with its suns already asked for
+
+      await click("build");
+      expect(hud.get().path).toEqual(BUILD);
+      expect(dots()).toEqual([["TASK-1", "doc-audit", true]]);
+
+      await click("no-skill");
+      expect(hud.get().path).toEqual(BUILD);
+
+      await click("doc-audit");
+      expect(hud.get().path).toEqual(AUDIT);
+      expect(push.wantSuns).toHaveBeenCalledWith("doc-audit");
+      expect(dots()).toEqual([["TASK-1", "reading", true]]);
+      expect(location.search).not.toContain("open=");
+      r.stop();
+    });
+
+    it.each([
+      ["Escape", () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))],
+      ["right-click", () => cv().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))],
+    ])("goes back one screen at a time on %s", async (_, press) => {
+      localStorage.setItem("fv.path", JSON.stringify(AUDIT));
+      const { r, hud } = await open(board());
+      expect(hud.get().path).toEqual(AUDIT);
+      for (const above of [BUILD, IN_PROGRESS, BOARD]) {
+        press();
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(hud.get().path).toEqual(above);
+      }
+      r.stop();
+    });
+  });
+
   describe("the qa sun's lenses", () => {
     const LENSES = ["ux", "ui", "code", "simplify", "contract"];
     const qa = (id: string, round: number, lenses: Record<string, string>) => ({
       id,
       phase: "qa",
-      branch: null,
-      station: null,
       round,
       lenses,
     });

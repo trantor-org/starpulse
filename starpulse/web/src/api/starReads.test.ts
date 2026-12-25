@@ -160,7 +160,7 @@ describe("the In Progress level", () => {
   const card = (id: string, phase: string | null, over: object = {}) =>
     ({ id, state: "in_progress", stored: { phase, substate: "triage" }, ...over }) as unknown as RawTask;
 
-  it("places each working Task in its phase and side machine, and counts the rounds and lenses of one in qa", async () => {
+  it("places each working Task in its phase, and counts the rounds and lenses of one in qa", async () => {
     const { ask, asked } = fake();
     const machines = kanbanReads(ask);
     await machines.every();
@@ -177,8 +177,8 @@ describe("the In Progress level", () => {
 
     expect(model.lenses).toEqual(["ux"]);
     expect(model.tasks).toEqual([
-      { id: "PROJ-1", phase: "qa", branch: null, station: null, round: 2, lenses: { ux: "queued" } },
-      { id: "PROJ-2", phase: "build", branch: "mitigate", station: "triage", round: null, lenses: null },
+      { id: "PROJ-1", phase: "qa", round: 2, lenses: { ux: "queued" } },
+      { id: "PROJ-2", phase: "build", round: null, lenses: null },
     ]);
     expect(asked.filter((url) => url.startsWith("/api/tasks/"))).toEqual(["/api/tasks/PROJ-1/rows"]);
   });

@@ -14,8 +14,10 @@ import { animating, frameLoop, framePace, runsOnly, STALL_MS, type Motion } from
 import {
   BOARD,
   hostOf,
+  opens,
   pathKey,
   pathTo,
+  phaseOf,
   startPath,
   taskKicker,
   taskTraits,
@@ -46,7 +48,7 @@ import {
 import { SIM_PERIOD } from "./mockSky";
 import { Moves, PULSE, TRAVEL, merge, type Move, type Sky } from "./sky";
 import { stillLayer } from "./stillLayer";
-import { branchLines, drawBranches, offLine, placeBranches, resyncBranches } from "./transit";
+import { drawTails, placeDots, resyncDots } from "./transit";
 import { openStream, type BoardView } from "../api/stream";
 import { sizes } from "./grow";
 import {
@@ -129,12 +131,22 @@ export function renderer(
   let heldGo: Path | null = null;
   /** The In Progress level is read when it opens, not with the Star Map's first read: asked for once a path ends on the Board's working state. */
   let progressAsked = false;
+  /** The machines whose skill and step screens a level asked for: the phase machine from the In Progress level down, so Build and Deliver open with their suns read, and the skill a path ends on. */
+  const sunsAsked = new Set<string>();
   function askLevel(p: Path) {
     const last = p[p.length - 1],
-      working = latest?.roles.working;
-    if (last?.kind !== "state" || last.id !== working) return;
-    progressAsked = true;
-    stream?.wantProgress();
+      working = latest?.roles.working,
+      phases = latest?.tree.subs[working ?? ""]?.[0],
+      below = !!phaseOf(p);
+    if (last?.kind === "state" && last.id === working) {
+      progressAsked = true;
+      stream?.wantProgress();
+    } else if (!below) return;
+    for (const machine of [phases, below && last.kind === "machine" ? last.flow : undefined])
+      if (machine) {
+        sunsAsked.add(machine);
+        stream?.wantSuns(machine);
+      }
   }
   /** The machines whose whole rows a ledger or a search asked for (`-`: every one's): the first read holds the open Tasks' alone. */
   const rowsAsked = new Set<string>();
@@ -175,7 +187,7 @@ export function renderer(
     anim: ((now: number) => void) | null = null;
   let drag: { fixed: boolean; x: number; y: number; vx: number; vy: number; moved: boolean } | null = null;
   // ZS: zoom beyond the fit size; K: absolute zoom. Text, pulses and dashes divide by these so they never balloon.
-  const grown = sizes();
+  let grown = sizes();
   /** The server's clock less the page's, from its health: null until it has said. */
   let skew: number | null = null;
   let T = Date.now() / 1000,
@@ -188,7 +200,7 @@ export function renderer(
     stopped = false,
     saveT = 0,
     tick = 0;
-  /** The snapshot after a resync is still to come; then the next frame places the branches and dots as they stand, not from where they last drew. */
+  /** The snapshot after a resync is still to come; then the next frame places the dots as they stand, not from where they last drew. */
   let resynced = false,
     replace = false;
   // a snapshot or delta behind another view skips the Star Map layout nothing draws, and lays it out when the map is shown or asked for
@@ -321,6 +333,7 @@ export function renderer(
         H,
         T,
         host: hostOf(path),
+        phase: phaseOf(path),
         ease: sized,
         scale: laidScale,
         measure: nameWidth,
@@ -340,7 +353,7 @@ export function renderer(
     }
     // the machine across a level's top is laid out in screen pixels: it is drawn at 1:1 from the fit box's left edge and never zooms or pans
     fit = scene.top ? { k: 1, x: 0, y: 0 } : fitScene();
-    if (scene.sun || scene.progress) edgePaths(scene, { k: fit.k, x: fit.x }, FW, stateName);
+    if (scene.sun || scene.suns) edgePaths(scene, { k: fit.k, x: fit.x }, FW, stateName);
     if (scene.top) view = fit;
     else if (keepView)
       view = refitView(view, was, fit); // a view at the old fit follows the new one, so the sky zooms out smoothly as a state grows
@@ -397,6 +410,7 @@ export function renderer(
       came = next.length === path.length - 1 ? path[path.length - 1] : null;
     path = next;
     keep("fv.path", path);
+    replace = true; // the dots of one level stand where the next puts them, none gliding over from the last one's places
     pin = null;
     lpin = null;
     pickedRow = glow = null;
@@ -422,10 +436,11 @@ export function renderer(
   }
   const zoomedOut = () => view.k <= fit.k * 1.02;
   const push = (l: Level, fx: number, fy: number) => go([...path, l], fx, fy);
-  /** The address that reproduces this level: the machine on top when it is not the state's own, and the row picked out on it. */
+  /** The address that reproduces this level: the machine on top when it is not the state's own, and the row picked out on it. A skill's steps name
+   *  none, since `open=` opens that machine's ledger. */
   function syncUrl() {
     if (!S) return;
-    const open = path[path.length - 1].kind === "machine" ? topFlow(S.tree.subs, path) : null;
+    const open = path[path.length - 1].kind === "machine" && !phaseOf(path) ? topFlow(S.tree.subs, path) : null;
     replaceSearch(location, levelSearch(location.search, { open, focus: pickedRow }), (url) =>
       history.replaceState(null, "", url),
     );
@@ -523,12 +538,12 @@ export function renderer(
     if (e.key === "Escape" || e.key === "Backspace") back();
     if (e.key === "0" && scene) flyToFit();
   };
-  /** The next snapshot is read as a page load: the moves and the branches place everyone where it puts them, replaying nothing missed. */
+  /** The next snapshot is read as a page load: the moves and the glides place everyone where it puts them, replaying nothing missed. */
   const resync = () => {
     moves.resync();
     resynced = true;
   };
-  /** The moves and the branches place everyone where the sky now puts them: a frame that comes back after a long gap replays nothing it banked. */
+  /** The moves and the glides place everyone where the sky now puts them: a frame that comes back after a long gap replays nothing it banked. */
   const placeAsStands = () => {
     replace = true;
     moves.resync();
@@ -629,7 +644,7 @@ export function renderer(
   // ---- motion: every orbiting body is placed from the clock each frame ----
   function update(t: number) {
     const sc = scene!,
-      board = level().kind === "board" || !!sc.progress;
+      board = level().kind === "board" || !!sc.suns;
     for (const l of [...sc.entries, ...sc.exits]) l.busy = false; // a path glows while a task travels it
     hotEdge = new Set(
       EVENTS()
@@ -647,29 +662,21 @@ export function renderer(
       k.gone = false;
       k.via = null;
       k.hop = undefined;
-      if (level().kind === "state" && !sc.progress && !k.today) stateHop(k, t);
+      if (level().kind === "state" && !sc.suns && !k.today) stateHop(k, t);
     }
-    // the phase machines keep off every hangar's name and orbiters, drawn or not, so a DAG starting never moves a machine
-    const orb = 7 / fit.k;
-    if (board)
-      sc.hangars = (ties()?.pivots ?? []).flatMap((h) => [
-        { of: `hangar:${h.state}`, x0: h.box[0], y0: h.box[1], x1: h.box[2], y1: h.box[3] },
-        ...h.orbs.map((o) => ({ of: `hangar:${o.dag}`, x0: o.x - orb, y0: o.y - orb, x1: o.x + orb, y1: o.y + orb })),
-      ]);
-    // the branches and the glides between suns run on the Board and the In Progress level: one shown again after it drew no frame stands as the sky now puts it
-    if (board && replace) resyncBranches();
+    // the glides between suns run on the Board and every level of suns below it: one shown again after it drew no frame stands as the sky now puts it
+    if (board && replace) resyncDots();
     replace = !board;
-    if (shown) gliding = board && placeBranches(sc, performance.now() / 1000);
-    else for (const k of sc.tasks) if (k.h) k.alpha = 0; // a phase task rides its branch, so it waits unseen for it
+    gliding = board && placeDots(sc, performance.now() / 1000);
     liveTasks = new Set(
       EVENTS()
         .filter((e) => e.task && e.at <= T && T - e.at < TRAVEL)
         .map((e) => e.task!),
     );
   }
-  /** A branch is still growing, retracting or gliding a dot, so the next frame is needed. */
+  /** A dot is still gliding between two suns, so the next frame is needed. */
   let gliding = false;
-  /** Frames that drew a level, counted to 2: the first, the page's first paint, leaves out the branches and DAG hangars; the second adds them. */
+  /** Frames that drew a level, counted to 2: the first, the page's first paint, leaves out the DAG hangars; the second adds them. */
   let shown = 0;
 
   // where an orbiting task was at page time tt
@@ -818,8 +825,7 @@ export function renderer(
   }
   // ---- the back-trace: the path a hovered or pinned task took through this level's machine ----
   const pinnable = (s: Subject) =>
-    !scene?.top &&
-    (s.kind === "task" ? level().kind === "board" || level().kind === "state" : level().kind === "machine");
+    !scene?.top && (s.kind === "task" ? level().kind !== "machine" || !!scene?.suns : level().kind === "machine");
   const goalOf = (m?: Machine) => m?.states.find((x) => x.final)?.name ?? "its end";
   /** The steps a task took on a machine and how many it has taken, as the sky's rows of that machine hold them. */
   function stepsOn(task: string, machine: string) {
@@ -891,8 +897,8 @@ export function renderer(
         );
       }
       case "galaxy":
-        if (scene!.progress)
-          return `<div class="k">phase of the working state</div><div class="n">${esc(h.o.name)}</div>${counted(h.o.n, "task")}`;
+        if (scene!.suns)
+          return `${level().kind === "state" ? '<div class="k">phase of the working state</div>' : ""}<div class="n">${esc(h.o.name)}</div>${counted(h.o.n, "task")}`;
         return `<div class="k">Board state · click to open</div><div class="n">${esc(h.o.name)}</div>${h.o.n} tasks${h.o.today === undefined ? "" : ` · ${h.o.today} today`}${h.o.subs.length ? ` · ${counted(h.o.subs.length, "lifecycle machine")} inside` : ""}`;
       case "sun":
         return `<div class="k">Board state</div><div class="n">${esc(h.o.name)}</div>${h.o.n} tasks${h.o.today === undefined ? "" : ` · ${h.o.today} today`}`;
@@ -925,8 +931,8 @@ export function renderer(
       case "tie":
         return tieTip(h.o, { sky, stateName, last: (d) => lastRunText(finished(d.finishedAt), T, prefs().clock) });
       case "bedge":
-        if (scene!.progress && !h.o.events.length)
-          return `<div class="k">phase flow</div><div class="n">${esc(scene!.galaxies[h.o.source]?.name ?? h.o.source)} → ${esc(scene!.galaxies[h.o.target]?.name ?? h.o.target)}</div>`;
+        if (scene!.suns && !h.o.events.length)
+          return `${level().kind === "state" ? '<div class="k">phase flow</div>' : ""}<div class="n">${esc(scene!.galaxies[h.o.source]?.name ?? h.o.source)} → ${esc(scene!.galaxies[h.o.target]?.name ?? h.o.target)}</div>`;
         return `<div class="k">Board transition${h.o.events.length > 1 ? `s (${h.o.events.length})` : ""} · ${esc(h.o.source)} → ${esc(h.o.target)}</div><div class="n">${h.o.events.map(esc).join("<br>")}</div>${h.o.writers.length ? h.o.writers.map(writerLine).join("<br>") : '<span class="k">no writer declared</span>'}`;
     }
   }
@@ -1028,7 +1034,10 @@ export function renderer(
     trailPanel = h.kind === "ltask" || h.kind === "mtask" ? h : null;
     if (h.kind === "ltask") return openLedgerTask(h.o);
     pinLedger(null);
-    if (h.kind === "galaxy") return scene!.progress ? closePanel() : push({ kind: "state", id: h.o.id }, fx, fy);
+    if (h.kind === "galaxy") {
+      const to = opens(sky.tree, path, h.o.id);
+      return to ? push(to, fx, fy) : void closePanel();
+    }
     const at = subjectOf(h);
     if (at && pinnable(at)) pin = at;
     if (h.kind === "task") {
@@ -1190,7 +1199,7 @@ export function renderer(
     if (level().kind === "board")
       still.draw([k, x, y, dpr, cv.width, cv.height, ...boardDrawing.stillKey()], paintStill);
     else boardDrawing.drawStill();
-    drawBranches(dc, pen, scene!, mouse ? { x: (mouse.ox - view.x) / view.k, y: (mouse.oy - view.y) / view.k } : null);
+    drawTails(dc, scene!);
     boardDrawing.drawTies();
     boardDrawing.drawStateLinks();
     boardDrawing.drawSun();
@@ -1215,7 +1224,9 @@ export function renderer(
     }
     last = now;
     T = Date.now() / 1000;
-    if (scene && (grown.growing() || (scene.top && laidScale !== prefs().scale))) layout(true); // a state easing to a new size moves its neighbours, paths and the fit with it, frame by frame
+    const resized = laidScale !== prefs().scale;
+    if (resized) grown = sizes(); // a level holds room for text of the page's size: a new one is taken at once, with nothing eased from the old
+    if (scene && (resized || grown.growing())) layout(true); // a state easing to a new size moves its neighbours, paths and the fit with it, frame by frame
     if (scene?.top && (overRows() || !!lpin) !== rowsHeld) {
       rowsHeld = !rowsHeld;
       layout(true); // the order holds from the row the pointer entered, or while a path is pinned, and is released to the newest-first order after
@@ -1359,7 +1370,7 @@ export function renderer(
         opens,
         ...toScreen(view, p),
       });
-    const board = l.kind === "board" || !!sc.progress;
+    const board = l.kind === "board" || !!sc.suns;
     const targets = board
       ? [
           ...Object.values(sc.galaxies).map((g) => at(g.id, g)),
@@ -1400,8 +1411,6 @@ export function renderer(
       fit: fit.k,
       states,
       edges,
-      branches: board ? branchLines().map((b) => ({ ...b, pts: b.pts.map((p) => toScreen(view, p)) })) : [],
-      off: board ? offLine(sc, 2) : [],
       tasks: sc.tasks.filter((t) => !t.gone).map((t) => ({ id: t.id, moving: t.moving, ...toScreen(view, t) })),
     };
   };
@@ -1432,6 +1441,7 @@ export function renderer(
         stream.wantJobs();
         if (progressAsked) stream.wantProgress();
         rowsAsked.forEach((machine) => stream!.wantRows(machine));
+        sunsAsked.forEach((machine) => stream!.wantSuns(machine));
       });
     },
     stop() {
@@ -1496,6 +1506,7 @@ export function renderer(
       publishLater.cancel();
       write(compose());
       heartbeat();
+      if (laidScale !== prefs().scale) loop.wake(); // the next frame lays the level out for the new text size
     },
     wantRows: () => askRows("-"),
     selectTask(id) {

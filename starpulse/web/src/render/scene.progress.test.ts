@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+// the skill and step screens as the server lays them out, at the 16:9 canvas shape
+import suns from "./fixtures/sun-layouts.json";
+import { BOARD, opens, type Level, type Path } from "./levels";
 import { build, edgePaths } from "./scene";
 import { fitLevel } from "./zoom";
 import { merge, Moves } from "./sky";
@@ -42,7 +45,6 @@ const layout: ProgressLayout = {
     path("qa", "deliver", at(500, 200), at(800, 340)),
     path("review_fix", "deliver", at(700, 520), at(800, 340)),
   ],
-  branches: [{ machine: "ui-design", phase: "build", stations: [at(200, 400), at(230, 420), at(260, 430)] }],
   edges: [
     { side: "entry", state: "ready", name: "Ready", phase: "build", bends: [at(0, 340), at(80, 340), at(160, 340)] },
     {
@@ -64,6 +66,12 @@ const task = (id: string, phase: string | null, skill?: string, substate?: strin
   stored: { phase, substate: substate ?? null },
   skill: skill ? { name: skill } : null,
 });
+/** The skills beside each phase; ui-design hangs off the phase's own machine, as the repository declares it. */
+const SKILLS = {
+  build: ["skill-authoring", "doc-audit", "doc-realignment", "dependency-update-review", "infra-audit", "mitigate"],
+  deliver: ["cr-triage"],
+};
+const link = (state: string, name: string, exits = {}) => ({ state, machine: name, exits, when: "", parent: "" });
 const sky = (
   tasks: ReturnType<typeof task>[],
   progress: { layout: ProgressLayout[] } | null = { layout: [layout] },
@@ -80,9 +88,32 @@ const sky = (
             { source: "in_progress", target: "review", event: "REVIEW" },
             { source: "in_progress", target: "done", event: "FINALIZE" },
           ],
+          submachines: [link("in_progress", "in-progress", { review_recorded: "REVIEW" })],
         }),
       },
-      { name: "ui-design", agents: [], machine: machine(["canvas", "mockup", "approved"]) },
+      {
+        name: "in-progress",
+        parent: null,
+        agents: [],
+        machine: machine(["build", "qa", "deliver", "review_fix"], {
+          submachines: [
+            link("build", "build", { docs_reconciled: "BUILD_DONE" }),
+            link("deliver", "deliver", { pr_ready: "DELIVER_DONE" }),
+            ...Object.entries(SKILLS).flatMap(([phase, names]) => names.map((name) => link(phase, name))),
+          ],
+        }),
+      },
+      { name: "build", agents: [], machine: machine(["discovery"], { submachines: [link("discovery", "ui-design")] }) },
+      {
+        name: "deliver",
+        agents: [],
+        machine: machine(["pr_opened"], { submachines: [link("pr_opened", "implementing-ui")] }),
+      },
+      ...["ui-design", "implementing-ui", ...Object.values(SKILLS).flat()].map((name) => ({
+        name,
+        agents: [],
+        machine: machine(["start"]),
+      })),
     ],
     dags: [],
     domains: [],
@@ -91,6 +122,7 @@ const sky = (
     now: 1000,
     roles: { working: "in_progress", lanes: ["ready", "in_progress", "review"], done: "done" },
     progress,
+    suns,
   } as unknown as Snapshot;
   const S = merge(laidOut(full)),
     moves = new Moves();
@@ -104,6 +136,109 @@ const tasks = [
   task("PROJ-4", "unheard-of"),
   task("PROJ-5", null),
 ];
+
+const hostOf = (t: { host: object }) => (t.host as { id: string }).id;
+const IN_PROGRESS: Path = [...BOARD, { kind: "state", id: "in_progress" }];
+
+describe("the Build and Deliver screens", () => {
+  const S = sky([
+    task("PROJ-1", "build"),
+    task("PROJ-2", "build", "ui-design", "start"),
+    task("PROJ-3", "build", "doc-audit", "reading"),
+    task("PROJ-4", "deliver", "implementing-ui", "start"),
+    task("PROJ-5", "deliver", "deliver", "pr_opened"), // the phase's own machine is no skill
+    task("PROJ-6", "qa"),
+  ]);
+  const screen = (id: string) => build({ ...S, W: 1920, H: 1080 }, { kind: "phase", id });
+
+  it.each([
+    [
+      "build",
+      [
+        ["no-skill", "No Skill", 1],
+        ["ui-design", "UI Design", 1],
+        ["skill-authoring", "Skill Authoring", 0],
+        ["doc-audit", "Doc Audit", 1],
+        ["doc-realignment", "Doc Realignment", 0],
+        ["dependency-update-review", "Dependency Update Review", 0],
+        ["infra-audit", "Infra Audit", 0],
+        ["mitigate", "Mitigate", 0],
+      ],
+    ],
+    [
+      "deliver",
+      [
+        ["no-skill", "No Skill", 1],
+        ["implementing-ui", "Implementing UI", 1],
+        ["cr-triage", "CR Triage", 0],
+      ],
+    ],
+  ])("opens %s from its sun as one sun a skill, No Skill first, with no line between two", (phase, expected) => {
+    expect(opens(S.S.tree, IN_PROGRESS, phase)).toEqual({ kind: "phase", id: phase });
+    const scene = screen(phase),
+      suns = Object.values(scene.galaxies);
+    expect(suns.map((g) => [g.id, g.name, g.n])).toEqual(expected);
+    // its count stands under its name, 0 included, and an empty sun has no orbit ring
+    for (const g of suns) {
+      expect(g.text.filter((l) => l.sub && l.text).map((l) => l.text)).toEqual([String(g.n)]);
+      expect(!!g.rings?.length).toBe(g.n > 0);
+    }
+    expect([scene.bEdges, scene.entries, scene.exits, scene.top]).toEqual([[], [], [], undefined]);
+  });
+
+  it("orbits each task of the phase round the skill it runs, and round No Skill when it runs none", () => {
+    expect(screen("build").tasks.map((t) => [t.id, hostOf(t)])).toEqual([
+      ["PROJ-1", "no-skill"],
+      ["PROJ-2", "ui-design"],
+      ["PROJ-3", "doc-audit"],
+    ]);
+    expect(screen("deliver").tasks.map((t) => [t.id, hostOf(t)])).toEqual([
+      ["PROJ-5", "no-skill"],
+      ["PROJ-4", "implementing-ui"],
+    ]);
+  });
+
+  it("opens a skill from its sun, and nothing from No Skill or from a phase with no skills", () => {
+    const at: Path = [...IN_PROGRESS, { kind: "phase", id: "build" }];
+    expect(opens(S.S.tree, at, "doc-audit")).toEqual({ kind: "machine", flow: "doc-audit" });
+    expect(opens(S.S.tree, at, "no-skill")).toBeNull();
+    expect(opens(S.S.tree, IN_PROGRESS, "qa")).toBeNull();
+  });
+
+  it("draws nothing until the skills' places are read", () => {
+    const bare = { ...S, S: { ...S.S, suns: undefined } };
+    expect(build(bare, { kind: "phase", id: "build" }).galaxies).toEqual({});
+  });
+});
+
+describe("a skill's steps", () => {
+  const S = sky([
+    task("PROJ-1", "deliver", "cr-triage", "fix_verified"),
+    task("PROJ-2", "deliver", "cr-triage", "unheard-of"),
+    task("PROJ-3", "deliver", "implementing-ui", "start"),
+  ]);
+  const steps: Level = { kind: "machine", flow: "cr-triage" };
+  const scene = build({ ...S, W: 1920, H: 1080, phase: "deliver" }, steps);
+
+  it("are one sun each, each task round the step it is on and one on no drawn step round the first", () => {
+    expect(Object.keys(scene.galaxies)).toEqual(suns.steps["cr-triage"][0].states.map((q) => q.id));
+    expect(scene.galaxies.fix_verified).toMatchObject({ name: "Fix Verified", n: 1 });
+    expect(scene.tasks.map((t) => [t.id, hostOf(t)])).toEqual([
+      ["PROJ-2", "start"],
+      ["PROJ-1", "fix_verified"],
+    ]);
+    expect([scene.top, scene.mEdges]).toEqual([undefined, []]);
+  });
+
+  it("are joined by one line a pair, headed at both ends where the pair moves both ways", () => {
+    const lines = scene.bEdges.map((e) => [`${e.source}>${e.target}`, !!e.both]);
+    expect(lines).toContainEqual(["start>audit_active", false]);
+    expect(lines.filter(([, both]) => both)).toEqual([
+      ["audit_reviewed>dismissal_replied", true],
+      ["fix_verified>fix_resolved", true],
+    ]);
+  });
+});
 
 describe("the In Progress level", () => {
   const scene = build(sky(tasks), { kind: "state", id: "in_progress" });
@@ -122,22 +257,14 @@ describe("the In Progress level", () => {
   });
 
   it("orbits each task outside the sun of its phase, an unknown or missing phase round the first", () => {
-    const orbiting = scene.tasks.filter((t) => !t.h);
-    expect(orbiting.map((t) => [t.id, (t.host as unknown as { id: string }).id])).toEqual([
+    expect(scene.tasks.map((t) => [t.id, (t.host as unknown as { id: string }).id])).toEqual([
       ["PROJ-1", "build"],
+      ["PROJ-2", "build"], // it runs a skill, and orbits its phase like any other
       ["PROJ-4", "build"],
       ["PROJ-5", "build"],
       ["PROJ-3", "qa"],
     ]);
-    for (const t of orbiting) expect(t.R).toBeGreaterThan((t.host as unknown as { r: number }).r);
-  });
-
-  it("puts a task of a side machine on the branch off its phase's sun", () => {
-    const rider = scene.tasks.find((t) => t.id === "PROJ-2")!;
-    expect([(rider.host as unknown as { id: string }).id, rider.h]).toMatchObject([
-      "build",
-      { machine: "ui-design", steps: ["canvas", "mockup", "approved"], j: 1 },
-    ]);
+    for (const t of scene.tasks) expect(t.R).toBeGreaterThan((t.host as unknown as { r: number }).r);
   });
 
   it("runs a labelled path to the edge for each way in and out", () => {
@@ -237,7 +364,7 @@ describe("the In Progress level", () => {
       const sc = build({ ...sky(crowd, { layout: [wide] }), W, H, scale }, { kind: "state", id: "in_progress" });
       const fit = fitLevel(sc, W, H);
       edgePaths(sc, fit, W, (id) => id);
-      const px = (11 * scale) / 100;
+      const px = ((11 * scale) / 100) * sc.labelScale!; // the size the page draws the name at
       const over: string[] = [];
       for (const l of [...sc.entries, ...sc.exits]) {
         const lab = l.lab!,
@@ -245,6 +372,8 @@ describe("the In Progress level", () => {
           h = px / fit.k,
           x0 = lab.align === "left" ? lab.x : lab.x - w,
           y0 = lab.y - h;
+        // the tail of a letter hangs a quarter of the type under the name, and the line's arrowhead stands 4 px over the line
+        if ((l.reach!.y - lab.y) * fit.k < px * 0.25 + 4) over.push(`${lab.name} on its arrowhead`);
         for (const g of Object.values(sc.galaxies)) {
           const dx = Math.max(x0 - g.x, 0, g.x - (x0 + w)),
             dy = Math.max(y0 - g.y, 0, g.y - lab.y),

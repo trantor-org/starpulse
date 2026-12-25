@@ -1,4 +1,4 @@
-// The skill a phase machine runs, read from the submachine link that opens it: the one place both views take a skill's name from.
+// The skill a phase machine runs, read from the submachine link that opens it, for the Kanban's cards.
 import type { Sky } from "./sky";
 
 /** The skill the submachine link opening `machine` declares, in any flow; undefined when no link opens it or its link names none. */

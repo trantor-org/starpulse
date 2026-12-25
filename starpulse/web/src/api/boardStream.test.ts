@@ -78,18 +78,16 @@ const READ = {
 const JOBS_READ = "/api/jobs?limit=500";
 /** The In Progress level of `PHASED`, worked out from its machines, its cards and TASK-1's rows. */
 const LEVEL = {
-  layout: [{ name: "in-progress", branches: [], edges: [] }],
+  layout: [{ name: "in-progress", edges: [] }],
   lenses: ["ux", "code", "done"],
   tasks: [
     {
       id: "TASK-1",
       phase: "qa",
-      branch: null,
-      station: null,
       round: 1,
       lenses: { ux: "queued", code: "queued", done: "queued" },
     },
-    { id: "TASK-2", phase: "build", branch: null, station: null, round: null, lenses: null },
+    { id: "TASK-2", phase: "build", round: null, lenses: null },
   ],
 };
 const JOBS = { position: 3, items: [], total: 0, error: null, domains: [], cues: [], pools: [] };
@@ -130,6 +128,8 @@ const recorded = (name: string, ids: string[], record: object) => ({
 });
 /** READ with the role that says which State a finished Task settles in. */
 const FINISHING = { ...READ, board: { ...READ.board, roles: { ...READ.board.roles, done: "done" } } };
+/** The screens `PHASED`'s machines draw below In Progress: the phase machine holds each phase's skills, the qa machine its own steps. */
+const SUNS = { skills: { build: [{ name: "build" }] }, steps: [{ name: "qa" }] };
 const PHASED = {
   ...READ,
   tasks: {
@@ -155,10 +155,13 @@ const PHASED = {
     machines: [
       { ...MACHINE, record: { children: [{ machine: "in-progress", state: "in_progress" }] } },
       recorded("in-progress", ["build", "qa"], {
-        geometry: { levels: [{ name: "in-progress", branches: [], edges: [] }] },
+        geometry: { levels: [{ name: "in-progress", edges: [] }], skills: SUNS.skills, steps: [] },
         children: [{ machine: "qa", state: "qa" }],
       }),
-      recorded("qa", ["ux", "code", "done"], { starMap: { round: "ROUND_STARTED", starts: {}, labels: {} } }),
+      recorded("qa", ["ux", "code", "done"], {
+        starMap: { round: "ROUND_STARTED", starts: {}, labels: {} },
+        geometry: { steps: SUNS.steps },
+      }),
     ],
   },
 };
@@ -1136,6 +1139,30 @@ describe("openStream", () => {
       s.push("health", HEALTH);
       await settle();
       expect([last().progress, s.seen.filter((q) => q === TRACE).length]).toEqual([LEVEL, 2]);
+      stream.close();
+    });
+
+    it("reads the screens of a machine once when its level is asked for, and again after a drop, which leaves them drawn", async () => {
+      const { s, last, stream } = await open(PHASED);
+      s.push("health", HEALTH);
+      await settle();
+      const reads = () => ["in-progress", "qa"].map((m) => s.seen.filter((q) => q === `/api/machines/${m}`).length);
+      const before = reads();
+      expect(last().suns).toEqual({ skills: {}, steps: {} });
+
+      stream.wantSuns("in-progress");
+      stream.wantSuns("qa");
+      stream.wantSuns("qa");
+      await settle();
+      const screens = { skills: SUNS.skills, steps: { "in-progress": [], qa: SUNS.steps } };
+      expect([last().suns, reads()]).toEqual([screens, before.map((n) => n + 1)]);
+
+      s.end("health");
+      await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
+      expect(last().suns).toEqual(screens);
+      s.push("health", HEALTH);
+      await settle();
+      expect([last().suns, reads()]).toEqual([screens, before.map((n) => n + 2)]);
       stream.close();
     });
 
