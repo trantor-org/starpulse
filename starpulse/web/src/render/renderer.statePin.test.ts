@@ -96,7 +96,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     document.body.innerHTML = "";
   });
 
-  it("lists the lane change the sky holds of it and lights the hop into the state, asking only for its machine rows", async () => {
+  it("lists nothing until its lane path is read, then lists it and lights the hop into the state, asking only for its machine rows", async () => {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement,
       panel = document.getElementById("panel")!;
@@ -111,6 +111,16 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
 
     written.length = lines.length = 0;
     r.selectTask("TASK-9");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(panel.querySelector("#trace-slot")!.textContent).toBe("");
+
+    const lanePaths = {
+      "TASK-9": [
+        { state: "review", event: "to_review", at: NOW - 600 },
+        { state: "done", event: "review_done", at: NOW - 60 },
+      ],
+    };
+    push.snapshot!({ ...snap, lanePaths } as unknown as Snapshot);
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(asked.map((a) => a.url)).toEqual(["/api/v1/tasks/TASK-9/rows?pageSize=250"]);
@@ -130,6 +140,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     push.snapshot!({
       ...snap,
       settled: {},
+      lanePaths,
       now: NOW + 60,
       flows: [{ ...snap.flows[0], agents: [reopened] }],
     } as unknown as Snapshot);
