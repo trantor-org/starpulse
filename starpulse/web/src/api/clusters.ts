@@ -4,10 +4,15 @@ import { apiFetch } from "./apiFetch";
 import type { Post } from "./subscribe";
 import type { TaskListedV1 } from ".";
 import type { ClusterTask } from "../features/clusters/foldClusters";
-import { PAGE_SIZE, listed, milestoneKeys, milestoneList, readMilestoneKeys, type Ask } from "./v1";
+import { PAGE_SIZE, UNFINISHED, listed, milestoneKeys, milestoneList, readMilestoneKeys, type Ask } from "./v1";
 
-/** The largest page the list answers. */
-export const CLUSTERS_TASKS_URL = `/api/v1/tasks?pageSize=${PAGE_SIZE}`;
+const FILTER = `filter=${encodeURIComponent(UNFINISHED)}`;
+
+/** The largest page the list answers, of the Tasks the chart can draw. */
+export const CLUSTERS_TASKS_URL = `/api/v1/tasks?pageSize=${PAGE_SIZE}&${FILTER}`;
+
+/** The Tasks stream of that list from `position`: a Task that ends arrives as one that left it. */
+export const clustersStreamUrl = (position: number) => `/api/v1/tasks?from=${position}&${FILTER}`;
 
 /** How long the pages the read asks for itself may take, bodies included, before it rejects; a page index.html's head asked for has the head's limit. */
 const READ_TIMEOUT_MS = 30_000;

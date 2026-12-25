@@ -3,7 +3,7 @@
 // open-state change animates to the new layout, a lane move recolours a star in place, and a 410 REREAD reads the list again.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { clusterTaskOf, readKeys, readTasks } from "../../api/clusters";
+import { clusterTaskOf, clustersStreamUrl, readKeys, readTasks } from "../../api/clusters";
 import { followEvents } from "../../api/subscribe";
 import { retryWait } from "../../api/retry";
 import { milestoneKey } from "../../api/v1";
@@ -80,7 +80,7 @@ export function Clusters({
       setRead((p) => ({ tasks, epoch: (p?.epoch ?? 0) + 1 }));
     };
     const follow = () => {
-      stream = followEvents<TaskChangeV1>(`/api/v1/tasks?from=${at}`, { change, end });
+      stream = followEvents<TaskChangeV1>(clustersStreamUrl(at), { change, end });
     };
     const pull = async () => {
       const list = await readTasks().catch(() => null);

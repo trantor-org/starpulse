@@ -13,8 +13,10 @@ import type {
 } from ".";
 import type { GqlRow, Read } from "./pageStream";
 import type { PageChange } from "./taskChange";
+import { keptSince, loadKeeps } from "../shared/boardKeep";
 import {
   PAGE_SIZE,
+  UNFINISHED,
   cardOfV1,
   listed,
   listedRows,
@@ -57,6 +59,15 @@ const NAMED = 100;
 
 /** The instant the day's finished and archived Tasks are read from, at `now` seconds. */
 export const dayBefore = (now: number) => new Date((now - DAY) * 1000).toISOString();
+
+/** The instant the oldest Done card a view keeps finished at, by the Admin's `settings`; `since` when none is kept longer. */
+function keptFrom(since: string, settings: unknown) {
+  const { board, timezone } = (settings ?? {}) as { board?: unknown; timezone?: unknown };
+  const { starmap, kanban, timezone: zone } = loadKeeps(board, timezone);
+  const now = Date.now() / 1000;
+  const from = Math.min(keptSince(starmap, now, zone), keptSince(kanban, now, zone)) * 1000;
+  return from < Date.parse(since) ? new Date(from).toISOString() : since;
+}
 
 /** The task list at `path` that keeps what every one of `filters` does. */
 export function tasksUrl(path: string, filters: (string | null | undefined)[]) {
@@ -295,6 +306,7 @@ export function kanbanReads(ask: Ask) {
    */
   async function first(
     since: string,
+    settings: Promise<unknown> | null = null,
   ): Promise<{ read: Read; later: Promise<Pick<Read, "milestones" | "sessions"> & { rows: GqlRow[] }> }> {
     // a task names its milestone by UUID alone, so the cards wait on the milestones' keys
     const keyed = milestoneList(ask);
@@ -305,13 +317,28 @@ export function kanbanReads(ask: Ask) {
     status = view?.machines ?? STATUS_MACHINES;
     const tasksOf = (filter?: string) =>
       listed<TaskListedV1>(ask, tasksUrl(path, [view?.list.filter, filter]), "tasks");
-    const [open, finished] = await Promise.all([tasksOf(), tasksOf(`completedOn >= "${since}"`), everyMachine()]);
+    // a view that keeps Done cards past a day draws older ones too, which the day's list does not reach
+    const older = settings?.then((held) => {
+      const from = keptFrom(since, held);
+      return from === since ? null : tasksOf(`completedOn >= "${from}" AND completedOn < "${since}"`);
+    });
+    const [open, finished, earlier] = await Promise.all([
+      tasksOf(UNFINISHED),
+      tasksOf(`completedOn >= "${since}"`),
+      older,
+      everyMachine(),
+    ]);
     // without its machine the page would draw no card and call the Board live
     if (!drawn.has("board")) throw new Error("no answer: the board's machine");
-    const whole = await milestoneKeys(ask, [...open.items, ...finished.items], keyed);
-    const cards = open.items.map(cardOf),
+    const whole = await milestoneKeys(ask, [...open.items, ...finished.items, ...(earlier?.items ?? [])], keyed);
+    const listedOpen = new Set(open.items.map((t) => t.key)),
+      doneOf = (items: TaskListedV1[]) => items.filter((t) => !listedOpen.has(t.key) && t.state === done),
+      today = doneOf(finished.items),
+      // a Done Task no one archived is still on the Board, as a card; one archived off it is only counted
+      onBoard = [...today, ...doneOf(earlier?.items ?? [])].filter((t) => !t.archivedOn),
+      cards = [...open.items, ...onBoard].map(cardOf),
       held = new Set(cards.map((t) => t.id)),
-      gone = finished.items.filter((t) => !held.has(t.key) && t.state === done);
+      gone = today.filter((t) => t.archivedOn);
     const working = new Set(cards.filter((t) => t.state === board.roles.working).map((t) => t.id));
     const later = Promise.all([
       milestones(

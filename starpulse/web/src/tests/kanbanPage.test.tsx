@@ -13,6 +13,7 @@ import { Kanban } from "../templates/kanban/Kanban";
 import { READS } from "../templates/kanban/reads";
 import { LIFECYCLE_ROLES } from "./lifecycleRoles";
 import { v1Change, v1Session, v1Tasks } from "./v1Answers";
+import { keepBootRead } from "../shared/bootRead";
 import { detailOf, wholeOf } from "./taskViewFixtures";
 
 const pull = {
@@ -186,8 +187,13 @@ function v1Read(url: string, reads: Record<string, unknown>) {
   if (path === "/api/v1/board") return reads["/api/board"];
   if (path === "/api/v1/sessions")
     return { position: 7, sessions: held("/api/sessions").map(v1Session), nextPageToken: "" };
-  if (path === "/api/v1/tasks")
-    return v1Tasks(7, held(query.includes("filter=") ? "/api/tasks?completeTime=&limit=250" : "/api/tasks?limit=250"));
+  if (path === "/api/v1/tasks") {
+    const filter = new URLSearchParams(query).get("filter");
+    if (filter?.includes("completedOn <")) return v1Tasks(7, held("older")); // finished before the day's list
+    if (filter?.startsWith("completedOn")) return v1Tasks(7, held("/api/tasks?completeTime=&limit=250"));
+    const all = held("/api/tasks?limit=250") as { state?: string }[];
+    return v1Tasks(7, filter === "ended=false" ? all.filter((t) => t.state !== "done") : all);
+  }
   if (path === "/api/v1/milestones") {
     const milestones = held("/api/milestones?ids=m-1&limit=250").map((m) => ({ ...m, id: m.key }));
     return { milestones, nextPageToken: "", totalSize: milestones.length };
@@ -286,13 +292,14 @@ beforeEach(() => {
 });
 afterEach(() => {
   feed.stop();
+  void keepBootRead(Promise.resolve(null));
   act(() => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
 });
 
 describe("the Kanban page", () => {
-  const start = () => {
+  const start = (keeps = new BoardKeepStore()) => {
     const hud = new HudStore(),
       moves = new MoveStore((async () => ({ ok: true })) as never);
     const starts = new StartStore((async () => ({})) as never, moves);
@@ -310,7 +317,7 @@ describe("the Kanban page", () => {
         outlineSlot={outline}
       />
     );
-    feed = boardFeed(hud, () => ADMIN_DEFAULTS, new BoardKeepStore().keeps);
+    feed = boardFeed(hud, () => ADMIN_DEFAULTS, keeps.keeps);
     feed.start();
     root.render(<Page />);
     return hud;
@@ -335,8 +342,23 @@ describe("the Kanban page", () => {
     expect(card("ready")).toBeNull();
     tasks.send({ position: 9, id: "PROJ-1", event: null, card: summary("in_progress", "pass", 300) });
     await vi.waitFor(() => expect(card("in_progress")?.querySelector(".pr.pass")).toBeTruthy());
+    tasks.send({ position: 10, id: "PROJ-1", event: null, card: summary("done", "pass", AT) });
+    await vi.waitFor(() => expect(host.querySelector("header .count")?.textContent).toBe("0 open · 2 done"));
+    expect(card("in_progress")).toBeNull();
 
     expect(asked.filter((url) => !listed(url))).toEqual([]);
+  });
+
+  it("counts a Done task older than a day while the Done cards are kept longer", async () => {
+    const settings = { board: { starmap: { keep: "hours", hours: 72 }, kanban: { keep: "hours", hours: 72 } } };
+    void keepBootRead(Promise.resolve(settings));
+    const keeps = new BoardKeepStore();
+    keeps.adopt(settings);
+    const older = summary("done", "pass", AT - 48 * 3600, "PROJ-8");
+    const { health } = server({ ...served([summary("ready", "pending", 200)]), older: page([older]) });
+    start(keeps);
+    health.send(HEALTH);
+    await vi.waitFor(() => expect(host.querySelector("header .count")?.textContent).toBe("1 open · 1 done"));
   });
 
   it("draws each pull request's checks, conflict, threads and merged or closed on the card and in the drawer, with no empty check list", async () => {

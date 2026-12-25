@@ -210,12 +210,18 @@ const milestoneOf = (t: { milestone?: { key: string } | string | null }) =>
 function listed(url: string, { tasks, board }: typeof READ): Response | undefined {
   const [path, query = ""] = url.split("?");
   if (path === "/api/v1/board") return Response.json({ taskPrefix: board.taskPrefix, roles: board.roles, views: {} });
-  const finished = () =>
-    (tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => ({
+  const { done: doneState, final: finalState } = board.roles as { done?: string; final?: string };
+  const ended = (t: { state: string }) => t.state === doneState || t.state === finalState;
+  // the listed Done Tasks, which no one archived, and the settled ones, which left the board
+  const finished = () => [
+    ...tasks.items.filter((t) => t.state === doneState).map((t) => ({ ...summary(t), completeTime: t.entered })),
+    ...(tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => ({
       ...summary({ ...task(done.id, "done"), ...done, entered: at }),
       updatedAt: at,
       completeTime: at,
-    }));
+      archiveTime: at,
+    })),
+  ];
   // as the server answers `archivedOn`: the Archived Tasks and every Done one that left the board
   const archived = () =>
     [
@@ -228,7 +234,7 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
       ? finished()
       : filter.startsWith("archivedOn")
         ? archived()
-        : tasks.items.map(summary);
+        : tasks.items.filter((t) => filter !== "ended=false" || !ended(t)).map(summary);
     return Response.json(v1Tasks(tasks.position, found));
   }
   if (path === "/api/v1/milestones") {
@@ -535,7 +541,7 @@ describe("openStream", () => {
       [
         "/api/v1/board",
         "/api/v1/milestones?pageSize=250",
-        "/api/v1/tasks?pageSize=250",
+        "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse",
         `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${(win.__earlyRead as { since: string }).since}"`)}`,
         "/api/v1/machines?view=FULL&pageSize=25",
       ],
@@ -909,6 +915,23 @@ describe("openStream", () => {
     expect([s.seen.filter((q) => q.includes("/rows")), harness.map((a) => a.id).sort()]).toEqual([
       [OPEN, "/api/v1/machines/harness/rows?pageSize=500&filter=taskId%3DTASK-2"],
       ["TASK-1", "TASK-2"],
+    ]);
+    stream.close();
+  });
+
+  it("draws a Done Task no one archived as a card, and one that left the Board as settled alone", async () => {
+    const gone = { id: "TASK-3", state: "done", at: 100, title: "Shipped", model: "p", labels: [], milestone: "" };
+    const s = server({
+      ...FINISHING,
+      tasks: { ...READ.tasks, items: [task("TASK-1", "ready"), task("TASK-2", "done")], settled: [gone] as never },
+    });
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect([lanes(skies.at(-1)!), Object.keys(skies.at(-1)!.settled)]).toEqual([
+      ["TASK-1:ready", "TASK-2:done"],
+      ["TASK-3"],
     ]);
     stream.close();
   });
