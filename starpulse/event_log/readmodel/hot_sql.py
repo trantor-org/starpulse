@@ -80,7 +80,7 @@ def _column(field: str, table: str = _T) -> str:
     return f'{table}."{tasks.c[field].name}"'
 
 
-#: Whether the Task has ended: archived, or in the done state. The card field `ended` and its filter both read this.
+#: Whether the Task has ended: archived, or in the done state. The `ended` filter and `finished` both read this.
 _ENDED = f"({_column('archived_on')} IS NOT NULL OR coalesce({_column('state_id')} = {_DONE}, 0))"
 
 
@@ -458,7 +458,6 @@ _PLAIN: dict[str, str] = {
     "followsId": f"(SELECT {_column('uuid', 'f')} FROM {_T} AS f WHERE {_column('id', 'f')} = {_column('follows')})",
     "completeTime": iso_sql(_column("completed_on")),
     "archiveTime": iso_sql(_column("archived_on")),
-    "ended": f"json(CASE WHEN {_ENDED} THEN 'true' ELSE 'false' END)",
     # the closed stays in the lane the Task is in now, which the stay it is in is not among
     "stateTime": f"json(coalesce({_column('state_times')} -> ('$.\"' || {_key_of(_column('state_id'))} || '\"'), "
     """'{"seconds":0.0,"stays":0}'))""",

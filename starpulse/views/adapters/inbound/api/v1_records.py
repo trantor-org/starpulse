@@ -26,12 +26,13 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.errors import NoMachineStore, NotHere
+from starpulse.contracts.api.dto.errors import NoMachineStore, NoPolicyStore, NotHere
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachineRow
 from starpulse.contracts.api.dto.requests import MilestoneCreateRequest
 from starpulse.contracts.api.dto.results import Accepted
 from starpulse.contracts.api.dto.v1 import InvalidView
+from starpulse.contracts.api.dto.v1_lists import TaskKindListV1, TaskKindListWriteV1
 from starpulse.contracts.api.dto.v1_records import (
     DocCreateRequestV1,
     DocPatchRequestV1,
@@ -87,6 +88,7 @@ from starpulse.views.application.commands.policies import (
     edit_policy,
     restore_policy,
 )
+from starpulse.views.application.commands.task_lists import apply_kinds, apply_types, read_kinds, read_types
 from starpulse.views.application.queries import record_reads_v1 as records
 from starpulse.views.application.queries import runtime_reads_v1 as runtime
 from starpulse.views.model.encoding import encode
@@ -217,6 +219,54 @@ def _role_routes(api: Api) -> list[ApiRoute]:
             ("PATCH",),
             returned("v1_roles", patched),
             op=Op("Apply the owner's role list whole", answered, KeyedListWriteV1),
+        ),
+    ]
+
+
+@answers("v1_task_kinds")
+def kind_list(request: Request) -> TaskKindListV1:
+    return read_kinds(seams(request).services.policy_registry)
+
+
+@answers("v1_task_types")
+def type_list(request: Request) -> KeyedListV1:
+    return read_types(seams(request).services.policy_registry)
+
+
+def _list_routes(api: Api) -> list[ApiRoute]:
+    """The owner's kinds and types, each read and applied whole."""
+    services = api.services
+
+    def kinds(request: Request) -> object:
+        body = model_body(request, TaskKindListWriteV1)
+        phases = api.feed.phase_machine
+        return apply_kinds(body, services.documents, services.machines, phases, services.policy_registry)
+
+    def types(request: Request) -> object:
+        return apply_types(model_body(request, KeyedListWriteV1), services.policy_registry)
+
+    return [
+        ReadRoute(
+            "/v1/taskKinds",
+            kind_list,
+            op=Op("The owner's task kinds and each kind's path", BODIES["v1_task_kinds"], bare=NoPolicyStore),
+        ),
+        WriteRoute(
+            "/v1/taskKinds",
+            ("PATCH",),
+            returned("v1_task_kinds", kinds),
+            op=Op("Apply the owner's task kinds whole", BODIES["v1_task_kinds"], TaskKindListWriteV1),
+        ),
+        ReadRoute(
+            "/v1/taskTypes",
+            type_list,
+            op=Op("The owner's task types", BODIES["v1_task_types"], bare=NoPolicyStore),
+        ),
+        WriteRoute(
+            "/v1/taskTypes",
+            ("PATCH",),
+            returned("v1_task_types", types),
+            op=Op("Apply the owner's task types whole", BODIES["v1_task_types"], KeyedListWriteV1),
         ),
     ]
 
@@ -466,6 +516,7 @@ def routes(api: Api) -> list[ApiRoute]:
         *_machine_writes(api),  # first: `{name}:undelete` would else read as a `{name}`
         *_policy_writes(api),
         *_role_routes(api),
+        *_list_routes(api),
         *writes,
         _list(
             "/v1/docs", doc_list, "v1_docs", "A page of the docs a filter keeps. `filter` takes id, type and archived"

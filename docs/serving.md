@@ -468,7 +468,7 @@ milestone; the other resources are under `/api` only. It follows
   `archived` and the two times reach past the open and recently done tasks, so each joins by `OR` only with itself. `id`
   adds the archived ones; a task done long ago and not archived is read by name. `ended` only narrows: `ended=true`
   alone keeps the recently done tasks, and reaches the archived ones with `archived=true`.
-- A task carries `ended`, whether it is done or archived, so a client never compares lane names to find out.
+- No task read says whether the task has ended. `ended` is a filter only.
 - `assignee`, here and in `/api/tasks`, is a session id: it keeps the tasks that session is the stored holder of, and each
   task another id holds whose newest session link is its own. No session file is read.
 - `tasks` with `Accept: text/event-stream` and `from` takes the same `filter` and sends each change as
@@ -933,7 +933,7 @@ names stop matching.
 - `tls_cert` (text): The TLS certificate, relative to this file's directory; set with `tls_key`, else both unset.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
 - `session_start_url` (text): The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: the task actor and the scheduler use the built-in starter, and the Start route answers 404.
-- `terminal` (`"tmux"` or `"plain"`, default `"tmux"`): Where the built-in starter opens a session, apart from the harness that runs in it. `tmux`: a detached tmux session. `plain`: a terminal a person sits at, so the built-in starter opens nothing by itself and refuses each start and resume the server asks of it; a `[bridge]` command still runs. Unused when `session_start_url` is set.
+- `terminal` (`"tmux"` or `"plain"` or `"herdr"`, default `"tmux"`): Where the built-in starter opens a session, apart from the harness that runs in it. `tmux`: a detached tmux session. `herdr`: a herdr terminal (`hc`). `plain`: a terminal a person sits at, so the built-in starter opens nothing by itself and refuses each start and resume the server asks of it; a `[bridge]` command still runs. Unused when `session_start_url` is set.
 - `faro_url` (text): The Grafana Faro collector the page sends its web vitals and its own timings to: an absolute URL, or a path on the page's own origin that a proxy forwards. Unset: the page sends nothing.
 - `task_search_url` (text): The task search the `board_search` tool asks (`POST <url>/tasks/search`); unset: the tool is not listed.
 - `start_sessions` (true or false, default `true`): false: this server starts and resumes no session, through `session_start_url` or the built-in starter. Set it on a copy of another server's store, whose held tasks it would otherwise resume.
@@ -1302,13 +1302,15 @@ unlike one an operator opened (an operator's start has no `by`, and the page's `
 `terminal` key names, apart from the harness. `tmux` (the default) runs
 `tmux new-session -d -s starpulse-<task> -c <config directory> claude --session-id <uuid> --name <task> "Start <task>"` and
 needs `tmux` and `claude` on `PATH`, so a board with no `[scheduler]` table and no `session_start_url` starts a task out of the
-box. `plain` is a terminal a person sits at, so it gives no automatic starts: every start and resume the server asks of
+box. `herdr` runs the same launch command in a herdr-core terminal through `hc`, which it needs on `PATH`, under the
+session's name in lower case; a server `hc` cannot reach fails the start. `plain` is a terminal a person sits at, so it
+gives no automatic starts: every start and resume the server asks of
 the built-in starter is refused, naming the key, while a `[bridge]` command still runs. A shell in the pane sets `STARPULSE_LAUNCH` to the new session id and appends `starpulse.session=<id>` to any
-`OTEL_RESOURCE_ATTRIBUTES` the pane inherits from the tmux server. The task is held by that new session id, and its spend bills there; for Cursor the id is the chat
+`OTEL_RESOURCE_ATTRIBUTES` the pane inherits. The task is held by that new session id, and its spend bills there; for Cursor the id is the chat
 `cursor-agent create-chat` makes, which the launch then resumes. The built-in starter starts only the configured
 `harness`: with another one selected it refuses the start, naming `session_start_url`, and ignores `mode`. A board whose
-sessions run in a multiplexer with no terminal adapter (herdr) sets `session_start_url` to a service that starts them
-there. `start_sessions = false` turns off both, and the
+sessions need more than a terminal adapter gives (an environment or a resource limit of their own) sets
+`session_start_url` to a service that starts them. `start_sessions = false` turns off both, and the
 `[bridge] resume` command: the task actor's and the scheduler's starts and resumes are refused naming the key, and the
 Start route answers 404.
 

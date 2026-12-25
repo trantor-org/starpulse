@@ -15,6 +15,7 @@ from starpulse.contracts.writer import writer
 from starpulse.event_log.held import drop, forget
 from starpulse.event_log.held import held as held_read
 from starpulse.event_log.store.tables import policies, policy_versions
+from starpulse.event_log.store.task_lists import TaskLists
 from starpulse.event_log.tables import adapter_config
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
@@ -52,6 +53,8 @@ _GOVERNING = select(policies.c.id, policies.c.name, policies.c.hash, policy_vers
 class PolicyRegistry:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
+        #: The owner's kinds and types, which a policy names by key.
+        self.lists = TaskLists(engine)
 
     def put(self, document: Mapping[str, Any], states: Sequence[StateRef]) -> PolicyVersion:
         """Make `document` the version of the policy it names, its Transition hooks resolved to `states`."""

@@ -69,6 +69,7 @@ from starpulse.contracts.api.dto.v1 import (
     SessionsV1,
     SessionV1,
 )
+from starpulse.contracts.api.dto.v1_lists import TaskKindListV1
 from starpulse.contracts.api.dto.v1_records import (
     AlertOwnerTaskListV1,
     DocRecordV1,
@@ -179,6 +180,8 @@ BODIES: dict[str, Any] = {
     "v1_policies": PoliciesV1,
     "v1_policy": PolicyV1,
     "v1_roles": KeyedListV1,
+    "v1_task_kinds": TaskKindListV1,
+    "v1_task_types": KeyedListV1,
     "v1_jobs": JobsV1,
     "v1_job": JobBodyV1 | JobItemV1,
     "v1_jobs_change": JobsChangeV1,
@@ -284,6 +287,8 @@ TAGS = {
     "stream": "The health, Task changes and sessions a page follows, on one connection",
     "policies": "Policies, each a named, versioned list of bindings",
     "roles": "The owner's role list, which machine states name",
+    "taskKinds": "The owner's task kinds, each with its path of phases",
+    "taskTypes": "The owner's task types",
     "milestones": "Milestones",
     "docs": "Docs",
     "jobs": "Workflows and their runs",

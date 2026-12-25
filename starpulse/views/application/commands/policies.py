@@ -14,6 +14,7 @@ from starpulse.contracts.api.dto.errors import (
     BindingRuleUnloadable,
     BindingTwice,
     BindingUnknownEvent,
+    BindingUnknownKind,
     BindingUnknownMachine,
     BindingUnknownState,
     Conflict,
@@ -44,6 +45,7 @@ from starpulse.event_log.store.state_rows import rows_of
 from starpulse.intake.catalog import CATALOG
 from starpulse.views.application.commands.guard import PATCH_LOCK, checked, checked_query
 from starpulse.views.application.commands.machines import known_machines
+from starpulse.views.application.commands.task_lists import named
 from starpulse.views.model.machine_shape import Documents
 
 __all__ = ["put_policy"]
@@ -91,6 +93,14 @@ def policy_record(name: str, registry: PolicyRegistry | None) -> Policy:
     if registry is None or not (found := registry.governing(name)):
         raise NotHere(noun="policy", ref=name).refused()
     return _policy(found[0], registry)
+
+
+def _listed_kinds(bindings: list[Binding], registry: PolicyRegistry) -> None:
+    """422 for the first binding naming a kind the owner's list lacks."""
+    listed = {item["key"] for item in registry.lists.kinds()[0] if not item["retired"]}
+    for binding in bindings:
+        if unknown := sorted(named(binding, "kind") - listed):
+            raise BindingUnknownKind(binding=binding.name, kind=unknown[0]).refused()
 
 
 def _named(binding: Binding) -> Iterator[tuple[str, str | None, dict[PolicyEnd, str]]]:
@@ -201,8 +211,9 @@ def put_policy(
     if unknown := next((each for each in request.requires or [] if each not in CATALOG), None):
         raise PolicyUnknownAdapter(adapter=unknown).refused()
     stored = _stored(request)
-    named = {machine for binding in request.bindings for machine, _, _ in _named(binding)}
-    states = bound(request, known_machines(documents, machines, named), forge_machines, machines, stored)
+    _listed_kinds(request.bindings, registry)
+    drawn = {machine for binding in request.bindings for machine, _, _ in _named(binding)}
+    states = bound(request, known_machines(documents, machines, drawn), forge_machines, machines, stored)
     found = registry.put(stored, states)
     # the body was validated as a PolicyDocument, so the answer is built from it, not validated again from the dump
     fields = {

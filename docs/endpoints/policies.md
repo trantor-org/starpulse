@@ -24,7 +24,8 @@ PUT /api/policies/{name}
                    apart from its path, a binding name listed twice, or a `refuse` binding the board cannot load: one with no
                    `condition`, or one whose pattern or parameters it cannot read, a binding on a `milestone` move with a
                    condition or an action other than `run_command` or `create_task`, or a `create_task` on any other hook
-                   point, or a `create_task` with no `task_kind` or `size`. A `task_change` field is not checked.
+                   point, or a `create_task` with no `task_kind` or `size`, or a binding naming a kind the kind list
+                   (`GET /api/v1/taskKinds`) lacks. A `task_change` field is not checked.
                    A `write` hook with no key judges every write.
                    503 where the server keeps no policy store (the reads then answer empty and 404)
 DELETE /api/policies/{name}

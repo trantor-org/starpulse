@@ -79,8 +79,8 @@ host, and refused to a page another site served as a write is). Each request nam
 given, or the id a resume keeps). The endpoint reads the task's lane on every request. It reads the Board machine once, for each lane's exits and whether a session works in it, and keeps that until the event log's commit watch sees another Board machine version active, so a new version is served with no restart. A call to an exit tool or API write
 names that session as its writer. A session the board did not launch sends none of them: it holds no task (the main checkout, a triage or docs session), so it is served every API tool and
 the command tools, no exit tool, and its harness tools are not scoped. A header naming no task of this board, or a worktree that is no checkout's top, is ignored: the same session. For a held task, a lane it cannot read lists no exit tools, leaves the scope as it was and says so in `initialize`'s
-`instructions`, which also carry the held lane's bound skill. It lists only that lane's exit tools and API tools and refuses any other call before anything runs. An exit that lands the
-task in a lane answers with that lane's bound skill, sends `notifications/tools/list_changed`, and rewrites the
+`instructions`. It lists only that lane's exit tools and API tools and refuses any other call before anything runs. An exit that lands the
+task in a lane answers with that lane's name, sends `notifications/tools/list_changed`, and rewrites the
 worktree's `.claude/settings.local.json` `permissions.deny` so the harness's own tools (`Agent`, `Bash`, `Edit`, …) are the
 lane's `tools` and no more. A lane that declares no tools denies nothing. A denial the
 operator wrote stays: the server replaces only the denials it added, which it records in `.claude/lane_scope.json` (git-ignored, like `settings.local.json`).

@@ -79,6 +79,7 @@ const LABELLED: [(&str, &[&str]); 2] = [
             "spike",
             "one-off",
             "docs",
+            "retro",
         ],
     ),
     ("size", &["1", "2", "3", "5", "8"]),

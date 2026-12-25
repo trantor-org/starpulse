@@ -58,6 +58,7 @@ from starpulse.sessions.adapters.outbound.host import HarnessHost
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
 from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 from starpulse.sessions.adapters.outbound.session_start import DeferredSession, starter
+from starpulse.sessions.adapters.outbound.terminal_herdr import HerdrTerminal
 from starpulse.sessions.adapters.outbound.terminal_plain import PlainTerminal
 from starpulse.sessions.adapters.outbound.terminal_tmux import TmuxTerminal
 
@@ -80,7 +81,7 @@ lazy from starpulse.views.application.commands.starts import answer_start
 
 _MERGEABLE_TIMEOUT = 10.0
 #: The terminal adapter each value of the config's `terminal` names.
-_TERMINALS = {"tmux": TmuxTerminal, "plain": PlainTerminal}
+_TERMINALS = {"tmux": TmuxTerminal, "plain": PlainTerminal, "herdr": HerdrTerminal}
 
 
 def _then(first: Callable[[], None], second: Callable[[], None]) -> Callable[[], None]:

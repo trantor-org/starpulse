@@ -3,7 +3,7 @@ tools of its lane, and the tools its worktree's `starpulse.toml` declares.
 
 A lane's `tools` scope the harness's own tools (`lane_scope`); its exit tools are served here, generated from the lane's
 exits in the policy `/api/v1/machines` serves. A call to any other tool is refused before anything runs, and an exit that
-lands the task in a lane answers with that lane's bound skill. A session on no task is served every board tool and no
+lands the task in a lane answers with that lane's name. A session on no task is served every board tool and no
 exit. FastMCP owns the protocol; `LaneTools` owns the lane.
 
 One endpoint serves every session, over stateless streamable HTTP, so a restart of the service or a rebuilt worktree
@@ -68,7 +68,6 @@ __all__ = [
     "shared_server",
 ]
 
-_SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
 # What a session is told while the board cannot be read: the incident parks its task on the fault's owner, released at its fix.
 BOARD_DOWN = (
     "The board cannot be read, so only board_incident is served. Open the board-down incident now: board_incident with "
@@ -120,7 +119,6 @@ class LaneTools:
         lanes: Callable[[], dict[str, Any]],
         lane_of: Callable[[], str | None],
         write: Callable[[dict[str, Any]], tuple[int, dict[str, Any]]],
-        skill_text: Callable[[str], str],
         scoped: Callable[[list[str]], None] = lambda tools: None,
         api: Callable[[str | None], list[ApiTool]] = lambda lane: [],
         send: Callable[[ApiTool, dict[str, Any]], tuple[int, Any]] = lambda tool, arguments: (501, "no server"),
@@ -133,7 +131,7 @@ class LaneTools:
         announce: Callable[[], None] = lambda: None,
     ) -> None:
         self.unread = unread  # the board could not be read, so these tools are a stopgap no caller keeps
-        self._task, self._lanes, self._lane_of, self._write, self._skill_text = task, lanes, lane_of, write, skill_text
+        self._task, self._lanes, self._lane_of, self._write = task, lanes, lane_of, write
         self._scoped, self._api, self._send, self._local = scoped, api, send, local or {}
         self._declared = (
             declared  # read on each request, so an edit of the worktree's config is served as `command_run` reads it
@@ -220,14 +218,10 @@ class LaneTools:
         return lane
 
     def _entered(self, lane: str | None) -> str:
-        """What the session is told on holding `lane`: where its task is and the lane's bound skill."""
+        """What the session is told on holding `lane`: where its task is."""
         if not lane:
             return f"{self._task}'s lane could not be read, so this server lists no exit tools and leaves the tools as they were."
-        skill = self._lanes().get(lane, {}).get("skill")
-        text = f"{self._task} is now in {lane}."
-        if skill:
-            text += f"\n\nThe skill bound to {lane}, {skill}:\n\n{self._skill_text(skill)}"
-        return text
+        return f"{self._task} is now in {lane}."
 
     def _exits(self, lane: str | None) -> list[dict[str, Any]]:
         return self._lanes().get(lane, {}).get("exits", []) if lane else []
@@ -499,7 +493,7 @@ def caller_of(headers: Mapping[str, str]) -> Caller:
 
 
 class _Entered(Middleware):
-    """Tells each session, on its handshake, where its task is and the skill its lane binds: its caller's `start()`."""
+    """Tells each session, on its handshake, where its task is: its caller's `start()`."""
 
     def __init__(self, resolve: Callable[[], Awaitable[LaneTools]]) -> None:
         self._resolve = resolve
@@ -750,16 +744,6 @@ def lane_of(base: str, task: str, cut_off: threading.Event | None = None) -> str
     return items[0]["state"] if items else None
 
 
-def _skill_text(root: Path, name: str) -> str:
-    """The body of the project's skill `name` (`plugin:skill` reads `skill`), else the instruction to invoke it."""
-    leaf = name.rsplit(":", 1)[-1]
-    for directory in (".claude/skills", ".agents/skills") if _SKILL.match(leaf) else ():
-        path = root / directory / leaf / "SKILL.md"
-        if path.is_file():
-            return path.read_text()
-    return f"Invoke the skill `{name}`."
-
-
 def served_lanes(base: str) -> dict[str, Any]:
     """Each lane's surface, read off the Board machine the server at `base` serves."""
     _, body = agent_wire.get(base, "/api/v1/machines/board")
@@ -844,7 +828,7 @@ def session_tools(
     except agent_wire.CliError:
         reads.cut_off.set()
         local = {"board_incident": board_tools.tools(server, environ)["board_incident"]}
-        return LaneTools(None, dict, lambda: None, lambda body: (501, {}), lambda name: "", local=local, unread=True)
+        return LaneTools(None, dict, lambda: None, lambda body: (501, {}), local=local, unread=True)
     if task is not None and not (keys := native_keys(prefix)).matches(task):
         task = None  # a header that names no task of this board is a session on none
     elif task is not None:
@@ -888,7 +872,6 @@ def session_tools(
         lambda: lane_of(server, task, reads.cut_off) if task else None,
         # only an exit tool writes through this, and a session on no task is listed none
         lambda body: agent_wire.patch(server, f"/api/v1/tasks/{task}", {**body, **writer}),
-        lambda name: _skill_text(root, name) if root else f"Invoke the skill `{name}`.",
         (lambda allowed: scope(root, allowed)) if root else (lambda allowed: None),
         lane_api,
         lambda tool, arguments: send(server, tool, arguments, environ),
