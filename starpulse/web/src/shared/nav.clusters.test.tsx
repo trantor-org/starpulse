@@ -9,7 +9,7 @@ import { v1Change, v1Milestones } from "../tests/v1Answers";
 import { card } from "../tests/cards";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 import { sseBody } from "../tests/sseBody";
-import { detailOf, record } from "../tests/taskViewFixtures";
+import { detailOf, record, wholeOf } from "../tests/taskViewFixtures";
 import type { HudStore } from "../render/hud";
 
 // the canvas renderer needs a browser's 2D context; the navigator around it does not. It hands the HUD store to the test.
@@ -58,8 +58,8 @@ beforeEach(() => {
         ? new Response(JSON.stringify(tasksPage()), { status: 200 })
         : url.startsWith("/api/v1/milestones")
           ? Response.json(v1Milestones(["m-500"]))
-          : url.startsWith("/api/tasks/")
-            ? new Response(JSON.stringify(detailOf(record)), { status: 200 })
+          : url.startsWith("/api/v1/tasks/") && url.endsWith("/record")
+            ? Response.json(wholeOf(detailOf(record)))
             : new Response("{}", { status: 200 }),
     ),
   );
@@ -182,6 +182,8 @@ describe("a leaf of the Clusters view", () => {
 
     await click(q('#cl .star[data-id="TASK-12"]')!);
     expect(q("#kbm [role=dialog]")!.getAttribute("aria-label")).toContain("TASK-12");
+    await settle();
+    expect(q("#kbm")!.textContent).toContain("the full description");
     expect(q("#cl-crumb")!.textContent).toContain("Clusters › m-500 › 11");
 
     await act(async () => void dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));

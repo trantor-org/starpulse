@@ -84,13 +84,13 @@ export async function milestoneKeys(ask: Ask, tasks: TaskListedV1[], list: Retur
 
 /** A listed task gone from the Board as the page remembers it, `at` the time it left the drawn lanes. */
 export const settledOfV1 = (
-  { key, state, title, model, effort, milestoneId, labels }: TaskListedV1,
+  { key, state, title, model, effort, milestoneId, labels, createdOn }: TaskListedV1,
   at: number | null | undefined,
 ): GqlSettled => ({
   id: key,
   state,
   at: at ?? null,
-  created: null,
+  created: createdOn,
   title,
   model,
   effort,
