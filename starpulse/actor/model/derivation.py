@@ -768,11 +768,12 @@ def phase_resumed(facts: TaskFacts, agent: Agent) -> Held:
     if review_unchanged(facts, agent):
         return None
     since = entered(agent)
+    merged = delivery_merged(facts, agent)
     steps = [
         (at, phase)
         for phase in facts.phases()
         if (placed := facts.machine_task(phase, agent["id"]))
-        and (at := resumed_at(phase, placed, since, facts.delivery_phase)) is not None
+        and (at := resumed_at(phase, placed, since, facts.delivery_phase, merged)) is not None
     ]
     if not steps:
         return None
@@ -796,17 +797,27 @@ def review_unchanged(facts: TaskFacts, agent: Agent) -> bool:
     )
 
 
-def resumed_at(phase: str, placed: dict[str, Any], entered: float, delivery: str | None) -> float | None:
+def delivery_merged(facts: TaskFacts, agent: Agent) -> bool:
+    """Whether every own pull request has ended and at least one merged."""
+    states = _own_pull_states(facts, agent) or set()
+    return "MERGED" in states and states <= set(TERMINAL)
+
+
+def resumed_at(phase: str, placed: dict[str, Any], entered: float, delivery: str | None, merged: bool) -> float | None:
     # A delivery run that began before the task entered its lane is the holder finishing the run that put it there,
     # so its steps never count: a run ends with its `DELIVER_FINISHED`, and only one that begins after `entered` is
-    # work resuming.
+    # work resuming. Once merged, a step outside a started run is a leftover, as is the docs check the lint publishes
+    # to the other phases too.
     if phase != delivery:
+        if merged and placed["trail"][-1]["event"] == "DOCS_RECONCILED":
+            return None
         return placed["active"] if placed["active"] > entered else None
     began: float | None = None
     newest = None
     for step in placed["trail"]:
-        began = step["at"] if began is None else began
-        if began > entered:
+        if began is None and (not merged or step["event"] == "DELIVER_STARTED"):
+            began = step["at"]
+        if began is not None and began > entered:
             newest = step["at"]
         if step["event"] == "DELIVER_FINISHED":
             began = None
