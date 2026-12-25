@@ -545,7 +545,7 @@ class ConfigFile(_Table):
         default=None,
         description=(
             "The label prefix marking a task as the owner of the alert the rest of the label names, such as "
-            "`alert-owner-`; the `contexts` child's `/metrics` then carries `starpulse_alert_owner_task`, and the task actor starts a Ready one "
+            "`alert-owner-`; the `contexts` child's `/metrics` then carries `starpulse_alert_owner_task`, `GET /api/v1/alertOwnerTasks` lists its rows, and the task actor starts a Ready one "
             "itself, past the session cap. Unset: neither."
         ),
     )

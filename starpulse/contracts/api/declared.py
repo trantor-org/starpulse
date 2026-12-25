@@ -70,6 +70,7 @@ from starpulse.contracts.api.dto.v1 import (
     SessionV1,
 )
 from starpulse.contracts.api.dto.v1_records import (
+    AlertOwnerTaskListV1,
     DocRecordV1,
     DocSummaryV1,
     DocsV1,
@@ -161,6 +162,7 @@ BODIES: dict[str, Any] = {
     "v1_task_spend": TaskSpendV1,
     "v1_task_record": TaskRecordV1,
     "v1_spend": SpendListV1,
+    "v1_alert_owner_tasks": AlertOwnerTaskListV1,
     "v1_docs": DocsV1,
     "v1_doc": DocRecordV1 | DocSummaryV1,
     "v1_doc_written": DocSummaryV1,
@@ -269,6 +271,7 @@ TAGS = {
     "machines": "The declared lifecycle machines",
     "machineRowCounts": "How many rows sit in each state of each machine",
     "spend": "What completed tasks spent",
+    "alertOwnerTasks": "The open tasks that answer an alert",
     "board": "The board's task prefix and state roles",
     "scheduler": "The scheduler's status",
     "harnesses": "The harnesses and their windows",

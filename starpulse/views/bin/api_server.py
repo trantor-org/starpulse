@@ -260,6 +260,7 @@ def serve_page(
         adapters=Adapters(log.engine, CATALOG),
         harnesses=config.harnesses,
         harness_settings=kept_harnesses,
+        alert_owner_prefix=config.alert_owner_prefix,
         harness=config.harness,
         sessions=SessionStates(log.engine, config.session_harnesses()).rows,
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
