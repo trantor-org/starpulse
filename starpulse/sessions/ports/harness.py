@@ -1,5 +1,6 @@
 """What StarPulse's runtime, scheduler and views ask of the harness a session runs in: the configured adapter answers, never a read of its files by the core."""
 
+import math
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,12 +15,13 @@ if TYPE_CHECKING:  # annotation only: an edit to the identity port reaches no im
 @dataclass(frozen=True)
 class RunningSession:
     """The running process of a session: its local id, pid, working directory and why it cannot be cut off now, empty
-    when it is idle."""
+    when it is idle. `since` is when it took that status, never (`inf`) where the host does not say."""
 
     session: str
     pid: int
     cwd: str
     busy: str
+    since: float = math.inf
 
 
 class SessionRestarts(Protocol):

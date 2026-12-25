@@ -479,9 +479,10 @@ milestone; the other resources are under `/api` only. It follows
   key (joined by `OR` with `taskId` alone) and `open = true`.
 - A server that is not ready refuses `health` with reason `NOT_READY`, its `components` in the `metadata`.
 - `tasks/{id}:start` and `:restart` take the unversioned bodies and answer 202 with the task's `BASIC` view and `etag` once the
-  task actor has been handed the request. `:restart` refuses as `/restart` does, then the actor posts the checkpoint comment, stops the
-  session and resumes it; a session that turned busy or did not stop is said on the task, and one that did not resume moves it to
-  Needs attention, or is said on the task in a lane that parks no failed start.
+  task actor has been handed the request. `:restart` refuses as `/restart` does, save that it takes a busy session: the actor
+  keeps that restart, writing nothing, until the session's settle with no background task running, and refuses no turn end of
+  that holder meanwhile. It then posts the checkpoint comment, stops the session and resumes it; a session that ended or did not stop is said on the task, and one that did not
+  resume moves it to Needs attention, or is said on the task in a lane that parks no failed start.
 - `DELETE tasks/{id}` archives a task, with an optional `reason` query parameter recorded as its comment, and
   `tasks/{id}:undelete` restores it; both answer the `BASIC` view. Having no body, they name the writer in the
   `X-StarPulse-Writer` header (`operator` or `<harness>:<session>`), and like every write they say

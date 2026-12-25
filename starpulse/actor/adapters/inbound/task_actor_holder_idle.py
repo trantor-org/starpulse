@@ -248,12 +248,13 @@ class HolderIdleMixin:
 
     def _refuse_stop(self: TaskActor, name: str, session: str, background: bool) -> bool:
         """Whether the stop of `session` is refused for `name`; one refused already at this progress parks the task, and a
-        declared one forgets the refusal."""
+        declared one forgets the refusal. A holder with a restart asked is never refused: it has to go idle."""
         agent = self._feed.task(name, lean=True)
         if agent is None:
             return False
         refused = self._memory.of(name).get("stop_refused")
-        if background or derivation.declared_exit(self._port, agent):
+        restarting = self._state is not None and start_requests.restart_asked(self._state, str(agent.get("assignee")))
+        if background or restarting or derivation.declared_exit(self._port, agent):
             if refused:
                 self._memory.keep(name, stop_refused=None)
             return False

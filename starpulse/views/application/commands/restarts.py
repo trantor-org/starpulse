@@ -1,5 +1,5 @@
 """`POST /api/tasks/{id}/restart`: checkpoint a held task, stop its idle session and resume it under its own id.
-`POST /api/v1/tasks/{id}:restart` refuses the same and hands the restart to the task actor.
+`POST /api/v1/tasks/{id}:restart` hands the restart to the task actor, which holds a busy session's until it is idle.
 
 Nothing writes the holder: the resumed process declares the id the task already holds, and the task actor keeps the
 lease through the stop of a restart it reads as kept (`start_requests.keep_checkpoint`). The checkpoint comment is the
@@ -55,11 +55,16 @@ def _held(task: str, feed: BoardFeed) -> tuple[Mapping[str, Any], str]:
     return agent, holder
 
 
-def _idle(task: str, holder: str, sessions: SessionRestarts, feed: BoardFeed) -> RunningSession:
-    """The running session of `holder`'s conversation, which can be cut off now; raises its refusal."""
+def _running(task: str, holder: str, sessions: SessionRestarts, feed: BoardFeed) -> RunningSession:
+    """The running session of `holder`'s conversation; raises its refusal."""
     if (running := sessions.running(holder, feed.continuation(task))) is None:
         raise HolderNotRunning(task=task, session=holder).refused()
-    if running.busy:
+    return running
+
+
+def _idle(task: str, holder: str, sessions: SessionRestarts, feed: BoardFeed) -> RunningSession:
+    """The running session of `holder`'s conversation, which can be cut off now; raises its refusal."""
+    if (running := _running(task, holder, sessions, feed)).busy:
         raise HolderBusy(task=task, session=holder, busy=running.busy).refused()
     return running
 
@@ -123,14 +128,15 @@ def ask_restart(
     ask: Callable[[str, str], bool] | None,
     asked: Callable[[str], str | None] | None,
 ) -> None:
-    """Hand the task actor the restart of the session holding `task`, refused as `restart_task` refuses it. The request
-    reads whether the session is running and idle, and writes, stops and resumes nothing."""
+    """Hand the task actor the restart of the session holding `task`, refused as `restart_task` refuses it, save that a
+    busy session is taken: the actor restarts it once it settles idle. The request reads whether the session is
+    running, and writes, stops and resumes nothing."""
     if sessions is None or ask is None or asked is None:
         raise NoSessionService().refused()
     _, holder = _held(task, feed)
     with _restarting(task, holder):  # held until the ask is recorded, so the older route cannot start between
         if asked(holder):
             raise HolderRestarting(task=task, session=holder).refused()
-        _idle(task, holder, sessions, feed)
+        _running(task, holder, sessions, feed)
         if not ask(holder, task):
             raise HolderRestarting(task=task, session=holder).refused()
