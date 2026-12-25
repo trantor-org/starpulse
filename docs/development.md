@@ -79,6 +79,11 @@ every test below a changed `conftest.py`, and test files that name a changed dat
 alone runs the whole suite. `ci/reach.py` chooses the web, build and static checks by path. A test two or more imports
 away from the change is not selected; the nightly full run is what catches it, and its `escapes` step names the PRs
 behind each such failure.
+`ci/run.sh build` proves a clean install: it builds the page and the package from HEAD (`ci/run.sh wheel DIR`), installs
+the wheel and its locked dependencies in a new virtualenv, and in an empty git repository holding only harness settings
+runs `init`, `serve`, a task create and a dispatch, until the dispatched session is linked to the task. It needs `git`,
+`pnpm`, `uv`, a Rust toolchain and the network (`serve` downloads `nats-server`). It runs on every change to the package
+before merge, and in the nightly full run.
 `uv run lint-imports` checks the tiers in `pyproject.toml`, top to bottom: the entrypoints (`runtime`, `views`, `cli`),
 the producers (`pulls`, `scheduler`, `sessions`, `runs`, `harness`), the derived `history` and `board`, then
 the core (`event_log`, `machine_engine`, `github`, `contracts`). A package imports its own tier or one below,
