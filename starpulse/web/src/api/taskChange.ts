@@ -2,6 +2,7 @@
 
 import type { TaskEvent } from ".";
 import { recount, settledOf, upsertCard, type GqlTask, type Held } from "./pageStream";
+import { taskWrites } from "./taskWrites";
 
 /** The newest steps a row's trail keeps. */
 export const TRAIL = 5;
@@ -72,6 +73,7 @@ function leave(held: Held, id: string): boolean {
 export function foldTaskChange(held: Held, { id, event, card }: PageChange): boolean {
   if (event) return moveRow(held, id, event);
   if (!card) return leave(held, id);
+  taskWrites.mark(card.id, card.updated);
   const reopened = held.settled[id];
   if (reopened) {
     held.done = recount(held.done, held.roles.final, reopened, undefined);

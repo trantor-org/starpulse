@@ -35,6 +35,7 @@ import { followEvents, type Ended, type Post } from "./subscribe";
 import { deriveTies } from "./ties";
 import { progressRead, runTotals, starRead, wholeRows, type Rounds } from "./starReads";
 import { foldTaskChange } from "./taskChange";
+import { taskWrites } from "./taskWrites";
 import { phaseLinks } from "../render/levels";
 import { newestByTask } from "../render/sky";
 
@@ -94,6 +95,8 @@ export type GqlTask = Pick<
       | "timeBudget"
     >
   > & {
+    /** When the task was last written: `taskWrites` holds it, never the card. */
+    updated?: number;
     /** What names a Task's sessions on the Kanban, and what an edit of it sends back. */
     uuid?: string;
     /** Asked by the Kanban's view alone, as every field below this one is: the Star Map's card holds the ones its first draw and panel read. */
@@ -186,6 +189,7 @@ const taskOf = ({
   milestone,
   dependencies,
   pauseReason,
+  updated: _updated,
   ...t
 }: GqlTask): RawTask => ({
   ...t,
@@ -297,6 +301,7 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
   for (const t of read.tasks.items) {
     held.cards.set(t.id, taskOf(t));
+    taskWrites.mark(t.id, t.updated);
     if (t.prs.length) held.pulls[t.id] = t.prs.map(pullOf);
   }
   holdRows(held, read.tasks.machineTasks ?? []);

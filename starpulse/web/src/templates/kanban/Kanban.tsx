@@ -52,6 +52,7 @@ import {
   modelsOf,
   offBoardTask,
   pageBuild,
+  taskWrites,
   FreezeDialog,
   postFreeze,
   recordOf,
@@ -823,6 +824,7 @@ function Modal({
   // a page whose build the server no longer serves may read through a route that build retired: a Retry repeats that call, a reload does not
   const outdated = useSyncExternalStore(pageBuild.subscribe, () => pageBuild.outdated());
   const usedHeld = useRef(false);
+  const lastWriteAt = useSyncExternalStore(taskWrites.subscribe, () => taskWrites.at(streamed.id));
   // the two lanes a record's Start Criteria turn on, apart from `roles`, which each snapshot hands over anew
   const { done, waiting } = roles;
   const recordRead = useRef<number | null>(null);
@@ -840,7 +842,7 @@ function Modal({
     if (held?.clicked) records.forget(streamed.id);
     void ahead.then((w) => {
       if (!current) return;
-      // the first read of a record, or a retry's, replaces it; a read after a save or a move leaves the base an edit diffs against
+      // the first read of a record, or a retry's, replaces it; a later one leaves the base an edit diffs against
       const adopt = recordRead.current !== attempt;
       setReading(false);
       if (w) {
@@ -851,8 +853,11 @@ function Modal({
           recordRead.current = attempt;
           setRecord(next);
         }
-        // nothing edits the Start Criteria, so they follow the task's lane while the edit base stays
-        else setRecord((had) => had && { ...had, start_criteria: next.start_criteria });
+        // the board ticks criteria itself, so both lists follow it; an open editor holds its own base until it ends
+        else {
+          const { start_criteria, acceptanceCriteria } = next;
+          setRecord((had) => had && { ...had, start_criteria, acceptanceCriteria });
+        }
       }
       // a failed re-read in the same lane leaves what is drawn; in another it leaves the menu unjudged, so it is shown
       setFailed(!w && (adopt || readLane.current !== streamed.lane));
@@ -860,7 +865,7 @@ function Modal({
     return () => {
       current = false;
     };
-  }, [held, records, streamed.id, streamed.lane, attempt, saves, done, waiting]);
+  }, [held, records, streamed.id, streamed.lane, lastWriteAt, attempt, saves, done, waiting]);
   const whole = record !== null;
   useEffect(() => {
     if (whole || failed) drawn(streamed.id, whole);

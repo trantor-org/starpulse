@@ -13,6 +13,7 @@ import { Kanban } from "../templates/kanban/Kanban";
 import { READS } from "../templates/kanban/reads";
 import { LIFECYCLE_ROLES } from "./lifecycleRoles";
 import { v1Change, v1Session, v1Tasks } from "./v1Answers";
+import { detailOf, wholeOf } from "./taskViewFixtures";
 
 const pull = {
   repo: "o/r",
@@ -451,5 +452,85 @@ describe("the Kanban page", () => {
     expect(card("in_progress")?.querySelector(".worked")?.textContent).toBe("2h 1m");
     expect(card("in_progress")?.querySelector(".who.sess")?.textContent).toBe("session idle 10m");
     expect(card("in_progress")?.textContent).not.toContain("waiting for room");
+  });
+});
+
+describe("an open task page", () => {
+  const RECORD = "/api/v1/tasks/PROJ-1/record";
+  const merged = (checked: boolean) =>
+    wholeOf(
+      detailOf({
+        status: "review",
+        description: "as filed",
+        acceptanceCriteria: [{ n: 1, text: "The pull request is merged", checked }],
+      }),
+    );
+  const inReview = (updatedAt: number) => ({ ...summary("review", "pass", 200), updatedAt });
+  const box = () => document.querySelector<HTMLInputElement>("#kbm #ac1 input");
+
+  /** The page with PROJ-1's task page open in Review, its merge criterion unticked. */
+  const opened = async () => {
+    const reads = { ...served([inReview(300)]), [RECORD]: merged(false) };
+    const { tasks, health, asked } = server(reads);
+    const hud = new HudStore(),
+      moves = new MoveStore((async () => ({ ok: true })) as never);
+    const starts = new StartStore((async () => ({})) as never, moves);
+    const Page = () => (
+      <Kanban
+        hud={useSyncExternalStore(hud.subscribe, hud.get)}
+        moves={moves}
+        starts={starts}
+        compact={false}
+        starMap={() => {}}
+        searchSlot={null}
+        outlineSlot={null}
+      />
+    );
+    feed = boardFeed(hud, () => ADMIN_DEFAULTS, new BoardKeepStore().keeps);
+    feed.start();
+    root.render(<Page />);
+    health.send(HEALTH);
+    const card = () => host.querySelector<HTMLElement>('#cols .card[data-id="PROJ-1"]');
+    await vi.waitFor(() => expect(card()).toBeTruthy());
+    act(() => card()!.click());
+    await vi.waitFor(() => expect(box()?.checked).toBe(false));
+    /** The board ticks the criterion: the task keeps its lane, and only its last write moves. */
+    const tick = () => {
+      reads[RECORD] = merged(true);
+      tasks.send({ position: 8, id: "PROJ-1", event: null, card: inReview(400) });
+    };
+    return { tick, asked };
+  };
+
+  it("ticks the merge criterion after the merge while the task stays in Review", async () => {
+    const { tick } = await opened();
+
+    tick();
+
+    await vi.waitFor(() => expect(box()?.checked).toBe(true));
+  });
+
+  it("keeps an unsaved edit while the board ticks a criterion, and shows the tick once the edit ends", async () => {
+    const { tick, asked } = await opened();
+    const editor = () => document.querySelector<HTMLTextAreaElement>('#kbm textarea[aria-label="Description"]');
+    act(() => document.querySelector<HTMLButtonElement>('#kbm button.pen[aria-label="Edit description"]')!.click());
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    act(() => {
+      setter.call(editor(), "a draft nobody saved");
+      editor()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    tick();
+
+    await vi.waitFor(() => expect(asked.filter((url) => url === RECORD)).toHaveLength(2));
+    // the read is sent, not yet drawn: a task turn lets its answer land
+    await new Promise((landed) => setTimeout(landed));
+    expect(editor()!.value).toBe("a draft nobody saved");
+    act(() =>
+      [...document.querySelectorAll<HTMLButtonElement>("#kbm .sec.on button")]
+        .find((b) => b.textContent === "Cancel")!
+        .click(),
+    );
+    await vi.waitFor(() => expect(box()?.checked).toBe(true));
   });
 });

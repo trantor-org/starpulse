@@ -12,6 +12,7 @@ import { NO_DERIVED, chainRole, columnsOf, layout, matchingLabels, stackOf, unhe
 export type { HudState } from "../render/hud";
 export type { Pull, Roles } from "../api";
 export { pageBuild } from "../api/pageBuild";
+export { taskWrites } from "../api/taskWrites";
 export { ArchiveDialog } from "../features/kanban/ArchiveConfirm";
 export { archiveDialogKey } from "../features/kanban/archive";
 export { postFreeze } from "../features/kanban/freeze";
