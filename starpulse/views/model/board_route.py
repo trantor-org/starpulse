@@ -1,4 +1,4 @@
-"""Where a Board path bends: the route search of the page's `routed` in `render/scene.ts`, run once per machine version."""
+"""Where a Board path bends: the route search, run once per machine version."""
 
 import math
 from dataclasses import dataclass
@@ -6,8 +6,16 @@ from dataclasses import dataclass
 CLEAR = 20
 CROSS = 0.05
 SKIM = 1
+#: What running along a state's orbit ring adds to a skim, falling to nothing `NEAR` outside its drawing.
+CLOSE = 4
+#: What each unit inside a state's orbit ring costs, so grazing two states is cheaper than cutting deep into one.
+DEEP = 5
+#: How far inside a footprint a path may come: the orbit ring is 6 in, and a ring falls up to 2 between two steps of a path.
+RING = 4
 THROUGH = 50
 NEAR = 10
+#: The cost past which a path is worth bending from off the sky: it cuts into a ring, or runs close by two states.
+WIDEN_COST = 10
 _LATTICE = 40
 
 type Pt = tuple[float, float]
@@ -84,14 +92,16 @@ def _span(u0: float, uc: float, u1: float) -> tuple[float, float]:
 
 def route(a: Body, b: Body, c0: Pt, bodies: list[Body], drawn: Drawn, sky: Pt) -> Curve:
     """The Board path from `a` to `b` that starts bending through `c0` and moves its bend to the cheapest spot on a 40-unit lattice
-    of `sky` that clears every other state's footprint and what its own two draw, crossing the fewest paths already `drawn`."""
+    of `sky`: clear of every other state's orbit ring and what its own two draw, with room to spare where it can, crossing the fewest paths
+    already `drawn`. When the cheapest still costs `WIDEN_COST`, the bend may leave the sky while the path stays on it: a 20-unit lattice,
+    then a 10- and a 3-unit one round the best spot."""
     others = [g for g in bodies if g is not a and g is not b]
 
     def shape(c: Pt) -> Curve:
         return (rim(a, c), c, rim(b, c))
 
     ends = ((a.x, a.y, (a.edge - 2) ** 2), (b.x, b.y, (b.edge - 2) ** 2))
-    bodies_near = [(g.x, g.y, g.R, (g.edge + NEAR) ** 2, g.edge + NEAR) for g in others]
+    bodies_near = [(g.x, g.y, g.R, g.R - RING, g.edge + NEAR, (g.edge + NEAR) ** 2) for g in others]
 
     def over(curve: Curve, by: float = CLEAR, cap: float = math.inf) -> float:
         """What a path runs over, with `by` the room it leaves a footprint: counted only up to `cap`, past which the path is already beaten."""
@@ -109,9 +119,13 @@ def route(a: Body, b: Body, c0: Pt, bodies: list[Body], drawn: Drawn, sky: Pt) -
         for w0, w1, w2 in _ALONG:
             x = w0 * p0x + w1 * cx + w2 * p1x
             y = w0 * p0y + w1 * cy + w2 * p1y
-            for j, ((gx, gy, _, reach2, reach), skim2) in enumerate(near):
+            for j, ((gx, gy, _, ring, reach, reach2), skim2) in enumerate(near):
                 d = (x - gx) ** 2 + (y - gy) ** 2
-                into = THROUGH * (2 - math.sqrt(d) / reach) if d < reach2 else SKIM if d < skim2 else 0
+                if d < reach2:
+                    d = math.sqrt(d)
+                    into = SKIM + CLOSE * (reach - d) / (reach - ring) + DEEP * max(0, ring - d)
+                else:
+                    into = SKIM if d < skim2 else 0
                 if into > deep[j]:
                     n += into - deep[j]
                     deep[j] = into
@@ -140,13 +154,14 @@ def route(a: Body, b: Body, c0: Pt, bodies: list[Body], drawn: Drawn, sky: Pt) -
         return c[0] >= 10 and c[1] >= 10 and c[0] <= sky[0] - 10 and c[1] <= sky[1] - 10
 
     def on_sky(curve: Curve) -> bool:
+        # to the very edge: a margin leaves no room over the top on a wide canvas, and the long paths then all run together below
         p0, c, p1 = curve
         x0, x1 = _span(p0[0], c[0], p1[0])
         y0, y1 = _span(p0[1], c[1], p1[1])
         return (
-            x0 >= min(10, p0[0], p1[0])
+            x0 >= min(0, p0[0], p1[0])
             and x1 <= max(sky[0], p0[0], p1[0])
-            and y0 >= min(10, p0[1], p1[1])
+            and y0 >= min(0, p0[1], p1[1])
             and y1 <= max(sky[1], p0[1], p1[1])
         )
 
@@ -156,26 +171,26 @@ def route(a: Body, b: Body, c0: Pt, bodies: list[Body], drawn: Drawn, sky: Pt) -
     best = straight
     cost = over(straight) + CROSS * crossings(straight, math.inf)
 
-    def search(lo: Pt, hi: Pt, take) -> None:
+    def search(lo: Pt, hi: Pt, take, step: float = _LATTICE) -> None:
         nonlocal best, cost
-        cols = (math.ceil((lo[0] - 10) / _LATTICE), math.floor((hi[0] - 10) / _LATTICE))
-        rows = (math.ceil((lo[1] - 10) / _LATTICE), math.floor((hi[1] - 10) / _LATTICE))
+        cols = (math.ceil((lo[0] - 10) / step), math.floor((hi[0] - 10) / step))
+        rows = (math.ceil((lo[1] - 10) / step), math.floor((hi[1] - 10) / step))
         reach = math.hypot(max(c0[0] - lo[0], hi[0] - c0[0]), max(c0[1] - lo[1], hi[1] - c0[1])) / 200
         near, far = 0.0, 0.5
         while near < cost and near <= reach:
             r = far * 200
             kx = (
-                max(cols[0], math.ceil((c0[0] - r - 10) / _LATTICE) - 1),
-                min(cols[1], math.floor((c0[0] + r - 10) / _LATTICE) + 1),
+                max(cols[0], math.ceil((c0[0] - r - 10) / step) - 1),
+                min(cols[1], math.floor((c0[0] + r - 10) / step) + 1),
             )
             ky = (
-                max(rows[0], math.ceil((c0[1] - r - 10) / _LATTICE) - 1),
-                min(rows[1], math.floor((c0[1] + r - 10) / _LATTICE) + 1),
+                max(rows[0], math.ceil((c0[1] - r - 10) / step) - 1),
+                min(rows[1], math.floor((c0[1] + r - 10) / step) + 1),
             )
             band: list[tuple[float, Pt]] = []
             for i in range(kx[0], kx[1] + 1):
                 for j in range(ky[0], ky[1] + 1):
-                    c = (10.0 + _LATTICE * i, 10.0 + _LATTICE * j)
+                    c = (10.0 + step * i, 10.0 + step * j)
                     bend = math.hypot(c[0] - c0[0], c[1] - c0[1]) / 200
                     if near <= bend < far and take(c):
                         band.append((bend, c))
@@ -195,6 +210,9 @@ def route(a: Body, b: Body, c0: Pt, bodies: list[Body], drawn: Drawn, sky: Pt) -
             near, far = far, far * 2
 
     search((10, 10), (sky[0] - 10, sky[1] - 10), fit)
-    if cost >= THROUGH:
-        search((-sky[0], -sky[1]), (sky[0] * 2, sky[1] * 2), lambda c: not fit(c))
+    if cost >= WIDEN_COST:
+        search((-sky[0], -sky[1]), (sky[0] * 2, sky[1] * 2), lambda c: not fit(c), 20)
+        for step in (10, 3):
+            x, y = best[1]
+            search((x - 4 * step, y - 4 * step), (x + 4 * step, y + 4 * step), lambda c: True, step)
     return best

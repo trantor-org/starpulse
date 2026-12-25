@@ -152,7 +152,10 @@ class ActorFacts:
         return self._actor._feed.machine_task(phase, name)
 
     def delivering(self, name: str) -> bool:
-        return self._actor._arm_run_end(name) or self._actor._commit_unpushed(name)
+        return self.delivery_running(name) or self._actor._commit_unpushed(name)
+
+    def delivery_running(self, name: str) -> bool:
+        return self._actor._arm_run_end(name)
 
     def phases(self) -> list[str]:
         return sorted({phase for sequence in self._actor._sequences.values() for phase in sequence})

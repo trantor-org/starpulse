@@ -424,7 +424,7 @@ class BoardLayout:
             "height": height,
             "zoom": zoom,
             "states": states,
-            "paths": self._paths(bodies, (width, height - 40)),
+            "paths": self._paths(bodies, (width, height)),
         }
 
     def _paths(self, bodies: list[Body], sky: tuple[float, float]) -> list[dict[str, Any]]:

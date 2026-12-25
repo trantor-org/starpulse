@@ -259,11 +259,14 @@ class RecordsMixin:
                 self.touch([TaskTouched(data["id"], Trigger.ON_SUBSTATE_CHANGE, fact)])
 
     def _raised_fact(self: TaskActor, state: str, machine: str | None) -> str | None:
-        """The fact of `state` a move of `machine` can raise: a delivery run's push or end releases a held `pr_ready`."""
+        """The fact of `state` a move of `machine` can raise: a delivery run's push or end releases a held `pr_ready`, and
+        its end a held `pr_merged`."""
         waits = self._waits.get(state, {})
         if "phase_resumed" in waits:
             return "phase_resumed"
-        return "pr_ready" if "pr_ready" in waits and machine == self._feed.delivery_phase else None
+        if machine != self._feed.delivery_phase:
+            return None
+        return next((fact for fact in ("pr_ready", "pr_merged") if fact in waits), None)
 
     def _listens(self: TaskActor, name: str, machine: str | None) -> bool:
         """Whether a move of one of `name`'s machines can change anything the actor holds, read without the lock so the
