@@ -60,17 +60,14 @@ def _posted(name: str, result: str, kept: Kept) -> Edit:
                 return {}
             checks = sorted(with_missing(checks, listed, sorted(required)), key=lambda check: check["name"])
         posted = [{**check, "result": result, "at": now} if check["name"] == name else check for check in checks]
-        state = rollup_state(posted)
-        if (
-            state == "passed"
-        ):  # the record may list only the checks posted so far: a pass is the head rollup's to say (`HeadChecks`, `settle_checks`)
-            return {"requiredChecks": posted, "fetchedAt": max(now, record["fetchedAt"])}
-        rollup = {"sha": record["headRefOid"], "state": state, "at": now}
-        return {
-            "requiredChecks": posted,
-            "rollup": rollup,
-            "fetchedAt": max(now, record["fetchedAt"]),
-        }  # `GitHubPulls._guarded` reads these
+        changed = {"requiredChecks": posted, "fetchedAt": max(now, record["fetchedAt"])}
+        rollup = {"sha": record["headRefOid"], "state": rollup_state(posted), "at": now}
+        if result == "pass":  # a pass is the head rollup's to say (`HeadChecks`, `settle_checks`)
+            held = record["rollup"] or {}
+            if (held.get("sha"), held.get("state"), rollup["state"]) != (rollup["sha"], "failing", "pending"):
+                return changed
+            rollup["at"] = held["at"]  # clears the failure, dated no later, so a pass planned earlier still applies
+        return changed | {"rollup": rollup}
 
     return edit
 
