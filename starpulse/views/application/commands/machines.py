@@ -24,7 +24,6 @@ from starpulse.contracts.api.dto.requests import (
 from starpulse.contracts.api.dto.results import MachineAccepted, MachineRetired, MachinesBatched
 from starpulse.contracts.api.dto.v1_records import MachinePatchV1
 from starpulse.event_log.machine_store import MachineStore, MissingMachine, RefusedRetire
-from starpulse.event_log.store import StaleVersion
 from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks, active_documents, active_versions
 from starpulse.event_log.store.state_rows import keyed_ids, rows_of_machines, with_ids
 from starpulse.machine_engine.model.compiled import MachineDefinitionError
@@ -154,7 +153,7 @@ def _refusal(error: Exception) -> Refusal:
     """The refusal of a machine write: 409 for a change the store's state refuses, 404 for a machine it lacks, 422 for a definition that does not compile."""
     if isinstance(error, MissingMachine):
         return NotHere(noun="machine", ref=str(error)).refused()
-    if isinstance(error, StrandedTasks | StaleBase | RefusedRetire | StaleVersion):
+    if isinstance(error, StrandedTasks | StaleBase | RefusedRetire):
         return MachineRefused(error=str(error)).refused()
     return InvalidMachine(error=str(error)).refused()
 
@@ -168,7 +167,7 @@ def create_machine(
     try:
         doc = document(request, known_machines(documents, store))
         revision = store.create(doc)
-    except (MachineDefinitionError, StaleVersion, ValueError) as error:
+    except (MachineDefinitionError, ValueError) as error:
         raise _refusal(error) from error
     return MachineAccepted(accepted=True, hash=revision)
 
@@ -185,7 +184,7 @@ def put_machine(
         doc = document(request, known, name)
         doc |= {"name": request.name}
         revision = store.put(name, doc, request.base)
-    except (MachineDefinitionError, MissingMachine, StaleVersion, ValueError) as error:
+    except (MachineDefinitionError, MissingMachine, ValueError) as error:
         raise _refusal(error) from error
     return MachineAccepted(accepted=True, hash=revision)
 
@@ -229,7 +228,7 @@ def restore_machine(name: str, store: MachineStore | None) -> None:
         raise MachineRefused(error=f"{name} is not archived").refused()
     try:
         store.create(found[1])
-    except (MachineDefinitionError, StaleVersion, ValueError) as error:
+    except (MachineDefinitionError, ValueError) as error:
         raise _refusal(error) from error
 
 

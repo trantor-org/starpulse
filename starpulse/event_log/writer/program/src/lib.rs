@@ -4,14 +4,14 @@
 #![cfg(unix)]
 
 use starpulse_board::{
-    board, create, docs, edit, links, loaded, milestones, notes, pattern, policies, task_write,
+    activation, board, create, docs, edit, links, loaded, milestones, notes, pattern, policies,
+    task_write,
 };
 use starpulse_engine::refusal;
 use starpulse_harness::harness;
 use starpulse_runs::runs;
 use starpulse_scheduler::scheduler;
 
-mod activation;
 mod adapters;
 mod events;
 mod history;

@@ -143,12 +143,7 @@ class EventStore:
     def head(self, subject_kind: str, subject_id: str) -> int:
         """The Task's row version, 0 when it has none."""
         with connected(self._engine) as db:
-            return self.head_in(db, subject_kind, subject_id)
-
-    @staticmethod
-    def head_in(db: Connection, subject_kind: str, subject_id: str) -> int:
-        """`head` read inside the caller's transaction `db`."""
-        found = rows.head(db, subject_id) if subject_kind == "task" else None
+            found = rows.head(db, subject_id) if subject_kind == "task" else None
         return found[1] if found else 0
 
     def row(self, subject_kind: str, subject_id: str) -> dict[str, Any] | None:

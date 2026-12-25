@@ -2,18 +2,20 @@
 so a rename of the task's key moves none. Only the task actor writes one: on the request of the session that holds the task,
 for its holder's session, and for the refs an incident it owns cites. A
 row is its own version: a link already stored is returned unwritten, and one already removed is answered as none, so no
-write is lost.
+write is lost. The Board's Rust rules make every write, in the store's writer or here when none holds the store.
 """
 
+import json
 import logging
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
-from sqlalchemy import Connection, Engine, delete, insert, select
-from sqlalchemy.exc import IntegrityError
+import _starpulse_board
+from sqlalchemy import Connection, Engine, select
 
-from starpulse.event_log.pull_links import pull_id
+from starpulse.event_log.pinned import writing
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.tables import from_stored, task_links
 from starpulse.event_log.writer.client import send
@@ -51,48 +53,21 @@ class TaskLinks:
         """Store `ref` as a `role` link of the task with UUID `task`: the link and whether this call wrote it.
 
         A link already stored, also by a request racing this one, is returned unwritten. A `delivers` link of a pull request another task delivers raises
-        `DeliveredElsewhere`, also when two requests race for it and the store's unique index refuses the second."""
-        try:
-            return self._put(task, role, ref, requested_by)
-        except IntegrityError:
-            if role == "delivers" and (other := self.delivering(ref)) not in (None, task):
-                raise DeliveredElsewhere(other) from None
-            with self._engine.connect() as db:
-                if (row := _row(db, task, role, ref)) is not None:  # a racing request stored it first
-                    return row, False
-            raise
-
-    def _put(self, task: str, role: str, ref: str, requested_by: str) -> tuple[StoredLink, bool]:
+        `DeliveredElsewhere`."""
         at = time.time()
-        if (
-            sent := send(
-                self._engine.url.database, PutTaskLink(task=task, role=role, ref=ref, requested_by=requested_by, at=at)
-            )
-        ) is not None:
-            if "elsewhere" in sent:
-                raise DeliveredElsewhere(sent["elsewhere"])
-            held = at if sent["written"] else _epoch(sent["at"])
-            return StoredLink(task, role, ref, sent["requested_by"], held), sent["written"]
-        with self._engine.begin() as db:
-            if (row := _row(db, task, role, ref)) is not None:
-                return row, False
-            if role == "delivers":
-                other = db.execute(
-                    select(task_links.c.task_id).where(task_links.c.ref == ref, task_links.c.role == role)
-                ).scalar()
-                if other is not None:
-                    raise DeliveredElsewhere(other)
-            db.execute(
-                insert(task_links).values(
-                    task_id=task,
-                    role=role,
-                    ref=ref,
-                    requested_by=requested_by,
-                    at=at,
-                    pull_request_id=pull_id(ref),
-                )
-            )
-            return StoredLink(task, role, ref, requested_by, at), True
+        write = PutTaskLink(task=task, role=role, ref=ref, requested_by=requested_by, at=at)
+        made = self._saved(write, _starpulse_board.put_link)
+        if "elsewhere" in made:
+            raise DeliveredElsewhere(made["elsewhere"])
+        held = at if made["written"] else _epoch(made["at"])
+        return StoredLink(task, role, ref, made["requested_by"], held), made["written"]
+
+    def _saved(self, write: PutTaskLink | RemoveTaskLink, rules: Callable[[Connection, str], str]) -> Any:
+        """What `write` answered, made by the store's writer, or here by its `rules` when none holds the store."""
+        if (sent := send(self._engine.url.database, write)) is not None:
+            return sent
+        with writing(self._engine) as db:
+            return json.loads(rules(db, write.model_dump_json()))
 
     def of(self, task: str, role: str) -> list[StoredLink]:
         """The task's links of `role`, oldest first."""
@@ -112,36 +87,16 @@ class TaskLinks:
 
     def remove(self, task: str, role: str, ref: str, requested_by: str) -> StoredLink | None:
         """Remove the link and answer it as it was, or None when the task has no such link."""
-        if (sent := send(self._engine.url.database, RemoveTaskLink(task=task, role=role, ref=ref))) is not None:
-            if not sent["removed"]:
-                return None
-            return StoredLink(task, role, ref, sent["requested_by"], _epoch(sent["at"]))  # type: ignore[union-attr]
-        with self._engine.begin() as db:
-            if (row := _row(db, task, role, ref)) is None:
-                return None
-            db.execute(
-                delete(task_links).where(
-                    task_links.c.task_id == task, task_links.c.role == role, task_links.c.ref == ref
-                )
-            )
-            return row
+        made = self._saved(RemoveTaskLink(task=task, role=role, ref=ref), _starpulse_board.remove_link)
+        if not made["removed"]:
+            return None
+        return StoredLink(task, role, ref, made["requested_by"], _epoch(made["at"]))
 
 
 def _epoch(stored: str) -> float:
     moment = from_stored(stored)
     assert moment is not None
     return moment.timestamp()
-
-
-def _row(db: Connection, task: str, role: str, ref: str) -> StoredLink | None:
-    found = db.execute(
-        select(task_links).where(task_links.c.task_id == task, task_links.c.role == role, task_links.c.ref == ref)
-    ).one_or_none()
-    return (
-        None
-        if found is None
-        else StoredLink(found.task_id, found.role, found.ref, found.requested_by, found.at.timestamp())
-    )
 
 
 def cite_by_ref(links: TaskLinks, relinked: Callable[[str], None]) -> Callable[[str, str, Sequence[str]], None]:

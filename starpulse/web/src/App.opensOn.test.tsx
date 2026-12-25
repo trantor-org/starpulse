@@ -62,10 +62,13 @@ afterEach(() => {
 describe("a switch to the Star Map", () => {
   it("keeps the machine the map named in the address while the switch settled", async () => {
     await openApp("/?view=admin");
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
 
     act(() => host.querySelector<HTMLButtonElement>('#nav button[title="Star Map"]')!.click());
     history.replaceState(null, "", "/?view=admin&open=qa"); // the map names the machine it opened
-    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 300))));
+    // the switch writes the address after eight frames, each asking for the next
+    for (let i = 0; i < 8; i++) await act(async () => frames.splice(0).forEach((frame) => frame(0)));
 
     expect(new URLSearchParams(location.search).get("open")).toBe("qa");
     expect(new URLSearchParams(location.search).get("view")).not.toBe("admin");

@@ -3,6 +3,7 @@
 
 use starpulse_engine::refusal;
 
+pub mod activation;
 pub mod ask_rules;
 pub mod board;
 pub mod create;

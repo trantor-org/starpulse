@@ -17,4 +17,5 @@ rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
 starpulse-engine = { path = "../../event_log/writer/engine" }
+starpulse-machine = { path = "../../machine_engine/rules" }
 uuid = { version = "1.29.3", features = ["v5", "v7"] }
