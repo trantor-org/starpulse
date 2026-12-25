@@ -34,4 +34,13 @@ POST /api/machines/batch
                    single write's. 200 with `{results}`: per op, in order, what its single route answers, applied in its
                    own transaction, so a refused op leaves the others applied. A refused op's result is the `{error}` body
                    alone, with no status: `error` says why. A malformed batch is 422 and applies none
+GET /api/v1/roles  `{items, version}`: the owner's role list, the roles a machine state's `role` names, each
+                   `{key, label, retired}`, the listed ones in their order, then the dropped ones (`retired`)
+PATCH /api/v1/roles
+                   `{items}`, each `{key, label}`: apply the whole list and answer it, `version` one higher. A key never
+                   changes; its label can, and listing a dropped key again restores it, so a list read back is sent
+                   without its `retired` entries, and without the `retired` and `version` fields. 409 `role_in_use`, with nothing
+                   written, for a list that drops a role a state of an active machine names, or one the state of a task
+                   neither archived nor done names. 422 for a key named twice, or `initial` or `final`, which a state's
+                   flags give it
 ```

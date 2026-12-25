@@ -193,8 +193,9 @@
           "minimum": 0
         },
         "role": {
-          "description": "Which of the engine's five points this state is, so StarPulse code reads the role and never the state's name: ready (a task waits to be picked up), working (a session works it), review (it waits on its pull request), attention (it waits on a person) or done (the work is done). Each is optional and a role no state declares is off for the machine. A state flagged initial has that role already and one flagged final has it unless it declares a role, as a final state does that declares done. On a phase machine, waiting types the phase a task waits in: it reads in the waiting lane, whatever lane the board holds.",
-          "enum": ["ready", "waiting", "working", "review", "attention", "done"]
+          "description": "The key of a role on the owner's role list (`/api/v1/roles`), which the machine store refuses to save when the list lacks it; many states may share one. StarPulse code reads the role and never the state's name, and today acts on the seeded keys: ready (a task waits to be picked up), working (a session works it), review (it waits on its pull request), attention (it waits on a person) and done (the work is done). Each is optional and a role no state declares is off for the machine. A state flagged initial has that role already and one flagged final has it unless it declares a role, as a final state does that declares done. On a phase machine, waiting types the phase a task waits in: it reads in the waiting lane, whatever lane the board holds.",
+          "type": "string",
+          "minLength": 1
         },
         "uuid": {
           "description": "The stored state's id. Carry it to keep the id when the state is re-keyed; a state without one keeps the id its key held.",

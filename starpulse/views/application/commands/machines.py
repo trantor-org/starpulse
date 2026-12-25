@@ -12,6 +12,7 @@ from starpulse.contracts.api.dto.errors import (
     Refusal,
     StaleEdit,
 )
+from starpulse.contracts.api.dto.errors import RoleInUse as RoleInUseRefusal
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachinePage
 from starpulse.contracts.api.dto.requests import (
@@ -22,8 +23,8 @@ from starpulse.contracts.api.dto.requests import (
     PutMachineOp,
 )
 from starpulse.contracts.api.dto.results import MachineAccepted, MachineRetired, MachinesBatched
-from starpulse.contracts.api.dto.v1_records import MachinePatchV1
-from starpulse.event_log.machine_store import MachineStore, MissingMachine, RefusedRetire
+from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedListV1, KeyedListWriteV1, MachinePatchV1
+from starpulse.event_log.machine_store import MachineStore, MissingMachine, RefusedRetire, RoleInUse
 from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks, active_documents, active_versions
 from starpulse.event_log.store.state_rows import keyed_ids, rows_of_machines, with_ids
 from starpulse.machine_engine.model.compiled import MachineDefinitionError
@@ -198,6 +199,22 @@ def delete_machine(name: str, store: MachineStore | None) -> MachineRetired:
     except (MachineDefinitionError, MissingMachine) as error:
         raise _refusal(error) from error
     return MachineRetired(machine=name)
+
+
+def read_roles(store: MachineStore | None) -> KeyedListV1:
+    """The owner's role list, which machine states name, and its version; 503 where the server keeps no store."""
+    items, version = _held(store).roles()
+    return KeyedListV1(items=[KeyedItemV1(**item) for item in items], version=version)
+
+
+def apply_roles(request: KeyedListWriteV1, store: MachineStore | None) -> KeyedListV1:
+    """Make the list `request` holds the role list and answer it; 409 when it drops a role a live state or an open task
+    names."""
+    try:
+        _held(store).put_roles([item.model_dump() for item in request.items])
+    except RoleInUse as error:
+        raise RoleInUseRefusal(error=str(error)).refused() from error
+    return read_roles(store)
 
 
 def edit_machine(

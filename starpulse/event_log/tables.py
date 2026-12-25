@@ -38,7 +38,6 @@ from starpulse.contracts.store_values import (
     Effort,
     Harness,
     LinkRole,
-    MachineStateRole,
     PullState,
     RunStatus,
 )
@@ -441,10 +440,23 @@ machine_states = Table(
     #: The words a person reads for the state, which the key is not: the label its version declares, else the key. A task
     #: shows it as its state; a state no version declares keeps the label it last had.
     Column("label", String, nullable=False),
+    #: A key of `roles`, or `initial` or `final`, which the state's flags give it.
     Column("role", String),
-    one_of("machine_states", "role", get_args(MachineStateRole)),
     UniqueConstraint("machine_id", "key", name="uq_machine_states_key"),
     UniqueConstraint("machine_id", "id", name="uq_machine_states_machine_id_id"),
+)
+
+#: The owner's role list, applied whole: a key never changes and its label can. A dropped role keeps its row, `retired`,
+#: for the history that names it; `position` orders the listed ones and `version` counts the applies.
+roles = Table(
+    "roles",
+    metadata,
+    uuid_id(),
+    Column("key", String, nullable=False, unique=True),
+    Column("label", String, nullable=False),
+    Column("retired", Boolean, nullable=False, server_default=text("0")),
+    Column("position", Integer, nullable=False),
+    Column("version", Integer, nullable=False),
 )
 
 

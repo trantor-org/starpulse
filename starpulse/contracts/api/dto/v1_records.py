@@ -412,6 +412,39 @@ class MachineRowCountsV1(_Api):
     totalSize: int
 
 
+class KeyedItemV1(_Api):
+    key: str = Field(description="Never changes once used.")
+    label: str = Field(description="What people see; may change.")
+    retired: bool = Field(description="Dropped from the list and kept for history.")
+
+
+class KeyedListV1(_Api):
+    """An owner's list: the listed items in their order, then the dropped ones."""
+
+    items: list[KeyedItemV1]
+    version: int = Field(description="One more after each apply.")
+
+
+class KeyedItemWriteV1(_Request):
+    key: str = Field(min_length=1)
+    label: str = Field(min_length=1)
+
+
+class KeyedListWriteV1(_Request):
+    """An owner's list as it is applied: whole, in its order."""
+
+    items: list[KeyedItemWriteV1]
+
+    @model_validator(mode="after")
+    def _keys(self) -> Self:
+        keys = [item.key for item in self.items]
+        if len(set(keys)) != len(keys):
+            raise ValueError("a list names a key once")
+        if flagged := next((key for key in keys if key in ("initial", "final")), None):
+            raise ValueError(f"{flagged} is what a state's flag gives it, so no list names it")
+        return self
+
+
 class RowCountsRequestV1(_Request):
     """The query of `GET /api/v1/machines/{name}/rowCounts`."""
 

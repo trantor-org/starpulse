@@ -26,6 +26,7 @@ rules:
     unpaged:
       - /api/v1/doctor
       - /api/v1/harnesses
+      - /api/v1/roles
       - /api/v1/admin/adapters
       - /api/v1/tasks/{id}/moves
       - /api/v1/tasks/{id}/record

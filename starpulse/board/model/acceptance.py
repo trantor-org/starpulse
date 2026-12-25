@@ -27,7 +27,8 @@ __all__ = [
 ADD_CRITERION = "addCriterion"
 
 #: The opening of the criterion a UI task carries for the operator's render approval: it lifts a `standard` default
-#: model to `deep` at effort `high`, and the merge checks it.
+#: model to `deep` at effort `high`. Merging approves the render: the task actor checks an open one, in any open lane,
+#: Review and Needs attention included, once every pull request the task waits for has merged into the default branch.
 RENDER_APPROVAL = "Operator approved the render:"
 _STRIKE = "~~"
 _WORD, _EVENT, _SIGN_OFF = "word", "event", "sign-off"

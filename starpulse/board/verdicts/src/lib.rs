@@ -22,6 +22,7 @@ use starpulse_board::guard::{self, Config, Task};
 use starpulse_board::milestones::{self, CreateMilestone, UpdateMilestone};
 use starpulse_board::pattern::Reuse;
 use starpulse_board::policies::{PutPolicy, RetirePolicy};
+use starpulse_board::roles::PutRoles;
 use starpulse_board::rules::Board;
 use starpulse_board::{ask_rules, criteria, entry, links, readable};
 use starpulse_engine::{Stop, Store};
@@ -380,6 +381,13 @@ fn retire_policy(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String
     saved(connection, record, RetirePolicy::apply)
 }
 
+/// `PutRoles::apply`.
+#[pyfunction]
+fn put_roles(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    let write: PutRoles = parsed(record)?;
+    spelled(&write.apply(&Caller(connection)).map_err(refused)?)
+}
+
 /// `starpulse_board::links::put` of the writer's `put_task_link` record.
 #[pyfunction]
 fn put_link(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
@@ -446,6 +454,7 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(put_docs, module)?,
         wrap_pyfunction!(put_policy, module)?,
         wrap_pyfunction!(retire_policy, module)?,
+        wrap_pyfunction!(put_roles, module)?,
         wrap_pyfunction!(put_link, module)?,
         wrap_pyfunction!(remove_link, module)?,
         wrap_pyfunction!(activate_machine, module)?,

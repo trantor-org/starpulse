@@ -277,7 +277,8 @@ def latest_merge(facts: TaskFacts, agent: Agent) -> tuple[float, Mapping[str, An
 
 def owed(agent: Agent) -> list[tuple[int, str]]:
     """The word criteria the task still owes before Review, each as its number and text: neither checked nor struck
-    through, and no render approval, which the merge checks. An event or a sign-off meets its criterion later."""
+    through, and not naming the render approval. The merge checks one that opens with it, before a Review or Needs
+    attention task closes. An event or a sign-off meets its criterion later."""
     criteria = filter(worded, agent.get("criteria", ()))
     return [(n, text) for n, text in unresolved(criteria) if RENDER_APPROVAL not in text]
 
