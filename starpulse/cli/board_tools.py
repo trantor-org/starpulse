@@ -15,7 +15,10 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
 from pydantic.json_schema import SkipJsonSchema
+lazy import _starpulse_board
 lazy import httpx2
+lazy from pydantic_core import to_json
+lazy from sqlalchemy import Engine
 
 from starpulse.cli import agent_wire
 from starpulse.contracts.adapters import MAX_CITES
@@ -28,7 +31,8 @@ lazy from starpulse.event_log.event_log import read_only_engine
 lazy from starpulse.event_log.location import database_url
 lazy from starpulse.event_log.readmodel.machine_fold import TRAIL, TRAIL_SOURCED
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
-lazy from starpulse.event_log.store.machine_registry import TASK_MACHINE, LiveTask, check_mapping, state_mapping
+lazy from starpulse.event_log.store import state_rows
+lazy from starpulse.event_log.store.machine_registry import TASK_MACHINE
 lazy from starpulse.harness.model.claude_code_config import ClaudeCode
 lazy from starpulse.machine_engine.adapters import mermaid_import
 lazy from starpulse.machine_engine.adapters.machine_files import load_machine, read_document
@@ -196,14 +200,16 @@ def _dead_migrations(path: Path, held: set[str]) -> list[dict[str, Any]]:
     ]
 
 
-def _stranded(path: Path, held: Sequence[LiveTask]) -> list[dict[str, Any]]:
+def _stranded(path: Path, engine: Engine) -> list[dict[str, Any]]:
+    """The refusal activating `path` would make for the Board's Tasks as `engine`'s store holds them, by the same rules."""
     document = read_document(path)
     if document["name"] != TASK_MACHINE:
         return []
-    try:
-        check_mapping(TASK_MACHINE, state_mapping(document, held), document["states"], held)
-    except MachineDefinitionError as exc:
-        return [{"file": str(path), "line": None, "message": str(exc)}]
+    with engine.connect() as db:
+        try:
+            _starpulse_board.check_stranded(db, to_json(state_rows.without_ids(document)).decode())
+        except _starpulse_board.Refused as refusal:
+            return [{"file": str(path), "line": None, "message": refusal.args[1]}]
     return []
 
 
@@ -243,13 +249,13 @@ def validate(paths: Sequence[Path], config: Path | None = None) -> dict[str, Any
         engine = read_only_engine(url)
         if not Path(str(engine.url.database).removeprefix("file:")).is_file():
             raise agent_wire.CliError("refused", f"no store to check against at {url}")
-        held = [LiveTask(task, key or state, 0, False, state) for task, state, key in ReadModel(engine).held_tasks()]
-        engine.dispose()
+        held = {key or state for _, state, key in ReadModel(engine).held_tasks()}
         for machine in machines:
             if machine["ok"]:
                 file = Path(machine["path"])
-                machine["errors"] = [*_dead_migrations(file, {t.state for t in held}), *_stranded(file, held)]
+                machine["errors"] = [*_dead_migrations(file, held), *_stranded(file, engine)]
                 machine["ok"] = not machine["errors"]
+        engine.dispose()
     return {"ok": all(machine["ok"] for machine in machines), "machines": machines}
 
 

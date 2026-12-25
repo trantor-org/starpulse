@@ -92,6 +92,22 @@ const off = (scene: Scene, p: Pt) =>
     ...scene.bEdges.flatMap((e) => Array.from({ length: 401 }, (_, i) => dist(sc.bez(e.p0!, e.c!, e.p1!, i / 400), p))),
   );
 
+/** Where each comet's head glowed: `draw` paints this frame's tails on a canvas that records them. */
+function glow(scene: Scene) {
+  const heads: Pt[] = [],
+    cx = new Proxy(
+      {},
+      {
+        get: (_, p) =>
+          p === "createRadialGradient"
+            ? (x: number, y: number) => (heads.push({ x, y }), { addColorStop() {} })
+            : () => {},
+        set: () => true,
+      },
+    ) as unknown as CanvasRenderingContext2D;
+  return { heads, draw: () => T.drawTails({ cx, ZS: 1 } as never, scene) };
+}
+
 describe("the glide between two suns", () => {
   it("rides the line at 98 px a second, never jumping, to its orbit round the new sun", () => {
     const scene = level("build"),
@@ -107,21 +123,31 @@ describe("the glide between two suns", () => {
 
   it("glows only on a drawn ring or line, never over the open space between a sun's ring and its orbiting dots", () => {
     const scene = level("build"),
-      heads: Pt[] = [],
-      cx = new Proxy(
-        {},
-        {
-          get: (_, p) =>
-            p === "createRadialGradient"
-              ? (x: number, y: number) => (heads.push({ x, y }), { addColorStop() {} })
-              : () => {},
-          set: () => true,
-        },
-      ) as unknown as CanvasRenderingContext2D;
+      { heads, draw } = glow(scene);
 
-    glide(scene, "qa", () => T.drawTails({ cx, ZS: 1 } as never, scene));
+    glide(scene, "qa", draw);
 
     expect(heads.length, "the move glowed somewhere along its way").toBeGreaterThan(0);
+    expect(heads.filter((h) => off(scene, h) > 2)).toEqual([]);
+  });
+
+  it.each([
+    ["before it reaches the ring", 2, 0],
+    ["after its slot on the sun it was bound for moves", 30, Math.PI],
+  ])("keeps the glow on the lines when the sun changes again %s", (_name, frames, turned) => {
+    const scene = level("build"),
+      { heads, draw } = glow(scene),
+      [k] = scene.tasks;
+    for (let t = 0; t < 1; t += FRAME) frame(scene, t);
+    k.host = scene.galaxies.qa;
+    let t = 1;
+    for (let i = 0; i < frames; i++) frame(scene, (t += FRAME));
+    k.a0 += turned;
+    frame(scene, (t += FRAME));
+    k.host = scene.galaxies.deliver;
+    while (frame(scene, (t += FRAME)) && t < 40) draw();
+
+    expect(heads.length, "the second move glowed somewhere along its way").toBeGreaterThan(0);
     expect(heads.filter((h) => off(scene, h) > 2)).toEqual([]);
   });
 

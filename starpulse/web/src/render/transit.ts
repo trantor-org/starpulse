@@ -106,9 +106,12 @@ export function placeDots(sc: Scene, now: number): boolean {
       const way = travel(sc, m.sun, m.route, g.id, route),
         // a dot still gliding keeps to the line: it finishes its way to the ring it was bound for and sets off again from there
         mid = way && !m.fade && m.gone < m.cum.at(-1)!,
-        rest = mid ? m.path.slice(m.cum.findIndex((c) => c > m.gone)).slice(0, -2) : [],
-        cur: Node = { x: m.x, y: m.y, slot: !mid || m.gone > lit(m)[1] };
-      m.path = way ? [cur, ...rest, ...way.slice(1)] : [slot];
+        rest = mid ? m.path.slice(m.cum.findIndex((c) => c > m.gone)).slice(0, -1) : [],
+        // off the ring at either end of its way, the dot is in open space and stays unlit
+        cur: Node = { x: m.x, y: m.y, slot: !mid || m.gone < lit(m)[0] || m.gone > lit(m)[1] };
+      // the ring it was bound for may have moved on since: round the ring from there to where the next way leaves
+      const turn = way && rest.length ? arc(sc.galaxies[m.sun], rest[rest.length - 1], way[1]) : [];
+      m.path = way ? [cur, ...rest, ...turn, ...way.slice(1)] : [slot];
       m.cum = lengths(m.path);
       Object.assign(m, {
         sun: g.id,

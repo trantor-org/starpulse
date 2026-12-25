@@ -1,13 +1,13 @@
-//! A task's links to pull requests and the other things a ref names: the twin of `board/adapters/task_links.py`. A link
-//! is its own version: one already stored is answered as it is, and one already removed as none, so no write is lost.
+//! A task's links to pull requests and the other things a ref names. A link is its own version: one already stored is
+//! answered as it is, and one already removed as none, so no write is lost.
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use starpulse_engine::Stop;
 use starpulse_engine::time::stored;
+use starpulse_engine::{Stop, Store, bound};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -31,19 +31,17 @@ pub struct Remove {
 
 /// The `requested_by` and `at` of the link as stored.
 fn held(
-    transaction: &Transaction,
+    db: &dyn Store,
     task: &str,
     role: &str,
     reference: &str,
 ) -> rusqlite::Result<Option<(String, String)>> {
-    transaction
-        .prepare_cached(
-            "SELECT requested_by, at FROM task_links WHERE task_id = ?1 AND role = ?2 AND ref = ?3",
-        )?
-        .query_row(params![task, role, reference], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
-        .optional()
+    db.query_row(
+        "SELECT requested_by, at FROM task_links WHERE task_id = ?1 AND role = ?2 AND ref = ?3",
+        bound![task, role, reference],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
 }
 
 /// The pull request a `change:github:<repo>:<number>` ref names, none for a ref naming none.
@@ -57,47 +55,53 @@ fn named(reference: &str) -> Option<(&str, i64)> {
 
 /// Store `ref` as a `role` link of the task and answer `{written, requested_by, at}` of the link, or `{elsewhere}` with
 /// the task that delivers a pull request this one asks to deliver.
-pub fn put(transaction: &Transaction, link: &Put) -> Result<Value, Stop> {
-    if let Some((requested_by, at)) = held(transaction, &link.task, &link.role, &link.reference)? {
+pub fn put(db: &dyn Store, link: &Put) -> Result<Value, Stop> {
+    if let Some((requested_by, at)) = held(db, &link.task, &link.role, &link.reference)? {
         return Ok(json!({ "written": false, "requested_by": requested_by, "at": at }));
     }
     if link.role == "delivers" {
-        let other: Option<String> = transaction
-            .prepare_cached("SELECT task_id FROM task_links WHERE ref = ?1 AND role = 'delivers'")?
-            .query_row([&link.reference], |row| row.get(0))
+        let other: Option<String> = db
+            .query_row(
+                "SELECT task_id FROM task_links WHERE ref = ?1 AND role = 'delivers'",
+                bound![link.reference.as_str()],
+                |row| row.get(0),
+            )
             .optional()?;
         if let Some(other) = other {
             return Ok(json!({ "elsewhere": other }));
         }
     }
-    let at = stored(transaction, link.at)?;
+    let at = stored(db, link.at)?;
     let (repo, number) = named(&link.reference).unzip();
-    transaction
-        .prepare_cached(
-            "INSERT INTO task_links (id, task_id, role, ref, requested_by, at, pull_request_id) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, (SELECT id FROM pull_requests WHERE repo = ?7 AND number = ?8))",
-        )?
-        .execute(params![
+    db.execute(
+        "INSERT INTO task_links (id, task_id, role, ref, requested_by, at, pull_request_id) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, (SELECT id FROM pull_requests WHERE repo = ?7 AND number = ?8))",
+        bound![
             Uuid::now_v7().to_string(),
-            link.task,
-            link.role,
-            link.reference,
-            link.requested_by,
-            at,
-            repo,
-            number
-        ])?;
+            link.task.as_str(),
+            link.role.as_str(),
+            link.reference.as_str(),
+            link.requested_by.as_str(),
+            at.as_str(),
+            repo.map(str::to_owned),
+            number,
+        ],
+    )?;
     Ok(json!({ "written": true, "requested_by": link.requested_by, "at": at }))
 }
 
 /// Remove the link and answer `{removed, requested_by, at}` of it as it was.
-pub fn remove(transaction: &Transaction, link: &Remove) -> Result<Value, Stop> {
-    let Some((requested_by, at)) = held(transaction, &link.task, &link.role, &link.reference)?
-    else {
+pub fn remove(db: &dyn Store, link: &Remove) -> Result<Value, Stop> {
+    let Some((requested_by, at)) = held(db, &link.task, &link.role, &link.reference)? else {
         return Ok(json!({ "removed": false }));
     };
-    transaction
-        .prepare_cached("DELETE FROM task_links WHERE task_id = ?1 AND role = ?2 AND ref = ?3")?
-        .execute(params![link.task, link.role, link.reference])?;
+    db.execute(
+        "DELETE FROM task_links WHERE task_id = ?1 AND role = ?2 AND ref = ?3",
+        bound![
+            link.task.as_str(),
+            link.role.as_str(),
+            link.reference.as_str()
+        ],
+    )?;
     Ok(json!({ "removed": true, "requested_by": requested_by, "at": at }))
 }

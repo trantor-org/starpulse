@@ -1,19 +1,19 @@
 //! The machine registry's writes. An activation compiles the definition, checks it against the version it was read
-//! over and the tasks standing on the machine, then moves them, its state rows and its active version together.
+//! over and the tasks standing on the machine, then moves them, its state rows and its active version together. They
+//! live with the Board's rules, since the tasks an activation moves are the Board's.
 
-use starpulse_engine::time::stored;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::create::{mark_done, raise, touched};
-use crate::events;
-use crate::refusal::{Invalid, repr};
 use crate::task_write::now;
-use crate::writes::{Stop, from_text, to_text};
+use starpulse_engine::refusal::{Invalid, repr};
+use starpulse_engine::time::stored;
+use starpulse_engine::{Stop, Store, bound, from_text, machine_id, outbox, to_text};
 use starpulse_machine::Machine;
 
 /// The machine that moves tasks: the only one whose change carries tasks across, and one that cannot be retired.
@@ -21,7 +21,7 @@ const BOARD: &str = "board";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ActivateMachine {
+pub struct ActivateMachine {
     /// The definition without its states' ids, and the id each state that names one carries.
     document: Map<String, Value>,
     carried: HashMap<String, String>,
@@ -37,7 +37,7 @@ pub(crate) struct ActivateMachine {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct RetireMachine {
+pub struct RetireMachine {
     machine: String,
     by: String,
 }
@@ -52,14 +52,18 @@ struct Live {
 
 impl ActivateMachine {
     /// Make the document the active version of its machine, answering its hash.
-    pub(crate) fn apply(&self, transaction: &Transaction) -> Result<Value, Stop> {
+    ///
+    /// # Errors
+    /// A definition that does not compile, a base another version replaced, a task no mapping carries across, or what
+    /// the store answers.
+    pub fn apply(&self, db: &dyn Store) -> Result<Value, Stop> {
         let name = self.document.get("name").and_then(Value::as_str);
         let name = name.ok_or_else(|| Stop::Malformed("a machine has a name".to_owned()))?;
         let machine = Machine::parse_json(&Value::Object(self.document.clone()))
             .map_err(|refused| invalid("invalid_machine", format!("{name}: {}", refused.error)))?;
         let states = object(&self.document, "states");
-        let held = active(transaction, name)?;
-        let digest = self.hash(transaction)?;
+        let held = active(db, name)?;
+        let digest = self.hash(db)?;
         if held != self.base {
             let shown = |hash: &Option<String>| hash.clone().unwrap_or_else(|| "None".to_owned());
             let error = format!(
@@ -70,94 +74,75 @@ impl ActivateMachine {
             return Err(invalid("stale_base", error));
         }
         if held.as_ref() == Some(&digest) {
-            index(transaction, name, (&states, &machine), &self.carried)?;
+            index(db, name, (&states, &machine), &self.carried)?;
             if !self.by.is_empty() {
-                transaction.execute(
+                db.execute(
                     "UPDATE machines SET updated_by = ?2 WHERE name = ?1",
-                    [name, &self.by],
+                    bound![name, self.by.as_str()],
                 )?;
             }
             if name == BOARD {
-                resolve_held(transaction, &states)?;
+                resolve_held(db, &states)?;
             }
             return Ok(json!(digest));
         }
         let live = if name == BOARD {
-            standing(transaction)?
+            standing(db)?
         } else {
             Vec::new()
         };
-        let mapping = self.mapping(&states, &live);
+        let mapping = mapping_of(&self.document, &states, &live);
         check_mapping(name, &mapping, &states, &live)?;
-        check_parents(transaction, name, &self.document)?;
-        let first = self.record(transaction, name, &digest, held.as_deref())?;
-        index(transaction, name, (&states, &machine), &self.carried)?;
-        transaction.execute(
+        check_parents(db, name, &self.document)?;
+        let first = self.record(db, name, &digest, held.as_deref())?;
+        index(db, name, (&states, &machine), &self.carried)?;
+        db.execute(
             "UPDATE machines SET updated_by = ?2, created_by = iif(?3, ?2, created_by) WHERE name = ?1",
-            params![name, self.by, first],
+            bound![name, self.by.as_str(), first],
         )?;
         for task in &live {
             if let Some(to) = mapping.get(&task.state).filter(|to| **to != task.state) {
-                self.remap(transaction, task, to, (&states, &machine))?;
+                self.remap(db, task, to, (&states, &machine))?;
             }
         }
-        self.announce(transaction, &digest)?;
+        self.announce(db, &digest)?;
         if name == BOARD {
-            resolve_held(transaction, &states)?;
+            resolve_held(db, &states)?;
         }
         Ok(json!(digest))
     }
 
-    fn hash(&self, transaction: &Transaction) -> rusqlite::Result<String> {
-        let kept: Option<Value> = transaction
+    fn hash(&self, db: &dyn Store) -> rusqlite::Result<String> {
+        let kept: Option<Value> = db
             .query_row(
                 "SELECT document FROM machine_versions WHERE hash = ?1",
-                [&self.digest],
-                |row| from_text(0, &row.get::<_, String>(0)?),
+                bound![self.digest.as_str()],
+                |row| from_text(0, &row.get::<String>(0)?),
             )
             .optional()?;
         let same = kept.is_none_or(|kept| kept.as_object() == Some(&self.document));
         Ok(if same { &self.digest } else { &self.alternate }.clone())
     }
 
-    /// Where each state the version drops goes: a held label it declares, then its declared `migrations`.
-    fn mapping(&self, states: &Map<String, Value>, live: &[Live]) -> HashMap<String, String> {
-        let names = spelled_names(states);
-        let mut mapping: HashMap<String, String> = live
-            .iter()
-            .filter(|task| !states.contains_key(&task.state))
-            .filter_map(|task| {
-                Some((
-                    task.state.clone(),
-                    names.get(&task.state.to_lowercase())?.clone(),
-                ))
-            })
-            .collect();
-        for (old, new) in object(&self.document, "migrations") {
-            mapping.insert(old, new.as_str().unwrap_or_default().to_owned());
-        }
-        mapping
-    }
-
     /// Make `digest` active in place of `held`; whether it is the machine's first version.
     fn record(
         &self,
-        transaction: &Transaction,
+        db: &dyn Store,
         name: &str,
         digest: &str,
         held: Option<&str>,
     ) -> Result<bool, Stop> {
-        let machine = events::machine_id(transaction, name)?;
-        let first: bool = transaction.query_row(
+        let machine = machine_id(db, name)?;
+        let first: bool = db.query_row(
             "SELECT NOT EXISTS (SELECT 1 FROM machine_versions WHERE machine_id = ?1)",
-            [&machine],
+            bound![machine.as_str()],
             |row| row.get(0),
         )?;
-        let at = stored(transaction, now())?;
-        let found: Option<(String, String)> = transaction
+        let at = stored(db, now())?;
+        let found: Option<(String, String)> = db
             .query_row(
                 "SELECT id, machine_id FROM machine_versions WHERE hash = ?1",
-                [digest],
+                bound![digest],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
@@ -169,23 +154,29 @@ impl ActivateMachine {
             }
             None => {
                 let version = Uuid::now_v7().to_string();
-                transaction.execute(
+                db.execute(
                     "INSERT INTO machine_versions (id, hash, machine_id, document, created_on) \
                      VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![version, digest, machine, to_text(&self.document), at],
+                    bound![
+                        version.as_str(),
+                        digest,
+                        machine.as_str(),
+                        to_text(&self.document),
+                        at.as_str(),
+                    ],
                 )?;
                 version
             }
         };
         if held.is_none() {
-            transaction.execute(
+            db.execute(
                 "INSERT INTO machine_active (id, machine_id, machine_version_id, activated_on) VALUES (?1, ?2, ?3, ?4)",
-                params![Uuid::now_v7().to_string(), machine, version, at],
+                bound![Uuid::now_v7().to_string(), machine, version, at],
             )?;
         } else {
-            transaction.execute(
+            db.execute(
                 "UPDATE machine_active SET machine_version_id = ?2, activated_on = ?3 WHERE machine_id = ?1",
-                params![machine, version, at],
+                bound![machine, version, at],
             )?;
         }
         Ok(first)
@@ -194,27 +185,33 @@ impl ActivateMachine {
     /// Move `task` to the state `to`, as folding its `Remapped` event would.
     fn remap(
         &self,
-        transaction: &Transaction,
+        db: &dyn Store,
         task: &Live,
         to: &str,
         (states, machine): (&Map<String, Value>, &Machine),
     ) -> Result<(), Stop> {
         let label = states[to]["label"].as_str().unwrap_or(to);
         let role = role_of(machine, to);
-        let at = stored(transaction, now())?;
-        let version = touched(transaction, &task.uuid, 1, &at, &self.by)?;
-        transaction.execute(
+        let at = stored(db, now())?;
+        let version = touched(db, &task.uuid, 1, &at, &self.by)?;
+        db.execute(
             "UPDATE tasks SET state_id = (SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
              WHERE m.name = ?2 AND s.\"key\" = ?3), \
              completed_on = CASE ?4 WHEN 'done' THEN coalesce(completed_on, ?5) WHEN 'final' THEN completed_on END, \
              seed = iif(?4 IS 'done', 'null', seed) WHERE id = ?1",
-            params![task.uuid, BOARD, to, role, at],
+            bound![
+                task.uuid.as_str(),
+                BOARD,
+                to,
+                role.map(str::to_owned),
+                at
+            ],
         )?;
-        mark_done(transaction, &task.uuid)?;
+        mark_done(db, &task.uuid)?;
         let mut mapping = Map::new();
         mapping.insert(task.label.clone(), json!(label));
         raise(
-            transaction,
+            db,
             ("", "starpulse"),
             (&task.key, &task.uuid),
             &["Remapped".to_owned()],
@@ -223,26 +220,29 @@ impl ActivateMachine {
         Ok(())
     }
 
-    fn announce(&self, transaction: &Transaction, digest: &str) -> rusqlite::Result<bool> {
+    fn announce(&self, db: &dyn Store, digest: &str) -> rusqlite::Result<bool> {
         let mut fields = self.activated.clone();
         fields.insert("data".to_owned(), json!({ "hash": digest }));
         let id = format!("machine:events:{}", Uuid::now_v7().simple());
-        events::queue(transaction, "machine:events", &id, &fields)
+        outbox::queue(db, "machine:events", &id, &fields)
     }
 }
 
 impl RetireMachine {
     /// Drop the machine's active version, keeping every version.
-    pub(crate) fn apply(&self, transaction: &Transaction) -> Result<Value, Stop> {
+    ///
+    /// # Errors
+    /// The board machine, a machine with no active version or one still a submachine, or what the store answers.
+    pub fn apply(&self, db: &dyn Store) -> Result<Value, Stop> {
         let name = self.machine.as_str();
         if name == BOARD {
             let error = format!("{name}: the machine that moves Tasks cannot be retired");
             return Err(invalid("refused_retire", error));
         }
-        if active(transaction, name)?.is_none() {
+        if active(db, name)?.is_none() {
             return Err(invalid("missing_machine", name.to_owned()));
         }
-        let parents: Vec<String> = documents(transaction)?
+        let parents: Vec<String> = documents(db)?
             .into_iter()
             .filter(|(_, document)| submachines(document).contains(name))
             .map(|(parent, _)| parent)
@@ -251,17 +251,27 @@ impl RetireMachine {
             let error = format!("{name}: still a submachine of {}", parents.join(", "));
             return Err(invalid("refused_retire", error));
         }
-        transaction.execute(
+        db.execute(
             "UPDATE machines SET updated_by = ?2, last_version_id = \
              (SELECT machine_version_id FROM machine_active WHERE machine_id = machines.id) WHERE name = ?1",
-            [name, &self.by],
+            bound![name, self.by.as_str()],
         )?;
-        transaction.execute(
+        db.execute(
             "DELETE FROM machine_active WHERE machine_id = (SELECT id FROM machines WHERE name = ?1)",
-            [name],
+            bound![name],
         )?;
         Ok(Value::Bool(true))
     }
+}
+
+/// Refuse the board definition `document` where activating it would leave a standing task without a state.
+///
+/// # Errors
+/// The refusal an activation would make, or what the store answers.
+pub fn stranded(db: &dyn Store, document: &Map<String, Value>) -> Result<(), Stop> {
+    let states = object(document, "states");
+    let live = standing(db)?;
+    check_mapping(BOARD, &mapping_of(document, &states, &live), &states, &live)
 }
 
 fn invalid(code: &'static str, error: impl Into<String>) -> Stop {
@@ -274,27 +284,25 @@ fn object(document: &Map<String, Value>, name: &str) -> Map<String, Value> {
 }
 
 /// The hash of the version `machine` runs under, none before its first activation.
-fn active(transaction: &Transaction, machine: &str) -> rusqlite::Result<Option<String>> {
-    transaction
-        .query_row(
-            "SELECT v.hash FROM machines m JOIN machine_active a ON a.machine_id = m.id \
-             JOIN machine_versions v ON v.id = a.machine_version_id WHERE m.name = ?1",
-            [machine],
-            |row| row.get(0),
-        )
-        .optional()
+fn active(db: &dyn Store, machine: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT v.hash FROM machines m JOIN machine_active a ON a.machine_id = m.id \
+         JOIN machine_versions v ON v.id = a.machine_version_id WHERE m.name = ?1",
+        bound![machine],
+        |row| row.get(0),
+    )
+    .optional()
 }
 
 /// Each machine's active definition, by name.
-fn documents(transaction: &Transaction) -> rusqlite::Result<BTreeMap<String, Value>> {
-    let mut held = transaction.prepare(
+fn documents(db: &dyn Store) -> rusqlite::Result<BTreeMap<String, Value>> {
+    let held = db.query_map(
         "SELECT m.name, v.document FROM machine_active a JOIN machine_versions v ON v.id = a.machine_version_id \
          JOIN machines m ON m.id = a.machine_id",
+        bound![],
+        |row| Ok((row.get(0)?, from_text(1, &row.get::<String>(1)?)?)),
     )?;
-    held.query_map([], |row| {
-        Ok((row.get(0)?, from_text(1, &row.get::<_, String>(1)?)?))
-    })?
-    .collect()
+    Ok(held.into_iter().collect())
 }
 
 fn submachines(document: &Value) -> HashSet<&str> {
@@ -303,13 +311,9 @@ fn submachines(document: &Value) -> HashSet<&str> {
 }
 
 /// Refuse a document whose `parents` disagree with the active machines whose `submachines` name it. A declared parent
-/// with no active version yet is not held against it.
-fn check_parents(
-    transaction: &Transaction,
-    machine: &str,
-    document: &Map<String, Value>,
-) -> Result<(), Stop> {
-    let active = documents(transaction)?;
+/// with no active version yet is not held against it, so a first install may import a child before its parent.
+fn check_parents(db: &dyn Store, machine: &str, document: &Map<String, Value>) -> Result<(), Stop> {
+    let active = documents(db)?;
     let parents = document.get("parents").and_then(Value::as_array);
     let mut declared: Vec<&str> = parents
         .into_iter()
@@ -336,20 +340,43 @@ fn check_parents(
     Err(invalid("invalid_machine", error))
 }
 
-fn standing(transaction: &Transaction) -> rusqlite::Result<Vec<Live>> {
-    let mut held = transaction.prepare(
+fn standing(db: &dyn Store) -> rusqlite::Result<Vec<Live>> {
+    db.query_map(
         "SELECT t.id, t.\"key\", s.\"key\", s.label FROM tasks t JOIN machine_states s ON s.id = t.state_id \
          WHERE t.archived_on IS NULL AND s.label != '' ORDER BY length(t.\"key\"), t.\"key\"",
-    )?;
-    held.query_map([], |row| {
-        Ok(Live {
-            uuid: row.get(0)?,
-            key: row.get(1)?,
-            state: row.get(2)?,
-            label: row.get(3)?,
+        bound![],
+        |row| {
+            Ok(Live {
+                uuid: row.get(0)?,
+                key: row.get(1)?,
+                state: row.get(2)?,
+                label: row.get(3)?,
+            })
+        },
+    )
+}
+
+/// Where each state `document` drops goes: a held label it declares, then its declared `migrations`.
+fn mapping_of(
+    document: &Map<String, Value>,
+    states: &Map<String, Value>,
+    live: &[Live],
+) -> HashMap<String, String> {
+    let names = spelled_names(states);
+    let mut mapping: HashMap<String, String> = live
+        .iter()
+        .filter(|task| !states.contains_key(&task.state))
+        .filter_map(|task| {
+            Some((
+                task.state.clone(),
+                names.get(&task.state.to_lowercase())?.clone(),
+            ))
         })
-    })?
-    .collect()
+        .collect();
+    for (old, new) in object(document, "migrations") {
+        mapping.insert(old, new.as_str().unwrap_or_default().to_owned());
+    }
+    mapping
 }
 
 /// Refuse a mapping into a state the version lacks, then each dropped state a task holds that the mapping omits.
@@ -422,44 +449,44 @@ struct Row {
     role: Option<String>,
 }
 
-fn rows_of(transaction: &Transaction, machine: &str) -> rusqlite::Result<Vec<Row>> {
-    let mut held = transaction.prepare(
+fn rows_of(db: &dyn Store, machine: &str) -> rusqlite::Result<Vec<Row>> {
+    db.query_map(
         "SELECT id, \"key\", label, role FROM machine_states WHERE machine_id = ?1 ORDER BY \"key\"",
-    )?;
-    held.query_map([machine], |row| {
-        Ok(Row {
-            id: row.get(0)?,
-            key: row.get(1)?,
-            label: row.get(2)?,
-            role: row.get(3)?,
-        })
-    })?
-    .collect()
+        bound![machine],
+        |row| {
+            Ok(Row {
+                id: row.get(0)?,
+                key: row.get(1)?,
+                label: row.get(2)?,
+                role: row.get(3)?,
+            })
+        },
+    )
 }
 
 /// Make `states` the rows of `machine`. A state takes the id it carries, else the one its key held, else a new one; a
 /// row of a state `states` lacks stays with no role.
 fn index(
-    transaction: &Transaction,
+    db: &dyn Store,
     machine: &str,
     (states, compiled): (&Map<String, Value>, &Machine),
     carried: &HashMap<String, String>,
 ) -> Result<(), Stop> {
-    let held_id = events::machine_id(transaction, machine)?;
+    let held_id = machine_id(db, machine)?;
     let claimed: HashSet<&str> = carried.values().map(String::as_str).collect();
-    let taken: bool = transaction.query_row(
+    let taken: bool = db.query_row(
         "SELECT EXISTS (SELECT 1 FROM machine_states WHERE id IN (SELECT value FROM json_each(?1)) \
          AND machine_id != ?2)",
-        params![to_text(&claimed), held_id],
+        bound![to_text(&claimed), held_id.as_str()],
         |row| row.get(0),
     )?;
     if claimed.len() != carried.len() || taken {
         let error = format!("{machine}: each state's uuid must be its own, held by no other state");
         return Err(invalid("invalid_machine", error));
     }
-    let held = rows_of(transaction, &held_id)?;
+    let held = rows_of(db, &held_id)?;
     for row in &held {
-        if carried.get(&row.key).is_some_and(|id| *id != row.id) && named(transaction, &row.id)? {
+        if carried.get(&row.key).is_some_and(|id| *id != row.id) && named(db, &row.id)? {
             let error = format!(
                 "{machine}: the uuid of state {} cannot change while a row names it",
                 row.key
@@ -499,40 +526,46 @@ fn index(
             Some(new) if new.key == row.key => {
                 kept.insert(row.id.as_str());
                 if new.label != row.label || new.role != row.role {
-                    transaction.execute(
+                    db.execute(
                         "UPDATE machine_states SET label = ?2, role = ?3 WHERE id = ?1",
-                        params![row.id, new.label, new.role],
+                        bound![row.id.as_str(), new.label.as_str(), new.role.clone()],
                     )?;
                 }
             }
             _ => {
-                transaction.execute("DELETE FROM machine_states WHERE id = ?1", [&row.id])?;
+                db.execute(
+                    "DELETE FROM machine_states WHERE id = ?1",
+                    bound![row.id.as_str()],
+                )?;
             }
         }
     }
     for row in wanted.iter().filter(|row| !kept.contains(row.id.as_str())) {
-        transaction.execute(
+        db.execute(
             "INSERT INTO machine_states (id, machine_id, \"key\", label, role) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![row.id, held_id, row.key, row.label, row.role],
+            bound![
+                row.id.as_str(),
+                held_id.as_str(),
+                row.key.as_str(),
+                row.label.as_str(),
+                row.role.clone(),
+            ],
         )?;
     }
     Ok(())
 }
 
 /// Whether any row of the store points at the state `state`.
-fn named(transaction: &Transaction, state: &str) -> rusqlite::Result<bool> {
-    let mut columns = transaction.prepare(
+fn named(db: &dyn Store, state: &str) -> rusqlite::Result<bool> {
+    let columns = db.query_map(
         "SELECT m.name, f.\"from\" FROM sqlite_master m, pragma_foreign_key_list(m.name) f \
          WHERE m.type = 'table' AND f.\"table\" = 'machine_states' AND f.\"to\" = 'id'",
+        bound![],
+        |row| Ok((row.get::<String>(0)?, row.get::<String>(1)?)),
     )?;
-    let columns = columns
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
     for (table, column) in columns {
         let query = format!("SELECT EXISTS (SELECT 1 FROM \"{table}\" WHERE \"{column}\" = ?1)");
-        if transaction.query_row(&query, [state], |row| row.get(0))? {
+        if db.query_row(&query, bound![state], |row| row.get(0))? {
             return Ok(true);
         }
     }
@@ -540,9 +573,9 @@ fn named(transaction: &Transaction, state: &str) -> rusqlite::Result<bool> {
 }
 
 /// Point each task whose lane is a state row no version declared at the state `states` now names by that row's label.
-fn resolve_held(transaction: &Transaction, states: &Map<String, Value>) -> rusqlite::Result<()> {
-    let machine = events::machine_id(transaction, BOARD)?;
-    let rows = rows_of(transaction, &machine)?;
+fn resolve_held(db: &dyn Store, states: &Map<String, Value>) -> rusqlite::Result<()> {
+    let machine = machine_id(db, BOARD)?;
+    let rows = rows_of(db, &machine)?;
     let mut names = spelled_names(states);
     for row in &rows {
         for spelled in [&row.key, &row.label] {
@@ -552,21 +585,20 @@ fn resolve_held(transaction: &Transaction, states: &Map<String, Value>) -> rusql
         }
     }
     for column in ["state_id", "previous_id"] {
-        let mut held = transaction.prepare(&format!(
-            "SELECT id, label FROM machine_states WHERE role IS NULL AND id IN (SELECT {column} FROM tasks)"
-        ))?;
-        let retired = held
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let retired = db.query_map(
+            &format!(
+                "SELECT id, label FROM machine_states WHERE role IS NULL AND id IN (SELECT {column} FROM tasks)"
+            ),
+            bound![],
+            |row| Ok((row.get::<String>(0)?, row.get::<String>(1)?)),
+        )?;
         for (old, label) in retired {
             let key = names.get(&label.trim().to_lowercase());
             let found = key.and_then(|key| rows.iter().find(|row| row.key == *key));
             if let Some(found) = found.filter(|row| row.id != old) {
-                transaction.execute(
+                db.execute(
                     &format!("UPDATE tasks SET {column} = ?2 WHERE {column} = ?1"),
-                    [&old, &found.id],
+                    bound![old.as_str(), found.id.as_str()],
                 )?;
             }
         }

@@ -391,6 +391,45 @@ describe("editing one section at a time", () => {
     expect(Object.keys(writes[1]!.changes)).toEqual(["description"]);
   });
 
+  it("keeps another writer's checks, rows and removals when a stale checklist is saved again", async () => {
+    const item = (n: number, text: string, checked = false) => ({ n, text, checked });
+    const opened = ["Approve me", "Reword me", "They remove me", "I remove me", "They replace me"].map((text, i) =>
+      item(i + 1, text),
+    );
+    // the board numbers a new row after the highest, so theirs takes the number of the last one they removed
+    const theirs = [item(1, "Approve me", true), item(2, "Reword me", true), item(4, "I remove me"), item(5, "Theirs")];
+    const writes: { changes: { acceptanceCriteria: object[] } }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method !== "PATCH")
+        return url.startsWith("/api/v1/tasks/")
+          ? new Response(JSON.stringify(v1Detail(detailOf({ ...record, acceptanceCriteria: theirs }, { etag: "e2" }))))
+          : new Response("{}", { status: 404 });
+      writes.push(JSON.parse(String(init.body)));
+      return writes.length > 1
+        ? new Response(JSON.stringify({ etag: "e3" }))
+        : new Response(JSON.stringify({ error: { message: "stale", details: [{ reason: "STALE_EDIT" }] } }), {
+            status: 409,
+          });
+    });
+    const host = taskView({ record: { ...record, acceptanceCriteria: opened, etag: "e1" } });
+
+    click(pen(host, "acceptance criteria"));
+    type(q(host, '.sec.on textarea[aria-label="Acceptance criteria #2"]'), "Reworded");
+    type(q(host, '.sec.on textarea[aria-label="Acceptance criteria #5"]'), "Mine");
+    click(q(host, '.sec.on [aria-label="Remove Acceptance criteria #4"]'));
+    await key("Enter", { ctrlKey: true });
+    await vi.waitFor(() => expect(host.textContent).toContain("changed since it was opened"));
+    await key("Enter", { ctrlKey: true });
+
+    await vi.waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]!.changes.acceptanceCriteria).toEqual([
+      item(1, "Approve me", true),
+      item(2, "Reworded", true),
+      item(5, "Theirs"),
+      { text: "Mine", checked: false },
+    ]);
+  });
+
   it("label refused: Enter adds a valid label as a chip and clears the input", () => {
     const host = taskView({ record: labelled });
 

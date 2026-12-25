@@ -53,7 +53,7 @@ import {
   resolved,
   saveSection,
   saveTask,
-  changedFields,
+  rebased,
   sessionOf,
   linkedSession,
   openComments,
@@ -502,12 +502,6 @@ function IncidentSection({
     </RailSection>
   );
 }
-
-/** The draft over `fresh`, the task as it is now: the fields `mine` changed from `base`, and every other as it stands. */
-const rebased = (fresh: TaskRecord, base: TaskRecord, mine: TaskRecord): TaskRecord => ({
-  ...fresh,
-  ...changedFields(base, mine).changes,
-});
 
 /** A dependency the snapshot leaves out, from the record or else the one read of every such row: a Done one reads as any other, an archived one shows its title and opens nothing, and only one with neither is off the board. */
 function OffBoardDep({

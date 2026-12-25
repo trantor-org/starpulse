@@ -106,6 +106,40 @@ export function changedFields(base: TaskRecord, draft: TaskRecord): TaskDiff {
   };
 }
 
+/**
+ * The draft's checklist over `fresh`. A row is the one the draft opened only while its words are unchanged, since a
+ * removed row's number is given out again: any other row stands as another writer left it, and words the draft typed
+ * over a row that has since gone or changed come back as a new one.
+ */
+function rebasedItems(fresh: Item[], base: Item[], mine: Item[]): Item[] {
+  const opened = new Map(base.map((item) => [item.n, item]));
+  const drafted = new Map(mine.filter((item) => item.n).map((item) => [item.n, item]));
+  const words = new Map(fresh.map((item) => [item.n, item.text]));
+  const standing = fresh.flatMap((item) => {
+    const was = opened.get(item.n),
+      draft = drafted.get(item.n);
+    if (item.text !== was?.text) return [item];
+    if (!draft) return [];
+    return [{ ...item, text: draft.text, checked: draft.checked === was.checked ? item.checked : draft.checked }];
+  });
+  const added = mine.flatMap((item) => {
+    if (!item.n) return [item];
+    const was = opened.get(item.n)?.text;
+    return item.text === was || words.get(item.n) === was ? [] : [{ n: 0, text: item.text, checked: false }];
+  });
+  return [...standing, ...added];
+}
+
+/** The draft over `fresh`, the task as it is now: what `mine` changed from `base`, a checklist item by item, and every other field as it stands. */
+export function rebased(fresh: TaskRecord, base: TaskRecord, mine: TaskRecord): TaskRecord {
+  const { changes } = changedFields(base, mine);
+  for (const list of ["acceptanceCriteria", "definitionOfDone"] as const) {
+    const items = changes[list];
+    if (items) changes[list] = rebasedItems(fresh[list], base[list], items);
+  }
+  return { ...fresh, ...changes };
+}
+
 /** Acceptance criteria newly checked in this draft; each needs evidence in the edit's recorded comment. */
 export function newlyChecked(base: TaskRecord, draft: TaskRecord): number[] {
   const was = new Map(base.acceptanceCriteria.map((item) => [item.n, item.checked]));

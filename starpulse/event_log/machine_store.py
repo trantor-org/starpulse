@@ -1,25 +1,26 @@
 """The machines the store holds, written through the API: create, upsert over a base and retire.
 
 Every version stays in `machine_versions`; a retired machine only loses its active row. No start or reload
-reads a definition file: `starpulse machines import` is the one way a file reaches the store.
+reads a definition file: `starpulse machines import` is the one way a file reaches the store. The Board's Rust rules
+make every write, since the tasks an activation moves are the Board's: in the store's writer, or here when none holds
+the store.
 """
 
+import json
 from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any
 
+import _starpulse_board
 from sqlalchemy import Connection, Engine
 
 from starpulse.contracts.writer import writer
 from starpulse.event_log import events
 from starpulse.event_log import held as held_reads
-from starpulse.event_log.readmodel.lanes import resolve_held
-from starpulse.event_log.readmodel.read_model import ReadModel
+from starpulse.event_log.pinned import writing
 from starpulse.event_log.store import state_rows
 from starpulse.event_log.store.event_store import EventStore
 from starpulse.event_log.store.machine_registry import (
-    TASK_MACHINE,
-    LiveTask,
     MachineRegistry,
     MissingMachine,
     RefusedRetire,
@@ -32,8 +33,7 @@ from starpulse.machine_engine.model.compiled import MachineDefinitionError, comp
 
 __all__ = ["MachineStore", "MissingMachine", "RefusedRetire"]
 
-_EVERY_TASK = 2**31 - 1
-#: The error each refusal code of the store's writer is raised as.
+#: The error each refusal code of the rules is raised as.
 _REFUSALS: dict[str, type[Exception]] = {
     "invalid_machine": MachineDefinitionError,
     "stale_base": StaleBase,
@@ -41,21 +41,6 @@ _REFUSALS: dict[str, type[Exception]] = {
     "missing_machine": MissingMachine,
     "refused_retire": RefusedRetire,
 }
-
-
-def lanes_resolved(
-    name: object, within: Callable[[Connection], None] | None = None
-) -> Callable[[Connection], None] | None:
-    """`within`, then for the Board machine the lane ids its Tasks lack, in the activating transaction."""
-    if name != TASK_MACHINE:
-        return within
-
-    def run(db: Connection) -> None:
-        if within is not None:
-            within(db)
-        resolve_held(db, state_rows.state_index(db, TASK_MACHINE))
-
-    return run
 
 
 class MachineStore:
@@ -81,55 +66,36 @@ class MachineStore:
         with self._engine.connect() as db:
             return query(db)
 
-    def create(
-        self,
-        document: Mapping[str, Any],
-        within: Callable[[Connection], None] | None = None,
-        revision: Callable[[Connection, str | None], str | None] | None = None,
-    ) -> str:
-        """Activate `document` as a machine the store has no active version of, with `within` run in the same
-        transaction and `revision` as in `activate`; `StaleBase` when the name is taken."""
-        if within is None and revision is None and (made := self._activated_by_writer(document, None)) is not None:
-            return made
-        live = self._live(document.get("name"))
-        return self.registry.activate(
-            document, live, base=None, within=lanes_resolved(document.get("name"), within), revision=revision
-        )
+    def create(self, document: Mapping[str, Any]) -> str:
+        """Activate `document` as a machine the store has no active version of; `StaleBase` when the name is taken."""
+        return self._activated(document, None)
 
-    def put(
-        self,
-        name: str,
-        document: Mapping[str, Any],
-        base: str,
-        within: Callable[[Connection], None] | None = None,
-        revision: Callable[[Connection, str | None], str | None] | None = None,
-    ) -> str:
-        """Activate `document` over the version `base` names, with `within` run in the same transaction and `revision` as in
-        `activate`. Raises `MissingMachine` for a name with no active version, `StaleBase` and `StrandedTasks` as `activate` does."""
+    def put(self, name: str, document: Mapping[str, Any], base: str) -> str:
+        """Activate `document` over the version `base` names. Raises `MissingMachine` for a name with no active version,
+        `StaleBase` and `StrandedTasks` as `activate` does."""
         if document.get("name") != name:
             raise MachineDefinitionError(f"{name}: the definition is named {document.get('name')}")
         if self.active_hash(name) is None:
             raise MissingMachine(name)
-        if within is None and revision is None and (made := self._activated_by_writer(document, base)) is not None:
-            return made
-        return self.registry.activate(
-            document, self._live(name), base=base, within=lanes_resolved(name, within), revision=revision
-        )
+        return self._activated(document, base)
+
+    def activate(self, document: Mapping[str, Any]) -> str:
+        """Make `document` the active version of its machine over whichever one is, and return its hash; a document that
+        is already active changes only the state ids it carries. Raises `StaleBase` when another version became active
+        meanwhile, and `StrandedTasks` naming the States and Tasks a missing mapping strands."""
+        return self._activated(document, self.active_hash(str(document.get("name"))))
 
     def retire(self, name: str) -> None:
+        """Drop `name`'s active version, keeping every version. Raises `MissingMachine` for a name with none, and
+        `RefusedRetire` for the Board's machine or one an active machine lists as a submachine."""
         from starpulse.event_log.writer.writes import RetireMachine  # noqa: PLC0415 -- loading a board loads no pydantic
 
-        if self._sent(RetireMachine(machine=name, by=writer())) is None:
-            self.registry.retire(name)
+        self._saved(RetireMachine(machine=name, by=writer()), _starpulse_board.retire_machine)
 
-    def _activated_by_writer(self, document: Mapping[str, Any], base: str | None) -> str | None:
-        """The hash the store's writer activated `document` under over `base`; None when no writer holds the store. The
-        writer moves the Board's Tasks and resolves their lane ids itself."""
-        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic
-        from starpulse.event_log.writer.writes import ActivateMachine  # noqa: PLC0415 -- same
+    def _activated(self, document: Mapping[str, Any], base: str | None) -> str:
+        """The hash `document` is activated under over `base`, the board's Tasks moved with it."""
+        from starpulse.event_log.writer.writes import ActivateMachine  # noqa: PLC0415 -- loading a board loads no pydantic
 
-        if not client.routes(self._engine.url.database):
-            return None
         validate(document)
         name = document["name"]
         compile_document(dict(document), Path(name))
@@ -144,10 +110,11 @@ class MachineStore:
             activated=events.fields_of(events.DEFINITIONS, events.ACTIVATED, actor="starpulse", run=name),
             by=writer(),
         )
-        return self._sent(write)
+        return self._saved(write, _starpulse_board.activate_machine)
 
-    def _sent(self, write: Any) -> Any:
-        """The store writer's answer to `write`, None when no writer holds the store; a refusal raises as its own error."""
+    def _saved(self, write: Any, rules: Callable[[Connection, str], str]) -> Any:
+        """What `write` answered, made by the store's writer, or here by its `rules` when none holds the store; a refusal
+        raises as its own error."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic
 
         try:
@@ -156,23 +123,11 @@ class MachineStore:
             raise _REFUSALS[refusal.code](str(refusal)) from refusal
         if answer is not None:
             held_reads.drop(self._engine)
-        return answer
-
-    def _live(self, name: object) -> list[LiveTask]:
-        """The Tasks a change to `name` must carry across: the Board machine's, none for any other."""
-        return self.live_tasks() if name == TASK_MACHINE else []
-
-    def live_tasks(self) -> list[LiveTask]:
-        """Every Task with a State, archived ones included (a Task that only ever archived has none to carry)."""
-        rows = ReadModel(self._engine).since(0, _EVERY_TASK)
-        return [
-            LiveTask(
-                row["id"],
-                row["state_key"] or row["state"],
-                row["version"],
-                row["archived_on"] is not None,
-                row["state"],
-            )
-            for row in rows
-            if row["state"]
-        ]
+            return answer
+        with writing(self._engine) as db:
+            held_reads.forget(db)
+            try:
+                return json.loads(rules(db, write.model_dump_json()))
+            except _starpulse_board.Refused as refusal:
+                code, error = refusal.args
+                raise _REFUSALS[code](error) from refusal

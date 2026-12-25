@@ -13,6 +13,7 @@ use pyo3::prelude::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+use starpulse_board::activation::{self, ActivateMachine, RetireMachine};
 use starpulse_board::create::CreateTasks;
 use starpulse_board::docs::PutDocs;
 use starpulse_board::edit::EditTask;
@@ -21,7 +22,7 @@ use starpulse_board::guard::{self, Config, Task};
 use starpulse_board::milestones::{self, CreateMilestone, UpdateMilestone};
 use starpulse_board::policies::{PutPolicy, RetirePolicy};
 use starpulse_board::rules::Board;
-use starpulse_board::{ask_rules, criteria, entry, readable};
+use starpulse_board::{ask_rules, criteria, entry, links, readable};
 use starpulse_engine::{Stop, Store};
 
 use crate::store::{Caller, carried, stopped};
@@ -369,10 +370,53 @@ fn retire_policy(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String
     saved(connection, record, RetirePolicy::apply)
 }
 
+/// `starpulse_board::links::put` of the writer's `put_task_link` record.
+#[pyfunction]
+fn put_link(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    saved(connection, record, |link, db| links::put(db, link))
+}
+
+/// `starpulse_board::links::remove`.
+#[pyfunction]
+fn remove_link(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    saved(connection, record, |link, db| links::remove(db, link))
+}
+
+pyo3::create_exception!(_starpulse_board, Refused, PyValueError);
+
+/// The exception of a machine write that stopped: a refusal is `Refused(code, error)`, for the caller to raise as its own.
+fn refused(stop: Stop) -> PyErr {
+    match stop {
+        Stop::Invalid(invalid) => Refused::new_err((invalid.code, invalid.error)),
+        other => stopped(other),
+    }
+}
+
+/// `ActivateMachine::apply` of the writer's `activate_machine` record.
+#[pyfunction]
+fn activate_machine(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    let write: ActivateMachine = parsed(record)?;
+    spelled(&write.apply(&Caller(connection)).map_err(refused)?)
+}
+
+/// `RetireMachine::apply`.
+#[pyfunction]
+fn retire_machine(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    let write: RetireMachine = parsed(record)?;
+    spelled(&write.apply(&Caller(connection)).map_err(refused)?)
+}
+
+/// `starpulse_board::activation::stranded` of the board definition `document`, its states' ids apart.
+#[pyfunction]
+fn check_stranded(connection: &Bound<'_, PyAny>, document: &str) -> PyResult<()> {
+    activation::stranded(&Caller(connection), &parsed(document)?).map_err(refused)
+}
+
 /// The module's name is the interface's, `_starpulse_board.pyi`.
 #[pymodule(name = "_starpulse_board")]
 fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<Rules>()?;
+    module.add("Refused", module.py().get_type::<Refused>())?;
     for function in [
         wrap_pyfunction!(entered, module)?,
         wrap_pyfunction!(made_edit, module)?,
@@ -392,6 +436,11 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(put_docs, module)?,
         wrap_pyfunction!(put_policy, module)?,
         wrap_pyfunction!(retire_policy, module)?,
+        wrap_pyfunction!(put_link, module)?,
+        wrap_pyfunction!(remove_link, module)?,
+        wrap_pyfunction!(activate_machine, module)?,
+        wrap_pyfunction!(retire_machine, module)?,
+        wrap_pyfunction!(check_stranded, module)?,
     ] {
         module.add_function(function)?;
     }

@@ -26,7 +26,7 @@ from starpulse.board.adapters.project_machines import DIRECTORY
 from starpulse.cli import agent_wire
 from starpulse.cli.board_tools import validate
 from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.machine_store import MachineStore, lanes_resolved
+from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, StrandedTasks
 from starpulse.machine_engine.adapters.machine_files import read_document
@@ -58,7 +58,6 @@ def import_definitions(config: Config, base: Path, paths: Sequence[Path] | None 
             *([board] if board else []),
             *(p for p in sorted((base / DIRECTORY).glob("*.yaml")) if not board or p.resolve() != board.resolve()),
         ]
-    live = machines.live_tasks()
     hashes: dict[str, str] = {}
     stranded: StrandedTasks | None = None
     for path in paths:
@@ -66,9 +65,7 @@ def import_definitions(config: Config, base: Path, paths: Sequence[Path] | None 
         if board and path.resolve() == board.resolve() and document["name"] != TASK_MACHINE:
             raise MachineDefinitionError(f"{path}: the Board's machine is named {document['name']}, not {TASK_MACHINE}")
         try:
-            hashes[document["name"]] = machines.registry.activate(
-                document, live if document["name"] == TASK_MACHINE else [], within=lanes_resolved(document["name"])
-            )
+            hashes[document["name"]] = machines.activate(document)
         except StrandedTasks as exc:
             stranded = exc
     if stranded is not None:

@@ -3,23 +3,11 @@ and its `pull_request_id` is the row of that repository and number, null while t
 
 from collections.abc import Iterable
 
-from sqlalchemy import Connection, ScalarSelect, bindparam, select, update
+from sqlalchemy import Connection, bindparam, select, update
 
 from starpulse.event_log.tables import pull_requests, task_links
 
 PREFIX = "change:github:"
-
-
-def pull_id(ref: str) -> ScalarSelect | None:
-    """The id of the pull request `ref` names, as a value for a link's `pull_request_id`; None for a `ref` naming none."""
-    repo, _, number = ref.removeprefix(PREFIX).rpartition(":")
-    if not ref.startswith(PREFIX) or not number.isdecimal():
-        return None
-    return (
-        select(pull_requests.c.id)
-        .where(pull_requests.c.repo == repo, pull_requests.c.number == int(number))
-        .scalar_subquery()
-    )
 
 
 def attach(db: Connection, pulls: Iterable[tuple[str, int]]) -> None:

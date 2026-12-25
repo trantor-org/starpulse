@@ -610,13 +610,13 @@ retired with none kept answers its newest version.
   wrote it. It checks State existence only, not the legal From-To move.
 - A change that drops or renames a State holding live Tasks is accepted only with a top-level `migrations` map in the
   machine file (`migrations: {doing: in_progress}`); a Task holding a lane the active version lacks, shown as a label or
-  alias the new version declares, is carried onto that State without one. `activate` then appends a `Remapped` Event to each affected Task and
-  switches the active version in one transaction, each append checked against the Task's expected version: a Task that
-  moved since it was read raises `StaleVersion` and rolls the whole change back.
+  alias the new version declares, is carried onto that State without one. The activation (the Board crate's
+  `activation` rules, run by the store's writer, or in the calling process when none holds the store) moves each affected
+  Task and switches the active version in one transaction.
 - Without a mapping the change is refused, naming the States and Task ids. A mapping names one target per State, so a
   split of one State into two cannot be expressed and is refused until Tasks are moved by hand; a mapping to a State the
   new version lacks is refused too.
-- Archived Tasks count as live. The live board is still file-based, so only the event-sourced Task streams are remapped.
+- An archived Task neither blocks a change nor is moved.
 
 `serve` reads no machine file at start or on a reload: the store is the source, and a machine changes only through
 the `/api/machines` writes (a `PUT` over the `hash` that `GET /api/machines/{name}` reports). The files are an optional
