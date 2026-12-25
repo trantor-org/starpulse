@@ -1,5 +1,6 @@
 """Harness events and the session rows they land on a task."""
 
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _RETRY, _STOPPED, SETTLING, _run_left, logger
@@ -215,47 +216,51 @@ class SessionRowsMixin:
             with self._lock:
                 prev = self._memory.of(name).get("session_event")
         again = prev and tuple(prev[:4]) == (event, session, at, rebind)  # the feed delivers it again
-        if event != derivation.SESSION_REPLACED and not (again and event in _ROW_EVENTS):  # its first delivery counted
-            self.session_moved(name, event, at, session)
-        if event not in _ROW_EVENTS or not record:
-            return
-        with self._lock, self._memory.batched():
-            kept = self._memory.of(name)
-            if event == derivation.SESSION_SETTLED:
-                self._memory.keep(name, busy=None)  # a settle is its own turn's: an earlier one's busy hold is over
-            boot = kept.get("booted", 0.0) if event == derivation.SESSION_ENDED else 0.0
-            prev = kept.get("session_event")
-            if prev and again:
-                heard = SessionEvent(*prev)
-                heard = heard._replace(boot=boot or heard.boot)  # a boot since its first delivery ended it
-            else:
-                heard = SessionEvent(event, session, at, rebind, (prev[4] if prev else 0) + 1, waiting, boot)
-            self._memory.keep(name, session_event=list(heard), **({"booted": None} if boot else {}))
-            if event == derivation.SESSION_DISPATCHED and (
-                why := "no session"
-                if not session
-                else "no feed row"
-                if self._feed.task(name, lean=True) is None
-                else ""
-            ):
-                logger.info("task actor: a dispatch of %r to %s was not acted on: %s", session, name, why)
-            if event in (derivation.SESSION_SETTLED, derivation.SESSION_ENDED) and self._feed.is_archived(name):
-                self._end_closed(name)  # an archived task has no record to derive: the archive names its lane
-            # the board cannot read the task: the next change of it derives the settle
-            if event == derivation.SESSION_SETTLED and self._feed.task(name, lean=True) is None:
-                self._unread_settles[name] = list(
-                    heard
-                )  # no record to write it on yet: the board's read of it replays it
-            else:
-                self._unread_settles.pop(name, None)
-            if event == derivation.SESSION_SETTLED:
-                self._arm_run_end(name)
-            settled = (
-                event == derivation.SESSION_SETTLED and not waiting
-            )  # a waiting holder works on: it closes nothing
-            if settled or event == derivation.SESSION_ENDED:
-                self.restarts_asked()  # one asked of a busy holder is due; queued ahead of the settle's own answer
-            self._touch_session(name, Trigger.ON_IDLE, event, settled=settled)
+        # A settle closes the turn and becomes the session event under one hold, so no derivation reads it half kept.
+        with self._lock if event == derivation.SESSION_SETTLED else nullcontext():
+            if event != derivation.SESSION_REPLACED and not (
+                again and event in _ROW_EVENTS
+            ):  # its first delivery counted
+                self.session_moved(name, event, at, session)
+            if event not in _ROW_EVENTS or not record:
+                return
+            with self._lock, self._memory.batched():
+                kept = self._memory.of(name)
+                if event == derivation.SESSION_SETTLED:
+                    self._memory.keep(name, busy=None)  # a settle is its own turn's: an earlier one's busy hold is over
+                boot = kept.get("booted", 0.0) if event == derivation.SESSION_ENDED else 0.0
+                prev = kept.get("session_event")
+                if prev and again:
+                    heard = SessionEvent(*prev)
+                    heard = heard._replace(boot=boot or heard.boot)  # a boot since its first delivery ended it
+                else:
+                    heard = SessionEvent(event, session, at, rebind, (prev[4] if prev else 0) + 1, waiting, boot)
+                self._memory.keep(name, session_event=list(heard), **({"booted": None} if boot else {}))
+                if event == derivation.SESSION_DISPATCHED and (
+                    why := "no session"
+                    if not session
+                    else "no feed row"
+                    if self._feed.task(name, lean=True) is None
+                    else ""
+                ):
+                    logger.info("task actor: a dispatch of %r to %s was not acted on: %s", session, name, why)
+                if event in (derivation.SESSION_SETTLED, derivation.SESSION_ENDED) and self._feed.is_archived(name):
+                    self._end_closed(name)  # an archived task has no record to derive: the archive names its lane
+                # the board cannot read the task: the next change of it derives the settle
+                if event == derivation.SESSION_SETTLED and self._feed.task(name, lean=True) is None:
+                    self._unread_settles[name] = list(
+                        heard
+                    )  # no record to write it on yet: the board's read of it replays it
+                else:
+                    self._unread_settles.pop(name, None)
+                if event == derivation.SESSION_SETTLED:
+                    self._arm_run_end(name)
+                settled = (
+                    event == derivation.SESSION_SETTLED and not waiting
+                )  # a waiting holder works on: it closes nothing
+                if settled or event == derivation.SESSION_ENDED:
+                    self.restarts_asked()  # one asked of a busy holder is due; queued ahead of the settle's own answer
+                self._touch_session(name, Trigger.ON_IDLE, event, settled=settled)
 
     def _touch_session(self: TaskActor, name: str, trigger: Trigger, reason: str, settled: bool) -> None:
         """Touch `name` for a session event, as its holder's settle when `settled`, the holder is not awake and nothing is
