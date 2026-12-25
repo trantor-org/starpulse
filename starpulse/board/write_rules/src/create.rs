@@ -891,6 +891,7 @@ fn children(
         criteria.map_or(&[], Vec::as_slice),
         (dependencies, &texts(row, "dependency_needs")),
         &Map::new(),
+        false,
     )?;
     save_entry_waits(db, uuid, row.get("start_criteria").unwrap_or(&Value::Null))?;
     mark_done(db, uuid)?;
@@ -1140,15 +1141,17 @@ pub(crate) fn texts(row: &Map<String, Value>, name: &str) -> Vec<String> {
 }
 
 /// Make the criteria, dependency and criterion wait rows of the task `uuid` the ones `criteria`, `dependencies` and
-/// `needs` list, `marks` naming the kind and source of a dependency by its lowercased key.
+/// `needs` list, `marks` naming the kind and source of a dependency by its lowercased key. `held` is whether a row
+/// held the task before this write.
 pub(crate) fn child_rows(
     db: &dyn Store,
     uuid: &str,
     criteria: &[Value],
     (dependencies, needs): (&[String], &[String]),
     marks: &Map<String, Value>,
+    held: bool,
 ) -> rusqlite::Result<()> {
-    criterion_rows::save_criteria(db, uuid, criteria)?;
+    criterion_rows::save_criteria(db, uuid, criteria, held)?;
     let mut targets: Vec<(String, Option<&Value>)> = Vec::new();
     for name in dependencies {
         if let Some(target) = board::found(db, name)?
