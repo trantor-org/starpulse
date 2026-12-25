@@ -529,7 +529,16 @@ class ConfigFile(_Table):
         default=None,
         description=(
             "The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: "
-            "the task actor and the scheduler use the built-in tmux starter, and the Start route answers 404."
+            "the task actor and the scheduler use the built-in starter, and the Start route answers 404."
+        ),
+    )
+    terminal: Literal["tmux", "plain"] = Field(
+        default="tmux",
+        description=(
+            "Where the built-in starter opens a session, apart from the harness that runs in it. `tmux`: a detached tmux "
+            "session. `plain`: a terminal a person sits at, so the built-in starter opens nothing by itself and refuses "
+            "each start and resume the server asks of it; a `[bridge]` command still runs. Unused when "
+            "`session_start_url` is set."
         ),
     )
     faro_url: Text | None = Field(
