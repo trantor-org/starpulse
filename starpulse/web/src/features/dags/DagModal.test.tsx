@@ -20,8 +20,8 @@ const dag = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => (
   name,
   status,
   runId: "run-abc",
-  startedAt: "1970-01-01T00:09:00Z",
-  finishedAt: "1970-01-01T00:10:00Z",
+  startedOn: "1970-01-01T00:09:00Z",
+  finishedOn: "1970-01-01T00:10:00Z",
   schedule: [],
   rerun: null,
   startUrl: "",
@@ -51,14 +51,14 @@ const spec: JobsSpec = {
           runId: "r1",
           url: "http://runner.test/run/r1",
           status: "running",
-          startedAt: "1970-01-01T00:55:00Z",
+          startedOn: "1970-01-01T00:55:00Z",
           step: "fix",
-          stepStartedAt: "",
+          stepStartedOn: "",
           steps: { scan: "succeeded", fix: "running" },
         },
       ],
     }),
-    dag("runs/never", "not_started", { runId: "", startedAt: "", finishedAt: "", pool: "" }),
+    dag("runs/never", "not_started", { runId: "", startedOn: "", finishedOn: "", pool: "" }),
     dag("runs/fanout", "succeeded", {
       steps: [
         step("clone"),
@@ -86,8 +86,8 @@ const spec: JobsSpec = {
           line: "",
           url: "http://runner.test/run/r1",
           live: true,
-          startedAt: 3300,
-          endedAt: null,
+          startedOn: 3300,
+          endedOn: null,
         },
       ],
     },
@@ -269,7 +269,7 @@ describe("the modal's read of the job", () => {
     };
   };
 
-  it("draws the title before GET /api/jobs/{name} answers, and makes exactly that one read", async () => {
+  it("draws the title before GET /api/v1/jobs/{name} answers, and makes exactly that one read", async () => {
     const server = reads();
     await draw();
     await click(row("pr-watch"));
@@ -280,7 +280,7 @@ describe("the modal's read of the job", () => {
     await server.answer({ ...jobBody(spec, "runs/pr-watch"), p95Seconds: 90 });
     expect(q(".dgm").getAttribute("aria-busy")).toBe("false");
     expect(cells().duration).toBe("p95 1m 30s");
-    expect(server.urls()).toEqual(["/api/jobs/runs/pr-watch"]);
+    expect(server.urls()).toEqual(["/api/v1/jobs/runs/pr-watch"]);
   });
 
   it("reads the job again when a change moves its row, keeping what it drew until the answer", async () => {
@@ -297,7 +297,7 @@ describe("the modal's read of the job", () => {
       ),
     );
 
-    expect(server.urls()).toEqual(["/api/jobs/runs/pr-watch", "/api/jobs/runs/pr-watch"]);
+    expect(server.urls()).toEqual(["/api/v1/jobs/runs/pr-watch", "/api/v1/jobs/runs/pr-watch"]);
     expect(cells().duration).toBe("p95 1m 30s");
   });
 

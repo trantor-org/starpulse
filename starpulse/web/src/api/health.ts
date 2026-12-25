@@ -1,10 +1,10 @@
-// The server's health: the event stream of GET /api/health, sent when it opens and again on each change of the components, the build or the restart.
+// The server's health: the event stream of GET /api/v1/health, sent when it opens and again on each change of the components, the build or the restart.
 
 import { apiFetch } from "./apiFetch";
 import { followEvents, type Post } from "./subscribe";
 
 export interface Health {
-  /** Each readiness component of `GET /api/health`: `store`, `board`, `writer`, `contexts`. */
+  /** Each readiness component of `GET /api/v1/health`: `store`, `board`, `writer`, `contexts`. */
   components: { name: string; ready: boolean; detail: string }[];
   /** The page build the server serves, or null when it names none. */
   build: string | null;
@@ -24,4 +24,4 @@ export interface HealthHandlers {
 export type Watch = (on: HealthHandlers) => { close(): void };
 
 export const openHealth = (on: HealthHandlers, post: Post = apiFetch): { close(): void } =>
-  followEvents<Health>("/api/health", { change: on.health, end: () => on.end() }, post);
+  followEvents<Health>("/api/v1/health", { change: on.health, end: () => on.end() }, post);

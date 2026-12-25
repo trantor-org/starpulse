@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ADMIN_DEFAULTS, AdminStore, applyScale, clampScale, labelPx, loadAdmin } from "./adminPrefs";
 
-/** A server that answers each GET with `held` and each PUT with `put`. */
+/** A server that answers each GET with `held` and each PATCH with `put`. */
 const server = (held: unknown = {}, put: { ok: boolean; status?: number; body?: unknown } = { ok: true }) => {
   const calls: { method: string; body?: unknown }[] = [];
   const fetcher = vi.fn(async (_url: string, init?: { method?: string; body?: string }) => {
@@ -74,7 +74,7 @@ describe("the scale reaching the page", () => {
     store.setScale(150);
     await settle();
     expect(r.vars.get("--fs")).toBe("1.5");
-    expect(calls).toEqual([{ method: "PUT", body: { prefs: { scale: 150 } } }]);
+    expect(calls).toEqual([{ method: "PATCH", body: { prefs: { scale: 150 } } }]);
 
     store.setScale(9000);
     expect(store.get().scale).toBe(150);
@@ -91,7 +91,7 @@ describe("the scale reaching the page", () => {
     expect(store.get()).toEqual(ADMIN_DEFAULTS);
     expect(r.vars.get("--fs")).toBe("1");
     expect(r.classes.has("still")).toBe(false);
-    expect(calls).toEqual([{ method: "PUT", body: { prefs: { scale: 100, motion: true } } }]);
+    expect(calls).toEqual([{ method: "PATCH", body: { prefs: { scale: 100, motion: true } } }]);
   });
 });
 
@@ -156,7 +156,7 @@ describe("the motion, opening view, card density and clock every device shares",
 
   it("names the server's reason when it refuses, and draws what the server holds", async () => {
     const r = root(),
-      { fetcher } = server({ scale: 100 }, { ok: false, body: { error: "scale must be 85 to 150" } });
+      { fetcher } = server({ scale: 100 }, { ok: false, body: { error: { message: "scale must be 85 to 150" } } });
     const store = new AdminStore(r, fetcher);
 
     store.setScale(130);

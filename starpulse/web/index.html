@@ -71,10 +71,10 @@
       var tasks = "/api/v1/tasks?pageSize=250";
       ["/api/v1/board", "/api/v1/milestones?pageSize=250", tasks, tasks + "&filter=" + encodeURIComponent('completedOn >= "' + since + '"'), "/api/v1/machines?view=FULL&pageSize=25"].forEach(early);
     } else {
-      ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/tasks?archiveTime=" + since + "&limit=250", "/api/machines/-/rows?open=true", "/api/v1/machines?view=FULL&pageSize=25"].forEach(early);
+      ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/tasks?archiveTime=" + since + "&limit=250", "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue", "/api/v1/machines?view=FULL&pageSize=25"].forEach(early);
       // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.
-      // the limit a jobs read of the page has (READ_TIMEOUT_MS in src/api/jobs.ts), the read of JOBS_URL there, so one that never answers fails and is asked again
-      window.__earlyRead.jobs = fetch("/api/jobs?limit=500", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);
+      // the limit a jobs read of the page has (READ_TIMEOUT_MS in src/api/jobReads.ts), the read of JOBS_URL there, so one that never answers fails and is asked again
+      window.__earlyRead.jobs = fetch("/api/v1/jobs?pageSize=250", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);
       window.__earlyRead.jobs.catch(function () {});
     }
   }

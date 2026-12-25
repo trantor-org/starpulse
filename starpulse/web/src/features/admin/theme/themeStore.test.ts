@@ -101,8 +101,8 @@ describe("theme store", () => {
   it("names the server's reason when it refuses, and draws the theme the server holds", async () => {
     const apply = vi.fn<(t: Tokens) => void>();
     const fetcher = (async (_url: string, init?: { method?: string }) =>
-      init?.method === "PUT"
-        ? new Response(JSON.stringify({ error: "no such pack" }), { status: 400 })
+      init?.method === "PATCH"
+        ? new Response(JSON.stringify({ error: { message: "no such pack" } }), { status: 400 })
         : new Response(JSON.stringify({ theme: { pack: "starpulse", background: "slate", imported: [] } }))) as never;
     const store = new ThemeStore(apply, fetcher);
     store.choosePack("nord");

@@ -3,11 +3,11 @@ import type { ThemePrefs } from "./themeStore";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-/** A fake server for the Theme card's tests: `puts` holds each body written to /api/admin, in order. */
+/** A fake server for the Theme card's tests: `puts` holds each body written to /api/v1/admin, in order. */
 export const server = () => {
   const puts: { theme?: unknown }[] = [];
   const fetcher = (async (_url: string, init?: { method?: string; body?: string }) => {
-    if (init?.method === "PUT") puts.push(JSON.parse(init.body!));
+    if (init?.method === "PATCH") puts.push(JSON.parse(init.body!));
     return new Response("{}");
   }) as never;
   return { fetcher, puts };

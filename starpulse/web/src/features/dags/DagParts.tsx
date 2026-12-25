@@ -284,7 +284,7 @@ export function lastLine(r: Row, now: number): ReactNode {
     return (
       <>
         <b className="hot">{r.step || "starting"}</b>
-        {r.startedAt ? ` · ${took(r.startedAt, now)}` : ""}
+        {r.startedOn ? ` · ${took(r.startedOn, now)}` : ""}
       </>
     );
   if (r.phase === "queued") return <b className="q">queued</b>;
@@ -297,15 +297,15 @@ export function lastLine(r: Row, now: number): ReactNode {
           {r.job.status === "aborted" ? "aborted" : "failed"}
           {at ? ` at ${at}` : ""}
         </span>
-        {r.finishedAt ? ` · ${ago(now, r.finishedAt)}` : ""}
+        {r.finishedOn ? ` · ${ago(now, r.finishedOn)}` : ""}
       </>
     );
   }
-  if (!r.finishedAt) return "ran";
+  if (!r.finishedOn) return "ran";
   return (
     <>
-      {ago(now, r.finishedAt)}
-      {r.startedAt ? ` · ${took(r.startedAt, r.finishedAt)}` : ""}
+      {ago(now, r.finishedOn)}
+      {r.startedOn ? ` · ${took(r.startedOn, r.finishedOn)}` : ""}
     </>
   );
 }
@@ -318,7 +318,7 @@ export function RunCells({ r, now }: { r: Row; now: number }) {
   return (
     <>
       <span className="num">
-        {r.phase === "running" && r.startedAt ? took(r.startedAt, now) : <span className="k">waiting</span>}
+        {r.phase === "running" && r.startedOn ? took(r.startedOn, now) : <span className="k">waiting</span>}
       </span>
       <span className="last">
         {r.phase === "queued" ? (
@@ -338,7 +338,7 @@ export function RunCells({ r, now }: { r: Row; now: number }) {
 
 /** An Idle row's Last run and Runs/24h cells: how the last run ended and when, and the last 24 hours' runs with their failure share (red from 10%). */
 export function IdleCells({ r, now }: { r: Row; now: number }) {
-  const when = r.finishedAt ? ` ${ago(now, r.finishedAt)}` : "";
+  const when = r.finishedOn ? ` ${ago(now, r.finishedOn)}` : "";
   const { runCount, failureShare } = r.facts;
   const fail = failureShare == null ? null : Math.round(failureShare * 100);
   return (

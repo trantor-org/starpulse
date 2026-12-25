@@ -1,7 +1,7 @@
 // The models the page draws, written here because the OpenAPI document names none of them: the page builds most from the list and
 // detail reads, and a machine read's `geometry` carries its levels and review as untyped JSON.
-import type { TrailStep } from ".";
-import type { Cue, Domain, JobRow, JsonValue, Machine, Pool, Roles } from "./types.gen";
+import type { JobRow, TrailStep } from ".";
+import type { Cue, Domain, JsonValue, Machine, Pool, Roles } from "./types.gen";
 
 /** The Board laid out in `lines` lines of states. */
 export type BoardLevel = {

@@ -40,9 +40,9 @@ describe("the Admin view", () => {
     };
     const scheduler = {
       position: 1,
-      status: { enabled: true, harness: "claude-code", sampledAt: null, dimensions: [] },
+      status: { enabled: true, harness: "claude-code", sampledOn: null, dimensions: [] },
     };
-    const answers: Record<string, unknown> = { "/api/admin": admin, "/api/scheduler": scheduler };
+    const answers: Record<string, unknown> = { "/api/v1/admin": admin, "/api/v1/scheduler": scheduler };
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
@@ -77,7 +77,7 @@ describe("the Admin view", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: string, init?: { method?: string; body?: string }) => {
-        if (init?.method === "PUT") {
+        if (init?.method === "PATCH") {
           puts.push(JSON.parse(init.body!));
           return new Response("{}");
         }
@@ -134,7 +134,7 @@ describe("the Admin view", () => {
     ({ root } = mount(null, host));
     const reloaded = theme();
     await mountAdmin(reloaded);
-    reloaded.adopt(await (await fetch("/api/admin")).json());
+    reloaded.adopt(await (await fetch("/api/v1/admin")).json());
     await act(async () => {});
     expect(reloaded.get().pack).toBe("nord");
     expect(tile("Nord").getAttribute("aria-pressed")).toBe("true");
@@ -144,8 +144,8 @@ describe("the Admin view", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: string, init?: { method?: string }) =>
-        init?.method === "PUT"
-          ? new Response(JSON.stringify({ error: "theme.pack is unknown" }), { status: 400 })
+        init?.method === "PATCH"
+          ? new Response(JSON.stringify({ error: { message: "theme.pack is unknown" } }), { status: 400 })
           : new Response("{}"),
       ),
     );
@@ -197,7 +197,7 @@ describe("the Board card", () => {
         async () =>
           new Response(
             JSON.stringify({
-              error: "invalid request: board.kanban.hours: Input should be greater than or equal to 1",
+              error: { message: "invalid request: board.kanban.hours: Input should be greater than or equal to 1" },
             }),
             { status: 422 },
           ),

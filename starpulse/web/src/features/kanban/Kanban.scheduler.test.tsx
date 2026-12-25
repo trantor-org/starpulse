@@ -76,7 +76,7 @@ describe("the Kanban toolbar, with scheduler moved to Admin", () => {
     expect(host.querySelector('[aria-label="Autopilot"], .ap, .nx')).toBeNull();
   });
 
-  it("reads no /api/admin", () => {
-    expect(fetched).not.toContain("/api/admin");
+  it("reads no /api/v1/admin", () => {
+    expect(fetched).not.toContain("/api/v1/admin");
   });
 });

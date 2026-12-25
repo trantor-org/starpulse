@@ -2,7 +2,6 @@
 // In Progress level is worked out from. The page counts the rows and works out the steps itself (`render/sky.ts`).
 import type {
   BoardRead,
-  MachineRowPage,
   MachineTaskPage,
   ProgressLayout,
   ProgressModel,
@@ -12,11 +11,11 @@ import type {
   TaskSummary,
   TaskSummaryPage,
 } from ".";
-import { KANBAN_READS, type kanbanReads } from "./kanbanReads";
+import type { kanbanReads } from "./kanbanReads";
 import { midnight } from "../render/sky";
 import type { GqlRow, GqlSettled, Read } from "./stream";
 import { taskOfSummary } from "./taskChange";
-import { PAGE_SIZE, listed, need, one, type Ask } from "./v1";
+import { PAGE_SIZE, listed, listedRows, need, one, type Ask } from "./v1";
 
 /** The Star Map's Board and Task reads, and the stream it follows them with. */
 export const STAR_READS = {
@@ -28,21 +27,15 @@ export const STAR_READS = {
   stream: "/api/stream",
 } as const;
 
-/** The most rows a page of the v1 rows read holds. */
-const ROWS_PAGE = 500;
-
 /** The whole rows of `machines`, over all their pages, as the page holds a row; throws when a page is refused. */
 export async function wholeRows(ask: Ask, machines: readonly string[]): Promise<GqlRow[]> {
   const filter = machines.map((name) => `machine = "${name}"`).join(" OR ");
-  const url = `${one(STAR_READS.rows, "-")}?pageSize=${ROWS_PAGE}&filter=${encodeURIComponent(filter)}`;
-  const { items } = await listed<GqlRow>(ask, url, "rows");
-  // v1 names a Task by UUID: the page names it by key, which is the row's id
-  return items.map((row) => ({ ...row, task: row.id }));
+  return (await listedRows(ask, one(STAR_READS.rows, "-"), filter)).items;
 }
 
 /** How many rows each machine holds, those of done Tasks and runs too; throws when the read is refused. */
 export async function rowTotals(ask: Ask): Promise<Record<string, number>> {
-  const url = `${STAR_READS.rowCounts}?pageSize=${ROWS_PAGE}`;
+  const url = `${STAR_READS.rowCounts}?pageSize=500`;
   const { items } = await listed<{ machine: string; count: number }>(ask, url, "counts");
   const totals: Record<string, number> = {};
   for (const { machine, count } of items) totals[machine] = (totals[machine] ?? 0) + count;
@@ -75,7 +68,7 @@ export async function starRead(ask: Ask, machines: Machines, since: string): Pro
     every(ask, STAR_READS.tasks, `completeTime=${since}&`),
     every(ask, STAR_READS.tasks, `archiveTime=${since}&`),
     // every machine's rows of the open Tasks at once (AIP-159): a level reads its machines' whole rows
-    need<MachineRowPage>(ask, `${one(KANBAN_READS.rows, "-")}?open=true`),
+    listedRows(ask, one(STAR_READS.rows, "-"), "open=true"),
     machines.every(),
   ]);
   const geometry = machines.record("board")?.geometry as
@@ -114,7 +107,7 @@ export async function starRead(ask: Ask, machines: Machines, since: string): Pro
         (t: TaskSummary) =>
           t.state === board.roles.final && t.state !== board.roles.done && (t.archiveTime ?? 0) >= today,
       ).length,
-      machineTasks: rows.items as unknown as GqlRow[],
+      machineTasks: rows.items,
     },
     board: {
       taskPrefix: board.taskPrefix,

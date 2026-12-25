@@ -1,7 +1,7 @@
 // @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { READ_TIMEOUT_MS } from "../api/jobs";
+import { READ_TIMEOUT_MS } from "../api/jobReads";
 
 const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 
@@ -58,9 +58,11 @@ const STAR = (since: string) => [
   "/api/tasks?limit=250",
   `/api/tasks?completeTime=${since}&limit=250`,
   `/api/tasks?archiveTime=${since}&limit=250`,
-  "/api/machines/-/rows?open=true",
+  "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue",
   "/api/v1/machines?view=FULL&pageSize=25",
 ];
+/** The first read of the jobs. */
+const JOBS = "/api/v1/jobs?pageSize=250";
 
 type Early = Promise<{ ok: boolean; json: () => Promise<unknown> }>;
 
@@ -125,7 +127,7 @@ describe("index.html's early reads", () => {
     const { win, asked } = start();
 
     expect(win.__earlyRead!.name).toBe("star-map");
-    expect(asked).toEqual([...STAR(win.__earlyRead!.since!), "/api/jobs?limit=500"].map((url) => ({ url })));
+    expect(asked).toEqual([...STAR(win.__earlyRead!.since!), JOBS].map((url) => ({ url })));
     expect(Date.now() - Date.parse(win.__earlyRead!.since!)).toBeLessThan(86_400_000 + 1000);
   });
 
@@ -136,8 +138,8 @@ describe("index.html's early reads", () => {
 
     expect([jobs.ok, await jobs.json(), star.parsed, kan.win.__earlyRead!.jobs]).toEqual([
       true,
-      "read /api/jobs?limit=500",
-      [...STAR(star.win.__earlyRead!.since!), "/api/jobs?limit=500"],
+      `read ${JOBS}`,
+      [...STAR(star.win.__earlyRead!.since!), JOBS],
       undefined,
     ]);
   });
@@ -148,7 +150,7 @@ describe("index.html's early reads", () => {
 
     const { signals } = start();
 
-    expect([signals["/api/jobs?limit=500"], timeout.mock.calls]).toEqual([limit, [[READ_TIMEOUT_MS]]]);
+    expect([signals[JOBS], timeout.mock.calls]).toEqual([limit, [[READ_TIMEOUT_MS]]]);
     timeout.mockRestore();
   });
 
@@ -161,7 +163,7 @@ describe("index.html's early reads", () => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe(view);
-    expect(asked.filter((a) => a.url !== "/api/jobs?limit=500").map((a) => a.url)).toEqual(
+    expect(asked.filter((a) => a.url !== JOBS).map((a) => a.url)).toEqual(
       view === "kanban" ? LISTS(win.__earlyRead!.since!) : STAR(win.__earlyRead!.since!),
     );
   });

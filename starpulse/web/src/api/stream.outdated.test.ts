@@ -43,6 +43,7 @@ function server(refusal: object) {
       tasks: [],
       milestones: [],
       sessions: [],
+      rows: [],
       items: [],
       nextPageToken: "",
     });

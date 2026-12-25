@@ -932,7 +932,7 @@ export function renderer(
       case "pivot":
         return pivotTip(h.o, { sky, stateName });
       case "tie":
-        return tieTip(h.o, { sky, stateName, last: (d) => lastRunText(finished(d.finishedAt), T, prefs().clock) });
+        return tieTip(h.o, { sky, stateName, last: (d) => lastRunText(finished(d.finishedOn), T, prefs().clock) });
       case "bedge":
         if (scene!.suns && !h.o.events.length)
           return `${level().kind === "state" ? '<div class="k">phase flow</div>' : ""}<div class="n">${esc(scene!.galaxies[h.o.source]?.name ?? h.o.source)} → ${esc(scene!.galaxies[h.o.target]?.name ?? h.o.target)}</div>`;

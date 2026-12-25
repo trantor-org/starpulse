@@ -76,16 +76,20 @@ function fake(tasks: Record<string, object[]> = {}) {
     if (path === "/api/board") return { taskPrefix: "PROJ", roles: { done: "done", working: "in_progress" } } as T;
     if (path === "/api/tasks") return page(tasks[query.split("=")[0]!] ?? []);
     // two pages, so a list the server cuts is followed
+    // two pages of one row each, so a row read the server cuts is followed; a row names its Task by id
+    if (path === "/api/v1/machines/-/rows") {
+      const [id, next] = query.includes("pageToken=") ? ["PROJ-7", ""] : ["PROJ-6", "m"];
+      return { position: 4, rows: [{ machine: "build", id, taskId: "0190-uuid" }], nextPageToken: next } as T;
+    }
     if (path === "/api/v1/machines") {
       const [first, ...rest] = Object.values(RECORDS);
       return (
         query.includes("pageToken=") ? { machines: rest, nextPageToken: "" } : { machines: [first], nextPageToken: "n" }
       ) as T;
     }
-    if (path === "/api/machines/-/rows") return page([]);
     if (path!.startsWith("/api/tasks/"))
       return page([{ machine: "qa", trail: [step("ux", "ROUND_STARTED"), step("ux", "ROUND_STARTED")] }]);
-    return RECORDS[path!.split("/")[3]!] as T;
+    return RECORDS[path!.split("/")[4]!] as T;
   };
   return { ask, asked };
 }
@@ -101,11 +105,18 @@ describe("the Star Map's read", () => {
     expect(read.board.machines[0]!.transitions.map((t) => t.event)).toEqual(["CREATE", "CUT"]);
   });
 
-  it("asks for the open Tasks' machine rows alone", async () => {
+  it("asks for the open Tasks' machine rows alone, every page of them, each holding the key of its Task", async () => {
     const { ask, asked } = fake();
-    await starRead(ask, kanbanReads(ask), since);
+    const read = await starRead(ask, kanbanReads(ask), since);
 
-    expect(asked.filter((url) => /\/rows/.test(url))).toEqual(["/api/machines/-/rows?open=true"]);
+    expect(asked.filter((url) => /\/rows/.test(url))).toEqual([
+      "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue",
+      "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue&pageToken=m",
+    ]);
+    expect(read.tasks.machineTasks).toEqual([
+      { machine: "build", id: "PROJ-6", task: "PROJ-6", taskId: "0190-uuid" },
+      { machine: "build", id: "PROJ-7", task: "PROJ-7", taskId: "0190-uuid" },
+    ]);
   });
 
   it("orders the machines the Board first then by name without a locale compare, whose first call builds a collator on a cold page", async () => {
@@ -134,7 +145,7 @@ describe("the Star Map's read", () => {
   it("is refused without the board's machine, rather than drawing a Board with no place for a Task", async () => {
     const { ask } = fake();
     const none: Ask = async <T>(url: string) =>
-      url.startsWith("/api/v1/machines") ? ({ machines: [], nextPageToken: "" } as T) : ask<T>(url);
+      url.startsWith("/api/v1/machines?") ? ({ machines: [], nextPageToken: "" } as T) : ask<T>(url);
     await expect(starRead(none, kanbanReads(none), since)).rejects.toThrow("board's machine");
   });
 

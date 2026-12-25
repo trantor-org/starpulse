@@ -64,8 +64,8 @@ const dag = (name: string, status: Dag["status"] = "succeeded"): Dag => ({
   name,
   status,
   runId: "r",
-  startedAt: "",
-  finishedAt: "",
+  startedOn: "",
+  finishedOn: "",
   schedule: [],
   rerun: null,
   startUrl: "",
@@ -177,7 +177,7 @@ describe("the tied DAGs of the Board level", () => {
   });
 
   it("draws the Board link of a tied DAG the jobs list leaves out for having no run in the last 24 hours", () => {
-    const quiet = { ...ctx.S.dagBy["temporal/main-follow"], finishedAt: "2026-10-01T00:00:00Z" };
+    const quiet = { ...ctx.S.dagBy["temporal/main-follow"], finishedOn: "2026-10-01T00:00:00Z" };
     const S = merge(
       laidOut({
         graphs: ["board"],

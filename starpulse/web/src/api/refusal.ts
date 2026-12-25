@@ -20,3 +20,7 @@ export async function refusalOf(response: Response): Promise<Refusal> {
     skill: detail?.metadata?.skill ?? "",
   };
 }
+
+/** The server's wording in a refusal body already read; "" when it holds none. */
+export const messageOf = (body: unknown): string =>
+  (body as { error?: { message?: string } } | null)?.error?.message ?? "";

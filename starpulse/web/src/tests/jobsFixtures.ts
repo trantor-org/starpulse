@@ -44,8 +44,8 @@ function rowOf(
     group: job.name.split("/")[0],
     note: "",
     steps: Object.fromEntries(job.steps.map((s) => [s.name, run?.steps[s.name] ?? s.status])),
-    startedAt: epoch(run?.startedAt ?? job.startedAt),
-    finishedAt: epoch(job.finishedAt),
+    startedOn: epoch(run?.startedOn ?? job.startedOn),
+    finishedOn: epoch(job.finishedOn),
     step: run?.step ?? "",
     facts: { schedule: job.schedule.join(", ") || "manual", runCount: 0, failureShare: null, rerun: job.rerun },
     ...over,
@@ -57,7 +57,7 @@ function rowOf(
     note: row.note,
     stepStatus: row.steps,
     step: row.step,
-    runStartedAt: run?.startedAt ?? job.startedAt,
+    runStartedOn: run?.startedOn ?? job.startedOn,
     runCount: row.facts.runCount,
     failureShare: row.facts.failureShare,
   };
@@ -120,4 +120,4 @@ export function jobBody(spec: JobsSpec, name: string): JobBody {
 
 /** A `fetch` answering each one-job read of `spec`. */
 export const serveJobs = (spec: JobsSpec) => async (url: string) =>
-  Response.json(jobBody(spec, url.replace("/api/jobs/", "")));
+  Response.json(jobBody(spec, url.replace("/api/v1/jobs/", "")));

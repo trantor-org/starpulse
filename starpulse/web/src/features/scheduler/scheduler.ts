@@ -1,13 +1,14 @@
 // The Admin view's Scheduler card: the global switch, the harness it starts on, and what the admission loop sees, read from
-// `GET /api/scheduler`, then followed on its event stream from the position it answers. A change is a PUT of /api/admin.
+// `GET /api/v1/scheduler`, then followed on its event stream from the position it answers. A change is a PATCH of /api/v1/admin.
 // Off stops admission only: sessions already running keep running, and the card says how many.
 import { apiFetch } from "../../api/apiFetch";
+import { messageOf } from "../../api/refusal";
 import { followEvents } from "../../api/subscribe";
 import type { Admin } from "../../api";
 
-export const ROUTE = "/api/admin";
-export const HARNESSES_ROUTE = "/api/harnesses";
-const SCHEDULER_ROUTE = "/api/scheduler";
+export const ROUTE = "/api/v1/admin";
+export const HARNESSES_ROUTE = "/api/v1/harnesses";
+const SCHEDULER_ROUTE = "/api/v1/scheduler";
 
 /** One capacity dimension as the card draws it: what is in use against the limit admission holds it under. `detail` is the meter's tooltip. */
 export interface Dimension {
@@ -40,7 +41,7 @@ export interface Block {
   limit: number;
   count: number | null;
 }
-/** A harness `GET /api/harnesses` names for the Admission Segments picker. */
+/** A harness `GET /api/v1/harnesses` names for the Admission Segments picker. */
 export interface HarnessOption {
   name: string;
   label: string;
@@ -80,7 +81,7 @@ export interface SchedulerState {
   harness: string;
   /** True when Claude sessions may start on an account at its usage cap; false by default. */
   fullAccounts: boolean;
-  sampledAt: number | null;
+  sampledOn: number | null;
   dimensions: Dimension[];
   /** The sessions scheduler started, null while the server does not list them (the Sessions meter's count still reads). */
   inFlight: InFlight[] | null;
@@ -105,7 +106,7 @@ export interface SchedulerView {
   phase: Phase;
   /** Why the status could not be read, empty when it could. */
   unavailable: string;
-  /** The harnesses the Admission Segments offer; empty until `GET /api/harnesses` answers. */
+  /** The harnesses the Admission Segments offer; empty until `GET /api/v1/harnesses` answers. */
   harnesses: HarnessOption[];
 }
 
@@ -239,7 +240,7 @@ function parse(body: unknown): SchedulerState | null {
     enabled?: unknown;
     harness?: unknown;
     fullAccounts?: unknown;
-    sampledAt?: number | null;
+    sampledOn?: number | null;
     dimensions?: unknown;
     inFlight?: unknown;
     next?: unknown;
@@ -289,7 +290,7 @@ function parse(body: unknown): SchedulerState | null {
     on: status.enabled,
     harness,
     fullAccounts: status.fullAccounts === true,
-    sampledAt: status.sampledAt ?? null,
+    sampledOn: status.sampledOn ?? null,
     dimensions: dimensions as Dimension[],
     inFlight,
     next,
@@ -303,7 +304,7 @@ function parse(body: unknown): SchedulerState | null {
 
 type Answer = { ok: true; state: SchedulerState; position: number } | { ok: false; reason: string };
 
-/** The status and the position it was read at, from `GET /api/scheduler`. */
+/** The status and the position it was read at, from `GET /api/v1/scheduler`. */
 async function read(fetcher: typeof apiFetch): Promise<Answer> {
   let response: Response;
   try {
@@ -312,10 +313,7 @@ async function read(fetcher: typeof apiFetch): Promise<Answer> {
     return { ok: false, reason: "the server did not answer" };
   }
   const body: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const error = isRecord(body) && typeof body.error === "string" ? body.error : "";
-    return { ok: false, reason: error || `the server answered ${response.status}` };
-  }
+  if (!response.ok) return { ok: false, reason: messageOf(body) || `the server answered ${response.status}` };
   const state = isRecord(body) && isRecord(body.status) ? parse(fromChange(body.status)) : null;
   return state && isRecord(body) && typeof body.position === "number"
     ? { ok: true, state, position: body.position }
@@ -399,42 +397,43 @@ export class SchedulerStore {
 
   /** Ask the server to admit tasks or stop admitting; a refusal leaves the switch as it was and names why. */
   setOn(on: boolean): Promise<void> {
-    return this.put({ autopilot: on });
+    return this.patch({ autopilot: on });
   }
 
   /** Ask the server to start sessions on another harness; a refusal leaves the pick as it was and names why. */
   setHarness(harness: string): Promise<void> {
-    return this.put({ harness: harness as Admin["harness"] }); // the server refuses a name outside the harness enum
+    return this.patch({ harness: harness as Admin["harness"] }); // the server refuses a name outside the harness enum
   }
 
   /** Let Claude sessions start on an account at its usage cap, or stop; a refusal keeps the setting and names why. */
   setFullAccounts(fullAccounts: boolean): Promise<void> {
-    return this.put({ fullAccounts });
+    return this.patch({ fullAccounts });
   }
 
   /** Override the selected harness's session cap, or clear the override with null so `starpulse.toml` sets it; a refusal keeps the cap and names why. */
   setSessionCap(sessionCap: number | null): Promise<void> {
-    return this.put({ sessionCap });
+    return this.patch({ sessionCap });
   }
 
   /** Override the cpu or memory limit in percent, or clear the override with null so `starpulse.toml` sets it; a refusal keeps the limit and names why. */
   setLimit(name: CapacityName, limit: number | null): Promise<void> {
-    return this.put(name === "cpu" ? { cpuLimit: limit } : { memoryLimit: limit });
+    return this.patch(name === "cpu" ? { cpuLimit: limit } : { memoryLimit: limit });
   }
 
-  private async put(change: Partial<Admin>): Promise<void> {
+  private async patch(change: Partial<Admin>): Promise<void> {
     if (this.view.phase.kind === "saving") return;
     this.set({ phase: { kind: "saving" } });
     let response: Response;
     try {
-      response = await this.fetcher(ROUTE, { method: "PUT", body: JSON.stringify(change) });
+      response = await this.fetcher(ROUTE, { method: "PATCH", body: JSON.stringify(change) });
     } catch {
       return this.set({ phase: { kind: "refused", reason: "the change did not reach the server" } });
     }
     if (!response.ok) {
       const body: unknown = await response.json().catch(() => null);
-      const error = isRecord(body) && typeof body.error === "string" ? body.error : "";
-      return this.set({ phase: { kind: "refused", reason: error || `the server answered ${response.status}` } });
+      return this.set({
+        phase: { kind: "refused", reason: messageOf(body) || `the server answered ${response.status}` },
+      });
     }
     this.set({ phase: { kind: "idle" } }); // the scheduler's event stream carries the change to the card
   }

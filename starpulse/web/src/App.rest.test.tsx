@@ -34,7 +34,7 @@ const EMPTY: Record<string, unknown> = {
     nextPageToken: "",
   },
   "/api/v1/sessions?pageSize=250": { position: 7, sessions: [], nextPageToken: "" },
-  "/api/machines/-/rows?open=true": { position: 7, items: [] },
+  "/api/v1/machines/-/rows?pageSize=500&filter=": { position: 7, rows: [], nextPageToken: "" },
 };
 const HEALTH = {
   components: [{ name: "board", ready: true, detail: "" }],
@@ -91,7 +91,7 @@ afterEach(() => {
 });
 
 describe("the Admin page's scheduler and health", () => {
-  it("draws the Autopilot card from /api/scheduler and follows /api/health, with no request to /graphql", async () => {
+  it("draws the Autopilot card from /api/v1/scheduler and follows /api/v1/health, with no request to /graphql", async () => {
     const health = events(),
       scheduler = events(),
       one = events(),
@@ -100,12 +100,12 @@ describe("the Admin page's scheduler and health", () => {
       "fetch",
       vi.fn(async (url: string) => {
         asked.push(String(url));
-        if (url === "/api/health") return health.response;
+        if (url === "/api/v1/health") return health.response;
         const read = url.replace(/filter=.*/, "filter="); // the day's instant differs by run
         if (read in EMPTY) return Response.json(EMPTY[read]);
         if (url === "/api/v1/stream?from=7&sessions=true") return one.response;
-        if (url === "/api/scheduler?from=1") return scheduler.response;
-        if (url === "/api/scheduler") return new Response(JSON.stringify({ position: 1, status: STATUS }));
+        if (url === "/api/v1/scheduler?from=1") return scheduler.response;
+        if (url === "/api/v1/scheduler") return new Response(JSON.stringify({ position: 1, status: STATUS }));
         return new Response("{}", { status: 503 });
       }),
     );
@@ -121,7 +121,7 @@ describe("the Admin page's scheduler and health", () => {
         "true",
       ),
     );
-    await vi.waitFor(() => expect(asked).toContain("/api/scheduler?from=1"));
+    await vi.waitFor(() => expect(asked).toContain("/api/v1/scheduler?from=1"));
     // the health stream until the Board is drawn, then the page's one stream
     await vi.waitFor(() => expect(asked.some((url) => url.startsWith("/api/v1/stream?"))).toBe(true));
     one.send({ health: HEALTH });

@@ -34,8 +34,8 @@ describe("BoardKeepStore", () => {
     const fetcher = answering(200);
     const store = new BoardKeepStore(fetcher);
     await store.pick("kanban", "midnight");
-    expect(fetcher).toHaveBeenCalledWith("/api/admin", {
-      method: "PUT",
+    expect(fetcher).toHaveBeenCalledWith("/api/v1/admin", {
+      method: "PATCH",
       body: JSON.stringify({ board: { kanban: { keep: "midnight" } } }),
     });
     expect(store.keeps().kanban).toEqual({ keep: "midnight", hours: 24 });
@@ -45,7 +45,7 @@ describe("BoardKeepStore", () => {
 
   it("leaves a refused value in the field and the held keep unchanged, then clears the refusal on a valid value", async () => {
     const refusing = answering(422, {
-      error: "invalid request: board.kanban.hours: Input should be greater than or equal to 1",
+      error: { message: "invalid request: board.kanban.hours: Input should be greater than or equal to 1" },
     });
     const store = new BoardKeepStore(refusing);
     store.edit("kanban", "0");
@@ -66,12 +66,12 @@ describe("BoardKeepStore", () => {
   });
 
   it("sends text that is no number as typed, so the server's refusal names it", async () => {
-    const fetcher = answering(400, { error: "bad" });
+    const fetcher = answering(400, { error: { message: "bad" } });
     const store = new BoardKeepStore(fetcher);
     store.edit("starmap", "abc");
     await store.commit("starmap");
-    expect(fetcher).toHaveBeenCalledWith("/api/admin", {
-      method: "PUT",
+    expect(fetcher).toHaveBeenCalledWith("/api/v1/admin", {
+      method: "PATCH",
       body: JSON.stringify({ board: { starmap: { keep: "hours", hours: "abc" } } }),
     });
   });

@@ -1,12 +1,12 @@
-// The jobs the Jobs page lists: one GET /api/jobs read, the rows of its jobs and the panes built here, then the event stream of GET /api/jobs from the position it returned,
+// The jobs the Jobs page lists: the pages of GET /api/v1/jobs, the rows of its jobs and the panes built here, then the event stream of GET /api/v1/jobs from the position the first page returned,
 // and the one-job read of the job the page opens.
 
 import { apiFetch } from "./apiFetch";
 import { followEvents, type Ended, type Post } from "./subscribe";
-import type { Domain, JobBody, JobRow, JobsChange, JobsModel, Jobs, TiedJob } from ".";
+import type { Domain, JobBody, JobItem, JobRow, JobsChange, JobsModel, JobsV1, TiedJob } from ".";
 
-/** The read of the jobs: a page of up to 500, and a server that lists more is asked again for all of them. */
-export const JOBS_URL = "/api/jobs?limit=500";
+/** The first page of the jobs, the largest the server answers; each next one is asked by the token the one before names. */
+export const JOBS_URL = "/api/v1/jobs?pageSize=250";
 
 /** How long the one read may take, its body included, before it rejects and the connection reads again. */
 export const READ_TIMEOUT_MS = 30_000;
@@ -36,7 +36,7 @@ function homesOf(domains: Domain[]): Map<string, [string, string | null]> {
 }
 
 /** A job as its row: what the page draws of it. */
-function rowOf(job: Jobs["items"][number], homes: Map<string, [string, string | null]>): JobRow {
+function rowOf(job: JobItem, homes: Map<string, [string, string | null]>): JobRow {
   const [domain, process] = homes.get(job.name) ?? ["Other", null];
   return {
     name: job.name,
@@ -46,8 +46,8 @@ function rowOf(job: Jobs["items"][number], homes: Map<string, [string, string | 
     phase: job.phase,
     note: job.note,
     steps: job.stepStatus,
-    startedAt: epoch(job.runStartedAt),
-    finishedAt: epoch(job.finishedAt),
+    startedOn: epoch(job.runStartedOn),
+    finishedOn: epoch(job.finishedOn),
     step: job.step,
     facts: {
       schedule: job.schedule.join(", ") || "manual",
@@ -60,9 +60,9 @@ function rowOf(job: Jobs["items"][number], homes: Map<string, [string, string | 
 }
 
 /** The Jobs read as the model the page holds: the rows of its jobs and what is derived from them, the rest as read. */
-function jobsModel(read: Jobs): JobsModel {
+function jobsModel(read: JobsV1): JobsModel {
   const homes = homesOf(read.domains);
-  const rows = read.items.map((job) => rowOf(job, homes));
+  const rows = (read.jobs as JobItem[]).map((job) => rowOf(job, homes));
   return { rows, ...jobsDerived(rows), domains: read.domains, cues: read.cues, pools: read.pools, error: read.error };
 }
 
@@ -74,18 +74,21 @@ export async function readJobs(
   const ask = (url: string) => get(url, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
   let resp = await (ahead ?? ask(JOBS_URL));
   if (!resp.ok) return null;
-  let read = (await resp.json()) as Jobs;
-  if (read.total > read.items.length) {
-    resp = await ask(`/api/jobs?limit=${read.total}`);
+  const read = (await resp.json()) as JobsV1;
+  const jobs = [...read.jobs];
+  for (let token = read.nextPageToken; token;) {
+    resp = await ask(`${JOBS_URL}&pageToken=${encodeURIComponent(token)}`);
     if (!resp.ok) return null;
-    read = (await resp.json()) as Jobs;
+    const page = (await resp.json()) as JobsV1;
+    jobs.push(...page.jobs);
+    token = page.nextPageToken;
   }
-  return { position: read.position, model: jobsModel(read), tied: read.tied };
+  return { position: read.position, model: jobsModel({ ...read, jobs }), tied: read.tied };
 }
 
 /** The one job `name` with its runs and p95 duration; null when the server refuses the read. */
 export async function readJob(name: string, get: Post = apiFetch): Promise<JobBody | null> {
-  const resp = await get(`/api/jobs/${name.split("/").map(encodeURIComponent).join("/")}`, {
+  const resp = await get(`/api/v1/jobs/${name.split("/").map(encodeURIComponent).join("/")}`, {
     signal: AbortSignal.timeout(READ_TIMEOUT_MS),
   });
   return resp.ok ? ((await resp.json()) as JobBody) : null;
@@ -97,7 +100,7 @@ export function followJobs(
   on: { jobs(change: JobsChange): void; end(why: Ended): void },
   post: Post = apiFetch,
 ): { close(): void } {
-  return followEvents<JobsChange>(`/api/jobs?from=${from}`, { change: on.jobs, end: on.end }, post);
+  return followEvents<JobsChange>(`/api/v1/jobs?from=${from}`, { change: on.jobs, end: on.end }, post);
 }
 
 type Derived = Pick<JobsModel, "panes" | "domainCounts">;
@@ -108,7 +111,7 @@ function order(a: (string | number | boolean)[], b: (string | number | boolean)[
   return 0;
 }
 const byName = (r: JobRow) => [r.group, r.name.toLowerCase(), r.name];
-const byStart = (r: JobRow) => [r.group, r.phase === "queued", r.startedAt, r.name.toLowerCase(), r.name];
+const byStart = (r: JobRow) => [r.group, r.phase === "queued", r.startedOn, r.name.toLowerCase(), r.name];
 
 /** What is derived from every row: the panes, ordered by group then name (Processing's by when its run began, a queued job last), and the jobs per Domain in the order each first shows. */
 export function jobsDerived(rows: JobRow[]): Derived {

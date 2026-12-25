@@ -1,6 +1,7 @@
 // The Scheduler card's quiet hours: the daily window in which scheduler starts no task, kept by the server with the switch
-// (`PUT /api/admin {"quietHours": ...}`). The server validates it; this store only asks, and shows what the server answered.
+// (`PATCH /api/v1/admin {"quietHours": ...}`). The server validates it; this store only asks, and shows what the server answered.
 import { apiFetch } from "../../api/apiFetch";
+import { messageOf } from "../../api/refusal";
 import { takeBootRead } from "../../shared/bootRead";
 import { ROUTE } from "./scheduler";
 
@@ -47,8 +48,7 @@ async function ask(fetcher: typeof apiFetch, init: RequestInit | undefined, unre
   }
   const body: unknown = await response.json().catch(() => null);
   if (response.ok && isRecord(body)) return { ok: true, window: windowOf(body) };
-  const error = isRecord(body) && typeof body.error === "string" ? body.error : "";
-  return { ok: false, reason: error || `the server answered ${response.status}` };
+  return { ok: false, reason: messageOf(body) || `the server answered ${response.status}` };
 }
 
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -73,7 +73,7 @@ export class QuietHoursStore {
     for (const fn of this.listeners) fn();
   }
 
-  /** The window the page load's read holds, else one read of the server's: a page load sends one `GET /api/admin`. */
+  /** The window the page load's read holds, else one read of the server's: a page load sends one `GET /api/v1/admin`. */
   async load(): Promise<void> {
     const booted = await takeBootRead();
     const answer: Answer = isRecord(booted)
@@ -105,7 +105,7 @@ export class QuietHoursStore {
     this.set({ phase: { kind: "saving" } });
     const answer = await ask(
       this.fetcher,
-      { method: "PUT", body: JSON.stringify({ quietHours }) },
+      { method: "PATCH", body: JSON.stringify({ quietHours }) },
       "the change did not reach the server",
     );
     if (answer.ok)
