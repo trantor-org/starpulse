@@ -23,6 +23,9 @@ it exists. Keys: `database_url` (a `sqlite:///` URL), `[board]` with `type`, and
 `name`, `type`, `url`. SQLite must be on a local disk; set `database_url` to a file on one when the config or project
 lives on NFS or SMB. Run `starpulse doctor --config starpulse.toml` after an edit.
 
+`terminal` names where a session StarPulse starts opens, whichever harness runs in it: `tmux` (the default) needs `tmux`
+on `PATH`; `plain` gives no automatic starts, though a `[bridge]` command still runs.
+
 ## Show Claude Code sessions
 
 1. Run the receiver beside the server: `uvx --from starpulse python -m starpulse.runtime.claude_code`.

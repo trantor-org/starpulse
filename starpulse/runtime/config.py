@@ -177,7 +177,9 @@ class Config:
     database_url: str | None = None
     """The history store's SQLAlchemy URL; None keeps it in a SQLite file beside the config."""
     session_start_url: str | None = None
-    """The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); none: the built-in tmux starter."""
+    """The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); none: the built-in starter."""
+    terminal: str = _DEFAULTS.terminal
+    """Where the built-in starter opens a session: the terminal adapter's name."""
     producers: tuple[Producer, ...] = ()
     """The systems that post machine events as CloudEvents, each with its token variable, machines and actors."""
     repos: tuple[Repo, ...] = ()
@@ -619,6 +621,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         board=board,
         database_url=file.database_url,
         session_start_url=file.session_start_url,
+        terminal=file.terminal,
         faro_url=file.faro_url,
         task_search_url=file.task_search_url,
         producers=_producers(file.producers),

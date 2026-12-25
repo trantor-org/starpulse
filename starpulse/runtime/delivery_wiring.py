@@ -58,6 +58,8 @@ from starpulse.sessions.adapters.outbound.host import HarnessHost
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
 from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 from starpulse.sessions.adapters.outbound.session_start import DeferredSession, starter
+from starpulse.sessions.adapters.outbound.terminal_plain import PlainTerminal
+from starpulse.sessions.adapters.outbound.terminal_tmux import TmuxTerminal
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
@@ -77,6 +79,8 @@ lazy from starpulse.views.application.commands.links import answer_link
 lazy from starpulse.views.application.commands.starts import answer_start
 
 _MERGEABLE_TIMEOUT = 10.0
+#: The terminal adapter each value of the config's `terminal` names.
+_TERMINALS = {"tmux": TmuxTerminal, "plain": PlainTerminal}
 
 
 def _then(first: Callable[[], None], second: Callable[[], None]) -> Callable[[], None]:
@@ -233,9 +237,9 @@ def _no_session(task: str, **_: object) -> str:
 
 
 def _launcher(config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str]) -> Callable[[str], Any]:
-    """Start a task's session on the selected harness, through `session_start_url`, else the built-in tmux starter."""
+    """Start a task's session on the selected harness, through `session_start_url`, else the built-in starter."""
     start = (
-        scheduler_starter(config.session_start_url, base, harness, config.harnesses)
+        scheduler_starter(config.session_start_url, base, harness, config.harnesses, _TERMINALS[config.terminal]())
         if config.start_sessions
         else _no_session
     )
@@ -254,7 +258,9 @@ def _resumer(
     on the task's model, which the actor pins in place of a holder that is not running (a task in the operator's lanes
     stays there). No `by` marker: the board resumes it, no scheduler pick. The start `POST /api/tasks/{id}/start`
     handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and `verb`."""
-    start = starter(config.session_start_url) or builtin_starter(base, harness, config.harnesses)
+    start = starter(config.session_start_url) or builtin_starter(
+        base, harness, config.harnesses, terminal=_TERMINALS[config.terminal]()
+    )
     if not config.start_sessions:
         start = _no_session
 
@@ -297,7 +303,7 @@ def _policy_session(
     """The task actor's start of a session a policy asked for or the scheduler picked: the starter, then the pin that
     replaces a dead holder."""
     start = (
-        scheduler_starter(config.session_start_url, base, harness, config.harnesses)
+        scheduler_starter(config.session_start_url, base, harness, config.harnesses, _TERMINALS[config.terminal]())
         if config.start_sessions
         else _no_session
     )
