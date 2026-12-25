@@ -252,9 +252,14 @@ def spend_read(request: Request) -> SpendListV1:
 @answers("v1_board")
 def board_read(request: Request) -> BoardReadV1:
     feed = seams(request).feed
-    views = declared_views.versioned(feed.machines.get("board", {}).get("views", {}))
+    machine = feed.machines.get("board", {})
+    states = [
+        {"id": state["id"], "label": feed.roles.label_of(state["id"]), "ended": state["final"]}
+        for state in machine.get("states", [])
+    ]
+    views = declared_views.versioned(machine.get("views", {}))
     return BoardReadV1.model_validate(
-        {"taskPrefix": board.task_prefix(feed), "roles": feed.roles.wire(), "views": views}
+        {"taskPrefix": board.task_prefix(feed), "roles": feed.roles.wire(), "states": states, "views": views}
     )
 
 

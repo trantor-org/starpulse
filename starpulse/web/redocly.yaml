@@ -24,6 +24,7 @@ rules:
   v1/paged-list:
     severity: error
     unpaged:
+      - /api/v1/board
       - /api/v1/doctor
       - /api/v1/harnesses
       - /api/v1/roles

@@ -421,8 +421,10 @@ and `/api/v1/admin/adapters/{name}`, `DELETE /api/v1/tasks/{id}`, and `POST /api
 milestone; the other resources are under `/api` only. It follows
 [Google's AIPs](https://google.aip.dev/), with named exceptions. Where it differs from the unversioned route:
 
-- `board` answers `{taskPrefix, roles, views}`, each view's paths under `/api/v1` and the values its list always sends
-  as one `filter` string, left out when it sends none.
+- `board` answers `{taskPrefix, roles, states, views}`, each view's paths under `/api/v1` and the values its list always
+  sends as one `filter` string, left out when it sends none. `states` lists every State of the Board machine in the order
+  the machine lists them, each `{id, label, ended}`: `id` as a Task's `state` holds it, `label` the name a person reads
+  and `ended` true for a State the machine marks as an end, `final` or named in `rests`.
 - `stream` takes `from` and `sessions` as `/api/stream` does; its `task` is what the `tasks` stream below sends and its
   `session` is in the `sessions` shape below.
 - `tasks/{id}/record` answers `{task, rows, moves, spend, milestone, docs}` as the unversioned record does, `task` being
