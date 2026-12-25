@@ -14,6 +14,7 @@ from starpulse.board.adapters.native_record import _plain, _record_in, _Spelled,
 from starpulse.board.adapters.native_writes import _drafted, _Linker, _moved
 from starpulse.board.adapters.task_history import WRITER, TaskHistory, seed
 from starpulse.board.adapters.task_view import TaskView
+from starpulse.board.model import lane_writes
 from starpulse.board.model.judge import Judge
 from starpulse.board.model.writes import Written, chain_depth
 from starpulse.contracts.writer import writer
@@ -117,7 +118,7 @@ class Filing:
         }
 
     def file(self, title: str, details: Mapping[str, Any], actor: str) -> Written:
-        """One create of a caller in this process, which records no lane."""
+        """One create of a caller in this process, which names no one for its lane: a feed's recorder does."""
         task = self.record(title, details, actor)
         try:
             [answer] = self.send([task], time.time())
@@ -165,6 +166,7 @@ class Filing:
     def _filed_here(self, write: CreateTasks, lanes: LaneRecorder | None) -> list[dict[str, Any]]:
         engine = self._history.engine
         assert engine is not None
+        rules = self._guard.rules()  # read before the write opens: it may take a connection of its own
         with writing(engine) as db:
 
             def lane(event_id: str, task: str, status: str, at: float, actor: str, entry: str | None) -> None:
@@ -173,6 +175,9 @@ class Filing:
                     lanes.record_lane(event_id, task, status, at, event=event, actor=actor, connection=db)
 
             restate = partial(self._history.restate_phase, db)
-            return json.loads(
-                _starpulse_board.create_tasks(db, self._guard.rules(), write.model_dump_json(), restate, lane)
-            )
+            answers = json.loads(_starpulse_board.create_tasks(db, rules, write.model_dump_json(), restate, lane))
+            if lanes is None and (recorder := lane_writes.recorder()) is not None:  # one create inside a feed's write
+                for task, answer in zip(write.tasks, answers, strict=True):
+                    if "refused" not in answer:
+                        recorder(answer["task"], task["lane"], time.time(), str(task["row"].get("type") or ""))(db)
+            return answers
