@@ -6,6 +6,7 @@
 //! matched through a stand-in of the class Python gives each one, and what matched is read from the text itself.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::iter::Peekable;
 use std::ops::Deref;
@@ -34,6 +35,28 @@ struct Flags {
 static BUILT: LazyLock<Mutex<HashMap<String, Pattern>>> = LazyLock::new(Mutex::default);
 /// How many of them are kept, as many as Python's `re` keeps.
 const KEPT: usize = 512;
+
+/// Each pattern's answers by text, held with the pattern, which keeps its address its own.
+type Checked = HashMap<usize, (Pattern, HashMap<Box<str>, bool>)>;
+thread_local!(static CHECKED: RefCell<Option<Checked>> = const { RefCell::new(None) });
+
+/// While one lives, this thread answers a pattern's check of a text it already made: a read judges every lane by the
+/// same rules over the same task, so most of its checks repeat. Dropping it forgets them all.
+pub struct Reuse(());
+
+impl Reuse {
+    #[must_use]
+    pub fn start() -> Self {
+        CHECKED.set(Some(Checked::default()));
+        Self(())
+    }
+}
+
+impl Drop for Reuse {
+    fn drop(&mut self) {
+        CHECKED.set(None);
+    }
+}
 
 /// Shared by every holder of one source, so the engine's lazily built search caches are kept with it.
 #[derive(Clone)]
@@ -93,9 +116,24 @@ impl Pattern {
     }
 
     pub fn is_match(&self, text: &str) -> Result<bool, String> {
-        self.regex
+        let key = Arc::as_ptr(&self.0) as usize;
+        let held = CHECKED.with_borrow(|checked| checked.as_ref()?.get(&key)?.1.get(text).copied());
+        if let Some(answer) = held {
+            return Ok(answer);
+        }
+        let answer = self
+            .regex
             .is_match(self.shown(text).as_ref())
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        CHECKED.with_borrow_mut(|checked| {
+            if let Some(checked) = checked {
+                let kept = checked
+                    .entry(key)
+                    .or_insert_with(|| (self.clone(), HashMap::new()));
+                kept.1.insert(text.into(), answer);
+            }
+        });
+        Ok(answer)
     }
 
     /// The text of each match, as `re.finditer` yields them.

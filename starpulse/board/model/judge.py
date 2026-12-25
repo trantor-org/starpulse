@@ -157,11 +157,17 @@ class Judge:
         }
         return {**front, **changed} if changed else front
 
+    def standings(
+        self, front: Mapping[str, Any], body: str, lanes: Collection[str]
+    ) -> dict[str, dict[str, Any] | None]:
+        """For each of `lanes`, the move update of the board rule that refuses moving the task there, or None when none
+        does: the verdict an actor no rule exempts meets, with that of each exempt or warned actor that differs."""
+        found = self.rules().standings(_sent(self.config()), _Reads(self), _sent(dict(front)), body, list(lanes))
+        return json.loads(found)
+
     def standing(self, front: Mapping[str, Any], body: str, lane: str) -> dict[str, Any] | None:
-        """The move update of the board rule that refuses moving the task to `lane`, or None when none does: the verdict
-        an actor no rule exempts meets, with that of each exempt or warned actor that differs."""
-        found = self.rules().standing(_sent(self.config()), _Reads(self), _sent(dict(front)), body, lane)
-        return None if found is None else json.loads(found)
+        """`standings` of the one `lane`."""
+        return self.standings(front, body, [lane])[lane]
 
     def readable(self, front: Mapping[str, Any], body: str) -> str:
         """What the board's `readable` rules find broken in the description of the task, or "" when it reads well."""
