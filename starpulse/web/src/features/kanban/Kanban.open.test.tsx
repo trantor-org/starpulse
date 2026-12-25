@@ -67,11 +67,12 @@ const detailOf = (over: object = {}) => flatDetail(record, { planRevisions: 2, .
 const ROWS = [
   {
     machine: "build",
+    key: "TASK-1",
+    taskId: "0190-uuid",
     state: "red_proven",
-    model: "opus",
     steps: 3,
-    active: 50,
-    trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: "1" }],
+    activeOn: 50,
+    trail: [{ state: "red_proven", event: "RED_PROVEN", occurredOn: 50, id: "1" }],
   },
 ];
 
@@ -298,15 +299,19 @@ describe("opening a task's modal", () => {
         />,
       ),
     );
+    // the record read's own shape of the same rows
+    const read = (machine: string, steps: [string, number][]) => ({
+      ...row(machine, steps),
+      key: "TASK-3",
+      activeOn: steps.at(-1)![1],
+      trail: trail(...steps).map(({ at, ...step }) => ({ ...step, occurredOn: at })),
+    });
     const rows = [
-      {
-        ...row("deliver", [
-          ["COMMITTED", 30],
-          ["PUSHED", 40],
-        ]),
-        active: 40,
-      },
-      { ...row("ci", [["CI_FAILED", 50]]), active: 50 },
+      read("deliver", [
+        ["COMMITTED", 30],
+        ["PUSHED", 40],
+      ]),
+      read("ci", [["CI_FAILED", 50]]),
     ];
     vi.stubGlobal(
       "fetch",

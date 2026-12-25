@@ -29,6 +29,7 @@ from starpulse.views.application.queries.machine_rows import (
     every_row_count,
     rows_following_of_machine,
     rows_of_machine,
+    v1_rows,
 )
 from starpulse.views.application.queries.page_tokens import NAMED, following_of, page_place, page_token
 from starpulse.views.application.queries.record_reads_v1 import size_of
@@ -118,9 +119,9 @@ def list_rows(asked: RowsRequestV1, machine: str, feed: BoardFeed, position: Cal
         items = [row for row in items if row["machine"] in named_machines]
     placed = sorted((((row["machine"], row["id"]), row) for row in items), key=lambda each: each[0])
     page, token = following_of(placed, size, asked.pageToken, asked.filter, _ROW_PLACE)
-    ids = _task_ids((row["task"] for row in page), feed)
-    named = [_identified(row, ids) for row in page]
-    return to_json({"position": found["position"], "rows": named, "nextPageToken": token, "totalSize": len(placed)})
+    return to_json(
+        {"position": found["position"], "rows": v1_rows(page, feed), "nextPageToken": token, "totalSize": len(placed)}
+    )
 
 
 def row_counts(asked: RowCountsRequestV1, feed: BoardFeed, position: Callable[[], int]) -> MachineRowCountsV1:

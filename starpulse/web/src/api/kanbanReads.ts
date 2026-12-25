@@ -24,8 +24,10 @@ import {
   need,
   one,
   readMilestoneKeys,
+  rowOfV1,
   settledOfV1,
   type Ask,
+  type RowV1,
 } from "./v1";
 
 /** The paths the Kanban reads, each as the OpenAPI document names it (`src/tests/templateReads.test.ts`). */
@@ -65,9 +67,8 @@ export function tasksUrl(path: string, filters: (string | null | undefined)[]) {
 /** A task's rows on every machine (`machine`: that one's alone), each with its whole trail; throws when a page is refused. */
 export async function traceRows(ask: Ask, task: string, machine?: string): Promise<GqlRow[]> {
   const url = tasksUrl(one(KANBAN_READS.taskRows, task), [machine && `machine=${machine}`]);
-  const { items } = await listed<GqlRow>(ask, url, "rows");
-  // v1 names a Task by UUID: the page names it by key, which is the row's id
-  return items.map((row) => ({ ...row, task: row.id }));
+  const { items } = await listed<RowV1>(ask, url, "rows");
+  return items.map(rowOfV1) as GqlRow[];
 }
 
 /** A state's name as the server titles it:its label, else its id with spaces, every word capitalised. */

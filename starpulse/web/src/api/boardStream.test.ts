@@ -107,6 +107,28 @@ const ROWS = [
     trail: Array.from({ length: 7 }, (_, i) => ({ state: `s${i}`, event: `E${i}`, at: 100 + i })),
   },
 ];
+/** A row the tests hold as the page does, as `/api/v1` answers it: a run of no Task has a null `taskId`. */
+const v1Row = (held: {
+  id: string;
+  task?: string;
+  title?: string;
+  model?: string;
+  active?: number;
+  trail?: object[];
+}) => {
+  const { id, task: _task, title: _title, model: _model, active, trail, ...row } = held;
+  const steps = trail?.map((step) => {
+    const { at, ...rest } = step as { at: number };
+    return { ...rest, occurredOn: at };
+  });
+  return {
+    ...row,
+    key: id,
+    taskId: id.startsWith("TASK-") ? "0190-uuid" : null,
+    activeOn: active,
+    ...(steps ? { trail: steps } : {}),
+  };
+};
 const TRACE = "/api/v1/tasks/TASK-1/rows?pageSize=250";
 /** The read of TASK-1's row on `machine` alone, which a hover asks. */
 const traceOf = (machine: string) => `${TRACE}&filter=machine%3D${machine}`;
@@ -255,7 +277,7 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
     const found = stored
       .filter((r) => (name === "-" || r.machine === name) && (!machines.length || machines.includes(r.machine)))
       .filter(asked)
-      .map(({ task: _task, ...r }) => ({ ...r, taskId: null }));
+      .map(v1Row);
     return Response.json({ position: 7, rows: found, nextPageToken: "", totalSize: found.length });
   }
   if (name) {
@@ -318,7 +340,7 @@ function server(read: typeof READ = READ) {
     if (/^\/api\/v1\/tasks\/[^/]+\/rows\?/.test(url))
       return Response.json({
         position: 7,
-        rows: url.startsWith("/api/v1/tasks/TASK-1/") ? [LANE_ROW, ...ROWS] : [],
+        rows: url.startsWith("/api/v1/tasks/TASK-1/") ? [LANE_ROW, ...ROWS].map(v1Row) : [],
         nextPageToken: "",
       });
     if (url === JOBS_READ) return control.hangJobs ? never(init) : Response.json(JOBS);
@@ -1539,9 +1561,9 @@ describe("openStream", () => {
       let traces = 0;
       const post = async (url: string, init?: RequestInit) => {
         if (url !== traceOf("board")) return s.post(url, init);
-        if (++traces > 1) return Response.json({ position: 9, rows: [longer], nextPageToken: "" });
+        if (++traces > 1) return Response.json({ position: 9, rows: [v1Row(longer)], nextPageToken: "" });
         await gate;
-        return Response.json({ position: 7, rows: [LANE_ROW], nextPageToken: "" });
+        return Response.json({ position: 7, rows: [v1Row(LANE_ROW)], nextPageToken: "" });
       };
       const skies: Snapshot[] = [];
       const stream = openStream(

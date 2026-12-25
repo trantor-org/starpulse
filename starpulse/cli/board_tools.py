@@ -140,11 +140,11 @@ def trace(base: str, task: str) -> dict[str, Any]:
     steps = next((row["trail"] for row in _task_rows(base, task) if row["machine"] == TASK_MACHINE), [])
     lanes = [None, *(step["state"] for step in steps)]
     path = [
-        {"at": step["at"], "from": before, "to": step["state"], **({"by": step["by"]} if step["by"] else {})}
+        {"at": step["occurredOn"], "from": before, "to": step["state"], **({"by": step["by"]} if step["by"] else {})}
         for before, step in zip(lanes, steps, strict=False)
     ]
     if steps:
-        made = {"at": steps[0]["at"], "event": "created", "from": None, "to": None, "by": steps[0]["by"]}
+        made = {"at": steps[0]["occurredOn"], "event": "created", "from": None, "to": None, "by": steps[0]["by"]}
         path.insert(0, made)
     return {
         "task": task,
@@ -167,7 +167,7 @@ def machine_trail(base: str, task: str, machine: str) -> dict[str, Any]:
         return {"task": task, "machine": machine, "path": [], "steps": 0}
     # the rows read serves every logged step: keep as many as the machine's row stores, only a sourced one's steps named
     kept = TRAIL_SOURCED if any(step["id"] for step in row["trail"]) else TRAIL
-    path = [{"at": step["at"], "event": step["event"], "state": step["state"]} for step in row["trail"][-kept:]]
+    path = [{"at": step["occurredOn"], "event": step["event"], "state": step["state"]} for step in row["trail"][-kept:]]
     return {"task": task, "machine": machine, "path": path, "steps": row["steps"]}
 
 

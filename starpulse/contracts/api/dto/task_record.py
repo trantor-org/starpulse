@@ -8,7 +8,7 @@ from starpulse.contracts.api.dto.pages import TaskRow
 from starpulse.contracts.api.dto.task_detail import TaskDetail
 from starpulse.contracts.api.dto.task_graph import GraphMove
 from starpulse.contracts.api.dto.transitions import SpendPhase
-from starpulse.contracts.api.dto.v1_tasks import SpendPhaseV1, TaskDetailV1
+from starpulse.contracts.api.dto.v1_tasks import SpendPhaseV1, TaskDetailV1, TaskRowV1
 
 
 class TaskRecordMilestone(_Api):
@@ -31,7 +31,9 @@ class TaskRecordV1(_Api):
     """A task's `FULL` view with the resources its open draws beside it."""
 
     task: TaskDetailV1
-    rows: list[TaskRow] = Field(..., description="Its row on each machine but the Board's, each with its whole trail.")
+    rows: list[TaskRowV1] = Field(
+        ..., description="Its row on each machine but the Board's, each with its whole trail."
+    )
     moves: list[GraphMove] = Field(..., description="The verdict on each column it may move to, judged now.")
     spend: list[SpendPhaseV1] | None = Field(
         ..., description="Its tokens by phase; null when this server cannot report it."

@@ -6,7 +6,17 @@ import { dependencyOf, waitedKey } from "../../api/pageStream";
 import type { Incident, Roles, SpendPhase, SpendPhaseV1 } from "../../api";
 import { KANBAN_READS, tasksUrl } from "../../api/kanbanReads";
 import { refusalOf } from "../../api/refusal";
-import { PAGE_SIZE, dependencyOfV1, listed, milestoneKey, one, readMilestoneKeys, type Ask } from "../../api/v1";
+import {
+  PAGE_SIZE,
+  dependencyOfV1,
+  listed,
+  milestoneKey,
+  one,
+  readMilestoneKeys,
+  rowOfV1,
+  type Ask,
+  type RowV1,
+} from "../../api/v1";
 import type { Judged } from "./move";
 import { INCIDENT_LABEL, type KanbanTask } from "./kanbanModel";
 import type { RawTask } from "../../api/types.gen";
@@ -496,9 +506,6 @@ export function labelRuleError(label: string): string {
 /** The levels of a task's Impact and Urgency, which the scheduler's Priority matrix maps to a weight. */
 export const LEVELS = ["high", "medium", "low"];
 
-/** A task's row on a machine but the board, as the API answers it: `active` is when the machine last moved it. */
-export type MachineRow = Omit<KanbanTask["machines"][number], "at" | "source" | "trail"> & { active: number | null };
-
 /** One dependency of a Detail: the task waited on by key, with its title and lane. */
 export type Dependency = Omit<ReturnType<typeof dependencyOfV1>, "title" | "state"> & {
   title?: string | null;
@@ -756,14 +763,12 @@ export function openComments(id: string): Promise<TaskComment[] | null> {
   return ahead.read.then((comments) => comments ?? fetchComments(id));
 }
 
-/** A task's row as the API answers it, its trail beside it. */
-type ReadRow = MachineRow & { trail?: KanbanTask["machines"][number]["trail"] };
-
 /** The rows of every machine but the board's, as the page's cards hold them. */
-const machinesOf = (items: ReadRow[]): KanbanTask["machines"] =>
+const machinesOf = (items: RowV1[]): KanbanTask["machines"] =>
   items
     .filter((r) => r.machine !== "board")
-    .map(({ active, ...row }) => ({ ...row, at: active ?? 0, trail: row.trail ?? [] }));
+    .map(rowOfV1)
+    .map(({ active, ...row }) => ({ ...row, at: active, trail: row.trail ?? [] }));
 
 /** The task's row on each machine but the board, none with a trail, or null as `fetchDetail` is. */
 export async function fetchRows(
@@ -771,7 +776,7 @@ export async function fetchRows(
   fetcher: typeof apiFetch = apiFetch,
 ): Promise<KanbanTask["machines"] | null> {
   const url = tasksUrl(one(KANBAN_READS.rows, "-"), [`taskId=${id}`]);
-  const read = await readJson<{ rows?: ReadRow[] }>(url, fetcher);
+  const read = await readJson<{ rows?: RowV1[] }>(url, fetcher);
   // this read answers a row of no steps for each machine the task never ran on
   return read?.rows ? machinesOf(read.rows.filter((r) => r.steps)) : null;
 }
@@ -792,7 +797,7 @@ export interface TaskWhole {
 /** `TaskWhole` as the server answers it. */
 type WholeV1 = Omit<TaskWhole, "task" | "rows" | "spend"> & {
   task: TaskDetailV1;
-  rows: ReadRow[];
+  rows: RowV1[];
   spend: SpendPhaseV1[] | null;
 };
 

@@ -643,16 +643,20 @@ describe("a task's rows read over those the stream held", () => {
 describe("a task's machine rows", () => {
   it("are read from every machine's rows without trails, only those it ran on, and are null when that read fails", async () => {
     const asked: string[] = [];
+    const row = { key: "TASK-1", taskId: "0190-uuid", activeOn: 1 };
     const items = [
-      { machine: "ci", state: "s", steps: 1, active: 1 },
-      { machine: "qa", state: "queued", steps: 0, active: 1 },
+      { ...row, machine: "ci", state: "s", steps: 1 },
+      { ...row, machine: "qa", state: "queued", steps: 0 },
     ];
     const fetcher = async (url: string) => {
       asked.push(url);
       return new Response(JSON.stringify({ position: 1, rows: items, nextPageToken: "" }));
     };
 
-    expect(await fetchRows("TASK-1", fetcher)).toEqual([{ machine: "ci", state: "s", steps: 1, at: 1, trail: [] }]);
+    const held = { id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "" };
+    expect(await fetchRows("TASK-1", fetcher)).toEqual([
+      { ...held, machine: "ci", state: "s", steps: 1, at: 1, trail: [] },
+    ]);
     expect(asked).toEqual(["/api/v1/machines/-/rows?pageSize=250&filter=taskId%3DTASK-1"]);
     expect(await fetchRows("TASK-1", async () => new Response("no", { status: 500 }))).toBeNull();
     expect(
@@ -808,9 +812,10 @@ describe("docLinks", () => {
 describe("fetchWhole", () => {
   it("reads the whole record in one request, each row's last move as the card's time", async () => {
     const asked: string[] = [];
+    const step = { state: "passing", event: "CI_PASSED" };
     const rows = [
-      { machine: "build", state: "green", active: 50 },
-      { machine: "ci", state: "passing", active: null, trail: [{ state: "passing", event: "CI_PASSED", at: 40 }] },
+      { machine: "build", key: "TASK-1", state: "green", activeOn: 50 },
+      { machine: "ci", key: "TASK-1", state: "passing", activeOn: 40, trail: [{ ...step, occurredOn: 40 }] },
     ];
 
     const whole = await fetchWhole("TASK-1", (async (url: string) => {
@@ -823,7 +828,7 @@ describe("fetchWhole", () => {
       spend: null,
       rows: [
         { machine: "build", state: "green", at: 50, trail: [] },
-        { machine: "ci", state: "passing", at: 0, trail: rows[1]!.trail },
+        { machine: "ci", state: "passing", at: 40, trail: [{ ...step, at: 40 }] },
       ],
     });
   });

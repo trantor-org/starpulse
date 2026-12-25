@@ -18,6 +18,7 @@ vi.mock("../api/pageStream", async (original) => ({
       close: vi.fn(),
       wantJobs: vi.fn(),
       wantRows: vi.fn(),
+      wantSuns: vi.fn(),
       view: vi.fn(),
       wantTrace: (...asked: unknown[]) => void push.traced.push(asked),
     };
@@ -82,6 +83,68 @@ function stubContext(cv: HTMLCanvasElement) {
   return { written, lines };
 }
 
+describe("the panel of a session run with no task", () => {
+  const SESSION_ID = "3f2b1c9a-0d4e-4a7b-9c1e-5b6a7d8e9f01";
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+  });
+
+  it("is headed by its machine's name, from a row that sends no title", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW * 1000);
+    document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
+    vi.stubGlobal("devicePixelRatio", 1);
+    vi.stubGlobal("innerWidth", 1000);
+    vi.stubGlobal("innerHeight", 900);
+    const row = { machine: "harness", key: SESSION_ID, taskId: null, state: "running", steps: 0, activeOn: NOW - 90 };
+    const { wholeRows } = await import("../api/starReads");
+    const agents = await wholeRows(async <T>() => ({ position: 1, rows: [row], nextPageToken: "" }) as T, ["harness"]);
+    const layout = {
+      lines: 1,
+      shape: 1000 / 900,
+      width: 1000,
+      height: 640,
+      zoom: 1,
+      states: [{ id: "running", x: 500, y: 320, r: 40, R: 90, lines: [] }],
+      paths: [],
+    };
+    const harness = { states: [{ id: "running", name: "running", initial: true, final: false }], transitions: [] };
+    const sky = {
+      ...snap,
+      graphs: ["board", "harness"],
+      flows: [...snap.flows, { name: "harness", parent: null, agents, machine: harness }],
+      suns: { skills: {}, steps: { harness: [layout] } },
+    } as unknown as Snapshot;
+    const { renderer } = await import("./renderer");
+    const { BOARD } = await import("./levels");
+    const cv = document.getElementById("c") as HTMLCanvasElement,
+      panel = document.getElementById("panel")!;
+    stubContext(cv);
+    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel });
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    push.snapshot!(sky);
+    await vi.advanceTimersByTimeAsync(2000);
+    r.go([...BOARD, { kind: "machine", flow: "harness" }]);
+    await vi.advanceTimersByTimeAsync(2500);
+
+    const dot = (window as unknown as { flowProbe: () => { targets: { name: string; x: number; y: number }[] } })
+      .flowProbe()
+      .targets.find((t) => t.name === SESSION_ID)!;
+    const pointer = { clientX: dot.x + cv.getBoundingClientRect().left, clientY: dot.y, bubbles: true };
+    for (const type of ["mousemove", "mousedown", "mouseup"]) {
+      cv.dispatchEvent(new MouseEvent(type, pointer));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+
+    expect(panel.querySelector("h2")!.textContent).toBe(`${SESSION_ID} — harness`);
+    r.stop();
+  });
+});
+
 describe("a task pinned inside a state with no lifecycle machine", () => {
   const asked: { url: string; body: string }[] = [];
   beforeEach(() => {
@@ -98,9 +161,10 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
       asked.push({ url, body: String(init?.body) });
       if (!url.startsWith("/api/v1/machines/-/rows?")) throw new Error("the page reads no history");
       // a machine the task never ran on answers a row of no steps
+      const row = { key: "TASK-9", taskId: "0190-uuid", activeOn: NOW - 90 };
       const rows = [
-        { machine: "build", id: "TASK-9", state: "merged", steps: 3, active: NOW - 90 },
-        { machine: "qa", id: "TASK-9", state: "queued", steps: 0, active: NOW - 90 },
+        { ...row, machine: "build", state: "merged", steps: 3 },
+        { ...row, machine: "qa", state: "queued", steps: 0 },
       ];
       return Response.json({ position: 1, rows, nextPageToken: "" });
     });
