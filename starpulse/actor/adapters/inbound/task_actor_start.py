@@ -123,6 +123,10 @@ class StartMixin:
         row = None if self._state is None else start_requests.waiting(self._state).get(name)
         return row is not None and row["verb"] == _PICK and lane == self._feed.roles.ready
 
+    def _asked_since(self: TaskActor, name: str, at: float) -> bool:
+        row = None if self._state is None else start_requests.waiting_of(self._state, name)
+        return row is not None and row["verb"] == _ASK and row["at"] >= at
+
     def _stop_unpicked(self: TaskActor, name: str) -> None:
         """Withdraw the start waiting for `name` unless it is the scheduler's pick: a picked task is Ready, so the end or
         settle of its earlier session is no reason to drop the pick (`_send_pick` takes it back when it cannot start)."""
