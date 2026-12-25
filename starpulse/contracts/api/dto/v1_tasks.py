@@ -104,6 +104,12 @@ class TaskListedV1(_Api):
     )
     completedOn: AwareDatetime | None = Field(..., json_schema_extra=_SET)
     archivedOn: AwareDatetime | None = Field(..., json_schema_extra=_SET)
+    ended: bool = Field(
+        ...,
+        description="Whether the Task has ended: its state settles it for good, or it is archived. StarPulse decides "
+        "this from the Task's machine. A client never compares state names to find out.",
+        json_schema_extra=_SET,
+    )
     rel: TaskSummaryRelV1 = Field(..., json_schema_extra=_SET)
 
 

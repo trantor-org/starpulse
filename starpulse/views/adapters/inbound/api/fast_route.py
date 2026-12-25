@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import Response
-from starlette.types import Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from starpulse.contracts.api.declared import (
     CAUSES,
@@ -94,6 +94,22 @@ def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
     }
 
 
+#: What a deprecated route's answers say: since when (RFC 9745) and when it goes (RFC 8594), 30 days after that.
+_RETIRING = ((b"deprecation", b"@1798156800"), (b"sunset", b"Sun, 24 Jan 2027 00:00:00 GMT"))
+
+
+def _announced(app: ASGIApp) -> ASGIApp:
+    async def announced(scope: Scope, receive: Receive, send: Send) -> None:
+        async def marked(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                message = {**message, "headers": [*message.get("headers", ()), *_RETIRING]}
+            await send(message)
+
+        await app(scope, receive, marked)
+
+    return announced
+
+
 class DocumentedApp(FastAPI):
     """FastAPI, whose document holds the component schemas of what its routes declare as `components` makes them:
     FastAPI's own pass drops a null default and holds no request model, since no endpoint declares one."""
@@ -125,12 +141,17 @@ class FastRoute(APIRoute):
         *,
         op: Op | None = None,
         middleware: Sequence[Middleware] = (),
+        deprecated: bool = False,
         **options: Any,
     ) -> None:
         method = next(iter(options["methods"]))
         self.declared = None if op is None else (method, op)
-        documented = {"response_model": None} if op is None else _documented(method, path, op)
+        documented: dict[str, Any] = {"response_model": None} if op is None else _documented(method, path, op)
+        if deprecated:
+            documented["deprecated"] = True
         super().__init__(path, _shim(handler), **documented, **options)
+        if deprecated:  # not an `op.deprecated` one: `_RETIRING`'s dates are the unversioned routes' alone
+            self.app = _announced(self.app)
         for layer, args, kwargs in reversed(middleware):
             self.app = layer(self.app, *args, **kwargs)
 

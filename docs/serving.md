@@ -397,7 +397,9 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 
 ### Version 1
 
-`/api/v1` is served beside the unversioned routes and listed in the same document. It holds `GET /api/v1/board`, `/doctor`, `/health`,
+`/api/v1` is served beside the unversioned routes and listed in the same document. Every unversioned `/api` route but
+`/api/openapi` is deprecated: the document marks it so and its answers carry `Deprecation` (RFC 9745) and `Sunset`
+(RFC 8594, 24 January 2027). Version 1 holds `GET /api/v1/board`, `/doctor`, `/health`,
 `/harnesses`, `/sessions`, `/scheduler`, `/spend`, `/stream`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves`, `/spend` and
 `/record`, `/docs`, `/milestones`, `/machines`, `/policies` and `/jobs`, one record of each of those last five by id or name,
 `GET /api/v1/machines/{name}/rows`, `/api/v1/machineRowCounts`, `POST /api/v1/tasks`, `PATCH /api/v1/tasks/{id}`, `POST /api/v1/tasks:batchCreate` and
@@ -447,10 +449,12 @@ milestone; the other resources are under `/api` only. It follows
   50; at most 250, or 25 in `FULL`), `pageToken` (of the same `filter`) and `filter`, and none of the unversioned
   parameters. Tasks are in key order, `archived=true` ones newest archived first.
 - Its `filter` compares `state`, `assignee`, `source` and `milestoneId` (UUID or key) with `=` and `!=`, `id` (UUID or
-  key) with those or `:`, `labels` and `q` (text in a key, title or label) with `:`, `pull` with `=`, `archived` with
-  `=` or `!=` of `true` or `false`, and `completedOn` and `archivedOn` with `<`, `<=`, `>` or `>=`. `id`, `archived` and
-  the two times reach past the open and recently done tasks, so each joins by `OR` only with itself. `id` adds the
-  archived ones; a task done long ago and not archived is read by name.
+  key) with those or `:`, `labels` and `q` (text in a key, title or label) with `:`, `pull` with `=`, `archived` and
+  `ended` with `=` or `!=` of `true` or `false`, and `completedOn` and `archivedOn` with `<`, `<=`, `>` or `>=`. `id`,
+  `archived` and the two times reach past the open and recently done tasks, so each joins by `OR` only with itself. `id`
+  adds the archived ones; a task done long ago and not archived is read by name. `ended` only narrows: `ended=true`
+  alone keeps the recently done tasks, and reaches the archived ones with `archived=true`.
+- A task carries `ended`, whether it is done or archived, so a client never compares lane names to find out.
 - `assignee`, here and in `/api/tasks`, is a session id: it keeps the tasks that session is the stored holder of, and each
   task another id holds whose newest session link is its own. No session file is read.
 - `tasks` with `Accept: text/event-stream` and `from` takes the same `filter` and sends each change as

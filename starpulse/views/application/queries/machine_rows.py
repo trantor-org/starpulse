@@ -31,17 +31,21 @@ def rows_of_task(
     return _page(at, to_json(task_rows(task, feed, creation)))
 
 
-def task_rows(task: str, feed: BoardFeed, creation: Callable[[str], dict | None]) -> list[dict[str, Any]]:
-    """`task`'s row on the board and on every machine it has one, each with every step the log holds of it and the rounds
-    of its machine the task finished; 404 for a task with no row that the board does not hold. A machine that records no
-    events keeps the steps its row holds. `creation` reads who made a Board task."""
+def task_rows(
+    task: str, feed: BoardFeed, creation: Callable[[str], dict | None], only: str | None = None
+) -> list[dict[str, Any]]:
+    """`task`'s row on the board and on every machine it has one (`only`: that machine's alone), each with every step the
+    log holds of it and the rounds of its machine the task finished; 404 for a task with no row that the board does not
+    hold. A machine that records no events keeps the steps its row holds. `creation` reads who made a Board task. An
+    `only` read reads no other machine's row, save to tell a run no Board holds from a task that is not there."""
     key, lane = feed.lane_of(task)
-    rows, count = feed.machine_array(ROW, task=key)
-    if not count and lane is None:
+    rows, count = ("[]", 0) if only == BOARD else feed.machine_array(ROW, only, task=key)
+    # a run no Board holds may have rows on other machines alone: its `only` read is an empty list, not a 404
+    if not count and lane is None and not (only and feed.machine_array(ROW, task=key)[1]):
         raise NotHere(noun="task", ref=task).refused()
-    logged = feed.task_events(key)
+    logged = feed.task_events(key, only)
     items = _with_trails(rows, logged, feed)
-    if lane is not None:
+    if lane is not None and only in (None, BOARD):
         items.insert(0, _board_row(key, lane, logged.get(BOARD, []), creation(key)))
     return items
 

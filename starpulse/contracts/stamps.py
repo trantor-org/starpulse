@@ -53,6 +53,7 @@ TIME_FIELDS = frozenset(
         "createdOn",
         "entered",
         "enteredOn",
+        "firstSpendOn",
         "lastTurnAt",
         "lastTurnOn",
         "mergedOn",

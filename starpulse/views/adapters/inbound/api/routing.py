@@ -71,8 +71,9 @@ class Api:
 
 def api_routes(api: Api) -> list[ApiRoute]:
     """Every route under `/api`, a resource at a time. Within a resource a more specific path comes before the one
-    that also matches it."""
-    return [
+    that also matches it. A route outside `/api/v1` is deprecated, except the OpenAPI document, which no v1 route
+    replaces."""
+    resources = [
         *board.routes(api),
         *scheduler.routes(api),
         *tasks.routes(api),
@@ -85,6 +86,9 @@ def api_routes(api: Api) -> list[ApiRoute]:
         *incidents.routes(api),
         *sessions.routes(api),
         *page_stream.routes(api),
+    ]
+    return [
+        *(route._replace(deprecated=not route.path.startswith("/v1/")) for route in resources),
         *openapi.routes,
         *v1.routes(api),
         *v1_records.routes(api),

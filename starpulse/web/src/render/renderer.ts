@@ -460,7 +460,7 @@ export function renderer(
     if (trailPanel) redrawTrail(trailPanel);
     if (resynced) {
       [resynced, replace] = [false, true];
-      if (pin?.kind === "task") stream?.wantTrace(pin.id); // the new connection holds no lane path: the pinned task's is read again
+      if (pin?.kind === "task") stream?.wantTrace(pin.id, "board"); // the new connection holds no lane path: the pinned task's is read again
     }
     if (first) {
       // A retired per-graph address opens its level; the page's one address is the root.
@@ -635,14 +635,14 @@ export function renderer(
     tipLive = isLive(h);
     tipSize = tip.getBoundingClientRect();
   }
-  /** The task whose whole trail a hover or a click on `h` draws: the first read holds no trail, so it is read then. */
-  const tracedOf = (h: Hover): string | null =>
-    h.kind === "task" ? h.o.id : h.kind === "mtask" ? (h.o.task ?? h.o.id) : null;
+  /** The task and machine whose trail a hover or a click on `h` draws: the first read holds no trail, so it is read then. */
+  const tracedOf = (h: Hover): [task: string, machine: string] | null =>
+    h.kind === "task" ? [h.o.id, "board"] : h.kind === "mtask" ? [h.o.task ?? h.o.id, h.o.machine!] : null;
   function askTrace(h: Hover) {
-    const task = tracedOf(h);
-    if (!task) return;
-    unreadable.delete(task);
-    stream?.wantTrace(task);
+    const traced = tracedOf(h);
+    if (!traced) return;
+    unreadable.delete(traced[0]);
+    stream?.wantTrace(...traced);
   }
   function setHover(h: Hover | null, mx = 0, my = 0) {
     const same = h && hover && h.kind === hover.kind && h.o === hover.o;

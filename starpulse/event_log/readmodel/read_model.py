@@ -556,12 +556,19 @@ class ReadModel:
                     found[row.machine][key] = agent_of(row.machine, key, row)
         return found
 
-    def task_events(self, task: str) -> dict[str, list[tuple[str, str | None, datetime, str, str | None]]]:
-        """Every event the log holds of the task or run `task`, by machine and oldest first, as (event, state it left the task in,
-        when, id, actor). A run no task holds has one only on `RUN_TRAIL_MACHINES`: any other keeps just its latest event."""
+    def task_events(
+        self, task: str, machine: str | None = None
+    ) -> dict[str, list[tuple[str, str | None, datetime, str, str | None]]]:
+        """Every event the log holds of the task or run `task` (`machine`: that one's alone), by machine and oldest first, as
+        (event, state it left the task in, when, id, actor). A run no task holds has one only on `RUN_TRAIL_MACHINES`: any
+        other keeps just its latest event."""
+        statement, params = _TASK_EVENTS, {"task": task}
+        if machine is not None:
+            statement = statement.where(_events.machine_id == machine_refs.id_of(bindparam("machine")))
+            params["machine"] = machine
         # one row holds them all: each row fetched waits for the GIL again, past 50 ms in a busy process
         with self._reading() as db:
-            written = db.execute(_TASK_EVENTS, {"task": task}).scalar_one()
+            written = db.execute(statement, params).scalar_one()
         found: dict[str, list[tuple[str, str | None, datetime, str, str | None]]] = {}
         for at, _, machine, event, state, event_id, actor in sorted(from_json(written)):  # stored times sort as text
             found.setdefault(machine, []).append((event, state, cast(datetime, from_stored(at)), event_id, actor))

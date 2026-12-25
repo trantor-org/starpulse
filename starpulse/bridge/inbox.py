@@ -18,6 +18,8 @@ lazy from starpulse.sessions.adapters.outbound import claude_code_notify
 
 #: How long a line waits for its session's running process to register its inbox.
 _REGISTRATION_WAIT_S = 30.0
+#: How long a registration's wake holds its hook, which runs on every prompt, once for each id a session is known by.
+_WAKE_WAIT_S = 1.0
 
 
 def registry_of(config: Path | None, configured: str | None) -> Registry:
@@ -90,6 +92,6 @@ def _wake_delivery(settings: Any) -> None:
             f"nats://127.0.0.1:{settings.port}", f"starpulse-{settings.board}", stream_subjects(settings.board)
         )
         with closing(link):
-            link.signal(wake_subject(settings.board))
+            link.signal(wake_subject(settings.board), within_s=_WAKE_WAIT_S)
     except Unavailable, OSError:
         pass

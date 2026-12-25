@@ -195,11 +195,17 @@ def task_rows_read(request: Request) -> Encoded:
     after = page_place(asked.pageToken, asked.filter, _ROW_TOKEN)[:3] if asked.pageToken else None
     position = stream_position(api)  # before the rows: a change after it is replayed, none is missed
     with api.feed.pinned_rows():
-        found = task_rows(request.path_params["id"], api.feed, partial(made_by, api))
+        found = task_rows(request.path_params["id"], api.feed, partial(made_by, api), _only_machine(groups))
     rows = sorted((row for row in found if _kept(row, groups, _row_meets)), key=_row_order)
     page, token = _paged(rows, _row_order, after, asked.pageSize, asked.filter)
     body = {"position": position, "rows": page, "nextPageToken": token, "totalSize": len(rows)}
     return Encoded(to_json(body), None)
+
+
+def _only_machine(groups: list[list[Term]]) -> str | None:
+    """The one machine every row `groups` keeps is on, None where they name no single one."""
+    alone = (str(g[0].value) for g in groups if len(g) == 1 and (g[0].field, g[0].op) == ("machine", "="))
+    return next(alone, None)
 
 
 def _row_order(row: dict[str, Any]) -> tuple[bool, str, str]:
@@ -493,7 +499,7 @@ def routes(api: Api) -> list[ApiRoute]:
             frozenset(TaskListRequestV1.model_fields) | {"from"},
             op=Op(
                 "A page of the tasks a filter keeps, in the BASIC or FULL view. `filter` takes state, assignee, source, "
-                "milestoneId, id, labels, q, pull, archived, completedOn and archivedOn",
+                "milestoneId, id, labels, q, pull, archived, ended, completedOn and archivedOn",
                 BODIES["v1_tasks"],
                 extra=(
                     (

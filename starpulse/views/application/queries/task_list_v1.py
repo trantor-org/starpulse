@@ -33,7 +33,7 @@ _PAGE = 50
 #: A `pageToken`'s parts: the time and key the page ended on, and its filter.
 _TOKEN = TypeAdapter(tuple[float, str, str])
 #: The filter fields a Task that left the Board no longer meets, having moved lanes and dropped its links.
-_LEFT = ("state", "pull", "archived")
+_LEFT = ("state", "pull", "archived", "ended")
 
 #: The records of the Tasks keyed, each with its `planRevisions` and `stateTimes`, and its comments `with_comments`.
 Records = Callable[..., Any]

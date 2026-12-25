@@ -62,9 +62,9 @@ export function tasksUrl(path: string, filters: (string | null | undefined)[]) {
   return `${path}?pageSize=${PAGE_SIZE}${filter ? `&filter=${encodeURIComponent(filter)}` : ""}`;
 }
 
-/** A task's rows on every machine, each with its whole trail, which a hover or a click on it draws; throws when a page is refused. */
-export async function traceRows(ask: Ask, task: string): Promise<GqlRow[]> {
-  const url = `${one(KANBAN_READS.taskRows, task)}?pageSize=${PAGE_SIZE}`;
+/** A task's rows on every machine (`machine`: that one's alone), each with its whole trail; throws when a page is refused. */
+export async function traceRows(ask: Ask, task: string, machine?: string): Promise<GqlRow[]> {
+  const url = tasksUrl(one(KANBAN_READS.taskRows, task), [machine && `machine=${machine}`]);
   const { items } = await listed<GqlRow>(ask, url, "rows");
   // v1 names a Task by UUID: the page names it by key, which is the row's id
   return items.map((row) => ({ ...row, task: row.id }));

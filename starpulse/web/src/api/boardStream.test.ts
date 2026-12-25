@@ -108,6 +108,8 @@ const ROWS = [
   },
 ];
 const TRACE = "/api/v1/tasks/TASK-1/rows?pageSize=250";
+/** The read of TASK-1's row on `machine` alone, which a hover asks. */
+const traceOf = (machine: string) => `${TRACE}&filter=machine%3D${machine}`;
 const LANE_ROW = {
   machine: "board",
   id: "TASK-1",
@@ -1411,7 +1413,7 @@ describe("openStream", () => {
       s.push("health", HEALTH);
       await settle();
       stream.wantProgress();
-      stream.wantTrace("TASK-1");
+      stream.wantTrace("TASK-1", "board");
       await settle();
       s.push("tasks", {
         position: 8,
@@ -1464,13 +1466,13 @@ describe("openStream", () => {
       stream.close();
     });
 
-    it("reads a hovered task's whole trail once, and a move it makes after keeps every step", async () => {
+    it("reads a hovered task's trail once, and a move it makes after keeps every step", async () => {
       const { s, last, stream } = await open(BUILT);
       s.push("health", HEALTH);
       await settle();
 
-      stream.wantTrace("TASK-1");
-      stream.wantTrace("TASK-1");
+      stream.wantTrace("TASK-1", "build");
+      stream.wantTrace("TASK-1", "build");
       await settle();
       s.push("tasks", {
         position: 8,
@@ -1481,10 +1483,27 @@ describe("openStream", () => {
       await settle();
 
       const row = last().flows.find((f) => f.name === "build")!.agents[0];
-      expect([row.trail?.map((t) => t.event), s.seen.filter((q) => q === TRACE).length]).toEqual([
+      expect([row.trail?.map((t) => t.event), s.seen.filter((q) => q === traceOf("build")).length]).toEqual([
         [...ROWS[0].trail.map((t) => t.event), "E7"],
         1,
       ]);
+      stream.close();
+    });
+
+    it("reads each machine a hover names alone, once, and those again when the task changes lane", async () => {
+      const { s, stream } = await open(BUILT);
+      s.push("health", HEALTH);
+      await settle();
+      const asked = () => s.seen.filter((q) => q.startsWith("/api/v1/tasks/TASK-1/rows"));
+
+      stream.wantTrace("TASK-1", "board");
+      stream.wantTrace("TASK-1", "build");
+      stream.wantTrace("TASK-1", "board");
+      await settle();
+      expect(asked()).toEqual([traceOf("board"), traceOf("build")]);
+      s.push("tasks", changed("TASK-1", { state: "done" }, 9));
+      await settle();
+      expect(asked().slice(2)).toEqual([traceOf("board"), traceOf("build")]);
       stream.close();
     });
 
@@ -1492,9 +1511,9 @@ describe("openStream", () => {
       const { s, last, stream } = await open(BUILT);
       s.push("health", HEALTH);
       await settle();
-      const reads = () => s.seen.filter((q) => q === TRACE).length;
+      const reads = () => s.seen.filter((q) => q === traceOf("board")).length;
 
-      stream.wantTrace("TASK-1");
+      stream.wantTrace("TASK-1", "board");
       await settle();
       expect(last().lanePaths?.["TASK-1"]).toEqual(LANE_ROW.trail);
       expect(
@@ -1519,7 +1538,7 @@ describe("openStream", () => {
       const gate = new Promise<void>((go) => (answer = go));
       let traces = 0;
       const post = async (url: string, init?: RequestInit) => {
-        if (url !== TRACE) return s.post(url, init);
+        if (url !== traceOf("board")) return s.post(url, init);
         if (++traces > 1) return Response.json({ position: 9, rows: [longer], nextPageToken: "" });
         await gate;
         return Response.json({ position: 7, rows: [LANE_ROW], nextPageToken: "" });
@@ -1535,7 +1554,7 @@ describe("openStream", () => {
       s.push("health", HEALTH);
       await settle();
 
-      stream.wantTrace("TASK-1");
+      stream.wantTrace("TASK-1", "board");
       s.push("tasks", changed("TASK-1", { state: "done" }, 9));
       await settle();
       answer();
@@ -1555,7 +1574,7 @@ describe("openStream", () => {
       const s = server(BUILT);
       let traces = 0;
       const post = (url: string, init?: RequestInit) => {
-        if (url !== TRACE) return s.post(url, init);
+        if (url !== traceOf("board")) return s.post(url, init);
         traces++;
         return new Promise<Response>((_, fail) =>
           init?.signal?.addEventListener("abort", () => fail(init.signal?.reason)),
@@ -1567,10 +1586,10 @@ describe("openStream", () => {
       s.push("health", HEALTH);
       await settle();
 
-      stream.wantTrace("TASK-1");
+      stream.wantTrace("TASK-1", "board");
       await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
       expect(traceFailed.mock.calls).toEqual([["TASK-1"]]);
-      stream.wantTrace("TASK-1");
+      stream.wantTrace("TASK-1", "board");
       await settle();
 
       expect(traces).toBe(2);
@@ -1614,7 +1633,7 @@ describe("openStream", () => {
       let answer = () => {};
       const gate = new Promise<void>((go) => (answer = go));
       const post = async (url: string, init?: RequestInit) => {
-        if (url === TRACE) await gate;
+        if (url === traceOf("build")) await gate;
         return s.post(url, init);
       };
       const skies: Snapshot[] = [];
@@ -1628,7 +1647,7 @@ describe("openStream", () => {
       s.push("health", HEALTH);
       await settle();
 
-      stream.wantTrace("TASK-1");
+      stream.wantTrace("TASK-1", "build");
       s.push("tasks", {
         position: 8,
         id: "TASK-1",

@@ -520,7 +520,7 @@ export function openStream(
   wantRows(machines: readonly string[]): void;
   wantCounts(): void;
   wantSuns(machine: string): void;
-  wantTrace(task: string): void;
+  wantTrace(task: string, machine: string): void;
 } {
   const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -541,8 +541,8 @@ export function openStream(
   /** Counts each machine's rows on the connection that is open; null until a Star Map connection holds the board. */
   let readCountsNow: (() => Promise<void>) | null = null;
   let countsWanted = false;
-  /** Reads a task's whole trail on the connection that is open, once; null until a connection holds the board. */
-  let readTraceNow: ((task: string) => void) | null = null;
+  /** Reads a task's trail on `machine` (none: every one) on the connection that is open, once; null until a connection holds the board. */
+  let readTraceNow: ((task: string, machine?: string) => void) | null = null;
   let skew = 0;
   /** What is open now: closed when the connection ends, whichever of its streams ended it. */
   let open: { close(): void } | null = null;
@@ -805,10 +805,13 @@ export function openStream(
       const moved = foldTaskChange(held!, c);
       if (placed && countsWanted) void readCountsNow?.();
       rephase(held!);
-      // a lane change lengthens the lane path of a Task already traced: read it again
-      if (held!.cards.get(c.id)?.state !== was && traced.delete(c.id)) readTraceNow!(c.id);
+      // a lane change lengthens the lane path of a Task already traced: what was read of it is read again
+      const scopes = held!.cards.get(c.id)?.state !== was ? traced.get(c.id) : undefined;
+      if (scopes) traced.delete(c.id);
       // the first read holds no rows of a done Task: its trace brings them once it is open again
-      if (!kanban && closed && c.card && c.card.state !== held!.roles.done) readTraceNow!(c.id);
+      const reopened = !kanban && closed && c.card && c.card.state !== held!.roles.done;
+      if (reopened || scopes?.has("")) readTraceNow!(c.id);
+      else scopes?.forEach((machine) => readTraceNow!(c.id, machine));
       fold(moved);
       // a Task entering the working lane may hold phase rows from an earlier stay, which no change brings
       if (kanban && c.card && c.card.state === held!.roles.working && was !== c.card.state)
@@ -924,16 +927,18 @@ export function openStream(
           if (!totals) return end();
           fold(held!.runTotals !== (held!.runTotals = keep(held!.runTotals, totals)));
         });
-    const traced = new Set<string>();
-    readTraceNow = (task) => {
-      if (traced.has(task) || over) return;
-      traced.add(task);
+    /** The machines each traced task was read for, "" for every one at once. */
+    const traced = new Map<string, Set<string>>();
+    readTraceNow = (task, machine = "") => {
+      const scopes = traced.get(task) ?? new Set<string>();
+      if (scopes.has("") || scopes.has(machine) || over) return;
+      traced.set(task, scopes.add(machine));
       // a read that fails is asked again by the next hover that wants it
       const forget = () => {
-        traced.delete(task);
+        scopes.delete(machine);
         if (!over) handlers.traceFailed?.(task);
       };
-      void traceRows(own, task).then((rows) => (over ? forget() : fold(holdRows(held!, rows))), forget);
+      void traceRows(own, task, machine).then((rows) => (over ? forget() : fold(holdRows(held!, rows))), forget);
     };
     hand();
     if (jobsWanted) void readJobsNow();
@@ -967,8 +972,8 @@ export function openStream(
       countsWanted = true;
       void readCountsNow?.();
     },
-    wantTrace(task) {
-      readTraceNow?.(task);
+    wantTrace(task, machine) {
+      readTraceNow?.(task, machine);
     },
     close: halt,
     /** Read `next` from now on: an open connection ends and reads it at once, the Board it drew held until the new read is handed over. */

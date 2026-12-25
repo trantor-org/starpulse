@@ -429,10 +429,12 @@ class ReadMethods:
         """The keys of the open Tasks: unarchived and outside the done lane."""
         return self._read_model.open_keys(self._roles.done)
 
-    def task_events(self, task: str) -> dict[str, list[tuple[str, str | None, datetime, str, str | None]]]:
-        """Every event the log holds of `task`, by machine and oldest first, as (event, state it left the task in, when, id,
-        actor)."""
-        return self._read_model.task_events(task)
+    def task_events(
+        self, task: str, machine: str | None = None
+    ) -> dict[str, list[tuple[str, str | None, datetime, str, str | None]]]:
+        """Every event the log holds of `task` (`machine`: that one's alone), by machine and oldest first, as (event, state
+        it left the task in, when, id, actor)."""
+        return self._read_model.task_events(task, machine)
 
     def machine_tasks(self, flow: str, since: float | None = None) -> list[dict]:
         """Every task as `flow`'s machine last placed it, and at or after `since` when given, as the snapshot draws it,
