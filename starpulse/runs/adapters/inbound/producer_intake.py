@@ -71,7 +71,9 @@ class ProducerIntake:
             return Refusal(400, "invalid")
         if event["source"] != producer:
             return Refusal(403, "forbidden")
-        if event["type"] not in self._types or event.get("machine") != self._machine:
+        if event["type"] not in self._types:
+            return Refusal(400, "undeclared")
+        if event.get("machine") != self._machine:
             return Refusal(400, "invalid")
         subject = event.get("subject") or event.get("run") or ""
         return Delivery(f"{producer}/{event['id']}", event["type"], subject if isinstance(subject, str) else "")

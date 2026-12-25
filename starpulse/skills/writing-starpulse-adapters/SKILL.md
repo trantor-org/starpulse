@@ -60,6 +60,10 @@ Exit 0 means the stream holds the event; a repeated `id` from one source is writ
 refuses (a missing or wrong token, another producer's `source`, machine or actor, an event its machine does not declare),
 and delivers it again while the database is unreachable. A missing entry never means the run failed.
 
+The producer's entry and its machines' events are its declaration: an event outside it is refused and counted on
+`starpulse_sieve_events_total{rule="undeclared"}`. Only declared `data` fields are stored, and the rest are dropped; a
+machine no adapter feeds keeps `sha`, `depth`, `verdict` and the fields its guards name.
+
 A scheduler worth a full adapter is a `[[runs]]` instance (`name`, `type`, `url`, and `start_url`, the runner's page where a run starts, which the jobs page links) whose module offers
 `follow(url, runs, group)`. It reports only the changes it observes, as run events and workflow events through
 `RunEventsSink.emit(event)` (a `RunEvent` without its `instance`; each run event carries the facts of a Jobs row it knows, and a
