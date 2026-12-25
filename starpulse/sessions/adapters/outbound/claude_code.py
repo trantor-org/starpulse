@@ -1,5 +1,6 @@
 """Claude Code as the configured harness: its session records, transcripts, inbox sockets and launch command."""
 
+import math
 import re
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -87,8 +88,13 @@ class ClaudeCodeSessions:
         if not record or not record.get("sessionId"):
             return None
         status = str(record.get("status") or "")
+        changed = record.get("statusUpdatedAt")  # epoch milliseconds
         return RunningSession(
-            str(record["sessionId"]), int(record["pid"]), str(record.get("cwd") or ""), _BUSY.get(status, "")
+            str(record["sessionId"]),
+            int(record["pid"]),
+            str(record.get("cwd") or ""),
+            _BUSY.get(status, ""),
+            changed / 1000 if isinstance(changed, int | float) else math.inf,
         )
 
     def stop(self, running: RunningSession) -> None:

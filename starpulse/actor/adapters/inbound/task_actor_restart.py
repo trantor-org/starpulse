@@ -18,7 +18,7 @@ from starpulse.sessions.ports.session import SessionRefused
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
     from starpulse.event_log.bucket import Bucket
-    from starpulse.sessions.ports.harness import SessionRestarts
+    from starpulse.sessions.ports.harness import RunningSession, SessionRestarts
 
 #: The `resumed` flag of a resume sent in Review: it spends Review's try alone, so a send-back is resumed even after a
 #: refused one.
@@ -50,10 +50,25 @@ class RestartMixin:
         if done:
             start_requests.restarted(state, holder)
 
+    def _busy(self: TaskActor, name: str, running: RunningSession) -> str:
+        """Why `running` cannot be cut off now, empty when it can. Its record still reads busy while the Stop hook that
+        reports the settle runs, so a settle heard since it took that status, with nothing waking it after, is idle."""
+        if (
+            running.busy
+            and (heard := self._session_of(name)) is not None
+            and heard.event == derivation.SESSION_SETTLED
+            and not heard.waiting
+            and heard.session in ("", running.session)
+            and heard.at >= running.since
+            and not self._woke(name)
+        ):
+            return ""
+        return running.busy
+
     def _hand_over(self: TaskActor, name: str, holder: str, sessions: SessionRestarts, state: Bucket) -> bool:
-        """Checkpoint the task on a comment, stop its holder's session and resume it. A session that ended or turned busy
-        since the request, or does not stop, is said on the task and left alone; one that does not resume parks the
-        task. False while a locked database holds the checkpoint back, which asks again."""
+        """Checkpoint the task on a comment, stop its holder's session and resume it. A session that ended since the
+        request, or does not stop, is said on the task and left alone; one that does not resume parks the task. False
+        keeps the restart asked: the session is busy, until it settles, or a locked database holds the checkpoint back."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
         if agent is None or agent.get("assignee") != holder:
@@ -63,9 +78,8 @@ class RestartMixin:
             if not self._under_restart(name):  # one cut short after its stop is resumed by its start bound
                 self._not_restarted(name, holder, f"session {holder} is not running")
             return True
-        if running.busy:
-            self._not_restarted(name, holder, f"session {holder} is not idle: {running.busy}")
-            return True
+        if self._busy(name, running):
+            return False
         pulls = [found for url in self._feed.cited(name) if (found := pull_record(self._store, url))]
         kept = {"actorMemory": self._memory.of(name), "pulls": pulls}  # the memory kept may not be on the record yet
         checkpoint, text = checkpoint_comment(agent["state"], {**(self._read(name) or {}), **kept})
@@ -79,11 +93,13 @@ class RestartMixin:
             return not written.transient
         # it may have turned busy or ended while the checkpoint was written
         running = sessions.running(holder, self._feed.continuation(name))
-        if running is None or running.busy:
-            why = f"not idle: {running.busy}" if running else "not running"
-            self._not_restarted(name, holder, f"session {holder} is {why}")  # an end heard from here on is a loss
+        if running is None:
+            self._not_restarted(name, holder, f"session {holder} is not running")  # an end heard from here on is a loss
             self._restart_unstarted(name)  # one already heard as that stop is a lost session now
             return True
+        if self._busy(name, running):
+            self._withdraw_restart_checkpoint(name)
+            return False
         try:
             sessions.stop(running)
         except SessionRefused as refused:

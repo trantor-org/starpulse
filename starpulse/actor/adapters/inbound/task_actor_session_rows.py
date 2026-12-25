@@ -253,6 +253,8 @@ class SessionRowsMixin:
             settled = (
                 event == derivation.SESSION_SETTLED and not waiting
             )  # a waiting holder works on: it closes nothing
+            if settled or event == derivation.SESSION_ENDED:
+                self.restarts_asked()  # one asked of a busy holder is due; queued ahead of the settle's own answer
             self._touch_session(name, Trigger.ON_IDLE, event, settled=settled)
 
     def _touch_session(self: TaskActor, name: str, trigger: Trigger, reason: str, settled: bool) -> None:
