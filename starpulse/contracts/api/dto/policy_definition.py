@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import AfterValidator, Field, JsonValue, StrictBool, StringConstraints, model_validator
 
+from starpulse.contracts.adapters import ADAPTER_MODELS
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.api.dto.requests import NewCriterion
 from starpulse.contracts.classification import Kind, Size, TaskType
@@ -103,8 +104,15 @@ def _expression(spec: Any) -> Any:
 Expression = Annotated[dict[str, JsonValue], AfterValidator(_expression)]
 
 
+#: What a clause can speak about: StarPulse's own models, then those its adapters report. An owner declares none.
+SUBJECTS = (
+    *("task", "session", "workspace", "criterion", "dependency_link", "milestone"),
+    *(model for models in ADAPTER_MODELS.values() for model in models),
+)
+
+
 class Clause(_Request):
-    subject: Literal["task", "session", "pull_request"]
+    subject: Literal[SUBJECTS]  # ty: ignore[invalid-type-form]
     field: Text
     op: Literal["is", "is_not", "in", "has", "set", "unset"]
     value: JsonValue = None

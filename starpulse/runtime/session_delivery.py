@@ -26,9 +26,6 @@ A task's session event reaches a session only through a subscription naming that
 `task.<id>.>` covers is acked with no line, since its lines carry nothing to tell one from the next. Any other event
 only a wildcard covers is acked with no line once the session heard one on its subject in the same words.
 
-A failing-checks line names the skill that answers it, `skill=starpulse:fix-checks`, so the woken session fixes its
-task's red check rather than waiting on the task actor's Review move, which only passing checks fire.
-
 An `incident.<topic>.<key>` event, which the task actor publishes when it opens one (the board-down topic, `starpulse
 incident open` itself), is one line naming its owner task and finder and asking the session to judge whether it touches
 its own work, parking on the owner at the step that needs the broken thing; one older than `INCIDENT_FRESH_S` and one
@@ -104,8 +101,6 @@ _HEARD_STATE = "bridge.delivery.heard"
 _SESSIONS_MAX = 256
 #: Suffixes of a holder's wake that mean nothing once its task left In Progress.
 _HOLDER_WAKES = ("holder_resume", "review_refused")
-#: The bundled skill each subject suffix wakes its session into.
-_SKILLS = {".checks.failing": "starpulse:fix-checks"}
 #: Takes an ended session's lines from the bridge: the session's local id, the origins of its subscription that cover
 #: them, the lines and why they wake it. None when the session is no task's, else whether they were taken.
 HandOver = Callable[[str, Collection[str], Sequence[Line], str], "bool | None"]
@@ -169,7 +164,6 @@ def line_for(event: Event) -> Line:
     pairs = [(key, fields[key]) for key in keys if fields.get(key)]
     given = [(key, value) for key, value in (data if isinstance(data, dict) else {}).items() if value is not None]
     pairs += given[:_DATA_PAIRS]
-    pairs += [("skill", skill) for suffix, skill in _SKILLS.items() if event.subject.endswith(suffix)]
     payload = f"{event.subject}: {' '.join(f'{_value(key)}={_value(value)}' for key, value in pairs)}"
     return Line(event.subject, f"{payload} ({_value(event_id)})", payload)
 

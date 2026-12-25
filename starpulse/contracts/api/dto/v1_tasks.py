@@ -383,8 +383,7 @@ class TaskChangeV1(_Api):
 
 
 class RowFieldsV1(_Api):
-    """One machine row: its subject by `key`, the Task it is tied to by id. `id`, `title`, `model` and `active` are old
-    names, sent beside the new ones until they are deleted; no reader takes them."""
+    """One machine row: its subject by `key`, the Task it is tied to by id."""
 
     machine: str
     key: str = Field(..., description="The Task's key, or the run's own id where there is no Task.")
@@ -392,10 +391,6 @@ class RowFieldsV1(_Api):
     state: str
     steps: int
     activeOn: AwareDatetime
-    id: str | SkipJsonSchema[None] = None
-    title: str | SkipJsonSchema[None] = None
-    model: str | SkipJsonSchema[None] = None
-    active: AwareDatetime | SkipJsonSchema[None] = None
 
 
 class TaskRowStepV1(_Api):
@@ -406,13 +401,11 @@ class TaskRowStepV1(_Api):
     occurredOn: AwareDatetime
     id: str | None = None
     by: str | None = Field(None, description="The actor that made the step, null where none was kept.")
-    at: AwareDatetime | SkipJsonSchema[None] = Field(None, description="An old name of `occurredOn`.")
 
 
 class TaskRowV1(RowFieldsV1):
     """One task's row on one machine, the Board's lanes included."""
 
-    task: str | None = Field(None, description="An old name: the Task's key, null when none.")
     trail: list[TaskRowStepV1]
     finishedRounds: int = Field(0, description="The rounds of this machine the task finished; a lane is none.")
 

@@ -29,6 +29,7 @@ from starpulse.contracts.pull_urls import pull_url
 from starpulse.event_log import events, moments, series
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.readmodel import rows, task_uuid
+from starpulse.event_log.readmodel.queries import PLAIN_KIND
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, kept
 from starpulse.pulls.adapters.outbound.pulls import PullStore
@@ -219,9 +220,9 @@ class PolicyActions:
     def _facts(
         self, subjects: set[str], task: Mapping[str, Any], pull: tuple[str, int] | None
     ) -> dict[str, list[Mapping[str, Any]]]:
-        """The stored records of each of `subjects`: the task, its session, and the pull request the hook point names or
-        else those the task delivers."""
-        facts: dict[str, list[Mapping[str, Any]]] = {}
+        """The stored records of each of `subjects`: the task, its session, criteria, dependency links and milestone, and
+        the pull request the hook point names or else those the task delivers. No workspace is stored, so it has none."""
+        facts: dict[str, list[Mapping[str, Any]]] = {"workspace": []}
         if "task" in subjects:
             record = {FIELD_NAMES.get(field, field): value for field, value in task.items()}
             lane = (
@@ -231,6 +232,17 @@ class PolicyActions:
         if "session" in subjects:
             held = self._read_model.machine_task("harness", task["uuid"])
             facts["session"] = [] if held is None else [held]
+        if "criterion" in subjects:
+            facts["criterion"] = list(task.get("criteria") or ())
+        if "dependency_link" in subjects:
+            marks = task.get("dependency_kinds") or {}  # only a link an incident parked the task on has one
+            facts["dependency_link"] = [
+                {"task": on, "kind": PLAIN_KIND, **marks.get(on, {})} for on in task.get("dependencies") or ()
+            ]
+        if "milestone" in subjects:
+            key = task.get("milestone")
+            held = self._milestone(key) if key and self._milestone else None
+            facts["milestone"] = [] if held is None else [held]
         if "pull_request" in subjects:
             facts["pull_request"] = [  # a policy names a pull request's fields as its card does
                 {**record, **card(record, pull_url(self._feed.changes, record["repo"], record["number"]))}

@@ -475,9 +475,8 @@ milestone; the other resources are under `/api` only. It follows
   `pageSize` (default 50, at most 250), `pageToken` (of the same `filter`) and `filter`, which compares `machine`, `key`,
   `taskId` (the UUID alone), `state` or `activeOn` as the `sessions` filter does.
 - A machine row of `/api/v1` names its subject by `key` (the task's key, or the run's own id where there is no task), its
-  task by `taskId`, and its times by `activeOn` and, on each trail step, `occurredOn`. It still sends the old `id`,
-  `title`, `model`, `active`, `at` and, on a task's rows, `task`, which the filter takes too: they are optional and will
-  be removed, so a client reads the new names.
+  task by `taskId`, and its times by `activeOn` and, on each trail step, `occurredOn`; a step's `id` is its own
+  subject's.
 - `tasks/{id}/comments` answers `{comments, nextPageToken, totalSize}`, oldest first, each comment as the `FULL` list
   gives it. It takes `pageSize` (default 50, at most 250), `pageToken` (of the same task and `filter`) and `filter`, which
   compares `actor` with `=` or `!=`.
