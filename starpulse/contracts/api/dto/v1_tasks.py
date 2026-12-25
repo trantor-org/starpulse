@@ -104,9 +104,6 @@ class TaskListedV1(_Api):
     )
     completedOn: AwareDatetime | None = Field(..., json_schema_extra=_SET)
     archivedOn: AwareDatetime | None = Field(..., json_schema_extra=_SET)
-    etag: str | None = Field(
-        None, description="Not sent in a list or on the stream: read the task alone for it.", json_schema_extra=_SET
-    )
     rel: TaskSummaryRelV1 = Field(..., json_schema_extra=_SET)
 
 
