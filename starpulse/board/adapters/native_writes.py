@@ -27,6 +27,7 @@ from starpulse.board.adapters.native_record import (
     _file_of,
     _front_of,
     _items,
+    _meet,
     _one_line_each,
     _plain,
     _proofs,
@@ -422,7 +423,8 @@ def _editor(
     key, a status is spelled as its lane is, a checklist item without a number is new, and `link` reads a doc id in the
     documentation list as its file. A move to the `attention` lane with comment text and no `ask` stores an ask holding
     that text. The `## Needs attention` section, the reason the lane's guard reads, is the stored ask's paragraph. `answer` is no field: the operator's answer meets
-    the stored question's `operator_answer` criterion. `planReason` is no field either: a plan rewritten on a task
+    the stored question's `operator_answer` criterion. `met` is no field either: what met each Acceptance Criterion it
+    numbers, which is checked with it. `planReason` is no field either: a plan rewritten on a task
     outside the `unstarted` lanes needs one, and the History records it. A completed task edited into a lane other than `done`
     leaves the archive.
     """
@@ -440,6 +442,7 @@ def _editor(
 
         plan_reason = str(changes.get("planReason") or "").strip()
         answer = changes.get("answer")
+        met: Any = changes.get("met")  # by criterion number, what met it
         withdraws = bool(changes.get(start_criteria.WITHDRAW_ASK))
         clears_stops = bool(changes.get(start_criteria.CLEAR_STOPS))
         drops = changes.get(start_criteria.DROP_WAITS) or []
@@ -448,7 +451,7 @@ def _editor(
         changes = {
             field: value
             for field, value in changes.items()
-            if field not in ("planReason", "answer")
+            if field not in ("planReason", "answer", "met")
             and field not in (start_criteria.WITHDRAW_ASK, start_criteria.CLEAR_STOPS, start_criteria.DROP_WAITS)
         }
 
@@ -466,6 +469,8 @@ def _editor(
             body = _apply(
                 task, frontmatter, body, link(_storing(frontmatter, _adding(frontmatter, body, changes))), spelled
             )
+            if met:
+                body = _meet(frontmatter, body, met)
             if now == review and actor != OPERATOR and not actor.startswith("starpulse/"):
                 known = {item["text"] for item in listed}  # by text: a removal beside an addition counts as added
                 added = [item for item in _items(_CRITERIA, body) if item["text"] not in known]
@@ -518,7 +523,7 @@ def _editor(
         try:
             written = None
             # the task actor's field edit is composed here; its moves are the writer's, as any other's
-            if not audit and (actor != TASK_ACTOR or status) and writer_judges():
+            if not audit and not met and (actor != TASK_ACTOR or status) and writer_judges():
                 written = _sent_to_writer(
                     shelf,
                     task,

@@ -8,6 +8,7 @@ from pydantic_core import PydanticCustomError
 __all__ = [
     "ANSWER",
     "AnswerChoice",
+    "Approval",
     "ASK",
     "AUTOMATED_NOTICE",
     "OperatorAnswer",
@@ -71,16 +72,26 @@ AnswerChoice = Literal["archive", "redeliver", "wait", "other"]
 
 
 @with_config(ConfigDict(extra="forbid"))
+class Approval(TypedDict):
+    """The sign-off criterion an approval approves: its number and its text as the approver read them. A criterion that
+    changed since is not approved."""
+
+    n: int
+    text: str
+
+
+@with_config(ConfigDict(extra="forbid"))
 class OperatorAnswer(TypedDict):
     """The operator's answer to the ask a task stores: where they wrote it (a message id or turn, not checked), their
     words and the choice they name. It meets the task's `operator_answer` criterion. `ask` is the stored ask the operator
     answered: an edit that names one is refused when the task no longer stores it, so an answer never meets a
-    replacement ask."""
+    replacement ask. `approves` names the sign-off criterion the words approve."""
 
     citation: Annotated[_Line, StringConstraints(pattern=r"^[^()]*$")]  # the recorded line's parentheses delimit it
     words: Annotated[_Line, AfterValidator(_typed)]
     choice: AnswerChoice
     ask: NotRequired[OperatorAsk]
+    approves: NotRequired[Approval]
 
 
 #: What lifts a stuck mark with no operator answer: a ready pull request, a wait or a finish that replaces it, or the

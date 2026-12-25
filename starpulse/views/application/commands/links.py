@@ -11,7 +11,7 @@ from starpulse.board.adapters.task_links import DeliveredElsewhere, StoredLink, 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.adapters import ChangeRef
 from starpulse.contracts.api.dto.errors import InvalidBody
-from starpulse.contracts.api.dto.requests import LinkAsk
+from starpulse.contracts.api.dto.requests import LinkAsk, LinkRole
 from starpulse.event_log import link_events
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.pulls.ports.forge import Changes, PullMissing, StandingReads
@@ -64,8 +64,9 @@ def _target(request: LinkAsk, forges: Forges) -> ChangeRef:
     raise LinkRefused("unrecognised-url", {"error": "; ".join(reasons), "url": request.url, "adapters": list(forges)})
 
 
-def _require_open(named: ChangeRef, ref: str, pulls: PullStore, reads: StandingReads) -> None:
-    """Raise `LinkRefused` for a pull request that is missing or merged. The store (webhook deliveries of a linked pull
+def _require_open(named: ChangeRef, ref: str, pulls: PullStore, reads: StandingReads, role: LinkRole) -> None:
+    """Raise `LinkRefused` for a pull request that is missing, or merged and asked for as `delivers`: another task's
+    merged one is cited, for this task's `PR_MERGED` criterion to count. The store (webhook deliveries of a linked pull
     request) answers, and the forge is read once only for one the store lacks, as every pull request is before a task
     links it."""
     repo, _, number = named.id.rpartition(":")
@@ -82,7 +83,7 @@ def _require_open(named: ChangeRef, ref: str, pulls: PullStore, reads: StandingR
             raise LinkRefused(
                 "pull-unreadable", {"error": f"{ref} could not be read from GitHub: {error}", "ref": ref}
             ) from None
-    if merged:
+    if merged and role == "delivers":
         raise LinkRefused(
             "pull-merged", {"error": f"{ref} is already merged: only an unmerged pull request is linked", "ref": ref}
         )
@@ -201,7 +202,7 @@ def write_link(
     try:
         with EDIT_LOCK:
             _require_holder(feed, handle, request.session, request.harness)
-            _require_open(named, ref, pulls, reads)
+            _require_open(named, ref, pulls, reads, request.role)
             try:
                 link, written = links.put(uuid, request.role, ref, who)
             except DeliveredElsewhere as other:

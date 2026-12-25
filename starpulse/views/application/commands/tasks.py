@@ -3,13 +3,14 @@
 import logging
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.model import start_criteria, write_steps
-from starpulse.board.model.acceptance import proof_of, proven, resolved, unmet_by
+from starpulse.board.model.acceptance import proof_of, proven, resolved, signable, unmet_by
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, CLOSE_REQUESTED, close_comment
@@ -183,6 +184,10 @@ _APPEND_NOTES = "appendNotes"
 _PLAN_REASON = "planReason"
 #: The edit change that is the operator's answer to the stored ask; it meets the ask's criterion and is no record field.
 _ANSWER = "answer"
+#: The edit change that is the operator's approval of a sign-off criterion; it is no record field.
+_APPROVE = "approve"
+#: The edit change the board's writer takes for the criteria an approval met; no request names it.
+_MET = "met"
 _SEED_REOPENED = "seedReopened"
 
 
@@ -336,6 +341,25 @@ def _proof_refusal(task: str, actor: str, todo: Mapping[str, Any], current: Mapp
     return None
 
 
+def _approval(
+    task: str, who: Who, changes: Mapping[str, Any], current: Mapping[str, Any]
+) -> dict[int, dict[str, str]] | Refusal:
+    """What meets the sign-off criterion an edit approves, by number: none for an edit that approves none, or a criterion
+    already met. A task change is the operator's alone; a recorded answer carries their words, whoever records it."""
+    answer = changes.get(_ANSWER) or {}
+    if (read := changes.get(_APPROVE)) is not None and who.actor != OPERATOR:
+        return ProofRefused(task=task, deed="approval", number=read["n"], proof="sign-off").refused()
+    if (read := read or answer.get("approves")) is None:
+        return {}
+    held = current.get("acceptanceCriteria") or []
+    if (item := signable(held, read)) is None:
+        return StaleEdit(opened=task, stale=["acceptanceCriteria"], current={"acceptanceCriteria": held}).refused()
+    if item["checked"]:
+        return {}
+    said = {key: answer[key] for key in ("citation", "words") if "approves" in answer}
+    return {item["n"]: {"by": OPERATOR, "at": datetime.now(UTC).isoformat()} | said}
+
+
 def _unaccepted(
     written: Sequence[Any], held: Sequence[Mapping[str, Any]], accepted: Callable[[], Documents]
 ) -> Refusal | None:
@@ -389,7 +413,7 @@ def _changed(
     if _PLAN_REASON in changes and "plan" in todo:
         todo[_PLAN_REASON] = changes[_PLAN_REASON]
     if _ANSWER in changes:
-        todo[_ANSWER] = changes[_ANSWER]
+        todo[_ANSWER] = {key: value for key, value in changes[_ANSWER].items() if key != "approves"}
     return todo
 
 
@@ -435,6 +459,7 @@ def _edited_as(
 def _edit_reply(task: str, todo: Mapping[str, Any], written: Written) -> Edited:
     taken(written)
     named = {_APPEND_NOTES: "notes", _ANSWER: "startCriteria", start_criteria.CLEAR_STOPS: "startCriteria"}
+    named[_MET] = "acceptanceCriteria"
     named[start_criteria.DROP_WAITS] = "startCriteria"
     changed = (named.get(field, field) for field in todo if field != _PLAN_REASON)
     return Edited(
@@ -511,7 +536,7 @@ def _edited(
         fields = {
             field: value
             for field, value in changes.items()
-            if field not in (_APPEND_NOTES, _PLAN_REASON, _ANSWER, _SEED_REOPENED)
+            if field not in (_APPEND_NOTES, _PLAN_REASON, _ANSWER, _APPROVE, _SEED_REOPENED)
         }
         if isinstance(request, TaskPatchRequestV1):
             refused = _etag_refusal(task, request.etag, fields, current)
@@ -534,6 +559,10 @@ def _edited(
             raise refused
         if refused := _summary_refusal(feed, agent, task, todo, current):
             raise refused
+        if isinstance(met := _approval(task, who, changes, current), Refusal):
+            raise met
+        if met:
+            todo[_MET] = met
         if closing_now and who.actor in (AGENT, ANONYMOUS):
             # judged as its writer's: the task actor, who makes the close, meets no rule
             taken(board.judge(task, todo, comment, actor=who.actor))

@@ -186,6 +186,9 @@ class DeriveMixin:
                 finally:
                     CATCHING.reset(token)
             return False
+        if self._meet_criteria(agent):
+            self._feed.repin()
+            agent = self._feed.task(name, lean=True) or agent
         passing = PASS.set(this := Pass())  # from here the pass reads the task's record once
         try:
             digest = self._digest(agent)

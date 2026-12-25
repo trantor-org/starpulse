@@ -237,9 +237,10 @@ def _card_criteria(shape: Shape) -> str:
     checked = "CASE WHEN anon_1.checked THEN json('true') ELSE json('false') END"
     cells = {"kind": "anon_1.kind", "n": "anon_1.n", "text": "anon_1.text", "checked": checked, "proof": "anon_1.proof"}
     cells |= {name: f"nullif(anon_1.{name}, '')" for name in ("machine", "event")}
+    cells["evidence"] = "CASE WHEN json_valid(anon_1.evidence) THEN json(anon_1.evidence) END"
     item = _keyed(shape, cells.__getitem__)
     rows = (
-        f'SELECT "kind", "n", "text", "checked", "proof", "machine", "event" FROM "{criteria.name}" '
+        f'SELECT "kind", "n", "text", "checked", "evidence", "proof", "machine", "event" FROM "{criteria.name}" '
         f'WHERE "task_id" = {_column("uuid")} AND "kind" = \'ac\' ORDER BY "n"'
     )
     # `json` around the subquery: a newer SQLite does not carry the JSON mark out of one, and the list arrives as a string

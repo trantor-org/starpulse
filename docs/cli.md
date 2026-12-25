@@ -183,13 +183,13 @@ The task writes an agent makes most are six verb tools beside `board_edit`, whos
 (`starpulse.cli.lane_verbs`): `board_comment(text)`, `board_check(n, evidence, checked)`, `board_ask(happened, blocker, options, question)`,
 `board_withdraw_ask(reason)` (the holder of a Needs attention task drops its open ask, and the task actor moves the task back In Progress; a
 second `board_ask` there replaces the ask instead),
-`board_answer(citation, words, choice)` and `board_freeze(reason)` or `board_freeze(lift: true)`; a park is the lane's `board_park` exit. They are served where the API writes are, each with a schema of only its own
+`board_answer(citation, words, choice, approves)` and `board_freeze(reason)` or `board_freeze(lift: true)`; a park is the lane's `board_park` exit. They are served where the API writes are, each with a schema of only its own
 fields (under 1,500 characters), and a call is one `PATCH /api/v1/tasks/{id}` whose body holds only what the tool writes and the
 writer, under a `requestId`: no route is added for a tool. A session that holds a task names none (a session on no task names
 `task`). `board_check` reads the task's criteria, sends the list with criterion `n` set over its `etag`, and records `evidence` as
 the comment, so another writer's change since the read is a refusal, never a lost write. `board_answer` writes the typed `answer`
 (where the operator wrote as `citation`, a message id or turn that nothing checks, their own `words`, never an agent's, the `choice` they name,
-`archive`, `redeliver`, `wait` or `other`) and the line `Operator answer (<citation>): <words>` as the comment. Words that open with `AUTOMATED_NOTICE` (the resume prompt of an automated restart) are refused.
+`archive`, `redeliver`, `wait` or `other`) and the line `Operator answer (<citation>): <words>` as the comment. Words that open with `AUTOMATED_NOTICE` (the resume prompt of an automated restart) are refused. `approves` (`n`, `text`) names a `sign-off` criterion their words approve, with the text the operator read: the criterion is met with the citation and words as its evidence, and one that reads differently now is refused.
 `board_ask` takes the ask's four fields (two to five `options`, the recommendation first) and sends them as the typed `ask` object the board stores; a call with one option is refused before it is sent.
 
 ## Migrating the store

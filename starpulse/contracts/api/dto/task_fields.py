@@ -18,7 +18,7 @@ from pydantic import (
 
 from starpulse.contracts.classification import Effort, Kind, Model, Priority, Size, TaskType
 from starpulse.contracts.doc_links import PATTERN, doc_link
-from starpulse.contracts.operator_ask import OperatorAnswer, OperatorAsk
+from starpulse.contracts.operator_ask import Approval, OperatorAnswer, OperatorAsk
 from starpulse.contracts.routing import Level, cause
 from starpulse.contracts.store_values import Proof
 from starpulse.contracts.task_events import (
@@ -71,9 +71,21 @@ def check_proof(item: Mapping[str, Any]) -> None:
         raise ValueError("only an `event` proof names a `machine` and an `event`")
 
 
+@with_config(ConfigDict(extra="forbid"))
+class SentEvidence(TypedDict):
+    """A met criterion's evidence as a read answers it, for a write that sends the item back."""
+
+    by: str
+    at: str
+    refs: NotRequired[list[str]]
+    citation: NotRequired[str | None]
+    words: NotRequired[str | None]
+
+
 class ChecklistItem(TypedDict):
     """One acceptance criterion or definition-of-done item; an item without `n` is numbered after the highest given. An
-    acceptance criterion that names no `proof` keeps the one it has, and a new one is proven by the agent's word."""
+    acceptance criterion that names no `proof` keeps the one it has, and a new one is proven by the agent's word.
+    `evidence` is what a read answers of a met criterion: a write sends it back or leaves it out, and it sets nothing."""
 
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # pydantic reads it off a TypedDict
     text: str
@@ -82,6 +94,7 @@ class ChecklistItem(TypedDict):
     proof: NotRequired[Proof]
     machine: NotRequired[str | None]
     event: NotRequired[str | None]
+    evidence: NotRequired[SentEvidence | None]
 
 
 def _proven_item(item: ChecklistItem) -> ChecklistItem:
@@ -165,6 +178,8 @@ class Changes(_Fields, total=False):
     parkNote: Checkpoint
     planReason: str
     answer: OperatorAnswer
+    #: The operator's approval of a sign-off criterion, named as the page read it.
+    approve: Approval
     frozen: FrozenRequest | None
     landedBy: LandedRequest
     seedReopened: SeedReopened
