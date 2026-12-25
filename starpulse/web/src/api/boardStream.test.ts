@@ -229,9 +229,14 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   };
   if (path === "/api/v1/machines")
     return Response.json({ machines: board.machines.map((m) => definition(m.name)), nextPageToken: "" });
-  const stored = (tasks.machineTasks ?? []) as { machine: string; task?: string }[];
+  const stored = (tasks.machineTasks ?? []) as { machine: string; id: string; task?: string }[];
   if (path === "/api/v1/machineRowCounts") {
-    const counts = stored.map((r) => ({ machine: r.machine, state: "s2", count: 1 }));
+    const counts = stored.map((r) => ({
+      machine: r.machine,
+      state: "s2",
+      count: 1,
+      runs: r.id.startsWith("TASK-") ? 0 : 1,
+    }));
     return Response.json({ position: 7, counts, nextPageToken: "" });
   }
   const [, name, rows] = /^\/api\/v1\/machines\/([^/]+)(\/rows)?$/.exec(path) ?? [];
@@ -1333,16 +1338,16 @@ describe("openStream", () => {
       stream.close();
     });
 
-    it("counts the rows when a search asks, reading none, and again once a change places a row it does not hold", async () => {
+    it("counts the runs when a search asks, reading none, and again once a change places a row it does not hold", async () => {
       const { s, last, stream } = await open(RAN);
       s.push("health", HEALTH);
       await settle();
 
       stream.wantCounts();
       await settle();
-      expect([built(last()), last().row_totals, s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([
+      expect([built(last()), last().run_totals, s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([
         ["TASK-1"],
-        { build: 2 },
+        { build: 1 },
         [COUNTS],
       ]);
 

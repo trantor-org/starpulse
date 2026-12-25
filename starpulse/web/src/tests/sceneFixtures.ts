@@ -1,6 +1,5 @@
 import { daily, merge, Moves } from "../render/sky";
 import { labelScale } from "../render/scene";
-import { ledgerOf } from "./ledgerOf";
 import { LIFECYCLE_ROLES } from "./lifecycleRoles";
 import type { BoardLevel, Dag, Machine, Snapshot } from "../api";
 
@@ -30,7 +29,7 @@ export const machine = (ids: string[], extra: Partial<Machine> = {}) => {
     transitions: [],
     ...extra,
   };
-  return { ...m, ledger: ledgerOf(m.states, m.transitions) };
+  return m;
 };
 // The saved design snapshot's Board: ten states and their transitions, in declaration order.
 export const SAVED_STATES = [
@@ -68,7 +67,6 @@ export const savedBoardSky = (W: number, H: number, patch: (snap: Snapshot) => v
           })),
           transitions: SAVED_TRANSITIONS.map(([source, target]) => ({ source, target, event: `${source}_${target}` })),
           mainLine: ["new", "ready", "in_progress", "review", "done"],
-          ledger: {},
         },
       },
     ],

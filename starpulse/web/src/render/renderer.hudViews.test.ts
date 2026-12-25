@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 // Away-first open (Kanban/DAGs) never paints the canvas, so HUD cards/dagData must load from the first snapshot, not first paint.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { held } from "../tests/ledgerOf";
 import type { RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 import { jobsData } from "../tests/jobsFixtures";
@@ -24,11 +23,10 @@ vi.mock("./fonts", () => ({
   loadLateFonts: () => Promise.resolve(),
 }));
 
-const machine = (ids: string[]) =>
-  held({
-    states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
-    transitions: [],
-  });
+const machine = (ids: string[]) => ({
+  states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
+  transitions: [],
+});
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
 const snap = (tasks: RawTask[]): Snapshot => ({
   graphs: ["board"],

@@ -401,6 +401,7 @@ class MachineRowCountV1(_Api):
     machine: str
     state: str
     count: int
+    runs: int = Field(description="How many of `count` are runs of no Task.")
 
 
 class MachineRowCountsV1(_Api):

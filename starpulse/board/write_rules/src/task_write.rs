@@ -4,10 +4,8 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -17,7 +15,7 @@ use crate::guard::{Config, Rules, Task, Verdict};
 use crate::refusal::truthy;
 use crate::rules::strip;
 use crate::{ask_rules, criteria};
-use starpulse_engine::Stop;
+use starpulse_engine::{Stop, Store};
 
 /// The named write's record. `changes` name record fields, `comment` adding one; a list or text replaces the held one.
 #[derive(Deserialize)]
@@ -374,7 +372,7 @@ impl TaskWrite {
         &self.board
     }
 
-    pub fn board<'a>(&'a self, db: &'a Connection) -> Stored<'a> {
+    pub fn board<'a>(&'a self, db: &'a dyn Store) -> Stored<'a> {
         Stored {
             db,
             config: &self.board,
@@ -384,7 +382,7 @@ impl TaskWrite {
     }
 
     /// The verdict of `rules` on the write as the store `db` reads stands.
-    pub fn judge(&self, db: &Connection, rules: &Rc<Rules>) -> Result<Judged, Stop> {
+    pub fn judge(&self, db: &dyn Store, rules: &Rules) -> Result<Judged, Stop> {
         let malformed = Stop::Malformed;
         if let Some(task) = &self.task
             && board::archived(db, task)?

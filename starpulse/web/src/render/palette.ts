@@ -37,13 +37,10 @@ export let ACT = "",
   TRACE = "";
 /** A hop that is refused or fails. */
 export let OFF = "";
-/** A mapped machine (machine.source: a third party moves it) is drawn like a local one, in a colour of its own: the Ready blue, never purple. */
-export let EXT = "";
-/** A phase machine is the phase role; a sub-machine a phase opens is the submachine role. */
-export let PHASE = "",
-  SUBM = "",
-  PHASE_TEXT = "",
-  SUBM_TEXT = "";
+/** A phase, a skill or a step. */
+export let PHASE = "";
+/** The pale core of a sun. */
+export let CORE = "";
 /** A node's printed name, and the grey of its second line. */
 export let LABEL = "",
   MUTED = "";
@@ -56,8 +53,6 @@ export const DAG_COLOR: Record<string, string> = {};
 export const BOARD_COLOR: Record<string, string> = {};
 let roles: Roles = {};
 let drawn: Pick<Machine["states"][number], "id" | "role">[] = [];
-/** The nine stops a machine ledger's rows walk from the first state to the last. */
-export const RAMP: string[] = [];
 
 /** A frozen task's tint: a fixed ice blue on every theme, the same hex as the page's `--ice`. */
 export const ICE = "#8fd3f4";
@@ -67,14 +62,8 @@ export const tierColor = (model = "") =>
   model === "deep" ? token("agent-text") : model === "standard" ? token("waits") : token("run-text");
 
 onTheme(() => {
-  [ACT, TRACE, OFF, EXT] = [token("run"), token("run"), token("fail"), token("ready")];
-  [PHASE, SUBM, PHASE_TEXT, SUBM_TEXT] = [
-    token("phase"),
-    token("submachine"),
-    token("phase-text"),
-    token("submachine-text"),
-  ];
-  [LABEL, MUTED] = [token("ink-2"), token("slate")];
+  [ACT, TRACE, OFF, PHASE] = [token("run"), token("run"), token("fail"), token("phase")];
+  [CORE, LABEL, MUTED] = [token("agent-hi"), token("ink-2"), token("slate")];
   [MACHINE, REVIEW] = [token("agent"), mix("agent", "fail", 0.3)];
   Object.assign(DAG_COLOR, {
     running: ACT,
@@ -86,19 +75,6 @@ onTheme(() => {
     not_started: token("track"),
   });
   boardRoles();
-  RAMP.splice(
-    0,
-    RAMP.length,
-    MUTED,
-    EXT,
-    mix("ready", "agent", 0.5),
-    MACHINE,
-    mix("agent", "fail", 0.15),
-    REVIEW,
-    mix("agent", "fail", 0.6),
-    ACT,
-    token("ok"),
-  );
 });
 
 /** Fills BOARD_COLOR by the type each State declares; a theme change repaints the last ones. */
@@ -106,7 +82,7 @@ export function boardRoles(next: Roles = roles, states: typeof drawn = drawn): v
   [roles, drawn] = [next, states];
   const types = {
     initial: MUTED,
-    ready: EXT,
+    ready: token("ready"),
     waiting: ACT,
     working: MACHINE,
     review: REVIEW,

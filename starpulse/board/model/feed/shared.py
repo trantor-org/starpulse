@@ -49,6 +49,7 @@ class LaneRecorder(Protocol):
         at: float,
         *,
         event: Mapping[str, Any] | None = None,
+        actor: str | None = None,
         connection: Any = None,
     ) -> bool | None:
         """Keep one lane change, and with it the lane `event` (the `board:lanes` fields) in the same transaction, the

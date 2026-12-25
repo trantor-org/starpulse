@@ -113,7 +113,7 @@ describe("a worked task's lane run", () => {
       c: { x: (places[a].x + places[b].x) / 2, y: 0 },
       p1: places[b],
     });
-    const L = layout(run, places, edge, true, 1);
+    const L = layout(run, places, edge, 1);
 
     expect(L.routes.map((r) => [`${r.from.id}>${r.to.id}`, r.off])).toEqual([
       ["new>ready", false],
@@ -216,7 +216,7 @@ describe("the trace's layout on a level", () => {
   })();
 
   it("lights each path once, carrying every number it was taken under", () => {
-    const { routes } = layout(run, places, straight, true, 1);
+    const { routes } = layout(run, places, straight, 1);
 
     expect(routes.map((r) => [`${r.from.id}>${r.to.id}`, r.nums, r.off])).toEqual([
       ["a>b", [1], false],
@@ -226,29 +226,29 @@ describe("the trace's layout on a level", () => {
   });
 
   it("bows a hop the machine has no path for off the straight line between its states", () => {
-    const off = layout(run, places, straight, true, 1).routes[2];
+    const off = layout(run, places, straight, 1).routes[2];
 
     expect(off.curve.p0).toBe(places.c);
     expect(off.curve.c.y).not.toBe(0);
   });
 
   it("sets the summed stay beside each visited state, with the visit count once it was visited again", () => {
-    expect(layout(run, places, straight, true, 1).pills.map((p) => [p.place.id, p.text])).toEqual([
+    expect(layout(run, places, straight, 1).pills.map((p) => [p.place.id, p.text])).toEqual([
       ["b", "3m · 2×"],
       ["c", "1h 3m · 2×"],
     ]);
   });
 
   it("slides a path's numbers off its middle when a state's name sits there", () => {
-    const [ab] = layout(run, places, straight, true, 1).routes;
+    const [ab] = layout(run, places, straight, 1).routes;
 
     expect(ab.badge).not.toEqual({ x: 100, y: 0 });
     expect(ab.badge.y).toBe(0);
   });
 
   it("rings the state the run began in only when it never came back to it", () => {
-    expect(layout(run, places, straight, true, 1).first).toBe(places.a);
-    expect(layout({ ...run, stay: { a: 5, ...run.stay } }, places, straight, true, 1).first).toBeNull();
+    expect(layout(run, places, straight, 1).first).toBe(places.a);
+    expect(layout({ ...run, stay: { a: 5, ...run.stay } }, places, straight, 1).first).toBeNull();
   });
 });
 
@@ -303,7 +303,7 @@ describe("the hover card and the pinned panel's hop table", () => {
 describe("what a hover draws", () => {
   const task = { kind: "task", o: { id: "PROJ-7" } },
     other = { kind: "task", o: { id: "PROJ-8" } };
-  const ses = { kind: "mtask", o: { id: "PROJ-7", flow: "in-progress" } };
+  const ses = { kind: "mtask", o: { id: "PROJ-7", machine: "in-progress" } };
   const pin: Subject = { kind: "task", id: "PROJ-7" };
 
   it("traces a hovered task or machine task but only highlights: nothing is veiled until a click pins it", () => {

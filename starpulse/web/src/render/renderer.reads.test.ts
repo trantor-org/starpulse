@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 // The Star Map's first read holds only what the Board draws: a level on a machine asks the stream for its rows when it opens, and a task asks
 // for its whole trail when it is hovered or clicked, and its machine rows when it is clicked.
-import { held } from "../tests/ledgerOf";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
@@ -12,6 +11,7 @@ const push = vi.hoisted(() => ({
   wantTrace: null as unknown as (t: string) => void,
   wantRows: null as unknown as (m: string[]) => void,
   wantCounts: null as unknown as () => void,
+  wantSuns: null as unknown as (m: string) => void,
 }));
 
 vi.mock("../api/stream", async (original) => ({
@@ -25,7 +25,7 @@ vi.mock("../api/stream", async (original) => ({
       wantCounts: push.wantCounts,
       view: vi.fn(),
       wantProgress: vi.fn(),
-      wantSuns: vi.fn(),
+      wantSuns: push.wantSuns,
       wantTrace: push.wantTrace,
     };
   },
@@ -36,7 +36,7 @@ vi.mock("./fonts", () => ({
 }));
 const machine = (ids: string[]) => {
   const states = ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false }));
-  return held({ states, transitions: [] });
+  return { states, transitions: [] };
 };
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
 const place = (id: string, x: number) => ({
@@ -104,6 +104,7 @@ describe("the Star Map's later reads", () => {
     push.wantTrace = vi.fn();
     push.wantRows = vi.fn();
     push.wantCounts = vi.fn();
+    push.wantSuns = vi.fn();
     fetches.length = 0;
     vi.stubGlobal("fetch", (url: string) => {
       fetches.push(String(url));
@@ -143,16 +144,14 @@ describe("the Star Map's later reads", () => {
     return r;
   }
 
-  it("asks for the whole rows of the machines its ledger draws when it opens, and for none on the Board", async () => {
-    const [board, ci] = SNAP.flows;
-    const r = await open({
-      ...SNAP,
-      flows: [board!, { ...ci!, nested: ["deploy"] }, { ...ci!, name: "deploy", parent: "ci" }, { ...ci!, name: "qa" }],
-    });
+  it("asks for a machine's suns and whole rows when its level opens, and for none on the Board", async () => {
+    const r = await open();
     expect(push.wantRows).not.toHaveBeenCalled();
+    expect(push.wantSuns).not.toHaveBeenCalled();
     r.go([...BOARD, { kind: "state", id: "review" }]);
     await vi.advanceTimersByTimeAsync(200);
-    expect(vi.mocked(push.wantRows).mock.calls).toEqual([[["ci", "deploy"]]]);
+    expect(vi.mocked(push.wantRows).mock.calls).toEqual([[["ci"]]]);
+    expect(vi.mocked(push.wantSuns).mock.calls).toEqual([["ci"]]);
     r.stop();
   });
 
@@ -293,9 +292,13 @@ describe("the Star Map's later reads", () => {
     r.stop();
   });
 
-  /** The Board's task in Review is also in the ci machine its state opens, whose ledger runs across the top of the Review level. */
-  const ledgerSnap = {
+  /** The Board's task in Review is also in the ci machine its state opens, whose suns the Review level draws. */
+  const ciSnap = {
     ...SNAP,
+    suns: {
+      skills: {},
+      steps: { ci: [{ ...SNAP.layout![0], states: [place("opened", 250), place("passing", 750)] }] },
+    },
     flows: [
       SNAP.flows[0],
       {
@@ -313,17 +316,14 @@ describe("the Star Map's later reads", () => {
     ],
   } as unknown as Snapshot;
 
-  it("is not drawn again by a later snapshot once the map has moved to another level", async () => {
-    const r = await open(ledgerSnap);
+  it("lists a clicked machine task's steps, and is not drawn again by a later snapshot once the map has moved to another level", async () => {
+    const r = await open(ciSnap);
     const cv = document.getElementById("c") as HTMLCanvasElement,
       panel = document.getElementById("panel")!;
     r.go([...BOARD, { kind: "state", id: "review" }]);
     await vi.advanceTimersByTimeAsync(2500);
     const probe = () =>
       (window as unknown as { flowProbe: () => { targets: { name: string; x: number; y: number }[] } }).flowProbe();
-    probe(); // the ledger's drawing loads on its first use
-    await vi.dynamicImportSettled();
-    await vi.advanceTimersByTimeAsync(500);
     const dot = probe().targets.find((t) => t.name === "TASK-1")!;
     const pointer = { clientX: dot.x + cv.getBoundingClientRect().left, clientY: dot.y, bubbles: true };
     cv.dispatchEvent(new MouseEvent("mousemove", pointer));
@@ -331,9 +331,10 @@ describe("the Star Map's later reads", () => {
     cv.dispatchEvent(new MouseEvent("mousedown", pointer));
     cv.dispatchEvent(new MouseEvent("mouseup", pointer));
     expect(panel.classList.contains("open")).toBe(true);
+    expect(panel.querySelector(".steps")!.textContent).toContain("PASS → passing");
 
     r.go(BOARD);
-    push.handlers!.snapshot(ledgerSnap);
+    push.handlers!.snapshot(ciSnap);
     await vi.advanceTimersByTimeAsync(200);
     expect(panel.classList.contains("open")).toBe(false);
     r.stop();

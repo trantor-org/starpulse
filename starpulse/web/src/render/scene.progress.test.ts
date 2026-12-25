@@ -4,7 +4,7 @@ import suns from "./fixtures/sun-layouts.json";
 import { BOARD, opens, type Level, type Path } from "./levels";
 import { build, edgePaths } from "./scene";
 import { fitLevel } from "./zoom";
-import { merge, Moves } from "./sky";
+import { countOn, merge, Moves } from "./sky";
 import { machine, laidOut } from "../tests/sceneFixtures";
 import type { ProgressLayout, Snapshot } from "../api";
 
@@ -183,7 +183,7 @@ describe("the Build and Deliver screens", () => {
       expect(g.text.filter((l) => l.sub && l.text).map((l) => l.text)).toEqual([String(g.n)]);
       expect(!!g.rings?.length).toBe(g.n > 0);
     }
-    expect([scene.bEdges, scene.entries, scene.exits, scene.top]).toEqual([[], [], [], undefined]);
+    expect([scene.bEdges, scene.entries, scene.exits]).toEqual([[], [], []]);
   });
 
   it("orbits each task of the phase round the skill it runs, and round No Skill when it runs none", () => {
@@ -227,7 +227,15 @@ describe("a skill's steps", () => {
       ["PROJ-2", "start"],
       ["PROJ-1", "fix_verified"],
     ]);
-    expect([scene.top, scene.mEdges]).toEqual([undefined, []]);
+  });
+
+  it("draw as many tasks as search counts on the skill, and a phase's screen as many as on the phase", () => {
+    const { tasks } = build({ ...S, W: 1920, H: 1080 }, { kind: "phase", id: "deliver" });
+    expect([countOn(S.S, "cr-triage", "in_progress"), countOn(S.S, "deliver")]).toEqual([
+      scene.tasks.length,
+      tasks.length,
+    ]);
+    expect([scene.tasks.length, tasks.length]).toEqual([2, 3]);
   });
 
   it("are joined by one line a pair, headed at both ends where the pair moves both ways", () => {
@@ -253,7 +261,7 @@ describe("the In Progress level", () => {
     ]);
     expect(scene.galaxies.qa).toMatchObject({ n: 1, name: "QA" });
     expect(scene.galaxies.build.text.filter((l) => l.sub).map((l) => l.text)).toEqual(["4"]); // its count, the layout's reserved lines under it left empty
-    expect([scene.sun, scene.top, scene.machine]).toEqual([null, undefined, null]);
+    expect(scene.sun).toBeNull();
   });
 
   it("orbits each task outside the sun of its phase, an unknown or missing phase round the first", () => {
@@ -282,9 +290,9 @@ describe("the In Progress level", () => {
     expect(moved.tasks.map((t) => (t.host as unknown as { id: string }).id)).toEqual(["qa"]);
   });
 
-  it("draws the phases with no tasks while the model is still being read, and never the machine ledger", () => {
+  it("draws nothing while the model is still being read", () => {
     const bare = build(sky(tasks, null), { kind: "state", id: "in_progress" });
-    expect([bare.galaxies, bare.tasks, bare.top]).toEqual([{}, [], undefined]);
+    expect([bare.galaxies, bare.tasks]).toEqual([{}, []]);
   });
 
   describe("the qa sun", () => {

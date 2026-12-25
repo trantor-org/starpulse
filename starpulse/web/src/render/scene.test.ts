@@ -7,10 +7,8 @@ import {
   curveDist,
   nearestWithin,
   rings,
-  stateR,
   terminal,
   type Curve,
-  type MState,
   type Pt,
   type Scene,
 } from "./scene";
@@ -19,63 +17,10 @@ import { pivotTip } from "./dagTieTips";
 import { fitLevel } from "./zoom";
 import type { Level } from "./levels";
 import { merge, Moves } from "./sky";
-import { emptyNote } from "../features/level/machineRows";
 import type { Cue, Roles, Snapshot } from "../api";
 import { dag, machine, laidOut, layoutOf, savedBoardSky } from "../tests/sceneFixtures";
 import { RENAMED_ROLES } from "../features/kanban/rolesFixtures";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
-
-const sky = () => {
-  const snap: Snapshot = {
-    graphs: ["board", "in-progress", "triaging-cr-reviews", "runs"],
-    flows: [
-      {
-        name: "board",
-        agents: [{ id: "PROJ-1", title: "t", state: "ready", model: "", labels: [] }],
-        machine: machine(["ready", "in_progress", "review"], {
-          transitions: [
-            { source: "ready", target: "in_progress", event: "CLAIM" },
-            { source: "in_progress", target: "review", event: "REVIEW" },
-          ],
-          submachines: [{ state: "in_progress", machine: "in-progress", exits: {}, parent: "board", when: "" }],
-          writers: { CLAIM: [{ actor: "board-scheduler", trigger: "temporal" }] },
-        }),
-      },
-      {
-        name: "in-progress",
-        agents: [],
-        machine: machine(["worktree_ready", "pr_opened"], {
-          transitions: [{ source: "worktree_ready", target: "pr_opened", event: "PR_OPENED" }],
-          submachines: [
-            {
-              state: "pr_opened",
-              machine: "triaging-cr-reviews",
-              exits: {},
-              parent: "in-progress",
-              when: "a PR is open",
-            },
-          ],
-        }),
-      },
-      { name: "triaging-cr-reviews", agents: [], machine: machine(["fetch", "reply"]) },
-    ],
-    dags: [
-      dag("board-scheduler", [["claim", []]]),
-      dag("worktree-reap", [
-        ["list", []],
-        ["reap", ["list"]],
-      ]),
-    ],
-    domains: [{ name: "Board", dags: [{ name: "board-scheduler" }, { name: "worktree-reap" }] }],
-    settled: {},
-    error: null,
-    now: 1000,
-  };
-  const S = merge(laidOut(snap)),
-    moves = new Moves();
-  moves.observe(S, 1000);
-  return { S, moves, W: 1670, H: 1080, T: 1000 };
-};
 
 describe("a terminal state", () => {
   const state = (id: string, final: boolean, flow?: string) => ({ id, final, flow });
@@ -89,31 +34,6 @@ describe("a terminal state", () => {
   it("is never a nested machine's final state, which hands its task back to the lifecycle", () => {
     expect(terminal(state("review_recorded", true, "in-progress"))).toBe(false);
     expect(terminal(state("needs_attention", true, "in-progress"))).toBe(false);
-  });
-});
-
-describe("a machine's final state", () => {
-  const st = (final: boolean): MState => ({
-    id: "s",
-    name: "S",
-    final,
-    initial: false,
-    machine: "f",
-    n: 4,
-    color: "#fff",
-    loops: [],
-    x: 0,
-    y: 0,
-  });
-  it("is the size of any other state with as many tasks", () => {
-    expect(stateR(st(true))).toBe(stateR(st(false)));
-  });
-  it("grows with its tasks up to a fixed maximum, so a state with thousands of tasks still fits its level", () => {
-    const at = (n: number, final: boolean) => stateR({ ...st(final), n });
-    for (const final of [false, true]) {
-      expect(at(0, final)).toBeLessThan(at(25, final));
-      expect(at(10_000, final)).toBe(at(1_000_000, final));
-    }
   });
 });
 
@@ -695,233 +615,6 @@ describe("the edge hit band", () => {
   });
 });
 
-// PROJ-1 sits in In Progress; machine:events placed it on the in-progress machine at 800, on triaging-cr-reviews at 900 and back on in-progress at 980.
-// `opened` steps, when given, reach the page after it loaded: they open triaging-cr-reviews again, and the sky is read at 1010.
-// The Board's In Progress state declares the exits the real board_links does: `review_recorded` fires REVIEW and `needs_attention` fires DEFER.
-// `returned`, when given, is a step back into in-progress taken while the stream was down, read after the resync.
-const inProgressSky = (opened: [event: string, at: number][] = [], returned?: number) => {
-  const placed = (state: string, steps: [event: string, at: number][]) => ({
-    id: "PROJ-1",
-    title: "t",
-    state,
-    model: "",
-    task: "PROJ-1",
-    active: steps.at(-1)![1],
-    trail: steps.map(([event, at]) => ({ state, event, at })),
-  });
-  const snap: Snapshot = {
-    graphs: ["board", "in-progress", "triaging-cr-reviews"],
-    flows: [
-      {
-        name: "board",
-        agents: [{ id: "PROJ-1", title: "t", state: "in_progress", model: "", labels: [] }],
-        machine: machine(["ready", "in_progress", "review", "needs_attention"], {
-          transitions: [
-            { source: "ready", target: "in_progress", event: "CLAIM" },
-            { source: "in_progress", target: "review", event: "REVIEW" },
-            { source: "in_progress", target: "needs_attention", event: "DEFER" },
-          ],
-          submachines: [
-            {
-              state: "in_progress",
-              machine: "in-progress",
-              exits: { review_recorded: "REVIEW", needs_attention: "DEFER" },
-              parent: "board",
-              when: "",
-            },
-          ],
-        }),
-      },
-      {
-        name: "in-progress",
-        agents: [
-          placed("worktree_ready", [
-            ["WORKTREE", 800],
-            ["BACK", 980],
-          ]),
-        ],
-        machine: machine(["worktree_ready", "pr_opened"]),
-      },
-      { name: "triaging-cr-reviews", agents: [placed("fetch", [["OPEN", 900]])], machine: machine(["fetch", "reply"]) },
-    ],
-    dags: [],
-    domains: [],
-    settled: {},
-    error: null,
-    now: 1000,
-  };
-  const moves = new Moves();
-  moves.observe(merge(laidOut(snap)), 1000);
-  if (!opened.length) return { S: merge(laidOut(snap)), moves, W: 1920, H: 1080, T: 1000 };
-  const flows = snap.flows.map((f) =>
-    f.name === "triaging-cr-reviews" ? { ...f, agents: [placed("fetch", [["OPEN", 900], ...opened])] } : f,
-  );
-  const S = merge(laidOut({ ...snap, flows }));
-  moves.observe(S, 1010);
-  if (returned === undefined) return { S, moves, W: 1920, H: 1080, T: 1010 };
-  moves.resync();
-  const back = merge(
-    laidOut({
-      ...snap,
-      flows: flows.map((f) =>
-        f.name === "in-progress"
-          ? {
-              ...f,
-              agents: [
-                placed("worktree_ready", [
-                  ["WORKTREE", 800],
-                  ["BACK", 980],
-                  ["RETURN", returned],
-                ]),
-              ],
-            }
-          : f,
-      ),
-    }),
-  );
-  moves.observe(back, 1030);
-  return { S: back, moves, W: 1920, H: 1080, T: 1030 };
-};
-
-describe("the In Progress state level's machine ledger top", () => {
-  const at = (W: number, H: number, scale = 100) =>
-    build({ ...inProgressSky(), W, H, scale }, { kind: "state", id: "in_progress" });
-
-  it("draws the in-progress machine across the top, its states, flow lines and tasks placed in the canvas", () => {
-    const { top, mStates, mEdges, machineTasks } = at(1350, 900);
-    expect([top?.machine, Object.keys(mStates)]).toEqual(["in-progress", ["worktree_ready", "pr_opened"]]);
-    expect(machineTasks.map((t) => [t.id, t.machine])).toEqual([["PROJ-1", "in-progress"]]);
-    expect(mEdges).toEqual([]);
-    for (const s of Object.values(mStates))
-      expect([s.x > 0 && s.x < 1350, s.y > 0 && s.y < top!.hdrB]).toEqual([true, true]);
-  });
-
-  it("is half again its natural height, under 60% of the view", () => {
-    const { top } = at(1350, 900);
-    expect(top!.hdrB).toBeCloseTo(top!.natural * 1.5);
-    expect(top!.hdrB).toBeLessThan(0.6 * 900);
-  });
-
-  it("stops at 60% of a short view", () => {
-    const { top } = at(1350, Math.round(at(1350, 900).top!.natural / 0.48));
-    expect(top!.hdrB).toBeLessThan(top!.natural * 1.5);
-    expect(top!.hdrB).toBeGreaterThan(top!.natural);
-  });
-
-  it("is not on the Board", () => {
-    expect(build(inProgressSky(), { kind: "board" }).top).toBeUndefined();
-  });
-});
-
-// In Progress has a branch (so it is the taller top); audit is entered from it, scan from audit, lint from scan, and `lonely` from nothing but In Progress.
-const nestedSky = () => {
-  const derived = (
-    name: string,
-    parent: string | null,
-    chain: string[],
-    m: ReturnType<typeof machine>,
-    agents: Snapshot["flows"][number]["agents"] = [],
-  ): Snapshot["flows"][number] => ({
-    name,
-    agents,
-    machine: m,
-    parent,
-    chain,
-    depth: parent === null ? 0 : chain.length + 1,
-    nested: [],
-    ties: [],
-    last: null,
-    stuck: null,
-  });
-  const chain = (ids: string[]) =>
-    machine(ids, { transitions: ids.slice(1).map((t, i) => ({ source: ids[i], target: t, event: t.toUpperCase() })) });
-  const branched = machine(["a", "b", "c", "d"], {
-    transitions: [
-      ["a", "b"],
-      ["a", "c"],
-      ["b", "d"],
-      ["c", "d"],
-    ].map(([source, target]) => ({ source, target, event: target.toUpperCase() })),
-  });
-  const snap: Snapshot = {
-    graphs: ["board", "in-progress", "audit", "scan", "lint", "lonely", "runs"],
-    flows: [
-      {
-        name: "board",
-        agents: [],
-        machine: machine(["ready", "in_progress"], {
-          submachines: [{ state: "in_progress", machine: "in-progress", exits: {}, parent: "board", when: "" }],
-        }),
-      },
-      derived("in-progress", null, [], branched),
-      derived("audit", "in-progress", [], chain(["x", "y"])),
-      derived("scan", "audit", ["audit"], chain(["x", "y"])),
-      derived("lint", "scan", ["audit", "scan"], chain(["x", "y"])),
-      derived("lonely", "in-progress", [], chain(["x", "y"])),
-    ],
-    dags: [],
-    domains: [],
-    settled: {},
-    error: null,
-    now: 1000,
-  };
-  const S = merge(laidOut(snap)),
-    moves = new Moves();
-  moves.observe(S, 1000);
-  return { S, moves, W: 1350, H: 900, T: 1000, host: "in_progress" };
-};
-
-describe("a machine opened from a row", () => {
-  const at = (flow: string) => build(nestedSky(), { kind: "machine", flow });
-
-  it("takes the top, drawn at the height of the In Progress machine whatever its own flow", () => {
-    const ip = build(nestedSky(), { kind: "state", id: "in_progress" }).top!,
-      audit = at("audit").top!;
-
-    expect([audit.machine, audit.nodes.map((n) => n.id)]).toEqual(["audit", ["x", "y"]]);
-    expect(audit.hdrB).toBe(ip.hdrB);
-    expect(at("lint").top!.hdrB).toBe(ip.hdrB);
-  });
-
-  it("makes the machines entered from it the rows, and a machine with none has no rows", () => {
-    expect([at("audit"), at("scan"), at("lint"), at("lonely")].map((sc) => sc.top!.rows.map((r) => r.name))).toEqual([
-      ["scan"],
-      ["lint"],
-      [],
-      [],
-    ]);
-  });
-
-  it("states what an empty lane means, naming the machine", () => {
-    expect(emptyNote("lint")).toBe("nothing is entered from lint · Esc steps back out");
-  });
-
-  it("puts the machine's own states, flow lines and tasks on the level for the hover and panels", () => {
-    const sc = at("audit");
-    expect(Object.keys(sc.mStates)).toEqual(["x", "y"]);
-    expect(sc.mEdges.map((e) => [e.source, e.target])).toEqual([["x", "y"]]);
-  });
-});
-
-describe("a state's self-transitions", () => {
-  const stays = () => {
-    const S = sky();
-    S.S.flows["in-progress"].machine.transitions.push(
-      { source: "pr_opened", target: "pr_opened", event: "PR_UPDATED" },
-      { source: "pr_opened", target: "pr_opened", event: "REVIEWED" },
-    );
-    return S;
-  };
-
-  it("lists each on the state instead of drawing a loop, on a machine level and a state level", () => {
-    const inMachine = build(stays(), { kind: "machine", flow: "in-progress" }),
-      inState = build(stays(), { kind: "state", id: "in_progress" });
-    expect(inMachine.mStates.pr_opened.loops).toEqual(["PR_UPDATED", "REVIEWED"]);
-    expect(inState.mStates.pr_opened.loops).toEqual(["PR_UPDATED", "REVIEWED"]);
-    expect(inMachine.mStates.worktree_ready.loops).toEqual([]);
-  });
-});
-
 // In Progress opens into its primary machine and `skills` more. The primary's pr_opened and every third skill's `reading` hold a sub-state that opens
 // a child machine. PROJ-1 sits in pr_opened, PROJ-2 works skill-00, PROJ-3 is in the primary outside any sub-state, PROJ-4 is in Ready.
 const moonSky = (
@@ -1053,7 +746,7 @@ describe("a Board drawn again", () => {
 });
 
 describe("a Board state's self-transitions", () => {
-  it("lists each on the state instead of drawing a loop over it, as a machine level does", () => {
+  it("lists each on the state instead of drawing a loop over it", () => {
     const scene = build(boardSky(), { kind: "board" });
 
     expect(scene.bEdges.filter((e) => e.source === e.target)).toEqual([]);
@@ -1067,7 +760,7 @@ describe("a state with no machines", () => {
     const scene = build(withTasks(boardSky(), { review: 3 }), { kind: "state", id: "review" }),
       sun = scene.sun!;
 
-    expect([sun.id, scene.top]).toEqual(["review", undefined]);
+    expect(sun.id).toBe("review");
     expect(scene.tasks.map((t) => [t.host === sun, t.R])).toEqual(Array(3).fill([true, sun.r + 30]));
     expect([sun.rings, sun.R, sun.rim]).toEqual([[sun.r + 30], sun.r + 30, sun.r + 38]);
     expect([scene.entries.map((e) => e.source), scene.exits.map((e) => e.target)]).toEqual([["in_progress"], ["done"]]);
@@ -1078,13 +771,7 @@ describe("a state with no machines", () => {
     sky.S.subs.review = ["unread"];
     const scene = build(sky, { kind: "state", id: "review" });
 
-    expect([scene.sun?.id, scene.top]).toEqual(["review", undefined]);
-  });
-
-  it("is the only kind with a sun: a state with machines draws their ledger and no ring of bodies", () => {
-    const scene = build(inProgressSky(), { kind: "state", id: "in_progress" });
-
-    expect([scene.top?.machine, scene.sun, scene.tasks]).toEqual(["in-progress", null, []]);
+    expect(scene.sun?.id).toBe("review");
   });
 });
 
@@ -1124,6 +811,8 @@ describe("a flow shared by two Board states", () => {
             { id: "ci-1", task: "T-1", title: "a", state: "running", model: "", labels: [] },
             { id: "ci-2", task: "T-2", title: "b", state: "running", model: "", labels: [] },
             { id: "ci-3", task: "T-3", title: "c", state: "opened", model: "", labels: [] },
+            { id: "ci-4", task: "TASK-4", title: "off the Board", state: "opened", model: "", labels: [] },
+            { id: "main", title: "of no Board task", state: "opened", model: "", labels: [] },
           ],
         },
       ],
@@ -1132,31 +821,60 @@ describe("a flow shared by two Board states", () => {
       error: null,
       now: 1000,
     };
-    const S = merge(laidOut(snap)),
+    const place = (id: string, x: number) => ({
+      id,
+      x,
+      y: 280,
+      r: 40,
+      R: 90,
+      lines: [
+        { text: id, size: 13, y: -2, sub: false },
+        { text: "0", size: 11, y: 13, sub: true },
+      ],
+    });
+    const steps = [
+      {
+        lines: 1,
+        shape: 16 / 9,
+        width: 1000,
+        height: 560,
+        zoom: 1,
+        states: [place("opened", 250), place("running", 750)],
+        paths: [],
+      },
+    ];
+    const S = merge({ ...laidOut(snap), suns: { skills: {}, steps: { ci: steps } } }),
       moves = new Moves();
     moves.observe(S, 1000);
     return { S, moves, W: 1670, H: 1080, T: 1000 };
   };
   const level: Level = { kind: "machine", flow: "ci" };
+  const at = (host?: string) => build({ ...shared(), host }, level);
   const ids = (host?: string) =>
-    build({ ...shared(), host }, level)
-      .machineTasks.map((t) => t.task)
+    at(host)
+      .tasks.map((t) => t.id)
       .sort();
 
-  it("draws at each host only the tasks that sit in that Board state", () => {
-    expect(ids("in_progress")).toEqual(["T-1"]);
-    expect(ids("review")).toEqual(["T-2", "T-3"]);
+  it("draws at each host only the rows whose Board task sits in that state", () => {
+    expect(ids("in_progress")).toEqual(["ci-1"]);
+    expect(ids("review")).toEqual(["ci-2", "ci-3"]);
+    expect(new Set(at("review").tasks.map((t) => t.machine))).toEqual(new Set(["ci"]));
   });
 
-  it("counts a machine state's tasks from the host's tasks alone", () => {
-    const at = (host: string) =>
-      Object.fromEntries(Object.values(build({ ...shared(), host }, level).mStates).map((s) => [s.id, s.n]));
-    expect(at("in_progress")).toEqual({ opened: 0, running: 1 });
-    expect(at("review")).toEqual({ opened: 1, running: 1 });
+  it("counts on a state's sun the rows it draws there", () => {
+    const counts = (host: string) => Object.values(at(host).galaxies).map((g) => [g.id, g.n]);
+    expect(counts("in_progress")).toEqual([
+      ["opened", 0],
+      ["running", 1],
+    ]);
+    expect(counts("review")).toEqual([
+      ["opened", 1],
+      ["running", 1],
+    ]);
   });
 
-  it("draws every task when no host is named", () => {
-    expect(ids()).toEqual(["T-1", "T-2", "T-3"]);
+  it("draws, when no host is named, every row but those whose task has left the Board", () => {
+    expect(ids()).toEqual(["ci-1", "ci-2", "ci-3", "main"]);
   });
 });
 

@@ -1,18 +1,20 @@
 //! The one-row-per-key writes the writer and the context crates share.
 
-use rusqlite::{Connection, ToSql, Transaction, params, params_from_iter};
+use rusqlite::{ToSql, Transaction, params_from_iter};
 use uuid::Uuid;
+
+use crate::{Store, bound};
 
 /// Give the machine of id `machine` a row for state `key`: one it is drawn with may have none yet.
 ///
 /// # Errors
 /// What the store answers when the statement fails.
-pub fn declare_state(db: &Connection, machine: &str, key: &str) -> rusqlite::Result<()> {
-    db.prepare_cached(
+pub fn declare_state(db: &dyn Store, machine: &str, key: &str) -> rusqlite::Result<()> {
+    db.execute(
         "INSERT INTO machine_states (id, machine_id, key, label) VALUES (?1, ?2, ?3, ?3) \
          ON CONFLICT DO NOTHING",
-    )?
-    .execute(params![Uuid::now_v7().to_string(), machine, key])?;
+        bound![Uuid::now_v7().to_string(), machine, key],
+    )?;
     Ok(())
 }
 
@@ -20,11 +22,16 @@ pub fn declare_state(db: &Connection, machine: &str, key: &str) -> rusqlite::Res
 ///
 /// # Errors
 /// What the store answers when a statement fails.
-pub fn machine_id(db: &Connection, name: &str) -> rusqlite::Result<String> {
-    db.prepare_cached("INSERT INTO machines (id, name) VALUES (?1, ?2) ON CONFLICT DO NOTHING")?
-        .execute(params![Uuid::now_v7().to_string(), name])?;
-    db.prepare_cached("SELECT id FROM machines WHERE name = ?1")?
-        .query_row([name], |row| row.get(0))
+pub fn machine_id(db: &dyn Store, name: &str) -> rusqlite::Result<String> {
+    db.execute(
+        "INSERT INTO machines (id, name) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+        bound![Uuid::now_v7().to_string(), name],
+    )?;
+    db.query_row(
+        "SELECT id FROM machines WHERE name = ?1",
+        bound![name],
+        |row| row.get(0),
+    )
 }
 
 /// Insert the row `key` names with `columns` under a new id, or set only those columns of the row already there.

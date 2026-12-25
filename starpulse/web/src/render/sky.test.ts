@@ -1,16 +1,27 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { KEEP_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
-import { held } from "../tests/ledgerOf";
-import { countOn, countText, HOUR, hosted, merge, Moves, stale, stateCount, todayCount, TRAVEL } from "./sky";
+import {
+  countOn,
+  countText,
+  HOUR,
+  hosted,
+  merge,
+  Moves,
+  onMachine,
+  stale,
+  stateCount,
+  todayCount,
+  TRAVEL,
+} from "./sky";
 import type { Machine, RawTask, Snapshot } from "../api";
+import { setTaskPrefix } from "../api/taskPrefix";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 
-const machine = (ids: string[], extra: Partial<Machine> = {}) =>
-  held({
-    states: ids.map((id, i) => ({ id, name: id.replace(/_/g, " "), initial: i === 0, final: false })),
-    transitions: [],
-    ...extra,
-  });
+const machine = (ids: string[], extra: Partial<Machine> = {}) => ({
+  states: ids.map((id, i) => ({ id, name: id.replace(/_/g, " "), initial: i === 0, final: false })),
+  transitions: [],
+  ...extra,
+});
 const task = (id: string, state: string): RawTask => ({
   id,
   title: id,
@@ -263,9 +274,6 @@ describe("the sky", () => {
       { dag: "weekly-code-audit", skill: "auditing-code", machine: null },
     ]);
     expect(S.subs).toEqual({ in_progress: ["in-progress", "auditing-docs"] });
-    expect(S.child).toEqual({
-      "in-progress": { pr_opened: { machine: "triaging-cr-reviews", when: "while a PR is open" } },
-    });
   });
 });
 
@@ -319,21 +327,32 @@ describe("a task's step", () => {
 });
 
 describe("the rows counted on a machine", () => {
-  it("are the rows the page holds under the Board state asked for", () => {
-    expect(
-      countOn(
-        merge(snap(1000, [], [placed("PROJ-9", [["worktree_ready", "WORKTREE_READY", 900]])])),
-        "in-progress",
-        "in_progress",
-      ),
-    ).toBe(1);
+  beforeEach(() => setTaskPrefix("PROJ"));
+  afterEach(() => setTaskPrefix("TASK"));
+
+  it("are the tasks its screen draws: a row whose task has left the Board is not counted", () => {
+    const rows = ["PROJ-8", "PROJ-9"].map((id) => placed(id, [["worktree_ready", "WORKTREE_READY", 900]]));
+    expect(countOn(merge(snap(1000, [task("PROJ-9", "in_progress")], rows)), "in-progress", "in_progress")).toBe(1);
   });
 
-  it("are the server's count of the machine, of which the page holds only the open Tasks' rows", () => {
-    const rows = [placed("PROJ-9", [["worktree_ready", "WORKTREE_READY", 900]])];
-    const sky = merge({ ...snap(1000, [], rows), row_totals: { "in-progress": 4 } });
+  describe("that runs of no Board task sit on", () => {
+    const flow = "triaging-cr-reviews",
+      on = (...ids: string[]) => {
+        const base = snap(1000, [task("PROJ-9", "in_progress")], []);
+        base.flows.find((f) => f.name === flow)!.agents = ids.map((id) => placed(id, [["fetch", "FETCH", 900]]));
+        return merge({ ...base, run_totals: { [flow]: 3 } });
+      };
 
-    expect([countOn(sky, "in-progress"), countOn(sky, "in-progress", "in_progress")]).toEqual([4, 4]);
+    it("are each run and each task on the Board, and no task that has left it", () => {
+      const sky = on("alert-1", "alert-2", "alert-3", "PROJ-8", "PROJ-9");
+
+      expect(onMachine(sky, flow, "in_progress").map((a) => a.id)).toEqual(["alert-1", "alert-2", "alert-3", "PROJ-9"]);
+      expect(countOn(sky, flow, "in_progress")).toBe(4);
+    });
+
+    it("count the server's runs while the page holds only the open tasks' rows", () => {
+      expect([countOn(on("PROJ-9"), flow), countOn(on("PROJ-9"), flow, "in_progress")]).toEqual([4, 4]);
+    });
   });
 });
 

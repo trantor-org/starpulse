@@ -74,14 +74,13 @@ export function search(query: string, s: Sources): Hit[] {
 export interface SpotScene {
   galaxies: Record<string, { id: string }>;
   sun: { id: string } | null;
-  tasks: { id: string; gone: boolean }[];
-  machineTasks: { id: string; _x?: number }[];
+  tasks: { id: string; gone: boolean; machine?: string }[];
 }
 type Spot<S extends SpotScene> =
   | { kind: "galaxy"; o: S["galaxies"][string] }
   | { kind: "sun"; o: NonNullable<S["sun"]> }
   | { kind: "task"; o: S["tasks"][number] }
-  | { kind: "mtask"; o: S["machineTasks"][number] };
+  | { kind: "mtask"; o: S["tasks"][number] };
 
 /** The body on this level that stands for a result, as a hover over it would name it; null when the level does not draw it. */
 export function spotIn<S extends SpotScene>(sc: S, t: Target): Spot<S> | null {
@@ -94,16 +93,9 @@ export function spotIn<S extends SpotScene>(sc: S, t: Target): Spot<S> | null {
       const under = t.path[1]?.kind === "state" ? sc.galaxies[t.path[1].id] : undefined;
       return one("galaxy", under);
     }
-    case "task":
-      return (
-        one(
-          "task",
-          sc.tasks.find((k) => k.id === t.id && !k.gone),
-        ) ??
-        one(
-          "mtask",
-          sc.machineTasks.find((k) => k.id === t.id && k._x !== undefined),
-        )
-      );
+    case "task": {
+      const dot = sc.tasks.find((k) => k.id === t.id && !k.gone);
+      return one(dot?.machine ? "mtask" : "task", dot);
+    }
   }
 }

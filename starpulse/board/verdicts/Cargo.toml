@@ -14,6 +14,8 @@ workspace = true
 
 [dependencies]
 pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py315"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = "1.0.230"
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
 starpulse-board = { path = "../write_rules" }
+starpulse-engine = { path = "../../event_log/writer/engine" }

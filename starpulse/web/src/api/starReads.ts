@@ -33,12 +33,12 @@ export async function wholeRows(ask: Ask, machines: readonly string[]): Promise<
   return (await listedRows(ask, one(STAR_READS.rows, "-"), filter)).items;
 }
 
-/** How many rows each machine holds, those of done Tasks and runs too; throws when the read is refused. */
-export async function rowTotals(ask: Ask): Promise<Record<string, number>> {
+/** How many runs of no Task each machine holds, the rows the first read leaves out; throws when the read is refused. */
+export async function runTotals(ask: Ask): Promise<Record<string, number>> {
   const url = `${STAR_READS.rowCounts}?pageSize=500`;
-  const { items } = await listed<{ machine: string; count: number }>(ask, url, "counts");
+  const { items } = await listed<{ machine: string; runs: number }>(ask, url, "counts");
   const totals: Record<string, number> = {};
-  for (const { machine, count } of items) totals[machine] = (totals[machine] ?? 0) + count;
+  for (const { machine, runs } of items) totals[machine] = (totals[machine] ?? 0) + runs;
   return totals;
 }
 

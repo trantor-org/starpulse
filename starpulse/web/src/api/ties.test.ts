@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveTies, STUCK_S } from "./ties";
+import { deriveTies } from "./ties";
 
 type Sub = { state: string; machine: string; when?: string };
 const flow = (
@@ -7,16 +7,13 @@ const flow = (
   over: {
     submachines?: Sub[];
     launches?: Record<string, { skill: string | null; machine: string | null }>;
-    final?: string[];
-    agents?: { state: string; active: number | null }[];
   } = {},
 ) =>
   ({
     name,
-    agents: (over.agents ?? []).map((a, i) => ({ id: `${name}-${i}`, title: "", model: "", ...a })),
     machine: {
       name,
-      states: [{ id: "work" }, ...(over.final ?? []).map((id) => ({ id, final: true }))],
+      states: [{ id: "work" }],
       submachines: over.submachines ?? [],
       launches: over.launches ?? {},
     },
@@ -29,27 +26,25 @@ describe("deriveTies", () => {
       launches: { sweep: { skill: "auditing", machine: null }, tick: { skill: null, machine: "scheduler" } },
     }),
     flow("in-progress", { submachines: [{ state: "pr", machine: "triage", when: "a PR is open" }] }),
-    flow("triage"),
+    flow("triage", { submachines: [{ state: "work", machine: "evals" }] }),
+    flow("evals"),
     flow("auditing"),
     flow("scheduler"),
   ];
 
   it("takes the Board's first submachine as the In Progress machine, and nests a machine under the one that enters it, else under In Progress", () => {
-    const d = deriveTies(flows, 0);
+    const d = deriveTies(flows);
 
-    expect([
-      d["in-progress"].parent,
-      d["in-progress"].depth,
-      d.triage.parent,
-      d.triage.depth,
-      d.triage.chain,
-      d.auditing.parent,
-    ]).toEqual([null, 0, "in-progress", 1, [], "in-progress"]);
-    expect(d["in-progress"].nested).toEqual(["triage", "auditing", "scheduler"]);
+    expect([d["in-progress"], d.triage, d.evals, d.auditing].map((m) => [m.parent, m.chain])).toEqual([
+      [null, []],
+      ["in-progress", []],
+      ["triage", ["triage"]],
+      ["in-progress", []],
+    ]);
   });
 
   it("lists a declared tie before a DAG launch's, each with where it enters", () => {
-    const d = deriveTies(flows, 0);
+    const d = deriveTies(flows);
 
     expect(d.triage.ties).toEqual([
       { kind: "declared", machine: "in-progress", state: "pr", dag: null, when: "a PR is open" },
@@ -59,9 +54,9 @@ describe("deriveTies", () => {
   });
 
   it("nothing nests without an In Progress machine", () => {
-    const d = deriveTies([flow("board"), flow("triage")], 0);
+    const d = deriveTies([flow("board"), flow("triage")]);
 
-    expect([d.triage.parent, d.triage.depth]).toEqual([null, 1]);
+    expect([d.triage.parent, d.triage.chain]).toEqual([null, []]);
   });
 
   it("breaks a loop of declared ties back to the In Progress machine", () => {
@@ -72,32 +67,8 @@ describe("deriveTies", () => {
       flow("b", { submachines: [{ state: "x", machine: "a" }] }),
     ];
 
-    const d = deriveTies(loop, 0);
+    const d = deriveTies(loop);
 
     expect([d.a.parent, d.b.parent]).toEqual(["in-progress", "a"]);
-  });
-
-  it("reads when a machine, with those below it, was last active, and the task idle longest past STUCK_S outside a final state as stuck", () => {
-    const now = 100_000;
-    const busy = [
-      flows[0],
-      flow("in-progress", { submachines: [{ state: "pr", machine: "triage" }] }),
-      flow("triage", {
-        final: ["done"],
-        agents: [
-          { state: "work", active: now - STUCK_S - 50 },
-          { state: "done", active: now - 10 * STUCK_S },
-          { state: "work", active: now - 5 },
-          { state: "work", active: null },
-        ],
-      }),
-    ];
-
-    const d = deriveTies(busy, now);
-
-    expect(d.triage.last).toBe(now - 5);
-    expect(d.triage.stuck).toEqual({ machine: "triage", state: "work", since: now - STUCK_S - 50 });
-    expect(d["in-progress"].last).toBe(now - 5);
-    expect(d["in-progress"].stuck?.machine).toBe("triage");
   });
 });

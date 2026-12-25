@@ -9,41 +9,37 @@
 // pans only while zoomed in. The path and each level's zoom are kept per browser.
 import type { HudState, HudStore } from "./hud";
 import { MUTED, token } from "./palette";
-import { drawing, ease, easeO, rgba, type DrawCtx, type Hover, type LTask } from "./draw";
+import { drawing, ease, easeO, rgba, type DrawCtx, type Hover } from "./draw";
 import { animating, frameLoop, framePace, runsOnly, STALL_MS, type Motion } from "./idle";
 import {
   BOARD,
+  drawnFlow,
   hostOf,
+  openName,
   opens,
   pathKey,
-  pathTo,
   phaseOf,
   startPath,
   taskKicker,
   taskTraits,
-  topFlow,
   type Level,
   type Path,
 } from "./levels";
 import { spotIn, type Target } from "../features/level/search";
 import {
-  RAMP,
   TAU,
   bez,
   build,
   counted,
   curveDist,
-  curveOf,
   edgePaths,
   nearestWithin,
   orbitAngle,
-  stateR,
   type BEdge,
   type Body,
   type Curve,
   type Pt,
   type Scene,
-  type MachineTask,
 } from "./scene";
 import { SIM_PERIOD } from "./mockSky";
 import { Moves, PULSE, TRAVEL, merge, type Move, type Sky } from "./sky";
@@ -63,21 +59,17 @@ import {
 } from "../features/level/trace";
 import { boardTies, type Ties } from "./dagTies";
 import { lastRunText, pivotTip, tieTip } from "./dagTieTips";
-import type { Machine, RawTask, Snapshot, Writer } from "../api";
+import type { Machine, Snapshot, Writer } from "../api";
 import { esc, machinesLine, taskPanel } from "./panels";
 import { fetchRows } from "../features/kanban/taskViewModel";
 import { ADMIN_DEFAULTS, type AdminPrefs } from "../features/admin/adminPrefs";
 import { KEEPS_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
 import { clockHm } from "../shared/clock";
 import { frozenNote } from "../shared/frozen";
-import { sizes as ledgerSizes } from "../features/level/machineLedger";
-import { firstOpened, rowMeta } from "../features/level/machineRows";
-import { dragTo, inputGoal, revealGoal, type ScrollInput } from "../features/level/machineScroll";
-import { heldBy, sessionsOf, traceSteps } from "../features/level/machineTrace";
 import {
   backStep,
   canvasSpace,
-  levelParams,
+  levelParam,
   levelSearch,
   replaceSearch,
   retired,
@@ -85,14 +77,12 @@ import {
   viewSearch,
 } from "../shared/nav";
 import { boardDraw } from "./boardDraw";
-import { loadMachineLedger, prefetchBoardExtras, type MachineLedgerDrawing } from "./lazyBoardExtras";
-import type { Rail } from "./machineLedgerDraw";
 import { staged } from "./staged";
 import { whenShown } from "./shown";
 import { fitLevel, refitView, toScreen, wheelFactor, zoomAbout, zoomedIn, type View } from "./zoom";
 import { timeToPaint } from "../shared/timings";
 import { loadFonts } from "./fonts";
-import { finished, rowName } from "./feed";
+import { finished } from "./feed";
 import { beatHud, composeHud, linkHandlers, writeHud, type Linked } from "./hudCompose";
 import { loadHudViews } from "./hudViews";
 import type { Probe, Renderer } from "./rendererTypes";
@@ -131,24 +121,31 @@ export function renderer(
   let heldGo: Path | null = null;
   /** The In Progress level is read when it opens, not with the Star Map's first read: asked for once a path ends on the Board's working state. */
   let progressAsked = false;
-  /** The machines whose skill and step screens a level asked for: the phase machine from the In Progress level down, so Build and Deliver open with their suns read, and the skill a path ends on. */
+  /** The machines whose skill and step screens a level asked for. */
   const sunsAsked = new Set<string>();
+  function askSuns(machine: string | null | undefined) {
+    if (!machine) return;
+    sunsAsked.add(machine);
+    stream?.wantSuns(machine);
+  }
+  /** Read what the level a path ends on draws: the phases from the In Progress level down, so Build and Deliver open with their suns read, and the
+   *  machine whose states it shows. */
   function askLevel(p: Path) {
+    if (!latest) return;
     const last = p[p.length - 1],
-      working = latest?.roles.working,
-      phases = latest?.tree.subs[working ?? ""]?.[0],
-      below = !!phaseOf(p);
-    if (last?.kind === "state" && last.id === working) {
+      { roles, tree, review } = latest,
+      inProgress = last.kind === "state" && last.id === roles.working;
+    if (inProgress) {
       progressAsked = true;
       stream?.wantProgress();
-    } else if (!below) return;
-    for (const machine of [phases, below && last.kind === "machine" ? last.flow : undefined])
-      if (machine) {
-        sunsAsked.add(machine);
-        stream?.wantSuns(machine);
-      }
+    }
+    if (inProgress || phaseOf(p)) askSuns(tree.subs[roles.working ?? ""]?.[0]);
+    if (inProgress || (last.kind === "state" && last.id === review?.state)) return;
+    const flow = drawnFlow(tree.subs, last);
+    askSuns(flow);
+    if (flow && !tree.linked?.includes(flow)) askRows([flow]); // its own rows are what it draws, those of no open Task among them
   }
-  /** The machines whose whole rows a ledger asked for: the first read holds the open Tasks' alone. */
+  /** The machines whose whole rows a level asked for: the first read holds the open Tasks' alone. */
   const rowsAsked = new Set<string>();
   function askRows(machines: string[]) {
     const fresh = machines.filter((machine) => !rowsAsked.has(machine));
@@ -172,16 +169,6 @@ export function renderer(
     fit: View = view;
   // the task whose path a click pinned, kept by id so each frame finds it again in the rebuilt scene
   let pin: Subject | null = null;
-  // the machine ledger's pinned task, by machine and session id, found again each frame in the newest snapshot
-  /** The pinned ledger task: where it was clicked, its task and name, and the machines it had a session in then, which the card lists. */
-  let lpin: { flow: string; id: string; task: string | null; label: string; machines: string[] } | null = null;
-  /** The ledger row picked out on the top machine's level (its tie stays drawn), and the row that glows after stepping back out onto it. */
-  let pickedRow: string | null = null,
-    glow: { name: string; t0: number } | null = null;
-  // the machine ledger's loaded pages, and the rows' scroll (the goal the input sets and the position drawn, eased to it)
-  let scrollGoal = 0,
-    scrollPos = 0,
-    thumbDrag: { y: number; g0: number } | null = null;
   // what a navigator search result under the pointer stands for, lit while the pointer is off the canvas
   let spotted: Target | null = null;
   let hover: Hover | null = null,
@@ -212,7 +199,7 @@ export function renderer(
       const first = unlaid;
       unlaid = false;
       layout(!first);
-      if (first) restoreFocus();
+      if (first) syncUrl();
     }),
     publishLater = staged();
   // The stream the page reads its snapshot and every change after it from.
@@ -224,7 +211,7 @@ export function renderer(
   /** What the stream says it is doing; the clock time of the last data drawn, a note's "as of"; whether a newer page build is waiting for the page to be idle; and the wait's cancel. */
   const linked: Linked = { link: "live", lastAt: null, updating: false };
 
-  // The frame's drawing: the primitives read the zoom, clock, type scale and hover as they run, and the machine ledger draws from the state below.
+  // The frame's drawing: the primitives read the zoom, clock, type scale and hover as they run.
   const dc: DrawCtx = {
     cx,
     get K() {
@@ -245,59 +232,6 @@ export function renderer(
   };
   const pen = drawing(dc);
   const { nameWidth } = pen;
-  let mled: MachineLedgerDrawing | null = null;
-  let extrasCancel: (() => void) | null = null;
-  const mledIO = {
-    get S() {
-      return S;
-    },
-    get scene() {
-      return scene;
-    },
-    get FW() {
-      return FW;
-    },
-    get H() {
-      return H;
-    },
-    get T() {
-      return T;
-    },
-    get hotEdge() {
-      return hotEdge;
-    },
-    events: () => EVENTS(),
-    hhmm,
-    get scrollPos() {
-      return scrollPos;
-    },
-    get pickedRow() {
-      return pickedRow;
-    },
-    get lpin() {
-      return lpin;
-    },
-    get railHover() {
-      return railHover;
-    },
-    get thumbDrag() {
-      return !!thumbDrag;
-    },
-    get glow() {
-      return glow;
-    },
-    set glow(g) {
-      glow = g;
-    },
-  };
-  const ensureMled = (): MachineLedgerDrawing | null => {
-    if (mled) return mled;
-    void loadMachineLedger().then((mod) => {
-      if (!mled) mled = mod.machineLedger(dc, pen, mledIO);
-      loop.wake();
-    });
-    return null;
-  };
 
   const level = (): Level => path[path.length - 1];
   const stateName = (id: string) => S?.board.machine.states.find((s) => s.id === id)?.name || id;
@@ -312,22 +246,11 @@ export function renderer(
   // the default view fits the level's content box (the whole sky on the Board), centred between the open navigator and the
   // page's right edge; a panel floats over it
   const fitScene = (): View => fitLevel(scene!, FW, H);
-  const chromeBoxes = () => {
-    const box = (el: Element | null) => {
-      const b = el?.getBoundingClientRect();
-      return b?.width ? [{ x0: b.left - L - 6, y0: b.top - 4, x1: b.right - L + 6, y1: b.bottom + 4 }] : [];
-    };
-    const crumb = box(document.getElementById("crumb"));
-    return { avoid: crumb, inset: crumb[0] ? crumb[0].y1 + 2 : 0 };
-  };
   /** Lay the level out for the canvas's shape, so a wider screen spreads it instead of framing it with empty sky. */
   function layout(keepView: boolean) {
     if (!S || !W) return;
     const was = fit;
     laidScale = prefs().scale;
-    const held = scene?.top && (overRows() || lpin || pickedRow) ? scene.top.rows.map((r) => r.name) : undefined; // the pointer over the rows, a pinned path or a focused row holds their order
-    // a pinned task narrows the rows to the machines it has a session in
-    const only = lpin ? { task: lpin.label, machines: heldBy(S.flows, lpin.task, lpin.machines) } : undefined;
     scene = build(
       {
         S,
@@ -340,25 +263,12 @@ export function renderer(
         ease: sized,
         scale: laidScale,
         measure: nameWidth,
-        chrome: chromeBoxes(),
-        held,
-        only,
       },
       level(),
     );
-    if (scene.top) {
-      scrollGoal = Math.min(scrollGoal, scene.top.max);
-      scrollPos = Math.min(scrollPos, scene.top.max);
-      // a ledger draws done Tasks' rows and runs' too, and those of the machines entered from its own; the working state's stands only until its level is read
-      const at = level();
-      if (!(at.kind === "state" && at.id === S.roles.working && !S.progress))
-        askRows([scene.top.machine, ...(S.flows[scene.top.machine]?.nested ?? [])]);
-    }
-    // the machine across a level's top is laid out in screen pixels: it is drawn at 1:1 from the fit box's left edge and never zooms or pans
-    fit = scene.top ? { k: 1, x: 0, y: 0 } : fitScene();
+    fit = fitScene();
     if (scene.sun || scene.suns) edgePaths(scene, { k: fit.k, x: fit.x }, FW, stateName);
-    if (scene.top) view = fit;
-    else if (keepView)
+    if (keepView)
       view = refitView(view, was, fit); // a view at the old fit follows the new one, so the sky zooms out smoothly as a state grows
     else {
       const kept = recall<View>(viewKey());
@@ -409,29 +319,17 @@ export function renderer(
     fx ??= W / 2;
     fy ??= H / 2;
     const shot = snapshot();
-    const inward = next.length >= path.length,
-      came = next.length === path.length - 1 ? path[path.length - 1] : null;
+    const inward = next.length >= path.length;
     path = next;
     keep("fv.path", path);
     replace = true; // the dots of one level stand where the next puts them, none gliding over from the last one's places
     pin = null;
-    lpin = null;
-    pickedRow = glow = null;
     panel.classList.remove("open");
     setHover(null);
     anim = null;
     trailPanel = null;
-    scrollGoal = scrollPos = 0;
     layout(false);
     if (then) view = then();
-    // stepping out of a machine zooms back down onto the row it came from, which glows a moment
-    const top = scene?.top,
-      row = came?.kind === "machine" ? top?.rows.find((r) => r.name === came.flow) : undefined;
-    if (top && row) {
-      glow = { name: row.name, t0: performance.now() };
-      fx = top.metaX + top.metaW / 2;
-      fy = Math.min(top.laneBottom, Math.max(top.laneTop, top.laneTop + row.y + row.h / 2));
-    }
     syncUrl();
     hud.set({ path });
     trans = { snap: shot, inward, f: { x: fx, y: fy }, t0: performance.now() };
@@ -439,53 +337,24 @@ export function renderer(
   }
   const zoomedOut = () => view.k <= fit.k * 1.02;
   const push = (l: Level, fx: number, fy: number) => go([...path, l], fx, fy);
-  /** The address that reproduces this level: the machine on top when it is not the state's own, and the row picked out on it. A skill's steps name
-   *  none, since `open=` opens that machine's ledger. */
+  /** The address that reproduces this level: the machine or phase it draws. */
   function syncUrl() {
     if (!S) return;
-    const open = path[path.length - 1].kind === "machine" && !phaseOf(path) ? topFlow(S.tree.subs, path) : null;
-    replaceSearch(location, levelSearch(location.search, { open, focus: pickedRow }), (url) =>
+    replaceSearch(location, levelSearch(location.search, openName(S.tree, path)), (url) =>
       history.replaceState(null, "", url),
     );
   }
-  /** The address restores the row picked out, if the level just laid out still has it. */
-  function restoreFocus() {
-    const named = levelParams(location.search).focus;
-    pickedRow = named && scene?.top?.rows.some((r) => r.name === named) ? named : null;
-    syncUrl();
-  }
-  const setFocus = (name: string | null) => {
-    pickedRow = name;
-    syncUrl();
-    loop.wake();
-  };
-  // step out one thing at a time: the open panel, the picked row, any zoom, then up a level (a machine, then the Board)
+  // step out one thing at a time: the open panel, any zoom, then up a level
   const back = (fx?: number, fy?: number) => {
-    const step = backStep({
-      panel: panel.classList.contains("open"),
-      focus: pickedRow,
-      scrolled: scene?.top ? scrollGoal > 0 : !zoomedOut(),
-      depth: path.length,
-    });
+    const step = backStep({ panel: panel.classList.contains("open"), zoomed: !zoomedOut(), depth: path.length });
     if (step === "panel") closePanel();
-    else if (step === "focus") setFocus(null);
-    else if (step === "scroll" && scene?.top) scrollGoal = 0;
-    else if (step === "scroll") flyToFit();
+    else if (step === "zoom") flyToFit();
     else if (step === "up") go(path.slice(0, -1), fx, fy);
-  };
-  /** A ledger row opens its machine on top, zooming through the point it was clicked. */
-  const drill = (name: string, fx: number, fy: number) => {
-    const to = S && pathTo(S.tree, name, hostOf(path));
-    if (to) go(to, fx, fy);
   };
 
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     if (trans || !scene) return;
-    if (scene.top) {
-      scrollBy({ wheel: e.deltaY, lines: e.deltaMode === 1 });
-      return;
-    }
     anim = null;
     view = zoomAbout(view, fit, { x: e.offsetX, y: e.offsetY }, wheelFactor(e.deltaY, e.deltaMode, H)) ?? fit;
     save();
@@ -497,26 +366,13 @@ export function renderer(
   };
   const onDown = (e: MouseEvent) => {
     if (e.button !== 0) return;
-    if (scene?.top && !trans && railHit(e.offsetX - view.x, e.offsetY)?.kind === "thumb") {
-      thumbDrag = { y: e.clientY, g0: scrollGoal };
-      return;
-    }
     drag = { fixed: zoomedOut(), x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
   };
   const onUp = (e: MouseEvent) => {
-    if (thumbDrag) {
-      thumbDrag = null;
-      return;
-    }
     if (drag && !drag.moved && e.target === cv) click(e.offsetX, e.offsetY);
     drag = null;
   };
   const onMove = (e: MouseEvent) => {
-    const led = mled;
-    if (thumbDrag && led?.thumb && scene?.top) {
-      scrollGoal = scrollPos = dragTo(led.thumb, thumbDrag.g0, e.clientY - thumbDrag.y, scene.top.max);
-      return;
-    }
     if (drag) {
       const dx = e.clientX - drag.x,
         dy = e.clientY - drag.y;
@@ -537,7 +393,6 @@ export function renderer(
   const onKey = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement) return void (e.key === "Escape" && closePanel());
     if (away) return;
-    if (scene?.top && !trans && scrollBy({ key: e.key })) return void e.preventDefault();
     if (e.key === "Escape" || e.key === "Backspace") back();
     if (e.key === "0" && scene) flyToFit();
   };
@@ -604,7 +459,7 @@ export function renderer(
     }
     if (first) {
       // A retired per-graph address opens its level; the page's one address is the root.
-      const at = levelParams(location.search);
+      const at = levelParam(location.search);
       path = heldGo ?? startPath(location.pathname, location.hash, recall<Path>("fv.path"), S.tree, at);
       heldGo = null;
       askLevel(path);
@@ -746,45 +601,20 @@ export function renderer(
 
   // ---- hit testing (world units). Points keep a floor in screen px; lines get a 14 px band, wider than they draw ----
   const px = (n: number) => n / view.k;
-  /** What the machine across a level's top is under (x, y): a task, a state or a flow line, each sized to grow with the text. */
-  function hitTop(sc: Scene, x: number, y: number): Hover | null {
-    const led = ensureMled();
-    if (!led) return null;
-    const { gs } = ledgerSizes(prefs().scale),
-      top = sc.top!;
-    for (const t of led.tasks) if (Math.hypot(t.x - x, t.y - y) < 11) return { kind: "ltask", o: t.o };
-    if (y >= top.laneTop && y < top.laneBottom && x > top.metaX - 10 && x < top.x1 + 20) {
-      const d = led.lane.find((q) => y >= q.y && y < q.y + q.row.h);
-      if (!d) return null;
-      const n = d.row.nodes.find((q) => Math.hypot(q.x - x, d.y + d.row.c + q.oy - y) < q.r + 4 * gs);
-      return n ? { kind: "rstate", o: n } : { kind: "row", o: d.row };
-    }
-    for (const n of sc.top!.nodes)
-      if (Math.hypot(n.x - x, n.y - y) < n.r + 4 * gs) return { kind: "state", o: sc.mStates[n.id] };
-    const lines = sc.mEdges
-      .filter((e) => e.a && e.b && e.a !== e.b)
-      .map((e) => ({ h: { kind: "medge", o: e } as Hover, d: curveDist(curveOf(e.a!, e.b!, e.bend), x, y) }));
-    return nearestWithin(lines, (l) => l.d, 14)?.h ?? null;
-  }
   function hit(x: number, y: number): Hover | null {
     const sc = scene!,
       near = (o: Pt, r: number) => Math.hypot(o.x - x, o.y - y) < r;
-    if (sc.top) return hitTop(sc, x, y);
-    for (const s of sc.machineTasks)
-      if (s._x !== undefined && Math.hypot(s._x - x, s._y! - y) < Math.max(4, px(7))) return { kind: "mtask", o: s };
-    for (const t of sc.tasks) if (!t.gone && near(t, Math.max(t.big ? 7 : 5, px(7)))) return { kind: "task", o: t };
+    for (const t of sc.tasks)
+      if (!t.gone && near(t, Math.max(t.big ? 7 : 5, px(7)))) return { kind: t.machine ? "mtask" : "task", o: t };
     // a tied DAG's orbiter, then its hangar's name block: the name is the hangar, which has no disc of its own
     const tz = ties();
     for (const h of tz?.pivots ?? []) for (const o of h.orbs) if (near(o, px(9))) return { kind: "tie", o };
     for (const h of tz?.pivots ?? [])
       if (x > h.box[0] && x < h.box[2] && y > h.box[1] && y < h.box[3]) return { kind: "pivot", o: h };
-    for (const s of Object.values(sc.mStates)) if (near(s, Math.max(stateR(s), px(9)))) return { kind: "state", o: s };
     if (sc.sun && near(sc.sun, sc.sun.r + 8)) return { kind: "sun", o: sc.sun };
     for (const g of Object.values(sc.galaxies)) if (near(g, g.edge)) return { kind: "galaxy", o: g };
     // nearest line within the band wins, so parallel edges pick the one under the cursor
     const lines: { h: Hover; d: number }[] = [];
-    for (const e of sc.mEdges)
-      if (e.a && e.b && e.a !== e.b) lines.push({ h: { kind: "medge", o: e }, d: curveDist(curveOf(e.a, e.b), x, y) });
     for (const e of [...sc.bEdges, ...sc.entries, ...sc.exits])
       if (e.p0) lines.push({ h: { kind: "bedge", o: e }, d: curveDist(e as Curve, x, y) });
     return nearestWithin(lines, (l) => l.d, px(14))?.h ?? null;
@@ -800,13 +630,7 @@ export function renderer(
   }
   /** The task whose whole trail a hover or a click on `h` draws: the first read holds no trail, so it is read then. */
   const tracedOf = (h: Hover): string | null =>
-    h.kind === "task"
-      ? h.o.id
-      : h.kind === "mtask"
-        ? (h.o.task ?? h.o.id)
-        : h.kind === "ltask"
-          ? (h.o.agent.task ?? h.o.agent.id)
-          : null;
+    h.kind === "task" ? h.o.id : h.kind === "mtask" ? (h.o.task ?? h.o.id) : null;
   function askTrace(h: Hover) {
     const task = tracedOf(h);
     if (task) stream?.wantTrace(task);
@@ -827,8 +651,6 @@ export function renderer(
     tip.style.opacity = "1";
   }
   // ---- the back-trace: the path a hovered or pinned task took through this level's machine ----
-  const pinnable = (s: Subject) =>
-    !scene?.top && (s.kind === "task" ? level().kind !== "machine" || !!scene?.suns : level().kind === "machine");
   const goalOf = (m?: Machine) => m?.states.find((x) => x.final)?.name ?? "its end";
   /** The steps a task took on a machine and how many it has taken, as the sky's rows of that machine hold them. */
   function stepsOn(task: string, machine: string) {
@@ -882,7 +704,7 @@ export function renderer(
       case "task": {
         const o = h.o,
           at = subjectOf(h)!,
-          kind = `task · ${stateName(o.state)}${o.round ? ` · qa round ${o.round}` : ""}${o.today ? " today" : ""}${taskTraits(o.model, liveTasks.has(o.id))}${o.frozen ? ` · ${frozenNote(o.frozen)}` : ""} · click ${pinnable(at) ? "to pin its path" : "for details"}`;
+          kind = `task · ${stateName(o.state)}${o.round ? ` · qa round ${o.round}` : ""}${o.today ? " today" : ""}${taskTraits(o.model, liveTasks.has(o.id))}${o.frozen ? ` · ${frozenNote(o.frozen)}` : ""} · click to pin its path`;
         return traceCard(
           { kind, id: o.id, title: o.title, goal: goalOf(sky.board.machine) },
           runFor(at),
@@ -892,9 +714,9 @@ export function renderer(
       case "mtask": {
         const o = h.o,
           at = subjectOf(h)!,
-          kind = `${taskKicker(o.machine, o._state || o.state, sourceOf(o.machine))} · click ${pinnable(at) ? "to pin its path" : "for details"}`;
+          kind = `${kickerOf(o)} · click to pin its path`;
         return traceCard(
-          { kind, id: o.id, title: "", goal: goalOf(sky.flows[o.machine]?.machine) },
+          { kind, id: o.id, title: "", goal: goalOf(sky.flows[o.machine!]?.machine) },
           runFor(at),
           prefs().clock,
         );
@@ -905,30 +727,6 @@ export function renderer(
         return `<div class="k">Board state · click to open</div><div class="n">${esc(h.o.name)}</div>${h.o.n} tasks${h.o.today === undefined ? "" : ` · ${h.o.today} today`}${h.o.subs.length ? ` · ${counted(h.o.subs.length, "lifecycle machine")} inside` : ""}`;
       case "sun":
         return `<div class="k">Board state</div><div class="n">${esc(h.o.name)}</div>${h.o.n} tasks${h.o.today === undefined ? "" : ` · ${h.o.today} today`}`;
-      case "state":
-        return `<div class="k">${esc(h.o.machine)} state</div><div class="n">${esc(h.o.name)}</div>${h.o.n} task${h.o.n === 1 ? "" : "s"} here now${h.o.loops.length ? `<div class="k">stays here on ${h.o.loops.map(esc).join(", ")}</div>` : ""}`;
-      case "ltask": {
-        const { flow, agent } = h.o,
-          oth = sessionsOf(sky.flows, flow, agent).filter((b) => b.agent.id !== agent.id || b.machine !== flow);
-        return (
-          `<b>${esc(rowName(agent, flow))}</b> <span class="k">${esc(boardTitle(agent))}</span><br>${esc(stName(flow, agent.state))} <span class="k">on ${esc(flow)} · ${hhmm(agent.active ?? 0)}</span>` +
-          (oth.length
-            ? `<br><span class="k">also on</span> ${oth.map((b) => `${esc(b.machine)} › ${esc(stName(b.machine, b.agent.state))}`).join(", ")}`
-            : "") +
-          `<div class="k">its path is traced in order · click to pin it</div>`
-        );
-      }
-      case "row": {
-        const m = rowMeta(sky.flows, h.o.name, scene!.top!.machine, T);
-        return `<div class="k">${esc(m.tie.text)}</div><div class="n">${esc(h.o.name)}</div>${esc(m.sub)}<div class="k">${esc(m.status.text)}</div>`;
-      }
-      case "rstate": {
-        const o = h.o,
-          row = scene!.top!.rows.find((r) => r.nodes.includes(o))!;
-        return `<div class="k">${esc(row.name)} state</div><div class="n">${esc(o.name)}</div>${o.n} task${o.n === 1 ? "" : "s"} here now`;
-      }
-      case "medge":
-        return `<div class="k">${esc(h.o.machine)} transition · ${esc(h.o.source)} → ${esc(h.o.target)}</div><div class="n">${esc(h.o.event)}</div>`;
       case "pivot":
         return pivotTip(h.o, { sky, stateName });
       case "tie":
@@ -946,68 +744,27 @@ export function renderer(
     panel.classList.add("open");
     panel.querySelector<HTMLElement>(".x")!.onclick = () => closePanel();
   };
-  /** Pin a ledger task, or release it: the rows narrow to the machines it has a session in, or widen back, and show from the top. */
-  function pinLedger(to: typeof lpin) {
-    if (lpin?.flow === to?.flow && lpin?.id === to?.id) return;
-    lpin = to;
-    if (!scene?.top) return;
-    scrollGoal = scrollPos = 0;
-    layout(true);
-  }
   /** Close the panel if one is open; whether one was. */
   function closePanel() {
     pin = null;
     trailPanel = null;
-    pinLedger(null);
     if (!panel.classList.contains("open")) return false;
     panel.classList.remove("open");
     return true;
   }
-  /** A state's name in one machine of the ledger. */
-  const stName = (m: string, s: string) => S?.flows[m]?.machine.states.find((x) => x.id === s)?.name ?? s;
-  const boardTitle = (a: RawTask) => S?.board.agents.find((b) => b.id === a.task)?.title ?? "";
-  /** A click on a ledger task pins its path and lists its sessions and its steps in the panel. */
-  function openLedgerTask(o: LTask) {
-    const sky = S!,
-      all = sessionsOf(sky.flows, o.flow, o.agent);
-    pinLedger({
-      flow: o.flow,
-      id: o.agent.id,
-      task: o.agent.task ?? null,
-      label: rowName(o.agent, o.flow),
-      machines: all.map((b) => b.machine),
-    });
-    const top = scene!.top!,
-      steps = traceSteps(sky.flows, all, top.machine, ensureMled()?.ledgerHas ?? (() => false));
-    const colOf = (m: string) => {
-      const init = sky.flows[m]?.machine.states.find((s) => s.initial)?.id ?? sky.flows[m]?.machine.states[0]?.id;
-      return (
-        (m === top.machine
-          ? scene!.mStates[init ?? ""]?.color
-          : top.rows.find((r) => r.name === m)?.nodes.find((n) => n.id === init)?.color) ?? RAMP[2]
-      );
-    };
-    panel.innerHTML = `<span class="x">✕</span><h2>${esc(rowName(o.agent, o.flow))}</h2><div class="k">${esc(boardTitle(o.agent))}</div>
-      <table>${all.map((b) => `<tr class="mrow"><td><i style="background:${colOf(b.machine)}"></i>${esc(b.machine)}</td><td>${esc(stName(b.machine, b.agent.state))}</td><td style="text-align:right;color:var(--muted)">${hhmm(b.agent.active ?? 0)}</td></tr>`).join("")}</table>
-      <div class="k" style="margin-top:10px">path · ${steps.length} steps, in order</div><table class="trace">${steps.map((s) => `<tr><td>${s.n}</td><td>${s.kind === "entry" ? `<b>${esc(s.b.machine)}</b> <span class="k">entered from ${esc(stName(s.a.machine, s.a.state))}</span>` : `${esc(stName(s.a.machine, s.a.state))} → ${esc(stName(s.b.machine, s.b.state))} <span class="k">${esc(s.b.machine)}</span>`}</td><td>${hhmm(s.at)}</td></tr>`).join("")}</table>`;
-    openPanel();
-  }
-  /** The ledger or machine task whose open panel lists its steps: redrawn when its whole trail lands. */
-  let trailPanel: Hover | null = null;
+  /** The machine task whose open panel lists its steps: redrawn when its whole trail lands. */
+  let trailPanel: Body | null = null;
+  /** The machine and state a machine task is on, as its card and panel head them. */
+  const kickerOf = (o: Body) => taskKicker(o.machine!, o.state, sourceOf(o.machine));
   /** A machine task's newest steps, from the row the sky holds now: its whole trail once read. */
-  const stepRows = (o: MachineTask) =>
-    (S?.flows[o.machine]?.agents.find((a) => a.id === o.id)?.trail ?? o.trail ?? [])
+  const stepRows = (o: Body) =>
+    (S?.flows[o.machine!]?.agents.find((a) => a.id === o.id)?.trail ?? o.trail ?? [])
       .slice(-12)
       .map((t) => `<tr><td>${hhmm(t.at)}</td><td>${esc(t.event)} → ${esc(t.state)}</td></tr>`)
       .join("");
-  function redrawTrail(h: Hover) {
-    if (h.kind === "mtask") {
-      const table = panel.querySelector(".steps");
-      if (table) table.innerHTML = stepRows(h.o);
-    } else if (h.kind === "ltask") {
-      const agent = S!.flows[h.o.flow]?.agents.find((a) => a.id === h.o.agent.id);
-      if (agent) openLedgerTask({ flow: h.o.flow, agent });
-    }
+  function redrawTrail(o: Body) {
+    const table = panel.querySelector(".steps");
+    if (table) table.innerHTML = stepRows(o);
   }
   /** Each click's turn: rows that land after another click opened the panel on something else is dropped. */
   let detailTurn = 0;
@@ -1021,34 +778,21 @@ export function renderer(
   function click(fx: number, fy: number) {
     const h = hover,
       sky = S;
-    const rail = scene?.top ? railHit(fx - view.x, fy) : null;
-    if (rail) return railClick(rail);
-    if (h?.kind === "state" && scene?.top && h.o.machine === scene.top.machine && sky) {
-      const to = firstOpened(sky.flows, scene.top.ranked, h.o.machine, h.o.id);
-      if (to) revealRow(to); // a state of the top scrolls to the first machine it opens, and picks it out
-      return to ? setFocus(to) : undefined;
-    }
     if (!h || !sky) return void closePanel();
     askTrace(h);
-    // a click anywhere on a row (its name, a state or a DAG star) opens that machine, nested or not
-    if (h.kind === "row") return drill(h.o.name, fx, fy);
-    if (h.kind === "rstate") return drill(scene!.top!.rows.find((r) => r.nodes.includes(h.o))!.name, fx, fy);
     pin = null;
-    trailPanel = h.kind === "ltask" || h.kind === "mtask" ? h : null;
-    if (h.kind === "ltask") return openLedgerTask(h.o);
-    pinLedger(null);
+    trailPanel = h.kind === "mtask" ? h.o : null;
     if (h.kind === "galaxy") {
       const to = opens(sky.tree, path, h.o.id);
       return to ? push(to, fx, fy) : void closePanel();
     }
-    const at = subjectOf(h);
-    if (at && pinnable(at)) pin = at;
+    pin = subjectOf(h);
     if (h.kind === "task") {
       panel.innerHTML = taskPanel(h.o, sky, stateName);
       void showDetail(h.o.id);
     } else if (h.kind === "mtask") {
       const o = h.o;
-      panel.innerHTML = `<span class="x">✕</span><div class="k">${esc(taskKicker(o.machine, o._state || o.state, sourceOf(o.machine)))}</div><h2>${esc(o.id)} — ${esc(o.title)}</h2>
+      panel.innerHTML = `<span class="x">✕</span><div class="k">${esc(kickerOf(o))}</div><h2>${esc(o.id)} — ${esc(o.title)}</h2>
         <table class="steps">${stepRows(o)}</table>`;
     } else return;
     // the hop table sits under the facts, above the board link
@@ -1061,7 +805,7 @@ export function renderer(
 
   // ---- drawing ----
   /** The value `key` shows on this level, eased from the one it showed when a snapshot changes it: the Board's places, sky and sizes and a
-   *  state's sun take it as the level is laid out (`layout`), so their tasks, paths and neighbours move with them; a machine's states draw at it. */
+   *  state's sun take it as the level is laid out (`layout`), so their tasks, paths and neighbours move with them. */
   const sized = (key: string, r: number) => grown.of(`${pathKey(path)}|${key}`, r, performance.now());
   const sourceOf = (flow: string | null | undefined) =>
     flow ? (S?.flows[flow]?.machine.source ?? undefined) : undefined;
@@ -1108,7 +852,7 @@ export function renderer(
     const copyDc: DrawCtx = Object.create(dc, { cx: { value: into } });
     boardDraw(copyDc, drawing(copyDc), boardIO).drawStill();
   };
-  const { drawTrace, drawSource } = traceDraw(dc, pen, {
+  const drawTrace = traceDraw(dc, pen, {
     get S() {
       return S;
     },
@@ -1134,71 +878,13 @@ export function renderer(
       return H;
     },
     level,
-    pinnable,
     runFor,
-    sourceOf,
   });
-  // ---- the machine ledger's scroll, the footer that loads older machines, and the 24 h strip along the bottom ----
-  let railHover: Rail | null = null,
-    railMoving = false;
-  /** What the rail is under (x, y) of the ledger: the back-to-newest chip or the thumb. */
-  function railHit(x: number, y: number): Rail | null {
-    if (!scene?.top) return null;
-    const led = ensureMled();
-    if (!led) return null;
-    const r = led.railBox,
-      within = (b: { x0: number; y0: number; x1: number; y1: number } | null) =>
-        !!b && x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
-    if (within(r.chip)) return { kind: "chip" };
-    if (led.thumb && Math.abs(x - r.thumbX) < 8 && y > r.laneTop + led.thumb.y0 && y < r.laneTop + led.thumb.y1)
-      return { kind: "thumb" };
-    return null;
-  }
-  /** Move the scroll's goal by an input; false for a key that does not scroll. */
-  function scrollBy(input: ScrollInput): boolean {
-    const top = scene?.top;
-    if (!top) return false;
-    const to = inputGoal(
-      input,
-      scrollGoal,
-      { h: top.laneBottom - top.laneTop, fs: ledgerSizes(prefs().scale).fs },
-      top.max,
-    );
-    if (to === null) return false;
-    scrollGoal = to;
-    return true;
-  }
-  /** Scroll the machine's row to the middle of the lane. */
-  function revealRow(name: string) {
-    const top = scene!.top!,
-      i = top.rows.findIndex((r) => r.name === name);
-    if (i >= 0)
-      scrollGoal = revealGoal(
-        top.rows,
-        i,
-        { h: top.laneBottom - top.laneTop, fs: ledgerSizes(prefs().scale).fs },
-        top.max,
-      );
-    loop.wake();
-  }
-  function railClick(r: Rail) {
-    if (r.kind === "chip") scrollGoal = 0;
-    loop.wake();
-  }
-  /** One frame of the scroll: ease to the goal. */
-  function scrollStep() {
-    const d = scrollGoal - scrollPos;
-    scrollPos = Math.abs(d) < 0.5 ? scrollGoal : scrollPos + d * 0.3;
-    railMoving = scrollPos !== scrollGoal;
-  }
-  let rowsHeld = false;
-  const overRows = () => !!(mouse && scene?.top && mouse.oy > scene.top.laneTop && mouse.oy < scene.top.laneBottom);
   function drawScene(k: number, x: number, y: number) {
     const dpr = devicePixelRatio || 1;
     cx.setTransform(k * dpr, 0, 0, k * dpr, x * dpr, y * dpr);
     K = k;
     ZS = Math.max(1, k / fit.k);
-    if (scene!.top) return void ensureMled()?.drawTop();
     if (level().kind === "board")
       still.draw([k, x, y, dpr, cv.width, cv.height, ...boardDrawing.stillKey()], paintStill);
     else boardDrawing.drawStill();
@@ -1208,10 +894,6 @@ export function renderer(
     boardDrawing.drawSun();
     boardDrawing.drawTasks();
     boardDrawing.drawLenses();
-    boardDrawing.drawMachineEdges(scene!.mEdges);
-    boardDrawing.drawStates(scene!.mStates, true);
-    drawSource();
-    boardDrawing.drawMachineTasks();
     drawTrace();
   }
   /** The night sky's gradient is the canvas element's own background (style.css), sized once per canvas size: shading it into the canvas each frame cost more than the rest of a fly-to's draws, and the theme's colors reach it through their variables. */
@@ -1230,14 +912,6 @@ export function renderer(
     const resized = laidScale !== prefs().scale;
     if (resized) grown = sizes(); // a level holds room for text of the page's size: a new one is taken at once, with nothing eased from the old
     if (scene && (resized || grown.growing())) layout(true); // a state easing to a new size moves its neighbours, paths and the fit with it, frame by frame
-    if (scene?.top && (overRows() || !!lpin) !== rowsHeld) {
-      rowsHeld = !rowsHeld;
-      layout(true); // the order holds from the row the pointer entered, or while a path is pinned, and is released to the newest-first order after
-    }
-    if (scene?.top) {
-      scrollStep();
-      railHover = mouse && !trans ? railHit(mouse.ox - view.x, mouse.oy) : null;
-    }
     if (anim) anim(now);
     if (scene) update(clock);
     if (mouse && scene) setHover(hit((mouse.ox - view.x) / view.k, (mouse.oy - view.y) / view.k), mouse.cx, mouse.cy);
@@ -1290,7 +964,6 @@ export function renderer(
     }
     if (scene && !trans && shown < 2 && ++shown === 1 && onDrawn) {
       onDrawn();
-      extrasCancel ??= prefetchBoardExtras();
       const afterPaint = () => {
         void loadHudViews().then(() => {
           if (!stopped) publish();
@@ -1310,11 +983,11 @@ export function renderer(
     dags: S!.dags,
     flying: !!anim,
     transitioning: !!trans,
-    onLine: hover?.kind === "bedge" || hover?.kind === "medge",
+    onLine: hover?.kind === "bedge",
     lens: !!scene?.lens && scene.tasks.some((t) => Object.values(t.lensStates ?? {}).includes("running")),
   });
   /** Eased by the frame itself, whatever the DAGs do. */
-  const easing = () => shown === 1 || grown.growing() || !!mled?.sliding || railMoving || gliding || SIM;
+  const easing = () => shown === 1 || grown.growing() || gliding || SIM;
   /** Something still needs the next frame: a move or DAG run in flight, a fly-to, a level transition, or a body easing to a new size. */
   const busy = () => !away && !!S && (animating(motion()) || easing());
   /** A running DAG is all that moves, so its frames wait `RUN_MS` instead of redrawing at the display's rate. */
@@ -1379,12 +1052,7 @@ export function renderer(
           ...Object.values(sc.galaxies).map((g) => at(g.id, g)),
           ...sc.tasks.filter((t) => !t.gone).map((t) => at(t.id, t, "panel")),
         ]
-      : [
-          ...(sc.top ? (ensureMled()?.tasks ?? []).map((t) => at(t.o.agent.id, t, "panel")) : []),
-          ...(l.kind === "machine"
-            ? sc.machineTasks.filter((t) => t._x !== undefined).map((t) => at(t.id, { x: t._x!, y: t._y! }, "panel"))
-            : []),
-        ];
+      : [];
     const states = board
       ? Object.values(sc.galaxies).map((g) => ({
           id: g.id,
@@ -1450,8 +1118,6 @@ export function renderer(
     },
     stop() {
       stopped = true;
-      extrasCancel?.();
-      extrasCancel = null;
       publishLater.cancel();
       loop.stop();
       stream?.close();

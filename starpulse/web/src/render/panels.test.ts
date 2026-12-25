@@ -23,7 +23,6 @@ const sky = (tasks: RawTask[]) =>
         machine: {
           states: [{ id: "in_progress", name: "In Progress", initial: true, final: false }],
           transitions: [],
-          ledger: {},
         },
       },
     ],

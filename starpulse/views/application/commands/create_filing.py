@@ -1,5 +1,5 @@
-"""Creates made by the store's writer: each spec as the record the writer checks, judges and stores, and its answer read
-back as the task's key or the create's refusal."""
+"""Creates made on a board: each spec as the record the Board crate checks, judges and stores, and its answer read back
+as the task's key or the create's refusal."""
 
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -23,7 +23,6 @@ from starpulse.contracts.refusals import Refusal
 from starpulse.views.application.commands.guard import Who, not_held
 
 if TYPE_CHECKING:
-    from starpulse.board import NativeBoard
     from starpulse.board.adapters.native_filing import Filing
 
 #: What a refusal names a task that has no key yet.
@@ -68,7 +67,7 @@ def _record(one: Filed, filing: Filing, feed: BoardFeed) -> dict[str, Any]:
 
 
 def _refusal(one: Filed, answer: dict[str, Any], feed: BoardFeed) -> Refusal:
-    """The refusal the writer's `answer` names."""
+    """The refusal the Board crate's `answer` names."""
     match answer.pop("refused"):
         case "open_twin":
             return OpenTwin(**answer).refused()
@@ -99,29 +98,25 @@ def _refusal(one: Filed, answer: dict[str, Any], feed: BoardFeed) -> Refusal:
         case "rules":
             return SkillConflict(**answer).refused()
         case code:
-            raise ValueError(f"the writer refused a create for a reason this release does not know: {code}")
+            raise ValueError(f"a create was refused for a reason this release does not know: {code}")
 
 
 class Answered(NamedTuple):
-    """The task the writer filed, or answered an earlier create of (`again`), and why each task its `blocks` names that
-    the rules refused to make wait was not."""
+    """The task filed, or answered for an earlier create of it (`again`), and why each task its `blocks` names that the
+    rules refused to make wait was not."""
 
     task: str
     again: bool
     unblocked: dict[str, str]
 
 
-def file_by_writer(
-    specs: Sequence[Filed], board: NativeBoard, feed: BoardFeed, since: float, *, all_or_none: bool = False
-) -> list[Answered | Refusal] | None:
-    """Have the writer file `specs`, and make each task their `blocks` name wait, in one transaction: per spec, its
-    answer or its refusal, any refusal of an `all_or_none` write filing none of them. None when this process or no writer
-    makes them, so its caller does."""
-    if (filing := board.filing()) is None:
-        return None
+def file_on_board(
+    specs: Sequence[Filed], filing: Filing, feed: BoardFeed, since: float, *, all_or_none: bool = False
+) -> list[Answered | Refusal]:
+    """File `specs` on the board, and make each task their `blocks` name wait, in one transaction: per spec, its answer
+    or its refusal, any refusal of an `all_or_none` write filing none of them."""
     tasks = [_record(one, filing, feed) for one in specs]
-    if (answers := filing.send(tasks, since, all_or_none=all_or_none)) is None:
-        return None
+    answers = filing.send(tasks, since, all_or_none=all_or_none, lanes=feed.lane_recorder())
     feed.lanes_committed()
     return [
         _refusal(one, answer, feed) if "refused" in answer else Answered(**answer)

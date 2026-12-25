@@ -4,13 +4,20 @@ import { Fragment } from "react";
 import type { BoardState } from "../../render/hud";
 import { levelKey, pathKey, phaseOf, type Path } from "../../render/levels";
 
-/** A level's name: a phase and a skill under it by the name its sun carries, and any other machine by its flow. */
+const ACRONYMS = ["ci", "cr", "qa", "ui"];
+/** A machine's flow as a name: `review-fix` is Review Fix, `qa` is QA. */
+const titled = (flow: string) =>
+  flow
+    .replace(/[^-]+/g, (w) => (ACRONYMS.includes(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)))
+    .replace(/-/g, " ");
+
+/** A level's name: a phase and a skill under it by the name its sun carries, and any other machine by its flow's. */
 const name = (path: Path, i: number, states: BoardState[], names: Record<string, string>) => {
   const l = path[i];
   if (l.kind === "board") return "Board";
   if (l.kind === "state") return states.find((s) => s.id === l.id)?.name ?? l.id;
   const key = levelKey(l);
-  return (phaseOf(path.slice(0, i + 1)) && names[key]) || key;
+  return (phaseOf(path.slice(0, i + 1)) && names[key]) || titled(key);
 };
 
 /** One entry per drilled level: its name and the path down to it. */

@@ -7,13 +7,13 @@ refuses every write."""
 import contextlib
 import json
 import time
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.model import lane_writes
@@ -34,7 +34,7 @@ from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED, settled
 from starpulse.contracts.writer import writer
 from starpulse.event_log import held as held_reads
-from starpulse.event_log.pinned import connected, writing
+from starpulse.event_log.pinned import writing
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
 from starpulse.event_log.readmodel.fold import Row
@@ -167,13 +167,8 @@ class Refused(Exception):
     """A write whose Events its Task's History could not take: nothing is written."""
 
 
-@dataclass(frozen=True)
-class _Write:
-    history: TaskHistory
-    task: str
-
-
-_write: ContextVar[_Write | None] = ContextVar("task_write", default=None)
+#: The task of the recorded write under way.
+_write: ContextVar[str | None] = ContextVar("task_write", default=None)
 
 
 def _comment_by_writer(engine: Engine, task: str, texts: Sequence[str], actor: str) -> bool | None:
@@ -185,14 +180,6 @@ def _comment_by_writer(engine: Engine, task: str, texts: Sequence[str], actor: s
         return None
     write = CommentTask(task=task, texts=list(texts), actor=actor, by=writer(), depth=str(chain_depth() or ""))
     return client.send(engine.url.database, write)
-
-
-def created(task: str, record: Record, actor: str) -> None:
-    """Start the History of the new task `task` as `record`, by `actor`; nothing outside a recorded write. Raises
-    `StaleVersion` when the History moved after it was read, and `Refused` when it cannot take the Event."""
-    if (write := _write.get()) is None:
-        return
-    write.history.append(task, actor, [], created=record, head=0)
 
 
 class TaskHistory:
@@ -215,27 +202,16 @@ class TaskHistory:
         fields of the row it writes, with its Events."""
         self._store, self._engine, self._writer = EventStore(engine), engine, RowWriter(drawn)
 
-    def filed_again(self, title: str, created_by: str, *, since: float, besides: Collection[str] = ()) -> str | None:
-        """`rows.filed_again`, read in this thread's open write; None before the History is attached."""
-        if self._engine is None:
-            return None
-        with connected(self._engine) as db:
-            return rows.filed_again(db, created_by, title, since, besides)
-
-    def open_twin(self, title: str, description: str) -> tuple[str, str] | None:
-        """The key and lane of the open task holding this `title` and `description`, or None, as before any history is
-        attached."""
-        if self._engine is None:
-            return None
-        with connected(self._engine) as db:
-            return rows.open_twin(db, title, description)
+    def restate_phase(self, db: Connection, key: str) -> None:
+        """Set the card fields of the task `key` from the machine rows it holds, in `db`'s transaction."""
+        self._writer.restate(db, key)
 
     def recorded(self, write: Callable[..., Written]) -> Callable[..., Written]:
         """`write` (a verb taking a task id first) as a write of that task's History: a write whose append fails or loses
         its swap is not ok, and the task's own edit carries the requests it was made for."""
 
         def run(task: str, *args: Any, **kwargs: Any) -> Written:
-            token = _write.set(_Write(self, task))
+            token = _write.set(task)
             try:
                 return write(task, *args, **kwargs)
             except Refused as refused:
@@ -408,18 +384,9 @@ class TaskHistory:
             row, seq = rows.load_at(db, task, with_comments=False) if head else (None, 0)
             self._writer.write(db, appended, row, seq)
 
-    def append(
-        self,
-        task: str,
-        actor: str,
-        events: list[Event],
-        *,
-        created: Record | None = None,
-        head: int | None = None,
-        lane: str = "",
-    ) -> None:
-        """Append `events` to `task`'s History at the head read; a created task's `TaskCreated` of `created` at none. A
-        `head` the History has moved past raises `StaleVersion`. A write that creates the task, or archives it into `lane`, records that lane as a move does.
+    def append(self, task: str, actor: str, events: list[Event], *, head: int | None = None, lane: str = "") -> None:
+        """Append `events` to `task`'s History at the head read. A `head` the History has moved past raises
+        `StaleVersion`. A write that archives the task into `lane` records that lane as a move does.
 
         The row, its criteria and card fields are saved in the transaction that appends, from the row read
         and the Events appended, so a read finds them at once. Inside a feed's `lane_writes.recording`, a move's lane row is written in the same transaction, so
@@ -434,29 +401,18 @@ class TaskHistory:
                 held = standing[1] if standing else 0
                 if head is not None and held != head:
                     raise StaleVersion(f"{task} moved from {head} to {held}")
-                row, seq, kind = None, 0, ""
-                if created is not None:
-                    if held:
-                        raise Refused(f"{task} already has a History")
-                    batch: list[Event] = [("TaskCreated", seed(created, 0.0))]
-                    kind = str(created.get("type") or "")
-                elif not held:
+                if not held:
                     raise Refused(f"{task} has no History, so it takes no write")
-                else:
-                    row, seq = rows.load_at(db, task)
-                    assert row is not None
-                    kind = row["type"]
-                    batch = events
-                if not batch:
+                row, seq = rows.load_at(db, task)
+                assert row is not None
+                if not events:
                     return
-                moved = next((str(payload["to"]) for name, payload in batch if name == "Transitioned"), None)
-                if moved is None and created is not None:
-                    moved = str(created.get("status") or "") or None
-                elif moved is None and lane and any(name == "Archived" for name, _ in batch):
+                moved = next((str(payload["to"]) for name, payload in events if name == "Transitioned"), None)
+                if moved is None and lane and any(name == "Archived" for name, _ in events):
                     moved = lane
-                new = [self._new(name, payload, actor) for name, payload in batch]
+                new = [self._new(name, payload, actor) for name, payload in events]
                 at = time.time()
-                record = None if moved is None or recorder is None else recorder(task, moved, at, kind)
+                record = None if moved is None or recorder is None else recorder(task, moved, at, row["type"])
                 appended = store.append(KIND, task, held, new, at=at, connection=db, fold=False, standing=standing)
                 self._writer.write(db, appended, row, seq)
                 if record is not None:
@@ -477,7 +433,7 @@ class TaskHistory:
         judged_as = {"audit": True, "leaving": True} if edit.get("archived") else {}
         # the request the write is made for is its task's, and a task leaving the board takes none
         made_for = _write.get()
-        own = made_for is not None and task.casefold() == made_for.task.casefold() and not edit.get("archived")
+        own = made_for is not None and task.casefold() == made_for.casefold() and not edit.get("archived")
         return EditTask(
             board={**board(), **judged_as},
             task=task,

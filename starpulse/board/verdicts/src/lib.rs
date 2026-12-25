@@ -1,6 +1,8 @@
 //! The Board's write rules for Python's lane verdicts. Documents cross as JSON text, the form the writer is sent, and
 //! what a rule reads beyond them is asked of the caller's `board`: this module opens no store.
 
+mod store;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -10,10 +12,15 @@ use pyo3::prelude::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+use starpulse_board::create::CreateTasks;
 use starpulse_board::edit::EditTask;
+use starpulse_board::event_log::FilingLog;
 use starpulse_board::guard::{self, Config, Task};
 use starpulse_board::rules::Board;
 use starpulse_board::{ask_rules, criteria, entry, readable};
+use starpulse_engine::Stop;
+
+use crate::store::{Caller, carried, stopped};
 
 fn parsed<T: DeserializeOwned>(text: &str) -> PyResult<T> {
     serde_json::from_str(text).map_err(|error| PyValueError::new_err(error.to_string()))
@@ -200,6 +207,54 @@ fn made_edit(write: &str, record: &str, held: &str) -> PyResult<String> {
     spelled(&made.map_err(PyValueError::new_err)?)
 }
 
+/// The event code of a create made in this process: the caller's `restate_phase` and `lane`, which write on the
+/// connection the create runs on.
+struct Told<'a, 'py> {
+    restate_phase: &'a Bound<'py, PyAny>,
+    lane: &'a Bound<'py, PyAny>,
+}
+
+impl<'py> FilingLog<Caller<'_, 'py>> for Told<'_, 'py> {
+    fn restate_phase(&mut self, _db: &Caller<'_, 'py>, key: &str) -> Result<(), Stop> {
+        self.restate_phase.call1((key,)).map_err(carried)?;
+        Ok(())
+    }
+
+    fn lane(
+        &mut self,
+        _db: &Caller<'_, 'py>,
+        (event_id, task, status): (&str, &str, &str),
+        at: f64,
+        actor: &str,
+        entry: Option<&Map<String, Value>>,
+    ) -> Result<(), Stop> {
+        let entry = entry.map(|entry| Value::Object(entry.clone()).to_string());
+        self.lane
+            .call1((event_id, task, status, at, actor, entry))
+            .map_err(carried)?;
+        Ok(())
+    }
+}
+
+/// The writer's `create_tasks` record `write` filed on the caller's `connection`, inside its transaction, under its
+/// board's `rules`: the answer of each task, as JSON.
+#[pyfunction]
+fn create_tasks(
+    connection: &Bound<'_, PyAny>,
+    rules: &Bound<'_, Rules>,
+    write: &str,
+    restate_phase: &Bound<'_, PyAny>,
+    lane: &Bound<'_, PyAny>,
+) -> PyResult<String> {
+    let write: CreateTasks = parsed(write)?;
+    let mut log = Told {
+        restate_phase,
+        lane,
+    };
+    let filed = write.file(&Caller(connection), &mut log, &rules.get().0, None);
+    spelled(&filed.map_err(stopped)?)
+}
+
 #[pyfunction]
 fn default_cell(task: &str, matrix: &str) -> PyResult<String> {
     spelled(&entry::default_cell(&parsed(task)?, &parsed(matrix)?))
@@ -270,6 +325,7 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
     for function in [
         wrap_pyfunction!(entered, module)?,
         wrap_pyfunction!(made_edit, module)?,
+        wrap_pyfunction!(create_tasks, module)?,
         wrap_pyfunction!(default_cell, module)?,
         wrap_pyfunction!(frozen_refusal, module)?,
         wrap_pyfunction!(written, module)?,

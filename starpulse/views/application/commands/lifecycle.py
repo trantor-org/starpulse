@@ -3,7 +3,6 @@
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model import start_criteria
@@ -17,7 +16,6 @@ from starpulse.contracts.api.dto.errors import (
     Archived,
     AskNotWithdrawn,
     AskRepeated,
-    BlockCycle,
     CriterionChecked,
     CriterionWaitLane,
     InvalidAsk,
@@ -28,7 +26,6 @@ from starpulse.contracts.api.dto.errors import (
     NoCriterion,
     NoParkLane,
     NoRecord,
-    NotBlockable,
     NotParkable,
     Refusal,
     SelfWait,
@@ -169,57 +166,6 @@ def dependency_refusal(feed: BoardFeed, names: Iterable[str]) -> Refusal | None:
     if unknown := [name for name in dict.fromkeys(names) if not any(feed.locate(name)[1:3])]:
         return UnknownDependency(tasks=unknown).refused()
     return None
-
-
-def blocks_refusal(feed: BoardFeed, blocks: list[str], dependencies: list[str]) -> Refusal | None:
-    """Why a new task depending on `dependencies` cannot block the tasks `blocks` names, or None.
-
-    Each must be open in Ready or a lane a park on a task takes, and none may be a task the new one reaches through its
-    dependencies, so the create refuses before writing anything."""
-    roles = feed.roles
-    lanes = (roles.ready, roles.waiting, roles.working, roles.review, roles.attention)
-    for name in dict.fromkeys(blocks):
-        if refused := _closed(feed, name, "there is nothing left to block"):
-            return refused
-        if (agent := held_task(feed, name) or {}).get("state") not in lanes:
-            return NotBlockable(task=name, state=agent["state"]).refused()
-        for dependency in dependencies:
-            if route := _route_to(feed, dependency, name):
-                return BlockCycle(on=name, chain=["the new task", *route, "the new task"]).refused()
-    return None
-
-
-def block_tasks(
-    feed: BoardFeed,
-    task: str,
-    blocks: list[str],
-    who: Who,
-    read: Callable[[str], Mapping[str, Any] | None],
-    edit: Callable[..., Written],
-) -> dict[str, str]:
-    """Add `task` to the dependencies of each task `blocks` names, after the ones it has: the error of each write the
-    board refused, by task.
-
-    Each gets the write `park --until-task` makes, so the task actor moves it to Waiting."""
-    column = feed.roles.waiting or ""
-    unblocked = {}
-
-    def plan(name: str, current: dict[str, Any]) -> dict[str, Any]:
-        state = (held_task(feed, name) or {}).get("state")
-        return (
-            _past_milestone(feed, name, current, state)
-            | {"dependencies": list(dict.fromkeys([*current["dependencies"], task]))}
-            | _waiting_on_task(current, blocked=state == feed.roles.waiting)
-        )
-
-    for name in dict.fromkeys(blocks):
-        if task in (read(name) or {}).get("dependencies", ()):
-            continue  # a create sent again: the task waits on it already, so it takes no second write or comment
-        try:
-            _lifecycle_edit(feed, name, column, who, f"{task} blocks this task", read, edit, partial(plan, name))
-        except Refusal as refused:
-            unblocked[name] = refused.model.error
-    return unblocked
 
 
 def _open_criterion(feed: BoardFeed, need: str) -> None:

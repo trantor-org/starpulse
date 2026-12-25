@@ -13,20 +13,29 @@ const inProgress: Path = [...BOARD, { kind: "state", id: "in_progress" }];
 const machine: Path = [...inProgress, { kind: "machine", flow: "authoring-skills" }];
 
 describe("the levels a breadcrumb lists", () => {
-  it("names the Board, the state by its display name and the machine by its flow, each with the path down to it", () => {
+  it("names the Board, the state and the machine by their display names, each with the path down to it", () => {
     expect(crumbs(machine, states)).toEqual([
       { label: "Board", path: BOARD },
       { label: "In Progress", path: inProgress },
-      { label: "authoring-skills", path: machine },
+      { label: "Authoring Skills", path: machine },
     ]);
+  });
+
+  it.each([
+    ["qa", "QA"],
+    ["ci", "CI"],
+    ["review-fix", "Review Fix"],
+    ["cr-triage", "CR Triage"],
+  ])("names the machine %s %s", (flow, label) => {
+    expect(crumbs([...inProgress, { kind: "machine", flow }], states).at(-1)!.label).toBe(label);
   });
 });
 
 describe("a machine several Board states open", () => {
   it("is listed under the state it was opened from", () => {
     const under = (state: string): Path => [...BOARD, { kind: "state", id: state }, { kind: "machine", flow: "ci" }];
-    expect(crumbs(under("review"), states).map((c) => c.label)).toEqual(["Board", "Review", "ci"]);
-    expect(crumbs(under("in_progress"), states).map((c) => c.label)).toEqual(["Board", "In Progress", "ci"]);
+    expect(crumbs(under("review"), states).map((c) => c.label)).toEqual(["Board", "Review", "CI"]);
+    expect(crumbs(under("in_progress"), states).map((c) => c.label)).toEqual(["Board", "In Progress", "CI"]);
   });
 });
 
@@ -55,7 +64,7 @@ describe("the canvas breadcrumb", () => {
     expect([...nav.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Board", "In Progress"]);
     const here = nav.querySelectorAll("[aria-current]");
     expect(here).toHaveLength(1);
-    expect(here[0].textContent).toBe("authoring-skills");
+    expect(here[0].textContent).toBe("Authoring Skills");
     expect(here[0].getAttribute("aria-current")).toBe("location");
     expect(here[0].tagName).not.toBe("BUTTON");
     expect([...nav.querySelectorAll(".sep")].map((s) => s.textContent)).toEqual(["›", "›"]);

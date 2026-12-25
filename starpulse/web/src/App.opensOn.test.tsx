@@ -59,6 +59,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("a switch to the Star Map", () => {
+  it("keeps the machine the map named in the address while the switch settled", async () => {
+    await openApp("/?view=admin");
+
+    act(() => host.querySelector<HTMLButtonElement>('#nav button[title="Star Map"]')!.click());
+    history.replaceState(null, "", "/?view=admin&open=qa"); // the map names the machine it opened
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 300))));
+
+    expect(new URLSearchParams(location.search).get("open")).toBe("qa");
+    expect(new URLSearchParams(location.search).get("view")).not.toBe("admin");
+  });
+});
+
 describe("the view a bare address opens on", () => {
   it("moves to the Kanban when the server's Opens on names it", async () => {
     await openApp("/");

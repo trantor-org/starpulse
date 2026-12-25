@@ -202,7 +202,7 @@ describe("the In Progress level", () => {
     return { r, hud };
   }
 
-  it("opens as a level, never the machine ledger, and asks the stream for its model", async () => {
+  it("opens as a level, and asks the stream for its model", async () => {
     const { r, hud } = await open(snap("ready", "in_progress:build"));
     r.go(IN_PROGRESS);
     expect(hud.get().path).toEqual(IN_PROGRESS);
@@ -333,7 +333,7 @@ describe("the In Progress level", () => {
       expect(hud.get().path).toEqual(AUDIT);
       expect(push.wantSuns).toHaveBeenCalledWith("doc-audit");
       expect(dots()).toEqual([["TASK-1", "reading", true]]);
-      expect(location.search).not.toContain("open=");
+      expect(location.search).toBe("?open=doc-audit"); // which opens this screen again
       r.stop();
     });
 

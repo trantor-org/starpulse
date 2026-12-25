@@ -5,6 +5,7 @@ import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
 import { boardRoles } from "./palette";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
+import { taskIdPattern } from "../api/taskPrefix";
 import type {
   BoardLevel,
   Cue,
@@ -41,10 +42,6 @@ export interface Launch {
   skill: string;
   machine: string | null;
 }
-export interface ChildLink {
-  machine: string;
-  when: string;
-}
 export interface Sky {
   now: number;
   flows: Record<string, FlowSnapshot>;
@@ -77,8 +74,6 @@ export interface Sky {
   tree: Tree;
   /** The lifecycle machines each Board state opens into; the first is the state's own. */
   subs: Record<string, string[]>;
-  /** The machine that opens under a machine's state, and when it runs. */
-  child: Record<string, Record<string, ChildLink>>;
   /** Each Backlog task's latest session on a lifecycle machine: the machine it is in and the state that machine left it in. */
   latest: Record<string, { flow: string; state: string; at: number }>;
   /** Each Board task's step: the deepest phase machine declared under its Board state that it holds a session in, and that machine's state, as the rows held place it; none for a task only a machine no link opens (the harness) has placed. */
@@ -93,8 +88,8 @@ export interface Sky {
   milestoneDone: Record<string, number>;
   /** How many tasks were archived since local midnight: archived tasks leave the board, so the final state's day count reads this, not a dot. */
   archivedToday: number;
-  /** Each machine's rows counted by the server; absent until a search asks. */
-  totals?: Record<string, number>;
+  /** Each machine's runs of no Board task, counted by the server; absent until a search asks. */
+  runTotals?: Record<string, number>;
   /** The day's arrivals on each starting and terminal Board state: tasks created, or settled there, since local midnight. */
   today: Record<string, RawTask[]>;
   /** The server was still reading its board, so this sky's Board is partial. */
@@ -103,7 +98,7 @@ export interface Sky {
   keeps?: BoardKeeps;
 }
 
-const EMPTY: FlowSnapshot = { name: "board", machine: { states: [], transitions: [], ledger: {} }, agents: [] };
+const EMPTY: FlowSnapshot = { name: "board", machine: { states: [], transitions: [] }, agents: [] };
 
 /** A machine's task with what the Board knows of it (title, model, effort, labels, dependencies, pull requests) laid over the machine's own place for it. */
 const joined = (a: RawTask, board: Map<string, RawTask>): RawTask => {
@@ -138,11 +133,66 @@ export function hosted(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string,
   return agents.filter((a) => state.get(a.task ?? a.id) === host);
 }
 
-/** How many rows sit on `flow` under the Board state `host`, as `hosted` keeps them. A level that shows every row of the
- * machine counts the server's total: the page holds only the open Tasks' rows until a ledger reads the rest. */
-export function countOn(sky: Pick<Sky, "flows" | "board" | "tree" | "totals">, flow: string, host?: string): number {
-  const rows = hosted(sky, flow, host);
-  return rows === sky.flows[flow]?.agents ? (sky.totals?.[flow] ?? rows.length) : rows.length;
+/** Whether each row is a run of no Board task (an alert, a deploy): a row names a run by its own id, never by a task key. */
+const runIn = () => {
+  const key = new RegExp(`^${taskIdPattern().source}`);
+  return (a: RawTask) => !key.test(a.task ?? a.id);
+};
+
+/** The rows a machine's level draws: `hosted` less each whose Board task sits in another state than `host` or has left the Board. A run stays. */
+export function onMachine(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string, host?: string): RawTask[] {
+  const state = boardStates(sky.board),
+    isRun = runIn();
+  return hosted(sky, flow, host).filter((a) => {
+    const at = state.get(a.task ?? a.id);
+    return at === undefined ? isRun(a) : host === undefined || at === host;
+  });
+}
+
+export const storedOf = (a: RawTask) => (a.stored ?? {}) as { phase?: string | null; substate?: string | null };
+export const initialOf = (sky: Pick<Sky, "flows">, machine: string) =>
+  sky.flows[machine]?.machine.states.find((s) => s.initial)?.id;
+
+/** The phase a working task is in, an unknown or missing one the machine's first. */
+export function phaseAt(sky: Pick<Sky, "flows" | "tree" | "roles">, a: RawTask): string | undefined {
+  const flow = sky.tree.subs[sky.roles.working ?? ""]?.[0] ?? "",
+    { phase } = storedOf(a);
+  return phase && sky.flows[flow]?.machine.states.some((s) => s.id === phase && !s.final)
+    ? phase
+    : initialOf(sky, flow);
+}
+
+/** The tasks in the Board's working state. */
+export const working = (sky: Sky): RawTask[] =>
+  sky.board.agents.filter((a) => a.state === sky.roles.working && !stale(sky, a));
+
+/**
+ * The tasks a machine's screen draws. The In Progress machine draws every working task, a phase with skills the working tasks in it, and any other machine the In Progress one links the
+ * working tasks that run it, in `phase` when its screen is under one; every other machine draws its own rows, as `onMachine` keeps them.
+ */
+export function drawnOn(sky: Sky, flow: string, host?: string, phase?: string): RawTask[] {
+  const { skills, linked, subs } = sky.tree;
+  if (flow === subs[sky.roles.working ?? ""]?.[0]) return working(sky);
+  if (skills?.[flow]) return working(sky).filter((a) => phaseAt(sky, a) === flow);
+  if (linked?.includes(flow))
+    return working(sky).filter((a) => a.skill?.name === flow && (!phase || phaseAt(sky, a) === phase));
+  return onMachine(sky, flow, host);
+}
+
+/**
+ * How many tasks the screen that search opens for `flow` draws; a skill's is under the first phase that has it. The page holds
+ * a machine's runs only once its screen has read them, so until then the server's count of them stands in.
+ */
+export function countOn(sky: Sky, flow: string, host?: string): number {
+  const { skills = {}, linked, subs } = sky.tree,
+    phase = Object.keys(skills).find((p) => skills[p].includes(flow)),
+    drawn = drawnOn(sky, flow, host, phase);
+  const drawsRuns =
+    flow !== subs[sky.roles.working ?? ""]?.[0] &&
+    !linked?.includes(flow) &&
+    hosted(sky, flow, host) === sky.flows[flow]?.agents;
+  if (!drawsRuns) return drawn.length;
+  return drawn.length + Math.max(0, (sky.runTotals?.[flow] ?? 0) - drawn.filter(runIn()).length);
 }
 
 /** Each Board task's state by id, built once per Board. */
@@ -252,8 +302,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
   boardRoles(snap.roles ?? {}, board.machine.states);
   // the writers the Star Map draws on a Board path are the ones that are no DAG; a DAG's own are on the DAGs view
   const actors = new Set([...(board.machine.dagActors ?? []), ...snap.dags.map((d) => d.name)]);
-  const child: Sky["child"] = {},
-    latest: Sky["latest"] = {},
+  const latest: Sky["latest"] = {},
     steps: Sky["steps"] = {},
     active: Record<string, number> = {};
   // a Review task never moves on ci, so its card reads the ci machine only where a link opens it under Review
@@ -277,8 +326,6 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
       at = root && descend(flows, a.id, root);
     if (at) steps[a.id] = { flow: at.machine, state: at.row.state, at: at.row.active ?? 0 };
   }
-  for (const [parent, kids] of Object.entries(t.children))
-    for (const c of kids) (child[parent] ??= {})[c.state] = { machine: c.machine, when: c.when && `while ${c.when}` };
   return {
     now: snap.now,
     flows,
@@ -306,7 +353,6 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     sessions: snap.sessions,
     tree: t,
     subs: t.subs,
-    child,
     latest,
     steps,
     pulls: snap.pulls ?? {},
@@ -314,7 +360,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     lanePaths: snap.lanePaths,
     milestoneDone: snap.milestone_done ?? {},
     archivedToday: snap.archived_today ?? 0,
-    totals: snap.row_totals,
+    runTotals: snap.run_totals,
     today: arrivals(board, snap.settled, since),
     reading: !!snap.reading,
   };

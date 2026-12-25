@@ -655,22 +655,26 @@ class ReadModel:
         place = cast("tuple[str, str]", tuple(json.loads(last))) if (remaining or 0) > size else None
         return page, total, place
 
-    def row_counts(self, drawn: Collection[str], done: str, since: float) -> list[tuple[str, str, int]]:
-        """How many of the rows `machine_arrays` keeps from `since` sit in each state of each machine `drawn`, as (machine,
-        state, count) in order."""
-        found: Counter[tuple[str, str]] = Counter(
-            (name, agent["state"])
+    def row_counts(self, drawn: Collection[str], done: str, since: float) -> list[tuple[str, str, int, int]]:
+        """How many of the rows `machine_arrays` keeps from `since` sit in each state of each machine `drawn`, and how many
+        of those are runs of no Task, as (machine, state, count, runs) in order."""
+        held = [
+            (name, agent["state"], agent["id"])
             for name, agent in self._latest_rows(None, since, done or None, since, None)
             if name in drawn
-        )
+        ]
+        found = Counter((name, state) for name, state, _ in held)
         params = hot_sql.done_params(done) | {
             "since": stored(since),
             "drawn": json.dumps([name for name in drawn if name not in latest.MACHINES]),
         }
         with self._reading() as db:
-            for name, state, count in db.exec_driver_sql(hot_sql.WINDOW_COUNTS, params).all():
+            of_tasks = task_uuid.uuids(db, {id_ for _, _, id_ in held})
+            runs = Counter((name, state) for name, state, id_ in held if id_ not in of_tasks)
+            for name, state, count, of_none in db.exec_driver_sql(hot_sql.WINDOW_COUNTS, params).all():
                 found[name, state] += count
-        return [(name, state, count) for (name, state), count in sorted(found.items())]
+                runs[name, state] += of_none
+        return [(*place, count, runs[place]) for place, count in sorted(found.items())]
 
     def _placed(
         self,

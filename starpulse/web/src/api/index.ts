@@ -1,6 +1,5 @@
 // The wire types are generated (types.gen.ts) and the page's own models are in pageModels.ts; this file names what the page derives from them.
 import type {
-  LedgerPlace,
   FlowSnapshot as WireFlow,
   RawTask as WireAgent,
   Snapshot as WireSnapshot,
@@ -8,16 +7,7 @@ import type {
   Worked,
 } from "./types.gen";
 import type { JobBodyV1, SessionV1, TiedJobV1 as TiedJob } from "./types.gen";
-import type {
-  GraphMachine as WireMachine,
-  BoardLevel,
-  ProgressModel,
-  ReviewLevel,
-  JobsModel,
-  KanbanModel,
-  OutlineRow,
-  Suns,
-} from "./pageModels";
+import type { BoardLevel, ProgressModel, ReviewLevel, JobsModel, KanbanModel, OutlineRow, Suns } from "./pageModels";
 
 export * from "./types.gen";
 export * from "./pageModels";
@@ -67,11 +57,8 @@ export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & {
   timeBudget?: number | null;
   phaseOnly?: boolean;
 };
-/** A machine as the page holds it: its record's `geometry.ledger`, where each state sits on the machine screen, rides with it. */
-type Ledgered = { ledger: Record<string, LedgerPlace> };
-export type GraphMachine = WireMachine & Ledgered;
 /** A flow as the page holds it: its agents' trails decoded, its `names` the table they were interned in. */
-export type FlowSnapshot = With<With<WireFlow, "agents", RawTask[]>, "machine", WireFlow["machine"] & Ledgered>;
+export type FlowSnapshot = With<WireFlow, "agents", RawTask[]>;
 /** The sky as the page draws it; `jobsRead` is false while the page has not asked for the jobs, so an empty list of them is not yet an answer. */
 export type Snapshot = With<With<WireSnapshot, "flows", FlowSnapshot[]>, "dags", Dag[]> & {
   jobsRead?: boolean;
@@ -84,6 +71,6 @@ export type Snapshot = With<With<WireSnapshot, "flows", FlowSnapshot[]>, "dags",
   sessions?: SessionV1[] | null;
   lanePaths?: Record<string, NonNullable<RawTask["trail"]>>;
   tied?: TiedJob[];
-  /** Each machine's rows counted by the server, done Tasks' and runs' among them; absent until a search asks. */
-  row_totals?: Record<string, number>;
+  /** Each machine's runs of no Task, counted by the server; absent until a search asks. */
+  run_totals?: Record<string, number>;
 };

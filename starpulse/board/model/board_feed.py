@@ -240,6 +240,6 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         since = None if open_only else self.done_since()
         return self._read_model.rows_page(drawn, done, only, after, size, since)
 
-    def row_counts(self, drawn: Sequence[str]) -> list[tuple[str, str, int]]:
+    def row_counts(self, drawn: Sequence[str]) -> list[tuple[str, str, int, int]]:
         """`ReadModel.row_counts` of the machines `drawn`, over the rows `machine_array` keeps."""
         return self._read_model.row_counts(drawn, self._roles.done or "", self.done_since())

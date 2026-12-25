@@ -41,6 +41,10 @@ class RowWriter:
         saved = [folded["id"] for folded, _ in held.values() if folded is not None and self.restates(row, folded)]
         card_fields.restate_phase(db, saved, self._drawn, self._roles)
 
+    def restate(self, db: Connection, key: str) -> None:
+        """Set the card fields of the Task `key` from the machine rows it holds."""
+        card_fields.restate_phase(db, [key], self._drawn, self._roles)
+
     def restates(self, before: Row | None, after: Row) -> bool:
         """Whether a Task folded from `before` (None: new) to `after` has a phase to set or clear: it is in the working
         lane, or was."""

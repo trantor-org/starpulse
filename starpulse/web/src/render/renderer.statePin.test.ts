@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 // A state with no lifecycle machine opens as a small sun: a task pinned there is traced by the lane change its sky holds, along the paths the level draws.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { held } from "../tests/ledgerOf";
 import type { Snapshot } from "../api";
 import { laidOut } from "../tests/sceneFixtures";
 import { HudStore } from "./hud";
@@ -20,7 +19,7 @@ vi.mock("./fonts", () => ({ loadFonts: () => Promise.resolve(), loadLateFonts: (
 const NOW = 1_700_000_000;
 const STATES = ["ready", "in_progress", "review", "done"];
 // review both enters Done and takes a reopened task back, as the real Board's neighbours do
-const machine = held({
+const machine = {
   states: STATES.map((id, i) => ({ id, name: id, initial: i === 0, final: id === "done" })),
   transitions: [
     "ready>in_progress",
@@ -32,7 +31,7 @@ const machine = held({
   ]
     .map((t) => t.split(">"))
     .map(([source, target]) => ({ source, target, event: `${source}_${target}` })),
-});
+};
 const snap = laidOut({
   graphs: ["board"],
   flows: [{ name: "board", agents: [], machine }],

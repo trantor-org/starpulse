@@ -1,31 +1,34 @@
 import { describe, expect, it } from "vitest";
 import {
   BOARD,
+  drawnFlow,
   hostOf,
+  openName,
   opens,
   pathKey,
   pathTo,
+  phaseOf,
   startPath,
   taskKicker,
   taskTraits,
-  topFlow,
-  topOf,
   tree,
   type Level,
   type Path,
 } from "./levels";
+import { deriveTies } from "../api/ties";
 import { crumbs } from "../features/level/Crumb";
-import { backStep } from "../shared/nav";
-import { held } from "../tests/ledgerOf";
+import { search } from "../features/level/search";
+import { build } from "./scene";
+import { merge, Moves } from "./sky";
+import { backStep, levelParam } from "../shared/nav";
 import type { Machine, Snapshot } from "../api";
 
-const machine = (ids: string[], submachines: Machine["submachines"] = [], source?: string) =>
-  held({
-    ...(source ? { source } : {}),
-    states: ids.map((id, i) => ({ id, name: id.replace(/_/g, " "), initial: i === 0, final: false })),
-    transitions: [],
-    submachines,
-  });
+const machine = (ids: string[], submachines: Machine["submachines"] = [], source?: string): Machine => ({
+  ...(source ? { source } : {}),
+  states: ids.map((id, i) => ({ id, name: id.replace(/_/g, " "), initial: i === 0, final: false })),
+  transitions: [],
+  submachines,
+});
 // The live shape: the Board opens In Progress into the delivery machine, which opens pr_opened into CR triage.
 const SNAP: Snapshot = {
   graphs: ["board", "in-progress", "triaging-cr-reviews", "auditing-docs", "graph-traversal", "runs"],
@@ -179,15 +182,15 @@ describe("one flow under several Board states", () => {
   });
 });
 
-describe("the machine drawn across a level's top", () => {
-  it("is what drilling the Board state that opens the primary machine shows, named by that machine", () => {
-    expect(topOf(T.subs, { kind: "state", id: "in_progress" })).toBe("in-progress");
-  });
-
-  it("is no other Board state, and no machine level under it", () => {
-    expect(topOf(T.subs, { kind: "state", id: "review" })).toBeNull();
-    expect(topOf(T.subs, { kind: "machine", flow: "in-progress" })).toBeNull();
-    expect(topOf(T.subs, { kind: "board" })).toBeNull();
+describe("the machine whose states a level draws", () => {
+  it("is the one a Board state opens first, and a machine level's own", () => {
+    const at: Level[] = [
+      { kind: "state", id: "in_progress" },
+      { kind: "machine", flow: "ci" },
+      { kind: "state", id: "review" },
+      { kind: "board" },
+    ];
+    expect(at.map((l) => drawnFlow(T.subs, l))).toEqual(["in-progress", "ci", null, null]);
   });
 });
 
@@ -199,11 +202,7 @@ describe("machines entered from the top, each a level of its own", () => {
     machine: machine(["a", "b"]),
     parent,
     chain,
-    depth: parent === null ? 0 : chain.length + 1,
-    nested: [],
     ties: [],
-    last: null,
-    stuck: null,
   });
   const deep: Snapshot = {
     graphs: ["board", "in-progress", "audit", "scan", "lint", "runs"],
@@ -239,9 +238,9 @@ describe("machines entered from the top, each a level of its own", () => {
     expect(pathKey(down("audit", "scan", "lint"))).toBe("board/in_progress/audit/scan/lint");
   });
 
-  it("names the machine on top at each level", () => {
-    expect([IN_PROGRESS, down("audit"), down("audit", "scan", "lint"), BOARD].map((p) => topFlow(D.subs, p))).toEqual([
-      "in-progress",
+  it("writes in `open=` the name that opens a level again, and none for a state level or the Board", () => {
+    expect([IN_PROGRESS, down("audit"), down("audit", "scan", "lint"), BOARD].map((p) => openName(D, p))).toEqual([
+      null,
       "audit",
       "lint",
       null,
@@ -253,18 +252,14 @@ describe("machines entered from the top, each a level of its own", () => {
     expect(startPath("/", "", down("lint"), D)).toEqual(BOARD);
   });
 
-  it("opens the level `open=` names over the cached one, and the level a `focus=` row is entered from when only that is named", () => {
-    expect(startPath("/", "", down("audit"), D, { open: "scan" })).toEqual(down("audit", "scan"));
-    expect(startPath("/", "", null, D, { focus: "lint" })).toEqual(down("audit", "scan"));
-    expect(startPath("/", "", null, D, { focus: "audit" })).toEqual(IN_PROGRESS);
-    expect(startPath("/", "", down("audit"), D, { open: "gone" })).toEqual(down("audit"));
-    expect(startPath("/", "", null, D, { open: "in-progress" })).toEqual(IN_PROGRESS);
+  it("opens the level `open=` names over the cached one, and the one a saved `focus=` names when only that is named", () => {
+    expect(startPath("/", "", down("audit"), D, "scan")).toEqual(down("audit", "scan"));
+    expect(startPath("/", "", down("audit"), D, "gone")).toEqual(down("audit"));
+    expect(startPath("/", "", null, D, "in-progress")).toEqual(IN_PROGRESS);
   });
 
   it("reads `open=` on a demo page, whose address is a file under a folder, not a graph name", () => {
-    expect(startPath("/starpulse-demo/pr-1/starpulse.html", "", null, D, { open: "scan" })).toEqual(
-      down("audit", "scan"),
-    );
+    expect(startPath("/starpulse-demo/pr-1/starpulse.html", "", null, D, "scan")).toEqual(down("audit", "scan"));
   });
 });
 
@@ -327,10 +322,12 @@ describe("the screens of a phase's skills and of a skill's steps", () => {
     expect(clicked("in_progress", "build", "doc-audit", "reading")).toEqual(AUDIT);
   });
 
-  it("have a key apart from the ledger of the phase's own machine, which the navigator opens under the same state", () => {
-    const ledger: Path = [...IN_PROGRESS, { kind: "machine", flow: "build" }];
-    expect(pathKey(BUILD)).not.toBe(pathKey(ledger));
-    expect(pathKey(AUDIT)).not.toBe(pathKey([...ledger, { kind: "machine", flow: "doc-audit" }]));
+  it("hold a machine entered from a skill under the skill's own screen", () => {
+    const nested = { ...P, chains: { ...P.chains, scan: ["doc-audit"], lint: ["doc-audit", "scan"] } },
+      SCAN: Path = [...AUDIT, { kind: "machine", flow: "scan" }];
+    expect(pathTo(nested, "scan")).toEqual(SCAN);
+    expect(pathTo(nested, "lint")).toEqual([...SCAN, { kind: "machine", flow: "lint" }]);
+    expect(startPath("/", "", SCAN, nested)).toEqual(SCAN);
   });
 
   it("are named in the trail, each name the way back to its own screen", () => {
@@ -343,9 +340,9 @@ describe("the screens of a phase's skills and of a skill's steps", () => {
   });
 
   it("step back one screen at a time on Escape and right-click, once no panel is open and no zoom is held", () => {
-    const back = (path: Path) => backStep({ panel: false, focus: null, scrolled: false, depth: path.length });
+    const back = (path: Path) => backStep({ panel: false, zoomed: false, depth: path.length });
     expect([AUDIT, BUILD, IN_PROGRESS, BOARD].map(back)).toEqual(["up", "up", "up", null]);
-    expect(backStep({ panel: true, focus: null, scrolled: false, depth: AUDIT.length })).toBe("panel");
+    expect(backStep({ panel: true, zoomed: false, depth: AUDIT.length })).toBe("panel");
   });
 
   it("reopen on a reload, and fall back to the Board once the skill is gone or the path skips a screen", () => {
@@ -354,6 +351,117 @@ describe("the screens of a phase's skills and of a skill's steps", () => {
     expect(startPath("/", "", [...BUILD, { kind: "machine", flow: "retired" }], P)).toEqual(BOARD);
     expect(startPath("/", "", [...BOARD, { kind: "phase", id: "build" }], P)).toEqual(BOARD);
     expect(startPath("/", "", [...IN_PROGRESS, { kind: "phase", id: "qa" }], P)).toEqual(BOARD);
+  });
+});
+
+describe("every way into a machine", () => {
+  const link = (state: string, name: string, exits = {}) => ({ state, machine: name, exits, parent: "", when: "" });
+  const flows = [
+    ["board", ["ready", "in_progress"], [link("in_progress", "in-progress", { recorded: "REVIEW" })]],
+    [
+      "in-progress",
+      ["build", "qa", "deliver"],
+      [
+        link("build", "build", { done: "QA" }),
+        link("build", "doc-audit"),
+        link("qa", "qa", { done: "OUT" }),
+        link("deliver", "deliver", { ready: "OUT" }),
+        link("deliver", "cr-triage"),
+      ],
+    ],
+    ["build", ["discovery"], [link("discovery", "ui-design")]],
+    ["qa", ["code", "done"], []],
+    ["deliver", ["pr_opened"], []],
+    ["ui-design", ["start"], []],
+    ["doc-audit", ["start", "reading"], []],
+    ["cr-triage", ["start"], []],
+    ["ci", ["opened", "running"], []],
+  ].map(([name, ids, links]) => ({ name, agents: [], machine: machine(ids as string[], links as never) }));
+  const ties = deriveTies(flows as never);
+  const screen = (ids: string[]) => [
+    {
+      lines: 1,
+      shape: 16 / 9,
+      width: 1000,
+      height: 560,
+      zoom: 1,
+      states: ids.map((id, i) => ({
+        id,
+        x: 100 + 200 * i,
+        y: 200,
+        r: 40,
+        R: 90,
+        lines: [{ text: id, size: 13, y: 0, sub: false }],
+      })),
+      paths: [],
+    },
+  ];
+  const S = merge({
+    graphs: flows.map((f) => f.name),
+    flows: flows.map((f) => (f.name === "board" ? f : { ...f, ...ties[f.name as string] })),
+    roles: { working: "in_progress" },
+    dags: [],
+    settled: {},
+    error: null,
+    now: 0,
+    progress: { layout: screen(["build", "qa", "deliver"]).map((lv) => ({ ...lv, edges: [] })), lenses: [], tasks: [] },
+    suns: {
+      skills: {
+        build: screen(["no-skill", "ui-design", "doc-audit"]),
+        deliver: screen(["no-skill", "cr-triage"]),
+      },
+      steps: Object.fromEntries(flows.map((f) => [f.name, screen(f.machine.states.map((q) => q.id))])),
+    },
+  } as unknown as Snapshot);
+  /** The suns the last level of `path` draws. */
+  const suns = (path: Path) =>
+    Object.keys(
+      build({ S, moves: new Moves(), W: 1600, H: 900, T: 0, host: hostOf(path), phase: phaseOf(path) }, path.at(-1)!)
+        .galaxies,
+    );
+  const ways: [string, (name: string) => Path][] = [
+    [
+      "search",
+      (name) => {
+        const hit = search(name, { tree: S.tree, states: [], counts: {}, cards: [] }).find((h) => h.label === name)!;
+        return hit.target.kind === "machine" ? hit.target.path : BOARD;
+      },
+    ],
+    ["/flow/<name>", (name) => startPath(`/flow/${name}`, "", null, S.tree)],
+    ["#sec-<name>", (name) => startPath("/", `#sec-${name}`, null, S.tree)],
+    ["?open=", (name) => startPath("/", "", null, S.tree, levelParam(`?open=${name}`))],
+    ["?focus=", (name) => startPath("/", "", null, S.tree, levelParam(`?focus=${name}`))],
+    ["the last shown screen", (name) => startPath("/", "", pathTo(S.tree, name), S.tree)],
+  ];
+  const UNDER: Path = [...BOARD, { kind: "state", id: "in_progress" }];
+
+  it.each(ways)("opens %s as the machine's suns", (_, open) => {
+    const drawn = Object.fromEntries(
+      flows.filter((f) => f.name !== "board").map((f) => [f.name, suns(open(f.name as string))]),
+    );
+    expect(drawn).toEqual({
+      "in-progress": ["build", "qa", "deliver"],
+      build: ["no-skill", "ui-design", "doc-audit"],
+      deliver: ["no-skill", "cr-triage"],
+      qa: ["code", "done"],
+      "ui-design": ["start"],
+      "doc-audit": ["start", "reading"],
+      "cr-triage": ["start"],
+      ci: ["opened", "running"],
+    });
+  });
+
+  it.each(ways)("opens %s of build and deliver, and of a skill, on the screens their suns open", (_, open) => {
+    const BUILD: Path = [...UNDER, { kind: "phase", id: "build" }];
+    expect(open("build")).toEqual(BUILD);
+    expect(open("deliver")).toEqual([...UNDER, { kind: "phase", id: "deliver" }]);
+    expect(open("ui-design")).toEqual([...BUILD, { kind: "machine", flow: "ui-design" }]);
+    expect(open("qa")).toEqual([...UNDER, { kind: "machine", flow: "qa" }]);
+  });
+
+  it("falls back to the Board for a saved path of a retired screen", () => {
+    const old = [...UNDER, { kind: "machine", flow: "build" }, { kind: "machine", flow: "ui-design" }] as Path;
+    expect(startPath("/", "", old, S.tree)).toEqual(BOARD);
   });
 });
 
