@@ -27,6 +27,13 @@ def ask_refusal(ask: Mapping[str, Any], task: Mapping[str, Any]) -> tuple[str, s
     return _starpulse_board.ask_refusal(json.dumps(ask, default=str), _sent(dict(task)))
 
 
+def made_edit(write: str, record: Mapping[str, Any], held: Mapping[str, Any]) -> dict[str, Any]:
+    """The crate's edit `write` (the writer's `edit_task` record) makes on a task's `record` and `held` state: the
+    `events` it appends, and the task `earlier`, `after` and `typed` as the rules judge it. A change the task does not
+    take raises ValueError."""
+    return json.loads(_starpulse_board.made_edit(write, _sent(dict(record)), _sent(dict(held))))
+
+
 def compiled_guards(guards: Sequence[Mapping[str, Any]]) -> _starpulse_board.Rules:
     """The crate's rules for `guards` tables (`{on, require, reason, skill, unless_actor}`), a ValueError for one it
     cannot read."""
@@ -125,10 +132,6 @@ class Judge:
             "matrix": self.matrix,
             "warn_actors": sorted(self.warn_actors),
         } | {name: True for name, on in (("audit", audit), ("leaving", leaving)) if on}
-
-    def has_waiting(self, state: str | None) -> bool:
-        """Whether `state` is the waiting lane; a board with none has no task in it."""
-        return self.waiting is not None and state == self.waiting
 
     def entered(
         self, front: Mapping[str, Any], earlier: Mapping[str, Any] | None, criteria: Sequence[str] | None = None

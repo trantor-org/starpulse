@@ -1,7 +1,7 @@
 //! A stored task's field edit or lane move, built from the change alone: the writer reads the task once, makes the
 //! change, runs the entry effects, judges the board's rules over the store as it stands and saves the columns,
 //! criteria, dependencies and comments that differ. A task that moved past `head` is refused, for the caller to read
-//! again. A move into or out of the final lane is the caller's to make.
+//! again. A process no writer serves, and a dry run, make the same edit on the task they read (`EditTask::preview`).
 
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, Transaction};
@@ -38,7 +38,7 @@ const CHECKLISTS: [(&str, &str, &str); 2] = [
     ("dod", "definitionOfDone", "Definition of Done"),
 ];
 /// Each record field an edit sets as it is, with the column that holds it.
-const COLUMNS: [(&str, &str); 28] = [
+const COLUMNS: [(&str, &str); 29] = [
     ("title", "title"),
     ("type", "type"),
     ("priority", "priority"),
@@ -67,11 +67,13 @@ const COLUMNS: [(&str, &str); 28] = [
     ("startCriteria", "start_criteria"),
     ("ask", "ask"),
     ("stuck", "stuck"),
+    ("actorMemory", "actor_memory"),
 ];
 /// The fields held as dependency rows, no column of the task.
-const DEPENDENCY_ROWS: [(&str, &str); 2] = [
+const DEPENDENCY_ROWS: [(&str, &str); 3] = [
     ("dependencies", "dependencies"),
     ("dependencyNeeds", "dependency_needs"),
+    ("dependencyKinds", "dependency_kinds"),
 ];
 
 #[derive(Deserialize)]
@@ -112,6 +114,9 @@ pub struct EditTask {
     review: Option<String>,
     #[serde(default)]
     answer: Option<Map<String, Value>>,
+    /// What met each Acceptance Criterion it numbers, which is checked with it.
+    #[serde(default)]
+    met: Map<String, Value>,
     #[serde(default)]
     withdraw_ask: bool,
     #[serde(default)]
@@ -127,6 +132,9 @@ pub struct EditTask {
     /// The lane an edit may leave the waiting lane for and keep its ask.
     #[serde(default)]
     attention: Option<String>,
+    /// Whether the edit is the reopen verb's, whose reason the comment cap does not bind.
+    #[serde(default)]
+    reopens: bool,
     /// Whether the edit is the move verb's: its move is from the lane the History holds, not the one it is spelled as,
     /// and leaving the waiting lane keeps the ask and stuck mark, which any other edit drops as moot.
     #[serde(default)]
@@ -145,7 +153,8 @@ pub struct EditTask {
 }
 
 /// What the store holds of the task beyond the record the rules read.
-#[derive(Clone)]
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
 struct Held {
     uuid: String,
     state: String,
@@ -294,17 +303,21 @@ impl EditTask {
         let record = board::drawn(db, &self.board, &self.task)?.ok_or_else(gone)?;
         let held = held(db, uuid)?;
         let made = self.made(&record, &held).map_err(refused)?;
-        // an archive is judged by its comment alone, and a retire, complete or return to the lane left by no rule
-        let warnings = if self.archived.is_some() && self.ruleless {
-            Vec::new()
-        } else {
+        let warnings = if self.judged_by_rules() {
             self.judge(db, cache, &record, &made.record)?
+        } else {
+            Vec::new()
         };
         let (version, declared) = self.save(db, &held, &made)?;
         if self.phase {
             log.restate_phase(db, &self.task)?;
         }
         Ok(json!({ "version": version, "warnings": warnings, "declared": declared }))
+    }
+
+    /// An archive is judged by its comment alone, and a retire, complete or return to the lane left by no rule.
+    fn judged_by_rules(&self) -> bool {
+        self.archived.is_none() || !self.ruleless
     }
 
     /// The warnings of the board's rules on the edit, or why they refuse it.
@@ -315,19 +328,44 @@ impl EditTask {
         before: &Map<String, Value>,
         after: &Map<String, Value>,
     ) -> Result<Vec<String>, Stop> {
+        let (earlier, drawn) = Self::tasks(before, after);
+        judged(
+            db,
+            cache,
+            (&self.board, self.ruleless),
+            (Some(&earlier), drawn),
+            (&typed(after), &self.actor),
+        )
+    }
+
+    /// The task before and after the edit, as the board's rules read them.
+    fn tasks(before: &Map<String, Value>, after: &Map<String, Value>) -> (Task, Task) {
         let drawn = |record: &Map<String, Value>| Task {
             front: front_of(record),
             body: body_of(record),
         };
         let mut earlier = drawn(before);
         earlier.front.extend(typed(before));
-        judged(
-            db,
-            cache,
-            (&self.board, self.ruleless),
-            (Some(&earlier), drawn(after)),
-            (&typed(after), &self.actor),
-        )
+        (earlier, drawn(after))
+    }
+
+    /// The edit made on the `record` and `held` state its caller read, storing and judging nothing: the events it
+    /// appends, and the task before and after as the board's rules judge it.
+    ///
+    /// # Errors
+    ///
+    /// Why the task does not take the change.
+    pub fn preview(&self, record: &Map<String, Value>, held: Value) -> Result<Value, String> {
+        let held: Held = serde_json::from_value(held).map_err(|error| error.to_string())?;
+        let made = self.made(record, &held)?;
+        let (earlier, after) = Self::tasks(record, &made.record);
+        Ok(json!({
+            "events": made.events,
+            "judged": self.judged_by_rules(),
+            "earlier": { "front": earlier.front, "body": earlier.body },
+            "after": { "front": after.front, "body": after.body },
+            "typed": typed(&made.record),
+        }))
     }
 
     /// The edit made on `record`, or why it is refused.
@@ -360,6 +398,7 @@ impl EditTask {
             let changes = json!({ "changes": made.fields });
             made.events.push(("FieldsEdited".to_owned(), changes));
         }
+        self.set_freeze(record, &mut made);
         self.come_back(held, &mut made);
         self.set_lane(record, held, &mut made);
         self.set_checklists(held, &mut made)?;
@@ -386,6 +425,25 @@ impl EditTask {
         self.leave_board(held, &mut made);
         made.events.extend(self.events.iter().cloned());
         Ok(made)
+    }
+
+    /// A `TaskUnfrozen` of the freeze the edit lifts and a `TaskFrozen` of the one it sets.
+    fn set_freeze(&self, record: &Map<String, Value>, made: &mut Made) {
+        let Some(sent) = self.changes.get("frozen") else {
+            return;
+        };
+        let held = |value: Option<&Value>| value.filter(|value| truthy(value)).cloned();
+        let (was, now) = (held(record.get("frozen")), held(Some(sent)));
+        if was == now {
+            return;
+        }
+        let stored = now.clone().unwrap_or(Value::Null);
+        made.record.insert("frozen".to_owned(), stored.clone());
+        made.columns.insert("frozen".to_owned(), stored);
+        made.events
+            .extend(was.map(|freeze| ("TaskUnfrozen".to_owned(), freeze)));
+        made.events
+            .extend(now.map(|freeze| ("TaskFrozen".to_owned(), freeze)));
     }
 
     /// An archived task comes off the archive: by a restore, out of the final lane into the one it left, or by a move
@@ -612,9 +670,14 @@ impl EditTask {
                 .filter(|held| held["kind"] == kind)
                 .cloned()
                 .collect();
-            let Some(sent) = self.changes.get(field).and_then(Value::as_array) else {
-                saved.extend(old.iter().map(|held| (held.clone(), held["n"].as_i64())));
-                continue;
+            let met = kind == "ac" && !self.met.is_empty();
+            let sent = match self.changes.get(field).and_then(Value::as_array) {
+                Some(sent) => sent,
+                None if met => &old,
+                None => {
+                    saved.extend(old.iter().map(|held| (held.clone(), held["n"].as_i64())));
+                    continue;
+                }
             };
             listed = true;
             let number = |item: &Value| item["n"].as_i64();
@@ -628,7 +691,10 @@ impl EditTask {
             if kind == "dod" && sent.iter().any(|item| !proof_of(item).is_empty()) {
                 return Err("only an Acceptance Criterion names a proof".to_owned());
             }
-            let (new, given) = rows_of(kind, sent, &old);
+            let (mut new, given) = rows_of(kind, sent, &old);
+            if kind == "ac" {
+                self.evidence(&old, &mut new, &given);
+            }
             // an added criterion's event names no proof, so one with a proof relists
             let grown = new.len() >= old.len()
                 && new
@@ -645,8 +711,11 @@ impl EditTask {
             if grown {
                 for (was, item) in old.iter().zip(&new) {
                     if was["checked"] != item["checked"] {
-                        let payload =
+                        let mut payload =
                             json!({ "kind": kind, "n": item["n"], "checked": item["checked"] });
+                        if truthy(&item["evidence"]) {
+                            payload["evidence"] = item["evidence"].clone();
+                        }
                         events.push(("CriterionChecked".to_owned(), payload));
                     }
                 }
@@ -674,7 +743,6 @@ impl EditTask {
             let rows: Vec<Value> = saved
                 .into_iter()
                 .map(|(mut item, was)| {
-                    item["evidence"] = json!("");
                     item["was"] = json!(was);
                     item
                 })
@@ -702,6 +770,28 @@ impl EditTask {
             made.events.extend(events);
         }
         Ok(())
+    }
+
+    /// What met an Acceptance Criterion stays with it while it is checked and reads and is proven as before, and `met`
+    /// checks each it numbers, holding what met it.
+    fn evidence(&self, old: &[Value], new: &mut [Value], given: &[i64]) {
+        for item in new {
+            let Some(n) = item["n"].as_i64() else {
+                continue;
+            };
+            let was = old.iter().find(|was| was["n"] == n && !given.contains(&n));
+            if let Some(was) = was
+                && item["checked"] == true
+                && item["text"] == was["text"]
+                && proof_of(item) == proof_of(was)
+            {
+                item["evidence"] = was["evidence"].clone();
+            }
+            if let Some(met) = self.met.get(&n.to_string()) {
+                item["checked"] = json!(true);
+                item["evidence"] = json!(to_text(met));
+            }
+        }
     }
 
     /// Refuse a criterion a session adds to a Review task without declaring it a pushback.
@@ -755,7 +845,7 @@ impl EditTask {
             .filter_map(|held| held.as_str().map(str::to_owned))
             .collect();
         for comment in &self.comments {
-            if self.archived.is_none() && comment.chars().count() > COMMENT_CAP {
+            if self.archived.is_none() && !self.reopens && comment.chars().count() > COMMENT_CAP {
                 return Err(format!(
                     "a comment holds at most {COMMENT_CAP} characters: write the detail to a file and link its path in the comment"
                 ));
@@ -815,7 +905,12 @@ impl EditTask {
                     columns.push(("milestone_id", id.map_or(Sql::Null, Sql::Text)));
                 }
                 name if DOCUMENTS.contains(&name) => {
-                    columns.push((name, Sql::Text(document(&made.fields, name))));
+                    let row = if made.fields.contains_key(name) {
+                        &made.fields
+                    } else {
+                        &made.columns
+                    };
+                    columns.push((name, Sql::Text(document(row, name))));
                 }
                 name => columns.push((
                     name,

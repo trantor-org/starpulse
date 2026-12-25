@@ -7,24 +7,18 @@ refuses every write."""
 import contextlib
 import json
 import time
-from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from contextvars import ContextVar
-from copy import deepcopy
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
-from typing import Any, cast
-from uuid import uuid4
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from starpulse.board.adapters.native_record import numbered
 from starpulse.board.model import lane_writes
 from starpulse.board.model.acceptance import evidence_of, proof_of
 from starpulse.board.model.cells import keyed
-from starpulse.board.model.markdown import ARCHIVED_PREFIX
 from starpulse.board.model.writes import (
     OPERATOR,
     TASK_ACTOR,
@@ -33,7 +27,6 @@ from starpulse.board.model.writes import (
     chain_depth,
     lane_request,
     moving_event,
-    noted,
     request_settled,
     wait_refusal,
 )
@@ -44,11 +37,13 @@ from starpulse.event_log import held as held_reads
 from starpulse.event_log.pinned import connected, writing
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
-from starpulse.event_log.readmodel.fold import Row, fold_into, note
+from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.write_through import RowWriter
-from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StaleVersion, StoredEvent
-from starpulse.event_log.store.board_tables import TASK_MACHINE
-from starpulse.event_log.store.state_rows import state_index
+from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StaleVersion
+
+if TYPE_CHECKING:
+    from starpulse.event_log.writer.writes import EditTask
+
 
 WRITER = "native-board"
 KIND = "task"
@@ -144,17 +139,6 @@ def seed(record: Record, at: float) -> dict[str, Any]:
     return seed
 
 
-def _replayed(row: Record) -> dict[str, Any]:
-    """The record a replayed `row` draws, in the shape of a task file's record."""
-    record: dict[str, Any] = {key: row[name] for key, name in _OWN.items()}
-    record |= {key: row[name] for key, name in (*routing.ROUTED.items(), ("frozen", "frozen"))}
-    for kind, key in _KINDS.items():
-        record[key] = [item for item in row["criteria"] if item["kind"] == kind]
-    record["assignee"] = row["assignee"]
-    record["comments"] = [{"text": item["text"]} for item in row["comments"]]
-    return record
-
-
 def _column(record: Record, key: str) -> Any:
     value = record.get(key)
     if key in _LISTS:
@@ -168,132 +152,6 @@ def _column(record: Record, key: str) -> Any:
     return value if key in ALLOWED else value or ""
 
 
-def _field_changes(before: Record, after: Record) -> dict[str, Any]:
-    return {
-        name: _column(after, key)
-        for key, name in _OWN.items()
-        if key != "status" and _column(before, key) != _column(after, key)
-    }
-
-
-def _routed_changes(before: Record, after: Record) -> dict[str, Any]:
-    was, now = routing.held(before), routing.held(after)
-    return {name: now[name] for name in routing.ROUTED.values() if now[name] != was[name]}
-
-
-def _freeze_events(before: Record, after: Record) -> list[Event]:
-    """A `TaskUnfrozen` of the freeze `after` lifts and a `TaskFrozen` of the one it sets."""
-    was, now = dict(before.get("frozen") or {}), dict(after.get("frozen") or {})
-    if was == now:
-        return []
-    return ([("TaskUnfrozen", was)] if was else []) + ([("TaskFrozen", now)] if now else [])
-
-
-def _continued(old: list[dict[str, Any]], new: list[dict[str, Any]], given: set[int]) -> list[int | None]:
-    """The number each criterion of `new` had in `old`, None for a new one: the one of its number and text, else of its
-    text, else of its number when the writer sent that number (one of `given` it did not)."""
-    free = {held["n"]: held["text"] for held in old}
-    was: list[int | None] = [None] * len(new)
-    for same in (
-        lambda entry, n: n == entry["n"] and free[n] == entry["text"],
-        lambda entry, n: free[n] == entry["text"],
-        lambda entry, n: n == entry["n"] and n not in given,
-    ):
-        for at, entry in enumerate(new):
-            if was[at] is None and (found := next((n for n in free if same(entry, n)), None)) is not None:
-                was[at] = found
-                del free[found]
-    return was
-
-
-def _relisted(before: Record, after: Record) -> list[dict[str, Any]]:
-    """`after`'s criteria as the fold keeps them, each naming the number it had in `before`."""
-    old, new = _criteria(before), _criteria(after)
-    was = [n for kind, key in _KINDS.items() for n in _continued(old[kind], new[kind], numbered(key))]
-    return [item | {"was": n} for item, n in zip(_fold_criteria(after), was, strict=True)]
-
-
-def _criteria_events(before: Record, after: Record) -> list[Event]:
-    """The criterion Events from `before` to `after`; a criterion changed any other way is one whole-list field edit."""
-    events: list[Event] = []
-    old, new = _criteria(before), _criteria(after)
-    for kind in _KINDS:
-        kept, items = old[kind], new[kind]
-        # an added criterion's Event names no proof, so one with a proof relists
-        grown = (
-            len(items) >= len(kept)
-            and not any(map(proof_of, items[len(kept) :]))
-            and all(
-                (a["n"], a["text"], proof_of(a)) == (b["n"], b["text"], proof_of(b))
-                for a, b in zip(kept, items, strict=False)
-            )
-        )
-        contiguous = all(item["n"] == index for index, item in enumerate(items, start=1))
-        if not (grown and contiguous):
-            return [("FieldsEdited", {"changes": {"criteria": _relisted(before, after)}})]
-        for old_item, item in zip(kept, items, strict=False):
-            if bool(old_item.get("checked")) != bool(item.get("checked")):
-                checked = {"kind": kind, "n": item["n"], "checked": bool(item.get("checked"))}
-                events.append(("CriterionChecked", checked | _evidence(item)))
-        for item in items[len(kept) :]:
-            events.append(("CriterionAdded", {"kind": kind, "text": item["text"]}))
-            if item.get("checked"):
-                events.append(("CriterionChecked", {"kind": kind, "n": item["n"], "checked": True}))
-    return events
-
-
-def revises_plan(state: str | None, held: str, plan: str, unstarted: Collection[str]) -> bool:
-    """Whether writing `plan` over `held` on a task in the State `state` changes a plan that work began under (D10).
-
-    The first plan of a started task is no revision, and neither is a plan written while the task is still unstarted."""
-    return bool(held) and plan != held and state not in unstarted
-
-
-def _comment_events(before: Record, after: Record) -> list[Event]:
-    """A `CommentAdded` for each comment of `after` that `before` does not hold, so a note the file holds alone is recorded
-    though the History holds others the file lacks."""
-    held = Counter(item.get("text", "") for item in _comments(before))
-    events: list[Event] = []
-    for item in _comments(after):
-        text = item.get("text", "")
-        if held[text]:
-            held[text] -= 1
-        else:
-            events.append(("CommentAdded", {"text": text}))
-    return events
-
-
-def _events(
-    before: Record, after: Record | None, note: str, key_of: Callable[[object], str | None] = keyed
-) -> list[Event]:
-    """The Events that take `before` to `after`; None is a task that left the board."""
-    if after is None:
-        return ([("CommentAdded", {"text": f"{ARCHIVED_PREFIX} {note}"})] if note else []) + [("Archived", {})]
-    events: list[Event] = []
-    if changes := _field_changes(before, after) | _routed_changes(before, after):
-        events.append(("FieldsEdited", {"changes": changes}))
-    events += _freeze_events(before, after)
-    if before.get("status") != after.get("status"):
-        status = after.get("status")
-        moved = {"from": before.get("status"), "to": status, "state_key": key_of(status) or ""}
-        events.append(("Transitioned", moved | ({"event": event} if (event := moving_event()) else {})))
-    events += _criteria_events(before, after)
-    events += _comment_events(before, after)
-    if (before.get("assignee") or "") != (after.get("assignee") or ""):
-        held = after.get("assignee")
-        events.append(("Claimed", {"assignee": held}) if held else ("Released", {}))
-    return events
-
-
-def _mark_note(events: list[Event]) -> None:
-    """Mark the park note among `events`: the last comment the write adds."""
-    for at in range(len(events) - 1, -1, -1):
-        kind, payload = events[at]
-        if kind == "CommentAdded":
-            events[at] = (kind, payload | {"parkNote": True})
-            return
-
-
 def _request_events() -> list[Event]:
     """The `LaneRequested` of the request the write is made for and the `LaneRequestSettled` of the one it answers."""
     events: list[Event] = []
@@ -305,89 +163,17 @@ def _request_events() -> list[Event]:
     return events
 
 
-def _plan_reason(args: tuple[Any, ...]) -> str:
-    """The reason an edit's changes (its first argument) give for rewriting the plan; blank when it gives none."""
-    changes = args[0] if args else None
-    return str(changes.get("planReason") or "").strip() if isinstance(changes, Mapping) else ""
-
-
-def _fields(events: Sequence[StoredEvent]) -> list[str]:
-    """What the events set: each field a `FieldsEdited` names, and the type of every other event."""
-    names: set[str] = set()
-    for event in events:
-        changes = event.payload.get("changes") if event.type == "FieldsEdited" else None
-        names.update(changes if isinstance(changes, dict) and changes else (event.type,))
-    return sorted(names)
-
-
 class Refused(Exception):
     """A write whose Events its Task's History could not take: nothing is written."""
-
-
-class RuleRefused(Refused):
-    """A write the board's rules refuse, judged as it was committed; `skill` is the one the broken rule, keyed `rule`,
-    names."""
-
-    def __init__(self, message: str, skill: str, rule: str) -> None:
-        super().__init__(message)
-        self.skill, self.rule = skill, rule
-
-
-@dataclass
-class Judgement:
-    """What the board's rules say of the write being committed. `inputs` are what the store's writer judges it from
-    (`earlier` and `after` as `{front, body}`, `typed`, and `ruleless`). `pending` is this process's verdict while it
-    is left to the writer, to be asked for when the writer does not judge the write."""
-
-    inputs: dict[str, Any]
-    pending: Callable[[], Written] | None = None
-    warnings: tuple[str, ...] = ()
-
-    def judge_here(self) -> None:
-        """Ask for a pending verdict, raising `RuleRefused` when it refuses the write."""
-        if (pending := self.pending) is None:
-            return
-        self.pending = None
-        if not (verdict := pending()).ok:
-            raise RuleRefused(verdict.output, verdict.skill, verdict.rule)
-        self.warnings = verdict.warnings
 
 
 @dataclass(frozen=True)
 class _Write:
     history: TaskHistory
-    unstarted: Collection[str] | None
-    reason: str
-    moves: bool
     task: str
 
 
 _write: ContextVar[_Write | None] = ContextVar("task_write", default=None)
-_judging: ContextVar[Judgement | None] = ContextVar("judging", default=None)
-
-
-@contextlib.contextmanager
-def judging(judgement: Judgement) -> Any:
-    """Commit the write inside under the board rules, as `judgement` holds them."""
-    token = _judging.set(judgement)
-    try:
-        yield
-    finally:
-        _judging.reset(token)
-
-
-def edited_by_writer(task: str, row: Row, edit: Mapping[str, Any], enters: str = "") -> Written | None:
-    """`TaskHistory.edit_by_writer` of the recorded write under way; None outside one."""
-    if (write := _write.get()) is None:
-        return None
-    # the request the write is made for is its task's, and a task leaving the board takes none
-    own = task.casefold() == write.task.casefold() and not edit.get("archived")
-    return write.history.edit_by_writer(task, row, edit, _request_events() if own else [], enters)
-
-
-def writer_judges() -> bool:
-    """Whether the write being recorded goes to the store's writer, which judges it under the board rules."""
-    return (write := _write.get()) is not None and write.history.routed()
 
 
 def _comment_by_writer(engine: Engine, task: str, texts: Sequence[str], actor: str) -> bool | None:
@@ -401,64 +187,12 @@ def _comment_by_writer(engine: Engine, task: str, texts: Sequence[str], actor: s
     return client.send(engine.url.database, write)
 
 
-def appended(
-    task: str,
-    after: Record | None,
-    actor: str,
-    *,
-    created: bool = False,
-    note: str = "",
-    rehydrates: bool = False,
-    before: Record | None = None,
-    head: int | None = None,
-    lane: str = "",
-) -> None:
-    """Append the Events that take `task`'s History to `after`, the file about to be rendered (None: the task leaves the
-    board, with `note` as its reason), as `actor`; nothing outside a recorded write.
-
-    `created` makes them the task's first Event, and `rehydrates` leads them with a `Rehydrated` when the task replays archived.
-    `before` is the file the write replaces: the Events are what the write changed in it, so a hand edit the file held
-    already is never imported by a later write; without it they diff the History's replay against `after`.
-    `head` is the History's head `before` was rendered at; a History past it raises `StaleVersion`, so the write is judged and appended against one version.
-    `lane` is the lane an archive (`after` None) puts the task in, which its Events do not name; blank when the board draws none.
-    Raises `StaleVersion` when the History moved after it was read, and `Refused` when it cannot take the Events."""
+def created(task: str, record: Record, actor: str) -> None:
+    """Start the History of the new task `task` as `record`, by `actor`; nothing outside a recorded write. Raises
+    `StaleVersion` when the History moved after it was read, and `Refused` when it cannot take the Event."""
     if (write := _write.get()) is None:
         return
-    history = write.history
-
-    def events(row: Record, revisions: Callable[[], int]) -> list[Event]:
-        if after is None:
-            return [] if row["archived_on"] is not None else _events({}, None, note)
-        base = before if before is not None else _replayed(row)
-        if write.moves and before is not None and task.casefold() == write.task.casefold():
-            base = {
-                **before,
-                "status": _replayed(row)["status"],
-            }  # an explicit move is judged against the History, not a file a hand edit already moved
-        if rehydrates and row["archived"]:  # the task comes back to the lane it was archived from
-            base = {**base, "status": row["previous"]}
-        found = ([("Rehydrated", {})] if rehydrates and row["archived_on"] is not None else []) + _events(
-            base, after, note, history.key_of
-        )
-        if noted(task):
-            _mark_note(found)
-        if write.reason and revises_plan(
-            history.key_of(row["state"]), row["plan"], after.get("plan") or "", write.unstarted or ()
-        ):
-            found.append(("PlanRevised", {"ordinal": revisions() + 1, "reason": write.reason}))
-        if task.casefold() == write.task.casefold():  # last, so a move in the same write is older than its request
-            found += _request_events()
-        return found
-
-    history.append(
-        task,
-        actor,
-        events,
-        created=after if created else None,
-        head=head,
-        comments=after is not None and before is None,
-        lane=lane,
-    )
+    write.history.append(task, actor, [], created=record, head=0)
 
 
 class TaskHistory:
@@ -496,20 +230,12 @@ class TaskHistory:
         with connected(self._engine) as db:
             return rows.open_twin(db, title, description)
 
-    def recorded(
-        self, write: Callable[..., Written], *, unstarted: Collection[str] | None = None, moves: bool = False
-    ) -> Callable[..., Written]:
-        """`write` (a verb taking a task id first) with each change of a file it makes appended to its Task's History first,
-        through `appended`, `archived` and `rehydrated`; a write whose append fails or loses its swap is not ok.
-
-        `unstarted` (an edit's lanes where work has not begun) makes a plan change with a `planReason` in the changes also
-        append a numbered `PlanRevised`. `moves` marks `write` an explicit move to a status, whose `Transitioned` for the moved task compares the
-        History's status, not the file's, so a file a hand edit already moved there still records the move; another
-        task the move edits (an archive's dependents) keeps its file's status as the base."""
+    def recorded(self, write: Callable[..., Written]) -> Callable[..., Written]:
+        """`write` (a verb taking a task id first) as a write of that task's History: a write whose append fails or loses
+        its swap is not ok, and the task's own edit carries the requests it was made for."""
 
         def run(task: str, *args: Any, **kwargs: Any) -> Written:
-            reason = _plan_reason(args) if unstarted is not None else ""
-            token = _write.set(_Write(self, unstarted, reason, moves, task))
+            token = _write.set(_Write(self, task))
             try:
                 return write(task, *args, **kwargs)
             except Refused as refused:
@@ -686,28 +412,22 @@ class TaskHistory:
         self,
         task: str,
         actor: str,
-        events: Callable[[Record, Callable[[], int]], list[Event]],
+        events: list[Event],
         *,
         created: Record | None = None,
         head: int | None = None,
-        comments: bool = True,
         lane: str = "",
     ) -> None:
-        """Append what `events` makes of `task`'s row at the head read, at that head; a created task's `TaskCreated` of
-        `created` at none. `events` takes the row and a count of the plan revisions the History holds, read when asked. A
+        """Append `events` to `task`'s History at the head read; a created task's `TaskCreated` of `created` at none. A
         `head` the History has moved past raises `StaleVersion`. A write that creates the task, or archives it into `lane`, records that lane as a move does.
 
         The row, its criteria and card fields are saved in the transaction that appends, from the row read
-        and the Events appended, so a read finds them at once. The row lists its comments only when `comments`. Inside a feed's `lane_writes.recording`, a move's lane row is written in the same transaction, so
+        and the Events appended, so a read finds them at once. Inside a feed's `lane_writes.recording`, a move's lane row is written in the same transaction, so
         a move it fails to record is refused."""
         store, engine = self._store, self._engine
         if store is None or engine is None:
             return
         try:
-            if created is None and self._by_writer(task, actor, events, head, comments):
-                return
-            if (judgement := _judging.get()) is not None:
-                judgement.judge_here()  # this process writes it, so no writer judges it
             recorder = lane_writes.recorder()
             with writing(engine) as db:  # the head, the row and the append are read and written under one lock
                 standing = rows.head(db, task)  # the store's write reads it no more
@@ -723,10 +443,10 @@ class TaskHistory:
                 elif not held:
                     raise Refused(f"{task} has no History, so it takes no write")
                 else:
-                    row, seq = rows.load_at(db, task, with_comments=comments)
+                    row, seq = rows.load_at(db, task)
                     assert row is not None
                     kind = row["type"]
-                    batch = events(row, lambda: row["plan_revisions"])
+                    batch = events
                 if not batch:
                     return
                 moved = next((str(payload["to"]) for name, payload in batch if name == "Transitioned"), None)
@@ -744,34 +464,41 @@ class TaskHistory:
         except (OSError, SQLAlchemyError, InvalidPayload) as error:
             raise Refused(f"{task}: its History could not be appended to: {error}") from error
 
-    def edit_by_writer(
-        self, task: str, row: Row, edit: Mapping[str, Any], events: list[Event], enters: str = ""
-    ) -> Written | None:
-        """Have the store's writer build and judge the field edit `edit` (an `EditTask`'s own fields) over `row`, beside
-        `events`: its verdict, or None when no writer holds the store. A task past `row` raises `StaleVersion`.
-        `enters` is the status of a lane the task enters that `edit` names no change to, as an archive's."""
-        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
+    def edit_write(self, task: str, row: Row, edit: Mapping[str, Any], enters: str = "") -> EditTask:
+        """The writer's record of the field edit `edit` (an `EditTask`'s own fields) over `row`. `enters` is the status
+        of a lane the task enters that `edit` names no change to, as an archive's."""
         from starpulse.event_log.writer.writes import EditTask  # noqa: PLC0415 -- same
 
-        engine, board = self._engine, self._board
-        if engine is None or board is None or not self.routed():
-            return None
+        board = self._board
+        assert board is not None
         status = enters or edit["changes"].get("status")
         moved = row if status is None else {**row, "state_key": self.key_of(status)}
         # an archive's comment is judged as the task leaving its lane, the task actor's by the rules too
         judged_as = {"audit": True, "leaving": True} if edit.get("archived") else {}
-        write = EditTask(
+        # the request the write is made for is its task's, and a task leaving the board takes none
+        made_for = _write.get()
+        own = made_for is not None and task.casefold() == made_for.task.casefold() and not edit.get("archived")
+        return EditTask(
             board={**board(), **judged_as},
             task=task,
             head=row["version"],
             by=writer(),
             depth=str(chain_depth() or ""),
-            events=events,
+            events=_request_events() if own else [],
             event=moving_event(),
             phase=self._writer.restates(row, moved),
             waits=dict(awaited()),
             **edit,
         )
+
+    def edit_by_writer(self, write: EditTask) -> Written | None:
+        """Have the store's writer build and judge `write`: its verdict, or None when no writer holds the store. A task
+        past the row `write` was drawn over raises `StaleVersion`."""
+        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+        engine, task = self._engine, write.task
+        if engine is None or not self.routed():
+            return None
         try:
             sent = client.send(engine.url.database, write)
         except client.WriteInvalid as refusal:
@@ -779,7 +506,7 @@ class TaskHistory:
                 raise StaleVersion(str(refusal)) from refusal
             if refusal.code == "rule_refused":
                 # marked as this process's verdict marks it: the task actor's, and any archive's
-                lint = (edit["actor"] == TASK_ACTOR or bool(edit.get("archived"))) and bool(refusal.rule)
+                lint = (write.actor == TASK_ACTOR or bool(write.archived)) and bool(refusal.rule)
                 return Written(False, str(refusal), refusal.skill, lint=lint, rule=refusal.rule)
             return Written(False, f"{task}: {refusal}")
         if sent is None:
@@ -789,108 +516,6 @@ class TaskHistory:
         if sent.get("declared"):  # the board machine's held table lacks the state the writer declared for the move
             held_reads.drop(engine)
         return Written(True, f"Updated task {task}", warnings=tuple(sent["warnings"]))
-
-    def _by_writer(
-        self,
-        task: str,
-        actor: str,
-        events: Callable[[Record, Callable[[], int]], list[Event]],
-        head: int | None,
-        comments: bool,
-    ) -> bool:
-        """Have the store's writer save what `events` makes of `task`'s row, composed over the version read, answering
-        whether it did: a process the writer does not hold makes its own. The lane a move enters is recorded by the feed
-        once it is answered."""
-        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
-        from starpulse.event_log.writer.writes import SaveTask  # noqa: PLC0415 -- same
-
-        store, engine, board = self._store, self._engine, self._board
-        if store is None or engine is None or board is None or not self.routed():
-            return False
-        judgement = _judging.get()
-        with connected(engine) as db:  # the fold reads the machine's states on it, and writes nothing
-            if (standing := rows.head(db, task)) is None:
-                raise Refused(f"{task} has no History, so it takes no write")
-            uuid, held = standing
-            if head is not None and held != head:
-                raise StaleVersion(f"{task} moved from {head} to {held}")
-            row, seq = rows.load_at(db, task, with_comments=comments)
-            assert row is not None
-            batch = events(row, lambda: row["plan_revisions"])
-            if not batch:
-                if judgement is not None:
-                    judgement.judge_here()  # nothing is sent, so no writer judges it
-                return True
-            new = [self._new(name, payload, actor) for name, payload in batch]
-            store.check(new)
-            at = time.time()
-            appended = [
-                StoredEvent(
-                    event_id=uuid4().hex,
-                    subject_kind=KIND,
-                    subject_id=uuid,
-                    version=held + n,
-                    type=event.type,
-                    at=at,
-                    actor=event.actor,
-                    writer=event.writer,
-                    definition_hash=event.definition_hash,
-                    causation_id=event.causation_id,
-                    correlation_id=event.correlation_id,
-                    payload=deepcopy(dict(event.payload)),
-                    position=seq + n,
-                    by=writer() if event.by is None else event.by,
-                )
-                for n, event in enumerate(new, 1)
-            ]
-            child_fields = ("criteria", "dependencies", "dependency_kinds", "dependency_needs", "start_criteria")
-            children = deepcopy([row[name] for name in child_fields])
-            folding: dict[str, tuple[Row | None, int]] = {uuid: ({**row, "comments": []}, seq)}
-            fold_into(appended, folding, lambda _: (None, 0), states=state_index(db, TASK_MACHINE))
-        folded = folding[uuid][0]
-        assert folded is not None
-        archived = next((name == "Archived" for name, _ in batch if name in ("Archived", "Rehydrated")), None)
-        judged = judgement.inputs if judgement else {"earlier": None, "after": None, "typed": {}, "ruleless": False}
-        stamp = datetime.fromtimestamp(at, UTC).replace(tzinfo=None).isoformat(" ", "microseconds")
-        write = SaveTask(
-            board=board(),
-            task=task,
-            head=held,
-            actor=actor,
-            by=appended[-1].by,
-            depth=str(chain_depth() or ""),
-            earlier=judged["earlier"],
-            after=judged["after"],
-            typed=judged["typed"],
-            ruleless=judged["ruleless"],
-            row={name: value for name, value in folded.items() if name != "comments"},
-            milestone=folded["milestone"] or "",
-            events=[(event.type, event.payload) for event in appended],
-            fields=_fields(appended),
-            comments=[{**note(event), "at": stamp} for event in appended if event.type == "CommentAdded"],
-            children=[folded[name] for name in child_fields] != children,
-            moved=None if folded["state"] == row["state"] else {"lane": folded["state_key"], "status": folded["state"]},
-            phase=self._writer.restates(row, folded),
-            archived=archived,
-            waits=dict(awaited()),
-        )
-        try:
-            sent = client.send(engine.url.database, write)
-        except client.WriteInvalid as refusal:
-            if refusal.code == "stale_version":
-                raise StaleVersion(str(refusal)) from refusal
-            if refusal.code == "rule_refused" and judgement is not None and judgement.pending:
-                raise RuleRefused(str(refusal), refusal.skill, refusal.rule) from refusal  # worded as that verdict
-            raise Refused(f"{task}: {refusal}") from refusal
-        if sent is None:  # no writer holds the store
-            return False
-        if "refused" in sent:
-            raise wait_refusal(sent)
-        if judgement is not None and judgement.pending:
-            judgement.warnings = tuple(sent["warnings"])
-        if sent.get("declared"):  # the board machine's held table lacks the state the writer declared for the move
-            held_reads.drop(engine)
-        return True
 
     @staticmethod
     def _new(kind: str, payload: dict[str, Any], actor: str) -> NewEvent:
