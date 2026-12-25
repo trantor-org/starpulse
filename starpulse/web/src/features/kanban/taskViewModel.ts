@@ -1,5 +1,5 @@
 // The task view's model: the task's record drawn from its Detail, its own reads of moves, spend and rows, and the Move to menu's keyboard.
-import type { CreateRequest, TaskDetailV1, TaskSummaryV1 } from "../../api/types.gen";
+import type { CreateRequest, NumberedCriterion, TaskDetailV1, TaskSummaryV1 } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import { dependencyOf, waitedKey } from "../../api/stream";
@@ -15,6 +15,12 @@ export interface Item {
   n: number;
   text: string;
   checked: boolean;
+  /** What proves an acceptance criterion; absent from an item the page has yet to save. */
+  proof?: NumberedCriterion["proof"];
+  machine?: string | null;
+  event?: string | null;
+  /** Who or what met or struck it, and when (epoch seconds, as `instants.ts` reads an `at`). */
+  evidence?: { by: string; at: number } | null;
 }
 
 /** One Start Criterion of a task as the board reader evaluates it: `status` is `met`, `unmet`, `error` or `not evaluated`, and `checked` an ISO time. */
@@ -108,6 +114,41 @@ export function newlyChecked(base: TaskRecord, draft: TaskRecord): number[] {
   return draft.acceptanceCriteria.filter((item) => item.checked && !was.get(item.n)).map((item) => item.n);
 }
 
+/** Whether an item's text opens with its one struck span, as the board reads it: `~~text~~`, then any reason. */
+export function struck({ text }: Item): boolean {
+  const [lead, span, ...rest] = text.trim().split("~~");
+  return lead === "" && !!span?.trim() && rest.length === 1;
+}
+
+/** Whether a criterion counts as met. */
+export const resolved = (item: Item): boolean => item.checked || struck(item);
+
+/** A labelled criterion's text and the link it ends with, which is drawn on the line under it. */
+export function linkOf(text: string): { text: string; link: string } {
+  const [, before, link] = /^(.*\S)\s*(\[[^\]]+\]\(https?:[^)\s]+\))$/.exec(text.trim()) ?? [];
+  return link ? { text: before, link } : { text, link: "" };
+}
+
+const STRIKERS: Record<string, string> = { agent: " by the agent", operator: " by operator" };
+
+/** What an event or sign-off criterion waits for, or what met or struck it, in words: never its machine's or event's name. Empty for an open sign-off, whose button says it, and for one resolved with no evidence. */
+export function proofLine(item: Item, now: number): string {
+  const merge = item.machine === "pull-request" && item.event === "PR_MERGED";
+  if (!resolved(item))
+    return item.proof === "event" ? `Waiting for the ${merge ? "pull request to merge" : "event"}` : "";
+  if (!item.evidence) return "";
+  const { by, at } = item.evidence;
+  const age = ago(now - at);
+  const what = struck(item)
+    ? `Struck${STRIKERS[by] ?? ""}`
+    : item.proof === "sign-off"
+      ? "Approved by operator"
+      : merge
+        ? "Pull request merged"
+        : "Event arrived";
+  return `${what} · ${age === "now" ? "just now" : `${age} ago`}`;
+}
+
 export type SaveResult =
   | { ok: true; changed: TaskField[]; record: TaskRecord }
   | { ok: false; missingEvidence: number[]; record: TaskRecord }
@@ -116,13 +157,13 @@ export type SaveResult =
 
 const CHECKLISTS: TaskField[] = ["acceptanceCriteria", "definitionOfDone"];
 
-/** A checklist item added in the editor carries n 0 until the board numbers it; the writer takes an item without a number as new. */
+/** A checklist item added in the editor carries n 0 until the board numbers it; the writer takes an item without a number as new. Its evidence is the board's to keep. */
 const withoutNew = (changes: Partial<TaskRecord>): Partial<TaskRecord> =>
   Object.fromEntries(
     Object.entries(changes).map(([field, value]) => [
       field,
       CHECKLISTS.includes(field as TaskField)
-        ? (value as Item[]).map(({ n, ...rest }) => (n ? { n, ...rest } : rest))
+        ? (value as Item[]).map(({ n, evidence: _evidence, ...rest }) => (n ? { n, ...rest } : rest))
         : value,
     ]),
   );
@@ -233,6 +274,29 @@ export async function postComment(task: string, text: string, fetcher: typeof ap
   } catch {
     return false;
   }
+}
+
+/** Approve a sign-off criterion as the page read it: empty once the board took it, else why it did not. */
+export async function approveCriterion(
+  task: string,
+  { n, text }: Item,
+  fetcher: typeof apiFetch = apiFetch,
+): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetcher(one(KANBAN_READS.task, task), {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ changes: { approve: { n, text } }, actor: PAGE_ACTOR }),
+    });
+  } catch {
+    return "The task writer could not be reached.";
+  }
+  if (response.ok) return "";
+  const { reason, message } = await refusalOf(response);
+  if (reason === "STALE_EDIT")
+    return "Not approved: this criterion changed since you opened the task. Read it again, then approve.";
+  return message ?? `The task writer answered ${response.status}.`;
 }
 
 /** Save one task diff. Validation happens before the sole request, and a refusal returns the caller's draft intact.

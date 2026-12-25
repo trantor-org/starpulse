@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.model import start_criteria, write_steps
-from starpulse.board.model.acceptance import proof_of, proven, resolved, signable, unmet_by
+from starpulse.board.model.acceptance import proof_of, proven, resolved, signable, strikes, unmet_by
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, CLOSE_REQUESTED, close_comment
@@ -185,7 +185,7 @@ _PLAN_REASON = "planReason"
 _ANSWER = "answer"
 #: The edit change that is the operator's approval of a sign-off criterion; it is no record field.
 _APPROVE = "approve"
-#: The edit change the board's writer takes for the criteria an approval met; no request names it.
+#: The edit change the board's writer takes for the criteria an approval met or the edit strikes; no request names it.
 _MET = "met"
 
 
@@ -352,7 +352,7 @@ def _approval(
     held = current.get("acceptanceCriteria") or []
     if (item := signable(held, read)) is None:
         return StaleEdit(opened=task, stale=["acceptanceCriteria"], current={"acceptanceCriteria": held}).refused()
-    if item["checked"]:
+    if resolved(item):
         return {}
     said = {key: answer[key] for key in ("citation", "words") if "approves" in answer}
     return {item["n"]: {"by": OPERATOR, "at": datetime.now(UTC).isoformat()} | said}
@@ -559,7 +559,9 @@ def _edited(
             raise refused
         if isinstance(met := _approval(task, who, changes, current), Refusal):
             raise met
-        if met:
+        at = datetime.now(UTC).isoformat()
+        struck_numbers = strikes(current.get("acceptanceCriteria") or [], todo.get("acceptanceCriteria", []))
+        if met := met | {n: {"by": who.actor, "at": at} for n in struck_numbers}:
             todo[_MET] = met
         if closing_now and who.actor in (AGENT, ANONYMOUS):
             # judged as its writer's: the task actor, who makes the close, meets no rule

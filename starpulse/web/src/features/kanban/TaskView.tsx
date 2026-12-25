@@ -31,6 +31,7 @@ import {
   repoBase,
   SECTION_NAMES,
   TIERS,
+  approveCriterion,
   ciHistory,
   closesOnKey,
   copyToClipboard,
@@ -42,16 +43,20 @@ import {
   type OffBoard,
   fetchRecord,
   labelRuleError,
+  linkOf,
   menuKey,
   MERGE_LABEL,
   metCount,
   onScrim,
   postComment,
+  proofLine,
+  resolved,
   saveSection,
   saveTask,
   changedFields,
   sessionOf,
   setArea,
+  struck,
   taskActivity,
   taskBody,
   unlistedPulls,
@@ -596,6 +601,71 @@ interface ChecksProps {
   change: (items: Item[]) => void;
   setEvidence: (n: number, value: string) => void;
   open: (id: string) => void;
+  now: number;
+  phone: boolean;
+  /** Approves a sign-off; `approvalRefusal` is the last one the board refused, with why. */
+  approve: (item: Item) => void;
+  approving: boolean;
+  approvalRefusal: { n: number; reason: string } | null;
+}
+
+type CriterionProps = Pick<
+  ChecksProps,
+  "name" | "open" | "now" | "phone" | "approve" | "approving" | "approvalRefusal"
+> & {
+  item: Item;
+};
+
+/** A criterion as it reads: one an event or a sign-off proves carries its label, and a line with its link, what it waits for or what met it, and Approve while a sign-off is open. */
+function Criterion({ item, name, open, now, phone, approve, approving, approvalRefusal }: CriterionProps) {
+  const isStruck = struck(item);
+  const proof = item.proof === "event" || item.proof === "sign-off" ? item.proof : "";
+  const { text, link } = proof ? linkOf(item.text) : { text: item.text, link: "" };
+  const proofText = proof && proofLine(item, now);
+  const signable = proof === "sign-off" && !resolved(item);
+  const label = proof && <span className="proof">{proof}</span>;
+  const refusalReason = approvalRefusal?.n === item.n && approvalRefusal.reason;
+  return (
+    <div className={`ritem${resolved(item) ? " done" : ""}`} id={`ac${item.n}`}>
+      <input
+        type="checkbox"
+        ref={(box) => {
+          if (box) box.indeterminate = isStruck;
+        }}
+        checked={item.checked}
+        disabled
+        aria-label={`${name} #${item.n} ${isStruck ? "struck" : "done"}`}
+      />
+      <span className="nn">#{item.n}</span>
+      <span className="tx">
+        <Inline text={text} open={open} />
+        {proof && (phone || link || proofText || signable) && (
+          <span className="how">
+            {phone && label}
+            {link && <Inline text={link} open={open} />}
+            {proofText && <span>{proofText}</span>}
+            {signable && (
+              // not `disabled`, which would drop the keyboard's place on the button while the board answers
+              <button
+                className="savebtn"
+                aria-label={`Approve #${item.n}`}
+                aria-disabled={approving}
+                onClick={() => approve(item)}
+              >
+                Approve
+              </button>
+            )}
+          </span>
+        )}
+        {refusalReason && (
+          <span className="editrefusal" role="alert">
+            {refusalReason}
+          </span>
+        )}
+      </span>
+      {!phone && label}
+    </div>
+  );
 }
 
 /** A checklist: rows with an inert checkbox showing the state, or in its editor a checkbox, a growing text field and a ✕ per row. */
@@ -611,6 +681,7 @@ function Checks({
   change,
   setEvidence,
   open,
+  ...criterionProps
 }: ChecksProps) {
   const word = field === "acceptanceCriteria" ? "criterion" : "item";
   const criteria = field === "acceptanceCriteria";
@@ -618,19 +689,19 @@ function Checks({
     return (
       <div className="rlist">
         {items.length ? (
-          items.map((item) => (
-            <div
-              key={item.n}
-              className={`ritem${item.checked || /^~~.+?~~/.test(item.text) ? " done" : ""}`}
-              id={criteria ? `ac${item.n}` : undefined}
-            >
-              <input type="checkbox" checked={item.checked} disabled aria-label={`${name} #${item.n} done`} />
-              <span className="nn">#{item.n}</span>
-              <span className="tx">
-                <Inline text={item.text} open={open} />
-              </span>
-            </div>
-          ))
+          items.map((item) =>
+            criteria ? (
+              <Criterion key={item.n} item={item} name={name} open={open} {...criterionProps} />
+            ) : (
+              <div key={item.n} className={`ritem${resolved(item) ? " done" : ""}`}>
+                <input type="checkbox" checked={item.checked} disabled aria-label={`${name} #${item.n} done`} />
+                <span className="nn">#{item.n}</span>
+                <span className="tx">
+                  <Inline text={item.text} open={open} />
+                </span>
+              </div>
+            ),
+          )
         ) : (
           <span className="none">—</span>
         )}
@@ -1088,6 +1159,22 @@ export function TaskView(p: TaskViewProps) {
       requestAnimationFrame(() => refusal.current?.scrollIntoView({ block: "nearest" }));
     }
   };
+  const [approvalRefusal, setApprovalRefusal] = useState<ChecksProps["approvalRefusal"]>(null);
+  /** Approve a sign-off as it is drawn, then draw the task as it is now: approved, or refused over a newer text to read. An edit in progress keeps what was typed. */
+  const approve = async (item: Item) => {
+    if (unavailable) return;
+    setWriting(true);
+    setApprovalRefusal(null);
+    const reason = await approveCriterion(p.task.id, item);
+    const fresh = await fetchRecord(p.task.id, undefined, roles);
+    if (fresh) {
+      setBase(fresh);
+      setDraft((mine) => rebased(fresh, base, mine));
+      p.onSaved?.(fresh, []);
+    }
+    if (reason) setApprovalRefusal({ n: item.n, reason });
+    setWriting(false);
+  };
   const [copied, setCopied] = useState(false);
   const copy = () =>
     void copyToClipboard(p.task.id).then((ok) => {
@@ -1158,8 +1245,13 @@ export function TaskView(p: TaskViewProps) {
         change={(value) => change(section, value)}
         setEvidence={(n, value) => setEvidence((all) => ({ ...all, [n]: value }))}
         open={p.open}
+        now={p.now}
+        phone={phone}
+        approve={(item) => void approve(item)}
+        approving={unavailable}
+        approvalRefusal={approvalRefusal}
       />,
-      `${items.filter((i) => i.checked).length}/${items.length}`,
+      `${items.filter(section === "acceptanceCriteria" ? resolved : (i) => i.checked).length}/${items.length}`,
     );
   };
   // A section the record has yet to fill: a placeholder while it loads, nothing once the read failed.

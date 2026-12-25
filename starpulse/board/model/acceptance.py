@@ -17,6 +17,8 @@ __all__ = [
     "proven",
     "resolved",
     "signable",
+    "strikes",
+    "struck",
     "unmet_by",
     "worded",
 ]
@@ -49,7 +51,8 @@ def worded(criterion: Mapping[str, Any]) -> bool:
 
 
 def evidence_of(criterion: Mapping[str, Any]) -> dict[str, Any]:
-    """The `evidence` field of what met `criterion`, none while nothing did; a stored row holds it as JSON text."""
+    """The `evidence` field of what met or struck `criterion`, none while nothing did; a stored row holds it as JSON
+    text."""
     held = criterion.get("evidence")
     if isinstance(held, str):
         held = json.loads(held) if held.startswith("{") else None
@@ -59,13 +62,14 @@ def evidence_of(criterion: Mapping[str, Any]) -> dict[str, Any]:
 def proven(held: Iterable[Mapping[str, Any]], written: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """The `written` criteria, each holding its proof: the one it names, else that of the `held` one of its number.
 
-    What met a criterion stays with it while it is checked and reads and is proven as before; no writer names it."""
+    What met or struck a criterion stays with it while it is resolved and reads and is proven as before; no writer names
+    it."""
     before = {item["n"]: item for item in held}
     listed = []
     for item in written:
         old = before.get(item.get("n"), {})
         proof = proof_of(item) if item.get("proof") else proof_of(old)
-        same = item.get("checked") and item.get("text") == old.get("text") and proof == proof_of(old)
+        same = resolved(item) and item["text"] == old.get("text") and proof == proof_of(old)
         kept = {key: value for key, value in item.items() if key not in (*_PROOF_KEYS, "evidence")}
         listed.append(kept | proof | (evidence_of(old) if same else {}))
     return listed
@@ -89,9 +93,24 @@ def _strike_note(text: str) -> str | None:
     return note.strip()
 
 
+def struck(criterion: Mapping[str, Any]) -> bool:
+    """Whether the text of `criterion` is struck through."""
+    return _strike_note(str(criterion["text"])) is not None
+
+
 def resolved(criterion: Mapping[str, Any]) -> bool:
     """Whether `criterion` is checked or its text is struck through."""
-    return bool(criterion["checked"]) or _strike_note(str(criterion["text"])) is not None
+    return bool(criterion["checked"]) or struck(criterion)
+
+
+def strikes(held: Iterable[Mapping[str, Any]], written: Iterable[Mapping[str, Any]]) -> list[int]:
+    """The number of each `held` event or sign-off criterion that `written` strikes, or whose strike it rewords."""
+    before = {item["n"]: item for item in held}
+    return [
+        item["n"]
+        for item in proven(before.values(), written)
+        if (old := before.get(item.get("n"))) and struck(item) and not worded(item) and item["text"] != old["text"]
+    ]
 
 
 def appended(held: Sequence[Mapping[str, Any]], new: Mapping[str, Any]) -> list[Mapping[str, Any]] | None:

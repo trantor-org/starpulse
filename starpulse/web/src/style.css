@@ -599,6 +599,22 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #kbm .tv .editrefusal { padding: 8px 10px; border-radius: 7px; font-size: calc(11px * var(--fs)); }
 #kbm .tv .editrefusal { border: 1px solid color-mix(in srgb, var(--fail) 40%, transparent); background: color-mix(in srgb, var(--fail-bg) 65%, transparent); color: var(--fail-hi); }
 #kbm .tv .editrefusal code { color: var(--agent-text); }
+#kbm .tv .ritem:has(> .proof) { grid-template-columns: 16px 26px minmax(0, 1fr) auto; }
+#kbm .tv .ritem .proof { margin-top: 2px; white-space: nowrap; font: calc(10px * var(--fs)) "JetBrains Mono", ui-monospace, monospace; padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--slate) 12%, transparent); color: var(--ink-3); }
+#kbm .tv .ritem .how { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 5px; font-size: calc(11px * var(--fs)); color: var(--muted); }
+#kbm .tv .ritem .how a { color: var(--ink-3); }
+#kbm .tv .ritem .how .savebtn { margin-left: auto; }
+#kbm .tv .ritem .how .savebtn[aria-disabled=true] { opacity: .4; }
+#kbm .tv .ritem .how .savebtn:focus-visible { outline: 1px solid color-mix(in srgb, var(--ok) 60%, transparent); }
+#kbm .tv .ritem .editrefusal { display: block; margin-top: 6px; }
+/* On a phone the label opens the line under the text, so the text keeps the row's width; Approve and its refusal take the full width. */
+@media (max-width: 900px) {
+  #kbm .tv .ritem .how { gap: 8px 10px; margin-top: 7px; font-size: calc(12px * var(--fs)); }
+  #kbm .tv .ritem .how .proof { margin-top: 0; font-size: calc(11px * var(--fs)); }
+  #kbm .tv .ritem .how a { display: inline-flex; align-items: center; min-height: 32px; }
+  #kbm .tv .ritem .how .savebtn { flex: 1 0 100%; margin-left: 0; text-align: center; box-sizing: border-box; min-height: 40px; }
+  #kbm .tv .ritem .editrefusal { font-size: calc(12px * var(--fs)); }
+}
 #kbm .tv .refusal { margin: 0; }
 
 /* Rail lists cap their height and scroll inside; the lower edge fades until the last row is in view. */

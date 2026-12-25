@@ -67,7 +67,7 @@ def check_proof(item: Mapping[str, Any]) -> None:
 
 @with_config(ConfigDict(extra="forbid"))
 class SentEvidence(TypedDict):
-    """A met criterion's evidence as a read answers it, for a write that sends the item back."""
+    """A met or struck criterion's evidence as a read answers it, for a write that sends the item back."""
 
     by: str
     at: str
@@ -79,7 +79,7 @@ class SentEvidence(TypedDict):
 class ChecklistItem(TypedDict):
     """One acceptance criterion or definition-of-done item; an item without `n` is numbered after the highest given. An
     acceptance criterion that names no `proof` keeps the one it has, and a new one is proven by the agent's word.
-    `evidence` is what a read answers of a met criterion: a write sends it back or leaves it out, and it sets nothing."""
+    `evidence` is what a read answers of a met or struck criterion: a write sends it back or leaves it out, and it sets nothing."""
 
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # pydantic reads it off a TypedDict
     text: str
