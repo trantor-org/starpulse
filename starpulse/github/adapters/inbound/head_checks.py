@@ -6,7 +6,7 @@ the checks `head_required` names for its branch. The base's required set is cach
 base branch and read again on each `pull_request` delivery, so a ruleset is never polled. A head's pull requests and posted
 checks are read once, then kept current by the deliveries, and a delivery whose payload names only unlinked pull requests
 reads nothing. While GitHub's quota is spent no read is made. A head's rollup is published
-only when its state changes or a required check fails again at a time not seen before (or, with no time, in a report not seen before), and only for a pull request that is not a draft
+only when its state changes or a required check fails again at a time not seen before (or, with no time, in a report not seen before; a cancelled check is no such failure once the head has named one), and only for a pull request that is not a draft
 and a commit that is still the head its last `pull_request` delivery or pull request read named: a late check of a replaced commit would swap the rollup back and forth with the new head's.
 The rollup last published is kept in memory and, after a reload, read back through `published`.
 A check that posts pending after a final result on a head whose rollup is failing is a rerun of that head: its failures read pending until they report again.
@@ -274,17 +274,21 @@ class HeadChecks:
             ):  # a check posted again: the head's run restarted, so its failures are being redone
                 results.update({name: "pending" for name, seen in results.items() if seen == "failing"})
             state, unfinished = self._rollup(required, results)
+            # the failure the head's rollup last named, which a cancelled check does not replace
+            named_before = last[2] if last and last[:2] == (sha, state) else ""
             refailed = (
-                state == "failing" and report is not None and report.state == "failing" and report.name in required
+                state == "failing"
+                and report is not None
+                and report.state == "failing"
+                and report.name in required
+                and not (report.cancelled and named_before)
             )
             answer = (_failure(report.name, report.at) or key) if refailed and report is not None else ""
             mark = (sha, state, answer)
             verdict = (sha, state, all(results.get(name) in _FINAL for name in required))  # settled: all have finished
             if verdict != self._told.get((repository, head.number)):
                 told[repository, head.number] = verdict
-                # the failure this report names, else the one the head's rollup last did
-                failure = answer if refailed else last[2] if last and last[:2] == mark[:2] else ""
-                events.append(self._verdict(task, repository, head.number, verdict, key, failure))
+                events.append(self._verdict(task, repository, head.number, verdict, key, answer or named_before))
             if last == mark or (last is not None and last[:2] == mark[:2] and not refailed):
                 continue
             rolled[repository, head.number] = mark

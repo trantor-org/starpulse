@@ -475,7 +475,7 @@ class ViewMethods:
                 if name != "board"
             ),
         ]
-        return flows, derive(flows, now)
+        return flows, derive(flows)
 
     def _replaying(self) -> bool:
         return self._awaiting and not self.ready.is_set()

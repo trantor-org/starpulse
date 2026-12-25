@@ -47,6 +47,9 @@ class Report:
     listed: bool = False
     """Whether `pulls` is GitHub's list of the open pull requests of the head's branch (a branch check run or suite), so
     an empty one names none from this repository."""
+    cancelled: bool = False
+    """Whether CI stopped the check instead of judging it: it reads `failing`, yet is no new failure of a head that has
+    already named one."""
 
 
 def dict_of(value: object) -> dict[str, Any]:
@@ -73,12 +76,13 @@ def report_of(event: str, body: bytes) -> Report | None:
     if event == "status":
         sha, name, raw = _text(payload.get("sha")), _text(payload.get("context")), _text(payload.get("state"))
         state, key, pulls, at = _STATUS.get(raw), f"{payload.get('id')}:{raw}", (), _text(payload.get("updated_at"))
-        listed = False
+        listed = cancelled = False
     elif event in ("check_run", "check_suite"):
         thing = dict_of(payload.get(event))
         sha, status, conclusion = _text(thing.get("head_sha")), thing.get("status"), thing.get("conclusion")
         name = _text(thing.get("name")) if event == "check_run" else _text(dict_of(thing.get("app")).get("slug"))
         state, key = _run_state(status, conclusion), f"{thing.get('id')}:{status}:{conclusion}"
+        cancelled = conclusion == "cancelled"
         at = _text(thing.get("completed_at" if status == "completed" else "started_at") or thing.get("updated_at"))
         named = thing.get("pull_requests")
         pulls = (
@@ -90,9 +94,9 @@ def report_of(event: str, body: bytes) -> Report | None:
         listed = isinstance(named, list) and bool(_text(suite.get("head_branch")))
     else:
         return None
-    return (
-        Report(repository, sha, name, state, key, pulls, at, listed) if repository and sha and name and state else None
-    )
+    if not (repository and sha and name and state):
+        return None
+    return Report(repository, sha, name, state, key, pulls, at, listed, cancelled)
 
 
 def required_of(rules: Iterable[Mapping[str, Any]]) -> frozenset[str]:

@@ -1,10 +1,13 @@
 """One level's layout, held in memory by the version of what it was worked out from."""
 
+import logging
 import threading
 from collections.abc import Callable
 from concurrent import interpreters
 from dataclasses import dataclass
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 type Layout = list[dict[str, Any]]
 
@@ -42,12 +45,16 @@ class Level:
 
 def apart(work: Callable[..., Layout], *args: object) -> Layout:
     """`work` run in its own interpreter, under its own GIL: a layout's search takes seconds, and beside a serving Page API
-    it would make every other thread wait for the GIL."""
+    it would make every other thread wait for the GIL. A worker can fail where this interpreter does not, such as at an
+    import, so a failed one leaves the work to this interpreter, where a fault of the work's own raises as itself."""
     interpreter = interpreters.create()
     try:
         return interpreter.call(work, *args)
+    except Exception:
+        logger.warning("a layout worker interpreter failed: laying out in this one", exc_info=True)
     finally:
         interpreter.close()
+    return work(*args)
 
 
 __all__ = ["HeldLayout", "Layout", "Level", "apart"]

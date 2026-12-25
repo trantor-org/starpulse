@@ -2,7 +2,7 @@
 endpoint, and until then every span is a no-op."""
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
@@ -24,10 +24,12 @@ def configure(environ: Mapping[str, str]) -> None:
 
 def install(processor: SpanProcessor) -> None:
     """Hand every span, and each SQL statement run under a request's span, to `processor`."""
-    provider = TracerProvider()  # its resource reads OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES
+    if not isinstance(trace.get_tracer_provider(), TracerProvider):
+        trace.set_tracer_provider(TracerProvider())  # its resource reads OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES
+    # the one set first: a second processor joins it, as only it gets spans
+    provider = cast(TracerProvider, trace.get_tracer_provider())
     provider.add_span_processor(processor)
-    trace.set_tracer_provider(provider)
-    _tracers[:] = [trace.get_tracer_provider().get_tracer("starpulse")]  # the provider that won, as request spans use
+    _tracers[:] = [provider.get_tracer("starpulse")]
     event.listen(Engine, "before_cursor_execute", _began)
     event.listen(Engine, "after_cursor_execute", _ended)
     event.listen(Engine, "handle_error", _failed)

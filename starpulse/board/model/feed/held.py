@@ -286,7 +286,7 @@ class HeldSnapshot:
             {"name": name, "machine": machine, "agents": [self._lanes[name][key] for key in sorted(self._lanes[name])]}
             for name, machine in self._heads
         ]
-        derived = derive(flows, now)
+        derived = derive(flows)
         self.snapshot = {
             **self.snapshot,
             "flows": [{**flow, **derived.get(flow["name"], {})} for flow in flows],

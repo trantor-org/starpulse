@@ -7,7 +7,6 @@ kept for the per-task gauges (`slice_outliers`); each task of a size with a goal
 process serves them (`event_log.series`). The totals live in the process, so a restart starts them at zero and
 counts a task once more only if it settles again. No series of the histograms and the counter has a task id label; the per-task gauges (`slice_outliers`) do."""
 
-from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
@@ -19,7 +18,7 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.history.adapters.outbound.history import HistoryStore
-from starpulse.history.model.spend import Weight
+from starpulse.history.model.spend import Weight, spent_profile
 from starpulse.views.adapters.outbound import slice_outliers
 
 __all__ = ["SliceMetrics"]
@@ -106,14 +105,11 @@ class SliceMetrics:
         spends = [stay["spend"] for stay in stays if stay["enteredAt"] < before and stay["spend"]]
         if not spends:
             return
-        weighed: defaultdict[tuple[str, str], float] = defaultdict(float)
-        for pair in (pair for spend in spends for pair in spend):
-            weighed[pair["model"], pair["effort"]] += pair["wte"]
-        model, effort = max(weighed, key=weighed.__getitem__)
+        profile = spent_profile(pair for spend in spends for pair in spend) or ""
         facts = self._titled({task}).get(task, {})
         pins = self._history.sessions([task]).get(task, [])
         record = (
-            model.removeprefix("claude-") + (f"-{effort}" if effort else ""),
+            profile,
             facts.get("kind") or "(none)",
             str(facts.get("size") or ""),
             "true" if sum(pin["pinned_at"] <= at for pin in pins) == 1 else "false",
@@ -136,8 +132,7 @@ class SliceMetrics:
         if weight is None or weight.overcounted:
             return
         profile, kind, size = cell
-        if weight.norm_wte:
-            ratio = weight.wte / weight.norm_wte
+        if (ratio := weight.norm_ratio) is not None:
             self._norm.labels(*cell).observe(ratio)
             slice_outliers.keep(
                 self._state,
@@ -151,10 +146,8 @@ class SliceMetrics:
                     "ratio": ratio,
                     "wte": weight.wte,
                     "steps": weight.steps,
-                    "steps_ratio": weight.steps_median and weight.steps / weight.steps_median,
-                    "wps_ratio": weight.wte_per_step_median
-                    and weight.steps
-                    and weight.wte / weight.steps / weight.wte_per_step_median,
+                    "steps_ratio": weight.steps_ratio,
+                    "wps_ratio": weight.wte_per_step_ratio,
                 },
             )
             slice_outliers.forget_before(self._state, at - slice_outliers.WINDOW_S)

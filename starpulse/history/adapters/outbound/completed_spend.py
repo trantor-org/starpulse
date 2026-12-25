@@ -1,4 +1,5 @@
-"""What completed tasks spent per model and effort, a page of rows in one statement."""
+"""What completed tasks spent per model and effort, a page of rows in one statement, and which completed tasks hold
+spend."""
 
 import json
 from collections.abc import Sequence
@@ -11,7 +12,7 @@ from starpulse.contracts.filters import Term
 from starpulse.event_log.pinned import connected
 from starpulse.event_log.tables import from_stored, machine_events, session_tasks, stored, task_spend
 
-__all__ = ["Place", "completed_spend"]
+__all__ = ["Place", "completed_spend", "finished_spend"]
 
 #: A row's place in the order: its task's completion time, the task, the model and the effort (empty for none).
 Place = tuple[datetime, str, str, str]
@@ -33,6 +34,13 @@ _SPEND = (
     f"steps, quote(wte), first_on, sessions) ORDER BY {_ORDER}) "
     f"FROM (SELECT * FROM held WHERE {{following}} ORDER BY {_ORDER} LIMIT :limit)"
 )
+#: One JSON array of the completed tasks `{where}` keeps that hold any spend, oldest completion first.
+_FINISHED = (
+    "SELECT json_group_array(json_array(completed_on, id, key, title, kind, size) ORDER BY completed_on, id) "
+    "FROM tasks AS task WHERE completed_on IS NOT NULL AND {where} "
+    f"AND task.id IN (SELECT event.task_id FROM {task_spend.name} AS spent "
+    f"CROSS JOIN {machine_events.name} AS event ON event.id = spent.machine_event_id)"
+)
 
 
 def completed_spend(
@@ -41,19 +49,12 @@ def completed_spend(
     """The first `limit` rows past `after` of the spend of the tasks whose completion time meets `groups` (every group, by
     any one of its terms), oldest completion first, and how many rows there are in all."""
     params: dict[str, Any] = {"limit": limit}
-    where = []
-    for group in groups:
-        either = []
-        for term in group:  # `op` is one `parse_filter` reads, and each is SQL's own for a time
-            name = f"at{len(params)}"
-            params[name] = stored(term.value)
-            either.append(f"task.completed_on {term.op} :{name}")
-        where.append(f"({' OR '.join(either)})")
+    where = _completed_clause(groups, params)
     following = "1"
     if after:
         params |= {"on": stored(after[0]), "task": after[1], "model": after[2], "effort": after[3]}
         following = f"({_ORDER}) > (:on, :task, :model, :effort)"
-    statement = _SPEND.format(where=" AND ".join(where) or "1", following=following)
+    statement = _SPEND.format(where=where, following=following)
     with connected(engine) as db:
         total, held = db.exec_driver_sql(statement, params).one()
     rows = [
@@ -72,3 +73,28 @@ def completed_spend(
         for completed, task, model, effort, kind, size, steps, wte, first, sessions in json.loads(held)
     ]
     return rows, total
+
+
+def _completed_clause(groups: Sequence[Sequence[Term]], params: dict[str, Any]) -> str:
+    """`groups` over `task.completed_on` as SQL, their values added to `params`."""
+    where = []
+    for group in groups:
+        either = []
+        for term in group:  # `op` is one `parse_filter` reads, and each is SQL's own for a time
+            name = f"at{len(params)}"
+            params[name] = stored(term.value)
+            either.append(f"task.completed_on {term.op} :{name}")
+        where.append(f"({' OR '.join(either)})")
+    return " AND ".join(where) or "1"
+
+
+def finished_spend(engine: Engine, groups: Sequence[Sequence[Term]]) -> list[dict[str, Any]]:
+    """The completed tasks that hold spend and whose completion time meets `groups`, oldest completion first."""
+    params: dict[str, Any] = {}
+    where = _completed_clause(groups, params)
+    with connected(engine) as db:
+        held = db.exec_driver_sql(_FINISHED.format(where=where), params).scalar_one()
+    return [
+        {"completedOn": from_stored(on), "taskId": task, "key": key, "title": title, "kind": kind, "size": size}
+        for on, task, key, title, kind, size in json.loads(held)
+    ]

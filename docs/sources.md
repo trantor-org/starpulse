@@ -225,7 +225,9 @@ A consumer that is down delays its work only: the stream holds its messages.
    (`synchronize`) also gives `PUSHED` with the head commit (`key`) and its `branch`. A check delivery on a head gives the head's checks
    verdict from its rollup of the required checks: `CHECKS_PENDING` while one has not finished and none failed,
    `CHECKS_PASSED` once all passed, `CHECKS_FAILED` once one failed, with `settled` false until every required check has finished
-   and true after, so a verdict is published again when only `settled` changes (the ci trail also writes `CHECKS_PASSED`). After a
+   and true after, so a verdict is published again when only `settled` changes (the ci trail also writes `CHECKS_PASSED`). A
+   `CHECKS_FAILED` names the latest required check that failed, a cancelled one only when the head had named none, and a
+   session already sent that failure of the commit is not sent it again. After a
    new head, the pull reads answer whether it merges (`MERGEABLE` or `CONFLICTED`) from the head and the base tip. The
    event id is a SHA-256 over repository, number, event type and the head or merge SHA, so a repeated fact collapses on the ingest. The subject is the unarchived task whose references hold
    the pull request URL. A delivery about one pull request that no task links (`pull_request`, review comment or

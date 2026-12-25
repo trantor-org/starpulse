@@ -3,6 +3,8 @@
 from collections.abc import Collection, Mapping
 from typing import Any, Protocol
 
+from starpulse.history.model.spend import Weight
+
 #: Each peer's (task, phase) weighed as its (profile, wte).
 type Weighed = dict[tuple[str, str], tuple[str, float]]
 #: A task's phase rows, its cell's recent peers' weighed phase rows, and the board's labels of them and it.
@@ -14,3 +16,5 @@ class SignalFoldReader(Protocol):
     labels, for many tasks in one read."""
 
     def tasks_spend(self, tasks: Collection[str], since: float) -> dict[str, Spend]: ...
+
+    def weigh_many(self, tasks: Collection[str], since: float) -> dict[str, Weight | None]: ...

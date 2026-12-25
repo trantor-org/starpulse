@@ -29,7 +29,6 @@ A row's `profile` is the `<model>-<effort>` that spent the most `wte` in the pha
 from bisect import bisect_left, insort
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
-from copy import copy
 from dataclasses import dataclass
 from itertools import dropwhile, pairwise
 from math import inf, isclose
@@ -48,6 +47,7 @@ __all__ = [
     "CellPeers",
     "Weight",
     "phases",
+    "spent_profile",
     "task_spend",
     "time_in_phases",
     "weight",
@@ -399,7 +399,7 @@ def _resorted(
     added: list[tuple[tuple[str, str | None], float]],
 ) -> dict[tuple[str, str | None], list[float]]:
     """`held`'s sorted values less `removed` plus `added`, copying only the lists it changes."""
-    changed = {key: list(held.get(key, ())) for key, _ in (*removed, *added)}
+    changed = {key: list(held.get(key, ())) for key in {key for key, _ in (*removed, *added)}}
     for key, wte in removed:
         del changed[key][bisect_left(changed[key], wte)]
     for key, wte in added:
@@ -423,14 +423,23 @@ class CellPeers(dict[tuple[str, str], tuple[str, float]]):
                 found[key].append(wte)
         self.sorted = {key: sorted(held) for key, held in found.items()}
 
-    def without(self, tasks: Collection[str]) -> CellPeers:
-        """These peers less `tasks`, grouping none again."""
-        rest = copy(self)
-        for task in tasks:
+    def changed(self, dropped: Collection[str], joined: Peers) -> CellPeers:
+        """These peers less the `dropped` tasks, with the rows `joined` of tasks then not held, grouping no other again."""
+        part = CellPeers(self.cell, joined)
+        rest = CellPeers(self.cell, {})
+        rest.update(self)
+        rest.added = dict(self.added)
+        for task in dropped:
             for phase in PHASES:
                 rest.pop((task, phase), None)
-        rest.added = {task: entries for task, entries in self.added.items() if task not in tasks}
-        rest.sorted = _resorted(self.sorted, [entry for task in tasks for entry in self.added.get(task, ())], [])
+            rest.added.pop(task, None)
+        rest.update(part)
+        rest.added |= part.added
+        rest.sorted = _resorted(
+            self.sorted,
+            [entry for task in dropped for entry in self.added.get(task, ())],
+            [entry for entries in part.added.values() for entry in entries],
+        )
         return rest
 
 
@@ -526,6 +535,35 @@ class Weight:
     steps_median: float | None
     wte_per_step_median: float | None
     overcounted: bool
+    profile: str | None = None
+    """`spent_profile` of its spend, when the weighing was told it."""
+
+    @property
+    def norm_ratio(self) -> float | None:
+        """Its `wte` over its norm."""
+        return self.wte / self.norm_wte if self.norm_wte else None
+
+    @property
+    def steps_ratio(self) -> float | None:
+        """Its `steps` over the cell's median."""
+        return self.steps_median and self.steps / self.steps_median
+
+    @property
+    def wte_per_step_ratio(self) -> float | None:
+        """Its `wte` per step over the cell's median."""
+        return self.wte_per_step_median and self.steps and self.wte / self.steps / self.wte_per_step_median
+
+
+def spent_profile(pairs: Iterable[Mapping[str, Any]]) -> str | None:
+    """The `<model>-<effort>` that did most of the `wte` of a Stay's spend `pairs`, the model without its `claude-` and
+    no effort left off; None for no pair."""
+    weighed: defaultdict[tuple[str, str | None], float] = defaultdict(float)
+    for pair in pairs:
+        weighed[pair["model"], pair["effort"]] += pair["wte"]
+    if not weighed:
+        return None
+    model, effort = max(weighed, key=weighed.__getitem__)
+    return model.removeprefix("claude-") + (f"-{effort}" if effort else "")
 
 
 def _main_profile(profiles: Iterable[tuple[str, float]]) -> str:

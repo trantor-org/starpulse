@@ -23,6 +23,8 @@
   on one connection.
 - `GET /api/v1/spend` (`pageSize`, `pageToken`, `filter`): a page of what completed tasks spent, a row per task, model
   and effort, oldest completion first.
+- `GET /api/v1/taskSpend` (`pageSize`, `pageToken`, `filter`): a page of the completed tasks' spend against the norm, a
+  row per task, oldest completion first.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
 - `GET /api/v1/alertOwnerTasks` (`pageSize`, `pageToken`): the open tasks that answer an alert.
@@ -42,7 +44,7 @@ from starlette.responses import Response
 
 from starpulse.board.model import declared_views
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.errors import NoScheduler
+from starpulse.contracts.api.dto.errors import NoScheduler, Unimplemented
 from starpulse.contracts.api.dto.report import ReadyReport
 from starpulse.contracts.api.dto.requests import StreamRequest, TaskRestartRequest, TaskStartRequest
 from starpulse.contracts.api.dto.stream import StreamEventV1
@@ -73,6 +75,8 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskListRequestV1,
     TaskPatchRequestV1,
     TaskReadRequestV1,
+    TaskSpendListRequestV1,
+    TaskSpendListV1,
     TaskSpendV1,
     TaskStreamRequestV1,
 )
@@ -116,6 +120,7 @@ from starpulse.views.application.queries.page_tokens import page_place, page_tok
 from starpulse.views.application.queries.record_reads_v1 import list_comments
 from starpulse.views.application.queries.task_filter import operators
 from starpulse.views.application.queries.task_list_v1 import TaskChangesV1, TaskViews
+from starpulse.views.application.queries.task_spend_list import task_spend_rows
 from starpulse.views.model.encoding import encode
 from starpulse.views.model.machine_shape import BOARD
 
@@ -137,6 +142,9 @@ _SPEND_FIELDS = {"completedOn": datetime}
 _SPEND_TOKEN = TypeAdapter(tuple[datetime, str, str, str, str])
 #: The most spend rows an answer holds: each is ten short fields, so a few answers hold a month of them.
 _MAX_SPEND_ROWS = 5000
+_TASK_SPEND_FIELDS = {"completedOn": datetime, "normRatio": float}
+#: A task spend `pageToken`'s parts: the completion time and task the page ended on, and its filter.
+_TASK_SPEND_TOKEN = TypeAdapter(tuple[datetime, str, str])
 
 
 def _views(api: Api) -> TaskViews:
@@ -247,6 +255,23 @@ def spend_read(request: Request) -> SpendListV1:
         place = (last["completedOn"], last["taskId"], last["model"], last["effort"] or "")
         token = page_token(place, asked.filter)
     return SpendListV1.model_validate({"spend": rows[:size], "nextPageToken": token, "totalSize": total})
+
+
+@answers("v1_task_spend_list")
+def task_spend_list(request: Request) -> TaskSpendListV1:
+    api = seams(request)
+    asked = checked_query(TaskSpendListRequestV1, query(request))
+    groups = _parsed(asked.filter, _TASK_SPEND_FIELDS)
+    if (folds := api.services.telemetry) is None:
+        raise Unimplemented(error="this server collects no harness telemetry").refused()
+    after = page_place(asked.pageToken, asked.filter, _TASK_SPEND_TOKEN)[:2] if asked.pageToken else None
+    paged = partial(_paged, order=_completion_order, after=after, size=asked.pageSize, text=asked.filter)
+    rows, total, token = task_spend_rows(api.history.finished_spend, folds, groups, paged, api.clock())
+    return TaskSpendListV1.model_validate({"items": rows, "nextPageToken": token, "totalSize": total})
+
+
+def _completion_order(row: dict[str, Any]) -> tuple[datetime, str]:
+    return row["completedOn"], row["taskId"]
 
 
 @answers("v1_board")
@@ -649,6 +674,17 @@ def routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "A page of what completed tasks spent, a row per task, model and effort. `filter` takes completedOn",
                 BODIES["v1_spend"],
+            ),
+        ),
+        ReadRoute(
+            "/v1/taskSpend",
+            task_spend_list,
+            frozenset(TaskSpendListRequestV1.model_fields),
+            op=Op(
+                "A page of the completed tasks' spend against the norm, a row per task. `filter` takes completedOn and "
+                "normRatio",
+                BODIES["v1_task_spend_list"],
+                bare=Unimplemented,
             ),
         ),
         ReadRoute(
