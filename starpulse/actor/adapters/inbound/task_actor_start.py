@@ -417,6 +417,9 @@ class StartMixin:
 
     def _attempt(self: TaskActor, name: str, start: Callable[[], object], again: Callable[[], None]) -> bool:
         """Run `start`; whether it is over: a transient refusal runs `again` once the start bound passes, any other failure is kept for `touch_failed_starts` to park."""
+        if self._feed.is_archived(name):  # an archive can land while an earlier try of this start is in flight
+            self._give_back(name)
+            return True
         try:
             start()
         except Exception as error:
