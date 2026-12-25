@@ -72,6 +72,11 @@ class RecordsMixin:
                 kept["floor_summary"] = (agent.get("final_summary") or "").strip()
             elif agent["state"] not in (roles.working, roles.attention):
                 kept["work_floor"] = kept["floor_summary"] = None
+            closed = (roles.done, roles.final)
+            if agent["state"] in closed:
+                kept["reopen_summary"] = None
+            elif left in closed:  # the summary it closed on proves nothing again
+                kept["reopen_summary"] = (agent.get("final_summary") or "").strip()
             if left == roles.waiting:  # a task filed into the milestone from now on is not one it waits on
                 kept[LINKED] = None
             # a restart wanted in one stay In Progress is not the next's, nor is what held the task in the lane it left

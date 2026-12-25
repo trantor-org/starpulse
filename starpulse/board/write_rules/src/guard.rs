@@ -22,6 +22,8 @@ pub struct Config {
     /// The status each state key is spelled as.
     pub(crate) statuses: HashMap<String, String>,
     pub(crate) done: Option<String>,
+    /// The lane a finished task is settled in.
+    pub(crate) final_lane: Option<String>,
     types: Vec<String>,
     pub(crate) waiting: Option<String>,
     ready: String,

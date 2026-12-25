@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, NamedTuple, Protocol
 
 from starpulse.board.model import start_criteria
-from starpulse.board.model.acceptance import RENDER_APPROVAL, resolved, worded
+from starpulse.board.model.acceptance import RENDER_APPROVAL, resolved, struck, worded
 from starpulse.board.model.acceptance import open_criteria as unresolved
 from starpulse.board.model.markdown import attention_ask, close_comment
 from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
@@ -602,8 +602,11 @@ def criteria_checked(facts: TaskFacts, agent: Agent, *, ending: bool = False) ->
         # a pull request it cites that has not ended is not shipped nothing; a no-deliver task's open draft is a
         # handed-off one a follow-up task delivers
         return None
-    if not ticks and (facts.own_prs(agent) or not (agent.get("final_summary") or "").strip()):
+    summary = (agent.get("final_summary") or "").strip()
+    if not ticks and (facts.own_prs(agent) or not summary):
         return None
+    if all(map(struck, agent.get("criteria", ()))) and summary == facts.memory(agent["id"]).get("reopen_summary"):
+        return None  # no criterion proves this task, and its summary is the one it closed on before the reopen
     if not facts.own_prs(agent) and (left := facts.unfinished(agent["id"])):
         facts.note_hold(agent, tuple(left), DONE_HELD)  # an undelivered change is delivered first, never closed
         return None
