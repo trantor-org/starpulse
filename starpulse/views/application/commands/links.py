@@ -1,7 +1,7 @@
 """A task's pull request links: the task actor stores one only on the request of the session that holds the task."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -10,12 +10,13 @@ from pydantic import ValidationError
 from starpulse.board.adapters.task_links import DeliveredElsewhere, StoredLink, TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.adapters import ChangeRef
-from starpulse.contracts.api.dto.errors import InvalidBody
+from starpulse.contracts.api.dto.errors import InvalidBody, LinkUnconfirmed, NoTaskActor
 from starpulse.contracts.api.dto.requests import LinkAsk, LinkRole
+from starpulse.contracts.api.dto.v1_tasks import TaskLinkAnswerV1, TaskLinkRequestV1
 from starpulse.event_log import link_events
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.pulls.ports.forge import Changes, PullMissing, StandingReads
-from starpulse.views.application.commands.guard import EDIT_LOCK, held_task, not_held
+from starpulse.views.application.commands.guard import EDIT_LOCK, held_task, not_held, with_request
 lazy from starpulse.sessions.identity import conversation
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack, and moves imports the scheduler
@@ -281,3 +282,20 @@ def answer_link(
         }
         return "link-refused", str(found["id"]) if found is not None else token, data
     return "link-written", link["handle"], {**link, "request": ask["request"]}
+
+
+@with_request(TaskLinkRequestV1, "Linking a pull request to a task")
+def ask_link_v1(
+    request: TaskLinkRequestV1,
+    token: str,
+    ask: Callable[[Mapping[str, Any], str], tuple[str, dict[str, Any]] | None] | None,
+    event: str,
+) -> TaskLinkAnswerV1:
+    """Hand the task actor the link ask of type `event` for the task `token` names, and return what it did."""
+    if ask is None:
+        raise NoTaskActor().refused()
+    if (answer := ask({"task": token, **request.model_dump()}, event)) is None:
+        raise LinkUnconfirmed(task=token).refused()
+    made, told = answer
+    written = made != link_events.REFUSED
+    return TaskLinkAnswerV1(written=written, reason=told.get("reason"), error=told.get("error"))

@@ -85,9 +85,11 @@ def endpoint_of(path: str) -> str:
 
 def _open(method: str, url: str, path: str, timeout: float, caller: str, **request: Any) -> httpx2.Response:
     """The response to the call, logged as one `github-rest` line, as the gh shim logs a `gh-call`: an hour's count per
-    caller and endpoint is a Loki `count_over_time` over those lines. A 304 counts, though it spends no rate limit. A
+    caller and endpoint is a Loki `count_over_time` over those lines, and `ms` is the request's own time, so a caller's
+    speed is judged apart from GitHub's. A 304 counts, though it spends no rate limit. A
     call that gets no answer raises `OSError` (`TimeoutError` when it ran out of time), as the callers expect."""
     status: int | str = "error"
+    started = time.monotonic()
     try:
         response = httpx2.request(method, url, timeout=timeout, follow_redirects=True, **request)
         status = response.status_code
@@ -95,7 +97,9 @@ def _open(method: str, url: str, path: str, timeout: float, caller: str, **reque
     except httpx2.HTTPError as exc:
         raise (TimeoutError if isinstance(exc, httpx2.TimeoutException) else OSError)(str(exc)) from exc
     finally:
-        logger.info("github-rest caller=%s method=%s endpoint=%s status=%s", caller, method, endpoint_of(path), status)
+        ms = round((time.monotonic() - started) * 1000)
+        line = "github-rest caller=%s method=%s endpoint=%s status=%s ms=%d"
+        logger.info(line, caller, method, endpoint_of(path), status, ms)
 
 
 #: GitHub's `mergeable` boolean as the PR store names it; null (still computing) has no name.

@@ -295,6 +295,15 @@ class NoSessionStart(NotFound):
         return "this server launches no session: start_sessions is off or no task actor runs"
 
 
+class NoTaskActor(NotFound):
+    """A link ask on a deployment whose task actor does not run."""
+
+    code: Literal["no_task_actor"] = "no_task_actor"
+
+    def _message(self) -> str:
+        return "this server links no pull request: no task actor runs"
+
+
 class NotHere(NotFound):
     """A 404: `ref` names no `noun` here; `known` lists those that exist."""
 
@@ -1387,6 +1396,16 @@ class StoreMigrating(Unavailable):
         return f"the database is locked: {self.holds}"
 
 
+class LinkUnconfirmed(Unavailable):
+    """A link ask the task actor did not answer in time: the link may still be written, and asking again is safe."""
+
+    code: Literal["link_unconfirmed"] = "link_unconfirmed"
+    task: str
+
+    def _message(self) -> str:
+        return f"the task actor has not answered for {self.task}: ask again"
+
+
 class ChangesUnavailable(Unavailable):
     """A changes read the Board cannot serve now."""
 
@@ -1453,6 +1472,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NotOpen,
         NoRecord,
         NoSessionStart,
+        NoTaskActor,
         NotHere,
         NoScheduler,
         NoDisplaySettings,
@@ -1550,6 +1570,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         StoreMigrating,
         ChangesUnavailable,
         WriteOutcomeUnknown,
+        LinkUnconfirmed,
     ),
 }
 

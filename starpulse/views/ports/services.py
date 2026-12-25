@@ -35,6 +35,9 @@ class Services:
     """Every harness's sessions bound to the task named, or to any open one, each with its state."""
     ask_start: Callable[..., None] | None = None
     """Hands the task actor a task's session start in the harness the page picked; the actor launches it."""
+    ask_link: Callable[[Mapping[str, Any], str], tuple[str, dict[str, Any]] | None] | None = None
+    """Hands the task actor a pull request link ask `(data, type)` and returns its answer, None when none comes in time;
+    None with no task actor."""
     dispatch: Callable[[str, str, str, bool], bool] | None = None
     """Publishes the dispatch of a session to a task, with the holder it replaces: `(task, session, replaces, rebind)`."""
     tell_holder: Callable[[str, str], None] | None = None

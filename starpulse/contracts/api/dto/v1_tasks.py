@@ -15,6 +15,7 @@ from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.api.dto.requests import (
     BATCH_MAX,
     CreateRequest,
+    LinkRole,
     NonBlank,
     PatchChangesV1,
     TaskPatchRequest,
@@ -31,6 +32,23 @@ View = Literal["BASIC", "FULL"]
 #: The mark of a field the server sets: no write takes it.
 _SET: JsonDict = {"readOnly": True}
 _UUID: JsonDict = {"format": "uuid"}
+
+
+class TaskLinkRequestV1(_Request):
+    """The pull request to link or unlink, and the session that asks."""
+
+    url: str = Field(..., description="The pull request's URL.")
+    role: LinkRole = Field("delivers", description="How the task relates to the pull request.")
+    session: SessionId
+    harness: Harness
+
+
+class TaskLinkAnswerV1(_Api):
+    """What the task actor did with the ask."""
+
+    written: bool = Field(..., description="Whether the link was written or removed.")
+    reason: str | None = Field(None, description="Why the task actor refused, when it did.")
+    error: str | None = Field(None, description="The refusal in words, when it refused.")
 
 
 class DependencyV1(_Api):
