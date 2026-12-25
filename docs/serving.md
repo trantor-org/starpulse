@@ -434,7 +434,8 @@ milestone; the other resources are under `/api` only. It follows
 - A task carries `timeBudget`, the seconds its kind and size are meant to take in the working lane, null where the board
   sets none.
 - `tasks/{id}` takes a UUID or key, an archived task's too, and `view`: `FULL` (default) or `BASIC`. `BASIC` is the card;
-  `FULL` adds the text, checklists, comments, links, `stateTimes`, `planRevisions`, sessions and incident. A `BASIC` task
+  `FULL` adds the text, checklists, links, `stateTimes`, `planRevisions`, sessions and incident, and in the `tasks` list
+  the comments too; one task's own reply and its `record` carry none, so `tasks/{id}/comments` reads them. A `BASIC` task
   in a list or on the change stream has no `etag`, and its `startCriteria` holds only the open event waits (`kind`
   `event`, `gate` not `stop`, not met); read the task alone for the `etag` and every entry.
 - `tasks:batchCreate` and `tasks:batchUpdate` take `{requests, requestId}`, at most 25 requests, and answer `{tasks}`
@@ -457,7 +458,7 @@ milestone; the other resources are under `/api` only. It follows
 - `tasks/{id}/rows` answers `{position, rows, nextPageToken, totalSize}`, the board's row first, then by machine. It takes
   `pageSize` (default 50, at most 250), `pageToken` (of the same `filter`) and `filter`, which compares `machine`, `id`,
   `title`, `model`, `task`, `state` or `active` as the `sessions` filter does.
-- `tasks/{id}/comments` answers `{comments, nextPageToken, totalSize}`, oldest first, each comment as the `FULL` view
+- `tasks/{id}/comments` answers `{comments, nextPageToken, totalSize}`, oldest first, each comment as the `FULL` list
   gives it. It takes `pageSize` (default 50, at most 250), `pageToken` (of the same task and `filter`) and `filter`, which
   compares `actor` with `=` or `!=`.
 - `tasks/{id}/moves` answers as the unversioned route does. `tasks/{id}/spend` answers `{items}` with each phase's names in

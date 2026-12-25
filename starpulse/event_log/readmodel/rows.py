@@ -79,7 +79,7 @@ def _listing(table: Table, fields: tuple[str, ...], order: str) -> str:
     )
 
 
-#: One statement for the Task, its criteria (`_criteria`) and, unless a write's lean read leaves them out, its comments
+#: One statement for the Task, its criteria (`_criteria`) and, unless a lean read leaves them out, its comments
 #: (`_comments`): each a JSON array the read loads, in the order their own reads gave.
 _CRITERIA_OF = _listing(
     criteria, ("kind", "n", "text", "checked", "evidence", "proof", "machine", "event"), '"kind", "n"'
@@ -88,12 +88,14 @@ _COMMENTS_OF = _listing(comments, ("at", "actor", "text", "created", "park_note"
 _FROM = f' FROM "{tasks.name}" WHERE '
 _ONE = f'{_FROM}"key" = :id OR "id" = :id'
 _WHOLE = f'SELECT {_COLUMNS}, {_CRITERIA_OF} AS "_criteria", {_COMMENTS_OF} AS "_comments"'
-_TASK_LEAN = f'SELECT {_COLUMNS}, {_CRITERIA_OF} AS "_criteria"{_ONE}'
+_LEAN = f'SELECT {_COLUMNS}, {_CRITERIA_OF} AS "_criteria"'
+_TASK_LEAN = f"{_LEAN}{_ONE}"
 _TASK = f"{_WHOLE}{_ONE}"
 #: Keys bound as one JSON list, so no list is too long to bind.
 _LISTED = "IN (SELECT value FROM json_each(:keys))"
 #: `_TASK` of many tasks: one statement, stepping one row a Task, since each row stepped releases and retakes the GIL.
 _TASKS = f'{_WHOLE}{_FROM}"key" {_LISTED}'
+_TASKS_LEAN = f'{_LEAN}{_FROM}"key" {_LISTED}'
 _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindparam("uuid"))
 #: What a save runs, built once: building a statement costs more than running it, and a write pays it each time. A row
 #: folded under the key before its Task gave a UUID is replaced by the row under that UUID.
@@ -275,9 +277,10 @@ def load_at(db: Connection, task_id: str, *, with_comments: bool = True) -> tupl
     return _row(found), found["seq"]
 
 
-def load_many(db: Connection, ids: Collection[str]) -> dict[str, Row]:
-    """`load` of each of `ids` some Task is stored under, spelled as stored, in one statement however many."""
-    named = db.exec_driver_sql(_TASKS, {"keys": json.dumps(list(ids))}).mappings()
+def load_many(db: Connection, ids: Collection[str], *, with_comments: bool = True) -> dict[str, Row]:
+    """`load` of each of `ids` some Task is stored under, spelled as stored, in one statement however many; without
+    `with_comments` no row lists or reads one."""
+    named = db.exec_driver_sql(_TASKS if with_comments else _TASKS_LEAN, {"keys": json.dumps(list(ids))}).mappings()
     return {row["id"]: row for row in map(_row, named)}
 
 

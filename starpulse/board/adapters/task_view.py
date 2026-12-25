@@ -88,9 +88,9 @@ class TaskView:
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
         return self._model.dependencies_of(ids) if self._model is not None else {}
 
-    def rows(self, tasks: Collection[str]) -> dict[str, Row]:
+    def rows(self, tasks: Collection[str], *, with_comments: bool = True) -> dict[str, Row]:
         """The row of each of `tasks`, ids as stored, read together."""
-        return self._model.tasks(tasks) if self._model is not None else {}
+        return self._model.tasks(tasks, with_comments=with_comments) if self._model is not None else {}
 
     def comments_page(
         self, uuid: str, groups: list[list[Term]], after: int, limit: int

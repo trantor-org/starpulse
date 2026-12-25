@@ -186,7 +186,6 @@ class TaskOwnedV1(_Api):
     notes: str
     plan: str
     finalSummary: str
-    comments: list[TaskCommentV1] = Field(..., description="Oldest first.", json_schema_extra=_SET)
     references: list[str]
     documentation: list[str]
     criteria: list[NumberedCriterion] = Field(..., json_schema_extra=_SET)
@@ -198,12 +197,24 @@ class TaskOwnedV1(_Api):
     rel: TaskOwnedRelV1
 
 
+class TaskOwnedListedV1(TaskOwnedV1):
+    """What a list's `FULL` view adds to the `BASIC` one."""
+
+    comments: list[TaskCommentV1] = Field(..., description="Oldest first.", json_schema_extra=_SET)
+
+
 class TaskDetailRelV1(TaskSummaryRelV1, TaskOwnedRelV1):
     """What a `FULL` Task links to."""
 
 
 class TaskDetailV1(TaskSummaryV1, TaskOwnedV1):
     """The `FULL` view of a Task."""
+
+    rel: TaskDetailRelV1
+
+
+class TaskListedDetailV1(TaskDetailV1, TaskOwnedListedV1):
+    """The `FULL` view of a Task in a list."""
 
     rel: TaskDetailRelV1
 
@@ -312,7 +323,7 @@ class TasksWrittenV1(_Api):
 class TasksV1(_Api):
     """One page of the Tasks a filter keeps and the stream position it was read at."""
 
-    tasks: list[TaskListedV1 | TaskDetailV1]
+    tasks: list[TaskListedV1 | TaskListedDetailV1]
     nextPageToken: str = Field(description="Empty on the last page.")
     totalSize: int
     position: int
