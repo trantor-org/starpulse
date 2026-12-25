@@ -299,12 +299,11 @@ export function kanbanReads(ask: Ask) {
     const [open, finished] = await Promise.all([tasksOf(), tasksOf(`completedOn >= "${since}"`), everyMachine()]);
     // without its machine the page would draw no card and call the Board live
     if (!drawn.has("board")) throw new Error("no answer: the board's machine");
-    const whole = (await keyed).items;
+    const milestoneIds = [...open.items, ...finished.items].map((t) => t.milestoneId);
+    // a board whose tasks name no milestone draws without the list, refused or not
+    const whole = milestoneIds.some(Boolean) ? (await keyed).items : [];
     holdMilestones(whole);
-    await readMilestoneKeys(
-      ask,
-      [...open.items, ...finished.items].map((t) => t.milestoneId),
-    );
+    await readMilestoneKeys(ask, milestoneIds);
     const cards = open.items.map(cardOf),
       held = new Set(cards.map((t) => t.id)),
       gone = finished.items.filter((t) => !held.has(t.key) && t.state === done);
