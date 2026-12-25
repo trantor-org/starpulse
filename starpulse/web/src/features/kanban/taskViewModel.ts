@@ -465,7 +465,7 @@ export const TIERS: [string, string][] = [
 export const FIELD_VALUES: { [F in "kind" | "size" | "model" | "effort"]: NonNullable<TaskRecord[F]>[] } = {
   model: ["standard", "deep"],
   effort: ["low", "medium", "high", "xhigh", "max"],
-  kind: ["mechanical", "execute", "diagnose", "decide", "spike", "one-off", "docs"],
+  kind: ["mechanical", "execute", "diagnose", "decide", "spike", "one-off", "docs", "retro"],
   size: [1, 2, 3, 5, 8],
 };
 /** The label that asks for a Review task's merge once its pull request is ready. */

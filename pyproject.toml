@@ -32,7 +32,6 @@ starpulse = "starpulse.__main__:main"
 
 [dependency-groups]
 bench = [
-    "locust>=2.46.7",
     "playwright>=1.63.0",
 ]
 dev = [

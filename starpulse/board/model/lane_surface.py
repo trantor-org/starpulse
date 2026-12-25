@@ -25,7 +25,6 @@ class ExitTool:
 class LaneSurface:
     tools: tuple[str, ...] = ()
     exits: tuple[ExitTool, ...] = ()
-    skill: str | None = None
 
 
 _NAMES = {

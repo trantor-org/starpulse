@@ -544,6 +544,35 @@ milestones = Table(
     *owners(),
 )
 
+
+def _owner_list(name: str) -> Table:
+    """One of the owner's lists, applied whole: a key never changes and its label can. A dropped item keeps its row,
+    `retired`, for the history that names it; `version` is one more after each apply."""
+    return Table(
+        name,
+        metadata,
+        uuid_id(),
+        Column("key", String, nullable=False, unique=True),
+        Column("label", String, nullable=False),
+        Column("retired", Boolean, nullable=False, server_default=text("0")),
+        Column("position", Integer, nullable=False),
+        Column("version", Integer, nullable=False),
+    )
+
+
+task_kinds = _owner_list("task_kinds")
+task_types = _owner_list("task_types")
+#: The phases each kind's tasks take, in order.
+task_kind_paths = Table(
+    "task_kind_paths",
+    metadata,
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column("kind_id", String, ForeignKey("task_kinds.id", ondelete="CASCADE"), nullable=False),
+    Column("position", Integer, nullable=False),
+    Column("phase", String, nullable=False),
+    UniqueConstraint("kind_id", "position"),
+)
+
 #: Each pull request a task delivers or cites, keyed by the task's UUID so a renamed task keeps its links. A row is
 #: written in one transaction, and a link already stored or already removed is refused by the row itself. `pull_request_id` is
 #: the `pull_requests` row `ref` names, null until the pull store saves it and once the prune deletes it; `ref` stays.

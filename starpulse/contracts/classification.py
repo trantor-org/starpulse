@@ -12,7 +12,7 @@ from typing import Literal, get_args
 from starpulse.contracts.routing import LEVELS
 from starpulse.contracts.tiers import OVERRIDE
 
-Kind = Literal["mechanical", "execute", "diagnose", "decide", "spike", "one-off", "docs"]
+Kind = Literal["mechanical", "execute", "diagnose", "decide", "spike", "one-off", "docs", "retro"]
 TaskType = Literal["spike", "story", "bug", "chore", "incident", "check", "retro"]
 Priority = Literal["urgent", "high", "medium", "low"]
 Size = Literal[1, 2, 3, 5, 8]

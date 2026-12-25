@@ -776,6 +776,12 @@ class RoleInUse(Conflict):
     code: Literal["role_in_use"] = "role_in_use"
 
 
+class ListNameInUse(Conflict):
+    """A kind or type list that drops a key something live names, worded by the store."""
+
+    code: Literal["list_name_in_use"] = "list_name_in_use"
+
+
 class Gone(ApiError):
     """A 410: the stream position the client resumes from is no longer held, so it reads the collection again."""
 
@@ -902,6 +908,28 @@ class BindingUnknownState(Unprocessable):
 
     def _message(self) -> str:
         return f"binding {self.binding}: {self.machine} has no state {self.state}"
+
+
+class BindingUnknownKind(Unprocessable):
+    """A policy binding naming a kind the owner's list lacks."""
+
+    code: Literal["binding_unknown_kind"] = "binding_unknown_kind"
+    binding: str
+    kind: str
+
+    def _message(self) -> str:
+        return f"binding {self.binding}: the kind list has no {self.kind}"
+
+
+class UndeclaredPhase(Unprocessable):
+    """A kind's path naming a phase no phase machine declares."""
+
+    code: Literal["undeclared_phase"] = "undeclared_phase"
+    kind: str
+    phase: str
+
+    def _message(self) -> str:
+        return f"the path of {self.kind} names {self.phase}, which no phase machine declares"
 
 
 class BindingNeedsTask(Unprocessable):
@@ -1540,6 +1568,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         HolderBusy,
         HolderRestarting,
         MachineRefused,
+        ListNameInUse,
     ),
     413: (TooLarge, BodyTooLarge),
     415: (UnsupportedMedia,),
@@ -1555,6 +1584,8 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         ProofUnaccepted,
         ProofRefused,
         BindingUnknownState,
+        BindingUnknownKind,
+        UndeclaredPhase,
         BindingNeedsCondition,
         BindingNeedsTask,
         BindingFilesOnTask,

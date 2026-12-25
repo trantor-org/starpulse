@@ -35,7 +35,9 @@ __all__ = [
     "PutPolicy",
     "PutRoles",
     "PutSchedulerSettings",
+    "PutTaskKinds",
     "PutTaskLink",
+    "PutTaskTypes",
     "PutUiPreferences",
     "RecordLane",
     "RememberTask",
@@ -574,4 +576,20 @@ class PutRoles(Write):
     version. Never sent again, as each send counts one."""
 
     name: ClassVar[str] = "put_roles"
+    items: list[dict[str, str]]
+
+
+class PutTaskKinds(Write):
+    """Make `items`, each with its path, the kind list, unless an open task names a kind it drops; the answer is the
+    list's new version. Never sent again, as each send counts one."""
+
+    name: ClassVar[str] = "put_task_kinds"
+    items: list[dict[str, Any]]
+
+
+class PutTaskTypes(Write):
+    """Make `items` the type list, unless an open task names a type it drops; the answer is the list's new version.
+    Never sent again, as each send counts one."""
+
+    name: ClassVar[str] = "put_task_types"
     items: list[dict[str, str]]

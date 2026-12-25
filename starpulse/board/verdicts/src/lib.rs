@@ -24,6 +24,7 @@ use starpulse_board::pattern::Reuse;
 use starpulse_board::policies::{PutPolicy, RetirePolicy};
 use starpulse_board::roles::PutRoles;
 use starpulse_board::rules::Board;
+use starpulse_board::task_lists::{PutTaskKinds, PutTaskTypes};
 use starpulse_board::{ask_rules, criteria, entry, links, readable};
 use starpulse_engine::{Stop, Store};
 
@@ -430,6 +431,20 @@ fn check_stranded(connection: &Bound<'_, PyAny>, document: &str) -> PyResult<()>
     activation::stranded(&Caller(connection), &parsed(document)?).map_err(refused)
 }
 
+/// `PutTaskKinds::apply` of the writer's `put_task_kinds` record.
+#[pyfunction]
+fn put_task_kinds(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    let write: PutTaskKinds = parsed(record)?;
+    spelled(&write.apply(&Caller(connection)).map_err(refused)?)
+}
+
+/// `PutTaskTypes::apply` of the writer's `put_task_types` record.
+#[pyfunction]
+fn put_task_types(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    let write: PutTaskTypes = parsed(record)?;
+    spelled(&write.apply(&Caller(connection)).map_err(refused)?)
+}
+
 /// The module's name is the interface's, `_starpulse_board.pyi`.
 #[pymodule(name = "_starpulse_board")]
 fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -455,6 +470,8 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(put_policy, module)?,
         wrap_pyfunction!(retire_policy, module)?,
         wrap_pyfunction!(put_roles, module)?,
+        wrap_pyfunction!(put_task_kinds, module)?,
+        wrap_pyfunction!(put_task_types, module)?,
         wrap_pyfunction!(put_link, module)?,
         wrap_pyfunction!(remove_link, module)?,
         wrap_pyfunction!(activate_machine, module)?,

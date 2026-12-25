@@ -17,6 +17,7 @@ use crate::notes::{CommentTask, RememberTask};
 use crate::policies::{PutPolicy, RetirePolicy};
 use crate::refusal::Invalid;
 use crate::roles::PutRoles;
+use crate::task_lists::{PutTaskKinds, PutTaskTypes};
 use crate::task_write::TaskWrite;
 use crate::upkeep::{DeclareMachines, DropMachineRows, Prune, PutGeometry, SettleOutbox};
 use crate::{adapters, create, events, harness, history, links, preferences, runs, scheduler};
@@ -64,6 +65,8 @@ pub(crate) enum Write {
     PutPolicy(PutPolicy),
     RetirePolicy(RetirePolicy),
     PutRoles(PutRoles),
+    PutTaskKinds(PutTaskKinds),
+    PutTaskTypes(PutTaskTypes),
     DeclareMachines(DeclareMachines),
     DropMachineRows(DropMachineRows),
     PutGeometry(PutGeometry),
@@ -160,6 +163,8 @@ impl Write {
             "activate_machine" => typed(record).map(Self::ActivateMachine),
             "retire_machine" => typed(record).map(Self::RetireMachine),
             "put_policy" => typed(record).map(Self::PutPolicy),
+            "put_task_kinds" => typed(record).map(Self::PutTaskKinds),
+            "put_task_types" => typed(record).map(Self::PutTaskTypes),
             "retire_policy" => typed(record).map(Self::RetirePolicy),
             "put_roles" => typed(record).map(Self::PutRoles),
             "declare_machines" => typed(record).map(Self::DeclareMachines),
@@ -297,6 +302,8 @@ impl Write {
             Self::PutPolicy(record) => return record.apply(transaction),
             Self::RetirePolicy(record) => return record.apply(transaction),
             Self::PutRoles(record) => return record.apply(transaction),
+            Self::PutTaskKinds(record) => return record.apply(transaction),
+            Self::PutTaskTypes(record) => return record.apply(transaction),
             Self::DeclareMachines(record) => record.apply(transaction),
             Self::DropMachineRows(record) => record.apply(transaction),
             Self::PutGeometry(record) => record.apply(transaction),

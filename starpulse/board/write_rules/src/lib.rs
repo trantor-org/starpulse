@@ -24,5 +24,6 @@ pub mod readable;
 pub mod roles;
 pub mod rules;
 pub mod save;
+pub mod task_lists;
 pub mod task_write;
 mod waits;

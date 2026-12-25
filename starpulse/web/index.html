@@ -15,8 +15,8 @@
   var reload = function () {
     try {
       var kept = window.sessionStorage, now = Date.now();
-      if (now - Number(kept.getItem("starpulse.loadReloadedAt")) < 60000) return;
-      kept.setItem("starpulse.loadReloadedAt", String(now));
+      if (now - Number(kept.getItem("starpulse.failedLoadReloadedAt")) < 60000) return;
+      kept.setItem("starpulse.failedLoadReloadedAt", String(now));
     } catch (e) {
       return;
     }
