@@ -505,7 +505,7 @@ const rebased = (fresh: TaskRecord, base: TaskRecord, mine: TaskRecord): TaskRec
   ...changedFields(base, mine).changes,
 });
 
-/** A dependency the snapshot leaves out, from the record or else its own `BASIC` read: a Done one reads as any other, an archived one shows its title and opens nothing, and only one with neither is off the board. */
+/** A dependency the snapshot leaves out, from the record or else the one read of every such row: a Done one reads as any other, an archived one shows its title and opens nothing, and only one with neither is off the board. */
 function OffBoardDep({
   row,
   names,

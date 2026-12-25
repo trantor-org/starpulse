@@ -23,7 +23,7 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.pinned import connected
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.stream import Unavailable
-from starpulse.event_log.tables import SESSION_LINKED, session_tasks
+from starpulse.event_log.tables import SESSION_LINKED, from_stored, session_tasks
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import BindSession
 
@@ -47,6 +47,11 @@ logger = logging.getLogger(__name__)
 
 _SESSION = TypeAdapter(SessionId)
 
+#: `links_of`, as fixed SQL: each open of a task runs it, and building the statement costs several times running it.
+_LINKS_OF = (
+    'SELECT "task_id", "session", "harness", "at", "replaces", "model", "effort", "reason" FROM "session_tasks"'
+    ' WHERE "task_id" IN (SELECT value FROM json_each(:tasks)) ORDER BY "at", "id"'
+)
 _WAKING = "waking"
 #: Seconds a kept reason stands: a start the board drove binds its session within them.
 WAKING_S = 300.0
@@ -232,16 +237,13 @@ def links(engine: Engine, task: str) -> list[dict[str, Any]]:
 def links_of(engine: Engine, tasks: Collection[str]) -> dict[str, list[dict[str, Any]]]:
     """`{session, harness, boundOn, replaces, model, effort, reason}` of each session bound to each Task UUID in `tasks`,
     oldest binding first, read in one statement; a Task with none is absent."""
-    c = session_tasks.c
-    ran = (c.model, c.effort, c.reason)
-    found = select(c.task_id, c.session, c.harness, c.at, c.replaces, *ran).where(c.task_id.in_(list(tasks)))
     held: dict[str, list[dict[str, Any]]] = {}
     with connected(engine) as db:
-        for row in db.execute(found.order_by(c.at, c.id)):
+        for row in db.exec_driver_sql(_LINKS_OF, {"tasks": json.dumps(list(tasks))}):
             link = {
                 "session": row.session,
                 "harness": row.harness,
-                "boundOn": row.at,
+                "boundOn": from_stored(row.at),
                 "replaces": holder_id(row.replaces),
                 "model": row.model,
                 "effort": row.effort,

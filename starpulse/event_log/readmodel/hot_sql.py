@@ -511,7 +511,7 @@ class Selection:
     terms: Sequence[Sequence[Term]] = ()
     #: With no `archived`, archived Tasks are kept too, as `ids` keeps them.
     reaches_archived: bool = False
-    #: Every Task is in scope, however long ago it was done: a read of one Task by name.
+    #: Every Task is in scope, however long ago it was done: a read of Tasks by name.
     every: bool = False
     #: The archived alone are listed by when they were archived, which no later change moves.
     by_archival: bool = False

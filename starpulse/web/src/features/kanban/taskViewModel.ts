@@ -4,9 +4,9 @@ import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import { dependencyOf, waitedKey } from "../../api/stream";
 import type { Incident, Roles, SpendPhase, SpendPhaseV1 } from "../../api";
-import { KANBAN_READS } from "../../api/kanbanReads";
+import { KANBAN_READS, tasksUrl } from "../../api/kanbanReads";
 import { refusalOf } from "../../api/refusal";
-import { PAGE_SIZE, dependencyOfV1, milestoneKey, one, readMilestoneKeys, type Ask } from "../../api/v1";
+import { PAGE_SIZE, dependencyOfV1, listed, milestoneKey, one, readMilestoneKeys, type Ask } from "../../api/v1";
 import type { Judged } from "./move";
 import { INCIDENT_LABEL, type KanbanTask } from "./kanbanModel";
 import type { RawTask } from "../../api/types.gen";
@@ -660,10 +660,30 @@ export interface OffBoard {
   owner: boolean;
 }
 
-/** `id`'s title and lane from its `BASIC` read, or null as `fetchDetail` is. */
-export async function fetchOffBoard(id: string, fetcher: typeof apiFetch = apiFetch): Promise<OffBoard | null> {
-  const task = await readTask<TaskSummaryV1>(`${KANBAN_READS.task}?view=BASIC`, id, fetcher);
-  return task && { title: task.title, lane: task.state, owner: task.labels.includes(INCIDENT_LABEL) };
+/** The rows asked for in this tick, by key, which one list read answers. */
+let pending: { keys: Set<string>; rows: Promise<Map<string, OffBoard>> } | null = null;
+
+async function readOffBoard(keys: Set<string>, fetcher: typeof apiFetch): Promise<Map<string, OffBoard>> {
+  const filter = [...keys].map((key) => `id = ${JSON.stringify(key)}`).join(" OR ");
+  const ask: Ask = async <T>(url: string) => (await readJson<T>(url, fetcher)) ?? undefined;
+  const read = await listed<TaskSummaryV1>(ask, tasksUrl(KANBAN_READS.tasks, [filter]), "tasks").catch(() => null);
+  return new Map(
+    read?.items.map((t) => [t.key, { title: t.title, lane: t.state, owner: t.labels.includes(INCIDENT_LABEL) }]),
+  );
+}
+
+/** `key`'s title and lane, or null when the board holds no such task or the read failed; every key asked for in one tick shares one list read. */
+export async function fetchOffBoard(key: string, fetcher: typeof apiFetch = apiFetch): Promise<OffBoard | null> {
+  if (!pending) {
+    const keys = new Set<string>();
+    const rows = Promise.resolve().then(() => {
+      pending = null;
+      return readOffBoard(keys, fetcher);
+    });
+    pending = { keys, rows };
+  }
+  pending.keys.add(key);
+  return (await pending.rows).get(key) ?? null;
 }
 
 /** The verdict on each column the task may move to, or null as `fetchDetail` is. */
