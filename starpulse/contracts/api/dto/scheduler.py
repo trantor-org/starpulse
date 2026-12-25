@@ -73,7 +73,7 @@ class QuietHours(_Request):
 
     start: str
     end: str
-    timezone: str = Field(description="The IANA zone the window's times are read in, such as America/Phoenix.")
+    timezone: str = Field(description="The IANA zone the window's times are read in, such as Europe/Berlin.")
 
 
 class SchedulerHarnessSessions(_Api):

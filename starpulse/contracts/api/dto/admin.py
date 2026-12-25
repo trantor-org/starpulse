@@ -67,7 +67,7 @@ class BoardKeeps(_Request):
 
 class Admin(_Request):
     """`GET /api/admin` answers every field; `PUT /api/admin` names only the fields that change and answers the whole
-    record. `pauses` is the scheduler's to set, so a write naming it is refused."""
+    record. `pauses` is the scheduler's to set and `timezone` the config's, so a write naming either is refused."""
 
     autopilot: bool | None = Field(
         default=None, json_schema_extra=_never_null, description="On, the scheduler admits tasks."
@@ -104,3 +104,8 @@ class Admin(_Request):
     theme: Theme | None = Field(default=None, json_schema_extra=_never_null)
     prefs: Prefs | None = Field(default=None, json_schema_extra=_never_null)
     board: BoardKeeps | None = Field(default=None, json_schema_extra=_never_null)
+    timezone: str | SkipJsonSchema[None] = Field(
+        default=None,
+        description="The IANA zone the board's day starts at midnight in, `[board] timezone` of `starpulse.toml`.",
+        json_schema_extra={"readOnly": True},
+    )

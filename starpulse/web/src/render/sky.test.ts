@@ -716,7 +716,7 @@ describe("a page opened while the server is still reading its board", () => {
 });
 
 describe("a Done task on the Star Map under its keep", () => {
-  const NOON = Date.UTC(2026, 10, 26, 19, 0) / 1000; // 12:00 America/Phoenix
+  const NOON = Date.UTC(2026, 10, 26, 19, 0) / 1000; // 12:00 America/Denver
   const sky = (keeps: BoardKeeps, now = NOON) =>
     ({
       now,
@@ -726,15 +726,22 @@ describe("a Done task on the Star Map under its keep", () => {
   const aged = (state: string, ago: number) => ({ id: "T", title: "", model: "", state, entered: NOON - ago }) as never;
 
   it("stays for the Star Map's hours and goes after them, whatever the Kanban keeps", () => {
-    const keeps: BoardKeeps = { starmap: { keep: "hours", hours: 6 }, kanban: { keep: "hours", hours: 720 } };
+    const keeps: BoardKeeps = {
+      starmap: { keep: "hours", hours: 6 },
+      kanban: { keep: "hours", hours: 720 },
+      timezone: "UTC",
+    };
     expect(stale(sky(keeps), aged("done", 5 * 3600))).toBe(false);
     expect(stale(sky(keeps), aged("done", 7 * 3600))).toBe(true);
   });
 
-  it("goes at America/Phoenix midnight, and never for an open task", () => {
-    const keeps: BoardKeeps = { starmap: { keep: "midnight", hours: 24 }, kanban: KEEP_DEFAULT };
-    expect(stale(sky(keeps), aged("done", 11 * 3600))).toBe(false);
-    expect(stale(sky(keeps, NOON + 13 * 3600), aged("done", 11 * 3600))).toBe(true);
+  it.each([
+    ["America/Denver", Date.UTC(2026, 10, 27, 7, 0) / 1000],
+    ["Europe/Berlin", Date.UTC(2026, 10, 26, 23, 0) / 1000],
+  ])("goes at %s's own midnight, and never for an open task", (timezone, midnight) => {
+    const keeps: BoardKeeps = { starmap: { keep: "midnight", hours: 24 }, kanban: KEEP_DEFAULT, timezone };
+    expect(stale(sky(keeps, midnight - 1), aged("done", 3600))).toBe(false);
+    expect(stale(sky(keeps, midnight), aged("done", 3600))).toBe(true);
     expect(stale(sky(keeps, NOON + 1000 * 3600), aged("doing", 900 * 3600))).toBe(false);
   });
 });

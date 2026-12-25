@@ -14,7 +14,7 @@ vi.mock("./render/renderer", () => ({
 
 const page = readFileSync(new NodeURL("../index.html", import.meta.url), "utf8");
 const frames = page.slice(page.indexOf("<body>") + 6, page.indexOf('<script type="module"'));
-const NIGHT = { start: "22:00", end: "07:00", timezone: "America/Phoenix" };
+const NIGHT = { start: "22:00", end: "07:00", timezone: "America/Denver" };
 const SCHEDULER = { position: 1, status: { enabled: true, harness: "claude-code", sampledOn: null, dimensions: [] } };
 
 let root: Root, host: HTMLElement;

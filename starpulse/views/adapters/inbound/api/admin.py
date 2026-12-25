@@ -35,10 +35,14 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
 
 
+def _read(request: Request) -> Admin:
+    api = seams(request)
+    return admin_command(client(request), "GET", b"", api.services.scheduler, api.services.display, api.feed.zone.key)
+
+
 @answers("admin")
 def status(request: Request) -> Admin:
-    services = seams(request).services
-    return admin_command(client(request), "GET", b"", services.scheduler, services.display)
+    return _read(request)
 
 
 @answers("adapters")
@@ -61,8 +65,7 @@ def _adapter_v1(record: AdapterConfig) -> AdapterConfigV1:
 
 @answers("v1_admin")
 def status_v1(request: Request) -> AdminV1:
-    services = seams(request).services
-    return _admin_v1(admin_command(client(request), "GET", b"", services.scheduler, services.display))
+    return _admin_v1(_read(request))
 
 
 @answers("v1_adapters")
@@ -80,7 +83,8 @@ def routes(api: Api) -> list[ApiRoute]:
     services = api.services
 
     def change(request: Request) -> Admin:
-        return admin_command(client(request), "PUT", whole(request), services.scheduler, services.display)
+        zone = api.feed.zone.key
+        return admin_command(client(request), "PUT", whole(request), services.scheduler, services.display, zone)
 
     def configure(request: Request) -> AdapterConfig:
         return put_adapter(model_body(request, AdapterDocument), request.path_params["name"], services.adapters)

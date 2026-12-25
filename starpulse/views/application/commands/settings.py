@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 _LIMIT_FIELDS = {"cpuLimit": "cpu", "memoryLimit": "memory"}
 #: The fields a write may name but never null: each holds a value, and none clears it.
 _VALUED = ("autopilot", "harness", "fullAccounts", "theme", "prefs", "board")
+#: The fields a read answers and no write may name.
+_READ_ONLY = {"pauses", "timezone"}
 
 
 def _taken[M: BaseModel](model: type[M], what: str, source: str, raw: bytes) -> M:
@@ -90,7 +92,7 @@ def _pauses(runtime: Runtime | Remote) -> dict[str, str]:
     return {p["harness"]: datetime.fromtimestamp(p["until"], UTC).isoformat().replace("+00:00", "Z") for p in pauses}
 
 
-def _state(runtime: Runtime | Remote, store: DisplaySettings) -> Admin:
+def _state(runtime: Runtime | Remote, store: DisplaySettings, timezone: str) -> Admin:
     with store.holding():
         prefs, theme, board = _kept(store)
         return Admin.model_validate(
@@ -100,6 +102,7 @@ def _state(runtime: Runtime | Remote, store: DisplaySettings) -> Admin:
                 "theme": theme.model_dump(),
                 "prefs": prefs.model_dump(),
                 "board": board.model_dump(),
+                "timezone": timezone,
             }
         )
 
@@ -135,9 +138,9 @@ def _keep(store: DisplaySettings, patch: dict[str, Any], *, judge_only: bool) ->
         raise InvalidBody(detail=refused.faults, model=UiPreferences.__name__).refused() from refused
 
 
-def _put_admin(request: Admin, runtime: Runtime | Remote, store: DisplaySettings) -> Admin:
+def _put_admin(request: Admin, runtime: Runtime | Remote, store: DisplaySettings, timezone: str) -> Admin:
     named = request.model_fields_set
-    if not named or "pauses" in named or any(getattr(request, field) is None for field in _VALUED if field in named):
+    if not named or named & _READ_ONLY or any(getattr(request, field) is None for field in _VALUED if field in named):
         raise AdminUsage().refused()
     display = _display(request) if {"prefs", "theme", "board"} & named else None
     if display is not None:
@@ -145,11 +148,16 @@ def _put_admin(request: Admin, runtime: Runtime | Remote, store: DisplaySettings
     _set_scheduler(request, runtime)
     if display is not None:
         _keep(store, display, judge_only=False)
-    return _state(runtime, store)
+    return _state(runtime, store, timezone)
 
 
 def admin(
-    source: str, method: str, raw: bytes, runtime: Runtime | Remote | None, store: DisplaySettings | None
+    source: str,
+    method: str,
+    raw: bytes,
+    runtime: Runtime | Remote | None,
+    store: DisplaySettings | None,
+    timezone: str = "UTC",
 ) -> Admin:
     """Read (`GET`) every setting the Admin view governs, or set (`PUT`) any of them, naming only the fields that
     change, for a browser at `source`; raises its `Refusal`.
@@ -159,8 +167,8 @@ def admin(
     if runtime is None or store is None:
         raise (NoScheduler() if runtime is None else NoDisplaySettings()).refused()
     if method == "PUT":
-        return _put_admin(_taken(Admin, "Admin's settings", source, raw), runtime, store)
-    return _state(runtime, store)
+        return _put_admin(_taken(Admin, "Admin's settings", source, raw), runtime, store, timezone)
+    return _state(runtime, store, timezone)
 
 
 def _left_on(runtime: Runtime | Remote, selected: str | None) -> str:

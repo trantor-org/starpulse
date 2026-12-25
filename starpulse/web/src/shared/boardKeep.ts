@@ -6,19 +6,51 @@ export interface Keep {
   hours: number;
 }
 export type KeepView = "starmap" | "kanban";
-export type BoardKeeps = Record<KeepView, Keep>;
+export type BoardKeeps = Record<KeepView, Keep> & {
+  /** The IANA zone the server's day starts at midnight in; UTC until it says. */
+  timezone: string;
+};
 
 export const KEEP_DEFAULT: Keep = { keep: "hours", hours: 24 };
-export const KEEPS_DEFAULT: BoardKeeps = { starmap: KEEP_DEFAULT, kanban: KEEP_DEFAULT };
+export const KEEPS_DEFAULT: BoardKeeps = { starmap: KEEP_DEFAULT, kanban: KEEP_DEFAULT, timezone: "UTC" };
 
-const DAY_S = 86400,
-  MST_S = 7 * 3600;
+const DAY_S = 86400;
 
-/** Epoch seconds before which a Done card is gone: America/Phoenix midnight (UTC-7, no DST), `hours` ago, or never kept. */
-export function keptSince(k: Keep, now: number): number {
+/** The epoch seconds that opened the `zone` day `now` falls in. A midnight the clock skips opens at the skip. */
+function startOfDay(now: number, zone: string): number {
+  const format = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  });
+  // what the zone's clock reads at `at`, as if that reading were UTC
+  const wall = (at: number) => {
+    const p = Object.fromEntries(format.formatToParts(at * 1000).map((part) => [part.type, Number(part.value)]));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) / 1000;
+  };
+  const date = Math.floor(wall(now) / DAY_S) * DAY_S,
+    guess = date - (wall(date) - date),
+    start = date - (wall(guess) - guess);
+  return wall(start) >= date ? start : guess;
+}
+
+// the Star Map asks once per card per frame, so the day last found answers until it ends
+let day = { zone: "", from: 0, until: 0 };
+
+/** Epoch seconds before which a Done card is gone: the last midnight in `zone`, `hours` ago, or never kept. */
+export function keptSince(k: Keep, now: number, zone: string): number {
   if (k.keep === "off") return Infinity;
   if (k.keep === "hours") return now - k.hours * 3600;
-  return Math.floor((now - MST_S) / DAY_S) * DAY_S + MST_S;
+  if (zone !== day.zone || now < day.from || now >= day.until) {
+    const from = startOfDay(now, zone);
+    day = { zone, from, until: startOfDay(from + 1.5 * DAY_S, zone) };
+  }
+  return day.from;
 }
 
 const keepOf = (raw: unknown): Keep => {
@@ -31,8 +63,12 @@ const keepOf = (raw: unknown): Keep => {
   return { keep, hours };
 };
 
-/** What the server kept; absent or unreadable values give the default. */
-export function loadKeeps(raw: unknown): BoardKeeps {
+/** What the server kept and the zone it names; absent or unreadable values give the default. */
+export function loadKeeps(raw: unknown, timezone?: unknown): BoardKeeps {
   const r = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-  return { starmap: keepOf(r.starmap), kanban: keepOf(r.kanban) };
+  return {
+    starmap: keepOf(r.starmap),
+    kanban: keepOf(r.kanban),
+    timezone: typeof timezone === "string" ? timezone : KEEPS_DEFAULT.timezone,
+  };
 }

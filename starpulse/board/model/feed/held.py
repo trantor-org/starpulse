@@ -19,7 +19,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from starpulse.board.model.feed.keep import Keep, local_midnight
+from starpulse.board.model.feed.keep import Keep
 from starpulse.event_log.readmodel.changes import Changes
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.machine_ties import derive
@@ -84,7 +84,7 @@ class HeldSnapshot:
         self._heads = [(flow["name"], flow["machine"]) for flow in snapshot["flows"]]
         self._lanes = {flow["name"]: {task["id"]: task for task in flow["agents"]} for flow in snapshot["flows"]}
         self._settled = dict(snapshot["settled"])
-        self._day = local_midnight(self._clock())
+        self._day = self._feed.day_start(self._clock())
         self._kept = self._feed.keeps()
         self.snapshot = snapshot
         self._stale = False
@@ -203,7 +203,11 @@ class HeldSnapshot:
         for kind, data in changes:
             if kind not in FOLDS:
                 continue
-            if kind == "snapshot" or local_midnight(self._clock()) != self._day or self._feed.keeps() != self._kept:
+            if (
+                kind == "snapshot"
+                or self._feed.day_start(self._clock()) != self._day
+                or self._feed.keeps() != self._kept
+            ):
                 self.build()
                 fields, archived_today, folded = {}, None, False
                 continue

@@ -204,12 +204,16 @@ describe("a starting or terminal Board state", () => {
     ]);
     expect([sun.sun!.n, sun.sun!.today, sun.tasks.map((k) => k.id)]).toEqual([2, 2, []]);
   });
-  it("keeps a task on a terminal state until midnight in America/Phoenix after it entered it, and one the server gave no time for", () => {
-    // noon in America/Phoenix (UTC-7): 13 hours back is yesterday, inside a rolling day
+  it("keeps a task on a terminal state until the zone's midnight after it entered it, and one the server gave no time for", () => {
+    // noon in America/Denver: 13 hours back is yesterday, inside a rolling day
     const sky = today(),
-      now = Date.UTC(2026, 9, 10, 19) / 1000;
+      now = Date.UTC(2026, 9, 10, 18) / 1000;
     sky.S.now = now;
-    sky.S.keeps = { starmap: { keep: "midnight", hours: 24 }, kanban: { keep: "midnight", hours: 24 } };
+    sky.S.keeps = {
+      starmap: { keep: "midnight", hours: 24 },
+      kanban: { keep: "midnight", hours: 24 },
+      timezone: "America/Denver",
+    };
     sky.S.flows.board.agents.push(
       { id: "PROJ-6", title: "PROJ-6", state: "done", model: "", entered: now - 13 * 3600 },
       { id: "PROJ-8", title: "PROJ-8", state: "done", model: "", entered: now - 11 * 3600 },

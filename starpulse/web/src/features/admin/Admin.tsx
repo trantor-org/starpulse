@@ -84,7 +84,7 @@ function BoardCard({ store }: { store: BoardKeepStore }) {
               </span>
             </div>
             <div className="hint">
-              {keeps[view].keep === "midnight" ? "Midnight in America/Phoenix" : "1 to 720 hours"}
+              {keeps[view].keep === "midnight" ? `Midnight in ${keeps.timezone}` : "1 to 720 hours"}
             </div>
           </div>
         </div>

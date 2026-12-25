@@ -6,16 +6,12 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # annotation only
     from starpulse.machine_engine.model.compiled import Writer
 
-from starpulse.contracts.legacy_lanes import ARCHIVED, COMPLETED
 lazy from starpulse.contracts.adapters import Move
 
 __all__ = [
-    "ARCHIVED",
-    "COMPLETED",
     "DEFAULT_STATUSES",
     "board_machine",
     "board_moves",
-    "done_lanes",
     "lane_id",
     "status_key",
 ]
@@ -32,11 +28,6 @@ def status_key(status: str) -> str:
 
 #: The name Trantor's own commands import: StarPulse's engine reads none (`ci/lane_reads.py`).
 lane_id = status_key
-
-
-def done_lanes(done: str) -> tuple[str, str]:
-    """The lanes in which a dependency is done to its dependents: the Board's done lane `done`, or `completed`."""
-    return done, COMPLETED
 
 
 def board_machine(statuses: tuple[str, ...]) -> dict:

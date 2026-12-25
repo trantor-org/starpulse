@@ -747,6 +747,7 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # The board's settings. With no [board] table the view draws its own Markdown board.
 [board]
 # path = ".starpulse/board"  # the board's directory, relative to this file; created empty when absent
+# timezone = "UTC"           # the IANA zone the board's day starts at midnight in: a card kept "Until midnight" leaves then; a name that is no zone is refused at load
 # machine = "board.yaml"     # a machine file for the Board: its transitions and `writers` decide which moves are offered, and to whom; every other file in `.starpulse/machines/` is drawn as a flow. Every lane must be one of its states; a state that is not a lane must be `initial` or `final`, is drawn, and is never offered as a move (a creation or archive state), else `serve` refuses to start
 # transcripts = "~/.claude/projects"  # where Claude Code writes each session's transcript; the harness telemetry reads a session's last turn there, and a terminal halt (a synthetic error reply opening `Autocompact is thrashing`) ends the session with a `SESSION_ENDED` event; only the transcript's last 64 KiB is read
 # Default profiles: the model and effort a task of a kind and size draws on entering a lane (see Entry effects). Each kind is a table
@@ -912,6 +913,7 @@ names stop matching.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
 - `session_start_url` (text): The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: the task actor and the scheduler use the built-in tmux starter, and the Start route answers 404.
 - `faro_url` (text): The Grafana Faro collector the page sends its web vitals and its own timings to: an absolute URL, or a path on the page's own origin that a proxy forwards. Unset: the page sends nothing.
+- `task_search_url` (text): The task search the `board_search` tool asks (`POST <url>/tasks/search`); unset: the tool is not listed.
 - `start_sessions` (true or false, default `true`): false: this server starts and resumes no session, through `session_start_url` or the built-in starter. Set it on a copy of another server's store, whose held tasks it would otherwise resume.
 - `start_stored_adapters` (true or false, default `true`): false: `serve` starts none of the stored adapters, the ones the Admin API enables in the store, and binds none of their ports; their rows stay as they are. Set it on a copy of another server's store, which would otherwise take that server's ports and telemetry. Restart `serve` after changing it.
 - `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; the `contexts` child's `/metrics` then carries `starpulse_alert_owner_task`, `GET /api/v1/alertOwnerTasks` lists its rows, and the task actor starts a Ready one itself, past the session cap. Unset: neither.
@@ -1047,17 +1049,19 @@ plus the settings the Autopilot card writes:
   "autopilot": false,
   "harness": "claude-code",
   "fullAccounts": false,
-  "quietHours": {"start": "22:00", "end": "07:00", "timezone": "America/Phoenix"},
+  "quietHours": {"start": "22:00", "end": "07:00", "timezone": "Europe/Berlin"},
   "sessionCap": null,
   "cpuLimit": 95.0,
   "memoryLimit": null,
   "pauses": {"claude": "2026-09-01T18:00:00Z"},
   "theme": {"pack": "starpulse", "background": "slate", "imported": []},
-  "prefs": {"scale": 100, "motion": true, "opensOn": "star-map", "density": "comfortable", "clock": "24"}
+  "prefs": {"scale": 100, "motion": true, "opensOn": "star-map", "density": "comfortable", "clock": "24"},
+  "timezone": "UTC"
 }
 ```
 
-`autopilot` is the switch. `fullAccounts` (default `false`, kept in the history store so it survives a restart) lets a
+`timezone` is `[board] timezone`, the zone the board's day starts at midnight in; like `pauses` it is read-only, and a
+`PUT` naming it is a 400. `autopilot` is the switch. `fullAccounts` (default `false`, kept in the history store so it survives a restart) lets a
 Claude session start on an account at its usage cap when no account is under it; a live rate-limit hold still marks an
 account full, and session-start reads it from this `GET` on each start. `sessionCap`, `cpuLimit` and `memoryLimit` are the Admin overrides, `null` when
 `starpulse.toml` sets the value. `pauses` maps each paused harness to when its pause ends; it is read-only, and a `PUT`
@@ -1661,7 +1665,7 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   indexing it (a sourced machine's step adds its `id` as a fourth member): `dt` is the whole milliseconds since the step
   before, the epoch for the first. A `move` delta carries `names` for its own agent's trail, which the page interns into
   the flow's. A step's `data` is not sent (`_interned` in `views/model/encoding.py`);
-- `archived_today` counts the Archived lane's tasks (never a Done one that left the board) archived since local midnight by
+- `archived_today` counts the Archived lane's tasks (never a Done one that left the board) archived since the board's midnight (`[board] timezone`) by
   `archived_on`, the time of a task's last `Archived` event
   (one range of `ix_tasks_archived_on`, `archived_since`), never `updated_on`, which any later write
   to an archived task moves; an archived
@@ -1672,7 +1676,7 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   task's description or criteria reads the Detail.
 
 `GET /api/tasks?archived=true` pages the archived tasks
-newest first from one range of `ix_tasks_archived_on`, and `completeTime` keeps those completed at or after an instant. Task search by meaning is memory-search's (`POST /tasks/search`), not the task list's. A Done task is dated by its `entered` and `created`, never `updated_on`. A cold task has no
+newest first from one range of `ix_tasks_archived_on`, and `completeTime` keeps those completed at or after an instant. Task search by meaning is the service's at `task_search_url` (`POST /tasks/search`), not the task list's. A Done task is dated by its `entered` and `created`, never `updated_on`. A cold task has no
 `moves`, so moving it is a 409; `task show` and the held stream read it whole through its record.
 
 ## Machine rows

@@ -1,13 +1,12 @@
 """A Board task as a verb or a held-task stream reports it, read from a snapshot."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
 from starpulse.contracts.classification import ALLOWED
-from starpulse.contracts.legacy_lanes import PARKED_PHASE
-from starpulse.machine_engine.model.phase import phase_of
+from starpulse.machine_engine.model.phase import linked_phases, phase_of, waits
 lazy from starpulse.contracts.adapters import Move
 
 __all__ = ["read_lane"]
@@ -86,13 +85,14 @@ def read_lane(
     working: str | None = None,
     waiting: str | None = None,
     final: str | None = None,
+    phases: Mapping[str, Any] | None = None,
 ) -> str:
     """The lane a task in the `state` column reads in: the `final` one for an archived one outside the `done` column,
-    else the `waiting` one while its `working` lane's phase is parked, whatever lane the board still holds. A board
-    with none of those lanes reads the state as it is."""
+    else the `waiting` one while the drawn phase machine `phases` types its `working` lane's phase as waiting, whatever
+    lane the board still holds. A board with none of those lanes reads the state as it is."""
     if archived and state != done and final:
         return final
-    return waiting if waiting and working is not None and state == working and phase == PARKED_PHASE else state
+    return waiting if waiting and working is not None and state == working and waits(phases, phase) else state
 
 
 #: The Deliver substates a pull request is open in, past the one that opens it; `review_fix` is every phase after.
@@ -131,10 +131,14 @@ def task_view(task: dict[str, Any], snapshot: dict[str, Any], done: set[str] | N
             skill = skill_of(substate, flow)
     entered = task.get("entered")
     dependencies = task.get("dependencies", [])
+    phases = (linked_phases(snapshot) or {}).get("machine")
+    lane = read_lane(
+        task["state"], phase, working=roles.working, waiting=roles.waiting, final=roles.final, phases=phases
+    )
     return {
         "id": task["id"],
         "title": task["title"],
-        "lane": read_lane(task["state"], phase, working=roles.working, waiting=roles.waiting, final=roles.final),
+        "lane": lane,
         "phase": phase,
         "substate": substate,
         "skill": skill,

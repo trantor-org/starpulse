@@ -562,14 +562,14 @@ def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, st
 
 def pr_merged_unfinished(facts: TaskFacts, agent: Agent) -> tuple[Any, OperatorAsk] | None:
     """The merge evidence and what is left when the task's pull requests merged and the board reports work
-    unfinished, else None, as the ask naming its cause bug. A read that fails reports its
+    unfinished, else None, as the ask. A read that fails reports its
     error: the task is asked about, never closed."""
     merged = pr_merged(facts, agent)
     if merged is None or not (left := facts.unfinished(agent["id"])):
         return None
     proof, comment = merged
     return (proof, left), attention_ask(
-        f"{comment} Unfinished: {'; '.join(left)} (cause bug TASK-15922)",
+        f"{comment} Unfinished: {'; '.join(left)}",
         "its pull request merged with work left",
         ("deliver the rest in a new session", "rescope the task"),
         "Which?",

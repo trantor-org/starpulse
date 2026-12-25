@@ -5,10 +5,11 @@ import { messageOf } from "../../api/refusal";
 
 export const ROUTE = "/api/v1/admin";
 
-/** The `prefs`, `board` and `theme` an Admin answer holds, as the server sent them; each store sanitizes its own. */
+/** The `prefs`, `board`, `theme` and `timezone` an Admin answer holds, as the server sent them; each store sanitizes its own. */
 export interface Settings {
   prefs?: unknown;
   board?: unknown;
+  timezone?: unknown;
   theme?: unknown;
 }
 
