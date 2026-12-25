@@ -15,7 +15,7 @@ vi.mock("./pageModel", async () => {
   };
 });
 
-const LIST = "/api/v1/tasks?pageSize=250";
+const LIST = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
 const answering =
   (...ids: string[]) =>
   async (url: string) =>
@@ -78,7 +78,11 @@ describe("the Clusters view at rest", () => {
     const urls = vi.mocked(fetch).mock.calls.map(([url]) => url);
     expect(urls.filter((u) => u === LIST)).toHaveLength(1); // the list once
     // then the Tasks stream from its position; a slow run may see its retry after
-    expect(urls.slice(0, 3)).toEqual(["/api/v1/milestones?pageSize=250", LIST, "/api/v1/tasks?from=1"]);
+    expect(urls.slice(0, 3)).toEqual([
+      "/api/v1/milestones?pageSize=250",
+      LIST,
+      "/api/v1/tasks?from=1&filter=ended%3Dfalse",
+    ]);
     expect(qa("#cl .cell")).toHaveLength(6);
     expect(qa("#cl .groups .sector")).toHaveLength(2);
     expect(qa("#cl .sec-l").map((t) => t.textContent)).toEqual(["m-500 · 4"]); // a sector of fewer than 3 is not named

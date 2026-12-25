@@ -10,7 +10,8 @@ import { sseBody } from "../../tests/sseBody";
 import { v1Change, v1Milestones } from "../../tests/v1Answers";
 import type { ClusterTask } from "./foldClusters";
 
-const LIST = "/api/v1/tasks?pageSize=250";
+const LIST = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
+const STREAM = (from: number) => `/api/v1/tasks?from=${from}&filter=ended%3Dfalse`;
 const MILESTONES = "/api/v1/milestones?pageSize=250";
 const roles = (s: string) =>
   ({ ready: "ready", working: "working", waiting: "waiting", review: "review", attention: "attention" })[s];
@@ -125,7 +126,7 @@ describe("the Clusters view reads the task list", () => {
     expect(qa("#cl .groups .sector")).toHaveLength(2);
     expect(qa("#cl .sec-l").map((t) => t.textContent)).toEqual(["m-500 · 4"]);
     expect(star("TASK-21")!.getAttribute("style")).toContain("--hue: var(--fail)");
-    expect(api.calls).toEqual([LIST, "/api/v1/tasks?from=1"]);
+    expect(api.calls).toEqual([LIST, STREAM(1)]);
   });
 
   const pagesOf = () => [
@@ -138,7 +139,7 @@ describe("the Clusters view reads the task list", () => {
     await start({ [LIST]: first!, [`${LIST}&pageToken=TASK-12`]: second! });
 
     expect(crumb()).toBe("Clusters9 open · 6 linked");
-    expect(api.calls).toEqual([LIST, `${LIST}&pageToken=TASK-12`, "/api/v1/tasks?from=7"]);
+    expect(api.calls).toEqual([LIST, `${LIST}&pageToken=TASK-12`, STREAM(7)]);
   });
 
   it("takes the pages index.html's head asked for, and asks for none itself", async () => {
@@ -150,7 +151,7 @@ describe("the Clusters view reads the task list", () => {
     await start();
 
     expect(crumb()).toBe("Clusters9 open · 6 linked");
-    expect(api.calls).toEqual(["/api/v1/tasks?from=7"]);
+    expect(api.calls).toEqual([STREAM(7)]);
   });
 
   it("asks for the page itself when the head's read failed", async () => {
@@ -160,7 +161,7 @@ describe("the Clusters view reads the task list", () => {
     await start();
 
     expect(crumb()).toBe("Clusters9 open · 6 linked");
-    expect(api.calls).toEqual([LIST, "/api/v1/tasks?from=1"]);
+    expect(api.calls).toEqual([LIST, STREAM(1)]);
   });
 
   it("draws tasks that name no milestone though the milestone list is refused", async () => {
@@ -294,7 +295,7 @@ describe("the Clusters view follows the Tasks stream", () => {
 
     await vi.waitFor(() => expect(api.streams()).toHaveLength(2));
     expect(api.reads()).toHaveLength(2);
-    expect(api.streams().at(-1)).toBe("/api/v1/tasks?from=1");
+    expect(api.streams().at(-1)).toBe(STREAM(1));
   });
 
   it("follows the stream again from the last position it sent when it closes, and reads no list", async () => {
@@ -302,7 +303,7 @@ describe("the Clusters view follows the Tasks stream", () => {
     act(() => api.close());
 
     await vi.waitFor(() => expect(api.streams()).toHaveLength(2));
-    expect(api.streams().at(-1)).toBe("/api/v1/tasks?from=5");
+    expect(api.streams().at(-1)).toBe(STREAM(5));
     expect(api.reads()).toHaveLength(1);
   });
 

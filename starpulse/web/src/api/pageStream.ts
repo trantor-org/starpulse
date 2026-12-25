@@ -32,6 +32,7 @@ import { GRACE_MS, LOST_MS, retryWait } from "./retry";
 import { keep } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
 import { followEvents, type Ended, type Post } from "./subscribe";
+import { peekBootRead } from "../shared/bootRead";
 import { deriveTies } from "./ties";
 import { progressRead, runTotals, starRead, wholeRows, type Rounds } from "./starReads";
 import { foldTaskChange } from "./taskChange";
@@ -717,7 +718,8 @@ export function openStream(
       const since = ahead?.since ?? dayBefore(Date.now() / 1000 + skew);
       if (name === "kanban") {
         kanban = machines;
-        ({ read, later } = await kanban.first(since));
+        const settings = peekBootRead();
+        ({ read, later } = await kanban.first(since, settings && Promise.race([settings, late])));
       } else read = await starRead(ask, machines, since);
       opened = true;
       if (jobsRead) jobs = await jobsRead.catch(() => null);

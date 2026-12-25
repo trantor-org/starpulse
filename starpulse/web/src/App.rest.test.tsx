@@ -27,7 +27,6 @@ const STATUS = {
 const EMPTY: Record<string, unknown> = {
   "/api/v1/board": { taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, views: {} },
   "/api/v1/milestones?pageSize=250": { milestones: [], nextPageToken: "" },
-  "/api/v1/tasks?pageSize=250": { position: 7, tasks: [], nextPageToken: "" },
   "/api/v1/tasks?pageSize=250&filter=": { position: 7, tasks: [], nextPageToken: "" },
   "/api/v1/machines?view=FULL&pageSize=25": {
     machines: [{ name: "board", states: [], transitions: [], children: [], parents: [] }],

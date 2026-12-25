@@ -46,10 +46,12 @@ describe("index.html's first paint", () => {
   });
 });
 
+/** The list of the tasks that have not ended. */
+const OPEN = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
 const LISTS = (since: string) => [
   "/api/v1/board",
   "/api/v1/milestones?pageSize=250",
-  "/api/v1/tasks?pageSize=250",
+  OPEN,
   `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
   "/api/v1/machines?view=FULL&pageSize=25",
 ];
@@ -178,15 +180,15 @@ describe("index.html's early reads", () => {
 
     expect(win.__earlyRead!.name).toBe("kanban");
     expect(asked.map((a) => a.url).sort()).toEqual(LISTS(win.__earlyRead!.since!).sort());
-    expect(Object.keys(win.__earlyList!)).toEqual(["/api/v1/tasks?pageSize=250", "/api/v1/milestones?pageSize=250"]);
+    expect(Object.keys(win.__earlyList!)).toEqual([OPEN, "/api/v1/milestones?pageSize=250"]);
   });
 
   it("asks for the Clusters view's first page of tasks while the bundle loads, parsed as it ends, on a desktop alone", async () => {
     const { win, parsed } = start("?view=clusters");
-    const list = await win.__earlyList!["/api/v1/tasks?pageSize=250"]!;
+    const list = await win.__earlyList![OPEN]!;
 
-    expect([list.ok, await list.json()]).toEqual([true, "read /api/v1/tasks?pageSize=250"]);
-    expect(parsed).toContain("/api/v1/tasks?pageSize=250");
+    expect([list.ok, await list.json()]).toEqual([true, `read ${OPEN}`]);
+    expect(parsed).toContain(OPEN);
     expect([start("?view=clusters", { phone: true }).win.__earlyList, start("?view=kanban").win.__earlyList]).toEqual([
       undefined,
       undefined,
@@ -194,7 +196,7 @@ describe("index.html's early reads", () => {
   });
 
   it("asks for each next page of the Clusters view's list as the one before names it, held for the view alone", async () => {
-    const first = "/api/v1/tasks?pageSize=250",
+    const first = OPEN,
       second = `${first}&pageToken=TASK%202`;
     const bodies: Record<string, unknown> = {
       [first]: { nextPageToken: "TASK 2" },

@@ -5,6 +5,9 @@ import type { GqlRow, GqlSettled, GqlTask } from "./pageStream";
 /** The most a page of a v1 list holds. */
 export const PAGE_SIZE = 250;
 
+/** The `filter` that keeps the Tasks that have not ended: neither Done nor archived. `index.html` spells it encoded. */
+export const UNFINISHED = "ended=false";
+
 /** A read's JSON body; undefined when the server refused it. */
 export type Ask = <T>(url: string) => Promise<T | undefined>;
 

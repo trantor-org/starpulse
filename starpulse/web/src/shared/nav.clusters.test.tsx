@@ -54,7 +54,7 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) =>
-      url === "/api/v1/tasks?pageSize=250"
+      url === "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse"
         ? new Response(JSON.stringify(tasksPage()), { status: 200 })
         : url.startsWith("/api/v1/milestones")
           ? Response.json(v1Milestones(["m-500"]))
@@ -139,7 +139,7 @@ describe("the Clusters view's navigator", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
-        url === "/api/v1/tasks?pageSize=250"
+        url === "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse"
           ? Response.json(tasksPage())
           : url.startsWith("/api/v1/milestones")
             ? Response.json(v1Milestones(["m-500"]))

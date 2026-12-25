@@ -53,7 +53,9 @@
     // each read is held under the URL the stream asks it by (src/api/kanbanReads.ts, src/api/starReads.ts); the stream
     // takes `__earlyRead` and keeps `urls`, so a read added after that is still held for it
     var early = function (url, signal) { return urls[url] || (urls[url] = ask(url, signal)); };
-    var tasks = "/api/v1/tasks?pageSize=250", milestones = "/api/v1/milestones?pageSize=250";
+    var every = "/api/v1/tasks?pageSize=250", milestones = "/api/v1/milestones?pageSize=250";
+    // the Kanban and the Clusters view list the tasks that have not ended
+    var tasks = every + "&filter=ended%3Dfalse";
     // The Clusters view's pages of tasks and milestones, the Kanban's own reads of them: each next one is asked as the
     // one before names it, so none waits in the browser's queue behind the Board's later reads. src/api/clusters.ts takes
     // them over (its URLs and time limit).
@@ -71,10 +73,10 @@
     var since = (window.__earlyRead.since = new Date(Date.now() - 864e5).toISOString());
     // the reads that name no task or milestone
     var board = "/api/v1/board", machines = "/api/v1/machines?view=FULL&pageSize=25";
-    var done = tasks + "&filter=" + encodeURIComponent('completedOn >= "' + since + '"');
+    var done = every + "&filter=" + encodeURIComponent('completedOn >= "' + since + '"');
     var reads = name === "kanban"
       ? [board, milestones, tasks, done, machines]
-      : [board, tasks, done, tasks + "&filter=" + encodeURIComponent('archivedOn >= "' + since + '"'), "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue", machines, milestones];
+      : [board, every, done, every + "&filter=" + encodeURIComponent('archivedOn >= "' + since + '"'), "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue", machines, milestones];
     reads.forEach(function (url) { early(url); });
     if (name !== "kanban") {
       // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.
