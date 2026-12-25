@@ -59,6 +59,9 @@ _ARCHIVED = {
     "task actor; false restores it. It goes alone, with `reason`.",
 }
 _EDIT = "board_edit"
+_TASK = "board_task"
+#: The most comments one page of a task's comments read holds.
+_COMMENT_PAGE = 250
 _BODY = "body"
 #: The type a query argument has, by the one its served schema names.
 _QUERY_TYPES = {"string": StrictStr, "integer": StrictInt, "boolean": StrictBool}
@@ -272,7 +275,27 @@ def send(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mappin
     changes = arguments.get("changes")
     if tool.name == _EDIT and isinstance(changes, Mapping) and "archived" in changes:
         return _send_archive(base, tool, arguments, environ)
-    return _exchange(base, tool, arguments, environ)
+    status, reply = _exchange(base, tool, arguments, environ)
+    if tool.name == _TASK and status == 200 and arguments.get("view", "FULL") == "FULL":
+        return _with_comments(base, tool, reply, environ)
+    return status, reply
+
+
+def _with_comments(base: str, tool: ApiTool, task: dict[str, Any], environ: Mapping[str, str]) -> tuple[int, Any]:
+    """`task`, the `FULL` view `tool` read, with its comments from their own read; that read's refusal when it has one,
+    so a task is never answered as if nothing was said on it."""
+    params = {"id": "path", "pageSize": "query", "pageToken": "query"}
+    call = replace(tool, path=f"{tool.path}/comments", params=params, schema={})
+    said: list[Any] = []
+    token = ""
+    while True:
+        asked = {"id": task["id"], "pageSize": _COMMENT_PAGE, **({"pageToken": token} if token else {})}
+        status, page = _exchange(base, call, asked, environ)
+        if status != 200:
+            return status, page
+        said += page["comments"]
+        if not (token := page["nextPageToken"]):
+            return 200, {**task, "comments": said}
 
 
 def _send_batch(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[int, Any]:
