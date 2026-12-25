@@ -415,7 +415,7 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 `/harnesses`, `/sessions`, `/scheduler`, `/spend`, `/stream`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves`, `/spend` and
 `/record`, `/docs`, `/milestones`, `/machines`, `/policies` and `/jobs`, one record of each of those last five by id or name,
 `GET /api/v1/machines/{name}/rows`, `/api/v1/machineRowCounts`, `POST /api/v1/tasks`, `PATCH /api/v1/tasks/{id}`, `POST /api/v1/tasks:batchCreate` and
-`:batchUpdate`, `/api/v1/harnesses`, `/api/v1/admin`
+`:batchUpdate`, `/api/v1/harnesses`, `/api/v1/roles`, `/api/v1/admin`
 and `/api/v1/admin/adapters/{name}`, `DELETE /api/v1/tasks/{id}`, and `POST /api/v1/incidents` and
 `/api/v1/tasks/{id}:start`, `:restart` and `:undelete`, and the create, edit, archive and restore of a doc and a
 milestone; the other resources are under `/api` only. It follows

@@ -276,7 +276,7 @@ class RecordsMixin:
     def _listens(self: TaskActor, name: str, machine: str | None) -> bool:
         """Whether a move of one of `name`'s machines can change anything the actor holds, read without the lock so the
         moves nothing waits on never queue behind it: a wait on an event it ends, a busy hold it settles, a lane whose
-        fact it raises, an event criterion it can meet, or a phase exit it owes."""
+        fact it raises, a criterion it can meet, or a phase exit it owes."""
         memory = self._memory.of(name)
         if "awaited" in memory or "busy" in memory or name in self._unread_settles:
             return True

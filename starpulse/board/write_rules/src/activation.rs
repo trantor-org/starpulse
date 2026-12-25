@@ -73,6 +73,7 @@ impl ActivateMachine {
             );
             return Err(invalid("stale_base", error));
         }
+        check_roles(db, name, &states)?;
         if held.as_ref() == Some(&digest) {
             index(db, name, (&states, &machine), &self.carried)?;
             if !self.by.is_empty() {
@@ -272,6 +273,27 @@ pub fn stranded(db: &dyn Store, document: &Map<String, Value>) -> Result<(), Sto
     let states = object(document, "states");
     let live = standing(db)?;
     check_mapping(BOARD, &mapping_of(document, &states, &live), &states, &live)
+}
+
+/// Refuses a state whose declared role the role list lacks.
+fn check_roles(db: &dyn Store, machine: &str, states: &Map<String, Value>) -> Result<(), Stop> {
+    for (key, state) in states {
+        let Some(role) = state.get("role").and_then(Value::as_str) else {
+            continue;
+        };
+        let listed: Option<i64> = db
+            .query_row(
+                "SELECT 1 FROM roles WHERE \"key\" = ?1 AND NOT retired",
+                bound![role],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if listed.is_none() {
+            let error = format!("{machine}: the role list lacks {role}, which state {key} names");
+            return Err(invalid("invalid_machine", error));
+        }
+    }
+    Ok(())
 }
 
 fn invalid(code: &'static str, error: impl Into<String>) -> Stop {

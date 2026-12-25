@@ -1,20 +1,19 @@
 """The one model of each machine, policy and event outbox row: every column a store table holds, typed once.
 
 A table's columns, their nullability and each closed set of values are checked against its model by
-`tests/unit/contracts/test_store_row_models.py`, and a closed set (`MachineStateRole`, `PolicyEnd`) is the `<column> IN
-(<values>)` CHECK its table declares, built from the model's own values.
+`tests/unit/contracts/test_store_row_models.py`, and a closed set (`PolicyEnd`) is the `<column> IN (<values>)` CHECK
+its table declares, built from the model's own values.
 """
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
-from starpulse.contracts.store_values import MachineStateRole, PolicyEnd
+from starpulse.contracts.store_values import PolicyEnd
 
 __all__ = [
     "EventOutboxRow",
     "MachineActiveRow",
     "MachineEventRow",
     "MachineRow",
-    "MachineStateRole",
     "MachineStateRow",
     "MachineTaskRow",
     "MachineVersionRow",
@@ -22,6 +21,7 @@ __all__ = [
     "PolicyRow",
     "PolicyStateRow",
     "PolicyVersionRow",
+    "RoleRow",
 ]
 
 
@@ -57,7 +57,16 @@ class MachineStateRow(_Row):
     machine_id: str
     key: str
     label: str
-    role: MachineStateRole | None
+    role: str | None
+
+
+class RoleRow(_Row):
+    id: str
+    key: str
+    label: str
+    retired: bool
+    position: int
+    version: int
 
 
 class MachineEventRow(_Row):

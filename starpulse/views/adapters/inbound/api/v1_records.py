@@ -41,6 +41,8 @@ from starpulse.contracts.api.dto.v1_records import (
     JobsChangeV1,
     JobsStreamRequestV1,
     JobsV1,
+    KeyedListV1,
+    KeyedListWriteV1,
     MachinePatchV1,
     MachineRowCountsV1,
     MilestonePatchRequestV1,
@@ -66,9 +68,11 @@ from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.docs import create_doc_v1, delete_doc, edit_doc_v1, restore_doc
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.machines import (
+    apply_roles,
     create_machine,
     delete_machine,
     edit_machine,
+    read_roles,
     restore_machine,
 )
 from starpulse.views.application.commands.milestones import (
@@ -190,6 +194,29 @@ def policy_list(request: Request) -> PoliciesV1:
 def policy_read(request: Request) -> PolicyV1:
     _view(request)  # both views hold the same
     return records.one_policy(request.path_params["name"], seams(request).services.policy_registry)
+
+
+@answers("v1_roles")
+def role_list(request: Request) -> KeyedListV1:
+    return read_roles(seams(request).services.machines)
+
+
+def _role_routes(api: Api) -> list[ApiRoute]:
+    store = api.services.machines
+
+    def patched(request: Request) -> object:
+        return apply_roles(model_body(request, KeyedListWriteV1), store)
+
+    answered = BODIES["v1_roles"]
+    return [
+        ReadRoute("/v1/roles", role_list, op=Op("The owner's role list and its version", answered)),
+        WriteRoute(
+            "/v1/roles",
+            ("PATCH",),
+            returned("v1_roles", patched),
+            op=Op("Apply the owner's role list whole", answered, KeyedListWriteV1),
+        ),
+    ]
 
 
 @answers("v1_jobs")
@@ -436,6 +463,7 @@ def routes(api: Api) -> list[ApiRoute]:
     return [
         *_machine_writes(api),  # first: `{name}:undelete` would else read as a `{name}`
         *_policy_writes(api),
+        *_role_routes(api),
         *writes,
         _list(
             "/v1/docs", doc_list, "v1_docs", "A page of the docs a filter keeps. `filter` takes id, type and archived"

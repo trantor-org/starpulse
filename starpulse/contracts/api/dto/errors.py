@@ -770,6 +770,12 @@ class MachineRefused(Conflict):
     code: Literal["machine_refused"] = "machine_refused"
 
 
+class RoleInUse(Conflict):
+    """A role list that drops a role a live state or an open task names, worded by the store."""
+
+    code: Literal["role_in_use"] = "role_in_use"
+
+
 class Gone(ApiError):
     """A 410: the stream position the client resumes from is no longer held, so it reads the collection again."""
 
@@ -1508,6 +1514,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         UnclaimableLane,
         RefusedPosition,
         OpenTwin,
+        RoleInUse,
         SessionClaimed,
         OnlyDoneReopens,
         SelfWait,

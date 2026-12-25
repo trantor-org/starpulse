@@ -39,8 +39,9 @@ internal and can change in any release.
   and the machine YAML with its JSON Schema (`machine.schema.json`).
 - A machine state's optional `label` (the name a person reads, the id when absent) and `aliases` (names retired from the state that
   history still holds), which the `machine_lanes` board tool returns.
-- A machine state's optional `role` key: `ready`, `waiting`, `working`, `review`, `attention` or `done`, each optional and
-  a role no state declares answers none; a state flagged `initial` has that role already, and one flagged `final` has it unless it declares a role. `Compiled.roles` maps every state id to its role (`None` when it declares none) and
+- A machine state's optional `role` key: the key of a role on the owner's list ([`/api/v1/roles`](endpoints/machines.md),
+  seeded with `ready`, `waiting`, `working`, `review`, `attention` and `done`), which a machine write refuses when the list
+  lacks it. Each is optional and a role no state declares answers none; a state flagged `initial` has that role already, and one flagged `final` has it unless it declares a role. `Compiled.roles` maps every state id to its role (`None` when it declares none) and
   `role_of(compiled, state)` answers it, raising `KeyError` for a state the machine lacks. StarPulse code reads roles,
   never a deployment's state names. The snapshot serves it as the `role` of each `Machine.states` entry in
   the OpenAPI document (`null` when none), and the Kanban draws it on each column header. A state the machine's `rests`

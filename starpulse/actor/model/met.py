@@ -1,12 +1,12 @@
 """What meets a task's open event criteria: every run of the criterion's machine the task delivers has posted the event
 since the task last opened. A merged pull request is read from its record; every other event from what the machine
-posted for the task."""
+posted for the task. A render approval is met by the merge too."""
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from starpulse.board.model.acceptance import resolved
+from starpulse.board.model.acceptance import RENDER_APPROVAL, resolved, worded
 
 __all__ = ["PULLS", "awaits", "met", "opened"]
 
@@ -18,12 +18,21 @@ _MERGED = "PR_MERGED"
 Events = Sequence[tuple[str, str | None, datetime, str, str | None]]
 
 
+def _met_by(item: Mapping[str, Any]) -> tuple[str, str] | None:
+    """The machine and event that meet `item` while it is open, None for one they never meet."""
+    if resolved(item):
+        return None
+    if item.get("proof") == "event":
+        return item["machine"], item["event"]
+    # merging approves the render; matched by the criterion's opening, as the board's Review guard does
+    if worded(item) and item["text"].lstrip().lower().startswith(RENDER_APPROVAL.lower()):
+        return PULLS, _MERGED
+    return None
+
+
 def awaits(agent: Mapping[str, Any], machine: str | None = None) -> bool:
-    """Whether `agent` has an open event criterion, of `machine` when it names one."""
-    return any(
-        item.get("proof") == "event" and machine in (None, item["machine"]) and not resolved(item)
-        for item in agent.get("criteria", ())
-    )
+    """Whether `agent` has an open criterion an event meets, of `machine` when it names one."""
+    return any((by := _met_by(item)) and machine in (None, by[0]) for item in agent.get("criteria", ()))
 
 
 def opened(board: Events, created: float, closed: Collection[str | None]) -> float:
@@ -88,16 +97,16 @@ def met(
     since: float,
     landed: Callable[[dict[str, Any]], bool],
 ) -> dict[int, dict[str, Any]]:
-    """What now meets each open event criterion of `agent`, by its number. `events` are the task's by machine, `records`
-    the pull requests it waits for by page, `trail` what the pull request machine posted for it and `landed` says
-    whether a merge reached the default branch."""
+    """What now meets each open event criterion and render approval of `agent`, by its number. `events` are the task's
+    by machine, `records` the pull requests it waits for by page, `trail` what the pull request machine posted for it
+    and `landed` says whether a merge reached the default branch."""
     found: dict[int, dict[str, Any]] = {}
     # a pull request merged before the task last opened delivered an earlier opening: it can post nothing more
     records = {url: record for url, record in records.items() if (at := _merged_at(record)) is None or at >= since}
     for item in agent.get("criteria", ()):
-        if item.get("proof") != "event" or resolved(item):
+        if not (by := _met_by(item)):
             continue
-        machine, event = item["machine"], item["event"]
+        machine, event = by
         if machine != PULLS:
             evidence = _posted(events.get(machine, ()), machine, event, since)
         elif event == _MERGED:

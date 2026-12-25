@@ -345,7 +345,8 @@ _FINISHED = (
     f'JOIN {_T} AS target ON target."id" = d."depends_on_task_id" WHERE d."task_id" = {_column("uuid")} '
     f'AND (target."archived_on" IS NOT NULL OR target."state_id" IS {_DONE})'
 )
-#: The columns of the fields a caller can edit; the lane, the holder, the freeze and what the board stamps are none.
+#: The columns of the fields a caller can edit; the lane, the holder, the freeze and what the board stamps are none. The
+#: task actor's memory is left out too: its own saves must not make a caller's read stale.
 _EDITABLE = [
     "title",
     "type",
@@ -364,7 +365,6 @@ _EDITABLE = [
     "adr_needed",
     "duplicate_search",
     "duplicate_resolution",
-    "actor_memory",
     "start_criteria",
     "ask",
     "stuck",

@@ -33,6 +33,7 @@ __all__ = [
     "PutDocs",
     "PutHarnessConfig",
     "PutPolicy",
+    "PutRoles",
     "PutSchedulerSettings",
     "PutTaskLink",
     "PutUiPreferences",
@@ -566,3 +567,11 @@ class RetirePolicy(Write):
     name: ClassVar[str] = "retire_policy"
     policy: str
     by: str
+
+
+class PutRoles(Write):
+    """Make `items` the role list, unless a live state or an open task names a role it drops; the answer is the list's new
+    version. Never sent again, as each send counts one."""
+
+    name: ClassVar[str] = "put_roles"
+    items: list[dict[str, str]]

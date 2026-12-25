@@ -1,4 +1,5 @@
-"""The task actor meets each event criterion as its machine's events reach the task."""
+"""The task actor meets each event criterion as its machine's events reach the task, and a render approval as the
+task's merge does."""
 
 from typing import TYPE_CHECKING, Any
 
@@ -12,8 +13,9 @@ if TYPE_CHECKING:  # annotation only
 
 class CriteriaMixin:
     def _meet_criteria(self: TaskActor, agent: dict[str, Any]) -> bool:
-        """Check each event criterion of `agent` now met, storing what met it; say whether one was. A task waits for
-        every pull request it delivers, else for every one it cites, as another task's delivery may stand for its own."""
+        """Check each event criterion and render approval of `agent` now met, storing what met it; say whether one was.
+        A task waits for every pull request it delivers, else for every one it cites, as another task's delivery may
+        stand for its own."""
         if agent.get("frozen") or not criteria.awaits(agent):
             return False
         name, roles = agent["id"], self._feed.roles

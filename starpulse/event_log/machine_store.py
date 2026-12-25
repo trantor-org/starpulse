@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import _starpulse_board
-from sqlalchemy import Connection, Engine
+from sqlalchemy import Connection, Engine, select
 
 from starpulse.contracts.writer import writer
 from starpulse.event_log import events
@@ -28,10 +28,16 @@ from starpulse.event_log.store.machine_registry import (
     StrandedTasks,
     version_hashes,
 )
+from starpulse.event_log.tables import roles
 from starpulse.machine_engine.adapters.machine_files import validate
 from starpulse.machine_engine.model.compiled import MachineDefinitionError, compile_document
 
-__all__ = ["MachineStore", "MissingMachine", "RefusedRetire"]
+__all__ = ["MachineStore", "MissingMachine", "RefusedRetire", "RoleInUse"]
+
+
+class RoleInUse(ValueError):
+    """A role list that drops a role a live state or an open task names."""
+
 
 #: The error each refusal code of the rules is raised as.
 _REFUSALS: dict[str, type[Exception]] = {
@@ -40,6 +46,7 @@ _REFUSALS: dict[str, type[Exception]] = {
     "stranded_tasks": StrandedTasks,
     "missing_machine": MissingMachine,
     "refused_retire": RefusedRetire,
+    "role_in_use": RoleInUse,
 }
 
 
@@ -65,6 +72,23 @@ class MachineStore:
         """What `query` reads from the store's database."""
         with self._engine.connect() as db:
             return query(db)
+
+    def roles(self) -> tuple[list[dict[str, Any]], int]:
+        """The role list, the listed ones in their order before the dropped ones, and its version."""
+        query = select(roles.c.key, roles.c.label, roles.c.retired, roles.c.version).order_by(
+            roles.c.retired, roles.c.position
+        )
+        with self._engine.connect() as db:
+            rows = db.execute(query).all()
+        items = [{"key": row.key, "label": row.label, "retired": row.retired} for row in rows]
+        return items, max((row.version for row in rows), default=0)
+
+    def put_roles(self, items: list[dict[str, str]]) -> None:
+        """Make `items`, each a `key` and a `label`, the role list. Raises `RoleInUse` when it drops a role a live state or
+        an open task names."""
+        from starpulse.event_log.writer.writes import PutRoles  # noqa: PLC0415 -- loading a board loads no pydantic
+
+        self._saved(PutRoles(items=items), _starpulse_board.put_roles)
 
     def create(self, document: Mapping[str, Any]) -> str:
         """Activate `document` as a machine the store has no active version of; `StaleBase` when the name is taken."""

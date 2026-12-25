@@ -21,6 +21,7 @@ pub mod notes;
 pub mod pattern;
 pub mod policies;
 pub mod readable;
+pub mod roles;
 pub mod rules;
 pub mod save;
 pub mod task_write;
