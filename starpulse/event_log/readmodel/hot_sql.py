@@ -237,9 +237,11 @@ WINDOW_COUNTS = (
     'GROUP BY mt."machine_id", mt."state_id") AS c '
     f'CROSS JOIN "{machines.name}" AS m ON m."id" = c.machine_id LEFT JOIN {_STATES} AS s ON s."id" = c.state_id'
 )
-#: `_MACHINE_ROW` as `/api/v1` sends it: the Task named by its id.
-_V1_MACHINE_ROW = "json_object({}, 'taskId', uuid)".format(
-    ", ".join(f"{_q(name)}, {column}" for name, column in _MACHINE_ROW.items() if name != "task")
+#: A machine row as `/api/v1` sends it (`machine_rows.v1_rows`): `_MACHINE_ROW` less the Task's key, its subject by
+#: `key`, its Task by id.
+_V1_MACHINE_ROW = "json_object({}, 'key', \"task\", 'taskId', uuid, 'activeOn', {})".format(
+    ", ".join(f"{_q(name)}, {column}" for name, column in _MACHINE_ROW.items() if name != "task"),
+    _MACHINE_ROW["active"],
 )
 #: One row for a page of `{placed}` in (machine, id) order past `(:after_machine, :after_id)`: its `/api/v1` rows as
 #: the UTF-8 bytes of a JSON array, how many rows there are in all and past that place, and the place of the `:size`th of

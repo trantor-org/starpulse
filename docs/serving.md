@@ -472,8 +472,12 @@ milestone; the other resources are under `/api` only. It follows
 - `tasks` with `Accept: text/event-stream` and `from` takes the same `filter` and sends each change as
   `{position, id, event, card}`: `id` the task's UUID, `card` its `BASIC` view as a list sends it.
 - `tasks/{id}/rows` answers `{position, rows, nextPageToken, totalSize}`, the board's row first, then by machine. It takes
-  `pageSize` (default 50, at most 250), `pageToken` (of the same `filter`) and `filter`, which compares `machine`, `id`,
-  `title`, `model`, `task`, `state` or `active` as the `sessions` filter does.
+  `pageSize` (default 50, at most 250), `pageToken` (of the same `filter`) and `filter`, which compares `machine`, `key`,
+  `taskId` (the UUID alone), `state` or `activeOn` as the `sessions` filter does.
+- A machine row of `/api/v1` names its subject by `key` (the task's key, or the run's own id where there is no task), its
+  task by `taskId`, and its times by `activeOn` and, on each trail step, `occurredOn`. It still sends the old `id`,
+  `title`, `model`, `active`, `at` and, on a task's rows, `task`, which the filter takes too: they are optional and will
+  be removed, so a client reads the new names.
 - `tasks/{id}/comments` answers `{comments, nextPageToken, totalSize}`, oldest first, each comment as the `FULL` list
   gives it. It takes `pageSize` (default 50, at most 250), `pageToken` (of the same task and `filter`) and `filter`, which
   compares `actor` with `=` or `!=`.

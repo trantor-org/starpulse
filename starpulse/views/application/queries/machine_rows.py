@@ -55,6 +55,22 @@ def trail_rows(key: str, feed: BoardFeed) -> list[dict[str, Any]]:
     return _with_trails(feed.machine_array(ROW, task=key)[0], feed.task_events(key), feed)
 
 
+def v1_rows(rows: list[dict[str, Any]], feed: BoardFeed) -> list[dict[str, Any]]:
+    """`rows` as `/api/v1` sends them: each subject by `key`, its Task by id, its times named as the API record says,
+    beside the old names."""
+    ids = feed.uuids({row["id"] for row in rows})
+    return [_v1_row(row, ids.get(row["id"])) for row in rows]
+
+
+def _v1_row(row: dict[str, Any], task_id: str | None) -> dict[str, Any]:
+    sent = row | {"key": row["id"], "taskId": task_id, "activeOn": row["active"]}
+    if "trail" in row:
+        sent["trail"] = [step | {"occurredOn": step["at"]} for step in row["trail"]]
+    else:  # a machine's own rows never sent the Task's key
+        del sent["task"]
+    return sent
+
+
 def _with_trails(rows: str, logged: dict, feed: BoardFeed) -> list[dict[str, Any]]:
     items = from_json(rows)
     points: list[dict[str, Any]] = []

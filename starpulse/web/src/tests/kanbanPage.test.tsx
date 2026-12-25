@@ -97,13 +97,11 @@ const session = (state: string, lastTurn: number) => ({
 });
 const phaseRow = (machine: string, state: string) => ({
   machine,
-  id: "PROJ-1",
-  title: "a card",
-  model: "",
-  task: "PROJ-1",
+  key: "PROJ-1",
+  taskId: "0190-uuid",
   state,
   steps: 1,
-  active: AT - 90,
+  activeOn: AT - 90,
 });
 /** The reads of a board whose working state runs the In Progress machine, whose build phase runs the build machine. */
 const phased = (cards: ReturnType<typeof summary>[]) => ({
@@ -174,13 +172,11 @@ const served = (
 });
 const ciRow = {
   machine: "ci",
-  id: "PROJ-1",
-  title: "a card",
-  model: "",
-  task: "PROJ-1",
+  key: "PROJ-1",
+  taskId: "0190-uuid",
   state: "passing",
   steps: 1,
-  active: AT - 60,
+  activeOn: AT - 60,
 };
 const phaseRows = [phaseRow("in-progress", "build"), phaseRow("build", "red_proven")];
 /** What `/api/v1` answers a list read at `url` over the fixtures `reads` holds; undefined for any other URL. */
@@ -230,13 +226,13 @@ function server(reads: Record<string, unknown>) {
       if (url === "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue")
         return answer({
           position: 7,
-          rows: [ciRow, ...phaseRows, { ...phaseRow("review-triage", "replies_posted"), id: "PROJ-4", task: "PROJ-4" }],
+          rows: [ciRow, ...phaseRows, { ...phaseRow("review-triage", "replies_posted"), key: "PROJ-4" }],
           nextPageToken: "",
         });
       if (url === "/api/v1/tasks/PROJ-1/rows?pageSize=250")
         return answer({
           position: 7,
-          rows: [{ ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", at: AT - 60 }] }, ...phaseRows],
+          rows: [{ ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", occurredOn: AT - 60 }] }, ...phaseRows],
           nextPageToken: "",
         });
       return url in reads ? answer(reads[url]) : { ok: false, status: 404, json: async () => ({}) };

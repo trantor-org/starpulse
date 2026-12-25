@@ -38,8 +38,7 @@ from starpulse.contracts.api.dto.policy_definition import (
     WriteHook,
 )
 from starpulse.contracts.api.dto.requests import DocDetails, DocEdits, MilestoneEdits, no_null
-from starpulse.contracts.api.dto.task_detail import DetailMachineTask
-from starpulse.contracts.api.dto.v1_tasks import View
+from starpulse.contracts.api.dto.v1_tasks import RowFieldsV1, View
 from starpulse.contracts.classification import Kind
 from starpulse.contracts.task_events import StartCriteria
 
@@ -384,8 +383,8 @@ class JobsChangeV1(_Api):
     error: str | None
 
 
-class MachineRowV1(DetailMachineTask):
-    task: _Uuid | None = _task_id()
+class MachineRowV1(RowFieldsV1):
+    """A machine row as the machine's rows list it: no trail, which is read from its task's rows."""
 
 
 class MachineRowsV1(_Api):

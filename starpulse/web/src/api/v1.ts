@@ -1,5 +1,5 @@
 // The `/api/v1` answers as the page holds them. v1 names a task and a milestone by UUID; the page names both by key.
-import type { DependencyV1, MilestoneV1, TaskListedV1 } from ".";
+import type { DependencyV1, MachineRowV1, MilestoneV1, TaskListedV1, TaskRowV1 } from ".";
 import type { GqlRow, GqlSettled, GqlTask } from "./pageStream";
 
 /** The most a page of a v1 list holds. */
@@ -30,12 +30,30 @@ export async function listed<T>(ask: Ask, url: string, field: string) {
 /** The most rows a page of the v1 rows read holds. */
 const ROWS_PAGE = 500;
 
+/** A machine row as `/api/v1` answers it: a task's own rows hold their trails, a machine's none. */
+export type RowV1 = MachineRowV1 & Partial<Pick<TaskRowV1, "trail" | "finishedRounds">>;
+
+/** A session's id, which never names a run: the server's own test of one (`title_of`). */
+const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A v1 row as the page holds one, its id the row's key: tied to that Task unless it is a run of none, and named by the key, or by its machine where the key is a session's id. */
+export function rowOfV1({ key, taskId, activeOn, trail, ...row }: RowV1) {
+  return {
+    ...row,
+    id: key,
+    task: taskId ? key : null,
+    title: SESSION.test(key) ? row.machine : key,
+    model: "",
+    active: activeOn,
+    ...(trail && { trail: trail.map(({ occurredOn, ...step }) => ({ ...step, at: occurredOn })) }),
+  };
+}
+
 /** Every row the v1 rows read at `path` keeps under `filter`, over all its pages, and its stream position; throws when a page is refused. */
 export async function listedRows(ask: Ask, path: string, filter: string) {
   const url = `${path}?pageSize=${ROWS_PAGE}&filter=${encodeURIComponent(filter)}`;
-  const { position, items } = await listed<GqlRow>(ask, url, "rows");
-  // v1 names a Task by UUID: the page names it by key, which is the row's id
-  return { position, items: items.map((row) => ({ ...row, task: row.id })) };
+  const { position, items } = await listed<RowV1>(ask, url, "rows");
+  return { position, items: items.map(rowOfV1) as GqlRow[] };
 }
 
 /** `path` with its `{id}` or `{name}` as `key`. */

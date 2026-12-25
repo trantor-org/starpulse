@@ -105,7 +105,7 @@ from starpulse.views.application.commands.tasks_v1 import (
     edit_task_v1,
     restore_task_v1,
 )
-from starpulse.views.application.queries.machine_rows import task_rows
+from starpulse.views.application.queries.machine_rows import task_rows, v1_rows
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.record_reads_v1 import list_comments
 from starpulse.views.application.queries.task_list_v1 import TaskChangesV1, TaskViews
@@ -121,7 +121,10 @@ _TOKEN = TypeAdapter(tuple[str, str, str])
 #: The most sessions or machine rows a page holds, and how many when `pageSize` names none.
 _MAX_PAGE, _PAGE = 250, 50
 _SESSION_FIELDS = {"session": str, "harness": str, "taskId": str, "state": str, "lastTurnOn": datetime}
-_ROW_FIELDS = dict.fromkeys(("machine", "id", "title", "model", "task", "state"), str) | {"active": datetime}
+#: What a filter of a Task's rows names: the new names, and the old ones until they are deleted.
+_ROW_FIELDS = dict.fromkeys(("machine", "key", "taskId", "state", "id", "title", "model", "task"), str) | dict.fromkeys(
+    ("activeOn", "active"), datetime
+)
 #: A machine rows `pageToken`'s parts: where `_row_order` puts the page's last row, and its filter.
 _ROW_TOKEN = TypeAdapter(tuple[bool, str, str, str])
 _SPEND_FIELDS = {"completedOn": datetime}
@@ -184,6 +187,7 @@ def task_record_read(request: Request) -> TaskRecordV1:
         key = located(api.feed, request.path_params["id"])[0]
         task = from_json(_views(api).one(key, "FULL"))
         beside = beside_task(api, key, task["milestoneId"], task["documentation"])
+        beside["rows"] = v1_rows(beside["rows"], api.feed)
     return TaskRecordV1.model_validate({"task": task} | beside)
 
 
@@ -196,6 +200,7 @@ def task_rows_read(request: Request) -> Encoded:
     position = stream_position(api)  # before the rows: a change after it is replayed, none is missed
     with api.feed.pinned_rows():
         found = task_rows(request.path_params["id"], api.feed, partial(made_by, api), _only_machine(groups))
+        found = v1_rows(found, api.feed)
     rows = sorted((row for row in found if _kept(row, groups, _row_meets)), key=_row_order)
     page, token = _paged(rows, _row_order, after, asked.pageSize, asked.filter)
     body = {"position": position, "rows": page, "nextPageToken": token, "totalSize": len(rows)}
@@ -210,11 +215,12 @@ def _only_machine(groups: list[list[Term]]) -> str | None:
 
 def _row_order(row: dict[str, Any]) -> tuple[bool, str, str]:
     """The Board's row first, then by machine."""
-    return row["machine"] != BOARD, row["machine"], row["id"]
+    return row["machine"] != BOARD, row["machine"], row["key"]
 
 
 def _row_meets(row: dict[str, Any], term: Term) -> bool:
-    return holds(term, datetime.fromisoformat(row["active"]) if term.field == "active" else row.get(term.field))
+    timed = _ROW_FIELDS[term.field] is datetime
+    return holds(term, datetime.fromisoformat(row[term.field]) if timed else row.get(term.field))
 
 
 @answers("v1_task_spend")

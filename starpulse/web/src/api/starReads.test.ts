@@ -83,7 +83,7 @@ function fake(tasks: { open?: object[]; completedOn?: object[]; archivedOn?: obj
     // two pages of one row each, so a row read the server cuts is followed; a row names its Task by id
     if (path === "/api/v1/machines/-/rows") {
       const [id, next] = query.includes("pageToken=") ? ["PROJ-7", ""] : ["PROJ-6", "m"];
-      return { position: 4, rows: [{ machine: "build", id, taskId: "0190-uuid" }], nextPageToken: next } as T;
+      return { position: 4, rows: [{ machine: "build", key: id, taskId: "0190-uuid" }], nextPageToken: next } as T;
     }
     if (path === "/api/v1/machines") {
       const [first, ...rest] = Object.values(RECORDS);
@@ -93,7 +93,7 @@ function fake(tasks: { open?: object[]; completedOn?: object[]; archivedOn?: obj
     }
     if (path!.startsWith("/api/v1/tasks/")) {
       const trail = [step("ux", "ROUND_STARTED"), step("ux", "ROUND_STARTED")];
-      return { position: 4, rows: [{ machine: "qa", id: "PROJ-1", trail }], nextPageToken: "" } as T;
+      return { position: 4, rows: [{ machine: "qa", key: "PROJ-1", trail }], nextPageToken: "" } as T;
     }
     return RECORDS[path!.split("/")[4]!] as T;
   };
@@ -120,8 +120,8 @@ describe("the Star Map's read", () => {
       "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue&pageToken=m",
     ]);
     expect(read.tasks.machineTasks).toEqual([
-      { machine: "build", id: "PROJ-6", task: "PROJ-6", taskId: "0190-uuid" },
-      { machine: "build", id: "PROJ-7", task: "PROJ-7", taskId: "0190-uuid" },
+      { machine: "build", id: "PROJ-6", task: "PROJ-6", title: "PROJ-6", model: "" },
+      { machine: "build", id: "PROJ-7", task: "PROJ-7", title: "PROJ-7", model: "" },
     ]);
   });
 
