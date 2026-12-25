@@ -33,7 +33,6 @@
    "x": {
     "ok-hi": "#6ee7b7",
     "ok-text": "#a7f3d0",
-    "run-hi": "#fcd34d",
     "run-text": "#fcd34d",
     "fail-hi": "#fecdd3",
     "fail-text": "#fda4af",
@@ -43,13 +42,9 @@
     "agent-text": "#c4b5fd",
     "hold-hi": "#fed7aa",
     "hold-text": "#fdba74",
-    "waits-hi": "#a5f3fc",
     "waits-text": "#a5f3fc",
-    "ready-hi": "#93c5fd",
     "ready-text": "#93c5fd",
-    "released-hi": "#99f6e4",
     "released-text": "#99f6e4",
-    "phase-hi": "#c7d2fe",
     "phase-text": "#a5b4fc"
    }
   },

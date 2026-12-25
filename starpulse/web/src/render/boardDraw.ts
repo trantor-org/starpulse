@@ -14,7 +14,7 @@ import {
   type Drawing,
   type DrawCtx,
 } from "./draw";
-import { CORE, ICE, token } from "./palette";
+import { CORE, iceTint, token } from "./palette";
 import { activeDag, dagTurn, IDLE, nameLines, touches, turnDags, type Pivot, type Ties } from "./dagTies";
 import { BOARD_COLOR, SUN_R, TAU, bez, dotR, terminal, type BEdge, type Curve, type Pt, type Scene } from "./scene";
 import { FLARE, PULSE, TRAVEL, type Move, type Moves, type Sky } from "./sky";
@@ -320,7 +320,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
         t.y,
         hot ? r * 1.7 : r,
         rgba(
-          t.frozen ? ICE : tierColor(t.model),
+          t.frozen ? iceTint() : tierColor(t.model),
           (hot || lit ? 1 : 0.8) * (t.alpha ?? 1) * (held && t.lensStates && t !== held ? 0.25 : 1),
         ),
       );

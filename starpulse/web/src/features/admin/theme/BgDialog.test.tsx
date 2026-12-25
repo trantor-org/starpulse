@@ -26,6 +26,7 @@ let view: ReturnType<typeof mount>;
 afterEach(() => view.unmount());
 
 function open() {
+  document.documentElement.style.setProperty("--pick-start", "#2a1f3d"); // jsdom loads no stylesheet
   const kept = server(),
     apply = vi.fn(),
     close = vi.fn();

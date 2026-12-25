@@ -92,7 +92,10 @@ export function neutrals(n: Neutrals, nudged: Nudge[] = []) {
   return t;
 }
 
-/** Every token a pack on a background draws: the neutrals, then each role with its -hi and -text, fitted to the surface. */
+/** The roles whose -hi the page draws. */
+export const HI_ROLES = new Set<string>(["ok", "fail", "danger", "agent", "hold"]);
+
+/** Every token a pack on a background draws: the neutrals, then each role with its -text (and -hi, in HI_ROLES), fitted to the surface. */
 export function build(p: Pack, n: Neutrals) {
   const nudged: Nudge[] = [];
   const t = neutrals(n, nudged);
@@ -103,7 +106,7 @@ export function build(p: Pack, n: Neutrals) {
     // Toward the ink's lightness and chroma but on the role's own hue: the ink is near grey, so its hue is noise.
     const base = lch(t[k]),
       toward: Lch = [ink[0], ink[1], base[2]];
-    t[`${k}-hi`] = hex(mixLch(base, toward, 0.55));
+    if (HI_ROLES.has(k)) t[`${k}-hi`] = hex(mixLch(base, toward, 0.55));
     t[`${k}-text`] = fit(`${k}-text`, mixLch(base, toward, 0.3), against, 4.5, null);
   };
   for (const k of ROLES.slice(0, -1)) role(k, resolve(p.r[k], p.c), true);
