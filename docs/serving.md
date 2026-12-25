@@ -433,8 +433,10 @@ milestone; the other resources are under `/api` only. It follows
   dependency its `taskTitle` and `taskState`.
 - A task carries `timeBudget`, the seconds its kind and size are meant to take in the working lane, null where the board
   sets none.
-- `tasks/{id}` takes a UUID or key, an archived task's too, and `view`: `FULL` (default) or `BASIC`. `BASIC` is the list
-  shape; `FULL` adds the text, checklists, comments, links, `stateTimes`, `planRevisions`, sessions and incident.
+- `tasks/{id}` takes a UUID or key, an archived task's too, and `view`: `FULL` (default) or `BASIC`. `BASIC` is the card;
+  `FULL` adds the text, checklists, comments, links, `stateTimes`, `planRevisions`, sessions and incident. A `BASIC` task
+  in a list or on the change stream has no `etag`, and its `startCriteria` holds only the open event waits (`kind`
+  `event`, `gate` not `stop`, not met); read the task alone for the `etag` and every entry.
 - `tasks:batchCreate` and `tasks:batchUpdate` take `{requests, requestId}`, at most 25 requests, and answer `{tasks}`
   (201 and 200, or 202 while the task actor still has to act on any of them), each task's `BASIC` view in order. A create request is the body of `POST /api/v1/tasks` with
   `dependsOnNew`; an update request is the body of the `PATCH` with `task`. The batch lands whole or not at all: the
@@ -451,7 +453,7 @@ milestone; the other resources are under `/api` only. It follows
 - `assignee`, here and in `/api/tasks`, is a session id: it keeps the tasks that session is the stored holder of, and each
   task another id holds whose newest session link is its own. No session file is read.
 - `tasks` with `Accept: text/event-stream` and `from` takes the same `filter` and sends each change as
-  `{position, id, event, card}`: `id` the task's UUID, `card` its `BASIC` view.
+  `{position, id, event, card}`: `id` the task's UUID, `card` its `BASIC` view as a list sends it.
 - `tasks/{id}/rows` answers `{position, rows, nextPageToken, totalSize}`, the board's row first, then by machine. It takes
   `pageSize` (default 50, at most 250), `pageToken` (of the same `filter`) and `filter`, which compares `machine`, `id`,
   `title`, `model`, `task`, `state` or `active` as the `sessions` filter does.

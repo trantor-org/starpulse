@@ -1,5 +1,5 @@
 // The `/api/v1` answers as the page holds them. v1 names a task and a milestone by UUID; the page names both by key.
-import type { DependencyV1, TaskSummaryV1 } from ".";
+import type { DependencyV1, TaskListedV1 } from ".";
 import type { GqlRow, GqlTask } from "./stream";
 
 /** The most a page of a v1 list holds. */
@@ -75,17 +75,10 @@ export const dependencyOfV1 = ({ kind, source, criterion, taskKey, taskTitle, ta
   state: taskState ?? null,
 });
 
-/** A `BASIC` task as the page's card holds it: the fields it draws and `uuid` for its sessions. */
-export function cardOfV1(task: TaskSummaryV1): GqlTask {
+/** A listed task as the page's card holds it: the fields it draws and `uuid` for its sessions. */
+export function cardOfV1(task: TaskListedV1): GqlTask {
   const { id, key, milestoneId, rel, createdOn, enteredOn, completedOn, archivedOn, dependencies, ...fields } = task;
-  const {
-    updatedOn: _updated,
-    etag: _etag,
-    followsId: _followsId,
-    followsKey: _follows,
-    size: _size,
-    ...drawn
-  } = fields;
+  const { updatedOn: _updated, followsId: _followsId, followsKey: _follows, size: _size, ...drawn } = fields;
   const milestone = milestoneKey(milestoneId);
   return {
     ...drawn,

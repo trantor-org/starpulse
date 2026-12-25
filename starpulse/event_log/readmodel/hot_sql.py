@@ -435,6 +435,9 @@ _PLAIN: dict[str, str] = {
     "phase": f"CASE WHEN {_column('archived_on')} IS NULL THEN {_key_of(_column('phase_id'))} END",
     "substate": f"CASE WHEN {_column('archived_on')} IS NULL THEN {_key_of(_column('substate_id'))} END",
     "startCriteria": f"json({start_criteria(_column('uuid'), _column('start_criteria'))})",
+    "openWaits": "json((SELECT json_group_array(json(value)) "
+    f"FROM json_each({start_criteria(_column('uuid'), _column('start_criteria'))}) WHERE value ->> 'kind' = 'event' "
+    "AND coalesce(value ->> 'gate', 'start') <> 'stop' AND NOT coalesce(value ->> 'met', 0)))",
     "followsKey": f"nullif({_column('follows')}, '')",
     "updatedAt": iso_sql(_column("updated_on")),
     "milestone": _milestone_key(),
