@@ -25,7 +25,7 @@ from starpulse.machine_engine import load_machine
 from starpulse.machine_engine.model.snapshot import describe
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runtime.assembly import assemble, declared
-from starpulse.runtime.delivery_wiring import archiving, github_pulls
+from starpulse.runtime.delivery_wiring import archiving, github_pulls, task_links
 from starpulse.runtime.placed import Placed
 from starpulse.testing import HANG_GUARD_S
 from starpulse.testing.bucket import FakeBucket
@@ -68,7 +68,8 @@ def _answered(call: Callable[[], Any], ok: int) -> tuple[int, dict[str, Any]]:
 class DeclaredBoard(NamedTuple):
     """The board's seam: `create(body)` and `patch(path, body)` answer `(status, reply)`; `records()` reads each task
     created; `judge(task, changes, comment)` is the verdict the task actor asks before a move; `milestone(title)` opens a
-    milestone and answers its key; `hold(task, session)` pins the session that holds a task, as a start does.
+    milestone and answers its key; `hold(task, session)` pins the session that holds a task, as a start does;
+    `red_pull(task, role)` links a task, as `delivers` or `cites`, to an open pull request whose checks failed.
 
     `run_actor(stop, **ports)` starts the task actor on this board as the server wires it, its moves judged and written
     by the board's rules, and returns it once it has derived every open task; `ports` are its session keyword arguments."""
@@ -80,6 +81,7 @@ class DeclaredBoard(NamedTuple):
     run_actor: Callable[..., TaskActor]
     milestone: Callable[[str], str]
     hold: Callable[[str, str], None]
+    red_pull: Callable[[str, str], None]
 
 
 def unread_watches(
@@ -169,4 +171,16 @@ def declared_board(base: Path, host: Path, bindings: Sequence[Mapping[str, Any]]
         pinned = built.edit(task, {"assignee": session}, "", actor="starpulse/task-actor")
         assert pinned.ok, pinned.output
 
-    return DeclaredBoard(create, patch, records, judge, run_actor, milestone, hold)
+    def red_pull(task: str, role: str) -> None:
+        uuid = (built.read(task) or {})["uuid"]
+        task_links(placed.log).put(uuid, role, "change:github:acme/app:5", "test")
+        verdict: dict[str, Any] = {"state": "open", "draft": False, "head": "abc", "branch": "", "checks": "failed"}
+        verdict |= {"settled": True, "conflict": "mergeable", "unresolved": 0, "merge_commit": "", "merged_at": None}
+        record: dict[str, Any] = {"repo": "acme/app", "number": 5, "state": "OPEN", "isDraft": False, "body": ""}
+        record |= {"mergeable": "MERGEABLE", "baseRefName": "main", "headRefOid": "abc", "headRefName": None}
+        record |= {"checks": "fail"}
+        record |= {"rollup": None, "requiredChecks": [], "threads": 0, "updatedAt": "2026-11-02T00:00:00Z"}
+        record |= {"mergedAt": None, "mergeSha": None, "fetchedAt": 0.0, "detail": {}, "said": verdict}
+        github_pulls(placed.log).save([record])
+
+    return DeclaredBoard(create, patch, records, judge, run_actor, milestone, hold, red_pull)

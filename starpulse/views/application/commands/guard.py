@@ -60,8 +60,9 @@ logger = logging.getLogger(__name__)
 writers = tuple(map(ipaddress.ip_network, DEFAULT_WRITERS))
 
 
-#: Saves hold this from reading a task's current record to writing, so two browsers saving one task cannot both pass the stale check;
-#: a batch of patches holds it across all of them.
+#: A batch of patches and a link write hold this, so two of them never hold each other's tasks in turn. Each then takes the
+#: `recording_of` of its tasks, which a lone save holds alone from reading its task's record to writing: two browsers saving
+#: one task cannot both pass the stale check, and saves of different tasks do not wait on each other.
 EDIT_LOCK = threading.RLock()
 
 

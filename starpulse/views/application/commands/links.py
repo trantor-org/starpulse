@@ -201,7 +201,7 @@ def write_link(
     named = _target(request, forges)
     ref, who = _text(named), f"session:{request.harness}:{request.session}"
     try:
-        with EDIT_LOCK:
+        with EDIT_LOCK, feed.recording_of(handle):
             _require_holder(feed, handle, request.session, request.harness)
             _require_open(named, ref, pulls, reads, request.role)
             try:
@@ -235,7 +235,7 @@ def remove_link(
     """Remove the link `request` names from the task `token` names, as its holder asked; raises `LinkRefused`."""
     uuid, handle = _task(tasks, token)
     ref, who = _text(_target(request, forges)), f"session:{request.harness}:{request.session}"
-    with EDIT_LOCK:
+    with feed.recording_of(handle):
         _require_holder(feed, handle, request.session, request.harness)
         removed = links.remove(uuid, request.role, ref, who)
     if removed is None:

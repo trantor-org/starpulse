@@ -26,7 +26,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.errors import NotHere
+from starpulse.contracts.api.dto.errors import NoMachineStore, NotHere
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachineRow
 from starpulse.contracts.api.dto.requests import MilestoneCreateRequest
@@ -209,7 +209,9 @@ def _role_routes(api: Api) -> list[ApiRoute]:
 
     answered = BODIES["v1_roles"]
     return [
-        ReadRoute("/v1/roles", role_list, op=Op("The owner's role list and its version", answered)),
+        ReadRoute(
+            "/v1/roles", role_list, op=Op("The owner's role list and its version", answered, bare=NoMachineStore)
+        ),
         WriteRoute(
             "/v1/roles",
             ("PATCH",),
