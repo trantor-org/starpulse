@@ -11,20 +11,20 @@ import type {
   TaskChangeV1,
   TaskListedV1,
 } from ".";
-import type { GqlRow, Read } from "./stream";
+import type { GqlRow, Read } from "./pageStream";
 import type { PageChange } from "./taskChange";
 import {
   PAGE_SIZE,
-  MILESTONES_URL,
   cardOfV1,
-  holdMilestones,
   listed,
   listedRows,
-  milestoneKey,
+  milestoneKeys,
+  milestoneList,
   milestonesUrl,
   need,
   one,
   readMilestoneKeys,
+  settledOfV1,
   type Ask,
 } from "./v1";
 
@@ -62,7 +62,15 @@ export function tasksUrl(path: string, filters: (string | null | undefined)[]) {
   return `${path}?pageSize=${PAGE_SIZE}${filter ? `&filter=${encodeURIComponent(filter)}` : ""}`;
 }
 
-/** A state's name as the server titles it: its label, else its id with spaces, every word capitalised. */
+/** A task's rows on every machine, each with its whole trail, which a hover or a click on it draws; throws when a page is refused. */
+export async function traceRows(ask: Ask, task: string): Promise<GqlRow[]> {
+  const url = `${one(KANBAN_READS.taskRows, task)}?pageSize=${PAGE_SIZE}`;
+  const { items } = await listed<GqlRow>(ask, url, "rows");
+  // v1 names a Task by UUID: the page names it by key, which is the row's id
+  return items.map((row) => ({ ...row, task: row.id }));
+}
+
+/** A state's name as the server titles it:its label, else its id with spaces, every word capitalised. */
 function titled(id: string, label?: string) {
   const spaced = id.replace(/_/g, " ");
   const name = label ?? spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
@@ -288,8 +296,7 @@ export function kanbanReads(ask: Ask) {
     since: string,
   ): Promise<{ read: Read; later: Promise<Pick<Read, "milestones" | "sessions"> & { rows: GqlRow[] }> }> {
     // a task names its milestone by UUID alone, so the cards wait on the milestones' keys
-    const keyed = listed<MilestoneV1>(ask, MILESTONES_URL, "milestones");
-    keyed.catch(() => {});
+    const keyed = milestoneList(ask);
     const board = await need<BoardReadV1>(ask, KANBAN_READS.board);
     const view = board.views.kanban,
       path = view?.list.path ?? KANBAN_READS.tasks,
@@ -300,11 +307,7 @@ export function kanbanReads(ask: Ask) {
     const [open, finished] = await Promise.all([tasksOf(), tasksOf(`completedOn >= "${since}"`), everyMachine()]);
     // without its machine the page would draw no card and call the Board live
     if (!drawn.has("board")) throw new Error("no answer: the board's machine");
-    const milestoneIds = [...open.items, ...finished.items].map((t) => t.milestoneId);
-    // a board whose tasks name no milestone draws without the list, refused or not
-    const whole = milestoneIds.some(Boolean) ? (await keyed).items : [];
-    holdMilestones(whole);
-    await readMilestoneKeys(ask, milestoneIds);
+    const whole = await milestoneKeys(ask, [...open.items, ...finished.items], keyed);
     const cards = open.items.map(cardOf),
       held = new Set(cards.map((t) => t.id)),
       gone = finished.items.filter((t) => !held.has(t.key) && t.state === done);
@@ -331,17 +334,7 @@ export function kanbanReads(ask: Ask) {
           milestoneDone: [],
           archivedToday: 0,
           machineTasks: [],
-          settled: gone.map(({ key, state, enteredOn, title, model, effort, milestoneId, labels }) => ({
-            id: key,
-            state,
-            at: enteredOn ?? null,
-            created: null,
-            title,
-            model,
-            effort,
-            milestone: milestoneKey(milestoneId),
-            labels,
-          })),
+          settled: gone.map((t) => settledOfV1(t, t.enteredOn)),
         },
         board: { taskPrefix: board.taskPrefix, roles: board.roles, machines: machines(), layout: [], review: null },
         milestones: null,
@@ -355,15 +348,13 @@ export function kanbanReads(ask: Ask) {
     first,
     load,
     machines,
+    /** A listed Task as the page's card, its key remembered for the changes that name it by UUID. */
+    cardOf,
     /** A machine's record as it was read; none for one not read. */
     record: (name: string) => records.get(name),
     milestones,
     /** The phase rows of a Task that entered the working lane, from its own rows; none when that read fails. */
-    entered: async (id: string) => {
-      const url = `${one(KANBAN_READS.taskRows, id)}?pageSize=${PAGE_SIZE}`;
-      const read = await listed<GqlRow>(ask, url, "rows").catch(() => undefined);
-      return phaseRows(read?.items ?? []);
-    },
+    entered: async (id: string) => phaseRows(await traceRows(ask, id).catch(() => [])),
     /**
      * The read a change of the stream waits on: the machine it names that is not yet read, or the key of its card's
      * milestone; null when it needs neither.

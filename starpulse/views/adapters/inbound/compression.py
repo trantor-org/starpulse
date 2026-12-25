@@ -1,5 +1,5 @@
 """Gzip for what the server writes to a page that accepts it: a body over `MIN_BYTES` and every stream event, by
-Starlette's `GZipMiddleware`, and the snapshot bodies held once, gzipped, for many pages."""
+Starlette's `GZipMiddleware`, and the snapshot bodies and Task pages a read gzips itself (`Encoded`)."""
 
 import gzip
 from typing import NamedTuple
@@ -12,8 +12,8 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 MIN_BYTES = 64 * 1024
 #: Level 6 is what the stream's small events and a one-off body are sent at: it gives nearly the size level 9 does.
 LEVEL = 6
-#: What a body held for many pages is compressed at, since the page that finds it out of date waits for it: the 4.9 MB
-#: snapshot takes ~190 ms at level 6 and ~60 ms at level 1, which is 22% larger.
+#: What an `Encoded` body is compressed at, since the reader that asked for it waits for it: the 4.9 MB snapshot takes
+#: ~190 ms at level 6 and ~60 ms at level 1, which is 22% larger.
 HELD_LEVEL = 1
 
 
@@ -27,7 +27,7 @@ def accepts_gzip(accept_encoding: str | None) -> bool:
 
 
 class Encoded(NamedTuple):
-    """A body and its gzip, made once for a body many pages read: gzip of a ~1 MB body takes tens of ms."""
+    """A body and its gzip at `HELD_LEVEL`, made by the read that encodes it: gzip of a ~1 MB body takes tens of ms."""
 
     body: bytes
     #: None when the body is too small to be worth compressing.

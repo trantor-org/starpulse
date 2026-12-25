@@ -54,12 +54,13 @@ const LISTS = (since: string) => [
 ];
 /** The Star Map's list reads, the one of every machine definition among them. */
 const STAR = (since: string) => [
-  "/api/board",
-  "/api/tasks?limit=250",
-  `/api/tasks?completeTime=${since}&limit=250`,
-  `/api/tasks?archiveTime=${since}&limit=250`,
+  "/api/v1/board",
+  "/api/v1/tasks?pageSize=250",
+  `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
+  `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`archivedOn >= "${since}"`)}`,
   "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue",
   "/api/v1/machines?view=FULL&pageSize=25",
+  "/api/v1/milestones?pageSize=250",
 ];
 /** The first read of the jobs. */
 const JOBS = "/api/v1/jobs?pageSize=250";
@@ -171,19 +172,20 @@ describe("index.html's early reads", () => {
   it.each([
     ["the address names Clusters", "?view=clusters", {}],
     ["the Admin opens on Clusters", "", { opensOn: "clusters" }],
-  ])("reads the Kanban's lists beside the Clusters view's first page when %s", (_, search, where) => {
+  ])("reads the Kanban's lists, each once, for the Clusters view beside it when %s", (_, search, where) => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe("kanban");
-    expect(asked.map((a) => a.url).sort()).toEqual(["/api/tasks?limit=250", ...LISTS(win.__earlyRead!.since!)].sort());
+    expect(asked.map((a) => a.url).sort()).toEqual(LISTS(win.__earlyRead!.since!).sort());
+    expect(Object.keys(win.__earlyList!)).toEqual(["/api/v1/tasks?pageSize=250", "/api/v1/milestones?pageSize=250"]);
   });
 
   it("asks for the Clusters view's first page of tasks while the bundle loads, parsed as it ends, on a desktop alone", async () => {
     const { win, parsed } = start("?view=clusters");
-    const list = await win.__earlyList!["/api/tasks?limit=250"]!;
+    const list = await win.__earlyList!["/api/v1/tasks?pageSize=250"]!;
 
-    expect([list.ok, await list.json()]).toEqual([true, "read /api/tasks?limit=250"]);
-    expect(parsed).toContain("/api/tasks?limit=250");
+    expect([list.ok, await list.json()]).toEqual([true, "read /api/v1/tasks?pageSize=250"]);
+    expect(parsed).toContain("/api/v1/tasks?pageSize=250");
     expect([start("?view=clusters", { phone: true }).win.__earlyList, start("?view=kanban").win.__earlyList]).toEqual([
       undefined,
       undefined,
@@ -191,9 +193,11 @@ describe("index.html's early reads", () => {
   });
 
   it("asks for each next page of the Clusters view's list as the one before names it, held for the view alone", async () => {
+    const first = "/api/v1/tasks?pageSize=250",
+      second = `${first}&pageToken=TASK%202`;
     const bodies: Record<string, unknown> = {
-      "/api/tasks?limit=250": { next: "TASK 2" },
-      "/api/tasks?limit=250&cursor=TASK%202": { next: null },
+      [first]: { nextPageToken: "TASK 2" },
+      [second]: { nextPageToken: "" },
     };
     const win: {
       location: { search: string };
@@ -206,13 +210,12 @@ describe("index.html's early reads", () => {
       win,
       (url: string) => (asked.push(url), Promise.resolve({ ok: true, json: () => Promise.resolve(bodies[url] ?? {}) })),
     );
-    await win.__earlyList!["/api/tasks?limit=250"];
+    await win.__earlyList![first];
     await Promise.resolve();
 
-    const second = "/api/tasks?limit=250&cursor=TASK%202";
-    expect(Object.keys(win.__earlyList!)).toEqual(["/api/tasks?limit=250", second]);
+    expect(Object.keys(win.__earlyList!)).toEqual([first, "/api/v1/milestones?pageSize=250", second]);
     expect(asked.filter((url) => url === second)).toEqual([second]);
-    expect(win.__earlyRead!.urls[second]).toBeUndefined(); // no stream asks the old list
+    expect(win.__earlyRead!.urls[second]).toBe(win.__earlyList![second]); // the Kanban's stream asks it by the same URL
   });
 
   it("starts no early read of a page the server did not fill, such as the development server's", () => {

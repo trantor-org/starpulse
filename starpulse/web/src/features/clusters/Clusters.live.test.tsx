@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
-// The Clusters view draws what the page derives from `GET /api/tasks` and follows the Tasks stream: a link or open-state change is derived again and
-// the chart animates to it, a lane change recolours in place, and no change reads anything.
+// The Clusters view draws what the page derives from `GET /api/v1/tasks` and follows the Tasks stream: a link or open-state change is derived again and
+// the chart animates to it, a lane change recolours in place, and no change that names a held milestone reads anything.
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountAsync } from "../../tests/mount";
 import { Clusters } from "./Clusters";
-import { listed, tasksPage, waitsOn } from "./fixtures";
+import { boardTasks, listed, tasksPage, waitsOn } from "./fixtures";
 import { sseBody } from "../../tests/sseBody";
-import type { TaskSummary, TaskSummaryPage } from "../../api";
+import { v1Change, v1Milestones } from "../../tests/v1Answers";
+import type { ClusterTask } from "./foldClusters";
 
-const LIST = "/api/tasks?limit=250";
+const LIST = "/api/v1/tasks?pageSize=250";
+const MILESTONES = "/api/v1/milestones?pageSize=250";
 const roles = (s: string) =>
   ({ ready: "ready", working: "working", waiting: "waiting", review: "review", attention: "attention" })[s];
 const closed = ["done"];
@@ -25,22 +27,26 @@ const crumb = () => q("#cl-crumb")!.textContent;
 const click = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 const rows = () => [...slot.querySelectorAll<HTMLElement>(".lb-row .id")].map((r) => r.textContent);
 
-type Card = Partial<TaskSummary> | null;
-const change = (position: number, id: string, over: Card, event: unknown = null) => ({
-  position,
-  id,
-  event,
-  card: over === null ? null : listed(id, over),
-});
+type Card = Partial<ClusterTask> | null;
+const change = (position: number, id: string, over: Card, event: object | null = null) =>
+  v1Change({ position, id, event, card: over === null ? null : listed(id, over) });
 
 /** The server: the list read answers `page`, and each tasks stream is a body the test pushes `next` frames into. */
-function server(pages: Record<string, TaskSummaryPage> = {}) {
+function server(pages: Record<string, object> = {}) {
   const calls: string[] = [];
   let send: ((change: unknown) => void) | undefined, close: (() => void) | undefined;
-  const state = { page: tasksPage(), gone: false, fail: false };
+  const state = { page: tasksPage(), gone: false, fail: false, unlisted: false };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
+      // the milestone list every read makes beside its tasks is left out of `calls`
+      if (url === MILESTONES)
+        return state.unlisted ? new Response("{}", { status: 503 }) : Response.json(v1Milestones(["m-500"]));
+      // a milestone asked by name is refused
+      if (url.startsWith(`${MILESTONES}&filter=`)) {
+        calls.push(url);
+        return new Response("{}", { status: 503 });
+      }
       calls.push(url);
       if (url.startsWith(LIST))
         return state.fail ? new Response("{}", { status: 503 }) : Response.json(pages[url] ?? state.page);
@@ -62,7 +68,7 @@ function server(pages: Record<string, TaskSummaryPage> = {}) {
     });
   };
   const reads = () => calls.filter((u) => u.startsWith(LIST));
-  const streams = () => calls.filter((u) => u.startsWith("/api/tasks?from="));
+  const streams = () => calls.filter((u) => u.startsWith("/api/v1/tasks?from="));
   return { calls, reads, streams, state, push, close: () => close!() };
 }
 
@@ -93,7 +99,7 @@ const mount = async (known?: readonly string[] | null) => {
   host = mounted.host;
   return mounted;
 };
-const start = async (pages?: Record<string, TaskSummaryPage>) => {
+const start = async (pages?: Record<string, object>) => {
   api = server(pages);
   frame = clock();
   await mount();
@@ -119,30 +125,32 @@ describe("the Clusters view reads the task list", () => {
     expect(qa("#cl .groups .sector")).toHaveLength(2);
     expect(qa("#cl .sec-l").map((t) => t.textContent)).toEqual(["m-500 · 4"]);
     expect(star("TASK-21")!.getAttribute("style")).toContain("--hue: var(--fail)");
-    expect(api.calls).toEqual([LIST, "/api/tasks?from=1"]);
+    expect(api.calls).toEqual([LIST, "/api/v1/tasks?from=1"]);
   });
 
+  const pagesOf = () => [
+    { ...tasksPage(boardTasks().slice(0, 3), 7), nextPageToken: "TASK-12" },
+    tasksPage(boardTasks().slice(3), 9),
+  ];
+
   it("reads every page of the list and follows the stream from the first one's position", async () => {
-    const { items } = tasksPage();
-    await start({
-      [LIST]: { position: 7, next: "TASK-12", items: items.slice(0, 3) },
-      [`${LIST}&cursor=TASK-12`]: { position: 9, next: null, items: items.slice(3) },
-    });
+    const [first, second] = pagesOf();
+    await start({ [LIST]: first!, [`${LIST}&pageToken=TASK-12`]: second! });
 
     expect(crumb()).toBe("Clusters9 open · 6 linked");
-    expect(api.calls).toEqual([LIST, `${LIST}&cursor=TASK-12`, "/api/tasks?from=7"]);
+    expect(api.calls).toEqual([LIST, `${LIST}&pageToken=TASK-12`, "/api/v1/tasks?from=7"]);
   });
 
   it("takes the pages index.html's head asked for, and asks for none itself", async () => {
-    const { items } = tasksPage();
+    const [first, second] = pagesOf();
     vi.stubGlobal("__earlyList", {
-      [LIST]: Promise.resolve(Response.json({ position: 7, next: "TASK-12", items: items.slice(0, 3) })),
-      [`${LIST}&cursor=TASK-12`]: Promise.resolve(Response.json({ position: 9, next: null, items: items.slice(3) })),
+      [LIST]: Promise.resolve(Response.json(first)),
+      [`${LIST}&pageToken=TASK-12`]: Promise.resolve(Response.json(second)),
     });
     await start();
 
     expect(crumb()).toBe("Clusters9 open · 6 linked");
-    expect(api.calls).toEqual(["/api/tasks?from=7"]);
+    expect(api.calls).toEqual(["/api/v1/tasks?from=7"]);
   });
 
   it("asks for the page itself when the head's read failed", async () => {
@@ -152,7 +160,29 @@ describe("the Clusters view reads the task list", () => {
     await start();
 
     expect(crumb()).toBe("Clusters9 open · 6 linked");
-    expect(api.calls).toEqual([LIST, "/api/tasks?from=1"]);
+    expect(api.calls).toEqual([LIST, "/api/v1/tasks?from=1"]);
+  });
+
+  it("draws tasks that name no milestone though the milestone list is refused", async () => {
+    api = server();
+    frame = clock();
+    api.state.unlisted = true;
+    api.state.page = tasksPage(boardTasks().map((t) => ({ ...t, milestone: null })));
+    await mount();
+
+    await drawn("9 open · 6 linked");
+  });
+
+  it("asks again for a refused milestone key when the same change comes again", async () => {
+    await start();
+    const named = change(2, "TASK-30", { milestone: "m-601", dependencies: waitsOn("TASK-10") });
+    const asked = () => api.calls.filter((u) => u.startsWith(`${MILESTONES}&filter=`));
+
+    await api.push(named);
+    await drawn("7 linked");
+    await api.push(named);
+
+    await vi.waitFor(() => expect(asked()).toHaveLength(2));
   });
 
   it("draws nothing until it knows which states close a task, then draws", async () => {
@@ -264,7 +294,7 @@ describe("the Clusters view follows the Tasks stream", () => {
 
     await vi.waitFor(() => expect(api.streams()).toHaveLength(2));
     expect(api.reads()).toHaveLength(2);
-    expect(api.streams().at(-1)).toBe("/api/tasks?from=1");
+    expect(api.streams().at(-1)).toBe("/api/v1/tasks?from=1");
   });
 
   it("follows the stream again from the last position it sent when it closes, and reads no list", async () => {
@@ -272,7 +302,7 @@ describe("the Clusters view follows the Tasks stream", () => {
     act(() => api.close());
 
     await vi.waitFor(() => expect(api.streams()).toHaveLength(2));
-    expect(api.streams().at(-1)).toBe("/api/tasks?from=5");
+    expect(api.streams().at(-1)).toBe("/api/v1/tasks?from=5");
     expect(api.reads()).toHaveLength(1);
   });
 
@@ -286,7 +316,10 @@ describe("the Clusters view follows the Tasks stream", () => {
     expect(star("TASK-13")).not.toBeNull();
 
     api.state.fail = false;
-    api.state.page = { ...tasksPage(), position: 2, items: tasksPage().items.filter((t) => t.id !== "TASK-13") };
+    api.state.page = tasksPage(
+      boardTasks().filter((t) => t.id !== "TASK-13"),
+      2,
+    );
 
     await vi.waitFor(() => expect(star("TASK-13")).toBeNull(), { timeout: 5000 });
   });

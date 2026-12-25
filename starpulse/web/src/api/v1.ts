@@ -1,6 +1,6 @@
 // The `/api/v1` answers as the page holds them. v1 names a task and a milestone by UUID; the page names both by key.
-import type { DependencyV1, TaskListedV1 } from ".";
-import type { GqlRow, GqlTask } from "./stream";
+import type { DependencyV1, MilestoneV1, TaskListedV1 } from ".";
+import type { GqlRow, GqlSettled, GqlTask } from "./pageStream";
 
 /** The most a page of a v1 list holds. */
 export const PAGE_SIZE = 250;
@@ -65,7 +65,40 @@ export function readMilestoneKeys(ask: Ask, ids: (string | null | undefined)[]):
   });
 }
 
-/** One dependency as the page holds it: the task waited on by key, with the title and lane v1 carries beside it. */
+/** Every milestone, read beside the task lists; an unheard refusal fails only a read that names a milestone. */
+export function milestoneList(ask: Ask) {
+  const read = listed<MilestoneV1>(ask, MILESTONES_URL, "milestones");
+  read.catch(() => {});
+  return read;
+}
+
+/** Holds the key of each milestone `tasks` name, from `list` and else by read, and answers the listed ones. */
+export async function milestoneKeys(ask: Ask, tasks: TaskListedV1[], list: ReturnType<typeof milestoneList>) {
+  const ids = tasks.map((t) => t.milestoneId);
+  // a board whose tasks name no milestone draws without the list, refused or not
+  const whole = ids.some(Boolean) ? (await list).items : [];
+  holdMilestones(whole);
+  await readMilestoneKeys(ask, ids);
+  return whole;
+}
+
+/** A listed task gone from the Board as the page remembers it, `at` the time it left the drawn lanes. */
+export const settledOfV1 = (
+  { key, state, title, model, effort, milestoneId, labels }: TaskListedV1,
+  at: number | null | undefined,
+): GqlSettled => ({
+  id: key,
+  state,
+  at: at ?? null,
+  created: null,
+  title,
+  model,
+  effort,
+  milestone: milestoneKey(milestoneId),
+  labels,
+});
+
+/** One dependency as the page holds it:the task waited on by key, with the title and lane v1 carries beside it. */
 export const dependencyOfV1 = ({ kind, source, criterion, taskKey, taskTitle, taskState }: DependencyV1) => ({
   kind,
   source: source ?? null,

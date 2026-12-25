@@ -1,5 +1,5 @@
 // What the Board's status dot and the note beside it say of the stream: the stream names what it is doing (`Link`), this words it.
-import type { Link } from "../api/stream";
+import type { Link } from "../api/pageStream";
 import type { HudState } from "./hud";
 
 /** The note on a live dot once the server names a page build other than the one loaded: the page reloads when nobody is using it. */

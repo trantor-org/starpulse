@@ -1,7 +1,7 @@
 // The Board's data for a page that does not draw the Star Map: the stream, the sky it merges to and the HUD's fields, with
 // no canvas, no layout and no renderer. The page builds the renderer when the Star Map is selected, and the renderer takes the stream over.
 import type { Snapshot } from "../api";
-import { openStream, type BoardView } from "../api/stream";
+import { openStream, type BoardView } from "../api/pageStream";
 import type { AdminPrefs } from "../features/admin/adminPrefs";
 import { clockHm } from "../shared/clock";
 import type { BoardKeeps } from "../shared/boardKeep";

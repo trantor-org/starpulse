@@ -2,7 +2,7 @@
 import { queryString } from "../shared/nav";
 import type { Sky } from "./sky";
 import type { RawTask } from "../api";
-import { waitedKey } from "../api/stream";
+import { waitedKey } from "../api/pageStream";
 
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);

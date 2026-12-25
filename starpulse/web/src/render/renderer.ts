@@ -45,7 +45,7 @@ import { SIM_PERIOD } from "./mockSky";
 import { Moves, PULSE, TRAVEL, merge, type Move, type Sky } from "./sky";
 import { stillLayer } from "./stillLayer";
 import { drawTails, placeDots, resyncDots } from "./transit";
-import { openStream, type BoardView } from "../api/stream";
+import { openStream, type BoardView } from "../api/pageStream";
 import { sizes } from "./grow";
 import {
   laneRun,

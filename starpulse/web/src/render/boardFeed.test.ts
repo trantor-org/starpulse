@@ -13,8 +13,8 @@ const stream = vi.hoisted(() => ({
   close: vi.fn(),
   wantJobs: vi.fn(),
 }));
-vi.mock("../api/stream", async (original) => ({
-  ...(await original<typeof import("../api/stream")>()),
+vi.mock("../api/pageStream", async (original) => ({
+  ...(await original<typeof import("../api/pageStream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void }, _post: unknown, _watch: unknown, view: unknown) => {
     stream.opened.push(view);
     stream.snapshot = handlers.snapshot;

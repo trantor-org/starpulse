@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { hold } from "./stream";
-import { foldTaskChange, taskOfSummary } from "./taskChange";
+import { hold } from "./pageStream";
+import { foldTaskChange } from "./taskChange";
+import { cardOfV1 } from "./v1";
+import { v1Card } from "../tests/v1Answers";
 
 const roles = {
   initial: null,
@@ -58,13 +60,15 @@ const summary = {
   pauseReason: "",
 };
 
-describe("a change carrying the Summary a list read held", () => {
+const card = (over: object = {}) => cardOfV1(v1Card({ ...summary, ...over }) as never);
+
+describe("a change carrying the card a list read held", () => {
   it("redraws nothing when only fields no card draws moved", () => {
     const held = hold(
       {
         tasks: {
           position: 1,
-          items: [taskOfSummary(summary as never)],
+          items: [card()],
           settled: [],
           milestoneDone: [],
           archivedToday: 0,
@@ -74,12 +78,6 @@ describe("a change carrying the Summary a list read held", () => {
       null,
     );
 
-    expect(
-      foldTaskChange(held, {
-        id: "PROJ-1",
-        event: null,
-        card: taskOfSummary({ ...summary, updatedAt: 400 } as never),
-      }),
-    ).toBe(false);
+    expect(foldTaskChange(held, { id: "PROJ-1", event: null, card: card({ updatedAt: 400 }) })).toBe(false);
   });
 });

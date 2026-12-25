@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { BOARD_DRAWN } from "./boardDrawn";
 import { listed, tasksPage } from "../features/clusters/fixtures";
+import { v1Change, v1Milestones } from "../tests/v1Answers";
 import { card } from "../tests/cards";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 import { sseBody } from "../tests/sseBody";
@@ -53,11 +54,13 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) =>
-      url === "/api/tasks?limit=250"
+      url === "/api/v1/tasks?pageSize=250"
         ? new Response(JSON.stringify(tasksPage()), { status: 200 })
-        : url.startsWith("/api/tasks/")
-          ? new Response(JSON.stringify(detailOf(record)), { status: 200 })
-          : new Response("{}", { status: 200 }),
+        : url.startsWith("/api/v1/milestones")
+          ? Response.json(v1Milestones(["m-500"]))
+          : url.startsWith("/api/tasks/")
+            ? new Response(JSON.stringify(detailOf(record)), { status: 200 })
+            : new Response("{}", { status: 200 }),
     ),
   );
   localStorage.clear();
@@ -136,11 +139,13 @@ describe("the Clusters view's navigator", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
-        url === "/api/tasks?limit=250"
+        url === "/api/v1/tasks?pageSize=250"
           ? Response.json(tasksPage())
-          : url.startsWith("/api/tasks?from=")
-            ? tasks.response
-            : new Response("{}", { status: 200 }),
+          : url.startsWith("/api/v1/milestones")
+            ? Response.json(v1Milestones(["m-500"]))
+            : url.startsWith("/api/v1/tasks?from=")
+              ? tasks.response
+              : new Response("{}", { status: 200 }),
       ),
     );
     await start("?view=clusters");
@@ -151,12 +156,14 @@ describe("the Clusters view's navigator", () => {
     // the owner closes: the Board's stream moves its card, and the Tasks stream shows the chart a state change, which it derives again
     act(() => stores[0].set({ cards: [card("TASK-20", LIFECYCLE_ROLES.done!, { labels: ["incident"] })] }));
     await act(async () =>
-      tasks.send({
-        position: 2,
-        id: "TASK-20",
-        event: null,
-        card: listed("TASK-20", { state: LIFECYCLE_ROLES.done! }),
-      }),
+      tasks.send(
+        v1Change({
+          position: 2,
+          id: "TASK-20",
+          event: null,
+          card: listed("TASK-20", { state: LIFECYCLE_ROLES.done! }),
+        }),
+      ),
     );
     await settle();
 

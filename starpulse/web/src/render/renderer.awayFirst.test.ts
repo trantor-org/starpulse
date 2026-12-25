@@ -11,8 +11,8 @@ const push = vi.hoisted(() => ({
 const laid = vi.hoisted(() => ({ count: 0 }));
 const hudLoads = vi.hoisted(() => ({ count: 0 }));
 
-vi.mock("../api/stream", async (original) => ({
-  ...(await original<typeof import("../api/stream")>()),
+vi.mock("../api/pageStream", async (original) => ({
+  ...(await original<typeof import("../api/pageStream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
     return { close: vi.fn(), wantJobs: vi.fn(), wantRows: vi.fn(), view: vi.fn(), whole: vi.fn() };

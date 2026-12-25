@@ -12,6 +12,7 @@ export const v1Dependency = (d: Fixture) => ({
   taskKey: d.task?.key ?? null,
   taskTitle: d.title ?? null,
   taskState: d.state ?? null,
+  done: d.done ?? false,
 });
 
 /** A Summary as `GET /api/v1/tasks` answers it. */

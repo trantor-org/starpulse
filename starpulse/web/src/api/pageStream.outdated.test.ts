@@ -4,7 +4,7 @@ import { HudStore } from "../render/hud";
 import { linkHandlers } from "../render/hudCompose";
 import { pageBuild } from "./pageBuild";
 import { RETRY_CAP_MS } from "./retry";
-import { openStream } from "./stream";
+import { openStream } from "./pageStream";
 
 const MACHINE = {
   name: "board",

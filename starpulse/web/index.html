@@ -27,7 +27,7 @@
   // The Board's first reads, asked for now so they run while the bundle loads: the Kanban's or the Star Map's list reads. The server writes the Admin's
   // "Opens on" over the comment above as it sends the page (views/adapters/inbound/asgi_app.py). The view is the Star
   // Map when the address, else "Opens on", picks it at a desktop width, and the Kanban otherwise, as src/boot.ts chooses (viewOf, retired and
-  // shownView in src/shared/nav.ts). src/api/stream.ts's first connection of that view takes the answers over instead of asking again, and reads
+  // shownView in src/shared/nav.ts). src/api/pageStream.ts's first connection of that view takes the answers over instead of asking again, and reads
   // the change cursor from them. A page no server filled, as the development server's, asks for nothing here.
   var headers = { "X-StarPulse-Client": "web", "content-type": "application/json" };
   var boot = window.__boot;
@@ -52,26 +52,31 @@
     window.__earlyRead = { name: name, urls: urls };
     // each read is held under the URL the stream asks it by (src/api/kanbanReads.ts, src/api/starReads.ts); the stream
     // takes `__earlyRead` and keeps `urls`, so a read added after that is still held for it
-    var early = function (url) { return urls[url] || (urls[url] = ask(url)); };
-    // The Clusters view's pages of tasks: each next one is asked as the one before names it, so none waits
-    // in the browser's queue behind the Board's later reads. src/api/clusters.ts takes them over (its URL and time limit).
+    var early = function (url, signal) { return urls[url] || (urls[url] = ask(url, signal)); };
+    var tasks = "/api/v1/tasks?pageSize=250", milestones = "/api/v1/milestones?pageSize=250";
+    // The Clusters view's pages of tasks and milestones, the Kanban's own reads of them: each next one is asked as the
+    // one before names it, so none waits in the browser's queue behind the Board's later reads. src/api/clusters.ts takes
+    // them over (its URLs and time limit).
     if (chosen === "clusters" && !phone) {
-      var pages = (window.__earlyList = {}), first = "/api/tasks?limit=250";
-      var page = function (url) {
-        var read = (pages[url] = ask(url, AbortSignal.timeout(30000)));
+      var pages = (window.__earlyList = {});
+      var page = function (first, url) {
+        var read = (pages[url] = early(url, AbortSignal.timeout(30000)));
         read.then(function (answer) {
-          answer.json().then(function (body) { if (body.next) page(first + "&cursor=" + encodeURIComponent(body.next)); }).catch(function () {});
+          answer.json().then(function (body) { if (body.nextPageToken) page(first, first + "&pageToken=" + encodeURIComponent(body.nextPageToken)); }).catch(function () {});
         }).catch(function () {});
       };
-      page(first);
+      page(tasks, tasks);
+      page(milestones, milestones);
     }
     var since = (window.__earlyRead.since = new Date(Date.now() - 864e5).toISOString());
-    if (name === "kanban") {
-      // the reads that name no task or milestone
-      var tasks = "/api/v1/tasks?pageSize=250";
-      ["/api/v1/board", "/api/v1/milestones?pageSize=250", tasks, tasks + "&filter=" + encodeURIComponent('completedOn >= "' + since + '"'), "/api/v1/machines?view=FULL&pageSize=25"].forEach(early);
-    } else {
-      ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/tasks?archiveTime=" + since + "&limit=250", "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue", "/api/v1/machines?view=FULL&pageSize=25"].forEach(early);
+    // the reads that name no task or milestone
+    var board = "/api/v1/board", machines = "/api/v1/machines?view=FULL&pageSize=25";
+    var done = tasks + "&filter=" + encodeURIComponent('completedOn >= "' + since + '"');
+    var reads = name === "kanban"
+      ? [board, milestones, tasks, done, machines]
+      : [board, tasks, done, tasks + "&filter=" + encodeURIComponent('archivedOn >= "' + since + '"'), "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue", machines, milestones];
+    reads.forEach(function (url) { early(url); });
+    if (name !== "kanban") {
       // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.
       // the limit a jobs read of the page has (READ_TIMEOUT_MS in src/api/jobReads.ts), the read of JOBS_URL there, so one that never answers fails and is asked again
       window.__earlyRead.jobs = fetch("/api/v1/jobs?pageSize=250", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);

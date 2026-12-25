@@ -2,14 +2,14 @@
 import { describe, expect, it } from "vitest";
 import { foldClusters, type ClusterTask } from "./foldClusters";
 import { listed, waitsOn } from "./fixtures";
-import type { ClusterCell, ClustersModel, TaskSummary } from "../../api";
+import type { ClusterCell, ClustersModel } from "../../api";
 
 const fold = (...tasks: ClusterTask[]) => foldClusters(tasks, { waiting: "Waiting" }, ["done"]);
-const task = (id: string, waits: string[] = [], over: Partial<TaskSummary> = {}) =>
+const task = (id: string, waits: string[] = [], over: Partial<ClusterTask> = {}) =>
   listed(id, { state: "waiting", dependencies: waitsOn(...waits), ...over });
 const parkedOn = (id: string, owner: string) =>
   listed(id, {
-    dependencies: [{ kind: "INCIDENT", task: { id: owner, key: owner }, criterion: null, question: null }],
+    dependencies: waitsOn(owner).map((d) => ({ ...d, kind: "INCIDENT" })),
   });
 
 const cells = (roots: readonly ClusterCell[]): ClusterCell[] => roots.flatMap((c) => [c, ...cells(c.children)]);

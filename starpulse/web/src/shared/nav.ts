@@ -1,4 +1,4 @@
-import type { BoardView } from "../api/stream";
+import type { BoardView } from "../api/pageStream";
 
 // The browser storage every view keeps its settings in.
 export type PrefStorage = Pick<Storage, "getItem" | "setItem">;

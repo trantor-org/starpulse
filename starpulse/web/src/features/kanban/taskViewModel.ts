@@ -2,7 +2,7 @@
 import type { CreateRequest, NumberedCriterion, TaskDetailV1, TaskSummaryV1 } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
-import { dependencyOf, waitedKey } from "../../api/stream";
+import { dependencyOf, waitedKey } from "../../api/pageStream";
 import type { Incident, Roles, SpendPhase, SpendPhaseV1 } from "../../api";
 import { KANBAN_READS, tasksUrl } from "../../api/kanbanReads";
 import { refusalOf } from "../../api/refusal";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import * as stream from "./stream";
+import * as stream from "./pageStream";
 import suns from "../render/fixtures/sun-layouts.json";
 import { build } from "../render/scene";
 import { merge, Moves } from "../render/sky";

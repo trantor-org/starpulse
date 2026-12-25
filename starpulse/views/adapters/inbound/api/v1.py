@@ -88,7 +88,7 @@ from starpulse.views.adapters.inbound.api.tasks import (
 )
 from starpulse.views.adapters.inbound.api.v1_records import viewed
 from starpulse.views.adapters.inbound.api.writing import encoded, etagged, returned, whole
-from starpulse.views.adapters.inbound.compression import Encoded
+from starpulse.views.adapters.inbound.compression import Encoded, accepts_gzip
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.restarts import ask_restart
@@ -145,7 +145,10 @@ def task_page(request: Request) -> Encoded:
         lambda rows: span.set_attribute("starpulse.rows", rows),
         _tracer.start_as_current_span,
     )
-    return Encoded(page, None)
+    # gzipped here at the fast level, not by the middleware at 6: a 250-Task page took 18 ms of CPU at 6 and 7 ms at 1,
+    # for a body a fifth larger
+    accepted = accepts_gzip(request.headers.get("accept-encoding"))
+    return Encoded.of(page) if accepted else Encoded(page, None)
 
 
 def task_changes(request: Request) -> Response:

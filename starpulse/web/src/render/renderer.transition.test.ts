@@ -14,8 +14,8 @@ vi.mock("./dagTies", async (original) => {
   return { ...real, boardTies: (...args: Parameters<typeof real.boardTies>) => (push.ties = real.boardTies(...args)) };
 });
 
-vi.mock("../api/stream", async (original) => ({
-  ...(await original<typeof import("../api/stream")>()),
+vi.mock("../api/pageStream", async (original) => ({
+  ...(await original<typeof import("../api/pageStream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void }) => {
     push.snapshot = handlers.snapshot;
     return { close: vi.fn(), wantJobs: vi.fn(), wantRows: vi.fn(), view: vi.fn() };

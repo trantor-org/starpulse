@@ -3,6 +3,7 @@ import { lensStates, progressRead, starRead } from "./starReads";
 import { kanbanReads } from "./kanbanReads";
 import type { Ask } from "./v1";
 import type { RawTask } from ".";
+import { v1Milestones, v1Tasks } from "../tests/v1Answers";
 
 const step = (state: string, event: string) => ({ state, event });
 const QA = { round: "ROUND_STARTED", starts: { UI_STARTED: "ui" }, labels: { PASSED: "PASS", FOUND: "CHANGES" } };
@@ -66,15 +67,18 @@ const summary = (id: string, st: string, over: object = {}) => ({
   ...over,
 });
 
-/** An `Ask` over these records and lists; every asked URL is kept, and an unknown one is refused. */
-function fake(tasks: Record<string, object[]> = {}) {
+/** An `Ask` over these records and lists; every asked URL is kept, and an unknown one is refused. `tasks` holds the open list and those a filter by the field named keeps. */
+function fake(tasks: { open?: object[]; completedOn?: object[]; archivedOn?: object[] } = {}) {
   const asked: string[] = [];
   const ask: Ask = async <T>(url: string) => {
     asked.push(url);
-    const page = (items: unknown[]) => ({ position: 4, items, next: null }) as T;
     const [path, query = ""] = url.split("?");
-    if (path === "/api/board") return { taskPrefix: "PROJ", roles: { done: "done", working: "in_progress" } } as T;
-    if (path === "/api/tasks") return page(tasks[query.split("=")[0]!] ?? []);
+    if (path === "/api/v1/board") return { taskPrefix: "PROJ", roles: { done: "done", working: "in_progress" } } as T;
+    if (path === "/api/v1/milestones") return v1Milestones(["m-1"]) as T;
+    if (path === "/api/v1/tasks") {
+      const field = /filter=(\w+)/.exec(query)?.[1] as "completedOn" | "archivedOn" | undefined;
+      return v1Tasks(4, tasks[field ?? "open"] ?? []) as T;
+    }
     // two pages, so a list the server cuts is followed
     // two pages of one row each, so a row read the server cuts is followed; a row names its Task by id
     if (path === "/api/v1/machines/-/rows") {
@@ -87,8 +91,10 @@ function fake(tasks: Record<string, object[]> = {}) {
         query.includes("pageToken=") ? { machines: rest, nextPageToken: "" } : { machines: [first], nextPageToken: "n" }
       ) as T;
     }
-    if (path!.startsWith("/api/tasks/"))
-      return page([{ machine: "qa", trail: [step("ux", "ROUND_STARTED"), step("ux", "ROUND_STARTED")] }]);
+    if (path!.startsWith("/api/v1/tasks/")) {
+      const trail = [step("ux", "ROUND_STARTED"), step("ux", "ROUND_STARTED")];
+      return { position: 4, rows: [{ machine: "qa", id: "PROJ-1", trail }], nextPageToken: "" } as T;
+    }
     return RECORDS[path!.split("/")[4]!] as T;
   };
   return { ask, asked };
@@ -129,17 +135,34 @@ describe("the Star Map's read", () => {
     compared.mockRestore();
   });
 
+  it("reads the Board, the task lists and the milestones from v1, the finished and archived ones since `since`", async () => {
+    const { ask, asked } = fake();
+    await starRead(ask, kanbanReads(ask), since);
+
+    const list = "/api/v1/tasks?pageSize=250";
+    expect(asked.filter((url) => !/\/machines/.test(url)).sort()).toEqual(
+      [
+        "/api/v1/board",
+        "/api/v1/milestones?pageSize=250",
+        list,
+        `${list}&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
+        `${list}&filter=${encodeURIComponent(`archivedOn >= "${since}"`)}`,
+      ].sort(),
+    );
+  });
+
   it("settles each done Task the finished and archived lists name once, and none the open list still holds", async () => {
-    const gone = summary("PROJ-2", "done", { completeTime: 40 }),
-      kept = summary("PROJ-3", "done");
+    const gone = summary("PROJ-2", "done", { completeTime: 40, milestone: "m-1" }),
+      kept = summary("PROJ-3", "done", { milestone: "m-1" });
     const { ask } = fake({
-      limit: [kept],
-      completeTime: [gone, kept],
-      archiveTime: [gone, summary("PROJ-4", "ready")],
+      open: [kept],
+      completedOn: [gone, kept],
+      archivedOn: [gone, summary("PROJ-4", "ready")],
     });
     const read = await starRead(ask, kanbanReads(ask), since);
 
-    expect(read.tasks.settled.map((s) => [s.id, s.at])).toEqual([["PROJ-2", 40]]);
+    expect(read.tasks.settled.map((s) => [s.id, s.at, s.milestone])).toEqual([["PROJ-2", 40, "m-1"]]);
+    expect(read.tasks.items.map((t) => [t.id, t.milestone?.key])).toEqual([["PROJ-3", "m-1"]]);
   });
 
   it("is refused without the board's machine, rather than drawing a Board with no place for a Task", async () => {
@@ -191,6 +214,6 @@ describe("the In Progress level", () => {
       { id: "PROJ-1", phase: "qa", round: 2, lenses: { ux: "queued" } },
       { id: "PROJ-2", phase: "build", round: null, lenses: null },
     ]);
-    expect(asked.filter((url) => url.startsWith("/api/tasks/"))).toEqual(["/api/tasks/PROJ-1/rows"]);
+    expect(asked.filter((url) => url.startsWith("/api/v1/tasks/"))).toEqual(["/api/v1/tasks/PROJ-1/rows?pageSize=250"]);
   });
 });

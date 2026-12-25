@@ -149,8 +149,12 @@ def pager(engine: Engines, done: str | None) -> Callable[..., tuple[list[tuple[t
         )
         following = [tuple_(number, milestones.c.id) > after] if after else []
         with bound.connect() as db:
-            total = db.execute(select(func.count()).select_from(milestones).where(*kept)).scalar_one()
             found = _records(db, done, *kept, *following, order=(number, milestones.c.id), limit=limit)
+            # a first page short of `limit` holds every match: a count would be one more statement for the same number
+            if after is None and len(found) < limit:
+                total = len(found)
+            else:
+                total = db.execute(select(func.count()).select_from(milestones).where(*kept)).scalar_one()
         return [((_number(record["id"]), record["uuid"]), record) for record in found], total
 
     return paged

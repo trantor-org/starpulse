@@ -3,6 +3,7 @@ an archived one too."""
 
 from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
+from functools import cache
 from typing import Any
 
 from pydantic.alias_generators import to_camel
@@ -45,6 +46,8 @@ MAX_SIZE = {
 }
 _SIZE = 50
 _MAX_COMMENTS = 250
+#: `to_camel` once a name: its regexes on every record were a seventh of a milestone list's CPU.
+_camel = cache(to_camel)
 
 Documents = Mapping[str, Mapping[str, Any]]
 
@@ -69,7 +72,7 @@ def milestone_view(record: Mapping[str, Any]) -> MilestoneV1:
 
 def _camel_cased(record: Mapping[str, Any], *fields: str) -> dict[str, Any]:
     """`fields` of `record` under their `/api/v1` names."""
-    return {to_camel(field): record[field] for field in fields}
+    return {_camel(field): record[field] for field in fields}
 
 
 def _stamped(written: str) -> datetime | None:

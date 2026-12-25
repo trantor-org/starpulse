@@ -2,11 +2,9 @@
 
 import type {
   BoardLevel,
-  MachineTaskPage,
   OutlineRow,
   ProgressModel,
   ReviewLevel,
-  TaskChange,
   TaskChangeV1,
   SessionV1,
   Cue,
@@ -27,7 +25,7 @@ import type {
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
-import { dayBefore, KANBAN_READS, kanbanReads } from "./kanbanReads";
+import { dayBefore, KANBAN_READS, kanbanReads, traceRows } from "./kanbanReads";
 import { one, type Ask } from "./v1";
 import { applyJobsChange, followJobs, READ_TIMEOUT_MS, readJobs, type JobsRead } from "./jobReads";
 import { GRACE_MS, LOST_MS, retryWait } from "./retry";
@@ -35,13 +33,13 @@ import { keep } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
 import { followEvents, type Ended, type Post } from "./subscribe";
 import { deriveTies } from "./ties";
-import { progressRead, runTotals, STAR_READS, starRead, traceUrl, wholeRows, type Rounds } from "./starReads";
-import { foldTaskChange, taskOfSummary } from "./taskChange";
+import { progressRead, runTotals, starRead, wholeRows, type Rounds } from "./starReads";
+import { foldTaskChange } from "./taskChange";
 import { phaseLinks } from "../render/levels";
 import { newestByTask } from "../render/sky";
 
-/** One event of a page stream, which holds one of the three: the Kanban's is v1's, the Star Map's sends no session. */
-type PageEvent = { health?: Health; task?: TaskChange | TaskChangeV1; session?: SessionV1 };
+/** One event of a page stream, which holds one of the three; the Star Map's sends no session. */
+type PageEvent = { health?: Health; task?: TaskChangeV1; session?: SessionV1 };
 
 /** What the connection is doing: up, down after the server announced a restart, down with no announcement, or down for LOST_MS. `stale` is the page still showing the Board it held when the connection dropped, until the new read is handed over. `outdated` is a page the served release refuses, which hears nothing more. */
 export type Link = "live" | "restarting" | "retrying" | "offline" | "stale" | "outdated";
@@ -94,7 +92,7 @@ export type GqlTask = Pick<
       | "timeBudget"
     >
   > & {
-    /** The Kanban's cards alone: what names a Task's sessions, and what an edit of it sends back. */
+    /** What names a Task's sessions on the Kanban, and what an edit of it sends back. */
     uuid?: string;
     /** Asked by the Kanban's view alone, as every field below this one is: the Star Map's card holds the ones its first draw and panel read. */
     pauseReason?: string;
@@ -500,7 +498,7 @@ function takeEarlyRead(): EarlyRead | undefined {
 /**
  * One read of the board (the reads of the view shown; the Star Map's holds the open Tasks' machine rows alone, so `wantRows`
  * reads the machines' whole ones and `wantCounts` how many each holds), the jobs of GET /api/v1/jobs for the Star Map's view or once `wantJobs` asked,
- * and, until the board is read, the health stream (`watch`), which the view's one stream (v1's on the Kanban) then replaces: the health, the
+ * and, until the board is read, the health stream (`watch`), which the view's one stream then replaces: the health, the
  * Task changes from the position the read answered and on the Kanban the sessions, beside the job runs' stream of GET /api/v1/jobs. The health
  * says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
  * is. Any of them ending ends the connection: the page reads again at once, then after 250 ms, 500 ms and so on up to RETRY_CAP_MS, and
@@ -792,13 +790,8 @@ export function openStream(
       const card = held!.cards.get(id);
       return card?.milestone ? `${card.milestone}|${card.state === held!.roles.done}` : "";
     };
-    /** A change of the view's stream as the page folds it. */
-    const folded = (c: TaskChange | TaskChangeV1) =>
-      kanban
-        ? kanban.changed(c as TaskChangeV1)
-        : { ...(c as TaskChange), card: (c as TaskChange).card && taskOfSummary((c as TaskChange).card!) };
-    const apply = (sent: TaskChange | TaskChangeV1) => {
-      const c = folded(sent);
+    const apply = (sent: TaskChangeV1) => {
+      const c = machines.changed(sent);
       if (!c) return;
       const phase = held!.cards.get(c.id)?.stored?.phase,
         before = counted(c.id);
@@ -838,7 +831,7 @@ export function openStream(
     };
     /** The changes held back, in order, while a machine one names is read. */
     let waiting: Promise<void> | null = null;
-    const change = (c: TaskChange | TaskChangeV1) => {
+    const change = (c: TaskChangeV1) => {
       const missing = machines.missing(c);
       if (!waiting && !missing) return apply(c);
       const next: Promise<void> = Promise.all([waiting, missing]).then(() => {
@@ -860,7 +853,7 @@ export function openStream(
     };
     streams.push(
       followEvents<PageEvent>(
-        `${kanban ? KANBAN_READS.stream : STAR_READS.stream}?from=${read.tasks.position}${kanban ? "&sessions=true" : ""}`,
+        `${KANBAN_READS.stream}?from=${read.tasks.position}${kanban ? "&sessions=true" : ""}`,
         { change: follow, end },
         post,
       ),
@@ -935,10 +928,7 @@ export function openStream(
       traced.add(task);
       // a read that fails is asked again by the next hover that wants it
       const forget = () => void traced.delete(task);
-      void own<MachineTaskPage>(traceUrl(task)).then(
-        (page) => (page && !over ? fold(holdRows(held!, page.items as GqlRow[])) : forget()),
-        forget,
-      );
+      void traceRows(own, task).then((rows) => (over ? forget() : fold(holdRows(held!, rows))), forget);
     };
     hand();
     if (jobsWanted) void readJobsNow();

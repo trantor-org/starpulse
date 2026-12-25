@@ -125,12 +125,13 @@ class SummaryMethods(ViewMethods):
             at = next(key for key, name, _ in fields if name == ordered)
             following = (datetime.fromisoformat(from_json(rows[-1].card)[at]).timestamp(), rows[-1].id)
         with phase("held_fields"):
-            working = [row.id for row in rows if row.lane == self._roles.working]
-            stays = worked(working, self._roles.working) if worked and working else {}
+            lane = self._roles.working  # read once: it walks the machine's states, and a page holds hundreds of rows
+            working = [row.id for row in rows if row.lane == lane]
+            stays = worked(working, lane) if worked and working else {}
             held = tuple(name for _, name, _ in fields if name in _HELD | _DRAWN)
             # each row's object less its `}`, then the held fields' object less its `{`
             return [
-                row.card[:-1] + b"," + self._held_fields(row, stays if worked else None, held) for row in rows
+                row.card[:-1] + b"," + self._held_fields(row, lane, stays if worked else None, held) for row in rows
             ], following
 
     def summary_count(self, selection: Selection) -> int:
@@ -155,10 +156,12 @@ class SummaryMethods(ViewMethods):
         minutes = self._time_budgets.get(kind or "", {}).get(str(size))
         return minutes and minutes * 60
 
-    def _held_fields(self, row: Any, stays: Mapping[str, Mapping[str, Any]] | None, names: tuple[str, ...]) -> bytes:
+    def _held_fields(
+        self, row: Any, working: str | None, stays: Mapping[str, Mapping[str, Any]] | None, names: tuple[str, ...]
+    ) -> bytes:
         """The Summary fields only the feed holds, as the rest of a JSON object: `_card_field`'s, but model and effort
         drawn together, since a page holds hundreds of rows."""
-        held = row.lane == self._roles.working and bool(row.assignee)
+        held = row.lane == working and bool(row.assignee)
         model, effort = assigned(
             {"model": row.model, "effort": row.effort, "kind": row.kind, "size": row.size}, self._default_profiles
         )

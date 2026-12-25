@@ -1,10 +1,17 @@
 // The Clusters chart's grouping: the open tasks of the list that link to one another, folded into sectors of connected work, each task
 // nested under the blocker it waits on. `treemap.ts` lays the result out.
-import type { ClusterBlocker, ClusterCell, ClusterSector, ClustersModel, TaskSummary } from "../../api";
+import type { ClusterBlocker, ClusterCell, ClusterSector, ClustersModel } from "../../api";
 import { byId } from "../../shared/byId";
 
-/** What the chart reads of a listed task. */
-export type ClusterTask = Pick<TaskSummary, "id" | "title" | "state" | "type" | "milestone" | "dependencies">;
+/** What the chart reads of a listed task, which `id` names by its key. */
+export interface ClusterTask {
+  id: string;
+  title: string;
+  state: string;
+  type: string;
+  milestone?: string | null;
+  dependencies: readonly { kind: string; task?: { id: string } | null; done: boolean }[];
+}
 
 type Links = ReadonlyMap<string, ReadonlySet<string>>;
 
