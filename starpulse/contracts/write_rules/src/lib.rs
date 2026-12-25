@@ -2,7 +2,16 @@
 
 use std::fmt::Write as _;
 
+// Declared for their features alone (Cargo.toml).
+use getrandom as _;
+use hashbrown as _;
+use indexmap as _;
+use memchr as _;
+use once_cell as _;
+use regex_syntax as _;
 use serde_json::Value;
+use smallvec as _;
+use uuid as _;
 
 pub mod preferences;
 

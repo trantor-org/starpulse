@@ -785,12 +785,30 @@ describe("the task view's Pull requests section carries each pull request's CI h
   it("gives each pull request row one state, its CI state, and its four counts", () => {
     const html = draw({ task: { ...task, ...two } });
     const merged = rowOf(html, "o/r#12");
-    const failing = rowOf(html, "o/r#15");
+    const open = rowOf(html, "o/r#15");
 
     expect(merged).toMatch(/merged[\s\S]*1 run[\s\S]*1 re-run[\s\S]*1 rebase[\s\S]*1 conflict/);
     expect(merged.split("<i>").length).toBe(2);
-    expect(failing).toMatch(/failing[\s\S]*1 run[\s\S]*0 re-runs[\s\S]*0 rebases[\s\S]*0 conflicts/);
-    expect(failing).not.toContain("checks pass");
+    expect(open).toMatch(/passing[\s\S]*1 run[\s\S]*0 re-runs[\s\S]*0 rebases[\s\S]*0 conflicts/);
+    expect(open).not.toContain("checks pass");
+  });
+
+  it.each([
+    ["failing", "pass", "passing"],
+    ["failing", "pending", "running"],
+    ["failing", "failing", "failing"],
+    ["conflicting", "pass", "conflicting"],
+    ["conflicting", "failing", "conflicting"],
+  ] as const)("draws a history ending %s with checks %s as %s, its counts unchanged", (ends, checks, drawn) => {
+    const last = ends === "failing" ? trail.slice(9) : [...trail.slice(9), step("CONFLICTED", "conflicting", 13)];
+    const row = rowOf(
+      draw({ task: { ...task, prs: [{ ...pull(15), checks }], machines: [{ ...ci()[0], trail: last }] } }),
+      "o/r#15",
+    );
+    const conflicts = ends === "failing" ? "0 conflicts" : "1 conflict";
+
+    expect(row).toContain(`<i></i>${drawn}</span>`);
+    expect(row).toMatch(new RegExp(`1 run<[\\s\\S]*0 re-runs[\\s\\S]*0 rebases[\\s\\S]*${conflicts}<`));
   });
 
   it("totals the task's counts at the top of the section, only when there are two pull requests to total", () => {
@@ -820,7 +838,7 @@ describe("the task view's Pull requests section carries each pull request's CI h
     expect(section(html)).not.toContain("pull request</span>");
     expect(rowOf(html, "o/r#12")).toContain('href="https://github.com/o/r/pull/12"');
     expect(rowOf(html, "o/r#12")).toMatch(/merged[\s\S]*1 run[\s\S]*1 re-run[\s\S]*1 rebase[\s\S]*1 conflict/);
-    expect(rowOf(html, "o/r#15")).toMatch(/failing[\s\S]*1 run[\s\S]*0 re-runs/);
+    expect(rowOf(html, "o/r#15")).toMatch(/passing[\s\S]*1 run[\s\S]*0 re-runs/);
   });
 
   it("draws the CI state on the pull request's own line, its counts on the line below", () => {
@@ -831,12 +849,12 @@ describe("the task view's Pull requests section carries each pull request's CI h
   });
 
   it("colours the CI state as the checks dots do, and every other phase blue", () => {
-    const at = (state: string) =>
+    const at = (state: string, checks: "pass" | "pending" | "failing" = "pass") =>
       rowOf(
         draw({
           task: {
             ...task,
-            prs: [pull(15)],
+            prs: [{ ...pull(15), checks }],
             machines: [{ ...ci()[0], state, trail: [step("PR_OPENED", state, 1, 15)] }],
           },
         }),
@@ -844,10 +862,10 @@ describe("the task view's Pull requests section carries each pull request's CI h
       );
 
     expect(at("merged")).toContain('class="chk merged"');
-    expect(at("failing")).toContain('class="chk fail"');
+    expect(at("failing", "failing")).toContain('class="chk fail"');
     expect(at("conflicting")).toContain('class="chk fail"');
     expect(at("passing")).toContain('class="chk pass"');
-    expect(at("running")).toContain('class="chk phase"');
+    expect(at("running", "pending")).toContain('class="chk phase"');
     expect(at("opened")).toContain('class="chk phase"');
     expect(styles).toMatch(/#kbm \.chk\.phase i[^{]*\{[^}]*var\(--mapped\)/);
   });

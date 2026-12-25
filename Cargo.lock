@@ -927,8 +927,18 @@ dependencies = [
 name = "starpulse-contracts"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.4",
+ "hashbrown",
+ "indexmap",
+ "memchr",
+ "once_cell",
+ "proc-macro2",
+ "regex-syntax",
  "serde",
  "serde_json",
+ "smallvec",
+ "syn",
+ "uuid",
 ]
 
 [[package]]
@@ -1019,6 +1029,7 @@ name = "starpulse-intake"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "starpulse-contracts",
 ]
 
 [[package]]

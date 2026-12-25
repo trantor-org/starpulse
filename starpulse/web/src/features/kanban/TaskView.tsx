@@ -15,7 +15,7 @@ import { ago, fmtAt } from "../../shared/clock";
 import { frozenNote } from "../../shared/frozen";
 import { useMedia, usePhone } from "../../shared/usePhone";
 import { columnsOf } from "../../host/derive";
-import { ciTone, INCIDENT_LABEL, prReadState, roleOf, type KanbanTask } from "./kanbanModel";
+import { ciState, ciTone, INCIDENT_LABEL, prReadState, roleOf, type KanbanTask } from "./kanbanModel";
 import { startLane, unheldLane, startable } from "./start";
 import { StartCriteria } from "./StartCriteria";
 import { DocReader, DocRows } from "./DocReader";
@@ -311,7 +311,7 @@ function PullRow({ p, ci, mapped }: { p: Pull; ci?: CiPull; mapped?: string | nu
       {read.read ? (
         <>
           {ci && !p.merged ? (
-            <CiState c={ci} mapped={mapped} />
+            <CiState c={{ ...ci, state: ciState(ci.state, [p]) }} mapped={mapped} />
           ) : (
             <span className={`chk ${checkClass(p)}`}>
               <i />
