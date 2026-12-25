@@ -136,12 +136,17 @@ describe("the page's boot", () => {
     vi.stubGlobal("__earlyRecord", {
       id: "TASK-9",
       read: Promise.resolve(new Response(JSON.stringify(wholeOf(detailOf({ title: "early" }))))),
+      comments: Promise.resolve(
+        Response.json({ nextPageToken: "", comments: [{ at: "2026-10-26T10:00:00Z", actor: "Adin", text: "hi" }] }),
+      ),
     });
     const { boot } = await import("./boot");
 
     const held = boot(vi.fn());
 
     expect(await held.records.fresh("TASK-9")!.read).toMatchObject({ task: { title: "early" }, rows: [] });
+    const { openComments } = await import("./features/kanban/taskViewModel");
+    expect(await openComments("TASK-9")).toEqual([{ created: "2026-10-26T10:00:00.000Z", author: "Adin", text: "hi" }]);
     expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/v1/admin"]);
   });
 

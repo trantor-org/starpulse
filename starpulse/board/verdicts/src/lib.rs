@@ -1,5 +1,6 @@
-//! The Board's write rules for Python's lane verdicts. Documents cross as JSON text, the form the writer is sent, and
-//! what a rule reads beyond them is asked of the caller's `board`: this module opens no store.
+//! The Board's write rules for Python's lane verdicts and its own saves. Documents cross as JSON text, the form the
+//! writer is sent. What a verdict reads beyond them is asked of the caller's `board`, and a save runs on the caller's
+//! connection: this module opens no store.
 
 mod store;
 
@@ -13,12 +14,15 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use starpulse_board::create::CreateTasks;
+use starpulse_board::docs::PutDocs;
 use starpulse_board::edit::EditTask;
 use starpulse_board::event_log::FilingLog;
 use starpulse_board::guard::{self, Config, Task};
+use starpulse_board::milestones::{self, CreateMilestone, UpdateMilestone};
+use starpulse_board::policies::{PutPolicy, RetirePolicy};
 use starpulse_board::rules::Board;
 use starpulse_board::{ask_rules, criteria, entry, readable};
-use starpulse_engine::Stop;
+use starpulse_engine::{Stop, Store};
 
 use crate::store::{Caller, carried, stopped};
 
@@ -318,6 +322,53 @@ fn section_items(body: &str, name: &str) -> Vec<String> {
     readable::section_items(body, name)
 }
 
+/// What `write` makes of `record` on the caller's `connection`, as JSON.
+fn saved<T: DeserializeOwned>(
+    connection: &Bound<'_, PyAny>,
+    record: &str,
+    write: impl FnOnce(&T, &dyn Store) -> Result<Value, Stop>,
+) -> PyResult<String> {
+    let made = write(&parsed(record)?, &Caller(connection)).map_err(stopped)?;
+    spelled(&made)
+}
+
+/// `starpulse_board::milestones::next_key`.
+#[pyfunction]
+fn next_milestone(connection: &Bound<'_, PyAny>) -> PyResult<String> {
+    milestones::next_key(&Caller(connection)).map_err(stopped)
+}
+
+/// `CreateMilestone::insert` of the writer's `create_milestone` record under `key`.
+#[pyfunction]
+fn create_milestone(connection: &Bound<'_, PyAny>, record: &str, key: &str) -> PyResult<()> {
+    let write: CreateMilestone = parsed(record)?;
+    write.insert(&Caller(connection), key).map_err(stopped)
+}
+
+/// `UpdateMilestone::apply`.
+#[pyfunction]
+fn update_milestone(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    saved(connection, record, UpdateMilestone::apply)
+}
+
+/// `PutDocs::apply`.
+#[pyfunction]
+fn put_docs(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    saved(connection, record, PutDocs::apply)
+}
+
+/// `PutPolicy::apply`.
+#[pyfunction]
+fn put_policy(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    saved(connection, record, PutPolicy::apply)
+}
+
+/// `RetirePolicy::apply`.
+#[pyfunction]
+fn retire_policy(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    saved(connection, record, RetirePolicy::apply)
+}
+
 /// The module's name is the interface's, `_starpulse_board.pyi`.
 #[pymodule(name = "_starpulse_board")]
 fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -335,6 +386,12 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(meet_answer, module)?,
         wrap_pyfunction!(ask_refusal, module)?,
         wrap_pyfunction!(section_items, module)?,
+        wrap_pyfunction!(next_milestone, module)?,
+        wrap_pyfunction!(create_milestone, module)?,
+        wrap_pyfunction!(update_milestone, module)?,
+        wrap_pyfunction!(put_docs, module)?,
+        wrap_pyfunction!(put_policy, module)?,
+        wrap_pyfunction!(retire_policy, module)?,
     ] {
         module.add_function(function)?;
     }

@@ -25,7 +25,7 @@ describe("the page bundle", () => {
     ).toEqual([]);
   });
 
-  it("carries no breadth-first machine layout: a machine's columns, rows and name sides come from its ledger", () => {
+  it("carries no breadth-first machine layout: each level's places come from the server", () => {
     expect(
       Object.entries(sources)
         .filter(([, code]) => BREADTH_FIRST.test(code))

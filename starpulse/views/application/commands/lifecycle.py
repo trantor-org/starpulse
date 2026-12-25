@@ -138,7 +138,7 @@ def _named_waits(ids: list[str]) -> tuple[list[str], list[str]]:
 def _closed(feed: BoardFeed, name: str, done: str) -> Refusal | None:
     if feed.is_done(name):
         return AlreadyDone(task=name, consequence=done).refused()
-    if held_task(feed, name) is not None:
+    if held_task(feed, name, lean=True) is not None:
         return None
     if feed.is_archived(name):
         return Archived(task=name).refused()
@@ -153,7 +153,7 @@ def _route_to(feed: BoardFeed, start: str, target: str) -> list[str] | None:
         route = pending.pop(0)
         if route[-1].casefold() == target.casefold():
             return route
-        for name in (feed.task(route[-1]) or {}).get("dependencies", ()):
+        for name in (feed.task(route[-1], lean=True) or {}).get("dependencies", ()):
             if name.casefold() not in seen:
                 seen.add(name.casefold())
                 pending.append([*route, name])
@@ -171,7 +171,7 @@ def dependency_refusal(feed: BoardFeed, names: Iterable[str]) -> Refusal | None:
 def _open_criterion(feed: BoardFeed, need: str) -> None:
     """Refuse the dependency need `TASK-N#K` unless the task has a criterion K that is not yet checked."""
     name, _, number = need.partition("#")
-    criteria = (feed.task(name) or {}).get("criteria", [])
+    criteria = (feed.task(name, lean=True) or {}).get("criteria", [])
     ticks = {criterion["n"]: criterion["checked"] for criterion in criteria}
     if not (number.isascii() and number.isdigit() and int(number) in ticks):
         raise NoCriterion(task=name, number=number).refused()
@@ -215,7 +215,7 @@ def _awaits_board_fix(feed: BoardFeed, current: dict[str, Any], value: list[str]
     stored = current.get("ask")
     if not stored or start_criteria.answer_of(current.get("startCriteria") or [], stored):
         return False
-    return all("blocker" in (feed.task(name) or {}).get("labels", ()) for name in value)
+    return all("blocker" in (feed.task(name, lean=True) or {}).get("labels", ()) for name in value)
 
 
 def _without_reason(current: dict[str, Any]) -> dict[str, Any]:
@@ -342,7 +342,7 @@ def park_task(
     An `operator` park with no ask (`None`) of a Needs attention task withdraws its open ask (`_withdraw_ask`): only its
     holder may, and the task actor then moves it back In Progress.
     """
-    if (agent := held_task(feed, task)) is None:
+    if (agent := held_task(feed, task, lean=True)) is None:
         raise not_held(feed, task)
     if (refused := holder_refusal(feed, agent, task, who)) is not None:
         raise refused

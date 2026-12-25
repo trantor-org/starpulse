@@ -30,7 +30,6 @@ from starpulse.event_log.store.state_rows import keyed_ids, rows_of_machines, wi
 from starpulse.machine_engine.model.compiled import MachineDefinitionError
 from starpulse.views.application.commands.guard import batched, checked, checked_query
 from starpulse.views.model.board_layout import board_layout
-from starpulse.views.model.machine_ledger import machine_ledger
 from starpulse.views.model.machine_shape import BOARD, Documents, document, held_machines, machine_row, record
 from starpulse.views.model.phase_layout import progress_layout
 from starpulse.views.model.review_layout import review_level
@@ -81,7 +80,7 @@ def machine_record(
 ) -> MachineRecord:
     """`name`'s definition in the structured shape and the `hash` of what the store runs it under. A machine `feed`
     draws that the store holds none of (`ci`, the session table) is read from `documents`, with no `hash`; 404 for any
-    other name. Its `geometry` holds its ledger and, when `feed` draws it, its steps as suns. The Board's and the phase
+    other name. When `feed` draws it, its `geometry` holds its steps as suns. The Board's and the phase
     machine's also hold what is worked out from the machines `feed` draws: the Board's laid out for its open lanes with
     its Review level, the phase machine's level and each phase's skills as suns. The steps and skills are on this read
     alone, not on a list's."""
@@ -120,7 +119,7 @@ def machine_records(
 
 
 def _recorded(name: str, known: Documents, digest: str | None, feed: BoardFeed | None, detail: bool) -> MachineRecord:
-    geometry = {"ledger": machine_ledger(known[name])} | _levels(name, feed) | (_detail(name, feed) if detail else {})
+    geometry = _levels(name, feed) | (_detail(name, feed) if detail else {})
     return MachineRecord.model_validate(record(name, known) | {"hash": digest, "etag": digest, "geometry": geometry})
 
 

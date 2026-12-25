@@ -26,6 +26,7 @@ import {
   DetailCache,
   SearchClear,
   TaskView,
+  UnreadNote,
   Viewport,
   ViewportRow,
   WarnConfirm,
@@ -901,19 +902,13 @@ function Modal({
           </div>
         ) : (
           failed && (
-            <div className="editrefusal" role="alert">
-              <b>The full record could not be read.</b>{" "}
-              <button
-                className="hidebtn"
-                onClick={() => {
-                  setFailed(false);
-                  setReading(true);
-                  setAttempt((n) => n + 1);
-                }}
-              >
-                Retry
-              </button>
-            </div>
+            <UnreadNote
+              retry={() => {
+                setFailed(false);
+                setReading(true);
+                setAttempt((n) => n + 1);
+              }}
+            />
           )
         )
       }

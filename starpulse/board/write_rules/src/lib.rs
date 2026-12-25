@@ -1,5 +1,5 @@
-//! The Board's write rules: what judges a task write, the reads of the store it judges one over, and the rows a task
-//! or milestone write leaves.
+//! The Board's write rules: what judges a task write, the reads of the store it judges one over, and the rows a task,
+//! milestone, doc or policy write leaves.
 
 use starpulse_engine::refusal;
 
@@ -8,6 +8,7 @@ pub mod board;
 pub mod create;
 pub mod criteria;
 mod criterion_rows;
+pub mod docs;
 pub mod edit;
 pub mod entry;
 pub mod event_log;
@@ -17,6 +18,7 @@ pub mod loaded;
 pub mod milestones;
 pub mod notes;
 pub mod pattern;
+pub mod policies;
 pub mod readable;
 pub mod rules;
 pub mod save;

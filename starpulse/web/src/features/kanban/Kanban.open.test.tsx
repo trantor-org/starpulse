@@ -21,6 +21,12 @@ vi.mock("./start", async (actual) => {
 });
 
 // every modal body drawn calls TaskView, so its calls count the times the modal's tree was drawn
+// the comments read beside the record is TaskView.activity.test.tsx's
+vi.mock("./taskViewModel", async (actual) => ({
+  ...(await actual<typeof import("./taskViewModel")>()),
+  openComments: async () => [],
+  fetchComments: async () => [],
+}));
 vi.mock("./TaskView", async (actual) => {
   const view = await actual<typeof import("./TaskView")>();
   return { ...view, TaskView: vi.fn(view.TaskView) };

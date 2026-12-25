@@ -33,7 +33,6 @@ from starpulse.views.application.queries.page_tokens import NAMED, NUMBERED, fol
 from starpulse.views.application.queries.task_detail import comment_fields
 from starpulse.views.model.etags import doc_etag, milestone_etag
 from starpulse.views.model.identity import served
-from starpulse.views.model.machine_ledger import machine_ledger
 from starpulse.views.model.machine_shape import held_machines, machine_row
 from starpulse.views.model.machine_shape import record as shaped
 
@@ -151,8 +150,7 @@ class Machines:
 
     def retired_record(self, name: str) -> MachineRecord:
         known = self._known(name)
-        geometry = {"ledger": machine_ledger(known[name])}
-        return MachineRecord.model_validate(shaped(name, known) | {"etag": self.etags[name], "geometry": geometry})
+        return MachineRecord.model_validate(shaped(name, known) | {"etag": self.etags[name]})
 
 
 def machines_listed(

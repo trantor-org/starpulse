@@ -7,8 +7,6 @@ reads a doc file: a lookup is a query, so a moved doc of any file type is found 
 
 import json
 import sys
-import time
-import uuid
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime
@@ -16,30 +14,15 @@ from functools import cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from sqlalchemy import (
-    Engine,
-    Integer,
-    bindparam,
-    case,
-    cast,
-    column,
-    delete,
-    func,
-    insert,
-    or_,
-    select,
-    table,
-    tuple_,
-    update,
-)
+import _starpulse_board
+from sqlalchemy import Engine, Integer, bindparam, case, cast, column, func, or_, select, table, tuple_, update
 
 from starpulse.board.adapters.sql_filter import conditions
 from starpulse.contracts.filters import Term
 from starpulse.contracts.writer import writer
-from starpulse.event_log import changes, events
+from starpulse.event_log import events
 from starpulse.event_log.pinned import connected, writing
-from starpulse.event_log.store.event_store import UUID
-from starpulse.event_log.tables import documents, milestones, uuid_floor
+from starpulse.event_log.tables import documents, milestones
 
 ARCHIVE = "archive/docs/"
 #: A task's docs, and a milestone's: built once, as a task's record reads them on every Detail read.
@@ -204,26 +187,6 @@ class DocIndex:
         with connected(self.engine) as db:
             return db.execute(found).scalar()
 
-    def filed_again(
-        self, title: str, owner: tuple[str | None, str | None], since: float, besides: Collection[str]
-    ) -> str | None:
-        """The id of the first open doc filed as `title` since `since` and owned by `owner`, a task's UUID or a
-        milestone's beside None, one `besides` names left out, or None. A row's UUIDv7 says when it was filed."""
-        if self.engine is None:
-            return None
-        task_id, milestone_id = owner
-        found = select(documents.c.key).where(
-            documents.c.id >= uuid_floor(since),
-            func.substr(documents.c.id, 15, 1) == "7",  # an imported doc's UUIDv5 carries no time, and may sort above
-            documents.c.title == title,
-            documents.c.task_id == task_id,
-            documents.c.milestone_id == milestone_id,
-            documents.c.path.like("docs/%"),
-            documents.c.key.not_in(list(besides)),
-        )
-        with connected(self.engine) as db:
-            return db.execute(found.order_by(documents.c.id).limit(1)).scalar()
-
     def set_names(self, entries: Iterable[Entry]) -> None:
         """Give each entry's path its `names`; a path with no row, its doc moved since the entry was read, gets none."""
         if self.engine is None:
@@ -232,56 +195,21 @@ class DocIndex:
         with self.engine.begin() as db:
             db.execute(named, [{"at": entry.path, "held": entry.names} for entry in entries])
 
-    def routed(self) -> bool:
-        """Whether the store's writer writes this index's rows."""
-        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
-
-        return self.engine is not None and client.routes(self.engine.url.database)
-
     def put(
         self, entries: Iterable[Entry], replacing: str | None = None, *, filed: Mapping[str, Any] | None = None
     ) -> Mapping[str, Any] | None:
         """Write the rows of `entries`, each replacing the row of its path; `replacing` names a path whose row goes in the
         same transaction, so a doc that moved or renamed has one row at every moment. A row keeps the `created_by` of
-        the one it replaces and names the request's writer as `updated_by`. `filed` is a create's, which the store's
-        writer answers `{held}` or `{taken}` without writing (`PutDocs`); OSError for a write the writer did not keep.
-        A row moving from `docs/` to the archive takes that time as `archived_on`, which it keeps there, and raises the
-        doc's `ARCHIVED` event in the same transaction."""
+        the one it replaces and names the request's writer as `updated_by`. `filed` is a create's, which the write rules
+        answer `{held}` or `{taken}` without writing (`PutDocs`); OSError for a write the writer did not keep. A row
+        moving from `docs/` to the archive takes that time as `archived_on`, which it keeps there, and raises the doc's
+        `ARCHIVED` event in the same transaction."""
         if self.engine is None:
             raise OSError("the doc index is not open")
         rows = [{field: getattr(entry, field) for field in _STORED} for entry in entries]
         archived = _archived(rows, replacing)
-        if self.routed() and (answer := _put_by_writer(self.engine, rows, replacing, filed, archived)) is not None:
-            return answer if isinstance(answer, dict) else None
-        gone = [row["path"] for row in rows] + ([replacing] if replacing is not None else [])
-        with writing(self.engine) as db:
-            c = documents.c
-            stored = select(c.path, c.id, c.created_by, c.archived_on).where(c.path.in_(gone))
-            replaced = {path: (key, owner, since) for path, key, owner, since in db.execute(stored)}
-            held = {path: key for path, (key, *_) in replaced.items()}
-            by = writer()
-            db.execute(delete(documents).where(documents.c.path.in_(gone)))
-            if rows:
-                named = {row["path"]: _named(row) for row in rows}
-                taken = set(db.execute(select(documents.c.id).where(documents.c.id.in_(named.values()))).scalars())
-                inserted = []
-                for row in rows:
-                    chosen = _id(named[row["path"]], row, held, replacing, taken)
-                    taken.add(chosen)
-                    lost = named[row["path"]]  # when another row holds that UUID, this row names its own id instead
-                    if lost and lost != chosen:
-                        row = row | {
-                            "names": " ".join(chosen if name == lost else name for name in row["names"].split())
-                        }
-                    before = replaced.get(row["path"]) or replaced.get(replacing or "")
-                    owners = {"created_by": before[1] if before else by, "updated_by": by}
-                    since = None
-                    if row["path"].startswith(ARCHIVE):
-                        since = time.time() if archived else before and before[2]
-                    inserted.append(row | owners | {"id": chosen, "archived_on": since})
-                db.execute(insert(documents), inserted)
-            if archived:
-                changes.raise_change(db, events.STREAM, archived)
+        answer = _saved(self.engine, rows, replacing, filed, archived)
+        return answer if isinstance(answer, dict) else None
 
 
 def _archived(rows: list[dict[str, Any]], replacing: str | None) -> dict[str, Any] | None:
@@ -301,14 +229,14 @@ def _query(clauses: Collection, ordered: bool = False, offset: int = 0, limit: i
     return query
 
 
-def _put_by_writer(
+def _saved(
     engine: Engine,
     rows: list[dict[str, Any]],
     replacing: str | None,
     filed: Mapping[str, Any] | None,
     archived: dict[str, Any] | None,
 ) -> Any:
-    """What the store's writer answered for the rows, None when no writer holds the store."""
+    """What the write of the rows answered, made by the store's writer or here by its rules."""
     from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
     from starpulse.event_log.writer.writes import PutDocs  # noqa: PLC0415 -- same
 
@@ -320,9 +248,12 @@ def _put_by_writer(
         archived=archived,
     )
     try:
-        return client.send(engine.url.database, write)
+        if (answer := client.send(engine.url.database, write)) is not None:
+            return answer
     except (client.WriteFailed, client.WriteInvalid) as refusal:
         raise OSError(str(refusal)) from refusal
+    with writing(engine) as db:
+        return json.loads(_starpulse_board.put_docs(db, write.model_dump_json()))
 
 
 def _open_named(doc: str, row: Entry) -> bool:
@@ -341,20 +272,6 @@ def _best(doc: str, rows: list[Entry]) -> list[Entry]:
         key=lambda row: (row.path.startswith(ARCHIVE), row.path),
     )
     return list(dict.fromkeys(named + former))
-
-
-def _named(row: dict[str, str | None]) -> str | None:
-    return next((token for token in (row["names"] or "").split() if UUID.fullmatch(token)), None)
-
-
-def _id(
-    named: str | None, row: dict[str, str | None], held: dict[str, str], replacing: str | None, taken: set[str]
-) -> str:
-    """The row's UUID: the one its `names` hold unless another row has it, else that of the row it replaces, else a new one."""
-    for candidate in (named, held.get(row["path"] or ""), held.get(replacing or "")):
-        if candidate and candidate not in taken:
-            return candidate
-    return str(uuid.uuid7())
 
 
 @cache

@@ -2,14 +2,14 @@
 //! row by the version it was read at.
 
 use rusqlite::types::Value as Sql;
-use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
+use rusqlite::{OptionalExtension, Transaction};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use starpulse_engine::time::stored;
 
 use crate::event_log::EventLog;
 use crate::refusal::Invalid;
-use starpulse_engine::{Stop, to_text};
+use starpulse_engine::{Stop, Store, bound, to_text};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,20 +55,41 @@ struct Changes {
     archived: Option<bool>,
 }
 
+/// The key past every stored milestone's: `m-N`, its number one past the highest, archived ones counted.
+///
+/// # Errors
+/// When the store cannot read them.
+pub fn next_key(db: &dyn Store) -> Result<String, Stop> {
+    let keys = db.query_map("SELECT \"key\" FROM milestones", bound![], |row| {
+        row.get::<String>(0)
+    })?;
+    let numbers = keys.iter().map(|key| {
+        let digits: String = key.chars().filter(char::is_ascii_digit).collect();
+        digits.parse::<u64>().map_or(1, |number| number + 1)
+    });
+    Ok(format!("m-{}", numbers.max().unwrap_or(0)))
+}
+
 impl CreateMilestone {
     /// Store the row under the next key, which it answers.
     pub fn apply(&self, transaction: &Transaction, log: &mut dyn EventLog) -> Result<Value, Stop> {
-        let mut keys = transaction.prepare_cached("SELECT \"key\" FROM milestones")?;
-        let mut next = 0;
-        for key in keys.query_map([], |row| row.get::<_, String>(0))? {
-            let digits: String = key?.chars().filter(char::is_ascii_digit).collect();
-            next = next.max(digits.parse::<u64>().map_or(1, |number| number + 1));
+        let key = next_key(transaction)?;
+        self.insert(transaction, &key)?;
+        if let Some(opened) = &self.opened {
+            opened.append(transaction, log, &key)?;
         }
-        let key = format!("m-{next}");
-        transaction.execute(
+        Ok(json!(key))
+    }
+
+    /// Store the row under `key`, which `next_key` drew; its opened event is the caller's to append with it.
+    ///
+    /// # Errors
+    /// When the store refuses the row, one under a key another write took included.
+    pub fn insert(&self, db: &dyn Store, key: &str) -> Result<(), Stop> {
+        db.execute(
             "INSERT INTO milestones (id, \"key\", title, outcome, description, retro, adrs, archived, at, version, \
              created_by, updated_by, created_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, 1, ?9, ?9, ?8)",
-            params![
+            bound![
                 self.uuid,
                 key,
                 self.title,
@@ -76,14 +97,11 @@ impl CreateMilestone {
                 self.description,
                 self.retro,
                 to_text(&self.adrs),
-                stored(transaction, self.at)?,
+                stored(db, self.at)?,
                 self.by
             ],
         )?;
-        if let Some(opened) = &self.opened {
-            opened.append(transaction, log, &key)?;
-        }
-        Ok(json!(key))
+        Ok(())
     }
 }
 
@@ -110,9 +128,9 @@ impl Opened {
 impl UpdateMilestone {
     /// Save the changes over the version read, answering whether they are on the row; an archive is refused while the
     /// milestone holds an open task.
-    pub fn apply(&self, transaction: &Transaction) -> Result<Value, Stop> {
+    pub fn apply(&self, db: &dyn Store) -> Result<Value, Stop> {
         if self.changes.archived == Some(true) {
-            self.closable(transaction)?;
+            self.closable(db)?;
         }
         let changes = &self.changes;
         let texts = [
@@ -128,7 +146,7 @@ impl UpdateMilestone {
         if let Some(adrs) = &changes.adrs {
             columns.push(("adrs", Sql::Text(to_text(adrs))));
         }
-        let at = stored(transaction, self.at)?;
+        let at = stored(db, self.at)?;
         if let Some(archived) = changes.archived {
             columns.push(("archived", Sql::Integer(archived.into())));
             let since = if archived {
@@ -146,45 +164,45 @@ impl UpdateMilestone {
             .enumerate()
             .map(|(number, (name, _))| format!("{name} = ?{}", number + 3))
             .collect();
-        let values = [Sql::Text(self.uuid.clone()), Sql::Integer(self.version)]
+        let values: Vec<Sql> = [Sql::Text(self.uuid.clone()), Sql::Integer(self.version)]
             .into_iter()
-            .chain(columns.into_iter().map(|(_, value)| value));
-        let swapped = transaction.execute(
+            .chain(columns.into_iter().map(|(_, value)| value))
+            .collect();
+        let swapped = db.execute(
             &format!(
                 "UPDATE milestones SET {} WHERE id = ?1 AND version = ?2",
                 set.join(", ")
             ),
-            params_from_iter(values),
+            &values,
         )?;
         if swapped == 1 {
             return Ok(Value::Bool(true));
         }
         // the row already holds this very write when it is one sent again
-        let held: Option<i64> = transaction
+        let held: Option<i64> = db
             .query_row(
                 "SELECT 1 FROM milestones WHERE id = ?1 AND version = ?2 AND at = ?3",
-                params![self.uuid, self.version + 1, at],
+                bound![self.uuid, self.version + 1, at],
                 |row| row.get(0),
             )
             .optional()?;
         Ok(Value::Bool(held.is_some()))
     }
 
-    fn closable(&self, transaction: &Transaction) -> Result<(), Stop> {
-        let mut open = transaction.prepare_cached(
+    fn closable(&self, db: &dyn Store) -> Result<(), Stop> {
+        let open = db.query_map(
             "SELECT t.\"key\" FROM tasks t LEFT JOIN machine_states s ON s.id = t.state_id \
              WHERE t.milestone_id = ?1 AND t.archived_on IS NULL AND s.role IS NOT 'done' \
              ORDER BY length(t.\"key\"), t.\"key\"",
+            bound![self.uuid],
+            |row| row.get::<String>(0),
         )?;
-        let open = open
-            .query_map([&self.uuid], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
         if open.is_empty() {
             return Ok(());
         }
-        let key: String = transaction.query_row(
+        let key: String = db.query_row(
             "SELECT \"key\" FROM milestones WHERE id = ?1",
-            [&self.uuid],
+            bound![self.uuid],
             |row| row.get(0),
         )?;
         let error = format!(

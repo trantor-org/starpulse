@@ -177,8 +177,9 @@ py-limited-api = "cp315"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["starpulse*"]
-# A crate's folder inside a context is a Cargo crate, not a package: its compiled module is the extension above.
-exclude = ["starpulse.board.verdicts*", "starpulse.board.write_rules*", "starpulse.contracts.verdicts*", "starpulse.contracts.write_rules*", "starpulse.harness.verdicts*", "starpulse.harness.write_rules*", "starpulse.history.extension*", "starpulse.history.write_rules*", "starpulse.intake.verdicts*", "starpulse.intake.write_rules*", "starpulse.event_log.extension*", "starpulse.event_log.write_rules*", "starpulse.event_log.writer.engine*", "starpulse.event_log.writer.program*", "starpulse.pulls.verdicts*", "starpulse.pulls.write_rules*", "starpulse.runs.binding*", "starpulse.runs.write_rules*", "starpulse.scheduler.verdicts*", "starpulse.scheduler.write_rules*", "starpulse.sessions.extension*", "starpulse.sessions.write_rules*", "starpulse.machine_engine.extension*", "starpulse.machine_engine.rules*"]
+# A crate's folder inside a context is a Cargo crate, not a package: its compiled module is the extension above. A new
+# crate folder name needs a pattern here and in `exclude-package-data`.
+exclude = ["starpulse.*.verdicts*", "starpulse.*.write_rules*", "starpulse.*.extension*", "starpulse.*.binding*", "starpulse.*.engine*", "starpulse.*.program*", "starpulse.*.rules*"]
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
@@ -188,18 +189,7 @@ starpulse = ["static/**/*", "contracts/schemas/*.schema.json", "bridge/*.schema.
 # the web build writes it into `schemas/`, and include-package-data would ship it: `schemas` is a namespace package
 "starpulse.schemas" = ["openapi.json*"]
 # a crate's sources sit inside its context's package, so include-package-data would ship them beside the modules
-"starpulse.views" = ["tile/*", "tile/**/*"]
-"starpulse.board" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
-"starpulse.contracts" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
-"starpulse.intake" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
-"starpulse.sessions" = ["extension/*", "extension/**/*", "write_rules/*", "write_rules/**/*"]
-"starpulse.event_log.writer" = ["engine/*", "engine/**/*", "program/*", "program/**/*"]
-"starpulse.harness" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
-"starpulse.history" = ["extension/*", "extension/**/*", "write_rules/*", "write_rules/**/*"]
-"starpulse.pulls" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
-"starpulse.runs" = ["binding/*", "binding/**/*", "write_rules/*", "write_rules/**/*"]
-"starpulse.machine_engine" = ["extension/*", "extension/**/*", "rules/*", "rules/**/*"]
-"starpulse.scheduler" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*"]
+"*" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*", "extension/*", "extension/**/*", "binding/*", "binding/**/*", "engine/*", "engine/**/*", "program/*", "program/**/*", "rules/*", "rules/**/*"]
 
 # A consumer installs this package from its directory, non-editable, at one version. uv rebuilds such an install only
 # when a cache key changes and defaults to pyproject.toml alone, so a bump to a newer source left an installed copy
@@ -223,56 +213,8 @@ cache-keys = [
     { file = "starpulse/skills/**/*" },
     { file = "Cargo.toml" },
     { file = "Cargo.lock" },
-    { file = "starpulse/board/verdicts/Cargo.toml" },
-    { file = "starpulse/board/verdicts/src/**/*.rs" },
-    { file = "starpulse/board/write_rules/Cargo.toml" },
-    { file = "starpulse/board/write_rules/src/**/*.rs" },
-    { file = "starpulse/contracts/verdicts/Cargo.toml" },
-    { file = "starpulse/contracts/verdicts/src/**/*.rs" },
-    { file = "starpulse/contracts/write_rules/Cargo.toml" },
-    { file = "starpulse/contracts/write_rules/src/**/*.rs" },
-    { file = "starpulse/intake/verdicts/Cargo.toml" },
-    { file = "starpulse/intake/verdicts/src/**/*.rs" },
-    { file = "starpulse/intake/write_rules/Cargo.toml" },
-    { file = "starpulse/intake/write_rules/src/**/*.rs" },
-    { file = "starpulse/event_log/extension/Cargo.toml" },
-    { file = "starpulse/event_log/extension/src/**/*.rs" },
-    { file = "starpulse/event_log/write_rules/Cargo.toml" },
-    { file = "starpulse/event_log/write_rules/src/**/*.rs" },
-    { file = "starpulse/event_log/writer/engine/Cargo.toml" },
-    { file = "starpulse/event_log/writer/engine/src/**/*.rs" },
-    { file = "starpulse/event_log/writer/program/Cargo.toml" },
-    { file = "starpulse/event_log/writer/program/build.rs" },
-    { file = "starpulse/event_log/writer/program/src/**/*.rs" },
-    { file = "starpulse/harness/verdicts/Cargo.toml" },
-    { file = "starpulse/harness/verdicts/src/**/*.rs" },
-    { file = "starpulse/harness/write_rules/Cargo.toml" },
-    { file = "starpulse/harness/write_rules/src/**/*.rs" },
-    { file = "starpulse/history/extension/Cargo.toml" },
-    { file = "starpulse/history/extension/src/**/*.rs" },
-    { file = "starpulse/history/write_rules/Cargo.toml" },
-    { file = "starpulse/history/write_rules/src/**/*.rs" },
-    { file = "starpulse/pulls/verdicts/Cargo.toml" },
-    { file = "starpulse/pulls/verdicts/src/**/*.rs" },
-    { file = "starpulse/pulls/write_rules/Cargo.toml" },
-    { file = "starpulse/pulls/write_rules/src/**/*.rs" },
-    { file = "starpulse/runs/binding/Cargo.toml" },
-    { file = "starpulse/runs/binding/src/**/*.rs" },
-    { file = "starpulse/runs/write_rules/Cargo.toml" },
-    { file = "starpulse/runs/write_rules/src/**/*.rs" },
-    { file = "starpulse/machine_engine/extension/Cargo.toml" },
-    { file = "starpulse/machine_engine/extension/src/**/*.rs" },
-    { file = "starpulse/machine_engine/rules/Cargo.toml" },
-    { file = "starpulse/machine_engine/rules/build.rs" },
-    { file = "starpulse/machine_engine/rules/src/**/*.rs" },
-    { file = "starpulse/scheduler/verdicts/Cargo.toml" },
-    { file = "starpulse/scheduler/verdicts/src/**/*.rs" },
-    { file = "starpulse/scheduler/write_rules/Cargo.toml" },
-    { file = "starpulse/scheduler/write_rules/src/**/*.rs" },
-    { file = "starpulse/sessions/extension/Cargo.toml" },
-    { file = "starpulse/sessions/extension/src/**/*.rs" },
-    { file = "starpulse/sessions/write_rules/Cargo.toml" },
-    { file = "starpulse/sessions/write_rules/src/**/*.rs" },
+    { file = "starpulse/**/Cargo.toml" },
+    { file = "starpulse/**/*.rs" },
 ]
 
 # The tiers the package is organized in (docs: StarPulse Is Layered Around Its Event Log): a module imports from its own

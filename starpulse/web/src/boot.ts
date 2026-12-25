@@ -9,7 +9,7 @@ import { readSettings } from "./features/admin/adminSettings";
 import { applyTheme } from "./features/admin/theme/apply";
 import { ThemeStore } from "./features/admin/theme/themeStore";
 import { linkedTask } from "./features/kanban/kanbanPrefs";
-import { DetailCache } from "./features/kanban/taskViewModel";
+import { DetailCache, readCommentsAhead } from "./features/kanban/taskViewModel";
 import { boardFeed, type BoardFeed } from "./render/boardFeed";
 import { HudStore } from "./render/hud";
 import { loadHudViews } from "./render/hudViews";
@@ -70,9 +70,11 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   // behind the snapshot and the page's other fetches
   const records = new DetailCache(),
     linked = linkedTask(location.search);
-  const w = globalThis as { __earlyRecord?: { id: string; read: Promise<Response> } };
+  const w = globalThis as { __earlyRecord?: { id: string; read: Promise<Response>; comments?: Promise<Response> } };
   const early = w.__earlyRecord;
   delete w.__earlyRecord;
+  const thread = early?.id === linked ? early?.comments : undefined;
+  if (linked && thread) readCommentsAhead(linked, () => thread.then(epochResponse));
   if (linked) records.readAhead(linked, early?.id === linked ? () => early.read.then(epochResponse) : undefined);
   // the Jobs view was the DAGs view: an old address is rewritten to the new one in place
   const renamed = renamedView(location.search);

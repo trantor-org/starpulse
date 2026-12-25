@@ -194,8 +194,11 @@ describe("the task dialog's off-board dependencies", () => {
     host.remove();
     vi.unstubAllGlobals();
 
-    expect(read).toHaveBeenCalledOnce();
-    const url = new URL(String(read.mock.calls[0]![0]), "http://board");
+    const lists = read.mock.calls
+      .map((call) => String((call as unknown[])[0]))
+      .filter((u) => !u.includes("/comments?"));
+    expect(lists).toHaveLength(1);
+    const url = new URL(lists[0]!, "http://board");
     expect(url.pathname).toBe("/api/v1/tasks");
     expect(url.searchParams.get("filter")).toBe(dependencies.map((id) => `id = "${id}"`).join(" OR "));
     expect(drawn).toEqual([

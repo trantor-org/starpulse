@@ -16,6 +16,7 @@ import {
   fetchRecord,
   fetchRows,
   labelRuleError,
+  linkedSession,
   menuKey,
   mergeRows,
   recordOf,
@@ -664,26 +665,18 @@ describe("a task's machine rows", () => {
 });
 
 describe("the record a Detail holds", () => {
-  const detail = detailOf({ ...record, comments: [] });
+  const detail = detailOf(record);
   const event = { id: "rows", kind: "event", subject: "task.done.TASK-2", met: false };
   const check = { id: "c", kind: "check", subject: "it runs" };
 
-  it("links the holder's session, else the newest comment's Session Link line, else the notes'", () => {
-    const comment = (n: number, text: string) => ({ n, at: n, actor: "agent", text });
+  it("links the holder's session, else the last Session Link line of the texts read", () => {
     const notes = "**Session Link:** https://claude.ai/code/session_1";
 
     expect(recordOf({ ...detail, notes }).session).toBe("https://claude.ai/code/session_1");
-    expect(
-      recordOf({
-        ...detail,
-        notes,
-        comments: [
-          comment(1, "**Session Link:** local claude session `abc`"),
-          comment(2, "see **Session Link:** mid-line"),
-        ],
-      }).session,
-    ).toBe("abc");
     expect(recordOf({ ...detail, notes, assignee: "holder" }).session).toBe("holder");
+    expect(
+      linkedSession([notes, "**Session Link:** local claude session `abc`", "see **Session Link:** mid-line"]),
+    ).toBe("abc");
   });
 
   it("keeps the start gate's Start Criteria in force in the task's lane, each with what it waits on and how it stands", () => {

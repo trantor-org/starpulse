@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyTaskRecord, offBoardTask, type KanbanTask } from "./kanbanModel";
 import { TaskView } from "./TaskView";
@@ -30,6 +29,10 @@ async function mounted(
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
+      if (url.includes("/comments?")) {
+        const comments = [{ n: 1, at: "2026-12-12T09:00:00Z", actor: "task-actor", text: PARKED }];
+        return Response.json({ nextPageToken: "", totalSize: 1, comments });
+      }
       const asked = [...decodeURIComponent(url).matchAll(/id = "([^"]+)"/g)].map((m) => m[1]!);
       const found = asked.flatMap((key) => {
         const read = reads[key] as { status: string } | undefined;
@@ -69,13 +72,10 @@ describe("a parked task's dialog after its incident's owner is Done", () => {
   const owner = card("TASK-7", "done", { title: "Unwedge CI", labels: ["incident"] });
   const parked: KanbanTask = { ...task, dependencies: ["TASK-7"], parks: [{ id: "TASK-7", source: SOURCE }] };
 
-  it("names the incident and its owner apart from what it depends on, and keeps the park in its history", () => {
-    const comments = [{ author: "task-actor", created: "2026-12-12 09:00", text: PARKED }];
-    const host = document.createElement("div");
-    host.innerHTML = renderToStaticMarkup(
-      <TaskView
-        {...props({ task: parked, tasks: [owner, parked], record: { ...record, dependencies: ["TASK-7"], comments } })}
-      />,
+  it("names the incident and its owner apart from what it depends on, and keeps the park in its history", async () => {
+    const host = await mounted(
+      { task: parked, tasks: [owner, parked], record: { ...record, dependencies: ["TASK-7"] } },
+      {},
     );
 
     const deps = section(host, "Dependencies")!;

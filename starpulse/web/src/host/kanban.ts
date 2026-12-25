@@ -71,7 +71,7 @@ export {
   type Pick,
   type StartStore,
 } from "../features/kanban/start";
-export { TaskView } from "../features/kanban/TaskView";
+export { TaskView, UnreadNote } from "../features/kanban/TaskView";
 export {
   READ_AHEAD_MS,
   DetailCache,
