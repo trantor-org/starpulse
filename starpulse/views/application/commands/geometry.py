@@ -1,6 +1,7 @@
 """The Star Map geometry, worked out when a machine or the layout code changes and saved, so a start only reads it."""
 
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from sqlalchemy import Engine
@@ -38,9 +39,12 @@ def save(
     """Work out and store each level the store holds for other machines or code. With `serving`, this process draws these
     machines, so it holds what it works out too; without, what it holds stays as it was."""
     stored = geometry.versions(engine)
-    for level in _levels(machines, roles, phase):
-        if stored.get(level.name) != level.version:
-            layout = level.layout() if serving else level.work()
+    stale = [level for level in _levels(machines, roles, phase) if stored.get(level.name) != level.version]
+    # Each `work` runs in its own interpreter, under its own GIL, so threads run the searches side by side. A serving
+    # process takes them one at a time: a pool's threads are joined at exit, so its stop would wait for them.
+    with ThreadPoolExecutor() as pool:
+        worked = map(Level.layout, stale) if serving else pool.map(lambda level: level.work(), stale)
+        for level, layout in zip(stale, worked, strict=True):
             geometry.keep(engine, level.name, level.version, layout)
 
 
