@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _LEASE, _RESTARTED, _STOPPED, logger
 from starpulse.actor.model import TaskTouched, Trigger
-from starpulse.board.adapters.holder_idle import DISPATCHED
+from starpulse.actor.model.derivation import SESSION_SETTLED, SessionEvent
+from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, waiting
 from starpulse.contracts.pull_urls import pull_url
 from starpulse.event_log import changes as fact_streams
 from starpulse.event_log import readers
@@ -48,6 +49,23 @@ class StartupMixin:
         while it waits), then until no merge webhook is."""
         self._pressure.yielding(_YIELD_S, _MERGE_YIELD_S)
 
+    # Its background work holds a merge in any lane, and the follower replays no settle of a Review or Waiting task.
+    def _read_missed_settle(self: TaskActor, name: str) -> None:
+        trail = (self._feed.machine_task(HARNESS_MACHINE, name) or {}).get("trail") or []
+        settle = next((step for step in reversed(trail) if step["event"] == SESSION_SETTLED), None)
+        last_session_event = self._session_of(name)
+        if settle is None or (last_session_event and settle["at"] <= last_session_event.at):
+            return
+        data = settle.get("data") or {}
+        missed = SessionEvent(
+            SESSION_SETTLED,
+            str(data.get("session") or ""),
+            settle["at"],
+            seq=(last_session_event.seq if last_session_event else 0) + 1,
+            waiting=waiting(data),
+        )
+        self._memory.keep(name, session_event=list(missed))
+
     def _run(self: TaskActor, stop: StopEvent) -> None:
         self._feed.wait_replayed()
         changes = self._feed.follow_changes()
@@ -61,10 +79,13 @@ class StartupMixin:
             self._read_pulls()
             for agent in tasks:  # a turn open at the stop is open until a settle or an end is read
                 lanes = (self._feed.roles.working, self._feed.roles.attention)
-                mid = agent["state"] in lanes and self._mid_turn(
+                ships = bool(agent.get("prs"))  # its holder's work holds its merge in any lane
+                mid = (agent["state"] in lanes or ships) and self._mid_turn(
                     agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED})
                 )
                 self._memory.keep(agent["id"], turn_open=True if mid else None)
+                if ships and agent["state"] != self._feed.roles.working:
+                    self._read_missed_settle(agent["id"])
             if (
                 self._idle is not None
             ):  # a settle while down is replayed by `follow_holder_idle`; `confirm` spares a busy holder

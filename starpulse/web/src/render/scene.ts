@@ -342,12 +342,13 @@ export const taskSlot = (R: number, k: number) => {
 };
 
 /** Where a path bending through a point meets `g`'s rim: the point on the rim facing it. */
-const rimOf = (g: Galaxy) => (c: Pt) => {
+const rimOf = (g: Pick<Galaxy, "x" | "y" | "edge">) => (c: Pt) => {
   const t = Math.atan2(c.y - g.y, c.x - g.x);
   return { x: g.x + Math.cos(t) * g.edge, y: g.y + Math.sin(t) * g.edge };
 };
 
-/** A path between two suns, bent in the frame of their layout positions (u along a to b, v across it), so it rides the suns as they ease and its ends stay on the rims facing the bend. */
+/** A path between two suns, bent in the frame of their layout positions (u along a to b, v across it), so it rides the suns as they ease and its ends stay on the rims facing the bend.
+ *  `bends` is the path the server cleared, whose ends stand outside a full state: rims drawn smaller push the bend out by as much, so the path's middle keeps clear of the states between. */
 const bentPath = (
   ease: (key: string, to: number) => number,
   key: string,
@@ -355,8 +356,11 @@ const bentPath = (
   b: Galaxy,
   ta: Pt,
   tb: Pt,
-  bend: Pt,
+  [p0, mid, p1]: Pt[],
 ) => {
+  const ra = rimOf({ ...ta, edge: a.edge })(mid),
+    rb = rimOf({ ...tb, edge: b.edge })(mid),
+    bend = { x: mid.x + (p0.x - ra.x + p1.x - rb.x) / 2, y: mid.y + (p0.y - ra.y + p1.y - rb.y) / 2 };
   const dx0 = tb.x - ta.x,
     dy0 = tb.y - ta.y,
     bx = bend.x - ta.x,
@@ -369,6 +373,10 @@ const bentPath = (
     c = { x: a.x + u * dx - v * dy, y: a.y + u * dy + v * dx };
   return { p0: rimOf(a)(c), c, p1: rimOf(b)(c) };
 };
+
+/** Each served path's three points by `source>target`, moved with the layout to its place on the sky. */
+const bendsBy = (paths: BoardLevel["paths"], ox: number, oy: number) =>
+  new Map(paths.map((q) => [`${q.source}>${q.target}`, q.bends.map((p) => ({ x: p.x + ox, y: p.y + oy }))]));
 
 /** Orbit rings round a host: ring 0 at r0, each further ring ringGap out, bodies about `gap` apart; a ring is added when the last one fills. */
 export function rings(n: number, r0: number, gap: number, ringGap: number) {
@@ -607,7 +615,7 @@ export function build(ctx: Ctx, l: Level): Scene {
       scene.galaxies[st.id] = g;
     }
     // One path per ordered pair of states, carrying every event between them; the layout holds where each bends.
-    const bendOf = new Map(level.paths.map((q) => [`${q.source}>${q.target}`, q.bends[1]]));
+    const bendsOf = bendsBy(level.paths, ox, oy);
     for (const tr of merged(transitions, S.writers)) {
       const a = scene.galaxies[tr.source],
         b = scene.galaxies[tr.target];
@@ -617,11 +625,11 @@ export function build(ctx: Ctx, l: Level): Scene {
         continue;
       }
       const key = `${tr.source}>${tr.target}`,
-        bend = bendOf.get(key),
+        bends = bendsOf.get(key),
         ta = target.get(a.id)!,
         tb = target.get(b.id)!;
-      if (!bend) continue;
-      scene.bEdges.push({ ...tr, ...bentPath(ease, key, a, b, ta, tb, { x: bend.x + ox, y: bend.y + oy }) });
+      if (!bends) continue;
+      scene.bEdges.push({ ...tr, ...bentPath(ease, key, a, b, ta, tb, bends) });
     }
   }
 
@@ -834,8 +842,8 @@ export function build(ctx: Ctx, l: Level): Scene {
             h: riding.get(a)!.h,
           });
     }
-    const bendOf = new Map(level.paths.map((q) => [`${q.source}>${q.target}`, q.bends[1]]));
-    for (const [key, bend] of bendOf) {
+    const bendsOf = bendsBy(level.paths, ox, oy);
+    for (const [key, bends] of bendsOf) {
       const [from, to] = key.split(">"),
         a = scene.galaxies[from],
         b = scene.galaxies[to],
@@ -848,7 +856,7 @@ export function build(ctx: Ctx, l: Level): Scene {
         event: "",
         events: [],
         writers: [],
-        ...bentPath(ease, key, a, b, ta, tb, { x: bend.x + ox, y: bend.y + oy }),
+        ...bentPath(ease, key, a, b, ta, tb, bends),
       });
     }
     // each way in and out runs from the dock the server gave on its sun to the edge of the canvas, where its name sits

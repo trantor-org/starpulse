@@ -126,6 +126,7 @@ class DeriveMixin:
             agent.get("type"),
             dependencies,
             pulls,
+            any(state[0] == "MERGED" for _url, state in pulls) and self._arm_run_end(name),  # a run holds the close
             agent.get("entered") if timed else None,
             bool(deadline and deadline[0] <= self._wall()),
             sorted(self._watching.heard.get(name, ())),

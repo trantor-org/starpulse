@@ -11,6 +11,7 @@ import {
   terminal,
   type Curve,
   type MState,
+  type Pt,
   type Scene,
 } from "./scene";
 import { boardTies, nameOf } from "./dagTies";
@@ -528,15 +529,17 @@ describe("Board paths", () => {
       expect.closeTo(b.y - a.y, 6),
     ]);
     for (const p of level.states) expect([g[p.id].r, g[p.id].R]).toEqual([p.r, p.R]);
+    // a line starts at the rings its states draw now, and still runs through the middle of the path the layout cleared
+    const middle = (p0: Pt, c: Pt, p1: Pt, from: Pt) => ({
+      x: (p0.x + 2 * c.x + p1.x) / 4 - from.x,
+      y: (p0.y + 2 * c.y + p1.y) / 4 - from.y,
+    });
     for (const e of scene.bEdges) {
-      const [from, bend] = [
-        level.states.find((p) => p.id === e.source)!,
-        level.paths.find((q) => q.source === e.source && q.target === e.target)!.bends[1],
-      ];
-      expect([e.c!.x - g[e.source].x, e.c!.y - g[e.source].y]).toEqual([
-        expect.closeTo(bend.x - from.x, 6),
-        expect.closeTo(bend.y - from.y, 6),
-      ]);
+      const from = level.states.find((p) => p.id === e.source)!,
+        [p0, c, p1] = level.paths.find((q) => q.source === e.source && q.target === e.target)!.bends,
+        held = middle(p0, c, p1, from),
+        drawn = middle(e.p0!, e.c!, e.p1!, g[e.source]);
+      expect(Math.hypot(drawn.x - held.x, drawn.y - held.y)).toBeLessThan(3);
     }
   });
 

@@ -164,6 +164,7 @@ class TaskFacts(Protocol):
     def machine_task(self, phase: str, name: str) -> dict[str, Any] | None: ...
 
     def delivering(self, name: str) -> bool: ...
+    def delivery_running(self, name: str) -> bool: ...
 
     def phases(self) -> list[str]: ...
     def sequence(self, agent: Agent) -> Sequence[str]: ...
@@ -444,17 +445,32 @@ def before_work_floor(facts: TaskFacts, agent: Agent, merged: float | None) -> b
     )
 
 
+def holder_at_work(facts: TaskFacts, name: str) -> bool:
+    """Whether `name`'s live holder is still working, as it may yet deliver another change: its turn is open, its last
+    settle waits on background work of its own, or a delivery run has not finished."""
+    if facts.holder_gone(name):
+        return False
+    if facts.mid_turn(name):
+        return True
+    last_session_event = facts.session(name)
+    if last_session_event is None or last_session_event.event in (SESSION_ENDED, SESSION_REPLACED):
+        return False
+    in_background = last_session_event.event == SESSION_SETTLED and last_session_event.waiting
+    return in_background or facts.delivery_running(name)
+
+
 def pr_merged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The merge evidence when every pull request the task cites has ended and at least one merged, else None: a
     delivery closed unmerged is no proof of the work. A closed one beside a merged one stays cited for the audit
     trail and is named closed in the evidence, which the board's proof guard asks to name every cited one. A Needs
-    attention task with work unfinished stays asked: its merge closes it only once nothing is left."""
+    attention task with work unfinished stays asked: its merge closes it only once nothing is left. No merge closes a
+    task while `holder_at_work`."""
     terminal = pr_terminal(facts, agent)
     records = [facts.record(url) for url in proof_prs(facts, agent)]
     merged = any(record and record["state"] == "MERGED" for record in records)
     if not (terminal and merged) or (agent["state"] == facts.roles.attention and facts.unfinished(agent["id"])):
         return None
-    return terminal
+    return None if holder_at_work(facts, agent["id"]) else terminal
 
 
 def closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] | None:
