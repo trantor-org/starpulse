@@ -267,6 +267,7 @@ TAGS = {
     "tasks": "One task and every write that moves or edits tasks",
     "incidents": "Incident tasks, opened through the task actor",
     "machines": "The declared lifecycle machines",
+    "machineRowCounts": "How many rows sit in each state of each machine",
     "spend": "What completed tasks spent",
     "board": "The board's task prefix and state roles",
     "scheduler": "The scheduler's status",
