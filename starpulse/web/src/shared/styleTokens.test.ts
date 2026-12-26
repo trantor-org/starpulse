@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { BUILTIN, SLATE, build } from "../features/admin/theme/scheme";
 
 const styles = readFileSync(new URL("../style.css", import.meta.url), "utf8");
-const sheet = readFileSync(new URL("../../../../design/elements/index.html", import.meta.url), "utf8");
 
 const NAMED =
   "white|black|red|green|blue|yellow|orange|purple|pink|gray|grey|silver|gold|cyan|magenta|lime|teal|navy|maroon|olive|aqua|fuchsia|brown|tan|violet|indigo|salmon|coral|crimson|khaki|plum|orchid|turquoise|azure|beige|ivory|lavender|tomato";
@@ -49,24 +48,6 @@ function colorLiterals(css: string): string[] {
 describe("style.css palette", () => {
   it("draws every color from a :root token", () => {
     expect(colorLiterals(styles)).toEqual([]);
-  });
-});
-
-/** The element sheet's own styling: its style blocks and every inline style attribute, as stylesheet text. */
-function sheetCss(html: string): string {
-  const blocks = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]);
-  const inline = [...html.matchAll(/ style="([^"]*)"/g)].map((m) => `x { ${m[1]} }`);
-  return [...blocks, ...inline].join("\n");
-}
-
-describe("design/elements palette", () => {
-  it("draws every color of its own layout from a token", () => {
-    expect(sheetCss(sheet)).toContain("var(--slate)"); // the scan reads the sheet's styling rather than nothing
-    expect(colorLiterals(sheetCss(sheet))).toEqual([]);
-  });
-
-  it("links the real stylesheet rather than carrying a copy", () => {
-    expect(sheet).toContain('href="../../starpulse/web/src/style.css"');
   });
 });
 

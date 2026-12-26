@@ -1,46 +1,48 @@
-<!-- The title becomes the commit on main and the line in the release notes: write it for someone who uses StarPulse. Under "### References", add "Closes #<N>" for each GitHub issue this PR closes. This template is the workspace base (trantor .github/pull_request_template.md) verbatim below this comment; edit the base there, never here. -->
+<!-- The title becomes the commit on main and the line in the release notes: write it for someone who uses StarPulse. -->
 
-## Summary
+### Problem
 
-<!-- Agent: Terse, concrete, skimmable. Structure comes from headings: every "### " below is its own subsection, never a "**Label:**" line. Keep paragraphs to two or three sentences, use bullets for three or more parallel items, and a table only to compare values. Use **bold** only for the numbers that matter.
-Under "## Summary" itself: one bold line saying what changes once this merges, naming the component, inside a "> [!NOTE]" callout ("> [!NOTE]" on its own line, then "> **<line>**"). Callouts are for that line, Decide and a real Risk only; never elsewhere. -->
+<!-- Agent: Everything above the first drop-down is the summary, for a reader who has forgotten the task and will not read the code. Your part of it is 300 words at most; move detail into a drop-down. No board or code name, coined noun or state shorthand they would have to look up.
+Problem: what was wrong, in plain sentences. -->
 [Agent Summary Here]
 
-### Background
+### Scope of this PR
 
-<!-- Agent: Never drop this subsection. A refresher for a reader who has forgotten, or never knew, the task's history: what the affected system does, how it got to its current state, and what problem that left. Two to four short paragraphs or bullets, in plain sentences. Keep the precise terms, but gloss each piece of jargon, internal name or acronym on first use, in parentheses ("the reconciler (the hourly job that marks a task Done once its PR merges)") or as a link to where it is defined (an ADR, doc or upstream page). Assume the reader wants to learn the mechanism, not just approve the diff.
-Then collect every glossed term in a closed drawer: "<details>", "<summary><b>Terms in this PR</b></summary>", a blank line, a "| Term | Meaning |" table with one row per term (one plain sentence, or a link to its definition), a blank line, "</details>". No jargon: drop the drawer, keep the subsection. -->
+<!-- Agent: What this pull request solves, and what it leaves. -->
 
-### Why
+### What changed
 
-<!-- Agent: One real case with its names and numbers (the task's own figures), never a generic retelling. -->
+<!-- Agent: Plain bullets, one change in behaviour each, with no file name. A computer science term is fine where it is the exact word. The technical account goes in "How it works, in detail".
+At most one picture, here after the bullets, and only when the change alters how parts call each other: a Mermaid flow diagram. Mark the changed parts with an outline, never a fill.
+A real risk or a breaking change goes next: "> [!WARNING]" on its own line ("> [!CAUTION]" when it touches live state or data and is hard to undo), then "> **Marked risky: <reason>**" and what could break. No risk: write nothing.
+A question only the reviewer can answer goes next: "> [!IMPORTANT]" on its own line, then "> <question>". Nothing to decide: write nothing. -->
 
-### What changes
+**Read by hand:** <n> hunk, <n> lines. It is in the drop-down below.
 
-<!-- Agent: When the change alters how an HTTP route, CLI command, public function or query is used, show the usage: one fenced block, in the call's language, holding BEFORE then AFTER, each the call or request as made and what it returns (the response shape), then a small table of the numbers that matter, before against after. For an HTTP endpoint, take both from the OpenAPI document's diff between base and head; for a GraphQL query, what it returns comes from the schema's diff. A new interface has no BEFORE, a removed one no AFTER. Otherwise, at most one ```diff snippet (≤10 lines) of the hunk that changes behavior, so the reader sees the change, not a paraphrase. Never a comment, docstring or test hunk; prose an agent or person follows (a skill, runbook or template) is behavior. Neither applies: drop this subsection. -->
+---
 
-### References
+<details><summary><b>Read by hand</b> · <why it needs a person></summary>
 
-<!-- Agent: One bullet each for the linked task, spec, milestone and ADR. -->
-
-## For the reviewer
-
-### Decide
-
-<!-- Agent: One concrete question only the reviewer can answer, in a callout: "> [!IMPORTANT]" on its own line, then "> <question>". Nothing to decide: drop this subsection. -->
-
-### Check
-
-<!-- Agent: The hunk worth reading closely, or "Nothing unusual." -->
+<!-- Agent: The hunk worth reading closely, as a ```diff snippet of at most 10 lines, never a comment, docstring or test hunk, with a sentence on what goes wrong if it is wrong. Or "Nothing unusual." -->
 [Impact Analysis Here]
 
-### Risk
+<sub>✍️ Chosen by the agent.</sub>
 
-<!-- Agent: What runs on merge and what could break, in a "> [!WARNING]" callout ("> [!CAUTION]" when it touches live state or data and is hard to undo). No risk: the plain line "None.", never a callout. -->
+</details>
 
-## Verification
+<details><summary><b>How it works, in detail</b> · <one line></summary>
 
-<!-- Agent: A "| | Check | Result |" table, one row per check: ✅ or ❌, the `command`, its result in a few words. Put long output in a "<details><summary>…</summary>" drawer below the table, never in a cell. List what you could not verify under a "### Not verified" subsection. Add a "## Changes" section above this one only when the change holds more than the Summary snippet shows: one bullet per behavior change, grouped under a "### " subsection per component when it spans more than one, never restating the Summary. -->
+<!-- Agent: The technical account: how the system got here, the mechanism, and one real case with its numbers. Gloss each internal name or acronym on first use. For a changed CLI command, public function, query or HTTP route, one fenced block holding BEFORE then AFTER, each the call as made and what it returns; when your delivery tool draws the endpoint table from the OpenAPI diff, write no HTTP usage block or table. End with a bullet each for the linked task, spec, milestone and ADR, and "Closes #<N>" for each GitHub issue this PR closes. -->
+
+<sub>✍️ Written by the agent.</sub>
+
+</details>
+
+<details><summary><b>Proof</b> · <how many claims hold></summary>
+
+<!-- Agent: A "| | Claim | Evidence |" table, one row per claim: ✅ or ❌, the claim, and the `command` with its result in a few words. Then list what you could not verify under "Not verified". -->
 [Agent Verification Steps Here]
 
-<!-- Agent: HTTP API changes, overriding "### What changes" above: when your delivery tool draws the endpoint table from the OpenAPI diff, write no HTTP usage block or table and leave the heading in place. Without such a tool, follow "### What changes" above. -->
+<sub>✍️ Written by the agent.</sub>
+
+</details>

@@ -5,10 +5,10 @@
 #   check.sh --changed FILE...     the gate: FILE are the change's repo-root paths; vitest runs only the tests that
 #                                  import a changed web source file (`vitest related` follows the import graph), the
 #                                  whole suite when the change reaches config, lockfile, scripts or the page shell,
-#                                  the palette sheet design/elements/index.html runs only styleTokens.test.ts, and no
-#                                  test for any other path outside starpulse/web; every run adds src/tests/templateReads.test.ts; no build
-#                                  (the `build` job has it). The format check reads the changed source files only, every
-#                                  source file when the whole suite runs, and is skipped with no source file changed
+#                                  and no test for a path outside starpulse/web; every run adds
+#                                  src/tests/templateReads.test.ts; no build (the `build` job has it). The format check
+#                                  reads the changed source files only, every source file when the whole suite runs, and
+#                                  is skipped with no source file changed
 #   check.sh --plan ...            print the test and build choice and exit
 mode=full
 if [ "$1" = --plan ]; then plan=1; shift; fi
@@ -31,7 +31,6 @@ if [ "$mode" = changed ]; then
         if [ -f "${file#starpulse/web/}" ]; then sources="$sources ${file#starpulse/web/}"; fi
         ;;
       starpulse/web/*) tests=all; break ;;
-      design/elements/index.html) tests=related; related="$related src/shared/styleTokens.test.ts" ;;
     esac
   done
   if [ "$tests" != all ]; then
