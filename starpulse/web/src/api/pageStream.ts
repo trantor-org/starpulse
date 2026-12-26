@@ -578,6 +578,8 @@ export function openStream(
   let open: { close(): void } | null = null;
   /** A restarted server's partial Board is not handed over once the page has drawn one: the page keeps its own until the server has read its board. */
   let shown = false;
+  /** Set once a first draw ahead of the whole read is on the page: a drop keeps it as it keeps a whole Board. It does not set `shown`, which would hold back that read while the server is still reading. */
+  let drawn = false;
   /** Set while the Board the page shows predates the connection: the one held through a drop, until the server's whole one is handed over. */
   let old = false;
   /** Set from a connect until its health says the server's board component is ready: the Board it sends may be partial. */
@@ -637,6 +639,7 @@ export function openStream(
     open?.close();
   }
   const drop = () => {
+    shown ||= drawn;
     old ||= shown;
     handlers.live(false);
     if (showing !== "offline") show(announced ? "restarting" : "retrying");
@@ -753,8 +756,10 @@ export function openStream(
         const map = hold(await starMapRead(ask, ahead?.map ?? starMapUrl()), null);
         if (over) return;
         // the map draws from that one read; a server still reading its board answers part of it, so a drawn Board stays
-        if (!shown || !reading)
+        if (!shown || !reading) {
           handlers.snapshot(skyOf(held ? overlaid(held, map) : map, true, Date.now() / 1000 + skew));
+          drawn = true;
+        }
         opened = true;
         jobsRead = startJobs();
         read = await starRead(ask, machines, since);
@@ -774,7 +779,10 @@ export function openStream(
     const next = hold(read, jobs);
     if (later) {
       // the page's first Board draws its cards at once, flagged partial so what follows is placed as a page load
-      if (!shown) handlers.snapshot(skyOf(next, true, Date.now() / 1000 + skew));
+      if (!shown) {
+        handlers.snapshot(skyOf(next, true, Date.now() / 1000 + skew));
+        drawn = true;
+      }
       try {
         const rest = await later;
         holdRows(next, rest.rows);
