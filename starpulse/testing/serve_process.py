@@ -16,9 +16,13 @@ _handed_out: set[int] = set()
 
 
 def free_port() -> int:
-    """A loopback port this process has not drawn before, below the kernel's ephemeral range, which another process's `bind(0)` can take before `serve` binds."""
+    """A loopback port this process has not drawn before, below the kernel's ephemeral range, which another process's `bind(0)` can take before `serve` binds.
+
+    Processes running side by side each set `STARPULSE_PORT_RANGE` (`first-last`) to a share of their own.
+    """
+    first, last = map(int, os.environ.get("STARPULSE_PORT_RANGE", "20000-32767").split("-"))
     while True:
-        port = random.randrange(20_000, 32_768)
+        port = random.randrange(first, last + 1)
         if port in _handed_out:
             continue
         with socket.socket() as probe:
