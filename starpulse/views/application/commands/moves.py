@@ -64,21 +64,21 @@ def started_refusal(feed: BoardFeed, task: str, column: str, started: Callable[[
     return None
 
 
-def move_refusal(agent: dict, task: str, column: str, who: Who) -> Refusal | None:
+def move_refusal(task_row: dict, task: str, column: str, who: Who) -> Refusal | None:
     """The 409 for a move to `column` that the machine does not offer `who` from the task's state, else None."""
-    moves = agent.get("moves", {})
+    moves = task_row.get("moves", {})
     if column not in moves:
-        return NoSuchMove(task=task, state=agent["state"], column=column, moves=sorted(moves)).refused()
-    if not (move := Move.read(agent["moves"][column])).permits(who.actor):
+        return NoSuchMove(task=task, state=task_row["state"], column=column, moves=sorted(moves)).refused()
+    if not (move := Move.read(task_row["moves"][column])).permits(who.actor):
         return SkillConflict(error=move.for_actor(who.actor).reason, skill=move.skill).refused()
     return None
 
 
-def asked_refusal(feed: BoardFeed, agent: dict, task: str, column: str, who: Who) -> Refusal | None:
+def asked_refusal(feed: BoardFeed, task_row: dict, task: str, column: str, who: Who) -> Refusal | None:
     """The 409 for a move out of the attention lane that every edge `who` writes to `column` refuses with its
     `ask_unanswered` guard, while the parked question's `operator_answer` criterion is unmet, else None."""
-    if agent["state"] != feed.roles.meant(ATTENTION) or not start_criteria.unanswered(
-        agent.get("start_criteria") or []
+    if task_row["state"] != feed.roles.meant(ATTENTION) or not start_criteria.unanswered(
+        task_row.get("start_criteria") or []
     ):
         return None
     machine = feed.machines["board"]
@@ -86,7 +86,7 @@ def asked_refusal(feed: BoardFeed, agent: dict, task: str, column: str, who: Who
     edges = [
         move
         for move in machine["transitions"]
-        if (move["source"], move["target"]) == (agent["state"], column)
+        if (move["source"], move["target"]) == (task_row["state"], column)
         and (not (writers := machine["writers"].get(move["event"])) or any(w["actor"] == who.actor for w in writers))
     ]
     # only this fact's `unless` clause is judged here: an `if` on another fact is the board rules' own
@@ -102,29 +102,29 @@ def asked_refusal(feed: BoardFeed, agent: dict, task: str, column: str, who: Who
     ).refused()
 
 
-def close_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> Refusal | None:
+def close_refusal(feed: BoardFeed, task_row: dict, task: str, who: Who) -> Refusal | None:
     """The refusal of a close of `task` to Done with a reason, which skips the machine's writers, else None.
 
     The board's machine `policy.close_with_reason` names the roles that close so (`operator`, `actor`, `holder`,
     `non_holder`, `anyone`); a machine that names none lets no one.
     """
-    if feed.roles.resting_end not in agent.get("moves", {}):
-        return move_refusal(agent, task, feed.roles.resting_end, who)
+    if feed.roles.resting_end not in task_row.get("moves", {}):
+        return move_refusal(task_row, task, feed.roles.resting_end, who)
     allowed = set(feed.roles.policy.get("close_with_reason", ()))
-    role = _closing_role(agent, who)
+    role = _closing_role(task_row, who)
     if "anyone" in allowed or role in allowed:
         return None
     return CloseNotAllowed(task=task, allowed=sorted(allowed), role=role).refused()
 
 
-def _closing_role(agent: dict, who: Who) -> str:
+def _closing_role(task_row: dict, who: Who) -> str:
     if who.actor == OPERATOR:
         return "operator"
     if "/" in who.actor:
         return "actor"
     if who.actor != AGENT or not who.session:
         return ""
-    holder = agent.get("assignee") or ""
+    holder = task_row.get("assignee") or ""
     return "holder" if holder == who.session else "non_holder"
 
 
@@ -209,18 +209,18 @@ def dispatch_task(
         raise NoDispatchEvents(claim=False).refused()
     if refused := claimer_refusal(task, session, started, entrypoint, live):
         raise refused
-    if (agent := held_task(feed, task)) is None:
+    if (task_row := held_task(feed, task)) is None:
         raise not_held(feed, task)
-    roles, holder = feed.roles, str(agent.get("assignee") or "")
-    if frozen := agent.get("frozen"):
+    roles, holder = feed.roles, str(task_row.get("assignee") or "")
+    if frozen := task_row.get("frozen"):
         raise TaskFrozen(task=task, by=frozen["by"], reason=frozen["reason"]).refused()
-    if agent["state"] not in (
+    if task_row["state"] not in (
         roles.meant(READY),
         roles.meant(ATTENTION),
         roles.meant(WORKING),
         *([roles.meant(REVIEW)] if rebind else []),
     ):
-        raise NotDispatchable(task=task, state=agent["state"]).refused()
+        raise NotDispatchable(task=task, state=task_row["state"]).refused()
     if holder and holder != replaces and not holds(holder, session, feed.continuation(task)):
         raise AlreadyHeld(task=task, holder=holder).refused()
     if refused := holding_refusal(feed, task, session):
@@ -230,35 +230,35 @@ def dispatch_task(
     return Dispatched(task=task, session=session)
 
 
-def _start_refusal(feed: BoardFeed, task: str, agent: dict[str, Any], live: Live | None) -> Refusal | None:
-    """Why a session cannot start on `agent`, or None: it is held by a session the harness does not confirm ended
+def _start_refusal(feed: BoardFeed, task: str, task_row: dict[str, Any], live: Live | None) -> Refusal | None:
+    """Why a session cannot start on `task_row`, or None: it is held by a session the harness does not confirm ended
     (`live`), outside the startable states, a Waiting task on an open dependency or a Start Criterion no event has met,
     or a Ready task whose dependencies are unresolved, which the task actor returns to Waiting, where the reaper ends
     the session."""
     startable = feed.roles.startable
-    if agent["state"] == feed.roles.meant(WORKING):
-        holder = str(agent.get("assignee") or "")
+    if task_row["state"] == feed.roles.meant(WORKING):
+        holder = str(task_row.get("assignee") or "")
         if holder and (live is None or any(map(live, conversation(holder, feed.continuation(task))))):
             return StartHeld(task=task, holder=str(holder)).refused()
         return None
-    if agent["state"] == feed.roles.meant(REVIEW):
+    if task_row["state"] == feed.roles.meant(REVIEW):
         return None  # a closed Review session reopens through a Resume start, which leaves the task in Review
-    if agent["state"] not in startable:
+    if task_row["state"] not in startable:
         listed = [state for state in feed.roles.roles if state in startable]
-        return NotStartable(task=task, state=agent["state"], startable=listed).refused()
-    if agent["state"] not in (feed.roles.meant(READY), feed.roles.meant(WAITING)):
+        return NotStartable(task=task, state=task_row["state"], startable=listed).refused()
+    if task_row["state"] not in (feed.roles.meant(READY), feed.roles.meant(WAITING)):
         return None
-    waiting = agent["state"] == feed.roles.meant(WAITING)
-    dependencies = agent.get("dependencies", ())
+    waiting = task_row["state"] == feed.roles.meant(WAITING)
+    dependencies = task_row.get("dependencies", ())
     finished = set(feed.finished(dependencies))
     open_dependencies = [dependency for dependency in dependencies if dependency not in finished]
     if open_dependencies:
         returns_to = None if waiting else feed.roles.meant(WAITING)
-        return StartBlocked(task=task, state=agent["state"], open=open_dependencies, returns_to=returns_to).refused()
-    waits = start_criteria.subjects(agent.get("start_criteria") or []) if waiting else ()
+        return StartBlocked(task=task, state=task_row["state"], open=open_dependencies, returns_to=returns_to).refused()
+    waits = start_criteria.subjects(task_row.get("start_criteria") or []) if waiting else ()
     if not waits:
         return None
-    return StartAwaitsEvent(task=task, state=agent["state"], waits=list(waits)).refused()
+    return StartAwaitsEvent(task=task, state=task_row["state"], waits=list(waits)).refused()
 
 
 @with_request(TaskStartRequest, "Starting a session")
@@ -302,13 +302,13 @@ def start_task(
             raise UnknownHarness(harness=harness).refused()
         if not chosen.sessions:
             raise HarnessCannotStart(harness=harness, reason=chosen.reason or "").refused()
-    if (agent := held_task(feed, task)) is None:
+    if (task_row := held_task(feed, task)) is None:
         raise not_held(feed, task)
-    if refused := _start_refusal(feed, task, agent, live):
+    if refused := _start_refusal(feed, task, task_row, live):
         raise refused
     at = clock()
-    if (model, effort or "") != (agent["model"], agent["effort"]):
+    if (model, effort or "") != (task_row["model"], task_row["effort"]):
         taken(assign(task, model, effort, **named))
-    verb = "Resume" if agent["state"] == feed.roles.meant(REVIEW) else "Start"
+    verb = "Resume" if task_row["state"] == feed.roles.meant(REVIEW) else "Start"
     launch(task, harness=harness, mode=mode, model=model, effort=effort, verb=verb)
     return Started(task=task, at=at)

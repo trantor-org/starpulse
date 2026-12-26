@@ -85,10 +85,10 @@ def held_task(feed: BoardFeed, task: str, *, lean: bool = False) -> dict | None:
     A restarted instance serves before it has read its stream, when a task it holds is absent only because the replay
     has not reached it; the wait ends at the replay, and a feed that is not replaying answers at once.
     """
-    if (agent := feed.held(task, lean=lean)) is None and feed.wait_replayed(REPLAY_WAIT_S):
+    if (task_row := feed.held(task, lean=lean)) is None and feed.wait_replayed(REPLAY_WAIT_S):
         feed.repin()  # a miss a write holds is one the replay may have since placed
-        agent = feed.held(task, lean=lean)
-    return agent
+        task_row = feed.held(task, lean=lean)
+    return task_row
 
 
 def held_state(feed: BoardFeed, task: str) -> str | None:
@@ -306,9 +306,9 @@ def who_of(request: _Writer) -> Who:
     return who
 
 
-def is_holder(agent: dict, who: Who) -> bool:
-    """Whether `who` is the agent session that holds `agent`."""
-    holder = agent.get("assignee") or ""
+def is_holder(task_row: dict, who: Who) -> bool:
+    """Whether `who` is the agent session that holds `task_row`."""
+    holder = task_row.get("assignee") or ""
     return who.actor == AGENT and bool(who.session) and holder == who.session
 
 
@@ -329,14 +329,14 @@ def writer_wait_refusal(answer: dict[str, Any]) -> Refusal:
     return refusals[code](**answer).refused()
 
 
-def holder_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> Refusal | None:
+def holder_refusal(feed: BoardFeed, task_row: dict, task: str, who: Who) -> Refusal | None:
     """The 409 for an agent session writing a task another session holds In Progress, naming the holder, else None.
 
     The operator, a workflow and a write that names no session are never refused, nor is a task nobody holds or one
     resting in another lane, where a handoff is the usual write.
     """
-    holder = agent.get("assignee") or ""
-    if who.actor != AGENT or not who.session or not holder or agent["state"] != feed.roles.meant(WORKING):
+    holder = task_row.get("assignee") or ""
+    if who.actor != AGENT or not who.session or not holder or task_row["state"] != feed.roles.meant(WORKING):
         return None
     if holder == who.session:
         return None

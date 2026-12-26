@@ -27,8 +27,8 @@ def answer_start(
     gives way to it.
     """
     task, session = str(ask["task"]), str(ask["session"])
-    agent = held_task(feed, task)
-    holder = str((agent or {}).get("assignee") or "")
+    task_row = held_task(feed, task)
+    holder = str((task_row or {}).get("assignee") or "")
     replaces = holder if holder and live is not None and not live(holder) else ""
     try:
         dispatch_task(task, session, replaces, feed, dispatch, started(task), entrypoint, live)

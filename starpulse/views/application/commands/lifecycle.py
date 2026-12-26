@@ -272,7 +272,7 @@ def _operators_ask(current: dict[str, Any], ask: OperatorAsk) -> dict[str, Any]:
 def _withdraw_ask(
     feed: BoardFeed,
     task: str,
-    agent: dict[str, Any],
+    task_row: dict[str, Any],
     comment: str,
     who: Who,
     read: Callable[[str], Mapping[str, Any] | None],
@@ -281,8 +281,8 @@ def _withdraw_ask(
 ) -> Parked:
     """Withdraw the open ask of the Needs attention `task` its holder `who` raised: one edit drops the ask and its
     unmet `operator_answer` criterion and requests that the task actor move the task back In Progress."""
-    if not is_holder(agent, who):
-        holder = agent.get("assignee") or "no session"
+    if not is_holder(task_row, who):
+        holder = task_row.get("assignee") or "no session"
         why = f"only the session holding {task} withdraws its ask: it is held by {holder}, not by {who.session or 'this writer'}"
         raise AskNotWithdrawn(task=task, why=why).refused()
 
@@ -349,18 +349,18 @@ def park_task(
     An `operator` park with no ask (`None`) of a Needs attention task withdraws its open ask (`_withdraw_ask`): only its
     holder may, and the task actor then moves it back In Progress.
     """
-    if (agent := held_fields(feed, task)) is None:
+    if (task_row := held_fields(feed, task)) is None:
         raise not_held(feed, task)
-    if (refused := holder_refusal(feed, agent, task, who)) is not None:
+    if (refused := holder_refusal(feed, task_row, task, who)) is not None:
         raise refused
-    roles, state = feed.roles, agent["state"]
+    roles, state = feed.roles, task_row["state"]
     if reason == "operator" and value is None and state == roles.meant(ATTENTION):
-        return _withdraw_ask(feed, task, agent, comment, who, read, edit, afresh)
+        return _withdraw_ask(feed, task, task_row, comment, who, read, edit, afresh)
     settles = (roles.meant(READY), roles.meant(REVIEW), roles.meant(WAITING))
     parkable = {
         "untilTask": (roles.meant(WORKING), roles.meant(ATTENTION), *settles),
         "until": (roles.meant(WORKING), roles.meant(ATTENTION), roles.meant(REVIEW), roles.meant(WAITING)),
-        "operator": (roles.meant(WORKING), *((roles.meant(ATTENTION),) if is_holder(agent, who) else ())),
+        "operator": (roles.meant(WORKING), *((roles.meant(ATTENTION),) if is_holder(task_row, who) else ())),
     }[reason]
     if state not in parkable:
         raise _not_parkable(feed, task, state)

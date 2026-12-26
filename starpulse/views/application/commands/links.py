@@ -118,9 +118,9 @@ def _link(link: StoredLink, handle: str, forges: Forges) -> dict[str, Any]:
 
 def _require_holder(feed: BoardFeed, handle: str, session: str, harness: str) -> None:
     """Raises `LinkRefused` for a session that does not hold `handle`."""
-    if (agent := held_task(feed, handle)) is None:
+    if (task_row := held_task(feed, handle)) is None:
         raise LinkRefused("unknown-task", not_held(feed, handle).model.model_dump(by_alias=True, exclude_unset=True))
-    holder = str(agent.get("assignee") or "")
+    holder = str(task_row.get("assignee") or "")
     if holder and holder == session:
         return
     named = holder or None
