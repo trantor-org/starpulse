@@ -16,6 +16,7 @@ from starpulse.bridge.account_room import account_room
 from starpulse.bridge.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects import headers_for, payload, subject_for
 from starpulse.contracts.adapters import StartFailedError
+from starpulse.contracts.harness import Harness
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import link_events, session_end_requests, session_tasks, start_intents, usage_limits
 from starpulse.event_log.bucket import Bucket
@@ -332,10 +333,17 @@ def _other_ids(config: Config, harness: SessionHarness) -> dict[str, Callable[[s
     return {name: other.local_id for name, other in config.session_harnesses().items() if name != harness.name}
 
 
-def _watchable(config: Config, harness: SessionHarness) -> Callable[[str], bool]:
-    """Whether the harness that holds a session can watch it locally, the selected one for a session no other claims."""
-    others = [other for name, other in config.session_harnesses().items() if name != harness.name]
-    return lambda session: "watch" in next((o for o in others if o.local_id(session)), harness).abilities
+def _watchable(config: Config, harness: SessionHarness, held: Callable[[str], str | None]) -> Callable[[str], bool]:
+    """Whether the harness that holds a session can watch it locally: the one `held` reads on its row, else Claude Code
+    for a claude.ai URL, which no row is keyed by, else the selected one. No adapter's `local_id` is asked, as Claude
+    Code's claims every id."""
+    adapters = config.session_harnesses()
+
+    def watchable(session: str) -> bool:
+        unrecorded = Harness.CLAUDE_CODE if session.startswith("https://claude.ai/") else harness.name
+        return "watch" in adapters.get(held(session) or unrecorded, harness).abilities
+
+    return watchable
 
 
 def _woken(config: Config) -> Callable[[str], str | None]:
@@ -372,7 +380,7 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) ->
             env_of=account_env(log.engine, harness.name, config.accounts),
         ),
         others=_other_ids(config, harness),
-        can_watch=_watchable(config, harness),
+        can_watch=_watchable(config, harness, partial(session_tasks.harness_bound, log.engine)),
     )
 
 
@@ -554,7 +562,7 @@ def start_delivery(
             policy=policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd()),
             alert_prefix=config.alert_owner_prefix,
             limits=config.session,
-            replaceable=_watchable(config, harness),
+            replaceable=_watchable(config, harness, partial(session_tasks.harness_bound, log.engine)),
         )
         # its consumer holds what was recorded while the actor was down, handed over once the gates are indexed
         follow_until_events(

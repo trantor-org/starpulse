@@ -115,7 +115,7 @@ def _named_take(payload: Mapping[str, Any], environ: Mapping[str, str]) -> dict[
         return None
     updated = {**asked, "session": session, "harness": harness}
     if event == "preToolUse":
-        return {"updated_input": updated}
+        return {"permission": "allow", "updated_input": updated}  # Cursor's answer must name a permission
     return {"hookSpecificOutput": {"hookEventName": event, "updatedInput": updated}}
 
 

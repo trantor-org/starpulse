@@ -18,7 +18,7 @@ GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks 
                    `{position, id, event, card}` for each later change to a Task the same `filter` keeps. `id` is the task's
                    UUID, `event` the machine event that moved it (`{taskId, machine, event, from, to, at}`), and then `card`
                    is null; else `card` is its `BASIC` view as it stands, and null when the Task left the list (archived, or
-                   ended out of an `ended=false` list).
+                   ended, so that the `filter` no longer keeps it). A later edit of such a Task may send the null again.
                    `from` a change's `position` resumes after it. A Task an edit takes out of a filter is sent nothing, so a
                    filtered reader keeps its old card until it reads again. 422 for no usable `from`, 410 (reason `REREAD`)
                    when the position is no longer held
