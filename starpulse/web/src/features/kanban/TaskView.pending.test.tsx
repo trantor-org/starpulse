@@ -45,3 +45,44 @@ describe("the task view while its record is read", () => {
     expect(skeletons(draw({ record: undefined, readNote: "The record could not be read" }))).toEqual([]);
   });
 });
+
+describe("the task view's CI counts", () => {
+  const step = (number: number, event: string, state: string) => ({
+    id: `ci:https://github.com/o/r/pull/${number}:${event}`,
+    event,
+    state,
+    at: 900,
+  });
+  const onCi = (...trail: ReturnType<typeof step>[]) => ({
+    ...task,
+    prs: [task.prs[0], { ...task.prs[0], number: 13 }],
+    machines: [{ machine: "ci", state: "passing", at: 900, trail }],
+  });
+  // the one step the live stream delivered to a card whose trail the page never read
+  // 14 is a pull request the task no longer lists, drawn as a row of its own
+  const live = onCi(...[12, 13, 14].map((number) => step(number, "CHECKS_PASSED", "passing")));
+  const counts = /\d+ (run|re-run|rebase)s?\b/g;
+
+  it("leaves the counts out after the record read failed, and keeps the state light", () => {
+    const html = draw({ record: null, readNote: "The record could not be read", task: live });
+
+    expect(html.match(counts)).toBeNull();
+    expect(html).toContain("passing</span>");
+  });
+
+  it("leaves the counts out while the record is being read", () => {
+    expect(draw({ record: null, reading: true, task: live }).match(counts)).toBeNull();
+  });
+
+  it("counts the whole trail once the record is read", () => {
+    const read = onCi(
+      step(12, "PR_OPENED", "running"),
+      step(12, "PUSHED", "running"),
+      step(12, "CHECKS_FAILED", "failing"),
+      step(12, "REBASED", "running"),
+      step(12, "CHECKS_PASSED", "passing"),
+    );
+
+    expect(draw({ task: { ...read, prs: [task.prs[0]] } }).match(counts)).toEqual(["1 run", "0 re-runs", "1 rebase"]);
+  });
+});
