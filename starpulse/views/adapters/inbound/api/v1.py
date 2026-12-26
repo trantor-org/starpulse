@@ -25,7 +25,7 @@
 - `GET /api/v1/spend` (`pageSize`, `pageToken`, `filter`): a page of what completed tasks spent, a row per task, model
   and effort, oldest completion first.
 - `GET /api/v1/taskSpend` (`pageSize`, `pageToken`, `filter`): a page of the completed tasks' spend against the norm, a
-  row per task, oldest completion first.
+  row per task, oldest completion first. A `normRatio` term matches the ratios tasks settled with in the last 30 days.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
 - `GET /api/v1/alertOwnerTasks` (`pageSize`, `pageToken`): the open tasks that answer an alert.

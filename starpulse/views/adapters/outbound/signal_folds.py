@@ -34,7 +34,7 @@ from starpulse.history.adapters.outbound.session_ledger import SPENT, Counting
 from starpulse.history.model import cells, spend
 from starpulse.history.model.spend import Weight
 from starpulse.history.model.steps import session_increase
-from starpulse.views.adapters.outbound import skill_cost
+from starpulse.views.adapters.outbound import skill_cost, slice_outliers
 from starpulse.views.ports.signal_folds import Spend, Weighed
 
 __all__ = ["PEER_STATE", "SignalFolds", "SpendNorm", "counting"]
@@ -179,16 +179,32 @@ class SignalFolds:
         self._cell_of: dict[
             str, Cell | None
         ] = {}  # each peer's cell, from the board's tasks when the follower took it in
+        self._settled: Mapping[str, Mapping[str, Any]] = {}  # the `slice_outliers.OUTLIERS` map, by task
 
     def follow(self, stop: StopEvent) -> None:
-        """Hold the peers' weights `SpendNorm` keeps, as they are now and at each change, until `stop`: a read fetches
-        none of them, so a reader that does not follow has no peers."""
-        keys = f"{PEER_STATE}.>"
-        try:  # held before the first request, which the watch's replay may not be
-            self._take(self._state.entries(keys))
-        except Exception:
-            logger.warning("StarPulse: the peers' weights were not read", exc_info=True)
-        self._state.watch(self._take, stop, keys)
+        """Hold the peers' weights `SpendNorm` keeps and the figures of each settled task (`slice_outliers`), as they are
+        now and at each change, until `stop`: a read fetches neither, so a reader that does not follow has none."""
+        for name, take in ((PEER_STATE, self._take), (slice_outliers.OUTLIERS, self._take_settled)):
+            keys = f"{name}.>"
+            try:  # held before the first request, which the watch's replay may not be
+                take(self._state.entries(keys))
+            except Exception:
+                logger.warning("StarPulse: %s was not read", name, exc_info=True)
+            self._state.watch(take, stop, keys)
+
+    def settled(self) -> Mapping[str, Mapping[str, Any]]:
+        """Each settled task's figures as it settled (`slice_outliers.record`), by task."""
+        return self._settled
+
+    def _take_settled(self, changes: Changes) -> None:
+        settled = dict(self._settled)
+        for key, value in changes.items():
+            task = kept.entry_of(slice_outliers.OUTLIERS, key)
+            if value is None:
+                settled.pop(task, None)
+            else:
+                settled[task] = json.loads(value)
+        self._settled = settled  # swapped whole, as the peers are
 
     def _take(self, changes: Changes) -> None:
         peers = dict(self._peers.held)
