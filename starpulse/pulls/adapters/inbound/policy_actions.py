@@ -211,7 +211,7 @@ class PolicyActions:
                     self._skipped.labels(name, binding["name"]).inc()
                     continue
                 action = binding["action"]
-                if action["kind"] == "start_session" and self._reopened(hook, task):
+                if action["kind"] == "launch" and self._reopened(hook, task):
                     continue
                 # a task delivers many pull requests: a merge takes only those that meet the clauses themselves
                 own = [each for each in clauses if each["subject"] == "pull_request"]
@@ -351,7 +351,7 @@ class PolicyActions:
             case "merge_pull_requests":
                 pulls = self._pulls_of(task, pull) if meeting is None else meeting
                 return self._on_pulls(action, pulls, task.get("archive_reason", ""))
-            case "send_message" | "start_session" | "pause_session" | "resume_session" | "stop_session":
+            case "launch" | "send_message" | "freeze" | "thaw" | "stop":
                 return self._session(action, task, starts)
         return f"no {action['kind']} action yet"
 
@@ -424,7 +424,7 @@ class PolicyActions:
     def _session(
         self, action: Mapping[str, Any], task: Mapping[str, Any], starts: Callable[[str, str, str], None]
     ) -> str | None:
-        """Ask the session host what `action` names; why it refused, or None. A start messages a live holder and otherwise
+        """Ask the session host what `action` names; why it refused, or None. A launch messages a live holder and otherwise
         hands the task, its prompt and the dead holder to `starts`, which waits for room, starts and pins."""
         host, name = self._sessions, task["id"]
         if host is None:
@@ -436,11 +436,11 @@ class PolicyActions:
                     if not holder:
                         return "the task has no session to message"
                     host.message(holder, action["text"])
-                case "pause_session":
+                case "freeze":
                     host.pause(name)
-                case "resume_session":
+                case "thaw":
                     host.resume(name)
-                case "stop_session":
+                case "stop":
                     host.stop(name)
                 case _:
                     verb = action.get("prompt") or "Start"

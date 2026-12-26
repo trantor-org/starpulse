@@ -20,7 +20,10 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    It governs at once: every running board and task actor judges by its rules and checks its watches with
                    no reload. Every version is kept by its hash.
                    A binding is `{name, hook, condition?, action}`, whose hook points, condition operators
-                   and action kinds `GET /api/openapi` lists. The op `all_match` holds when the field is a
+                   and action kinds `GET /api/openapi` lists. Each session action is one step: `make_workspace`,
+                   `launch`, `send_message`, `sleep`, `wake`, `freeze`, `thaw`, `stop` or `remove_workspace`. A
+                   trigger that needs two takes two bindings, each its own run. A run of `make_workspace`,
+                   `sleep`, `wake` or `remove_workspace` fails as not built yet. The op `all_match` holds when the field is a
                    non-empty list whose every item its regular expression `value` finds. A `pull_request` subject's
                    `paths` are the changed paths of its current head against its base, a rename's old path included, unset while the
                    listing is unread or cut short. A `merge_pull_requests` action merges only the pull requests that

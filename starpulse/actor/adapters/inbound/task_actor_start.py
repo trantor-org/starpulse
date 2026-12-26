@@ -21,7 +21,7 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.event_log.event_log import Entry
 lazy from starpulse.sessions.capacity import HEADROOM
 
-_POLICY = "policy"  # a policy's `start_session` asked for a session: the actor starts it
+_POLICY = "policy"  # a policy's `launch` asked for a session: the actor starts it
 _PICK = "pick"  # the scheduler picked a task: the actor starts its session
 _LIMIT = "limit"  # a session stopped on its Claude account's usage limit: the actor moves it or waits for room
 _KEPT = (_LAUNCH, _POLICY, _PICK, _LIMIT, _ASK)  # the starts that wait in the log until sent
@@ -308,7 +308,7 @@ class StartMixin:
             return moved
 
     def policy_start(self: TaskActor, name: str, prompt: str, holder: str = "") -> None:
-        """A policy's `start_session` for `name`, whose dead `holder` the new session replaces. The ask is kept in the
+        """A policy's `launch` for `name`, whose dead `holder` the new session replaces. The ask is kept in the
         task's memory, so a restart sends it, and runs as any start does (`_send_policy`)."""
         with self._lock:
             self._memory.keep(name, policy_start={"prompt": prompt, "holder": holder})

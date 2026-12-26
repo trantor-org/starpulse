@@ -329,14 +329,14 @@ class BridgeFile(_Table):
     pause: list[str] = Field(
         default_factory=list,
         description=(
-            "The command a policy's `pause_session` runs to freeze a task's session without ending it; `{task}` in an "
+            "The command a policy's `freeze` runs to freeze a task's session without ending it; `{task}` in an "
             "element is replaced by the task id. Empty means the host cannot pause: the action is recorded as failed "
             "and the session is left running."
         ),
     )
     unpause: list[str] = Field(
         default_factory=list,
-        description="The command a policy's `resume_session` runs to thaw a paused session; `{task}` as in `pause`. Empty fails the action.",
+        description="The command a policy's `thaw` runs to thaw a paused session; `{task}` as in `pause`. Empty fails the action.",
     )
     restart: list[str] = Field(
         default_factory=list,

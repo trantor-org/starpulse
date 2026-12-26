@@ -48,7 +48,7 @@ _TRANSIENT = re.compile(rf"did not answer|timed out|{_HELD_UP}", re.IGNORECASE)
 def waiting(state: Bucket) -> dict[str, dict[str, Any]]:
     """Each task whose start waits for room: its `verb` (`resume`, `revive` for the resume of a task sent back with no
     session, `restart`, `launch` for a task the operator moved to In Progress unheld, `policy` for a session a policy's
-    `start_session` asked for, `pick` for a task the scheduler picked, `limit` for the resume of a session that
+    `launch` asked for, `pick` for a task the scheduler picked, `limit` for the resume of a session that
     stopped on its account's usage limit, or `ask` for a start `POST /api/v1/tasks/{id}:start` asked for), the `at` it was first refused,
     whether it needs a `slot`, and the `dimension` that was full."""
     return {task: row for task, row in kept.load_map(state, WAITING).items() if isinstance(row, dict)}

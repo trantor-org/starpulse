@@ -137,14 +137,42 @@ class Condition(_Request):
     all_: list[Clause] = Field(alias="all")
 
 
+class MakeWorkspaceAction(_Request):
+    kind: Literal["make_workspace"]
+
+
+class LaunchAction(_Request):
+    kind: Literal["launch"]
+    prompt: Text | None = None
+
+
 class SendMessageAction(_Request):
     kind: Literal["send_message"]
     text: Text
 
 
-class StartSessionAction(_Request):
-    kind: Literal["start_session"]
-    prompt: Text | None = None
+class SleepAction(_Request):
+    kind: Literal["sleep"]
+
+
+class WakeAction(_Request):
+    kind: Literal["wake"]
+
+
+class FreezeAction(_Request):
+    kind: Literal["freeze"]
+
+
+class ThawAction(_Request):
+    kind: Literal["thaw"]
+
+
+class StopAction(_Request):
+    kind: Literal["stop"]
+
+
+class RemoveWorkspaceAction(_Request):
+    kind: Literal["remove_workspace"]
 
 
 class PostEventAction(_Request):
@@ -165,18 +193,6 @@ class OpenIncidentAction(_Request):
     kind: Literal["open_incident"]
     type: Text
     key: Text
-
-
-class PauseSessionAction(_Request):
-    kind: Literal["pause_session"]
-
-
-class ResumeSessionAction(_Request):
-    kind: Literal["resume_session"]
-
-
-class StopSessionAction(_Request):
-    kind: Literal["stop_session"]
 
 
 class PostPullRequestStatusAction(_Request):
@@ -224,15 +240,20 @@ class AddCriterionAction(NewCriterion):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, pattern=r"^[^\r\n]+$")]
 
 
+#: One action is one step: a trigger that needs two carries two rules.
 Action = Annotated[
-    SendMessageAction
-    | StartSessionAction
+    MakeWorkspaceAction
+    | LaunchAction
+    | SendMessageAction
+    | SleepAction
+    | WakeAction
+    | FreezeAction
+    | ThawAction
+    | StopAction
+    | RemoveWorkspaceAction
     | PostEventAction
     | SetTaskFieldAction
     | OpenIncidentAction
-    | PauseSessionAction
-    | ResumeSessionAction
-    | StopSessionAction
     | PostPullRequestStatusAction
     | ClosePullRequestsAction
     | MergePullRequestsAction
