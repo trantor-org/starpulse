@@ -56,6 +56,10 @@ V1_FIELDS = _fields(
 V1_LISTED = tuple(
     (key, "openWaits" if name == "startCriteria" else name, nested) for key, name, nested in V1_FIELDS if name != "etag"
 )
+#: What the Star Map's first draw shows of an open Task, and of one archived, beside the `model` `map_tasks` adds
+#: (`contracts.api.dto.v1.StarMapV1`).
+STAR_MAP_OPEN = _fields("key state createdOn=created enteredOn=entered frozen", frozen=_fields("by at reason"))
+STAR_MAP_ARCHIVED = _fields("key state createdOn=created completedOn=completeTime archivedOn=archiveTime")
 #: Those past them a caller names in `also`, as the Detail does: what other contexts write of a Task.
 OTHER_FIELDS = _fields(
     "phase substate skill kind impact urgency finishedDependencies waitingForRoom worked sessionActivity planRevisions "
@@ -133,6 +137,21 @@ class SummaryMethods(ViewMethods):
             return [
                 row.card[:-1] + b"," + self._held_fields(row, lane, stays if worked else None, held) for row in rows
             ], following
+
+    def map_tasks(self, selection: Selection, shape: Shape) -> bytes:
+        """Every Task `selection` keeps, in the list's order, as the contents of a JSON array without its brackets: each
+        Task's `shape` fields and `model`, the one a summary draws. `summary_rows` for a read that pages none, at a
+        fraction of its time."""
+        rows, profiles = self._read_model.every(self._roles.done or "", self.done_since(), shape, selection)
+        drawn: dict[tuple[Any, ...], bytes] = {}  # a few dozen kind, size and model sets over hundreds of Tasks
+        tasks = []
+        for row, profile in zip(rows, profiles, strict=True):
+            if (model := drawn.get(held := tuple(profile))) is None:
+                kind, size, own = held
+                task = {"kind": kind, "size": size, "model": own}
+                model = drawn[held] = to_json(assigned(task, self._default_profiles)[0])
+            tasks.append(b'%s,"model":%s}' % (row[:-1], model))
+        return b",".join(tasks)
 
     def summary_count(self, selection: Selection) -> int:
         """How many Tasks `selection` keeps."""

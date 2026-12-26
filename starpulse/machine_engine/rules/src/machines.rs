@@ -45,8 +45,7 @@ impl Drawn {
             .opener
             .as_deref()
             .is_none_or(|one| one == event);
-        let again = opens
-            && here.is_some_and(|state| state.terminal || self.machine.rests.contains(&state.id));
+        let again = opens && here.is_some_and(|state| self.machine.ends(&state.id));
         let targets: HashSet<&str> = here
             .into_iter()
             .chain(again.then_some(initial))

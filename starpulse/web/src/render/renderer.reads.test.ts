@@ -139,11 +139,11 @@ describe("the Star Map's later reads", () => {
     document.body.innerHTML = "";
   });
 
-  async function open(sky: Snapshot = SNAP) {
+  async function open(sky: Snapshot = SNAP, hud = new HudStore()) {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     stubContext(cv);
-    const r = renderer(cv, new HudStore(), {
+    const r = renderer(cv, hud, {
       tip: document.getElementById("tip")!,
       panel: document.getElementById("panel")!,
     });
@@ -351,6 +351,98 @@ describe("the Star Map's later reads", () => {
     push.handlers!.live(false);
     push.handlers!.snapshot(sky);
     expect(push.wantTrace).toHaveBeenCalledWith("TASK-2", "board");
+    r.stop();
+  });
+
+  it("holds a task's card and panel while no read has named it, then shows both", async () => {
+    // the map's first draw holds no name; the reads behind it bring it
+    const sky = (title: string) =>
+      lanes({ flows: flows([{ ...task("TASK-2", "review"), title, entered: 1_699_999_000 }]) });
+    const hud = new HudStore();
+    // the navigator's card models, which the page loads after its first paint
+    await (await import("./hudViews")).loadHudViews();
+    const r = await open(sky(""), hud);
+    const { cv, tip, pointer } = await hoverDot("TASK-2");
+    const panel = document.getElementById("panel")!;
+    cv.dispatchEvent(new MouseEvent("mousedown", pointer));
+    cv.dispatchEvent(new MouseEvent("mouseup", pointer));
+    await vi.advanceTimersByTimeAsync(500);
+    expect([tip.style.opacity, panel.classList.contains("open"), panel.textContent]).toEqual(["0", false, ""]);
+
+    push.handlers!.snapshot(sky("Draw the map"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect([tip.style.opacity, panel.classList.contains("open")]).toEqual(["1", true]);
+    expect(tip.textContent).toContain("Draw the map");
+    expect(panel.querySelector("h2")!.textContent).toBe("TASK-2 — Draw the map");
+    // the navigator lists the task by the same name
+    expect(hud.get().cards.map((c) => c.title)).toEqual(["Draw the map"]);
+    r.stop();
+  });
+
+  it("holds a machine level's panel until its task is named, its hover card reading the same before and after", async () => {
+    // the first draw's task row has no title; the list read's titles it by its key, under the card's name
+    const sky = (name: string, rowTitle: string) =>
+      lanes({
+        suns: {
+          skills: {},
+          steps: { ci: [{ ...SNAP.layout![0], states: [place("opened", 250), place("passing", 750)] }] },
+        },
+        flows: [
+          {
+            ...flows([{ ...task("TASK-2", "review"), title: name }])[0],
+            machine: { ...SNAP.flows[0]!.machine, ...flows([])[0].machine },
+          },
+          {
+            ...SNAP.flows[1],
+            agents: [{ ...task("TASK-2", "passing"), task: "TASK-2", title: rowTitle, steps: 2, active: 1 }],
+          },
+        ],
+      });
+    const r = await open(sky("", ""));
+    r.go([...BOARD, { kind: "state", id: "review" }, { kind: "machine", flow: "ci" }]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    const cv = document.getElementById("c") as HTMLCanvasElement,
+      tip = document.getElementById("tip")!,
+      panel = document.getElementById("panel")!;
+    const dot = (window as unknown as { flowProbe: () => { tasks: { id: string; x: number; y: number }[] } })
+      .flowProbe()
+      .tasks.find((t) => t.id === "TASK-2")!;
+    const pointer = { clientX: dot.x + cv.getBoundingClientRect().left, clientY: dot.y, bubbles: true };
+    cv.dispatchEvent(new MouseEvent("mousemove", pointer));
+    await vi.advanceTimersByTimeAsync(100);
+    const card = tip.textContent;
+    expect([tip.style.opacity, card]).toEqual(["1", expect.stringContaining("TASK-2")]);
+    cv.dispatchEvent(new MouseEvent("mousedown", pointer));
+    cv.dispatchEvent(new MouseEvent("mouseup", pointer));
+    await vi.advanceTimersByTimeAsync(100);
+    expect([panel.classList.contains("open"), panel.textContent]).toEqual([false, ""]);
+
+    push.handlers!.snapshot(sky("Draw the map", "TASK-2"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(panel.querySelector("h2")!.textContent).toBe("TASK-2 — Draw the map");
+    cv.dispatchEvent(new MouseEvent("mousemove", pointer));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(tip.textContent).toBe(card);
+    r.stop();
+  });
+
+  it.each([
+    ["Escape", () => void dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))],
+    ["a level change", (r: Awaited<ReturnType<typeof open>>) => r.go([{ kind: "board" }])],
+  ])("drops a click on a task no read has named after %s", async (_, leave) => {
+    const sky = (title: string) =>
+      lanes({ flows: flows([{ ...task("TASK-2", "review"), title, entered: 1_699_999_000 }]) });
+    const r = await open(sky(""));
+    const { cv, pointer } = await hoverDot("TASK-2");
+    cv.dispatchEvent(new MouseEvent("mousedown", pointer));
+    cv.dispatchEvent(new MouseEvent("mouseup", pointer));
+
+    leave(r);
+    await vi.advanceTimersByTimeAsync(500);
+    push.handlers!.snapshot(sky("Draw the map"));
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(document.getElementById("panel")!.classList.contains("open")).toBe(false);
     r.stop();
   });
 

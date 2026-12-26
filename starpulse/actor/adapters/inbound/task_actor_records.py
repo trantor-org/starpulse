@@ -34,11 +34,9 @@ _COMMENTED = frozenset(
     (
         "answer_recorded",
         "operator_pushback",
-        "pr_closed_unmerged_complete",
         "wait_requested",
         "ask_requested",
         "archive_requested",
-        "landed_requested",
         "close_requested",
         "move_requested",
         "freeze_requested",
@@ -69,9 +67,8 @@ class RecordsMixin:
             if agent["state"] == roles.working and left != roles.attention:
                 # a policy's send-back keeps it at the Review entry: a merge made since, read late, still closes the task
                 kept["work_floor"] = memory["lane_entered"][1] if left and memory.get("sent_back") else entered
-                kept["floor_summary"] = (agent.get("final_summary") or "").strip()
             elif agent["state"] not in (roles.working, roles.attention):
-                kept["work_floor"] = kept["floor_summary"] = None
+                kept["work_floor"] = None
             closed = (roles.done, roles.final)
             if agent["state"] in closed:
                 kept["reopen_summary"] = None
@@ -267,13 +264,13 @@ class RecordsMixin:
 
     def _raised_fact(self: TaskActor, state: str, machine: str | None) -> str | None:
         """The fact of `state` a move of `machine` can raise: a delivery run's push or end releases a held `pr_ready`, and
-        its end a held `pr_merged`."""
+        its end a held `merged_finished` or `finished`."""
         waits = self._waits.get(state, {})
         if "phase_resumed" in waits:
             return "phase_resumed"
         if machine != self._feed.delivery_phase:
             return None
-        return next((fact for fact in ("pr_ready", "pr_merged") if fact in waits), None)
+        return next((fact for fact in ("pr_ready", "merged_finished", "finished") if fact in waits), None)
 
     def _listens(self: TaskActor, name: str, machine: str | None) -> bool:
         """Whether a move of one of `name`'s machines can change anything the actor holds, read without the lock so the

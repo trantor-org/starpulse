@@ -404,7 +404,6 @@ ignored_imports = [
     "starpulse.actor.adapters.inbound.task_actor_until_event -> starpulse.pulls.adapters.outbound.pull_requests",
     "starpulse.actor.adapters.inbound.task_facts -> starpulse.machine_engine.adapters.machine_files",
     "starpulse.actor.adapters.inbound.task_facts -> starpulse.pulls.adapters.outbound.pull_requests",
-    "starpulse.actor.adapters.inbound.task_facts -> starpulse.pulls.adapters.outbound.unfinished",
     # board
     "starpulse.board.adapters.milestone_machine -> starpulse.machine_engine.adapters.machine_files",
     "starpulse.board.adapters.native -> starpulse.machine_engine.adapters.machine_files",

@@ -127,8 +127,6 @@ class TaskPatchRequest(_Writer):
     - `completed: true` completes a Done task, `retired: true` retires a finished one to the history store;
     - `frozen: {"reason": ...}` asks to freeze in its lane, `frozen: null` to lift it: only the operator or the freezer may
       (anyone lifts an agent's freeze of a never-started task);
-    - `landedBy: {"repo": ..., "number": ...}` asks to close Done as landed by another task's pull request, merged to the
-      default branch, all criteria checked, else it comments;
     - `assignee` is refused: `POST /api/tasks/{id}/start` pins it.
 
     A session (an agent, or a caller naming no actor) writes no lane. To cut a Planned task, resume a Needs attention
@@ -181,7 +179,7 @@ class TaskPatchRequest(_Writer):
             raise ValueError("an archive changes only `archived`: a task moves to Archived without a `status`")
         if self.reason is not None and "status" not in changes and not archives:
             raise ValueError("a reason goes only with a move to or from Done (name changes.status) or `archived: true`")
-        alone = [name for name in ("completed", "retired", "frozen", "landedBy", "archived") if name in changes]
+        alone = [name for name in ("completed", "retired", "frozen", "archived") if name in changes]
         beside = {"status"} if alone == ["archived"] and self.reason is not None else set()
         if alone and (self.comment or set(changes) - beside != {alone[0]}):
             reopen = "; a reopen also names `reason`" if alone == ["archived"] and "status" in changes else ""

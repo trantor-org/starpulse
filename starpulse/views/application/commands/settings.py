@@ -82,9 +82,10 @@ def _kept(store: DisplaySettings) -> tuple[Prefs, Theme, BoardKeeps]:
     )
 
 
-def opens_on(store: DisplaySettings | None) -> str:
-    """The view a bare address of the page opens, as Admin keeps it."""
-    return (_kept(store)[0] if store is not None else Prefs()).opensOn
+def display_choices(store: DisplaySettings | None) -> dict[str, Any]:
+    """The `prefs`, `theme` and `board` of `GET /api/v1/admin`: the display choices the page's first draw is drawn by."""
+    prefs, theme, board = _kept(store) if store is not None else (Prefs(), Theme(), BoardKeeps())
+    return {"prefs": prefs.model_dump(), "theme": theme.model_dump(), "board": board.model_dump()}
 
 
 def _pauses(runtime: Runtime | Remote) -> dict[str, str]:

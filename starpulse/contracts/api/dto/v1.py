@@ -21,9 +21,11 @@ from starpulse.contracts.api.dto.harnesses import (
     HarnessTier,
     HarnessTierRequest,
 )
+from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.report import ReadyComponent
 from starpulse.contracts.api.dto.requests import HarnessesRequest
 from starpulse.contracts.api.dto.snapshot import Roles
+from starpulse.contracts.api.dto.task import Frozen
 from starpulse.contracts.api.dto.task_graph import SchedulerChange
 from starpulse.contracts.refusals import ApiError
 
@@ -267,6 +269,12 @@ class SessionV1(_Api):
     taskId: UUID | None = None
     state: str
     lastTurnOn: AwareDatetime | None = None
+    settledOn: AwareDatetime | None = None
+    endedOn: AwareDatetime | None = None
+    lastHeardOn: AwareDatetime | None = None
+    account: str | None = None
+    terminal: str | None = Field(None, description="The terminal adapter and its handle; null in a harness's own app.")
+    abilities: list[Literal["launch", "stop", "freeze", "watch", "push"]] = []
 
 
 class SessionsV1(_Api):
@@ -300,3 +308,56 @@ class SchedulerReadV1(_Api):
 
     position: int
     status: SchedulerChangeV1
+
+
+class StarMapRequestV1(_Request):
+    """The query of `GET /api/v1/starMap`."""
+
+    shape: float = Field(gt=0, allow_inf_nan=False, description="The canvas's width over its height.")
+
+
+class StarMapTaskV1(_Api):
+    """What the Star Map's first draw shows of an open task."""
+
+    key: str
+    state: str
+    model: str | None
+    createdOn: AwareDatetime
+    enteredOn: AwareDatetime
+    frozen: Frozen | None
+
+
+class StarMapArchivedTaskV1(_Api):
+    """What the Star Map's first draw shows of a task archived in the last 24 hours."""
+
+    key: str
+    state: str
+    model: str | None
+    createdOn: AwareDatetime
+    completedOn: AwareDatetime | None
+    archivedOn: AwareDatetime
+
+
+class StarMapRowV1(_Api):
+    """An open task's row on one machine, none with a trail."""
+
+    machine: str
+    key: str = Field(description="The task's key, or the run's own id where there is no task.")
+    taskId: UUID | None
+    state: str
+    steps: int
+    activeOn: AwareDatetime
+
+
+class StarMapV1(_Api):
+    """What the Star Map's first draw shows and nothing else."""
+
+    position: int = Field(description="The stream position all of it was read at.")
+    taskPrefix: str
+    roles: Roles
+    tasks: list[StarMapTaskV1]
+    archivedTasks: list[StarMapArchivedTaskV1]
+    rows: list[StarMapRowV1]
+    machines: list[MachineRecord] = Field(
+        description="Every machine's definition: the Board's with the layouts nearest `shape`, any other's with none."
+    )

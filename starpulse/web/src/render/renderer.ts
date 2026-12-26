@@ -59,7 +59,7 @@ import {
 } from "../features/level/trace";
 import { boardTies, type Ties } from "./dagTies";
 import { lastRunText, pivotTip, tieTip } from "./dagTieTips";
-import type { Machine, Snapshot, Writer } from "../api";
+import type { Machine, RawTask, Snapshot, Writer } from "../api";
 import { esc, machinesLine, taskPanel } from "./panels";
 import { fetchRows } from "../features/kanban/taskViewModel";
 import { ADMIN_DEFAULTS, type AdminPrefs } from "../features/admin/adminPrefs";
@@ -170,6 +170,9 @@ export function renderer(
     fit: View = view;
   // the task whose path a click pinned, kept by id so each frame finds it again in the rebuilt scene
   let pin: Subject | null = null;
+  // a task clicked while no read had named it, as the map's first draw holds them: its panel opens with the sky that does,
+  // unless a step back or another level leaves it behind
+  let unopened: Hover | null = null;
   // what a navigator search result under the pointer stands for, lit while the pointer is off the canvas
   let spotted: Target | null = null;
   let hover: Hover | null = null,
@@ -325,6 +328,7 @@ export function renderer(
     keep("fv.path", path);
     replace = true; // the dots of one level stand where the next puts them, none gliding over from the last one's places
     pin = null;
+    unopened = null;
     panel.classList.remove("open");
     setHover(null);
     anim = null;
@@ -349,6 +353,7 @@ export function renderer(
   }
   // step out one thing at a time: the open panel, any zoom, then up a level
   const back = (fx?: number, fy?: number) => {
+    unopened = null;
     const step = backStep({ panel: panel.classList.contains("open"), zoomed: !zoomedOut(), depth: path.length });
     if (step === "panel") closePanel();
     else if (step === "zoom") flyToFit();
@@ -458,6 +463,12 @@ export function renderer(
     // the Kanban's read asks for no layout: drawn, it would empty the map until the Star Map's own read is back
     if (S?.layout.length && !latest.layout.length) return publish();
     S = latest;
+    const clicked = unopened && named(unopened);
+    if (clicked) {
+      unopened = null;
+      askTrace(clicked);
+      show(clicked);
+    }
     paintTable(); // a move the pinned task's run holds reaches its table
     // an opened task's whole trail, read for the hover or click, lands in a later snapshot than its panel; a hovered one's card redraws with the scene
     if (trailPanel) redrawTrail(trailPanel);
@@ -660,7 +671,7 @@ export function renderer(
     const at = placeTip({ x: mx, y: my }, tipSize, { width: innerWidth, height: innerHeight });
     tip.style.left = `${at.left}px`;
     tip.style.top = `${at.top}px`;
-    tip.style.opacity = tipWaiting ? "0" : "1";
+    tip.style.opacity = tipWaiting || (h.kind === "task" && !h.o.title) ? "0" : "1";
   }
   // ---- the back-trace: the path a hovered or pinned task took through this level's machine ----
   const goalOf = (m?: Machine) => m?.states.find((x) => x.final)?.name ?? "its end";
@@ -770,6 +781,7 @@ export function renderer(
   };
   /** Close the panel if one is open; whether one was. */
   function closePanel() {
+    unopened = null;
     pin = null;
     trailPanel = null;
     if (!panel.classList.contains("open")) return false;
@@ -790,6 +802,15 @@ export function renderer(
     const table = panel.querySelector(".steps");
     if (table) table.innerHTML = stepRows(o);
   }
+  /** `h` with its task's name, labels and links as the sky now holds them; null while a task's `h` has no name. */
+  function named(h: Hover): Hover | null {
+    if ((h.kind !== "task" && h.kind !== "mtask") || h.o.title) return h;
+    const id = h.kind === "mtask" ? (h.o.task ?? h.o.id) : h.o.id;
+    const held = S!.board.agents.find((a) => a.id === id) ?? S!.settled[id];
+    if (!held?.title) return null;
+    const { title, labels, dependencies, prs } = held as RawTask;
+    return { ...h, o: { ...h.o, title, labels, dependencies, prs } } as Hover;
+  }
   /** Each click's turn: rows that land after another click opened the panel on something else is dropped. */
   let detailTurn = 0;
   /** A clicked task's machine rows, read for the click: the machines line takes every machine it holds from them. */
@@ -805,11 +826,21 @@ export function renderer(
     if (!h || !sky) return void closePanel();
     askTrace(h);
     pin = null;
-    trailPanel = h.kind === "mtask" ? h.o : null;
+    unopened = null;
+    trailPanel = null;
     if (h.kind === "galaxy") {
       const to = opens(sky.tree, path, h.o.id);
       return to ? push(to, fx, fy) : void closePanel();
     }
+    const found = named(h);
+    if (found) return show(found);
+    closePanel();
+    unopened = h;
+  }
+  /** Opens the panel of the task `h` names and pins its path. */
+  function show(h: Hover) {
+    const sky = S!;
+    trailPanel = h.kind === "mtask" ? h.o : null;
     pin = subjectOf(h);
     if (h.kind === "task") {
       panel.innerHTML = taskPanel(h.o, sky, stateName);

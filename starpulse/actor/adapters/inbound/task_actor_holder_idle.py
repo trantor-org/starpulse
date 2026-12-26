@@ -291,7 +291,7 @@ class HolderIdleMixin:
         holder's question, or a landed-elsewhere or reasoned close, none yet answered by a move or a comment. A nudge park would
         drop it: Needs attention waits on none."""
         agent = self._feed.task(name, lean=True)
-        return agent is not None and getattr(self._request(agent), "kind", "") in ("ask", "landed", "close")
+        return agent is not None and getattr(self._request(agent), "kind", "") in ("ask", "close")
 
     def _request(self: TaskActor, agent: dict[str, Any]) -> LaneRequest | None:
         """The request the task's History holds for the actor to carry out, None when it holds none or cannot be read."""

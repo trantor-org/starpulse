@@ -9,6 +9,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
+from starpulse.contracts.stamps import iso
 from starpulse.event_log import session_tasks
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.events import STREAM
@@ -43,15 +44,20 @@ class SessionStates:
 
     def _row(self, bound: Any, now: float) -> dict[str, Any]:
         harness, state, at = self._harnesses[bound.harness], "unknown", None
-        if found := harness.last_activity(bound.session, now):
-            state = found["state"] if harness.entrypoint(bound.session) else "ended"
+        if found := harness.last_activity(bound.runs, now):
+            state = found["state"] if harness.entrypoint(bound.runs) else "ended"
             at = found["last_turn_at"]
         return {
             "session": bound.session,
+            "runs": bound.runs,
             "harness": bound.harness,
             "task": {"uuid": bound.uuid, "key": bound.key},
             "state": state,
             "lastTurnAt": at,
+            "settledOn": bound.settled_on and iso(bound.settled_on),
+            "endedOn": bound.ended_on and iso(bound.ended_on),
+            "account": bound.account,
+            "terminal": bound.terminal,
         }
 
 
@@ -88,7 +94,7 @@ class SessionChanges:
         if not (task := event.task or (named and self._states.task_of(named))):
             return
         for row in self._states.rows(task):
-            if row["session"] == named:
+            if named in (row["session"], row["runs"]):
                 row["state"] = _SAID.get(event.event, row["state"])
             key = (row["harness"], row["session"])
             if self._sent.get(key) != row["state"]:

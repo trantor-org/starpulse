@@ -8,7 +8,7 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Value};
 
-use crate::board::Stored;
+use crate::board::{self, Stored};
 use crate::create::state_of;
 use crate::guard::{Config, Rules, Task};
 use crate::loaded::{Cache, loaded};
@@ -82,15 +82,15 @@ pub(crate) fn entering(
     let text = |value: Option<String>| value.map_or(Sql::Null, Sql::Text);
     let (state, declared) = state_of(db, lane, status)?;
     let role = state_role(db, state.as_deref())?;
-    // a move into Done keeps the time the task was first done, and an archive from there stays complete
-    let completed: Option<String> = db.query_row(
-        "SELECT completed_on FROM tasks WHERE id = ?1",
+    // a move into an end keeps the time the task first ended; an archive sets none, and only one from Done keeps it
+    let (completed, left): (Option<String>, Option<String>) = db.query_row(
+        "SELECT completed_on, (SELECT role FROM machine_states s WHERE s.id = t.state_id) FROM tasks t WHERE id = ?1",
         [uuid],
-        |found| found.get(0),
+        |found| Ok((found.get(0)?, found.get(1)?)),
     )?;
     let completed = match role.as_deref() {
-        Some("done") => completed.or_else(|| Some(at.to_owned())),
-        Some("final") => completed,
+        Some("final") => completed.filter(|_| matches!(left.as_deref(), Some("done" | "final"))),
+        _ if ends(db, state.as_deref())? => completed.or_else(|| Some(at.to_owned())),
         _ => None,
     };
     let columns = vec![
@@ -116,6 +116,18 @@ pub(crate) fn state_role(db: &Connection, id: Option<&str>) -> rusqlite::Result<
         )
         .optional()?
         .flatten())
+}
+
+/// Whether the board machine marks the state of `id` as an end, final or resting.
+fn ends(db: &Connection, id: Option<&str>) -> rusqlite::Result<bool> {
+    db.query_row(
+        &format!(
+            "SELECT coalesce(?1 IN ({ENDS}), 0)",
+            ENDS = board::END_STATE_IDS
+        ),
+        [id],
+        |found| found.get(0),
+    )
 }
 
 /// Set `columns` on the row of the task `uuid`.

@@ -96,7 +96,7 @@ class OperatorAnswer(TypedDict):
 
 #: What lifts a stuck mark with no operator answer: a ready pull request, a wait or a finish that replaces it, or the
 #: holder at work.
-Lift = Literal["pull_request", "wait", "work"]
+Lift = Literal["pull_request", "wait", "work", "sign_off"]
 
 
 @with_config(ConfigDict(extra="forbid"))

@@ -88,8 +88,6 @@ def is_unsettled() -> bool:
 CATCHING: ContextVar[frozenset[str]] = ContextVar("catching", default=frozenset())
 #: The tasks whose start Sessions refused in the call running now, which a waiting start's check reads to keep that start.
 BLOCKED: ContextVar[set[str] | None] = ContextVar("blocked", default=None)
-#: The task whose session settle is deriving it: its answered ask closes a checked task with no pull request left.
-SETTLING: ContextVar[str] = ContextVar("settling", default="")
 #: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention: a
 #: silent holder gets one nudge, whatever it has left, and a lost one one resume.
 _ONE_TRY = 1

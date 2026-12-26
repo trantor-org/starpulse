@@ -355,6 +355,16 @@ fn check(states: &[State]) -> Result<(), Refused> {
 }
 
 impl Machine {
+    /// Whether the machine marks `state` as an end: final, or one it names in `rests`.
+    #[must_use]
+    pub fn ends(&self, state: &str) -> bool {
+        self.rests.iter().any(|rest| rest == state)
+            || self
+                .states
+                .iter()
+                .any(|each| each.id == state && each.terminal)
+    }
+
     /// Check and compile the machine `text` declares.
     ///
     /// # Errors

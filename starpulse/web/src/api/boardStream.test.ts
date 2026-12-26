@@ -209,6 +209,7 @@ const milestoneOf = (t: { milestone?: { key: string } | string | null }) =>
 /** What a list or detail read at `url` answers over the same tasks; undefined for any other URL. */
 function listed(url: string, { tasks, board }: typeof READ): Response | undefined {
   const [path, query = ""] = url.split("?");
+  if (path === "/api/v1/starMap") return starMap({ tasks, board } as typeof READ);
   if (path === "/api/v1/board") return Response.json({ taskPrefix: board.taskPrefix, roles: board.roles, views: {} });
   const { done: doneState, final: finalState } = board.roles as { done?: string; final?: string };
   const ended = (t: { state: string }) => t.state === doneState || t.state === finalState;
@@ -293,6 +294,44 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   return undefined;
 }
 
+/** The Star Map's first read over the same tasks: no name, label, dependency or pull request. */
+function starMap(read: typeof READ): Response {
+  const { tasks, board } = read;
+  const machines = board.machines.map((machine) => ({
+    name: machine.name,
+    states: machine.states.map(({ name: label, ...s }) => ({ ...s, label })),
+    transitions: [],
+    children: [],
+    parents: [],
+    geometry: machine.name === "board" ? { levels: [], review: null } : undefined,
+    ...(machine as { record?: object }).record,
+  }));
+  const rows = (tasks.machineTasks ?? []) as { machine: string; id: string; state: string; steps: number }[];
+  return Response.json({
+    position: tasks.position,
+    taskPrefix: board.taskPrefix,
+    roles: board.roles,
+    tasks: tasks.items.map((t) => ({
+      key: t.id,
+      state: t.state,
+      model: t.model,
+      createdOn: t.created,
+      enteredOn: t.entered,
+      frozen: null,
+    })),
+    archivedTasks: (tasks.settled as { id: string; at: number; created?: number }[]).map(({ id, at, created }) => ({
+      key: id,
+      state: "done",
+      model: "p",
+      createdOn: created ?? null,
+      completedOn: at,
+      archivedOn: at,
+    })),
+    rows: rows.map((r) => ({ ...r, key: r.id, taskId: r.id, activeOn: 1 })),
+    machines,
+  });
+}
+
 /** A server's side of the page's requests: the reads answer at once, each subscription is a body the test pushes `next` frames into and that pings every PING_MS until `silent`. */
 function server(read: typeof READ = READ) {
   const seen: string[] = [];
@@ -313,6 +352,9 @@ function server(read: typeof READ = READ) {
     new Promise<Response>((_, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal?.reason)));
   const holds: (() => void)[] = [];
   const models: string[] = [];
+  /** The signal of each jobs read, in the order asked. */
+  const jobSignals: AbortSignal[] = [];
+  let mapped = false; // whether the next board read follows a Star Map's first read
   const operations: string[] = [];
   let rest = false; // whether the open tasks stream is GET /api/v1/stream, whose events each hold a health, a task or a session
   let combined: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -337,7 +379,10 @@ function server(read: typeof READ = READ) {
                 : undefined
               : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
     // the one request each view's read starts with
-    const model = url === "/api/v1/board";
+    const map = url.startsWith("/api/v1/starMap");
+    const model = map || (url === "/api/v1/board" && !mapped);
+    if (map || url === "/api/v1/board") mapped = map;
+    if (url === JOBS_READ) jobSignals.push(init!.signal!);
     if (model) models.push(url);
     seen.push(field ?? (url === "/graphql" || model ? "read" : url));
     if (events) rest = true;
@@ -415,6 +460,7 @@ function server(read: typeof READ = READ) {
     seen,
     operations,
     models,
+    jobSignals,
     push,
     end,
     gone,
@@ -612,7 +658,7 @@ describe("openStream", () => {
   const headRead = (search: string, read = READ) => {
     const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
     const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = Object.assign(
-      { location: { search }, __boot: { opensOn: "star-map" } },
+      { location: { search }, __boot: { prefs: { opensOn: "star-map" } } },
       { addEventListener: () => {} },
     );
     new Function("window", "fetch", head)(win, (url: string) =>
@@ -622,8 +668,8 @@ describe("openStream", () => {
   };
 
   it.each([
-    ["takes the head's reads of the view it opens", "?view=star-map", 0],
-    ["asks for its own reads when the head read another view", "?view=kanban", 1],
+    ["takes the head's first read of the view it opens", "?view=star-map", 0],
+    ["asks for its own first read when the head read another view", "?view=kanban", 1],
   ])("on the Star Map, %s", async (_, search, reads) => {
     const s = server();
     const skies: Snapshot[] = [];
@@ -638,49 +684,10 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
 
-    // a head read under another spelling of the rows URL would be read a second time
-    const asked = ["read", OPEN].map((url) => s.seen.filter((q) => q === url).length);
-    expect([asked, lanes(skies.at(-1)!)]).toEqual([[reads, reads], ["TASK-1:ready"]]);
-    stream.close();
-    vi.unstubAllGlobals();
-  });
-
-  it("takes the jobs read index.html's head started for the Star Map's first snapshot, and asks for no second", async () => {
-    const s = server();
-    const skies: Snapshot[] = [];
-    vi.stubGlobal("__earlyRead", {
-      name: "star-map",
-      jobs: Promise.resolve(
-        Response.json({
-          ...JOBS,
-          total: 1,
-          items: [
-            {
-              name: "nightly",
-              status: "succeeded",
-              runId: "r",
-              startedAt: "",
-              finishedAt: "",
-              schedule: [],
-              rerun: null,
-              startUrl: "",
-              steps: [],
-            },
-          ],
-        }),
-      ),
-    });
-    const stream = openStream(
-      { snapshot: (sky) => void skies.push(sky), live: () => {} },
-      s.post,
-      undefined,
-      "star-map",
-    );
-    await vi.advanceTimersByTimeAsync(0);
-    s.push("health", HEALTH);
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect([s.seen.filter((q) => q === JOBS_READ).length, lanes(skies.at(-1)!)]).toEqual([0, ["TASK-1:ready"]]);
+    expect([s.models.filter((url) => url.startsWith("/api/v1/starMap")).length, lanes(skies.at(-1)!)]).toEqual([
+      reads,
+      ["TASK-1:ready"],
+    ]);
     stream.close();
     vi.unstubAllGlobals();
   });
@@ -689,10 +696,9 @@ describe("openStream", () => {
     const s = server();
     const skies: Snapshot[] = [];
     const tied = [{ name: "temporal/weekly", status: "succeeded", finishedAt: "2026-10-01T00:00:00Z" }];
-    vi.stubGlobal("__earlyRead", { name: "star-map", jobs: Promise.resolve(Response.json({ ...JOBS, tied })) });
     const stream = openStream(
       { snapshot: (sky) => void skies.push(sky), live: () => {} },
-      s.post,
+      (url, init) => (url === JOBS_READ ? Promise.resolve(Response.json({ ...JOBS, tied })) : s.post(url, init)),
       undefined,
       "star-map",
     );
@@ -723,15 +729,17 @@ describe("openStream", () => {
     stream.close();
   });
 
-  it("asks for the jobs while the tasks read is still unanswered, when the view draws them", async () => {
+  it("asks for the jobs once the map is drawn, while the lists behind it are still unanswered", async () => {
     const s = server();
-    s.control.hold = true;
-    const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post, undefined, "star-map");
+    const stream = openStream(
+      { snapshot: () => {}, live: () => {} },
+      (url, init) => (url === "/api/v1/board" ? new Promise<Response>(() => {}) : s.post(url, init)),
+      undefined,
+      "star-map",
+    );
     await vi.advanceTimersByTimeAsync(0);
 
     expect(s.seen).toEqual(expect.arrayContaining(["read", JOBS_READ]));
-    s.control.hold = false;
-    s.release();
     stream.close();
   });
 
@@ -1152,7 +1160,8 @@ describe("openStream", () => {
 
     stream.view("star-map");
     await settle();
-    expect(s.models).toEqual(["/api/v1/board", "/api/v1/board"]);
+    // the Kanban's read starts with the board, the Star Map's with its own first read
+    expect(s.models).toEqual(["/api/v1/board", expect.stringMatching(/^\/api\/v1\/starMap\?shape=/)]);
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:ready"]);
     stream.close();
   });
@@ -1897,7 +1906,8 @@ describe("openStream", () => {
       s.control.hold = false;
       s.release();
       await settle();
-      expect([links, skies.length]).toEqual([["live", "stale", "live"], before + 1]);
+      // the new connection's two: its first read over the names held, then the Board behind it
+      expect([links, skies.length]).toEqual([["live", "stale", "live"], before + 2]);
       stream.close();
     });
 
@@ -1940,10 +1950,12 @@ describe("openStream", () => {
       await settle();
       s.push("health", HEALTH);
       await settle();
-      expect([s.reads(), skies.length]).toEqual([1, 0]);
+      // the map is drawn, and the Board behind it waits on the jobs
+      expect([s.reads(), skies.map((k) => k.jobsRead)]).toEqual([1, [false]]);
+      const jobsTimer = () => timeouts.find((t) => t.signal === s.jobSignals.at(-1));
 
       s.control.hangJobs = false;
-      timeouts[1]?.abort(new DOMException("timed out", "TimeoutError"));
+      jobsTimer()!.abort(new DOMException("timed out", "TimeoutError"));
       await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
 
       expect([s.reads(), lanes(skies.at(-1)!)]).toEqual([1, ["TASK-1:ready"]]);
@@ -1969,9 +1981,10 @@ describe("openStream", () => {
       await settle();
       s.push("health", HEALTH);
       await settle();
-      timeouts[1]?.abort(new DOMException("timed out", "TimeoutError"));
+      const jobsTimer = () => timeouts.find((t) => t.signal === s.jobSignals.at(-1))!;
+      jobsTimer().abort(new DOMException("timed out", "TimeoutError"));
       await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
-      timeouts[2]?.abort(new DOMException("timed out", "TimeoutError"));
+      jobsTimer().abort(new DOMException("timed out", "TimeoutError"));
       await vi.advanceTimersByTimeAsync(GRACE_MS);
 
       expect([s.reads(), links.at(-1)]).toEqual([2, "retrying"]);
@@ -1979,15 +1992,135 @@ describe("openStream", () => {
     });
   });
 
+  describe("the Star Map's first draw", () => {
+    const names = (sky: Snapshot) => sky.flows.find((f) => f.name === "board")!.agents.map((a) => a.title);
+
+    it("sends no task list, machine list, machine rows or job list read before it", async () => {
+      const s = server();
+      const sent: string[] = [],
+        before: string[][] = [];
+      const stream = openStream(
+        { snapshot: () => void before.push([...sent]), live: () => {} },
+        (url, init) => (sent.push(url), s.post(url, init)),
+      );
+      await settle();
+
+      expect(before[0]).toEqual(["/api/v1/health", expect.stringMatching(/^\/api\/v1\/starMap\?shape=/)]);
+      expect(sent).toEqual(expect.arrayContaining(["/api/v1/tasks?pageSize=250", JOBS_READ]));
+      stream.close();
+    });
+
+    it("draws with no name, then names every task once the reads behind it answer", async () => {
+      const { skies, stream } = await open();
+
+      expect(skies.map(names)).toEqual([[""], ["TASK-1"]]);
+      stream.close();
+    });
+
+    it("draws the finished tasks in the order the lists then hold them, not newest archived first", async () => {
+      const settled = ["TASK-2", "TASK-3"].map((id) => ({
+        id,
+        state: "done",
+        at: Date.now() / 1000 - 60,
+        created: 100,
+      }));
+      const read = { ...FINISHING, tasks: { ...READ.tasks, settled: settled as never } };
+      const s = server(read);
+      const skies: Snapshot[] = [];
+      const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, async (url, init) => {
+        const answer = await s.post(url, init);
+        if (!url.startsWith("/api/v1/starMap")) return answer;
+        const map = await answer.json();
+        return Response.json({ ...map, archivedTasks: map.archivedTasks.toReversed() });
+      });
+      await settle();
+
+      expect(skies.map((sky) => Object.keys(sky.settled))).toEqual([
+        ["TASK-2", "TASK-3"],
+        ["TASK-2", "TASK-3"],
+      ]);
+      // the map counts what was created today, finished or not, from the first draw on
+      expect(skies.map((sky) => Object.values(sky.settled).map((task) => task.created))).toEqual([
+        [100, 100],
+        [100, 100],
+      ]);
+      stream.close();
+    });
+
+    it("reads the map again on a reconnect and shows what changed, its names held, ahead of the lists", async () => {
+      const read = structuredClone(READ);
+      const s = server(read);
+      const skies: Snapshot[] = [];
+      let lists = true;
+      const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, (url, init) =>
+        !lists && url === "/api/v1/board" ? new Promise<Response>(() => {}) : s.post(url, init),
+      );
+      await settle();
+      s.push("health", health());
+      await settle();
+      // the next connection's lists never answer: what it shows comes from its first read alone
+      [lists, s.control.hold] = [false, true];
+      read.tasks.items = [task("TASK-1", "done"), task("TASK-2", "ready")];
+      s.end("jobs");
+      await settle();
+      s.push("health", health());
+      await settle();
+      s.control.hold = false;
+      s.release();
+      await settle();
+
+      const sky = skies.at(-1)!;
+      expect(s.models.filter((url) => url.startsWith("/api/v1/starMap")).length).toBeGreaterThan(1);
+      expect([lanes(sky), names(sky)]).toEqual([
+        ["TASK-1:done", "TASK-2:ready"],
+        ["TASK-1", ""],
+      ]);
+      stream.close();
+    });
+
+    it("reads the trail a reconnect's first map asks for, before that connection can read one", async () => {
+      const s = server();
+      let ask = false;
+      const stream: ReturnType<typeof openStream> = openStream(
+        {
+          snapshot: () => {
+            if (!ask) return;
+            ask = false;
+            stream.wantTrace("TASK-1", "board");
+          },
+          live: () => {},
+        },
+        s.post,
+      );
+      await settle();
+      s.push("health", health());
+      await settle();
+      // the server says it is ready before the map answers, so the map's own snapshot is handed over
+      [ask, s.control.hold] = [true, true];
+      s.end("jobs");
+      await settle();
+      s.push("health", health());
+      await settle();
+      s.control.hold = false;
+      s.release();
+      await settle();
+
+      expect(ask).toBe(false);
+      expect(s.seen.filter((q) => q === traceOf("board"))).toHaveLength(1);
+      stream.close();
+    });
+  });
+
   describe("its health", () => {
     it("hands the first Board over flagged reading, and again without the flag once the server's board is ready", async () => {
       const { s, skies, stream } = await open();
-      expect(skies.map((k) => k.reading)).toEqual([true]);
+      // the map's own read, then the Board behind it, neither yet known to be whole
+      expect(skies.map((k) => k.reading)).toEqual([true, true]);
 
       s.push("health", health());
       await settle();
 
-      expect(skies.map((k) => k.reading)).toEqual([true, false]);
+      expect(skies.map((k) => k.reading)).toEqual([true, true, false]);
       stream.close();
     });
 

@@ -158,7 +158,7 @@ class ReadMethods:
             row["archived_on"] is not None and not (settled_done and self._roles.has("done", row["state_key"]))
         ):
             return None
-        ready = bool(self._read_model.ready(row["state_key"], self._roles.done, task_id))
+        ready = bool(self._read_model.ready(row["state_key"], task_id))
         moves = self._read_model_moves(row)
         task = summary_agent(row, ready, moves if lean else self._guarded(task_id, moves), self._default_profiles)
         if task["state"] != self._roles.working or not task["assignee"]:
@@ -263,13 +263,13 @@ class ReadMethods:
         return row is not None and not row["archived"]
 
     def finished(self, ids: Collection[str]) -> list[str]:
-        """The ids among `ids` a dependency no longer waits on, in their order: each task archived or Done of any age,
+        """The ids among `ids` a dependency no longer waits on, in their order: each task archived or ended however long ago,
         read under the id a rename gave it, in any case, in one read; an id the Board does not hold still waits."""
         current = {
             task_id: self._aliases.get(task_id) or self._aliases.get(task_id.upper(), task_id) for task_id in ids
         }
         named = {name for key in current.values() for name in (key, key.upper(), key.lower())}
-        done = {task_id.upper() for task_id in self._read_model.finished(named, self._roles.done)}
+        done = {task_id.upper() for task_id in self._read_model.finished(named)}
         return [task_id for task_id, key in current.items() if key.upper() in done]
 
     def done_with_source(self, source: str) -> list[str]:

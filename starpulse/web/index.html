@@ -24,8 +24,8 @@
   };
   window.addEventListener("error", function (e) { if (e.target && e.target.tagName === "SCRIPT") reload(); }, true);
   window.addEventListener("starpulse:view-failed", reload);
-  // The Board's first reads, asked for now so they run while the bundle loads: the Kanban's or the Star Map's list reads. The server writes the Admin's
-  // "Opens on" over the comment above as it sends the page (views/adapters/inbound/asgi_app.py). The view is the Star
+  // The Board's first reads, asked for now so they run while the bundle loads: the Kanban's or the Star Map's list reads. The server writes Admin's display
+  // choices over the comment above as it sends the page (views/adapters/inbound/asgi_app.py). The view is the Star
   // Map when the address, else "Opens on", picks it at a desktop width, and the Kanban otherwise, as src/boot.ts chooses (viewOf, retired and
   // shownView in src/shared/nav.ts). src/api/pageStream.ts's first connection of that view takes the answers over instead of asking again, and reads
   // the change cursor from them. A page no server filled, as the development server's, asks for nothing here.
@@ -35,7 +35,7 @@
     var where = window.location, named = new URLSearchParams(where.search).get("view");
     var retired = (where.pathname !== "/" && !/\.html$/.test(where.pathname)) || where.hash !== "";
     var phone = !!(window.matchMedia && window.matchMedia("(max-width: 900px)").matches);
-    var chosen = named !== null ? named : retired ? "star-map" : boot.opensOn;
+    var chosen = named !== null ? named : retired ? "star-map" : boot.prefs.opensOn;
     var name = !phone && chosen !== "kanban" && chosen !== "clusters" && chosen !== "jobs" && chosen !== "dags" && chosen !== "admin" ? "star-map" : "kanban";
     // Each body is parsed as it ends, while the bundle loads, so the stream finds data and not bytes: the answer is the Response's ok and its parsed body.
     var parsed = function (resp) {
@@ -74,16 +74,12 @@
     // the reads that name no task or milestone
     var board = "/api/v1/board", machines = "/api/v1/machines?view=FULL&pageSize=25";
     var done = every + "&filter=" + encodeURIComponent('completedOn >= "' + since + '"');
+    // The Star Map's first draw waits on one read: what it shows, for a canvas this shape (`starMapUrl` in
+    // src/api/starReads.ts, the 250px the navigator's `--nav`). Everything else is read once the map is drawn.
     var reads = name === "kanban"
       ? [board, milestones, tasks, done, machines]
-      : [board, every, done, every + "&filter=" + encodeURIComponent('archivedOn >= "' + since + '"'), "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue", machines, milestones];
+      : [(window.__earlyRead.map = "/api/v1/starMap?shape=" + ((window.innerWidth - 250) / window.innerHeight).toFixed(3))];
     reads.forEach(function (url) { early(url); });
-    if (name !== "kanban") {
-      // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.
-      // the limit a jobs read of the page has (READ_TIMEOUT_MS in src/api/jobReads.ts), the read of JOBS_URL there, so one that never answers fails and is asked again
-      window.__earlyRead.jobs = fetch("/api/v1/jobs?pageSize=250", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);
-      window.__earlyRead.jobs.catch(function () {});
-    }
   }
   // A task the address names: its Detail and comments are asked for now as well, so its modal does not wait for the bundle, the snapshot or the page's other
   // fetches. src/boot.ts takes the answer over. Each is given up at a Detail read's limit (DETAIL_TIMEOUT_MS in

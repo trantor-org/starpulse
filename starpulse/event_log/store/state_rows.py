@@ -14,7 +14,7 @@ from sqlalchemy import Connection, delete, insert, select, update
 from starpulse.event_log.held import forget
 from starpulse.event_log.held import held as held_read
 from starpulse.event_log.machine_refs import declare, machine_id
-from starpulse.event_log.store.tables import machine_active, machine_states, machine_versions, machines
+from starpulse.event_log.store.tables import TASK_MACHINE, machine_active, machine_states, machine_versions, machines
 from starpulse.machine_engine.model.state_roles import spoken
 lazy from starpulse.contracts.store_rows import MachineStateRow
 lazy from starpulse.machine_engine.model.compiled import MachineDefinitionError, declared_role
@@ -32,6 +32,21 @@ MACHINES = (
     f' (SELECT "machine_id", "machine_version_id" FROM "{machine_active.name}" ORDER BY "machine_id")),'
     f' (SELECT group_concat("id" || "key" || "label" || coalesce("role", \'\')) FROM'
     f' (SELECT "id", "key", "label", "role" FROM "{machine_states.name}" ORDER BY "id"))'
+)
+
+
+#: The ids of the Board states that end a Task: each one the active version marks final or names in `rests`, whatever
+#: its role. A state no active version declares ends none. The Board crate's `END_STATE_IDS` is the same statement.
+_ACTIVE_BOARD = (
+    f'FROM "{machines.name}" AS m JOIN "{machine_active.name}" AS a ON a."machine_id" = m."id"'
+    f' JOIN "{machine_versions.name}" AS v ON v."id" = a."machine_version_id",'
+)
+_STATE_OF_BOARD = f'JOIN "{machine_states.name}" AS s ON s."machine_id" = m."id" AND s."key"'
+END_STATE_IDS = (
+    f'SELECT s."id" {_ACTIVE_BOARD} json_each(v."document", \'$.rests\') AS r {_STATE_OF_BOARD} = r."value"'
+    f" WHERE m.\"name\" = '{TASK_MACHINE}'"
+    f' UNION ALL SELECT s."id" {_ACTIVE_BOARD} json_each(v."document", \'$.states\') AS j {_STATE_OF_BOARD} = j."key"'
+    f" WHERE m.\"name\" = '{TASK_MACHINE}' AND json_extract(j.\"value\", '$.final')"
 )
 
 
@@ -167,14 +182,15 @@ def spelled_names(states: Mapping[str, Any]) -> dict[str, str]:
 
 
 class StateTable(NamedTuple):
-    """One machine's states as the fold reads them: the id of each key, the role of each id, and the key each name (a
-    label, an alias or a key, in any case) names."""
+    """One machine's states as the fold reads them: the id of each key, the role of each id, the key each name (a label,
+    an alias or a key, in any case) names, and the ids of the states marked as an end."""
 
     ids: Mapping[str, str]
     roles: Mapping[str, str | None]
     names: Mapping[str, str]
     keys: Mapping[str, str]
     labels: Mapping[str, str] = {}
+    ends: frozenset[str] = frozenset()
 
 
 class StateIndex:
@@ -224,6 +240,10 @@ class StateIndex:
         """The role the state of `state_id` declares, or None."""
         return self._held().roles.get(state_id or "")
 
+    def ends(self, state_id: str | None) -> bool:
+        """Whether the machine marks the state of `state_id` as an end, final or resting."""
+        return state_id in self._held().ends
+
     def final_label(self) -> str | None:
         """The label of the machine's final state, which an archived Task holds; None when it declares none."""
         table = self._held()
@@ -248,7 +268,11 @@ def _table(db: Connection, machine: str) -> StateTable:
     for row in rows:  # a state no version declares is still named by the key and label it was kept with
         names.setdefault(row.key.casefold(), row.key)
         names.setdefault(row.label.casefold(), row.key)
-    return StateTable(ids, {row.id: row.role for row in rows}, names, {row.id: row.key for row in rows}, labels)
+    rests = (document or {}).get("rests", ())
+    ends = frozenset(  # `END_STATE_IDS` off the document already loaded, so a fold adds no statement
+        ids[key] for key, body in declared.items() if key in ids and (key in rests or (body or {}).get("final"))
+    )
+    return StateTable(ids, {row.id: row.role for row in rows}, names, {row.id: row.key for row in rows}, labels, ends)
 
 
 def state_index(db: Connection, machine: str) -> StateIndex:

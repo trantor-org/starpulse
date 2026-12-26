@@ -375,6 +375,8 @@ export function kanbanReads(ask: Ask) {
   return {
     first,
     load,
+    /** Holds a machine's record read elsewhere. */
+    hold,
     machines,
     /** A listed Task as the page's card, its key remembered for the changes that name it by UUID. */
     cardOf,

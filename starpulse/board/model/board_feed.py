@@ -235,6 +235,10 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         """The machines the page draws, the Board's as `board`."""
         return self._drawn
 
+    def open_map_rows(self, drawn: Collection[str]) -> bytes:
+        """`ReadModel.open_map_rows` of the machines `drawn`."""
+        return self._read_model.open_map_rows(drawn, self._roles.done or "")
+
     def rows_page(
         self, drawn: Sequence[str], only: str | None, after: tuple[str, str], size: int, *, open_only: bool
     ) -> tuple[bytes, int, tuple[str, str] | None]:

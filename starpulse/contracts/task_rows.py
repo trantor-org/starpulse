@@ -5,6 +5,8 @@ fails when a table or a response DTO differs from its model. A field with a clos
 and a `<column> IN (<values>)` CHECK in the table, built from the same values.
 """
 
+from typing import Literal
+
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.harness import Harness, SessionId
@@ -96,6 +98,12 @@ class SessionTaskRow(_Row):
     model: str | None
     effort: str | None
     reason: str | None
+    state: Literal["working", "settled", "stopped", "ended"]
+    settled_on: AwareDatetime | None
+    ended_on: AwareDatetime | None
+    account: str | None
+    terminal: str | None
+    harness_ids: list[str] | None
 
 
 class SpendRow(_Row):

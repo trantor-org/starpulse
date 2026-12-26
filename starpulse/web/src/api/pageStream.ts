@@ -34,7 +34,7 @@ import { setTaskPrefix } from "./taskPrefix";
 import { followEvents, type Ended, type Post } from "./subscribe";
 import { peekBootRead } from "../shared/bootRead";
 import { deriveTies } from "./ties";
-import { progressRead, runTotals, starRead, wholeRows, type Rounds } from "./starReads";
+import { progressRead, runTotals, starRead, wholeRows, type Rounds, starMapRead, starMapUrl } from "./starReads";
 import { foldTaskChange } from "./taskChange";
 import { taskWrites } from "./taskWrites";
 import { phaseLinks } from "../render/levels";
@@ -442,6 +442,29 @@ function foldJobs(held: Held, model: JobsModel): boolean {
   return true;
 }
 
+/** `map`, the Star Map's first read, over what `held` knows that it leaves out: each Task's name, labels and links, and the jobs and layouts. */
+function overlaid(held: Held, map: Held): Held {
+  const cards = new Map(
+    [...map.cards].map(([id, card]): [string, RawTask] => {
+      const was = held.cards.get(id);
+      if (!was) return [id, card];
+      const { state, created, entered, frozen, model } = card;
+      return [id, { ...was, state, created, entered, frozen, model }];
+    }),
+  );
+  const settled = Object.fromEntries(
+    Object.entries(map.settled).map(([id, s]) => [
+      id,
+      { ...s, title: held.settled[id]?.title || held.cards.get(id)?.title || "" },
+    ]),
+  );
+  // a page that was on the Kanban holds no layout yet: the map's read brings the one it draws
+  const laid = held.layout.length
+    ? {}
+    : { layout: map.layout, review: map.review, machines: map.machines, roles: map.roles };
+  return { ...held, ...laid, cards, settled, others: map.others, archived: map.archived };
+}
+
 /** The snapshot the page draws from what is held, at `now`. */
 export function skyOf(held: Held, reading: boolean, now: number): Snapshot {
   rephase(held);
@@ -487,8 +510,8 @@ export function skyOf(held: Held, reading: boolean, now: number): Snapshot {
 }
 
 type Early = Promise<Pick<Response, "ok" | "json">>;
-/** The reads index.html's head started while the bundle loaded: the name of the view it chose, that view's list reads by URL, and for the Star Map the jobs read and the instant its finished Tasks are read from. The first connection takes them once, and every later one asks for itself. */
-type EarlyRead = { name: string; since?: string; jobs?: Early; urls?: Record<string, Early> };
+/** The reads index.html's head started while the bundle loaded: the name of the view it chose, the instant finished Tasks are read from, that view's reads by URL and for the Star Map the URL of its first. The first connection takes them once, and every later one asks for itself. */
+type EarlyRead = { name: string; since?: string; map?: string; urls?: Record<string, Early> };
 /** The times of a head's answer are read as every later one's; a read the connection leaves unused may fail unheard. */
 const timed = (read: Early) => {
   const answer = read.then(epochResponse);
@@ -499,8 +522,7 @@ function takeEarlyRead(): EarlyRead | undefined {
   const w = globalThis as { __earlyRead?: EarlyRead };
   const early = w.__earlyRead;
   delete w.__earlyRead;
-  // the head adds a machine's read to `urls` as the machine list answers, so each is looked up when it is wanted
-  return early && { ...early, jobs: early.jobs && timed(early.jobs) };
+  return early;
 }
 
 /**
@@ -549,6 +571,8 @@ export function openStream(
   let countsWanted = false;
   /** Reads a task's trail on `machine` (none: every one) on the connection that is open, once; null until a connection holds the board. */
   let readTraceNow: ((task: string, machine?: string) => void) | null = null;
+  /** Trails asked for before the open connection could read one: a reconnect hands its first map over ahead of that. */
+  const tracesWanted: [task: string, machine: string][] = [];
   let skew = 0;
   /** What is open now: closed when the connection ends, whichever of its streams ended it. */
   let open: { close(): void } | null = null;
@@ -678,6 +702,7 @@ export function openStream(
     const health = watch({ health: onHealth, end });
     streams.push(health);
     readJobsNow = readProgressNow = readRowsNow = readSunsNow = readCountsNow = null;
+    readTraceNow = null;
     const name = view;
     const asked = { jobs: jobsWanted || name === "star-map" };
     let read: Read;
@@ -704,9 +729,13 @@ export function openStream(
       const resp = await Promise.race([asked, late]);
       return resp.ok ? ((await Promise.race([resp.json(), late])) as T) : undefined;
     };
+    const startJobs = () => {
+      const read = asked.jobs ? readJobs(post) : null;
+      read?.catch(() => {});
+      return read;
+    };
     try {
-      const jobsRead = asked.jobs ? readJobs(post, early?.jobs) : null;
-      jobsRead?.catch(() => {});
+      let jobsRead = name === "kanban" ? startJobs() : null;
       const ahead = early?.name === name ? early : undefined;
       // the first read shares its limit and takes the head's answers
       const ask: Ask = async <T>(url: string) => {
@@ -720,7 +749,16 @@ export function openStream(
         kanban = machines;
         const settings = peekBootRead();
         ({ read, later } = await kanban.first(since, settings && Promise.race([settings, late])));
-      } else read = await starRead(ask, machines, since);
+      } else {
+        const map = hold(await starMapRead(ask, ahead?.map ?? starMapUrl()), null);
+        if (over) return;
+        // the map draws from that one read; a server still reading its board answers part of it, so a drawn Board stays
+        if (!shown || !reading)
+          handlers.snapshot(skyOf(held ? overlaid(held, map) : map, true, Date.now() / 1000 + skew));
+        opened = true;
+        jobsRead = startJobs();
+        read = await starRead(ask, machines, since);
+      }
       opened = true;
       if (jobsRead) jobs = await jobsRead.catch(() => null);
     } catch {
@@ -954,6 +992,7 @@ export function openStream(
     readRowsNow?.();
     readSunsNow?.();
     if (countsWanted) void readCountsNow?.();
+    for (const want of tracesWanted.splice(0)) readTraceNow(...want);
   }
 
   void connect();
@@ -980,7 +1019,8 @@ export function openStream(
       void readCountsNow?.();
     },
     wantTrace(task, machine) {
-      readTraceNow?.(task, machine);
+      if (readTraceNow) readTraceNow(task, machine);
+      else tracesWanted.push([task, machine]);
     },
     close: halt,
     /** Read `next` from now on: an open connection ends and reads it at once, the Board it drew held until the new read is handed over. */

@@ -19,6 +19,7 @@
   `X-StarPulse-Writer` header names; an agent's DELETE of one not Done asks the task actor and answers 202.
 - `GET /api/v1/tasks/{id}/record`: the `FULL` view, rows, moves, spend, milestone and linked docs at once, as a task's
   open draws.
+- `GET /api/v1/starMap?shape=<width over height>`: what the Star Map's first draw shows, in one answer.
 - `GET /api/v1/stream?from=<position>`: the health, each Task change past `from` and, with `sessions=true`, each session,
   on one connection.
 - `GET /api/v1/spend` (`pageSize`, `pageToken`, `filter`): a page of what completed tasks spent, a row per task, model
@@ -58,6 +59,7 @@ from starpulse.contracts.api.dto.v1 import (
     SchedulerReadV1,
     SessionListRequestV1,
     SessionsV1,
+    StarMapRequestV1,
 )
 from starpulse.contracts.api.dto.v1_records import AlertOwnerTaskListRequestV1
 from starpulse.contracts.api.dto.v1_tasks import (
@@ -83,7 +85,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
 from starpulse.contracts.filters import Term, holds, parse_filter
 from starpulse.contracts.writer import HEADER as WRITER_HEADER
 from starpulse.event_log import link_events
-from starpulse.views.adapters.inbound.api import alert_owners, board, page_stream, scheduler, sessions
+from starpulse.views.adapters.inbound.api import alert_owners, board, page_stream, scheduler, sessions, star_map
 from starpulse.views.adapters.inbound.api.answering import answers, client, on_worker, query, seams
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
@@ -422,6 +424,7 @@ def _named(row: dict[str, Any]) -> dict[str, Any]:
         "taskId": task["uuid"] if task else None,
         "state": row["state"],
         "lastTurnOn": row["lastTurnAt"],
+        **{name: row[name] for name in ("settledOn", "endedOn", "account", "terminal")},
     }
 
 
@@ -692,6 +695,12 @@ def routes(api: Api) -> list[ApiRoute]:
             alert_owners.listed,
             frozenset(AlertOwnerTaskListRequestV1.model_fields),
             op=Op("The open tasks that answer an alert, a row per alert and task", BODIES["v1_alert_owner_tasks"]),
+        ),
+        ReadRoute(
+            "/v1/starMap",
+            star_map.read,
+            frozenset(StarMapRequestV1.model_fields),
+            op=Op("What the Star Map's first draw shows", BODIES["v1_star_map"], required=("shape",)),
         ),
         ReadRoute("/v1/board", board_read, op=Op("The board's task prefix, state roles and views", BODIES["v1_board"])),
         ReadRoute("/v1/doctor", board.doctor, op=Op("The contract report", BODIES["doctor"])),

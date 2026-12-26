@@ -1004,10 +1004,13 @@ pub(crate) fn depend(db: &dyn Store, uuid: &str, target: &str, n: i64) -> rusqli
 /// Restate `met` on the dependency rows of the task `uuid` and on those of the tasks waiting on it.
 pub fn mark_done(db: &dyn Store, uuid: &str) -> rusqlite::Result<()> {
     db.execute(
-        "UPDATE task_waits SET met = NOT met WHERE depends_on_task_id IS NOT NULL \
-         AND (task_id = ?1 OR depends_on_task_id = ?1) AND met IS NOT \
-         (SELECT t.archived_on IS NOT NULL OR EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id \
-         AND s.role = 'done') FROM tasks t WHERE t.id = task_waits.depends_on_task_id)",
+        &format!(
+            "UPDATE task_waits SET met = NOT met WHERE depends_on_task_id IS NOT NULL \
+             AND (task_id = ?1 OR depends_on_task_id = ?1) AND met IS NOT \
+             (SELECT t.archived_on IS NOT NULL OR coalesce(t.state_id IN ({ENDS}), 0) \
+             FROM tasks t WHERE t.id = task_waits.depends_on_task_id)",
+            ENDS = board::END_STATE_IDS
+        ),
         bound![uuid],
     )?;
     Ok(())

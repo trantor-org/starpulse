@@ -45,7 +45,6 @@ from starpulse.pulls.adapters.outbound.card_prs import restate_all, restater, sa
 from starpulse.pulls.adapters.outbound.log_ingest import LogIngest
 from starpulse.pulls.adapters.outbound.pull_links import PullLinks
 from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coalesced
-from starpulse.pulls.adapters.outbound.unfinished import pushed_work, submodule_paths
 from starpulse.pulls.model.pins import LiveBuild, running_commit
 from starpulse.runtime import buckets
 from starpulse.runtime.capacity import follow_room, session_capacity
@@ -133,7 +132,6 @@ def _forge() -> GitHubForge | None:
     return GitHubForge(
         connect(token, caller="policy_forge"),
         lambda repo: connect(installation_token(as_app, repo), caller="policy_merge"),
-        reads=connect_client(lambda: token, caller="policy_forge"),
     )
 
 
@@ -447,8 +445,6 @@ def start_delivery(
             latest_sha=lambda subject: last_event_sha(log.engine, subject),
             read=board.read,
             memories=feed.actor_memories,
-            unfinished=pushed_work(_forge(), config.board_repo, config.branches),
-            submodules=(lambda: submodule_paths(config.gitmodules)) if config.gitmodules else None,
             idle=IN_PROCESS,
             resume=resume,
             end=harness.end_with(config.bridge.end),

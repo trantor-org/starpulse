@@ -66,13 +66,10 @@ function jobsModel(read: JobsV1): JobsModel {
   return { rows, ...jobsDerived(rows), domains: read.domains, cues: read.cues, pools: read.pools, error: read.error };
 }
 
-/** Every job with its stream position; null when the server refuses the read. `ahead` is a read already asked for, as index.html's head may have. */
-export async function readJobs(
-  get: Post = apiFetch,
-  ahead?: Promise<Pick<Response, "ok" | "json">>,
-): Promise<JobsRead | null> {
+/** Every job with its stream position; null when the server refuses the read. */
+export async function readJobs(get: Post = apiFetch): Promise<JobsRead | null> {
   const ask = (url: string) => get(url, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
-  let resp = await (ahead ?? ask(JOBS_URL));
+  let resp = await ask(JOBS_URL);
   if (!resp.ok) return null;
   const read = (await resp.json()) as JobsV1;
   const jobs = [...read.jobs];

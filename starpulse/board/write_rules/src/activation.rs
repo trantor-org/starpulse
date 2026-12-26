@@ -198,14 +198,15 @@ impl ActivateMachine {
         db.execute(
             "UPDATE tasks SET state_id = (SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
              WHERE m.name = ?2 AND s.\"key\" = ?3), \
-             completed_on = CASE ?4 WHEN 'done' THEN coalesce(completed_on, ?5) WHEN 'final' THEN completed_on END, \
+             completed_on = CASE WHEN ?4 IS 'final' THEN completed_on WHEN ?6 THEN coalesce(completed_on, ?5) END, \
              seed = iif(?4 IS 'done', 'null', seed) WHERE id = ?1",
             bound![
                 task.uuid.as_str(),
                 BOARD,
                 to,
                 role.map(str::to_owned),
-                at
+                at,
+                machine.ends(to)
             ],
         )?;
         mark_done(db, &task.uuid)?;

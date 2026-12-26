@@ -25,6 +25,7 @@ from starpulse.event_log.readmodel.queries import (
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
 from starpulse.event_log.readmodel.tables import criteria, machine_tasks, task_waits, tasks, wait_criteria
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
+from starpulse.event_log.store.state_rows import END_STATE_IDS
 from starpulse.event_log.tables import (
     SESSION_LINKED,
     Harness,
@@ -80,8 +81,9 @@ def _column(field: str, table: str = _T) -> str:
     return f'{table}."{tasks.c[field].name}"'
 
 
-#: Whether the Task has ended: archived, or in the done state. The `ended` filter and `finished` both read this.
-_ENDED = f"({_column('archived_on')} IS NOT NULL OR coalesce({_column('state_id')} = {_DONE}, 0))"
+#: Whether the Task has ended: archived, or in a state its machine marks as an end. The `ended` filter, `finished`
+#: and the dependency test read this.
+_ENDED = f"({_column('archived_on')} IS NOT NULL OR coalesce({_column('state_id')} IN ({END_STATE_IDS}), 0))"
 
 
 def _named(field: str) -> str:
@@ -113,11 +115,11 @@ def _q(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
-#: Whether the Task has no dependency outside the done lanes: each one is a Task some row holds (a foreign key), so one
-#: that is neither archived nor done blocks it.
+#: Whether the Task has no dependency still running: each one is a Task some row holds (a foreign key), so one that is
+#: neither archived nor ended blocks it.
 _UNBLOCKED = (
     f'NOT EXISTS (SELECT 1 FROM "{task_waits.name}" JOIN {_T} AS target ON target."id" = "{task_waits.name}"."depends_on_task_id" '
-    f'WHERE "{task_waits.name}"."task_id" = {_column("uuid")} AND target."archived_on" IS NULL AND (target."state_id" IS NOT {_DONE}))'
+    f'WHERE "{task_waits.name}"."task_id" = {_column("uuid")} AND target."archived_on" IS NULL AND NOT coalesce(target."state_id" IN ({END_STATE_IDS}), 0))'
 )
 #: The live Tasks: unarchived, and either outside the done lanes or changed at or after the bound `since`. The partial
 #: index `ix_tasks_live_set` on `(state_id, updated_on)` serves it.
@@ -129,8 +131,8 @@ _READY_ALL = f"{_READY} ORDER BY {_column('id')}"
 
 
 def ready(only: bool = False) -> str:
-    """The ids of unarchived Tasks in the bound `state` that are unblocked by the done lanes (`done_params`), in id order;
-    with `only`, just the bound `only` Task's id when it is one."""
+    """The ids of unarchived Tasks in the bound `state` whose dependencies have all ended, in id order; with `only`, just
+    the bound `only` Task's id when it is one."""
     return _READY_ONE if only else _READY_ALL
 
 
@@ -146,9 +148,9 @@ LINKED = (
 LINKS = f'SELECT "role", "ref", "requested_by", {epoch_sql('"at"')} AS "at" FROM "{task_links.name}" WHERE "task_id" = ? ORDER BY "at", "ref"'
 
 
-def finished(ids: Collection[str], done: str) -> tuple[str, dict[str, Any]]:
+def finished(ids: Collection[str]) -> tuple[str, dict[str, Any]]:
     """The ids among `ids` of Tasks that have ended, each one a primary-key seek: the SQL and its parameters."""
-    params: dict[str, Any] = done_params(done)
+    params: dict[str, Any] = {}
     return f"SELECT {_column('id')} FROM {_T} WHERE {_in_ids(ids, params)} AND {_ENDED}", params
 
 
@@ -253,6 +255,12 @@ _ROWS_PAGE = (
     "FROM ({placed}))"
 )
 OPEN_ROWS_PAGE = _ROWS_PAGE.replace("{placed}", _OPEN_PLACED)
+#: The open Tasks' rows as the Star Map's first read sends them, as the UTF-8 bytes of one JSON array. Binds
+#: `done_params`, `:drawn` and `:held`.
+OPEN_MAP_ROWS = (
+    "SELECT CAST(json_group_array(json_object('machine', machine, 'key', task, 'taskId', uuid, 'state', state, "
+    f"'steps', steps, 'activeOn', {iso_sql('active_on')}) ORDER BY machine, task) AS BLOB) FROM ({_OPEN_PLACED})"
+)
 #: Binds `:since`, the start of the live window.
 WINDOW_ROWS_PAGE = _ROWS_PAGE.replace("{placed}", _WINDOW_PLACED)
 
@@ -338,11 +346,11 @@ def _card_dependencies(shape: Shape) -> str:
 
 #: Whether the Task depends on any: most of a page do not, and each list built for none costs as much as a real one.
 _DEPENDS = f'EXISTS (SELECT 1 FROM "{task_waits.name}" WHERE "task_id" = {_column("uuid")} AND "depends_on_task_id" IS NOT NULL)'
-#: Those of its dependencies that no longer block it: each archived or done.
+#: Those of its dependencies that no longer block it: each archived or ended.
 _FINISHED = (
     f'SELECT json_group_array(target."key" ORDER BY d."n") FROM "{task_waits.name}" AS d '
     f'JOIN {_T} AS target ON target."id" = d."depends_on_task_id" WHERE d."task_id" = {_column("uuid")} '
-    f'AND (target."archived_on" IS NOT NULL OR target."state_id" IS {_DONE})'
+    f'AND (target."archived_on" IS NOT NULL OR coalesce(target."state_id" IN ({END_STATE_IDS}), 0))'
 )
 #: The columns of the fields a caller can edit; the lane, the holder, the freeze and what the board stamps are none. The
 #: task actor's memory is left out too: its own saves must not make a caller's read stale.
@@ -646,7 +654,8 @@ _HELD_IN = {
         f"({_column('assignee')} <> '' AND ({_column('assignee')} IN {{0}} OR {_column('uuid')} IN "
         f'(SELECT s."task_id" FROM "{session_tasks.name}" AS s WHERE s."harness" IN '
         f"({', '.join(_q(harness.value) for harness in Harness)}) "
-        'AND s."session" IN {0} AND NOT EXISTS '
+        'AND (s."session" IN {0} OR EXISTS (SELECT 1 FROM json_each(s."harness_ids") WHERE value IN {0})) '
+        "AND NOT EXISTS "
         f'(SELECT 1 FROM "{session_tasks.name}" AS n WHERE n."task_id" = s."task_id" '
         f"AND {SESSION_LINKED.format('n')} > {SESSION_LINKED.format('s')}))))"
     ),
@@ -705,6 +714,24 @@ def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) ->
     return (
         f"SELECT CAST(group_concat({card}, char(30)) AS BLOB), json_group_array({row}), {editable} "
         f"FROM {_T} WHERE {_column('id')} IN ({keys})",
+        params,
+    )
+
+
+def every(shape: Shape, selection: Selection) -> tuple[str, dict[str, Any]]:
+    """Every Task `selection` keeps, unpaged, as one row of two aggregates in the list's order: their cards of `shape`
+    joined as `page`'s are, and a JSON array of each one's kind, size and model, from which the feed draws its model.
+    It selects no cursor, ask or lane part, which a whole-list read draws none of. Returns the SQL and the parameters
+    it binds besides `since` and `done_params`."""
+    where, params = _selected(selection)
+    order = _column("id")
+    if selection.newest_first:
+        order = f"{_column('archived_on' if selection.by_archival else 'updated_on')} DESC, {order}"
+    card, _ = _card_row(shape)
+    profile = f"json_array({_column('kind')}, {_column('size')}, {_column('model')})"
+    return (
+        f"SELECT CAST(group_concat({card}, char(30) ORDER BY {order}) AS BLOB), json_group_array({profile} ORDER BY {order}) "
+        f"FROM {_T} WHERE {' AND '.join(where)}",
         params,
     )
 
