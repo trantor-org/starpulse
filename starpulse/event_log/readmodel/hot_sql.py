@@ -140,6 +140,12 @@ def ready(only: bool = False) -> str:
     return _READY_ONE if only else _READY_ALL
 
 
+def ready_among(ids: Collection[str]) -> tuple[str, dict[str, Any]]:
+    """The ids among `ids` of open Tasks whose dependencies have all ended, in any State: the SQL and its parameters."""
+    params: dict[str, Any] = {}
+    return f"SELECT {_column('id')} FROM {_T} WHERE {_in_ids(ids, params)} AND {_OPEN} AND {_UNBLOCKED}", params
+
+
 #: The stream position of the newest change, one seek on the `seq` index; null when no Task has one.
 POSITION = f"SELECT max({_column('seq')}) FROM {_T}"
 #: The task, role and reference of each link of the bound roles that the tasks of the bound UUIDs hold, oldest first,

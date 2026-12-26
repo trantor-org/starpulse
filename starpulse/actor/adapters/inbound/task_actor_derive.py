@@ -115,6 +115,7 @@ class DeriveMixin:
         """A digest of every fact a derivation of the task reads: its record, its dependencies' lanes and checked
         criteria, the state of each pull request it cites, and whether its deadline has passed."""
         name = agent["id"]
+        self._feed.hold_rows(agent["dependencies"])
         dependencies = []
         for dependency in agent["dependencies"]:
             other = self._feed.task(dependency, lean=True)
@@ -153,28 +154,38 @@ class DeriveMixin:
         for each in events:
             lane = self._open.seen.get(each.task, ("",))[0]
             self.metrics.touches.labels(lane, each.cause if each.cause in _TOUCH_SOURCES else each.trigger.value).inc()
-        with self._feed.pinned_rows(names):  # one read of every row the pass starts on
-            return {name for name in names if not self._waiting_unchanged(name) and self._derive(name, observed)}
+        with self._feed.pinned_rows(names):  # one read of every row the pass starts on, and one of their dependencies
+            self._feed.hold_rows([*names, *(each for name in names for each in self._open.seen.get(name, ("", ()))[1])])
+            moved = set()
+            for name in names:
+                unchanged, digest = self._waiting_unchanged(name)
+                if not unchanged and self._derive(name, observed, digest):
+                    moved.add(name)
+            return moved
 
-    def _waiting_unchanged(self: TaskActor, name: str) -> bool:
+    def _waiting_unchanged(self: TaskActor, name: str) -> tuple[bool, str]:
         """Whether a Waiting task's facts digest to what it was last derived on, so touching it again has nothing to
-        derive; its deadline is armed again, as a derivation would."""
+        derive; its deadline is armed again, as a derivation would. With it the digest read, empty when none was."""
         if self._open.seen.get(name, ("",))[0] != self._feed.roles.waiting:
-            return False
+            return False, ""
+        self._feed.repin()  # a write earlier in the pass may have ended a dependency
         agent = self._feed.task(name, lean=True)
-        if agent is None or self._derived.get(name) != self._digest(agent):
-            return False
+        digest = "" if agent is None else self._digest(agent)
+        if agent is None or self._derived.get(name) != digest:
+            return False, digest
         self._arm(name, agent)
-        return True
+        return True, digest
 
     @staticmethod
     def _webhooks(names: Iterable[str], cause: str) -> list[TaskTouched]:
         return [TaskTouched(name, Trigger.ON_WEBHOOK, cause) for name in names]
 
-    def _derive(self: TaskActor, name: str, observed: float) -> bool:
+    def _derive(self: TaskActor, name: str, observed: float, digest: str = "") -> bool:
         """Derive the task's lane, time the derivation, and note the facts it settled on. Say whether
-        it moved the task to another lane."""
-        self._feed.repin()
+        it moved the task to another lane. `digest` is the facts' digest the caller just read, taken again only when
+        something changed since."""
+        if self._feed.repin():
+            digest = ""
         agent = self._feed.task(name, lean=True)
         if agent is None:
             return self._reopen_completed(name, observed)
@@ -193,9 +204,10 @@ class DeriveMixin:
         if self._meet_criteria(agent):
             self._feed.repin()
             agent = self._feed.task(name, lean=True) or agent
+            digest = ""
         passing = PASS.set(this := Pass())  # from here the pass reads the task's record once
         try:
-            digest = self._digest(agent)
+            digest = digest or self._digest(agent)
             if (fault := self._memory.of(name).get("fault")) and fault[0] != agent["state"]:
                 self._memory.keep(
                     name, fault=None

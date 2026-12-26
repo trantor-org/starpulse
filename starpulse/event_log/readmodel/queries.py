@@ -5,6 +5,7 @@ predicate the partial indexes carry, so the cost of a read follows the live boar
 Tasks also leaves out each one whose state its machine marks as an end (`is_open`).
 """
 
+import json
 from collections.abc import Collection
 from typing import Any
 
@@ -276,6 +277,16 @@ def held_done(done: str) -> Select[Any]:
 def done_with_source(source: str, done: str) -> Select[Any]:
     """The ids of the Tasks in a done lane, archived or not, filed under `source`, in id order."""
     return select(tasks.c.id).where(tasks.c.source == source, _in_done(done)).order_by(tasks.c.id)
+
+
+def filed_under(source_prefix: str, ids: Collection[str]) -> Select[Any]:
+    """The ids among `ids` of the Tasks filed under a source opening with `source_prefix`."""
+    named = func.json_each(json.dumps(list(ids))).table_valued("value")
+    return select(tasks.c.id).where(
+        tasks.c.id.in_(select(named.c.value)),
+        tasks.c.source >= source_prefix,
+        tasks.c.source < f"{source_prefix}\U0010ffff",
+    )
 
 
 def closed_referrers(source_prefix: str, refs: Collection[str], done: str) -> Select[Any, Any]:

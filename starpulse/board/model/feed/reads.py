@@ -3,10 +3,11 @@
 import hashlib
 import json
 import re
-from collections.abc import Callable, Collection, Generator, Iterator, Mapping
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine
@@ -20,6 +21,19 @@ from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.readmodel.read_model import ReadModel
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+
+
+@dataclass
+class _Held:
+    """What a thread's `pinned_rows` holds: the read model's position when it loaded them (None for `given_rows`), and
+    by task key each row, stub and set of links read, and whether `hold_rows` found the task ready or ended."""
+
+    position: int | None
+    rows: dict[str, Mapping[str, Any] | None] = field(default_factory=dict)
+    stubs: dict[str, Mapping[str, Any] | None] = field(default_factory=dict)
+    links: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+    ready: dict[str, bool] = field(default_factory=dict)
+    ended: dict[str, bool] = field(default_factory=dict)
 
 
 def _memory_digest(memory: Mapping[str, Any]) -> str:
@@ -37,6 +51,10 @@ class ReadMethods:
     _roles: Any  # the board's `StateRoles`, set by the feed
     zone: ZoneInfo
     _publish: Callable[[str, dict], None]
+
+    if TYPE_CHECKING:  # `ViewMethods` defines it
+
+        def _pull_links(self, rows: Sequence[Mapping[str, Any]]) -> dict[str, list[tuple[str, str]]]: ...
 
     def continuation(self, task_id: str) -> str:
         """The id a branch or resume gave the conversation holding the task; empty for none."""
@@ -66,11 +84,11 @@ class ReadMethods:
     def _row(self, key: str, *, lean: bool = False) -> Mapping[str, Any] | None:
         """The read model's row of `key`: within this thread's `pinned_rows`, the one it loaded first, a miss included.
         `lean`, for a caller that reads only the stub's fields, reads the stub where no row is held, and holds the stub apart."""
-        held = getattr(self._rows, "held", None)
-        rows = {} if held is None else held[1]
+        held: _Held | None = getattr(self._rows, "held", None)
+        rows = {} if held is None else held.rows
         if key in rows:
             return rows[key]
-        stubs = {} if held is None else held[2]
+        stubs = {} if held is None else held.stubs
         if lean:
             if key not in stubs:
                 stubs[key] = found = self._read_model.stub(key)
@@ -93,11 +111,30 @@ class ReadMethods:
             yield
             return
         with self._read_model.pinned():
-            self._rows.held = (self._read_model.position(), self._read_model.tasks(ids) if ids else {}, {}, {})
+            self._rows.held = _Held(self._read_model.position(), dict(self._read_model.tasks(ids)) if ids else {})
             try:
                 yield
             finally:
                 self._rows.held = None
+
+    def hold_rows(self, ids: Collection[str]) -> None:
+        """Within `pinned_rows`, read together what `task`, `is_open` and `finished` answer for each of `ids` not yet
+        held: its row, its links and whether it is ready and has ended. The reads are as many however many ids there
+        are; of an id that names no stored row only whether it has ended is held."""
+        held: _Held | None = getattr(self._rows, "held", None)
+        if held is None or held.position is None:  # a write's `given_rows` changes what these would answer
+            return
+        if not (wanted := [each for each in dict.fromkeys(ids) if each not in held.ended]):
+            return
+        if unread := [each for each in wanted if each not in held.rows]:
+            held.rows.update(self._read_model.tasks(unread))
+        rows = {each: row for each in wanted if (row := held.rows.get(each)) is not None}
+        links = self._pull_links(list(rows.values()))
+        held.links.update({each: links.get(str(row["id"]), []) for each, row in rows.items()})
+        ready = self._read_model.ready_among(rows)
+        held.ready.update({each: each in ready for each in rows})
+        ended = set(self.finished(wanted))
+        held.ended.update({each: each in ended for each in wanted})
 
     @contextmanager
     def given_rows(self, rows: Mapping[str, Mapping[str, Any]]) -> Generator[None]:
@@ -107,18 +144,21 @@ class ReadMethods:
         if getattr(self._rows, "held", None) is not None:
             yield
             return
-        self._rows.held = (None, dict(rows), {}, {})
+        self._rows.held = _Held(None, dict(rows))
         try:
             yield
         finally:
             self._rows.held = None
 
-    def repin(self) -> None:
-        """Within `pinned_rows`, forget the rows held when the read model has moved since they were loaded."""
-        if (held := getattr(self._rows, "held", None)) is not None and held[0] != (
+    def repin(self) -> bool:
+        """Within `pinned_rows`, forget the rows held when the read model has moved since they were loaded, and say
+        whether it forgot them."""
+        if (held := getattr(self._rows, "held", None)) is None or held.position == (
             position := self._read_model.position()
         ):
-            self._rows.held = (position, {}, {}, {})
+            return False
+        self._rows.held = _Held(position)
+        return True
 
     def _found(
         self, task_id: str, load: Callable[[str], Mapping[str, Any] | None] | None = None
@@ -161,12 +201,18 @@ class ReadMethods:
         ):
             return None
         row = {**row, "assignee": row["holder"]}
-        ready = bool(self._read_model.ready(row["state_key"], task_id))
+        held: _Held | None = getattr(self._rows, "held", None)
+        ready = None if held is None else held.ready.get(task_id)
+        if ready is None:
+            ready = bool(self._read_model.ready(row["state_key"], task_id))
+        links = None if held is None else held.links.get(task_id)
+        if links is None:
+            links = self._pull_links([row]).get(task_id, [])
         moves = self._read_model_moves(row)
         task = summary_task(row, ready, moves if lean else self._guarded(task_id, moves), self._default_profiles)
         if task["state"] != self._roles.meant("working") or not task["assignee"]:
             task["awaiting"] = None  # only a held working task awaits, whatever its memory still holds
-        detail = read_model_detail(row, self._roles.meant("attention"), self._pull_links([row]).get(task_id, ()))
+        detail = read_model_detail(row, self._roles.meant("attention"), links)
         task = task | detail | {"final_summary": row["final_summary"], "references": list(row["references"])}
         return task if lean else task | self._read_model_readable(row)
 
@@ -273,12 +319,21 @@ class ReadMethods:
     def finished(self, ids: Collection[str]) -> list[str]:
         """The ids among `ids` a dependency no longer waits on, in their order: each task archived or ended however long ago,
         read under the id a rename gave it, in any case, in one read; an id the Board does not hold still waits."""
+        held: _Held | None = getattr(self._rows, "held", None)
+        ended = {} if held is None else held.ended
         current = {
-            task_id: self._aliases.get(task_id) or self._aliases.get(task_id.upper(), task_id) for task_id in ids
+            task_id: self._aliases.get(task_id) or self._aliases.get(task_id.upper(), task_id)
+            for task_id in ids
+            if task_id not in ended
         }
         named = {name for key in current.values() for name in (key, key.upper(), key.lower())}
-        done = {task_id.upper() for task_id in self._read_model.finished(named)}
-        return [task_id for task_id, key in current.items() if key.upper() in done]
+        done = {task_id.upper() for task_id in self._read_model.finished(named)} if named else set()
+        read = {task_id: key.upper() in done for task_id, key in current.items()}
+        return [task_id for task_id in dict.fromkeys(ids) if ended.get(task_id, read.get(task_id))]
+
+    def filed_under(self, source_prefix: str, ids: Collection[str]) -> set[str]:
+        """The ids among `ids` of Tasks filed under a source opening with `source_prefix`, in one read."""
+        return self._read_model.filed_under(source_prefix, ids)
 
     def done_with_source(self, source: str) -> list[str]:
         """The ids of the Done tasks filed under `source`, archived or not, in id order: where a failure's owner, done,
@@ -316,8 +371,8 @@ class ReadMethods:
         return [] if row is None else self._read_model.links(row["uuid"])
 
     def _links(self, task_id: str) -> list[tuple[str, str]]:
-        held = getattr(self._rows, "held", None)
-        read = {} if held is None else held[3]  # within `pinned_rows`, each task's links are read once
+        held: _Held | None = getattr(self._rows, "held", None)
+        read = {} if held is None else held.links  # within `pinned_rows`, each task's links are read once
         if task_id not in read:
             row = self._found(task_id, self._lean)[1]
             read[task_id] = [] if row is None else self._pull_links([row]).get(str(row["id"]), [])
@@ -351,7 +406,7 @@ class ReadMethods:
     def relinked(self, task_id: str) -> None:
         """Tell the feed a link of the task was written or removed, which moves no task row: the page gets the task again."""
         if (held := getattr(self._rows, "held", None)) is not None:
-            held[3].clear()
+            held.links.clear()
         self.redrawn(task_id)
         self._open_index.touch(task_id)
         for listener in self._relink_listeners:

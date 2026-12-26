@@ -119,7 +119,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._read_model = read_model
         #: The `scheduled_tasks` list this thread's `one_read` took, None outside one.
         self._pinned = threading.local()
-        #: The `(read model position, rows by key)` this thread's `pinned_rows` holds, None outside one.
+        #: What this thread's `pinned_rows` holds (`reads._Held`), None outside one.
         self._rows = threading.local()
         #: The read model's position the page's deltas have been published up to; the snapshot carries what came before.
         self._followed = read_model.position()
