@@ -46,7 +46,7 @@ def _board_text(config: Config, feed: Any, store: Any) -> str:
 
     ids = [card["id"] for card in cards]
     paths = store.lane_paths(ids)
-    ready_lane = config.scheduler.eligible_lane(Table(feed.machines["board"]).initial)
+    ready_lane = config.scheduler.eligible_lane(Table(feed.machines["board"]).initial, roles)
     return (
         alert_owner_exposition(cards, config.alert_owner_prefix, roles.done, now, roles.final, feed.closed_referrers)
         + board_flow.open_tasks_exposition(cards, roles, never_done)

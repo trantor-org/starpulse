@@ -229,7 +229,7 @@ def build(
         sessions=lambda: sessions_held(
             feed.scheduled_tasks(), feed.roles.working, feed.ended_in(HARNESS.name, feed.roles.working)
         ),
-        review=lambda: review_points(feed.scheduled_tasks(), policy.reviewed_lane(feed.roles.review)),
+        review=lambda: review_points(feed.scheduled_tasks(), policy.reviewed_lane(feed.roles)),
         on_crossing=crossed,
         clock=clock,
         remember=remember_sample,

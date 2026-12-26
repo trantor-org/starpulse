@@ -25,6 +25,7 @@ from starpulse.contracts.operator_ask import (
     StuckMark,
     render,
 )
+from starpulse.machine_engine.model.state_roles import StateRoles
 
 #: The question that ends the `## Needs attention` reason of a task the actor moves there on a pull request fact.
 ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
@@ -54,18 +55,6 @@ PHOENIX = timezone(timedelta(hours=-7), "MST")
 
 Agent = dict[str, Any]
 Held = tuple[Any, str | OperatorAsk | StuckMark] | None
-
-
-class Roles(Protocol):
-    """The lanes of the board's machine a fact names by role."""
-
-    ready: str
-    waiting: str
-    working: str
-    review: str
-    attention: str
-    done: str
-    final: str | None
 
 
 SESSION_ENDED = "SESSION_ENDED"
@@ -128,7 +117,7 @@ class TaskFacts(Protocol):
     """What a fact function reads and commands: the actor's adapter implements it over the live feed, store and probes."""
 
     @property
-    def roles(self) -> Roles: ...
+    def roles(self) -> StateRoles: ...
     @property
     def board_repo(self) -> str: ...
 

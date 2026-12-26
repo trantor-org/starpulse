@@ -52,7 +52,7 @@ def start_scheduler(
 
     harness = config.session_harness()
     initial = next(state["id"] for state in feed.machines["board"]["states"] if state.get("initial"))
-    lane = config.scheduler.eligible_lane(initial)
+    lane = config.scheduler.eligible_lane(initial, feed.roles)
 
     started: list[Runtime] = []
 
