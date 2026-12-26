@@ -19,7 +19,7 @@ import math
 import os
 import tomllib
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from ipaddress import IPv4Network, IPv6Network
 from itertools import combinations
 from pathlib import Path
@@ -586,7 +586,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         repos=_repos(file.repos),
         ci=tuple(file.ci.states) if file.ci is not None else (),
         scheduler=_scheduler(file.scheduler),
-        analytics=replace(_analytics(file.analytics), tools=frozenset(project.tools)),
+        analytics=_analytics(file.analytics),
         release=_release(file),
         task_actor="actor" in file.board,
         board_repo=file.board.get("actor", {}).get("repo"),

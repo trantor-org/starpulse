@@ -33,9 +33,8 @@ internal and can change in any release.
   `start_stored_adapters` (false serves a store without starting its stored adapters or binding their ports, for a copy of
   another server's store), the `[analytics]` table's `roots`, `injected_openings`, `operator_tools`, `claims`,
   `completion_skill`, `completion_call`, `command_runner`, `commands`, `eval_attribute`, `ladder`, `phases`, `default_repo`, the `[analytics.weights]` table, the optional `[analytics.labeller]` table's `url`, `model`, `instructions`,
-  `criteria` and `timeout` ([Config file](serving.md#config-file)), the `[project.tools.<name>]` tables' `description`,
-  `schema` and `argv`, which the MCP server serves as tools ([cli.md](cli.md)), `[project]`'s `always_load`, the names
-  of the tools it marks to load up front,
+  `criteria` and `timeout` ([Config file](serving.md#config-file)), `[project]`'s `always_load`, the names of the tools
+  the MCP server marks to load up front ([cli.md](cli.md)),
   and the machine YAML with its JSON Schema (`machine.schema.json`).
 - A machine state's optional `label` (the name a person reads, the id when absent) and `aliases` (names retired from the state that
   history still holds), which the `machine_lanes` board tool returns.

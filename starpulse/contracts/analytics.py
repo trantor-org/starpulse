@@ -29,8 +29,8 @@ tasks or skills:
   command matching the call.
 - `command_runner` and `commands`: what a tool call's seconds are labelled by (`starpulse_command_seconds`).
   A shell command is named by the program it runs, or for `command_runner`, the instance's command-line tool, by its
-  first operand; a `command_run` call is named by its `name`. A call of a tool `[project.tools]` declares is labelled by the tool's
-  name; any other call that ran no name in `commands` is labelled by its tool.
+  first operand; a `command_run` call is named by its `name`. A call that ran no name in `commands` is labelled by its
+  tool.
 
 More keys name the instance's vocabulary for reading its sessions and scoring its tasks:
 
@@ -121,9 +121,7 @@ class Analytics:
     """The shell command whose first operand names the command a tool call ran; none: no shell call names one."""
     commands: frozenset[str] = frozenset()
     """The command names a tool call's seconds are labelled by; any other call, and every call when none, is labelled by
-    its tool, an MCP tool by its server, unless it is one of `tools`."""
-    tools: frozenset[str] = frozenset()
-    """The tools `[project.tools]` declares, whose own calls are labelled by their name; no `[analytics]` key sets it."""
+    its tool, an MCP tool by its server."""
     labeller: Labeller | None = None
     """The endpoint that labels a human prompt's intent at ingest; none: no prompt carries a label."""
     eval_attribute: str = ""
