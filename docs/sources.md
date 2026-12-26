@@ -60,8 +60,8 @@ results it holds for the series:
   main request that held any.
 - `cost`: one row per task and skill of its model requests: the requests, a subagent's, the wasted ones, the seconds and
   the peak context.
-- `spend`: the running token totals of each Stay of a task and its compactions; the task detail's `spend` field
-  groups them by phase.
+- `spend`: the running token totals of each Stay of a task and its compactions; the `spend` field of
+  `GET /api/v1/tasks/{id}/record` groups them by phase.
 
 A turn is the signals that share a Claude Code `prompt.id`. A prompt is labelled `injected` when its opening
 matches an `injected_openings` prefix and `human` otherwise; with an `[analytics.labeller]` configured, a `human`
@@ -90,7 +90,7 @@ it was and whether to count it, and a third holds a command:
 
 ## Report each task's spend by phase
 
-The `spend` field of `GET /api/v1/tasks/{id}` (168 hours) is one row per phase of that task, drawn from the running
+The `spend` field of `GET /api/v1/tasks/{id}/record` (168 hours) is one row per phase of that task, drawn from the running
 token totals each of the task's Stays holds (a subagent's steps counted to its task, a session billed to a task from its
 first request, an uncaptured session left out); it is empty for a task with no spend in the window, and null on an instance
 that receives no telemetry, where `GET /api/v1/tasks/{id}/spend` answers 501. Its columns:

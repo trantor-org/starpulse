@@ -285,8 +285,8 @@ class EngineRoles(_Request):
 
 
 class PolicyDocument(_Request):
-    """What `PUT /api/v1/policies/{name}` takes: the whole policy. Off, none of its bindings act; with a `requires` adapter not
-    enabled, they do not either."""
+    """A whole policy: `POST /api/v1/policies` creates one, and `PATCH /api/v1/policies/{name}` changes only the fields it
+    names. Off, none of its bindings act; with a `requires` adapter not enabled, they do not either."""
 
     name: Text
     on: StrictBool

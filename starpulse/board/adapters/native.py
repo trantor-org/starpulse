@@ -311,7 +311,7 @@ class NativeBoard:
     def __init__(self, settings: Mapping[str, Any], base: Path) -> None:
         if hooks := sorted(settings.keys() & _HOOK_KEYS):
             raise ValueError(
-                f"board: hook key(s) {', '.join(hooks)} run no command; bind the behavior in a policy (`PUT /api/v1/policies/<name>`)"
+                f"board: hook key(s) {', '.join(hooks)} run no command; bind the behavior in a policy (`POST /api/v1/policies` creates one, `PATCH /api/v1/policies/<name>` edits it)"
             )
         if unknown := sorted(settings.keys() - _SETTINGS):
             raise ValueError(f"board: unknown key(s) {', '.join(unknown)}; known: {', '.join(sorted(_SETTINGS))}")

@@ -478,7 +478,7 @@ def _board(table: dict[str, Any]) -> dict[str, Any]:
     if declared := [spelled for key, spelled in _RETIRED_POLICY.items() if key in board]:
         raise ConfigError(
             f"board: {', '.join(declared)} no longer read: board policy lives in the policy DB "
-            "(`PUT /api/v1/policies/<name>` writes it)"
+            "(`POST /api/v1/policies` creates one, `PATCH /api/v1/policies/<name>` edits it)"
         )
     return board
 
