@@ -2,7 +2,8 @@
 
 import hashlib
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
@@ -52,6 +53,17 @@ def read_in_pass(
         return held[1]
 
     return reading
+
+
+@contextmanager
+def one_pass() -> Generator[Pass]:
+    """Within the block this thread reads each task's record once (`read_in_pass`), so one read before the actor's lock
+    answers under it."""
+    token = PASS.set(this := Pass())
+    try:
+        yield this
+    finally:
+        PASS.reset(token)
 
 
 def forgetting(edit: Callable[..., Written]) -> Callable[..., Written]:

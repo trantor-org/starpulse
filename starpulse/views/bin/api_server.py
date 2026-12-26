@@ -331,7 +331,14 @@ def serve_page(
         return json.loads(app.fastapi.rendered().body)
 
     retell = partial(served_tools.retell, listen_port) if listen_port else lambda current: None
-    mcp = mcp_app(document, served, retell, partial(log.signal_version, BOARD_ACTIVATIONS), config.task_search_url)
+    mcp = mcp_app(
+        document,
+        served,
+        retell,
+        partial(log.signal_version, BOARD_ACTIVATIONS),
+        config.task_search_url,
+        lane_in=lambda task: feed.lane_of(task)[1],
+    )
     app = page_app(feed, snapshots, static, store, board, services, mcp=mcp)
     gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it
     if listen_port:

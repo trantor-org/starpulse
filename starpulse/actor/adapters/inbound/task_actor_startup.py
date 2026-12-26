@@ -9,7 +9,14 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
-from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _LEASE, _RESTARTED, _STOPPED, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import (
+    _AT_WORK,
+    _LEASE,
+    _RESTARTED,
+    _STOPPED,
+    logger,
+    one_pass,
+)
 from starpulse.actor.model import TaskTouched, Trigger
 from starpulse.actor.model.derivation import SESSION_SETTLED, SessionEvent
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, waiting
@@ -81,40 +88,34 @@ class StartupMixin:
         with self._lock:
             since = time.time()  # the rows just read hold every fact published before this
             memories = self._memories() if self._memories else {}
-            with self._memory.batched():  # the first boot keeps every task's memory in one write, not one per task
+            # one write for every task's memory, and each answered from `memories`: no record is read under this hold
+            with self._memory.batched(memories):
                 for agent in tasks:
                     self._index(agent, memories.get(agent["id"]))
-            self._read_pulls()
-            for agent in tasks:  # a turn open at the stop is open until a settle or an end is read
-                lanes = (self._feed.roles.working, self._feed.roles.attention)
-                ships = bool(agent.get("prs"))  # its holder's work holds its merge in any lane
-                mid = (agent["state"] in lanes or ships) and self._mid_turn(
-                    agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED})
-                )
-                self._memory.keep(agent["id"], turn_open=True if mid else None)
-                if ships and agent["state"] != self._feed.roles.working:
-                    self._read_missed_settle(agent["id"])
-            if (
-                self._idle is not None
-            ):  # a settle while down is replayed by `follow_holder_idle`; `confirm` spares a busy holder
-                with self._memory.batched():
+                self._read_pulls()
+                for agent in tasks:  # a turn open at the stop is open until a settle or an end is read
+                    lanes = (self._feed.roles.working, self._feed.roles.attention)
+                    ships = bool(agent.get("prs"))  # its holder's work holds its merge in any lane
+                    mid = (agent["state"] in lanes or ships) and self._mid_turn(
+                        agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED})
+                    )
+                    self._memory.keep(agent["id"], turn_open=True if mid else None)
+                    if ships and agent["state"] != self._feed.roles.working:
+                        self._read_missed_settle(agent["id"])
+                if (
+                    self._idle is not None
+                ):  # a settle while down is replayed by `follow_holder_idle`; `confirm` spares a busy holder
                     for agent in tasks:
                         if agent["state"] == self._feed.roles.working and (awaited := self._awaits(agent)):
                             self._memory.keep(agent["id"], awaited=awaited)
-                for agent in tasks:
-                    if agent["state"] != self._feed.roles.working:
-                        continue
-                    working = self._mid_turn(agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED}))
-                    self._memory.keep(agent["id"], at_work=True if working else None)
-                    self._settle_busy_hold(agent["id"])  # a busy hold, which only an event ends, settles again
-            for agent in tasks:
-                if agent["state"] in self._timed_lanes:
-                    self._rearm(agent["id"], memories.get(agent["id"]))
-                self._arm_phase(agent["id"], agent)  # its deadline is in memory, and no fact need come to derive it
-                self._arm_silence(agent["id"], agent)
-                self._owner_ready(agent)
-                if self._memory.has(agent["id"], "ending"):  # the stop lost the bound on its next conversation
-                    self._deadlines.arm(_LEASE + agent["id"], self._wall() + self._limits.attach_s)
+                    for agent in tasks:
+                        if agent["state"] != self._feed.roles.working:
+                            continue
+                        working = self._mid_turn(agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED}))
+                        self._memory.keep(agent["id"], at_work=True if working else None)
+                        self._settle_busy_hold(agent["id"])  # a busy hold, which only an event ends, settles again
+        for agent in tasks:
+            self._arm_open(agent)
         self.indexed.set()
         try:
             self.block_waiting([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.waiting])
@@ -177,6 +178,26 @@ class StartupMixin:
         finally:
             stop.unlisten(stopped)
             self._end_notices()
+
+    def _arm_open(self: TaskActor, row: dict[str, Any]) -> None:
+        """Arm one open task's timers and owner start in a hold of the lock of its own, its rows and record read before
+        it, so a merge webhook never waits on the start's reads."""
+        name = row["id"]
+        with one_pass(), self._feed.pinned_rows([name, *row["dependencies"]]):
+            self._feed.task(name, lean=True)
+            self._memory.of(name)
+            self._yield()
+            with self._lock:
+                self._feed.repin()  # a task moved while this waited is read again, else armed for the lane it left
+                if (agent := self._feed.task(name, lean=True)) is None:  # gone since the start read it
+                    return
+                if agent["state"] in self._timed_lanes:
+                    self._rearm(name, None)
+                self._arm_phase(name, agent)  # its deadline is in memory, and no fact need come to derive it
+                self._arm_silence(name, agent)
+                self._owner_ready(agent)
+                if self._memory.has(name, "ending"):  # the stop lost the bound on its next conversation
+                    self._deadlines.arm(_LEASE + name, self._wall() + self._limits.attach_s)
 
     @staticmethod
     def _follow_facts(log: EventLog, changes: queue.Queue, stop: StopEvent) -> None:

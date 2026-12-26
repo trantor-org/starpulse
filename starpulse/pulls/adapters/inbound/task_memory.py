@@ -128,14 +128,17 @@ class TaskMemory:
                             del self._pending[name]
 
     @contextmanager
-    def batched(self) -> Iterator[None]:
+    def batched(self, given: Mapping[str, Mapping[str, Any]] | None = None) -> Iterator[None]:
         """Hold each `keep` made in the block, one task's changes merged, and write the memory of each task the block left
         changed in one call when it ends, or at the next `flush` while deferring. A block run by one thread at a time, as
-        the actor's lock makes it; a board with no batch write writes each one by one, and a block inside one joins it."""
+        the actor's lock makes it; a board with no batch write writes each one by one, and a block inside one joins it.
+        `given`, the memories the caller read with `over`, answers for their records, so only for a block no flush can
+        land in."""
         if self._held is not None:
             yield
             return
-        self._held = {}
+        self._held = {name: dict(memory) for name, memory in (given or {}).items()}
+        self._before = dict(self._held)
         try:
             yield
         finally:

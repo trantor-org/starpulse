@@ -10,13 +10,12 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
     _FREEZE_ZONE,
     _STARTED,
     CATCHING,
-    PASS,
-    Pass,
     _lint_record,
     _view,
     is_unsettled,
     logger,
     note_unsettled,
+    one_pass,
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import FACTS
@@ -154,6 +153,9 @@ class DeriveMixin:
         for each in events:
             lane = self._open.seen.get(each.task, ("",))[0]
             self.metrics.touches.labels(lane, each.cause if each.cause in _TOUCH_SOURCES else each.trigger.value).inc()
+        # A derivation reads its dependencies' rows under the lock: it judges and writes the move on them in one hold,
+        # and `repin` would drop a row read before it once the read model moved. Read one at a time, they were 40% of the
+        # held samples of a record change's derivation (30 s Austin samples of the pulls worker).
         with self._feed.pinned_rows(names):  # one read of every row the pass starts on, and one of their dependencies
             self._feed.hold_rows([*names, *(each for name in names for each in self._open.seen.get(name, ("", ()))[1])])
             moved = set()
@@ -205,8 +207,7 @@ class DeriveMixin:
             self._feed.repin()
             agent = self._feed.task(name, lean=True) or agent
             digest = ""
-        passing = PASS.set(this := Pass())  # from here the pass reads the task's record once
-        try:
+        with one_pass() as this:  # from here the pass reads the task's record once
             digest = digest or self._digest(agent)
             if (fault := self._memory.of(name).get("fault")) and fault[0] != agent["state"]:
                 self._memory.keep(
@@ -234,8 +235,6 @@ class DeriveMixin:
             else:
                 self._derived[name] = digest
             return moved
-        finally:
-            PASS.reset(passing)
 
     def _reopen_completed(self: TaskActor, name: str, observed: float) -> bool:
         # a completed Done task is archived, so `feed.task` leaves it out: `held` alone reaches its move request
