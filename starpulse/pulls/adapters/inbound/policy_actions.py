@@ -28,7 +28,7 @@ from starpulse.board.model.markdown import ARCHIVED_PREFIX
 from starpulse.board.model.task_fields import FIELD_NAMES
 from starpulse.board.model.writes import TASK_ACTOR, Raced, Written, chain_depth, chained, locked
 from starpulse.contracts.pull_urls import pull_url
-from starpulse.event_log import events, moments, series
+from starpulse.event_log import events, moments, series, session_tasks
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.queries import PLAIN_KIND
@@ -37,7 +37,7 @@ from starpulse.event_log.store.action_runs import ActionRuns
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, kept
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.pulls.adapters.outbound.pulls import PullStore
-from starpulse.pulls.model.hooks import BOARD, edges_of, matches, task_hooks, transition
+from starpulse.pulls.model.hooks import BOARD, TEARDOWN, edges_of, matches, task_hooks, transition
 from starpulse.pulls.model.verdict import card
 from starpulse.pulls.ports.forge import Forge, ForgeState
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
@@ -49,12 +49,13 @@ from starpulse.sessions.workspace import (
     command_run,
 )
 
-__all__ = ["ACTIONS_METRIC", "MAX_CHAIN", "SKIPPED_METRIC", "Moment", "PolicyActions"]
+__all__ = ["ACTIONS_METRIC", "EARLY_ENDS_METRIC", "MAX_CHAIN", "SKIPPED_METRIC", "Moment", "PolicyActions"]
 
 logger = logging.getLogger(__name__)
 
 ACTIONS_METRIC = "starpulse_policy_actions_total"
 SKIPPED_METRIC = "starpulse_policy_actions_skipped_total"
+EARLY_ENDS_METRIC = "starpulse_ends_before_settle_total"
 #: How many policy actions may follow one another from a moment no policy action caused; a moment this deep acts on nothing.
 MAX_CHAIN = 3
 
@@ -165,6 +166,10 @@ class PolicyActions:
             ["policy", "binding"],
             registry=self.registry,
         )
+        self._early_ends = Counter(
+            EARLY_ENDS_METRIC, "Tasks that ended while a session of theirs was still working.", registry=self.registry
+        )
+        self._ends_seen: set[str] = set()  # by teardown key, so only an end's first moment can count it as early
 
     def run(
         self,
@@ -183,6 +188,32 @@ class PolicyActions:
         for index, hook in enumerate(raised):
             source = f"{entry.event_id}:{index}" if entry.stream == moments.STREAM else entry.event_id
             self._raise(source, hook, task, running, pull, starts, moves, depth)
+        self._tear_down(task, running, starts, moves)
+
+    def _tear_down(
+        self,
+        task: Mapping[str, Any],
+        running: _Running,
+        starts: Callable[[str, str, str], None],
+        moves: Callable[[str, str, str, str, bool], bool],
+    ) -> None:
+        """Raise `TEARDOWN` for a moment's task that has ended with no session working, or count its end as early. The
+        end and the settle each raise a moment, so the second one finds both; the run's key names the end, so each rule
+        acts once on it. An end is no step of a chain, so `MAX_CHAIN` never drops its teardown."""
+        # a move straight into the final state archives a task and stamps neither time, so its entry names that end
+        ended = task.get("completed_on") or task.get("archived_on") or (task.get("archived") and task.get("entered_on"))
+        if not ended or not (uuid := task.get("uuid")):
+            return
+        key = f"teardown:{uuid}:{ended}"
+        if not self._working(uuid):
+            self._raise(key, TEARDOWN, task, running, None, starts, moves, 0)
+        elif key not in self._ends_seen:  # a session that wakes on an end already seen is not early
+            self._early_ends.inc()
+        self._ends_seen.add(key)
+
+    def _working(self, uuid: str) -> bool:
+        """Whether a session of the task `uuid` has not settled."""
+        return any(each.state == "working" for each in session_tasks.listed(self._log.engine, uuid))
 
     def _policies_on(self) -> _Running:
         """The governing policies that are on, read from the store again only after a policy write: each moment of every
@@ -493,8 +524,12 @@ class PolicyActions:
                     host.pause(name, holder)
                 case "thaw":
                     host.resume(name)
-                case "stop":
-                    host.stop(name)
+                case "stop":  # by the stored link: each row of the task not ended
+                    if not (uuid := task.get("uuid")):
+                        return "the moment has no task"
+                    for each in session_tasks.listed(self._log.engine, uuid):
+                        if each.state != "ended":
+                            host.stop(each.runs)
                 case _:
                     verb = action.get("prompt") or "Start"
                     if holder and host.running(holder):
@@ -510,6 +545,8 @@ class PolicyActions:
             return "the moment has no task"
         if kind == "make_workspace":
             return self._workspaces.make(uuid, task["id"])
+        if self._working(uuid):
+            return f"a session of {task['id']} is working, so its workspace is kept"
         return self._workspaces.remove(uuid, task["id"], ended=bool(self._feed.finished([task["id"]])))
 
     def _command(self, command: Sequence[str], task: str) -> str | None:

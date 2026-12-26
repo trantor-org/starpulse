@@ -1,4 +1,4 @@
-"""The session host over a harness adapter: its inbox notifier, its freeze and the `[bridge]` command that ends one."""
+"""The session host over a harness adapter: its inbox notifier, its freeze and its stop."""
 
 from collections.abc import Callable, Mapping
 
@@ -8,8 +8,6 @@ from starpulse.sessions.ports.harness import ACTION_ABILITIES, SessionHarness
 from starpulse.sessions.ports.notify import Line, Notifier
 from starpulse.sessions.ports.session import SessionRefused
 
-#: A command that takes the task and the lane it entered and says whether it exited 0: `SessionHarness.end_with`.
-Command = Callable[[str, str], bool] | None
 _SUBJECT = "starpulse.policy.message"
 
 
@@ -22,11 +20,10 @@ class HarnessHost:
         registry: Registry,
         notifier: Notifier,
         *,
-        end: Command = None,
         others: Mapping[str, Callable[[str], str]] | None = None,
     ) -> None:
         self._harness, self._registry, self._notifier = harness, registry, notifier
-        self._end, self._others = end, others or {}
+        self._others = others or {}
 
     def running(self, session: str) -> bool:
         """Whether the session has a running process, or the harness confirms it live where it keeps none (Cursor)."""
@@ -53,8 +50,7 @@ class HarnessHost:
             except OSError as exc:
                 raise SessionRefused(f"the freeze failed: {exc}") from exc
             return
-        if other := next((name for name, local_id in self._others.items() if local_id(holder)), None):
-            raise SessionRefused(f"{holder} is a {other} session, which {self._harness.name} cannot freeze")
+        self._refuse_other_harness(holder, "freeze")
 
     def resume(self, task: str) -> None:
         self._needs("thaw")
@@ -63,12 +59,18 @@ class HarnessHost:
         except OSError as exc:
             raise SessionRefused(f"the thaw failed: {exc}") from exc
 
-    def stop(self, task: str) -> None:
+    def stop(self, session: str) -> None:
+        """A session with no running process has nothing to end, unless another harness runs it."""
         self._needs("stop")
-        if self._end is None:
-            raise SessionRefused("this host cannot stop a session: no [bridge] command is configured for it")
-        if not self._end(task, ""):
-            raise SessionRefused("the stop command failed")
+        if running := self._harness.running_session(self._harness.consumer_id(session) or session):
+            self._harness.stop(running)
+            return
+        self._refuse_other_harness(session, "stop")
+
+    def _refuse_other_harness(self, session: str, verb: str) -> None:
+        """Refuse to `verb` a session another harness runs."""
+        if other := next((name for name, local_id in self._others.items() if local_id(session)), None):
+            raise SessionRefused(f"{session} is a {other} session, which {self._harness.name} cannot {verb}")
 
     def _needs(self, action: str) -> None:
         if (ability := ACTION_ABILITIES[action]) not in self._harness.abilities:

@@ -6,11 +6,13 @@ from typing import Any
 from starpulse.contracts.task_events import TaskFields
 from starpulse.machine_engine.model.state_roles import StateRoles
 
-__all__ = ["BOARD", "Edges", "changes_raised", "edges_of", "matches", "task_hooks", "transition"]
+__all__ = ["BOARD", "TEARDOWN", "Edges", "changes_raised", "edges_of", "matches", "task_hooks", "transition"]
 
 BOARD = "board"
-#: The Task changes `task_hooks` raises from an Event that writes no field of that name.
-_RAISED = ("created", "archived", "assignee", "frozen", "failed_action", "comments")
+#: The Task changes raised with no field of that name: `task_hooks` raises each from its Event, `TEARDOWN` aside.
+_RAISED = ("created", "archived", "assignee", "frozen", "failed_action", "comments", "teardown")
+#: Raised once for each end of a task, when it has ended and no session of it is working, whichever comes second.
+TEARDOWN = {"point": "task_change", "field": "teardown", "value": True}
 #: The events of each edge of a machine, by (from, to).
 Edges = Mapping[tuple[str, str], Sequence[str]]
 #: A criterion Event's kind as the task field it changes.

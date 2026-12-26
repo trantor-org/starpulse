@@ -28,6 +28,6 @@ class SessionHost(Protocol):
         """Thaw what `pause` froze for `task`."""
         ...
 
-    def stop(self, task: str) -> None:
-        """End `task`'s session."""
+    def stop(self, session: str) -> None:
+        """End `session`'s process; one with none running has nothing to end."""
         ...

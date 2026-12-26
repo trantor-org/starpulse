@@ -40,6 +40,7 @@ __all__ = [
     "Move",
     "PipelineEvent",
     "Pool",
+    "PrunedTasks",
     "RecentRun",
     "Rerun",
     "RunEvent",
@@ -695,6 +696,12 @@ class TaskMoment(_Contract):
     version: int = Field(ge=1, description="The Event's version in its task's stream.")
 
 
+class PrunedTasks(_Contract):
+    """One batch of tasks the retention prune deleted; the `task:pruned` entry's fields. A run can write several."""
+
+    tasks: list[str] = Field(min_length=1, description="The ids of the deleted tasks.")
+
+
 class _Ref(_Contract):
     """What names a thing another system owns: its kind, the configured adapter instance, and an id the core never parses."""
 
@@ -804,6 +811,7 @@ CONTRACTS: dict[str, type[BaseModel]] = {
     "start-intents": StartIntent,
     "session-end-requests": SessionEndRequest,
     "task-moments": TaskMoment,
+    "pruned-tasks": PrunedTasks,
     "bridge-messages": BridgeMessage,
     "runs": Dag,
     "pools": Pool,
@@ -826,6 +834,7 @@ EVENT_STREAMS: dict[str, str] = {
     "task:intents": "start-intents",
     "task:session-ends": "session-end-requests",
     "task:moments": "task-moments",
+    "task:pruned": "pruned-tasks",
 }
 #: Each contract's JSON Schema, by the same names.
 SCHEMAS: dict[str, dict] = {name: model.model_json_schema() for name, model in CONTRACTS.items()}

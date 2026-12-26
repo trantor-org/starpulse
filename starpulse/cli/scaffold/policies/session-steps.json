@@ -1,7 +1,18 @@
 {
   "name": "session-steps",
   "on": true,
-  "bindings": [],
+  "bindings": [
+    {
+      "name": "stop-sessions-of-an-ended-task",
+      "hook": { "point": "task_change", "field": "teardown" },
+      "action": { "kind": "stop" }
+    },
+    {
+      "name": "remove-workspace-of-an-ended-task",
+      "hook": { "point": "task_change", "field": "teardown" },
+      "action": { "kind": "remove_workspace" }
+    }
+  ],
   "roles": {
     "ready": "ready",
     "working": "working",

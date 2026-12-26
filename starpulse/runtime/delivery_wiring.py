@@ -355,7 +355,7 @@ def _policy_session(
 
 
 def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) -> HarnessHost:
-    """The host a policy's session actions run on: the harness's inbox, its freeze and the `[bridge] end` command."""
+    """The host a policy's session actions run on: the harness's inbox, its freeze and its stop."""
     bridge = config.bridge
     return HarnessHost(
         harness,
@@ -365,7 +365,6 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) ->
             lambda session, lines: None,
             env_of=account_env(log.engine, harness.name, config.accounts),
         ),
-        end=harness.end_with(bridge.end),
         others=_other_ids(config, harness),
     )
 
