@@ -1,4 +1,4 @@
-"""`/api/doctor`: the contract report; `/api/health`: the readiness report."""
+"""`/api/v1/doctor`: the contract report; `/api/v1/health`: the readiness report."""
 
 from typing import Literal
 
@@ -23,7 +23,7 @@ class ContractReport(_Api):
 
 
 class ReadyComponent(_Api):
-    """One part of the server `/api/health` judges."""
+    """One part of the server `/api/v1/health` judges."""
 
     ready: bool
     detail: str

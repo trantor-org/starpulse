@@ -16,14 +16,14 @@ test.each(["POST", "PUT", "PATCH", "DELETE"])(
   "a %s with no body still says it is JSON, which the server requires of every write",
   async (method) => {
     const fetcher = stubbedFetch();
-    await apiFetch("/api/tasks/TASK-1/start", { method });
+    await apiFetch("/api/v1/tasks/TASK-1/start", { method });
     expect(sentType(fetcher)).toBe("application/json");
   },
 );
 
 test("a write's own content type is kept", async () => {
   const fetcher = stubbedFetch();
-  await apiFetch("/api/tasks", {
+  await apiFetch("/api/v1/tasks", {
     method: "POST",
     headers: { "content-type": "application/json; charset=utf-8" },
     body: "{}",
@@ -33,18 +33,18 @@ test("a write's own content type is kept", async () => {
 
 test("a read is sent with no content type", async () => {
   const fetcher = stubbedFetch();
-  await apiFetch("/api/harnesses");
+  await apiFetch("/api/v1/harnesses");
   expect(sentType(fetcher)).toBeNull();
 });
 
 test.each([undefined, "GET", "POST"])("a %s request names the page as its client", async (method) => {
   const fetcher = stubbedFetch();
-  await apiFetch("/api/harnesses", { method });
+  await apiFetch("/api/v1/harnesses", { method });
   expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("X-StarPulse-Client")).toBe("web");
 });
 
 test.each(["POST", "PUT", "PATCH", "DELETE"])("a %s names the operator as its writer", async (method) => {
   const fetcher = stubbedFetch();
-  await apiFetch("/api/milestones", { method });
+  await apiFetch("/api/v1/milestones", { method });
   expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("X-StarPulse-Writer")).toBe("operator");
 });

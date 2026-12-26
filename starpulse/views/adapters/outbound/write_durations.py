@@ -2,7 +2,7 @@
 
 `starpulse_write_duration_seconds{route,step}` holds, for every write, the seconds each of its `write_steps` took
 (`queue`, the steps the board code marks, `answer`) and, as `step="total"`, the seconds from its arrival to its answer.
-`route` is the OpenAPI operation (`PUT /api/tasks/{id}`), never the path, so a task id never becomes a label; a write served outside a traced
+`route` is the OpenAPI operation (`PATCH /api/v1/tasks/{id}`), never the path, so a task id never becomes a label; a write served outside a traced
 route (a bare test app) reads `other`.
 """
 

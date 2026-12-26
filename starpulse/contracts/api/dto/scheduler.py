@@ -1,4 +1,4 @@
-"""The scheduler's status, which `GET /api/admin` serves and the `scheduler` event carries."""
+"""The scheduler's status, which `GET /api/v1/admin` serves and the `scheduler` event carries."""
 
 from typing import Literal
 
@@ -120,51 +120,3 @@ class SchedulerOperatorTask(_Api):
 
     task: str
     title: str
-
-
-class SchedulerStatus(_Api):
-    """Whether the scheduler admits tasks, and the capacity strip's readings; no dimensions before the first sample.
-
-    `inFlight`, `next`, `sessionsByHarness`, `blockedBy`, `gateHistory` and `needsOperator` are served only by a server that runs a dispatch loop; without one they
-    are absent.
-    """
-
-    enabled: bool
-    harness: Harness = Field(description="The harness the loop starts sessions on; defaults to claude-code.")
-    quietHours: QuietHours | None = Field(default=None, description="Null when no window holds admission back.")
-    sessionCap: SchedulerSessionCap | None = Field(
-        default=None, description="Absent before the scheduler worker has reported one."
-    )
-    fullAccounts: bool = Field(
-        default=False, description="On, Claude sessions start on an account at its usage cap when none is under it."
-    )
-    capacityLimits: SchedulerCapacityLimits | None = Field(
-        default=None, description="Absent before the scheduler worker has reported them."
-    )
-    sampledAt: AwareDatetime | None
-    dimensions: list[SchedulerDimension]
-    inFlight: list[SchedulerSession] = Field(
-        default_factory=list,
-        description="Every live session holding an In Progress task, oldest first; `url` is empty for one the loop did not start.",
-    )
-    next: SchedulerNext | None = Field(default=None, description="Null when no task in the eligible lane is workable.")
-    pauses: list[SchedulerPause] = Field(
-        default_factory=list,
-        description="Harnesses whose admission is paused until `until`. Absent when none are paused.",
-    )
-    sessionsByHarness: dict[Harness, SchedulerHarnessSessions] = Field(
-        default_factory=dict,
-        description="Each harness's in-flight count against its session cap; the Sessions meter follows `harness`.",
-    )
-    blockedBy: list[SchedulerBlock] = Field(
-        default_factory=list,
-        description="Every gate holding admission back now, each with its use and limit; empty when none does.",
-    )
-    gateHistory: list[SchedulerGateRow] = Field(
-        default_factory=list,
-        description="The latest kept rows of gate readings and block reasons, oldest first, kept by the scheduler itself.",
-    )
-    needsOperator: list[SchedulerOperatorTask] = Field(
-        default_factory=list,
-        description="The tasks of the `decide` kind in the eligible lane, which the scheduler never starts: the operator decides.",
-    )

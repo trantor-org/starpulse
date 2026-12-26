@@ -19,12 +19,13 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskStreamRequestV1,
     View,
 )
+from starpulse.contracts.stamps import iso
 from starpulse.event_log import session_tasks
 from starpulse.event_log.readmodel.hot_sql import Selection
+from starpulse.machine_engine.model.transitions import Table
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.task_detail import incident_row, owned_fields
 from starpulse.views.application.queries.task_filter import filtered
-from starpulse.views.application.queries.task_list import TaskChanges
 
 #: The most Tasks a page holds in each view, the largest that stays inside the 50 ms budget, and how many when
 #: `pageSize` names none.
@@ -119,12 +120,33 @@ class TaskViews:
         return full
 
 
-class TaskChangesV1(TaskChanges):
+class TaskChangesV1:
     """What a stream of the Tasks `asked.filter` keeps sends for each change of the Board: a `TaskChangeV1`."""
 
     def __init__(self, asked: TaskStreamRequestV1, feed: BoardFeed) -> None:
         self._feed, self._filter, self._narrowed = feed, asked.filter, bool(asked.filter)
         self._selection()  # a filter the list refuses is refused before the stream opens
+
+    def change(self, position: int, kind: str, data: dict) -> bytes | None:
+        """The `TaskChangeV1` at `position` as JSON, or None when the change is none of a Task the list holds."""
+        if kind not in ("task", "move") or not (uuid := self._feed.uuids([data["id"]]).get(data["id"])):
+            return None  # a Task with no row has no UUID to name it by
+        task = data["id"]
+        selection = self._selection()
+        if selection.ids is not None and task not in selection.ids:
+            return None
+        # naming ids reaches archived Tasks too, which the list asked for holds only when it names them itself
+        narrowed = (selection.archived, selection.completed, selection.shelved, selection.ids)
+        live = all(each is None for each in narrowed) and not selection.reaches_archived
+        one = replace(selection, ids=[task], archived=False if live else selection.archived)
+        if kind == "move":
+            if not self._feed.summary_count(one):
+                return None
+            return _change(position, uuid, to_json({"taskId": uuid} | self._moved(data)), b"null")
+        card = self._card(one)
+        if not card and self._narrowed and not (data["agent"] is None and self._left(one)):
+            return None
+        return _change(position, uuid, b"null", card or b"null")
 
     def _selection(self) -> Selection:
         return filtered(self._filter, self._feed)
@@ -133,18 +155,21 @@ class TaskChangesV1(TaskChanges):
         cards, _ = self._feed.summary_rows(held, 1, shape=V1_LISTED)
         return cards[0] if cards else b""
 
-    def _gone(self, one: Selection) -> Selection:
+    def _left(self, one: Selection) -> bool:
+        """Whether the filtered list held the Task that left the Board, found without the filters leaving it unmeets."""
         kept = [group for group in one.terms if all(term.field not in _LEFT for term in group)]
-        return replace(one, archived=True, terms=kept)
+        return bool(self._feed.summary_count(replace(one, archived=True, terms=kept)))
 
-    def change(self, position: int, kind: str, data: dict) -> bytes | None:
-        if kind not in ("task", "move") or not (uuid := self._feed.uuids([data["id"]]).get(data["id"])):
-            return None  # a Task with no row has no UUID to name it by
-        self._named = uuid
-        return super().change(position, kind, data)
+    def _moved(self, data: dict) -> dict:
+        """The move a `move` change holds, but the task it names."""
+        machine, trail = data["machine"], data["agent"]["trail"]
+        step = trail[-1]
+        before = trail[-2]["state"] if len(trail) > 1 else Table(self._feed.machines[machine]).initial
+        moved = {"machine": machine, "event": step["event"], "from": before}
+        if named := step.get("id"):
+            moved["id"] = named  # a ci step's names the pull request it moved
+        return moved | {"to": step["state"], "at": iso(step["at"])}
 
-    def _change(self, position: int, task: str, event: bytes, card: bytes) -> bytes:
-        return b'{"position":%d,"id":%s,"event":%s,"card":%s}' % (position, to_json(self._named), event, card)
 
-    def _event(self, task: str, data: dict) -> bytes:
-        return to_json({"taskId": self._named} | self._moved(data))
+def _change(position: int, task: str, event: bytes, card: bytes) -> bytes:
+    return b'{"position":%d,"id":%s,"event":%s,"card":%s}' % (position, to_json(task), event, card)

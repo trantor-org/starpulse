@@ -69,7 +69,7 @@ def or_events(read: Endpoint, events: Callable[[Request], Response]) -> Endpoint
 
 def _busy(request: Request, message: str) -> Response:
     """The 503 for a stream this server cannot open now."""
-    body = refusal_body(request.url.path, 503, Busy(error=message))
+    body = refusal_body(503, Busy(error=message))
     return answer(request, body, 503, retry_after=_STREAM_RETRY_S)
 
 

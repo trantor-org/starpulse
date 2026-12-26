@@ -29,35 +29,6 @@ class Roles(_Api):
     )
 
 
-class ReadList(_Api):
-    path: str = Field(..., description="The list resource's path.")
-    filters: dict[str, str | float | bool | list[str] | None] | None = Field(
-        None, description="The query names it sends; a value is what it always sends (null: the page chooses)."
-    )
-
-
-class TemplateReads(_Api):
-    """What one page Template reads, as `board.yaml` declares it."""
-
-    template: str = Field(..., description="The page Template that draws it.")
-    machines: list[str] | None = Field(None, description="The machines a Card's status line shows.")
-    detail: str = Field(..., description="The detail resource's path.")
-    read: ReadList = Field(..., alias="list", description="The list read.")
-
-
-class BoardRead(_Api):
-    """What `GET /api/board` answers: the prefix of the board's task keys, which State plays which part and the reads
-    each page Template makes."""
-
-    taskPrefix: str = Field(
-        ..., description="The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it."
-    )
-    roles: Roles
-    views: dict[str, TemplateReads] = Field(
-        ..., description="The Views `board.yaml` declares, by name; empty when it declares none."
-    )
-
-
 class Snapshot(_Api):
     graphs: list[str] = Field(description="Every lifecycle machine the server draws, and `runs`.")
     domains: list[Domain] | None = Field(default=None, description="The DAG domains.")

@@ -2,7 +2,7 @@
 
 - `starpulse.testing.follow`: `ScriptedFollow(entries, *, new, kept_s)`, a `follow` that delivers scripted entries for a test of a consumer that needs no NATS server.
 - `starpulse.testing`: `until(condition, within=)`, the one bounded wait a test makes on a condition, returning as soon as it holds, and `HANG_GUARD_S`, the bound it and a test's own waits keep.
-- `starpulse.testing.contracts`: `created_size(body)`, `listed(query)` and `policy_names(document)`, which hold a client's create body, task-list query or policy document to what the server validates and raise `ValueError` when it would refuse.
+- `starpulse.testing.contracts`: `created_size(body)` and `policy_names(document)`, which hold a client's create body or policy document to what the server validates and raise `ValueError` when it would refuse.
 - `starpulse.testing.declared_board`: `declared_board(base, host, bindings)`, the board `host/starpulse.toml` declares with the policy `bindings` as its rules, answering `create(body)` and `patch(path, body)` with the server's handlers and no HTTP, and `records()` of the tasks created, with `red_pull(task, role)` linking a task to a pull request whose checks failed; `unread_watches(bindings, machine, read_as_declared)`, the watch rows the task actor never reads on that board machine.
 - `starpulse.testing.event_log`: `migrated(url)`, `scratch_log(base)` (an event log over a migrated SQLite store) and `publish_machine_event(log, machine, event, actor=, task=, data=)`, which appends a machine event and returns its entry (inside `streamed()`).
 - `starpulse.testing.history`: `lane_history(base, task, moves)`, a history store in which `task` entered each lane of `moves` (epoch seconds, lane id), for a test of a reader of a task's trajectory.

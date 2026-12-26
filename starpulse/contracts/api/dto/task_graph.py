@@ -63,17 +63,6 @@ class GraphSessionActivity(_Api):
     last_turn_at: str | None = None
 
 
-class LaneStep(_Api):
-    """One lane change of a task."""
-
-    at: AwareDatetime = Field(..., description="When it happened.")
-    from_: str | None = Field(None, alias="from", description="The lane it left, null for the task's first.")
-    to: str
-    by: str | None = Field(
-        None, description="The actor that made the change, null on a change recorded before actors were kept."
-    )
-
-
 class ActorVerdict(_Api):
     """What a guard says to one actor about a move."""
 
@@ -169,15 +158,6 @@ class Incident(_Api):
     parked: list[Ref] = Field(..., description="Every task it parked, oldest first, released ones included.")
 
 
-class TrailStep(_Api):
-    """One step of a machine task's trail: the state it entered, the event that moved it and when."""
-
-    state: str
-    event: str
-    at: AwareDatetime
-    id: str | None = None
-
-
 class MachineRow(_Api):
     """One task of a machine other than the board, as the stored body draws it under `machine`, less its trail."""
 
@@ -198,7 +178,7 @@ class GraphSchedulerHarnessSessions(SchedulerHarnessSessions):
 
 
 class SchedulerChange(_Api):
-    """The scheduler's status after one change, as `GET /api/admin` serves it: whether it admits tasks and the capacity strip's readings.
+    """The scheduler's status after one change, as `GET /api/v1/admin` serves it: whether it admits tasks and the capacity strip's readings.
     A field a server without a dispatch loop does not serve is null."""
 
     enabled: bool
@@ -218,13 +198,6 @@ class SchedulerChange(_Api):
     needsOperator: list[SchedulerOperatorTask] | None = None
 
 
-class SchedulerRead(_Api):
-    """The scheduler's status and the stream position it was read at."""
-
-    position: int
-    status: SchedulerChange
-
-
 class HealthComponent(_Api):
     name: str
     ready: bool
@@ -235,7 +208,7 @@ class Health(_Api):
     """What a page reads of the server: whether it can serve the board, which build it runs, whether it announced a restart."""
 
     components: list[HealthComponent] = Field(
-        ..., description="Each readiness component, as `GET /api/health` reports it."
+        ..., description="Each readiness component, as `GET /api/v1/health` reports it."
     )
     build: str | None = Field(None, description="The build id the server runs, or null when it names none.")
     restarting: bool = Field(

@@ -1,4 +1,4 @@
-"""The bodies of `GET /api/tasks`: a page of Tasks in the fixed Summary shape, or with `limit=0` only their count, and
+"""The bodies of `GET /api/v1/tasks`: a page of Tasks in the fixed Summary shape, or with `limit=0` only their count, and
 each change its event stream sends."""
 
 from pydantic import AwareDatetime, Field, JsonValue
@@ -66,16 +66,6 @@ class TaskSummary(TaskFields):
     )
 
 
-class TaskSummaryPage(_Api):
-    """A page of the Tasks a filter keeps, in id order (the archived alone: newest first)."""
-
-    items: list[TaskSummary]
-    next: str | None = Field(..., description="The `cursor` of the following page, null on the last.")
-    position: int = Field(
-        ..., description="The stream position the page was read at: a stream `from` it carries each later change."
-    )
-
-
 class TaskEvent(_Api):
     """The machine event that moved a Task."""
 
@@ -98,9 +88,3 @@ class TaskChange(_Api):
         ...,
         description="The Task as the list draws it now; null when `event` is set, or when the Task left the list.",
     )
-
-
-class TaskCount(_Api):
-    """`limit=0`: how many Tasks the filter keeps."""
-
-    total: int

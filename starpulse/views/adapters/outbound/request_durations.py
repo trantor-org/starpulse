@@ -1,7 +1,7 @@
 """Read-request durations as a Prometheus histogram, so the 50 ms p95 budget is observable from Prometheus.
 
 `starpulse_request_duration_seconds{route,params,shape,caller}` holds the seconds each `/api` read took from arrival to
-the last byte sent. `route` is the OpenAPI operation (`GET /api/docs/{id}`; a route the document leaves out keeps the
+the last byte sent. `route` is the OpenAPI operation (`GET /api/v1/docs/{id}`; a route the document leaves out keeps the
 bare path); `params` is `none` for an empty query string and `present` otherwise;
 `shape` is the sorted, comma-joined query names the route accepts, `none` with no query and `other` when any name is
 outside them; `caller` is the `X-StarPulse-Client` header when it names a first-party client in `CALLERS`, else

@@ -303,7 +303,7 @@ running server and open no store.
   needs `serve` itself restarted, false when a [reload](#reloading-a-running-serve) applies it. A file it cannot read or
   parse exits 2. An environment variable the new file newly names is not considered: the caller provides it to `serve`.
 - `starpulse wait-ready --after EPOCH [--config starpulse.toml] [--unit ID]` waits for the `serve` of that config to
-  report the first start at or after `EPOCH`, reading the event stream and never polling `/api/health`. It prints the
+  report the first start at or after `EPOCH`, reading the event stream and never polling `/api/v1/health`. It prints the
   event as JSON and exits 0 for `ready`, or 1 for `crashed` (a worker that exited non-zero soon after the start). A
   `serve` that never starts publishes neither, and the wait has no deadline: the caller, which can see its service, ends
   it. `--unit` counts only the `serve` of that systemd invocation id.

@@ -193,7 +193,7 @@ def dispatch_task(
     live: Live | None = None,
     rebind: bool = False,
 ) -> Dispatched:
-    """Publish the dispatch of `session` to `task`, which `PATCH /api/tasks/{id}` names as an `assignee` change.
+    """Publish the dispatch of `session` to `task`, which `PATCH /api/v1/tasks/{id}` names as an `assignee` change.
 
     The task actor pins the session and moves the lane, or, for a `rebind` (a parked session resumed under a new id),
     leaves a Needs attention or Review task where it is; this writes nothing. It refuses, 409, what the actor
@@ -264,7 +264,7 @@ def start_task(
     clock: Callable[[], float] = time.time,
     live: Live | None = None,
 ) -> Started:
-    """`POST /api/tasks/{id}/start`: hand the task actor the start of a session for `task` on the model, effort and
+    """`POST /api/v1/tasks/{id}:start`: hand the task actor the start of a session for `task` on the model, effort and
     harness the request names, and answer at once: the actor launches it outside the request and pins it as the task's
     holder, and the session link reaches callers as that dispatch event; a launch that fails parks the task.
 

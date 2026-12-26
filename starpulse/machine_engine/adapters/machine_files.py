@@ -56,7 +56,7 @@ def read_document(file: Path) -> dict[str, Any]:
 def read_shared(file: Path) -> Mapping[str, Any]:
     """The validated document at `file` as cached, shared by every reader, so the caller never changes it.
 
-    A read served per request takes this: copying every machine file was about 13 of the 17 ms a `/api/machines/board`
+    A read served per request takes this: copying every machine file was about 13 of the 17 ms a `/api/v1/machines/board`
     read took in process on a quiet host.
     """
     try:

@@ -1,4 +1,4 @@
-"""`/api/harnesses` and `/api/sessions`."""
+"""`/api/v1/harnesses` and `/api/v1/sessions`."""
 
 from pydantic import AwareDatetime
 
@@ -24,20 +24,20 @@ class HarnessBody(_Api):
 
 
 class HarnessTierRequest(HarnessTier):
-    """A tier as `PUT /api/harnesses` takes it: an unknown key is refused."""
+    """A tier as `PATCH /api/v1/harnesses` takes it: an unknown key is refused."""
 
     model_config = _Request.model_config
 
 
 class HarnessBodyRequest(HarnessBody):
-    """A harness as `PUT /api/harnesses` takes it, whole, as GET answers it: an unknown key is refused."""
+    """A harness as `PATCH /api/v1/harnesses` takes it, whole, as GET answers it: an unknown key is refused."""
 
     model_config = _Request.model_config
     tiers: dict[str, HarnessTierRequest]
 
 
 class Harnesses(_Api):
-    """`GET /api/harnesses`: the tiers in order and each harness with its models and efforts."""
+    """`GET /api/v1/harnesses`: the tiers in order and each harness with its models and efforts."""
 
     tiers: list[str]
     harnesses: list[HarnessBody]
@@ -56,10 +56,3 @@ class HarnessSession(_Api):
     task: SessionTask | None = None
     state: str
     lastTurnAt: AwareDatetime | None = None
-
-
-class HarnessSessions(_Api):
-    """`GET /api/sessions`: every harness's sessions and the stream position they were read at."""
-
-    position: int
-    items: list[HarnessSession]

@@ -1,4 +1,4 @@
-"""The board and runtime resources of `/api/v1`: the same seams as the unversioned routes, under AIP names.
+"""The board and runtime resources of `/api/v1`, under AIP names.
 
 - `GET /api/v1/board`, `/doctor`, `/health` and `/harnesses`; `PATCH /api/v1/harnesses` changes what it names.
 - `GET /api/v1/tasks`: a page of the tasks (`view`, `pageSize`, `pageToken`, `filter`); with `Accept: text/event-stream`
@@ -47,7 +47,11 @@ from starpulse.board.model import declared_views
 from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.errors import NoScheduler, Unimplemented
 from starpulse.contracts.api.dto.report import ReadyReport
-from starpulse.contracts.api.dto.requests import StreamRequest, TaskRestartRequest, TaskStartRequest
+from starpulse.contracts.api.dto.requests import (
+    StreamRequest,
+    TaskRestartRequest,
+    TaskStartRequest,
+)
 from starpulse.contracts.api.dto.stream import StreamEventV1
 from starpulse.contracts.api.dto.task_record import TaskRecordV1
 from starpulse.contracts.api.dto.v1 import (
@@ -85,8 +89,22 @@ from starpulse.contracts.api.dto.v1_tasks import (
 from starpulse.contracts.filters import Term, holds, parse_filter
 from starpulse.contracts.writer import HEADER as WRITER_HEADER
 from starpulse.event_log import link_events
-from starpulse.views.adapters.inbound.api import alert_owners, board, page_stream, scheduler, sessions, star_map
-from starpulse.views.adapters.inbound.api.answering import answers, client, on_worker, query, seams
+from starpulse.event_log.pinned import pin
+from starpulse.views.adapters.inbound.api import (
+    alert_owners,
+    board,
+    page_stream,
+    scheduler,
+    sessions,
+    star_map,
+)
+from starpulse.views.adapters.inbound.api.answering import (
+    answers,
+    client,
+    on_worker,
+    query,
+    seams,
+)
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.tasks import (
@@ -100,7 +118,12 @@ from starpulse.views.adapters.inbound.api.tasks import (
     stream_position,
 )
 from starpulse.views.adapters.inbound.api.v1_records import viewed
-from starpulse.views.adapters.inbound.api.writing import encoded, etagged, returned, whole
+from starpulse.views.adapters.inbound.api.writing import (
+    encoded,
+    etagged,
+    returned,
+    whole,
+)
 from starpulse.views.adapters.inbound.compression import Encoded, accepts_gzip
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.links import ask_link_v1
@@ -284,7 +307,7 @@ def board_read(request: Request) -> BoardReadV1:
         {"id": state["id"], "label": feed.roles.label_of(state["id"]), "ended": state["final"]}
         for state in machine.get("states", [])
     ]
-    views = declared_views.versioned(machine.get("views", {}))
+    views = declared_views.served(machine.get("views", {}))
     return BoardReadV1.model_validate(
         {"taskPrefix": board.task_prefix(feed), "roles": feed.roles.wire(), "states": states, "views": views}
     )
@@ -465,8 +488,9 @@ def routes(api: Api) -> list[ApiRoute]:
         return batch_update_v1(client(request), whole(request), onto, view)
 
     def edit(request: Request) -> Answer:
-        task = feed.locate(request.path_params["id"])[0]
-        return edit_task_v1(client(request), whole(request), task, onto, view)
+        with pin(feed.engine), pin(api.history.engine):  # its reads check out one connection between them
+            task = feed.locate(request.path_params["id"])[0]
+            return edit_task_v1(client(request), whole(request), task, onto, view)
 
     def link(event: str, request: Request) -> TaskLinkAnswerV1:
         token = request.path_params["id"]  # the actor resolves it, and answers an unknown one with a refusal

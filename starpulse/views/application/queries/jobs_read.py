@@ -4,10 +4,7 @@ import time
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from pydantic_core import to_json
-
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.contracts.api.dto.dag import JobsChange
 from starpulse.runs.adapters.outbound.run_history import listed_jobs, stored_job, stored_job_names, stored_jobs
 from starpulse.views.model.job_rows import job_rows
 
@@ -39,13 +36,6 @@ def read_job_list(feed: BoardFeed) -> dict[str, Any]:
 def read_job(feed: BoardFeed, name: str) -> dict[str, Any]:
     """What `read_job_names` answers, its `dags` the one job `name`, listed or not, with its last day's figures."""
     return {"dags": stored_job(feed.engine, time.time(), name), **feed.jobs_beside()}
-
-
-def job_change(feed: BoardFeed, at: int, name: str, data: Mapping[str, Any]) -> bytes | None:
-    """`changed_jobs` as the `JobsChange` of the unversioned stream."""
-    if (found := changed_jobs(feed, at, name, data)) is None:
-        return None
-    return to_json(JobsChange.model_validate(found), by_alias=True)
 
 
 def changed_jobs(feed: BoardFeed, at: int, name: str, data: Mapping[str, Any]) -> dict[str, Any] | None:

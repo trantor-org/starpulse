@@ -6,15 +6,16 @@ GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for th
                    `process_threads`, `process_open_fds` and `process_start_time_seconds`, which moves on every
                    restart. Its request and write durations and garbage collections are there too. The board's figures and
                    the workers' counters are on the `contexts` and `pulls` children's own `/metrics`: see Serving StarPulse
-GET /api/doctor    {ok, checks}: the `cue:` and `repo:` checks of `starpulse doctor` against this server's snapshot and config,
+GET /api/v1/doctor {ok, checks}: the `cue:` and `repo:` checks of `starpulse doctor` against this server's snapshot and config,
                    each {check, status (pass, warn, fail), reason}, held for a minute.
                    No checks (and ok) when the server runs with no config to check
 GET /api/openapi   The OpenAPI 3.1 document FastAPI generates from the routes it serves, built on the first read and kept
                    (no file is read or tracked). It names no `/api/openapi`, `/metrics` or `/swagger`, which are no JSON
                    API route
 GET /swagger       Swagger UI drawing that document (loads a pinned release from jsDelivr)
-GET /api/health     {ready, components}: 200 when the event log opened at the schema head (one a deploy's migrate moved ahead since still counts), the Board is assembled and every
-                   context this `serve` supervises has started, else 503 naming each component (`store`, `board`, `writer`,
+GET /api/v1/health {ready, components}: 200 when the event log opened at the schema head (one a deploy's migrate moved ahead since still counts), the Board is assembled and every
+                   context this `serve` supervises has started. A server that is not ready refuses with reason `NOT_READY`, 503,
+                   its `components` in the `metadata`, naming each component (`store`, `board`, `writer`,
                    `contexts`) that is not, each {ready, detail}; reads no task and writes nothing. `starpulse doctor` reads
                    it. With `Accept: text/event-stream`: `next` events holding
                    `{components: [{name, ready, detail}], build, restarting, at}`, as the health stream sends them

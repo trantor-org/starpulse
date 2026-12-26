@@ -76,7 +76,7 @@ def _options(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
 
 
 def _readiness(log: Any, feed: Any, config: Any, restarted: bool = False) -> Callable[[], dict[str, Any]]:
-    """The reader of `/api/health` over the contexts `config` makes `serve` supervise and the boot token it handed them;
+    """The reader of `/api/v1/health` over the contexts `config` makes `serve` supervise and the boot token it handed them;
     with `restarted`, of `serve.ready`, which counts only the contexts this restart started."""
     from starpulse.runtime import buckets
 

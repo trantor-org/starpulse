@@ -1,4 +1,4 @@
-"""`/api/admin`: every setting the Admin view governs, kept on the server so every device draws the same."""
+"""`/api/v1/admin`: every setting the Admin view governs, kept on the server so every device draws the same."""
 
 from typing import Annotated, Any
 
@@ -66,7 +66,7 @@ class BoardKeeps(_Request):
 
 
 class Admin(_Request):
-    """`GET /api/admin` answers every field; `PUT /api/admin` names only the fields that change and answers the whole
+    """`GET /api/v1/admin` answers every field; `PATCH /api/v1/admin` names only the fields that change and answers the whole
     record. `pauses` is the scheduler's to set and `timezone` the config's, so a write naming either is refused."""
 
     autopilot: bool | None = Field(

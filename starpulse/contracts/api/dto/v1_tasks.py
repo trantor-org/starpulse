@@ -23,7 +23,6 @@ from starpulse.contracts.api.dto.requests import (
 )
 from starpulse.contracts.api.dto.task import Awaiting, Frozen
 from starpulse.contracts.api.dto.task_detail import NumberedCriterion
-from starpulse.contracts.api.dto.task_fields import EditBase
 from starpulse.contracts.api.dto.task_graph import PullRequestCard, StateTime
 from starpulse.contracts.api.dto.transitions import SpendPhase
 from starpulse.contracts.harness import Harness, HolderId, SessionId
@@ -112,6 +111,11 @@ class TaskListedV1(_Api):
     updatedOn: AwareDatetime = Field(..., json_schema_extra=_SET)
     workable: bool = Field(..., json_schema_extra=_SET)
     awaiting: Awaiting | None = Field(..., json_schema_extra=_SET)
+    blockedReason: str | None = Field(
+        ...,
+        description="Why the Task's move is refused, held or flagged; null when nothing is.",
+        json_schema_extra=_SET,
+    )
     frozen: Frozen | None = Field(..., json_schema_extra=_SET)
     startCriteria: list[JsonValue] = Field(
         ..., description="The open event waits alone: kind `event`, gate not `stop`, not met."
@@ -263,17 +267,7 @@ class TaskPatchRequestV1(TaskPatchRequest):
     refused 409 when a field a caller can edit changed since. A wait named alone with no `etag` parks the task on it.
     """
 
-    base: SkipJsonSchema[EditBase] = Field(default_factory=EditBase)
     request_key: SkipJsonSchema[None] = None
-    etag: str | None = Field(
-        None,
-        description=(
-            "The etag the caller read; 409 ABORTED when the record changed since. A field edit must send it (400 "
-            "without it). None is needed for `appendNotes`, `answer`, `approve`, `frozen`, `landedBy`, `completed`, "
-            "`retired`, `archived`, reopening a Done task, a `comment` or `moveTo` with no `changes`, or a wait "
-            "(`dependencies`, `ask` or `startCriteria`) named alone, with no `moveTo`, which parks the task on it."
-        ),
-    )
     # fewer keys than the parent's, every one optional, so a reader of the parent's type reads a subset
     changes: PatchChangesV1 = Field(default_factory=dict)  # ty: ignore[incompatible-attribute-override]
     requestId: str | None = Field(
@@ -290,7 +284,7 @@ class TaskPatchRequestV1(TaskPatchRequest):
 
 
 class CreateRequestV1(CreateRequest):
-    """`POST /api/v1/tasks`: create one task, as `POST /api/tasks` does."""
+    """`POST /api/v1/tasks`: create one task."""
 
     request_key: SkipJsonSchema[None] = None
     requestId: str | None = Field(

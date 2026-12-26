@@ -7,7 +7,7 @@ from starpulse.contracts.api._base import _Api, _Request
 
 
 class AdapterDocument(_Request):
-    """What `PATCH /api/v1/admin/adapters/{name}` and `PUT /api/admin/adapters/{name}` take. `settings` replaces the
+    """What `PATCH /api/v1/admin/adapters/{name}` takes. `settings` replaces the
     stored ones; left out, they stay."""
 
     enabled: StrictBool
@@ -23,7 +23,7 @@ class AdapterConfig(_Api):
 
 
 class AdapterConfigs(_Api):
-    """`GET /api/admin/adapters`: every adapter the server knows, by name."""
+    """`GET /api/v1/admin/adapters`: every adapter the server knows, by name."""
 
     items: list[AdapterConfig]
     total: int

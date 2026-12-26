@@ -2,7 +2,7 @@
 through the event log's store.
 
 The scheduler worker (`starpulse worker scheduler`) runs the sampler and the dispatch loop; `serve` keeps the page and the
-`/api/admin` route. Both read the operator's settings (the switch, the harness, quiet hours) from the one store, so
+`/api/v1/admin` route. Both read the operator's settings (the switch, the harness, quiet hours) from the one store, so
 `serve` writes them directly and only has to wake the worker:
 
 - the worker keeps the status it computes under the `STATUS` key; `serve` republishes it to its feed

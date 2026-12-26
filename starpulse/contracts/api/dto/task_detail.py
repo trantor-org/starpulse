@@ -1,4 +1,4 @@
-"""The body of `GET /api/tasks/{id}`: a Task's Detail, its Summary and everything it owns. It holds no Event history and
+"""The body of `GET /api/v1/tasks/{id}`: a Task's Detail, its Summary and everything it owns. It holds no Event history and
 no machine path: a list that grows with every Event is a resource of its own."""
 
 from typing import Annotated
@@ -12,7 +12,6 @@ from starpulse.contracts.api.dto.task import NumberedCriterion
 from starpulse.contracts.api.dto.task_graph import (
     GraphSessionActivity,
     Incident,
-    MachineRow,
     PullRequestCard,
     StateTime,
     TaskSkill,
@@ -96,10 +95,6 @@ class TaskDetailRel(_Api):
         ..., description="The harness sessions bound to the task, oldest binding first."
     )
     incident: Incident | None = Field(..., description="The incident the task owns; null for a task that owns none.")
-
-
-class DetailMachineTask(MachineRow):
-    """A machine row as the machine's rows list it: its state and step count, no trail, which grows with the task's age and is read from its own resource."""
 
 
 class SeedClear(_Api):

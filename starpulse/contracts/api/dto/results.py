@@ -2,20 +2,9 @@
 
 from typing import Literal
 
-from pydantic import AwareDatetime, Field, SerializeAsAny
+from pydantic import AwareDatetime, Field
 
 from starpulse.contracts.api._base import _Api
-from starpulse.contracts.api.dto.errors import (
-    ApiError,
-    BadRequest,
-    Conflict,
-    NotFound,
-    NotLive,
-    SkillConflict,
-    SkillRefusal,
-    StaleEdit,
-    Unprocessable,
-)
 
 
 class Edited(_Api):
@@ -80,32 +69,8 @@ class Created(_Api):
     )
 
 
-class TasksBatched(_Api):
-    """A task batch's answer: for each create and each patch, in order, what its single route would answer."""
-
-    # `SerializeAsAny`: an item refused by a cause class keeps that cause's fields
-    creates: list[SerializeAsAny[Created | ApiError]]
-    patches: list[
-        SerializeAsAny[
-            Edited
-            | Archived
-            | Dispatched
-            | Parked
-            | FreezeRequested
-            | Restored
-            | Retired
-            | Completed
-            | Reopened
-            | StaleEdit
-            | NotLive
-            | SkillRefusal
-            | ApiError
-        ]
-    ]
-
-
 class MachineAccepted(_Api):
-    """`POST /api/machines` and `PUT /api/machines/{name}`: the write was taken, and the `hash` to send as the next write's `base`."""
+    """`POST /api/v1/machines` and `PATCH /api/v1/machines/{name}`: the write was taken, and the `hash` to send as the next write's `base`."""
 
     accepted: bool
     hash: str
@@ -115,22 +80,9 @@ class MachineRetired(_Api):
     machine: str
 
 
-class MachinesBatched(_Api):
-    """A machine batch's answer: for each op, in order, what its single route would answer."""
-
-    results: list[SerializeAsAny[MachineAccepted | MachineRetired | NotFound | Conflict | Unprocessable]]
-
-
 class Started(_Api):
     task: str
     at: AwareDatetime
-
-
-class Restarted(_Api):
-    task: str
-    session: str = Field(description="The id of the session stopped and resumed.")
-    checkpoint: str = Field(description="The id the checkpoint comment on the task opens with.")
-    cwd: str = Field(description="The directory the session resumed in.")
 
 
 class Accepted(_Api):
@@ -143,16 +95,3 @@ class Accepted(_Api):
 
 
 #: What one op of a doc or milestone batch answers: what its single route would.
-_ItemWritten = Accepted | SkillRefusal | BadRequest | StaleEdit | SkillConflict | Conflict | NotFound | Unprocessable
-
-
-class DocsBatched(_Api):
-    """A doc batch's answer: for each op, in order, what its single route would answer."""
-
-    results: list[SerializeAsAny[_ItemWritten]]
-
-
-class MilestonesBatched(_Api):
-    """A milestone batch's answer: for each op, in order, what its single route would answer."""
-
-    results: list[SerializeAsAny[_ItemWritten]]

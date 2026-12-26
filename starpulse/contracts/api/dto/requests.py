@@ -4,9 +4,7 @@ from typing import Annotated, Any, Literal, Protocol, Self
 
 from pydantic import (
     AfterValidator,
-    AwareDatetime,
     Field,
-    NonNegativeInt,
     StringConstraints,
     ValidationInfo,
     field_validator,
@@ -18,8 +16,7 @@ from starpulse.contracts.adapters import MAX_CITES, REF_PATTERN
 from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto import legacy_ask, legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
-from starpulse.contracts.api.dto.machine_definition import MachineRecord
-from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, TaskEditsV1, Title, check_proof
+from starpulse.contracts.api.dto.task_fields import DocLink, TaskChanges, TaskEditsV1, Title, check_proof
 from starpulse.contracts.classification import Effort, Kind, Model, Priority, Size, TaskType, refuse_shape
 from starpulse.contracts.doc_types import TYPES
 from starpulse.contracts.harness import Harness, SessionId, checked_session_ref
@@ -98,7 +95,7 @@ class _Writer(_Request):
 
 
 class TaskStartRequest(_Request):
-    """`POST /api/tasks/{id}/start`: start a session for the task on `model` at `effort`; `harness` defaults to
+    """`POST /api/v1/tasks/{id}:start`: start a session for the task on `model` at `effort`; `harness` defaults to
     `claude-code`."""
 
     model: Model
@@ -110,15 +107,15 @@ class TaskStartRequest(_Request):
 
 
 class TaskRestartRequest(_Request):
-    """`POST /api/tasks/{id}/restart`: restart the session holding the task; an empty object."""
+    """`POST /api/v1/tasks/{id}:restart`: restart the session holding the task; an empty object."""
 
 
 class TaskPatchRequest(_Writer):
-    """`PATCH /api/tasks/{id}`: the fields that change, each with the value the caller read in `base`.
+    """What a task edit changes; `TaskPatchRequestV1` is what a route takes.
 
-    A field changed since `base` is refused 409. The task actor makes lane moves:
+    The task actor makes lane moves:
 
-    - `dependencies`, `ask` or `startCriteria` alone, no `base`, parks on that wait, `comment` beside
+    - `dependencies`, `ask` or `startCriteria` alone, no `etag`, parks on that wait, `comment` beside
       it: tasks (`TASK-N#K`: one criterion), the typed `OperatorAsk` of a park on the operator, or events;
     - `status` In Progress or Ready on a Done task, with `reason`, reopens it (with `archived: false` if archived);
       not Done: 409; cited by an open pull request: into Ready. A session asks with `move_to`: `comment`, no `reason`;
@@ -127,7 +124,7 @@ class TaskPatchRequest(_Writer):
     - `completed: true` completes a Done task, `retired: true` retires a finished one to the history store;
     - `frozen: {"reason": ...}` asks to freeze in its lane, `frozen: null` to lift it: only the operator or the freezer may
       (anyone lifts an agent's freeze of a never-started task);
-    - `assignee` is refused: `POST /api/tasks/{id}/start` pins it.
+    - `assignee` is refused: `POST /api/v1/tasks/{id}:start` pins it.
 
     A session (an agent, or a caller naming no actor) writes no lane. To cut a Planned task, resume a Needs attention
     one, reopen a Done one or hand a Waiting one back to Ready it sends `move_to`, with the fields the move needs.
@@ -138,7 +135,15 @@ class TaskPatchRequest(_Writer):
     the task actor carries out.
     """
 
-    base: EditBase = Field(default_factory=EditBase)
+    etag: str | None = Field(
+        None,
+        description=(
+            "The etag the caller read; 409 ABORTED when the record changed since. A field edit must send it (400 "
+            "without it). None is needed for `appendNotes`, `answer`, `approve`, `frozen`, `completed`, "
+            "`retired`, `archived`, reopening a Done task, a `comment` or `moveTo` with no `changes`, or a wait "
+            "(`dependencies`, `ask` or `startCriteria`) named alone, with no `moveTo`, which parks the task on it."
+        ),
+    )
     changes: PatchChanges = Field(default_factory=TaskChanges)
     comment: str | None = None
     request_key: str | None = Field(
@@ -172,7 +177,7 @@ class TaskPatchRequest(_Writer):
             raise ValueError("a move request names a comment and no changes.status: the task actor makes the move")
         if "assignee" in changes:
             raise ValueError(
-                "a patch never changes `assignee`: `POST /api/tasks/{id}/start` pins the session it starts"
+                "a patch never changes `assignee`: `POST /api/v1/tasks/{id}:start` pins the session it starts"
             )
         archives = changes.get("archived") is True
         if archives and "status" in changes:
@@ -285,7 +290,7 @@ class CreateSpec(_Request):
 
 
 class CreateRequest(_Writer, CreateSpec):
-    """`POST /api/tasks`: create one task in the lane `status` names or else the board's starting lane, stamped
+    """`POST /api/v1/tasks`: create one task in the lane `status` names or else the board's starting lane, stamped
     `created_by` with who makes it: `operator`, `<harness>:<session>`, an actor name or `anonymous`.
     """
 
@@ -311,21 +316,6 @@ class CreateRequest(_Writer, CreateSpec):
 BATCH_MAX = 25
 
 
-class BatchCreate(CreateRequest):
-    """One create of a batch: what `POST /api/tasks` takes, and the earlier creates of the batch it waits on."""
-
-    dependsOnNew: list[NonNegativeInt] = Field(
-        [],
-        description="The positions in `creates` of the earlier new tasks this one waits on, each below its own.",
-    )
-
-
-class BatchPatch(TaskPatchRequest):
-    """One change of a batch: what `PATCH /api/tasks/{id}` takes, for the task `task` names."""
-
-    task: NonBlank
-
-
 class _Linked(Protocol):
     dependsOnNew: list[int]
 
@@ -340,29 +330,8 @@ def linked_backwards[C: _Linked](creates: list[C], info: ValidationInfo) -> list
     return creates
 
 
-def _some_write(patches: list[BatchPatch], info: ValidationInfo) -> list[BatchPatch]:
-    if not (patches or info.data.get("creates", [None])):
-        raise ValueError("a batch names at least one of `creates` and `patches`")
-    return patches
-
-
-class TaskBatchRequest(_Request):
-    """`POST /api/tasks/batch`: the `creates`, filed first in one write, then the `patches`, each answered on its own."""
-
-    creates: Annotated[list[BatchCreate], AfterValidator(linked_backwards)] = Field([], max_length=BATCH_MAX)
-    patches: Annotated[list[BatchPatch], AfterValidator(_some_write)] = Field(
-        [], max_length=BATCH_MAX, validate_default=True
-    )
-    request_key: str | None = Field(
-        None,
-        min_length=1,
-        max_length=128,
-        description="The client's key for this send: a batch sent again with it answers the first send's answer.",
-    )
-
-
 class MilestoneCreateRequest(_Request):
-    """`POST /api/milestones`: open a milestone; only the title is required."""
+    """`POST /api/v1/milestones`: open a milestone; only the title is required."""
 
     title: str
     outcome: str | None = None
@@ -370,129 +339,17 @@ class MilestoneCreateRequest(_Request):
     retro: str | None = None
 
 
-class MilestoneListRequest(_Request):
-    """The query of `GET /api/milestones`: the page of the open milestones from `offset`, at most `limit` of them.
-    `ids`, comma-separated, keeps instead the milestones it names, in the order wanted, an archived one included."""
-
-    offset: Annotated[int, Field(ge=0)] = 0
-    limit: Annotated[int, Field(ge=1)] = 50
-    ids: str | SkipJsonSchema[None] = None
-
-
-class MachineListRequest(_Request):
-    """The query of `GET /api/machines`: the page of the machines, by name, from `offset`, at most `limit` of them;
-    `name` keeps the one machine of that name."""
-
-    offset: Annotated[int, Field(ge=0)] = 0
-    limit: Annotated[int, Field(ge=1)] = 50
-    name: str | SkipJsonSchema[None] = None
-
-
-class TaskListRequest(_Request):
-    """The query of `GET /api/tasks`: every filter named must hold. `ids` and `state` take a comma-separated list;
-    `limit=0` asks only for the total, and `cursor` is a page's `next`. With no `archived`, the list holds the Board's
-    open Tasks and the Done ones it still draws, and archived ones too when `ids` names them.
-    `completeTime` and `archiveTime` keep the Tasks completed or archived at or after that time, however long ago the
-    Board stopped drawing them."""
-
-    ids: str | SkipJsonSchema[None] = None
-    state: str | SkipJsonSchema[None] = None
-    label: str | SkipJsonSchema[None] = None
-    milestone: str | SkipJsonSchema[None] = None
-    assignee: str | SkipJsonSchema[None] = None
-    q: str | SkipJsonSchema[None] = None
-    source: str | SkipJsonSchema[None] = None
-    pull: str | SkipJsonSchema[None] = None
-    archived: bool | SkipJsonSchema[None] = None
-    completeTime: AwareDatetime | SkipJsonSchema[None] = None
-    archiveTime: AwareDatetime | SkipJsonSchema[None] = None
-    limit: Annotated[int, Field(ge=0, le=250)] = 50  # past 250 rows a page misses the 50 ms budget
-    cursor: str | SkipJsonSchema[None] = None
-
-
-class TaskStreamRequest(TaskListRequest):
-    """The query of the event stream of `GET /api/tasks`: the list's filters, and the stream position to follow from."""
-
-    from_: Annotated[int, Field(ge=0, alias="from")]
-
-
 class StreamRequest(_Request):
-    """The query of `GET /api/stream`: the stream position to follow the Tasks from, and whether the sessions are sent."""
+    """The query of `GET /api/v1/stream`: the stream position to follow the Tasks from, and whether the sessions are sent."""
 
     from_: Annotated[int, Field(ge=0, alias="from")]
     sessions: bool = False
 
 
-class MachineRowsRequest(_Request):
-    """The query of `GET /api/machines/{name}/rows` beside its repeated `task`: `open` keeps the rows of open Tasks alone."""
-
-    open: bool = False
-
-
-class PolicyListRequest(_Request):
-    """The query of `GET /api/policies`: the page of the policies, by name, from `offset`, at most `limit` of them;
-    `name` keeps the one policy of that name, `on` those switched that way."""
-
-    offset: Annotated[int, Field(ge=0)] = 0
-    limit: Annotated[int, Field(ge=1)] = 50
-    name: str | SkipJsonSchema[None] = None
-    on: bool | SkipJsonSchema[None] = None
-
-
 class SchedulerStreamRequest(_Request):
-    """The query of the event stream of `GET /api/scheduler`: the stream position to follow from."""
+    """The query of the event stream of `GET /api/v1/scheduler`: the stream position to follow from."""
 
     from_: Annotated[int, Field(ge=0, alias="from")]
-
-
-class SessionListRequest(_Request):
-    """The query of `GET /api/sessions`: `task` keeps one task's sessions, by key or UUID; `stream` asks for the event
-    stream."""
-
-    task: str | SkipJsonSchema[None] = None
-    stream: bool = False
-
-
-class CreateMachineOp(_Request):
-    """A batch op doing what `POST /api/machines` does with `body`."""
-
-    op: Literal["create"]
-    body: MachineRecord
-
-
-class PutMachineOp(_Request):
-    """A batch op doing what `PUT /api/machines/{name}` does with `body`."""
-
-    op: Literal["put"]
-    name: str
-    body: MachineRecord
-
-
-class ArchiveMachineOp(_Request):
-    """A batch op doing what `DELETE /api/machines/{name}` does."""
-
-    op: Literal["archive"]
-    name: str
-
-
-class MachineBatchRequest(_Request):
-    """`POST /api/machines/batch`: the machine writes to apply, in order."""
-
-    ops: list[Annotated[CreateMachineOp | PutMachineOp | ArchiveMachineOp, Field(discriminator="op")]]
-
-
-class JobStreamRequest(_Request):
-    """The query of the event stream of `GET /api/jobs`: the stream position to follow from."""
-
-    from_: Annotated[int, Field(ge=0, alias="from")]
-
-
-class JobListRequest(_Request):
-    """The query of `GET /api/jobs`: the page of the workflows the runs adapters report from `offset`, at most `limit`
-    of them."""
-
-    offset: Annotated[int, Field(ge=0)] = 0
-    limit: Annotated[int, Field(ge=1)] = 50
 
 
 _DOC_TYPE = f"The doc's type, one of: {', '.join(TYPES)}."
@@ -521,7 +378,7 @@ class DocDetails(_Request):
 
 
 class DocCreateRequest(DocDetails):
-    """`POST /api/docs`: file a doc owned by one task (`task`, `TASK-N`) or one milestone (`milestone`, `m-N`); the title and
+    """`POST /api/v1/docs`: file a doc owned by one task (`task`, `TASK-N`) or one milestone (`milestone`, `m-N`); the title and
     one owner are required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type."""
 
     request_key: str | None = Field(
@@ -530,28 +387,6 @@ class DocCreateRequest(DocDetails):
         max_length=128,
         description="The client's key for this send: a create sent again with it answers the first send's doc.",
     )
-
-
-class DocListRequest(_Request):
-    """The query of `GET /api/docs`: the page of the docs kept from `offset`, at most `limit` of them, bodies left out.
-    `ids`, comma-separated, names the docs to keep in the order wanted, or `type` keeps every doc of that type, an open
-    one before an archived one; name one of the two."""
-
-    offset: Annotated[int, Field(ge=0)] = 0
-    limit: Annotated[int, Field(ge=1)] = 50
-    ids: str | SkipJsonSchema[None] = None
-    type: str | SkipJsonSchema[None] = None
-
-
-class DocBase(_Request):
-    """What the writer last read of each field it patches. `folder` is the directory of the record's `path`, empty at
-    the top of the docs folder."""
-
-    title: str | None = None
-    type: str | None = None
-    body: str | None = None
-    folder: str | None = None
-    archived: bool | None = None
 
 
 class DocEdits(_Request):
@@ -563,44 +398,10 @@ class DocEdits(_Request):
     folder: str | SkipJsonSchema[None] = None
 
 
-class DocFields(DocEdits):
-    """The fields a patch changes. `archived: false` returns an archived doc to `folder` under the board's docs (the
-    docs folder itself when absent); a `folder` on an open doc moves it there."""
-
-    archived: Literal[False] | SkipJsonSchema[None] = None
-
-
 def no_null(fields: _Request) -> None:
     """Raise for a field a patch names with null."""
     if nulled := sorted(name for name in fields.model_fields_set if getattr(fields, name) is None):
         raise ValueError(f"leave out a field to keep it, never null: {', '.join(nulled)}")
-
-
-class _Patch[Base: _Request, Fields: _Request](_Request):
-    base: Base
-    fields: Fields
-
-    @model_validator(mode="after")
-    def _every_field_has_its_base(self) -> Self:
-        no_null(self.fields)
-        if missing := sorted(self.fields.model_fields_set - self.base.model_fields_set):
-            raise ValueError(f"base names no value for: {', '.join(missing)}")
-        return self
-
-
-class DocPatchRequest(_Patch[DocBase, DocFields]):
-    """`PATCH /api/docs/{id}`: write the `fields` named, if each still reads as `base` has it, so writers of different
-    fields do not refuse each other."""
-
-
-class MilestoneBase(_Request):
-    """What the writer last read of each field it patches."""
-
-    title: str | None = None
-    outcome: str | None = None
-    adrs: list[str] | None = None
-    retro: str | None = None
-    archived: bool | None = None
 
 
 class MilestoneEdits(_Request):
@@ -612,75 +413,8 @@ class MilestoneEdits(_Request):
     retro: str | SkipJsonSchema[None] = None
 
 
-class MilestoneFields(MilestoneEdits):
-    """The fields a patch changes. `archived: false` returns an archived milestone to the open ones."""
-
-    archived: Literal[False] | SkipJsonSchema[None] = None
-
-
-class MilestonePatchRequest(_Patch[MilestoneBase, MilestoneFields]):
-    """`PATCH /api/milestones/{id}`: write the `fields` named, if each still reads as `base` has it, so writers of
-    different fields do not refuse each other."""
-
-
-class CreateMilestoneOp(_Request):
-    """A batch op doing what `POST /api/milestones` does with `body`."""
-
-    op: Literal["create"]
-    body: MilestoneCreateRequest
-
-
-class PatchMilestoneOp(_Request):
-    """A batch op doing what `PATCH /api/milestones/{id}` does with `body`."""
-
-    op: Literal["patch"]
-    id: str
-    body: MilestonePatchRequest
-
-
-class ArchiveMilestoneOp(_Request):
-    """A batch op doing what `DELETE /api/milestones/{id}` does."""
-
-    op: Literal["archive"]
-    id: str
-
-
-class MilestoneBatchRequest(_Request):
-    """`POST /api/milestones/batch`: the milestone writes to apply, in order."""
-
-    ops: list[Annotated[CreateMilestoneOp | PatchMilestoneOp | ArchiveMilestoneOp, Field(discriminator="op")]]
-
-
-class CreateDocOp(_Request):
-    """A batch op doing what `POST /api/docs` does with `body`."""
-
-    op: Literal["create"]
-    body: DocCreateRequest
-
-
-class PatchDocOp(_Request):
-    """A batch op doing what `PATCH /api/docs/{id}` does with `body`."""
-
-    op: Literal["patch"]
-    id: str
-    body: DocPatchRequest
-
-
-class ArchiveDocOp(_Request):
-    """A batch op doing what `DELETE /api/docs/{id}` does."""
-
-    op: Literal["archive"]
-    id: str
-
-
-class DocBatchRequest(_Request):
-    """`POST /api/docs/batch`: the doc writes to apply, in order."""
-
-    ops: list[Annotated[CreateDocOp | PatchDocOp | ArchiveDocOp, Field(discriminator="op")]]
-
-
 class HarnessesRequest(_Request):
-    """`PUT /api/harnesses`: the tier names in order, the selected harness and/or each harness that changes, whole, by name; a harness left
+    """`PATCH /api/v1/harnesses`: the tier names in order, the selected harness and/or each harness that changes, whole, by name; a harness left
     out keeps its config, and the result must still define every tier on every harness."""
 
     tiers: list[NonBlank] | None = None
@@ -694,7 +428,7 @@ RefText = Annotated[str, StringConstraints(pattern=REF_PATTERN)]
 
 
 class IncidentRequest(_Writer):
-    """`POST /api/v1/incidents` and `PUT /api/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject
+    """`POST /api/v1/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject
     token, `type` the topic) through the task actor, with `session` the finder's. The actor files the incident's owner task, or joins the one it has, and
     parks the finder's task on it; `owner` names an open task to be that owner instead. With `failingPull`, the finder's
     task is parked only while its open pull request's checks read failing.

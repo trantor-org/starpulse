@@ -1,4 +1,4 @@
-"""Whether `serve` can serve the board, as `GET /api/health` reads it.
+"""Whether `serve` can serve the board, as `GET /api/v1/health` reads it.
 
 A server is ready when the event log opened at the schema head or past it (a store a newer release's migrate moved
 ahead stays ready: migrations only add, so the release being replaced still reads it), the Board is assembled, the Board context (the writer of
@@ -62,7 +62,7 @@ def record_exit(state: Bucket, boot: str, worker: str, code: int | None) -> None
     kept.keep_entry(state, EXITED_STATE, worker, None if code is None else [boot, code])
 
 
-#: The context whose process is the one writer of the Board's dating; `/api/health` names it apart from the others.
+#: The context whose process is the one writer of the Board's dating; `/api/v1/health` names it apart from the others.
 WRITER = "board"
 
 

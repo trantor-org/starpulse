@@ -343,7 +343,7 @@ class TaskActor(
         self._state = state
         self._endings.launched = self._kept_ends()
         self._capacity, self._launch, self._session_start = capacity, launch, session_start
-        self._ask_start = ask_start  # the start `POST /api/tasks/{id}/start` handed over: the actor launches it
+        self._ask_start = ask_start  # the start `POST /api/v1/tasks/{id}:start` handed over: the actor launches it
         self._session_restarts = restarts  # stops and resumes the session of a restart a request asked for
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
         self._adopt(watched(waits, feed.roles, moves))

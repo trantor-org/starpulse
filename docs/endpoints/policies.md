@@ -1,20 +1,24 @@
 # Policies endpoints
 
 ```text
-GET /api/policies  {items, total}: a page of the policies by name, each `{id, name, on, bindings, version}`, `version`
-                   the hash of the policy as written. The query is `offset`, `limit` (default 50), `name` and `on`
-GET /api/policies/{name}
-                   One policy; 404 for a name no policy has, a deleted one included
-PUT /api/policies/{name}
-                   Write a policy whole, `{name, on, bindings, roles?}`, creating or replacing it; `on` false switches
-                   it off. `roles` names the role key of each meaning the engine acts on (`ready`, `waiting`, `working`,
-                   `review`, `attention`); unlike its rules and watches, a running board reads it when it next
-                   starts. While no running policy holds one, each meaning is the role of the same word,
-                   and `waiting` the state that waits for its criteria; once one does, a meaning no policy names
-                   acts on no state. 422, nothing stored, for a role the role list lacks or a meaning another policy
-                   names.
-                   It governs at once, with no `base` and no guard: every running board and task actor judges by its rules
-                   and checks its watches with no reload. Every version is kept by its hash.
+GET /api/v1/policies
+                   `{policies, nextPageToken, totalSize}`: the policies by name, each `{id, name, on, bindings, version}`,
+                   `version` the hash of the policy as written. It takes `view`, `pageSize` (default 50, at most 250),
+                   `pageToken` and `filter`, which compares `name` and `on` with `=` or `!=` and reaches archived policies
+                   by an `archived` term or by naming them
+GET /api/v1/policies/{name}
+                   One policy, with its `etag`; 404 for a name no policy has
+POST /api/v1/policies, PATCH /api/v1/policies/{name}
+                   Write a policy, `{name, on, bindings, roles?}`; `on` false switches it off. `POST` creates it (409 when
+                   the name is governing already) and `PATCH` writes a new version over what it names, and `etag` when sent
+                   (409 for one that is not the governing version's; 404 for an archived policy). `roles` names the role key
+                   of each meaning the engine acts on (`ready`, `waiting`, `working`, `review`, `attention`); unlike its
+                   rules and watches, a running board reads it when it next starts. While no running policy holds one, each
+                   meaning is the role of the same word, and `waiting` the state that waits for its criteria; once one
+                   does, a meaning no policy names acts on no state. 422, nothing stored, for a role the role list lacks or
+                   a meaning another policy names.
+                   It governs at once: every running board and task actor judges by its rules and checks its watches with
+                   no reload. Every version is kept by its hash.
                    A binding is `{name, hook, condition?, action}`, whose hook points, condition operators
                    and action kinds `GET /api/openapi` lists. The op `all_match` holds when the field is a
                    non-empty list whose every item its regular expression `value` finds. A `pull_request` subject's
@@ -39,7 +43,6 @@ PUT /api/policies/{name}
                    (`GET /api/v1/taskKinds`) lacks. A `task_change` field is not checked.
                    A `write` hook with no key judges every write.
                    503 where the server keeps no policy store (the reads then answer empty and 404)
-DELETE /api/policies/{name}
-                   Archive a policy, keeping its versions: `{policy}`; 404 with none. A later PUT of the name brings it
-                   back under the same `id`
+DELETE /api/v1/policies/{name}, POST /api/v1/policies/{name}:undelete
+                   Archive a policy, keeping its versions (404 with none), and restore it under the same `id`
 ```

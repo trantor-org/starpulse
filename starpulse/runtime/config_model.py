@@ -306,7 +306,7 @@ class BridgeFile(_Table):
             "The command that resumes a session that has ended when an event on its subjects arrives, ending in the "
             "flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in "
             "an element are replaced by the session's id and working directory, and the command runs in that directory. "
-            "`{why}` is replaced by `restart` for `POST /api/tasks/{id}/restart`, else `event`."
+            "`{why}` is replaced by `restart` for `POST /api/v1/tasks/{id}:restart`, else `event`."
         ),
     )
 

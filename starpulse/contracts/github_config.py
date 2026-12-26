@@ -1,6 +1,6 @@
 """The `github` adapter's settings: the receiver `starpulse serve` runs at `/ingest/github`, and what it accepts.
 
-They are the `settings` of its `adapter_config` row (`PUT /api/admin/adapters/github`). With the row enabled, the
+They are the `settings` of its `adapter_config` row (`PATCH /api/v1/admin/adapters/github`). With the row enabled, the
 `pulls` child listens for GitHub App webhook deliveries on `host:port`, verifies each signed one and publishes it to the
 `intake` stream before it answers; without one no receiver runs.
 

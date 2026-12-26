@@ -1,19 +1,16 @@
 # Board, scheduler and sessions endpoints
 
 ```text
-GET /api/board     {taskPrefix, roles}: the prefix of the board's task keys and which State plays which part; the machines
-                   are `GET /api/machines`
-GET /api/scheduler {position, status}: the scheduler's status (see Scheduler) and the stream position it was read at; 404 on
-                   a server that runs no scheduler. With `Accept: text/event-stream` and `from=<position>`: a `next` event
-                   for each status published after it; 422 for no usable `from`, and 410 `{error, code: "REREAD"}` when
+GET /api/v1/board  {taskPrefix, roles, states, views}: the prefix of the board's task keys, which State plays which
+                   part, every State of the Board machine in the order the machine lists them, each `{id, label, ended}`
+                   (`id` as a Task's `state` holds it, `label` the name a person reads, `ended` true for a State the
+                   machine marks as an end, `final` or named in `rests`), and the Board file's Views, each list's fixed
+                   filters as one `filter` string, left out when it sends none; the machines are `GET /api/v1/machines`
+GET /api/v1/scheduler
+                   The scheduler's status (see Scheduler), its reading time `sampledOn`, and the stream position it was read
+                   at; 404 on a server that runs no scheduler. With `Accept: text/event-stream` and `from=<position>`: a
+                   `next` event for each status published after it; 422 for no usable `from`, and 410 (reason `REREAD`) when
                    the position is no longer held, on which the client reads the status again
-GET /api/sessions  {position, items}: each harness's sessions bound to an open Task, as `{session, harness, task, state,
-                   lastTurnAt}`, `task` a `{uuid, key}` and `state` the session row's: `working`, `settled`, `stopped`
-                   (ended while its Task kept it) or `ended`, which the harness's session events set; `?task=` (key or
-                   UUID) keeps one Task's, archived too. With `stream=true`: a `next` event holding each session as it
-                   stands, then one for each whose state a harness event changes; turns send nothing. It takes no `from`: a
-                   reconnect is sent the sessions as they stand. A Cursor session publishes no turn event, so it keeps
-                   the state its end or another session's binding last gave it
 GET /api/v1/taskKinds
                    `{items, version}`: the owner's task kinds, each `{key, label, retired, path}`, the listed ones in their
                    order, then the dropped ones (`retired`). `path` is the phases the kind's tasks take, in order
@@ -26,6 +23,20 @@ PATCH /api/v1/taskKinds
 GET /api/v1/taskTypes
 PATCH /api/v1/taskTypes
                    The task types, read and applied as the kinds are, each `{key, label}` with no path
+GET /api/v1/sessions
+                   `{sessions, nextPageToken, totalSize, position}`: each harness's sessions bound to an open Task, as
+                   `{session, harness, taskId, state, lastTurnOn}`, `state` the session row's: `working`, `settled`,
+                   `stopped` (ended while its Task kept it) or `ended`, which the harness's session events set. It takes
+                   `pageSize` (default 50, at most 250), `pageToken` and `filter`, which compares `session`, `harness`,
+                   `state` or `lastTurnOn` with `=`, `!=`, `<`, `>`, `<=`, `>=` or `:` (contains), and `taskId` (a task's
+                   UUID or key) with `=`, `!=` or `:` (the same as `=`), joined by `AND` and `OR`, `OR` binding tighter.
+                   Sessions of an archived task are read only when the filter names it. With `stream=true`: a `next` event
+                   holding each session as it stands, then one for each whose state a harness event changes, the change
+                   that takes a session it sent out of the filter included; turns send nothing. It takes no `from`: a
+                   reconnect is sent the sessions as they stand. A Cursor session publishes no turn event, so it keeps the
+                   state its end or another session's binding last gave it
+POST /api/v1/incidents
+                   Ask the task actor to open an incident: 202
 ```
 
 Filing, the write rules and the model and effort table still read the kinds and types built into StarPulse, and a

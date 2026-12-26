@@ -7,49 +7,36 @@ filters it sends, and the machines a Card's status line shows. A filter named `s
 from collections.abc import Collection, Mapping
 from typing import Any
 
-__all__ = ["check", "versioned"]
+__all__ = ["check", "served"]
 
-#: The `/api/v1` field and operator of each filter whose name or comparison differs there; any other is `name =`.
-_V1_TERMS = {
-    "ids": ("id", "="),
-    "label": ("labels", ":"),
-    "milestone": ("milestoneId", "="),
-    "q": ("q", ":"),
-    "completeTime": ("completedOn", ">="),
-    "archiveTime": ("archivedOn", ">="),
-}
-#: The query names of an unversioned list that page it.
-_PAGING = ("limit", "offset", "cursor")
+#: The operator of each filter field whose term is no `=`.
+_OPERATORS = {"labels": ":", "q": ":", "completedOn": ">=", "archivedOn": ">="}
 
 
-def versioned(views: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """`views` over the `/api/v1` reads: each path under `/api/v1` and the filters it always sends as one AIP-160
-    `filter` string, left out when it sends none."""
+def served(views: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """`views` as the board read sends them: each list's filters as one AIP-160 `filter` string, left out when it sends
+    none."""
     found = {}
     for name, view in views.items():
         listed = view["list"]
-        read = {"path": _v1_path(listed["path"])}
+        read = {"path": listed["path"]}
         if text := _filter(listed.get("filters") or {}):
             read["filter"] = text
-        found[name] = {**view, "list": read, "detail": _v1_path(view["detail"])}
+        found[name] = {**view, "list": read}
     return found
-
-
-def _v1_path(path: str) -> str:
-    return path if path.startswith("/api/v1/") else path.replace("/api/", "/api/v1/", 1)
 
 
 def _filter(filters: Mapping[str, Any]) -> str:
     """The fixed values of `filters` as one `filter` string: a list's or a comma-separated value's any one holds. A
-    null or an empty list is left to the page, as is the paging, which is no filter."""
+    null or an empty list is left to the page."""
     joined = []
-    for name, value in filters.items():
-        if value is None or value == [] or name in _PAGING:
+    for field, value in filters.items():
+        if value is None or value == []:
             continue
-        field, op = _V1_TERMS.get(name, (name, "="))
-        if name in ("ids", "state") and isinstance(value, str):
+        if field in ("id", "state") and isinstance(value, str):
             value = value.split(",")
         terms = value if isinstance(value, list) else [value]
+        op = _OPERATORS.get(field, "=")
         joined.append(" OR ".join(f"{field} {op} {_quoted(term)}" for term in terms))
     return " AND ".join(joined)
 
@@ -62,8 +49,8 @@ def _quoted(value: object) -> str:
 def check(
     views: Mapping[str, Any], reads: Mapping[str, frozenset[str]], machines: Collection[str], lanes: Collection[str]
 ) -> None:
-    """Raise `ValueError` naming each View that reads a path or filter `reads` (each documented GET path and its
-    query names) lacks, shows a machine not in `machines`, or filters on a lane not in `lanes`."""
+    """Raise `ValueError` naming each View that reads a path or filters on a field `reads` (each documented GET path and
+    the fields its `filter` takes) lacks, shows a machine not in `machines`, or filters on a lane not in `lanes`."""
     refused = []
     for name, view in views.items():
         listed = view["list"]

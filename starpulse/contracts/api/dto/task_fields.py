@@ -1,4 +1,4 @@
-"""The task fields an edit names: `base` holds each as the record reads it, `changes` as the board's writer takes it."""
+"""The task fields an edit names, each as the board's writer takes it."""
 
 import re
 from collections.abc import Mapping
@@ -21,7 +21,7 @@ from starpulse.contracts.doc_links import PATTERN, doc_link
 from starpulse.contracts.operator_ask import Approval, OperatorAnswer, OperatorAsk
 from starpulse.contracts.routing import Level, cause
 from starpulse.contracts.store_values import Proof
-from starpulse.contracts.task_events import FrozenEdit, FrozenRequest, StartCriteria
+from starpulse.contracts.task_events import FrozenRequest, StartCriteria
 from starpulse.contracts.task_keys import native_keys
 from starpulse.contracts.tiers import Override
 from starpulse.contracts.tool_arguments import Checkpoint
@@ -127,26 +127,10 @@ class _Fields(TypedDict, total=False):
     actorMemory: dict[str, JsonValue]
 
 
-class EditBase(_Fields, total=False):
-    """The value each changed field had when the caller read it, a field the record holds as it holds it: a field the
-    edit does not change may be named or left out."""
-
-    __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]
-    title: str
-    documentation: list[str]
-    frozen: FrozenEdit | None
-    type: str
-    priority: str
-    impact: str
-    urgency: str
-    tier: str
-    causedBy: str
-
-
 class Changes(_Fields, total=False):
     """An edit's fields by name, each as the board's writer takes it. `documentation` entries are links; `appendNotes`
     adds to the notes as they are when the write lands, `planReason` is why the plan changes and `answer` is the
-    operator's answer to the stored ask: none has a base."""
+    operator's answer to the stored ask: none needs an etag."""
 
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]
     title: Title
@@ -171,7 +155,7 @@ class Changes(_Fields, total=False):
 
 @with_config(ConfigDict(extra="forbid"))
 class TaskEditsV1(Changes, total=False):
-    """What a `PATCH` of a task changes under `/api/v1`: an edit's fields, and the two states it sets once, which have no
+    """What a `PATCH` of a task changes: an edit's fields, and the two states it sets once, which have no
     etag. `DELETE` and `:undelete` archive and restore."""
 
     completed: Literal[True]
@@ -180,7 +164,7 @@ class TaskEditsV1(Changes, total=False):
 
 @with_config(ConfigDict(extra="forbid"))
 class TaskChanges(TaskEditsV1, total=False):
-    """What a `PATCH` of a task changes: an edit's fields, and the three states it sets once, which have no base."""
+    """What a `PATCH` of a task changes: an edit's fields, and the three states it sets once, which have no etag."""
 
     archived: Annotated[
         StrictBool,

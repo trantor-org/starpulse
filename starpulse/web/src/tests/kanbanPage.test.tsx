@@ -29,7 +29,7 @@ const pull = {
 };
 const VERDICTS: Record<string, string> = { pass: "passed", failing: "failed", pending: "pending" };
 const AT = Math.floor(Date.now() / 1000);
-/** A Task in the Summary shape `GET /api/tasks` and the Tasks stream carry. */
+/** A Task as the page holds a card. */
 const summary = (
   state: string,
   checks: string,
@@ -124,7 +124,7 @@ const phased = (cards: ReturnType<typeof summary>[]) => ({
   "/api/v1/machines/build": record("build", ["worktree_ready", "red_proven", "green"], {
     parents: [{ machine: "in-progress", state: "build", skill: "tdd" }],
   }),
-  "/api/sessions": { position: 7, items: [session("idle", AT - 600)] },
+  "/api/v1/sessions": { position: 7, items: [session("idle", AT - 600)] },
 });
 const HEALTH = {
   components: [{ name: "board", ready: true, detail: "" }],
@@ -149,7 +149,7 @@ const served = (
   cards: ReturnType<typeof summary>[],
   done: ReturnType<typeof summary>[] = [],
 ): Record<string, unknown> => ({
-  "/api/board": {
+  "/api/v1/board": {
     taskPrefix: "PROJ",
     roles: LIFECYCLE_ROLES,
     views: {
@@ -161,12 +161,12 @@ const served = (
       },
     },
   },
-  "/api/tasks?limit=250": page(cards),
-  "/api/tasks?completeTime=&limit=250": page(done),
+  "/api/v1/tasks?limit=250": page(cards),
+  "/api/v1/tasks?completeTime=&limit=250": page(done),
   "/api/v1/machines/board": record("board", [...LIFECYCLE_ROLES.lanes!, "done"]),
   "/api/v1/machines/harness": record("harness", ["running"]),
   "/api/v1/machines/ci": record("ci", ["running", "passing"], { source: "GitHub" }),
-  "/api/milestones?ids=m-1&limit=250": {
+  "/api/v1/milestones?ids=m-1&limit=250": {
     items: [{ id: "01a2", key: "m-1", done: 3, total: cards.length + 3 }],
     total: 1,
   },
@@ -184,18 +184,18 @@ const phaseRows = [phaseRow("in-progress", "build"), phaseRow("build", "red_prov
 function v1Read(url: string, reads: Record<string, unknown>) {
   const [path, query = ""] = url.split("?");
   const held = (key: string) => (reads[key] as { items: { key?: string; id?: string }[] } | undefined)?.items ?? [];
-  if (path === "/api/v1/board") return reads["/api/board"];
+  if (path === "/api/v1/board") return reads["/api/v1/board"];
   if (path === "/api/v1/sessions")
-    return { position: 7, sessions: held("/api/sessions").map(v1Session), nextPageToken: "" };
+    return { position: 7, sessions: held("/api/v1/sessions").map(v1Session), nextPageToken: "" };
   if (path === "/api/v1/tasks") {
     const filter = new URLSearchParams(query).get("filter");
     if (filter?.includes("completedOn <")) return v1Tasks(7, held("older")); // finished before the day's list
-    if (filter?.startsWith("completedOn")) return v1Tasks(7, held("/api/tasks?completeTime=&limit=250"));
-    const all = held("/api/tasks?limit=250") as { state?: string }[];
+    if (filter?.startsWith("completedOn")) return v1Tasks(7, held("/api/v1/tasks?completeTime=&limit=250"));
+    const all = held("/api/v1/tasks?limit=250") as { state?: string }[];
     return v1Tasks(7, filter === "ended=false" ? all.filter((t) => t.state !== "done") : all);
   }
   if (path === "/api/v1/milestones") {
-    const milestones = held("/api/milestones?ids=m-1&limit=250").map((m) => ({ ...m, id: m.key }));
+    const milestones = held("/api/v1/milestones?ids=m-1&limit=250").map((m) => ({ ...m, id: m.key }));
     return { milestones, nextPageToken: "", totalSize: milestones.length };
   }
   return undefined;
@@ -336,7 +336,7 @@ describe("the Kanban page", () => {
     await vi.waitFor(() => expect(host.querySelector("header .count")?.textContent).toBe("1 open · 1 done"));
     await vi.waitFor(() => expect(host.querySelector(".ms")?.textContent).toBe("m-13/5"));
     // a card in Ready has no phase track, so its rows are not read
-    expect(asked.filter((url) => url === "/api/tasks/PROJ-1/rows")).toEqual([]);
+    expect(asked.filter((url) => url === "/api/v1/tasks/PROJ-1/rows")).toEqual([]);
     tasks.send({ position: 8, id: "PROJ-1", event: null, card: summary("in_progress", "pending", 300) });
     await vi.waitFor(() => expect(card("in_progress")).toBeTruthy());
     expect(card("ready")).toBeNull();
@@ -376,7 +376,7 @@ describe("the Kanban page", () => {
     ];
     const reads = served([{ ...summary("ready", "pass", 200), rel: { pull_requests: pulls } }]);
     // with no CI machine a drawer row draws the pull request's own state, not a CI trail's
-    (reads["/api/board"] as { views: { kanban: { machines: string[] } } }).views.kanban.machines = ["harness"];
+    (reads["/api/v1/board"] as { views: { kanban: { machines: string[] } } }).views.kanban.machines = ["harness"];
     const { health } = server(reads);
     start();
     health.send(HEALTH);

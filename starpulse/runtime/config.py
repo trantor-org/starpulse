@@ -478,7 +478,7 @@ def _board(table: dict[str, Any]) -> dict[str, Any]:
     if declared := [spelled for key, spelled in _RETIRED_POLICY.items() if key in board]:
         raise ConfigError(
             f"board: {', '.join(declared)} no longer read: board policy lives in the policy DB "
-            "(`PUT /api/policies/<name>` writes it)"
+            "(`PUT /api/v1/policies/<name>` writes it)"
         )
     return board
 
@@ -548,7 +548,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         if table in raw:
             raise ConfigError(
                 f"[{table}] removed: adapters are configured through the Admin API, "
-                f"PUT /api/admin/adapters/{table}, or `starpulse init --adapter`; delete the table",
+                f"PATCH /api/v1/admin/adapters/{table}, or `starpulse init --adapter`; delete the table",
                 [table],
             )
     if "views" in raw:

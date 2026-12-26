@@ -17,7 +17,6 @@ from starpulse.board.model.feed.shared import (
     LINKED,
     SETTLED_WINDOW,
 )
-from starpulse.board.model.view import skill_of
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.operator_ask import pause_reason, pending
 from starpulse.contracts.pull_urls import link_url
@@ -343,15 +342,8 @@ class ViewMethods:
     def _card_field(self, name: str, row: Any, held: bool) -> Any:
         """A card field SQL leaves to the feed, as `summary_agent`, `_active` and the `Task` resolvers draw it;
         `held` says a session works the card's task."""
-        if name == "skill":
-            machine = self.machines.get(row.skill) if row.skill else None
-            return None if machine is None else skill_of(row.substate, {"name": row.skill, "machine": machine})
-        if name == "sessionActivity":
-            return self._activity(row.assignee, self.continuation(row.id)) if held else None
         if name == "pauseReason":
             return pause_reason(from_json(row.ask)) if row.ask else ""
-        if name == "waitingForRoom":
-            return True if row.resume_held or row.slot_wanted else None  # any lane: a held resume waits for room too
         if name == "blockedReason":
             return from_json(row.refused) if row.lane and row.refused else None  # an archived task moves nowhere
         awaited = from_json(row.awaited) if held and row.awaited else None
