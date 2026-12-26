@@ -10,7 +10,7 @@ describe("instants", () => {
       title: "2026-09-21T14:15:50Z",
       n: 3,
       none: null,
-      since: "2026-09-21T07:15:50-07:00",
+      until: "2026-09-21T07:15:50-07:00",
       pauses: { "claude-code": "2026-09-21T14:15:50Z" },
     };
 
@@ -20,7 +20,7 @@ describe("instants", () => {
       title: "2026-09-21T14:15:50Z",
       n: 3,
       none: null,
-      since: 1790000150,
+      until: 1790000150,
       pauses: { "claude-code": 1790000150 },
     });
     // the Clusters view and the stream read one parsed body, so a conversion must not write into it

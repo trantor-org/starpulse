@@ -250,27 +250,29 @@ def _held(event: Event, frozen: Callable[[str], bool] | None) -> bool:
     return bool(frozen and parts[-1] == "feedback" and len(parts) >= 5 and frozen(parts[-2]))
 
 
-def _failure_key(event: Event) -> str:
-    # a head's failing verdict is published again once every check has finished: it is news only for another failure
+def _failure_keys(event: Event) -> list[str]:
+    # a head's failing verdict is published again, after a reload too: it is news only for another named failure
     try:
         fields = json.loads(event.body)["fields"]
         if fields["event"] != "CHECKS_FAILED":
-            return ""
+            return []
         data = fields["data"]
-        return f"{data['key']}:{data['check']}@{data['at']}"
+        commit = str(data["key"])
     except ValueError, KeyError, TypeError:
-        return ""
+        return []
+    named = [f"{commit}:{data['check']}@{data['at']}"] if "check" in data and "at" in data else []
+    return [*named, commit]
 
 
 def _seen_keys(event: Event) -> list[tuple[str, str]]:
     """What hearing `event` records, the first being what a repeat of it is known by. An incident carries no event id:
     it is one per owner task (a board-down one, naming none, is keyed by its time). A failing checks verdict is known
-    by its commit and the failure it names. Another event only a wildcard covers is known by a digest of its words, not
-    its id."""
+    by its commit and the failure it names, by its commit alone when it names none. Another event only a wildcard covers
+    is known by a digest of its words, not its id."""
     if (body := _incident(event)) is not None:
         return [(event.subject, str(body.get("task") or body.get("at")))]
-    if failure := _failure_key(event):
-        return [(event.subject, failure)]
+    if failures := _failure_keys(event):
+        return [(event.subject, failure) for failure in failures]
     try:
         event_id = str(json.loads(event.body)["event_id"])
     except ValueError, KeyError, TypeError:
@@ -299,7 +301,7 @@ def _new(events: list[Event], received: Collection[tuple[str, str]]) -> Iterator
     heard = set(received)
     for event in events:
         if not _repeat(event, heard):
-            if _incident(event) is not None or not event.named or _failure_key(event):
+            if _incident(event) is not None or not event.named or _failure_keys(event):
                 heard.update(_seen_keys(event))
             yield event
 

@@ -66,7 +66,6 @@ TIME_FIELDS = frozenset(
         "sampledAt",
         "sampledOn",
         "settledOn",
-        "since",
         "started",
         "until",
         "updatedAt",

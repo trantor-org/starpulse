@@ -197,7 +197,7 @@ class PolicyActions:
             for binding in policy.document["bindings"]:
                 if not matches(binding["hook"], hook):
                     continue
-                clauses = binding.get("condition", {}).get("all", [])
+                clauses = (binding.get("condition") or {}).get("all", [])
                 if not holds(clauses, self._facts({each["subject"] for each in clauses}, task, pull)):
                     continue
                 if depth >= MAX_CHAIN:

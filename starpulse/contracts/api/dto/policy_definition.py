@@ -254,6 +254,8 @@ class Binding(_Request):
             raise ValueError("a refuse binding is on a write hook point")
         if isinstance(self.hook, WriteHook) and self.refuse is None:
             raise ValueError("a write hook point takes a refuse outcome")
+        if self.action is not None and self.condition is not None and not isinstance(self.condition, Condition):
+            raise ValueError("an action binding's condition is {all: [clauses]} or none")
         return self
 
 

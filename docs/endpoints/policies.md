@@ -27,7 +27,8 @@ PUT /api/policies/{name}
                    `type` and `kind` narrows it. The task actor adds it just after the create.
                    422, nothing stored, for a hook, `post_event` or `add_criterion` action naming a
                    machine, event or state the server lacks (the message names the binding and the key), a body named
-                   apart from its path, a binding name listed twice, or a `refuse` binding the board cannot load: one with no
+                   apart from its path, a binding name listed twice, an `action` binding whose `condition` is not
+                   `{"all": [clause, ...]}`, or a `refuse` binding the board cannot load: one with no
                    `condition`, or one whose pattern or parameters it cannot read, a binding on a `milestone` move with a
                    condition or an action other than `run_command` or `create_task`, or a `create_task` on any other hook
                    point, or a `create_task` with no `task_kind` or `size`, or a binding naming a kind the kind list

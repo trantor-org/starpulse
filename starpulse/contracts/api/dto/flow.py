@@ -35,14 +35,6 @@ class Tie(_Api):
     when: str = Field(description="What has to hold for a declared tie to run; empty otherwise.")
 
 
-class Stuck(_Api):
-    """The longest-stuck task of a machine and every machine nested below it: idle over two hours outside a final state."""
-
-    machine: str
-    state: str
-    since: AwareDatetime = Field(description="When the task last moved.")
-
-
 class FlowSnapshot(_Api):
     name: str
     machine: Machine
@@ -52,8 +44,4 @@ class FlowSnapshot(_Api):
     )
     ties: list[Tie] | None = None
     parent: str | None = None
-    depth: int | None = None
     chain: list[str] | None = None
-    nested: list[str] | None = None
-    last: float | None = None
-    stuck: Stuck | None = None
