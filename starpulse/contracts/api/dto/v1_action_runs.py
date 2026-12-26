@@ -17,9 +17,11 @@ class ActionRunV1(_Api):
         json_schema_extra={"format": "uuid"},
     )
     kind: str = Field(description="The action, such as `launch`.")
-    policy: str
-    policyVersion: int = Field(description="Which write of the policy it ran under, counting from 1.")
-    rule: str = Field(description="The policy's binding.")
+    policy: str | None = Field(description="Null for a run of no policy.")
+    policyVersion: int | None = Field(
+        description="Which write of the policy it ran under, counting from 1; null for a run of no policy."
+    )
+    rule: str | None = Field(description="The policy's binding; null for a run of no policy.")
     outcome: ActionOutcome = Field(description="`waiting` until it ends.")
     reason: str | None = Field(description="Why it failed, or why it ended with nothing to do.")
     startedOn: datetime
