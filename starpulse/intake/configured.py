@@ -49,14 +49,15 @@ class Adapters:
         """Every adapter this server knows, by name."""
         return [self.get(name) for name in sorted(self._catalog)]
 
-    def put(self, name: str, on: bool, settings: Mapping[str, Any] | None) -> Stored:
-        """Make `on` and `settings` (the stored ones when None) the row of adapter `name`.
+    def put(self, name: str, on: bool | None, settings: Mapping[str, Any] | None) -> Stored:
+        """Make `on` and `settings` (each the stored one when None) the row of adapter `name`.
 
         Raises `UnknownAdapter`, or `InvalidSettings` with nothing stored. The next reload runs or stops the adapter."""
         kind = self._catalog.get(name)
         if kind is None:
             raise UnknownAdapter(name)
-        kept = self.get(name).settings if settings is None else settings
+        stored = self.get(name)
+        kept = stored.settings if settings is None else settings
         change = PutAdapterConfig(
             adapter=name,
             enabled=on,
@@ -70,7 +71,7 @@ class Adapters:
                 kind.parse(kept)
             except ValueError as exc:
                 raise InvalidSettings(str(exc)) from exc
-            return change.model_copy(update={"settings": dict(kept)})
+            return change.model_copy(update={"enabled": stored.enabled if on is None else on, "settings": dict(kept)})
 
         try:
             client.write(self._engine, change, judged)

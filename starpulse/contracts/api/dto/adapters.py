@@ -8,9 +8,9 @@ from starpulse.contracts.api._base import _Api, _Request
 
 class AdapterDocument(_Request):
     """What `PATCH /api/v1/admin/adapters/{name}` takes. `settings` replaces the
-    stored ones; left out, they stay."""
+    stored ones; a field left out stays as stored."""
 
-    enabled: StrictBool
+    enabled: StrictBool | None = None
     settings: dict[str, JsonValue] | None = None
 
 

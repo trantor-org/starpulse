@@ -410,7 +410,7 @@ pub(crate) struct HarnessConfig {
 #[serde(deny_unknown_fields)]
 pub(crate) struct AdapterConfig {
     adapter: String,
-    enabled: bool,
+    enabled: Option<bool>,
     settings: Option<Map<String, Value>>,
     unreadable: String,
     updated_on: String,

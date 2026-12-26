@@ -4,7 +4,7 @@
   change, and answers them all.
 - `GET /api/v1/admin/adapters` and `/{name}`: every adapter the server knows, enabled or not, with its settings (404 for
   a name that is no adapter here).
-- `PATCH /api/v1/admin/adapters/{name}`: enable, disable or configure one: `enabled`, and `settings` when they change
+- `PATCH /api/v1/admin/adapters/{name}`: enable, disable or configure one: `enabled`, `settings` or both
   (422 for a setting it cannot run, a secret named by a value instead of an environment variable's name, nothing
   stored). It opens or closes the adapter's route and consumers at once where the server runs them.
 
