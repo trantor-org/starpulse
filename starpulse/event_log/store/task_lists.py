@@ -24,6 +24,7 @@ class TaskLists:
     def kinds(self) -> tuple[list[dict[str, Any]], int]:
         """The listed kinds in their order, then the dropped ones, each with its path, and the list's version."""
         with self._engine.connect() as db:
+            db.exec_driver_sql("BEGIN")  # one snapshot for both reads: sqlite3 sends none before a SELECT
             items, version = _read(db, task_kinds)
             paths: dict[str, list[str]] = {}
             steps = select(task_kind_paths.c.kind_id, task_kind_paths.c.phase).order_by(task_kind_paths.c.position)

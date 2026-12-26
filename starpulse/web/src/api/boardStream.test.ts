@@ -502,6 +502,20 @@ describe("openStream", () => {
     },
   );
 
+  it("streams from the earlier of the Kanban's two task reads, so a task finishing between them is replayed", async () => {
+    const s = server();
+    const opened: string[] = [];
+    const post = (url: string, init?: RequestInit) => {
+      if ((init?.headers as Record<string, string> | undefined)?.accept === "text/event-stream") opened.push(url);
+      return url.includes("completedOn") ? Promise.resolve(Response.json(v1Tasks(6, []))) : s.post(url, init);
+    };
+    const stream = openStream({ snapshot: () => {}, live: () => {} }, post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(opened).toContain("/api/v1/stream?from=6&sessions=true");
+    stream.close();
+  });
+
   it("takes the health, task changes and sessions off the Kanban's one stream", async () => {
     const s = server();
     const skies: Snapshot[] = [],

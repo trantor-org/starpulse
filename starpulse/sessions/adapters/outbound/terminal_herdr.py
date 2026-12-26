@@ -49,7 +49,8 @@ class HerdrTerminal(SendsText, ReadsScreen):
         try:
             done = self._hc("run", *flags, *where, "--", *command)
         except (OSError, subprocess.TimeoutExpired) as exc:
-            raise StartFailedError(f"herdr could not start {name}: {exc}") from exc
+            unanswered = isinstance(exc, subprocess.TimeoutExpired)  # it may still launch
+            raise StartFailedError(f"herdr could not start {name}: {exc}", unanswered=unanswered) from exc
         if done.returncode != 0:
             raise StartFailedError(f"herdr could not start {name}: {_error(done)[1]}")
 
