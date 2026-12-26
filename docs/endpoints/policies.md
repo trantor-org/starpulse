@@ -45,5 +45,6 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    A `write` hook with no key judges every write.
                    503 where the server keeps no policy store (the reads then answer empty and 404)
 DELETE /api/v1/policies/{name}, POST /api/v1/policies/{name}:undelete
-                   Archive a policy, keeping its versions (404 with none), and restore it under the same `id`
+                   Archive a policy, keeping its versions (404 with none), and restore it under the same `id`. A `reason`
+                   the `DELETE` sends is its `archiveReason` until it is restored
 ```

@@ -13,6 +13,9 @@ use crate::task_write::now;
 
 const ARCHIVE: &str = "archive/docs/";
 
+/// What a replaced row hands on: its id, its creator, and its `archived_on` with `archive_reason`.
+type Replaced = (String, String, (Option<String>, Option<String>));
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PutDocs {
@@ -24,6 +27,8 @@ pub struct PutDocs {
     filed: Option<Filed>,
     /// The `machine:events` entry of a doc these rows archive.
     archived: Option<Map<String, Value>>,
+    /// Why they archive it.
+    reason: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -77,20 +82,21 @@ impl PutDocs {
     }
 
     /// Replace the rows of these paths, answering whether `replacing` had one. A row keeps the `created_by` and the UUID
-    /// of the one it replaces, and an archived one its `archived_on`; a move into the archive takes the time.
+    /// of the one it replaces, and an archived one its `archived_on` and `archive_reason`; a move into the archive takes
+    /// the time and the reason given.
     fn put(&self, db: &dyn Store) -> Result<bool, Stop> {
         let gone = self
             .rows
             .iter()
             .map(|doc| doc.path.as_str())
             .chain(self.replacing.as_deref());
-        let mut replaced: HashMap<&str, (String, String, Option<String>)> = HashMap::new();
+        let mut replaced: HashMap<&str, Replaced> = HashMap::new();
         for path in gone {
             let found = db
                 .query_row(
-                    "DELETE FROM documents WHERE path = ?1 RETURNING id, created_by, archived_on",
+                    "DELETE FROM documents WHERE path = ?1 RETURNING id, created_by, archived_on, archive_reason",
                     bound![path],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, (row.get(2)?, row.get(3)?))),
                 )
                 .optional()?;
             if let Some(found) = found {
@@ -140,14 +146,19 @@ impl PutDocs {
             let creator = before
                 .or(former)
                 .map_or(&self.by, |(_, creator, _)| creator);
-            let archived_on = match (before, former) {
-                _ if !doc.path.starts_with(ARCHIVE) => None,
-                (_, Some(_)) if self.archived.is_some() => Some(stored(db, now())?),
-                _ => before.or(former).and_then(|(.., since)| since.clone()),
+            let (archived_on, archive_reason) = match (before, former) {
+                _ if !doc.path.starts_with(ARCHIVE) => (None, None),
+                (_, Some(_)) if self.archived.is_some() => {
+                    (Some(stored(db, now())?), self.reason.clone())
+                }
+                _ => before
+                    .or(former)
+                    .map_or((None, None), |(.., held)| held.clone()),
             };
             db.execute(
                 "INSERT INTO documents (id, \"key\", path, title, type, names, task_id, milestone_id, created_by, \
-                 updated_by, archived_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                 updated_by, archived_on, archive_reason) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 bound![
                     chosen,
                     doc.key,
@@ -159,7 +170,8 @@ impl PutDocs {
                     doc.milestone_id,
                     creator,
                     self.by,
-                    archived_on
+                    archived_on,
+                    archive_reason
                 ],
             )?;
         }

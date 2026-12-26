@@ -279,12 +279,12 @@ def edit_policy(
     return name
 
 
-def archive_policy(ref: str, registry: PolicyRegistry | None) -> str:
+def archive_policy(ref: str, registry: PolicyRegistry | None, reason: str | None = None) -> str:
     """Archive the policy `ref` names as `delete_policy` does, and answer its name."""
     registry = _held(registry)
     with PATCH_LOCK:
         name = _found(ref, registry)[0].document["name"]
-        delete_policy(name, registry)
+        delete_policy(name, registry, reason)
     return name
 
 
@@ -307,8 +307,8 @@ def restore_policy(
     return name
 
 
-def delete_policy(name: str, registry: PolicyRegistry | None) -> PolicyRetired:
-    """Archive the policy `name`, keeping every version; 404 for a name with no governing one."""
-    if not _held(registry).retire(name):
+def delete_policy(name: str, registry: PolicyRegistry | None, reason: str | None = None) -> PolicyRetired:
+    """Archive the policy `name`, keeping every version and `reason`; 404 for a name with no governing one."""
+    if not _held(registry).retire(name, reason):
         raise NotHere(noun="policy", ref=name).refused()
     return PolicyRetired(policy=name)

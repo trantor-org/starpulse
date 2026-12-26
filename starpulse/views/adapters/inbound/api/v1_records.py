@@ -3,14 +3,14 @@
 then returns it.
 
 - `POST` on `/api/v1/machines` or `/api/v1/policies` creates one (201); `PATCH` on one writes the fields named over its
-  `etag`, which a policy edit may leave out; `DELETE` (`reason`) archives it and `POST :undelete` restores its last
-  version.
+  `etag`, which a policy edit may leave out; `DELETE` archives it and `POST :undelete` restores its last version.
+- A `DELETE` of any of the four records may send a `reason`, which its reads return as `archiveReason` until it is
+  restored; a blank one is none.
 
 - `GET /api/v1/docs`, `/api/v1/milestones`, `/api/v1/machines` and `/api/v1/policies`, and one record of each by id or
   name under it.
 - `POST /api/v1/docs` and `/api/v1/milestones` create one (201); `PATCH` on one writes the fields named over its `etag`,
-  `DELETE` archives it (a `reason` is taken and not kept) and `POST :undelete` restores it. Each answers the record's
-  `BASIC` view.
+  `DELETE` archives it and `POST :undelete` restores it. Each answers the record's `BASIC` view.
 - `GET /api/v1/machines/{name}/rows`: a page of a machine's rows, `-` every machine's but the Board's.
 - `GET /api/v1/machineRowCounts`: how many rows sit in each state of each machine but the Board's.
 - `GET /api/v1/jobs` and `/api/v1/jobs/{name}`; with `Accept: text/event-stream` and `from`, each change past that position.
@@ -293,6 +293,11 @@ def job_read(request: Request) -> JobItemV1:
     return runtime.one_job(request.path_params["name"], _view(request), seams(request).feed)
 
 
+def _reason(request: Request) -> str | None:
+    """The archive reason a DELETE sends, None for none or a blank one."""
+    return request.query_params.get("reason", "").strip() or None
+
+
 def _machine_row(api: Api, name: str) -> MachineRow:
     """The `BASIC` view of the machine `name` as a read now returns it: what each of its writes answers."""
     services = api.services
@@ -314,7 +319,7 @@ def _machine_writes(api: Api) -> list[ApiRoute]:
 
     def archived(request: Request) -> object:
         name = request.path_params["name"]
-        delete_machine(name, store)
+        delete_machine(name, store, _reason(request))
         return name
 
     def undeleted(request: Request) -> object:
@@ -368,7 +373,7 @@ def _policy_writes(api: Api) -> list[ApiRoute]:
         return edit_policy(model_body(request, PolicyPatchV1), request.path_params["name"], *reads)
 
     def archived(request: Request) -> str:
-        return archive_policy(request.path_params["name"], registry)
+        return archive_policy(request.path_params["name"], registry, _reason(request))
 
     def undeleted(request: Request) -> str:
         return restore_policy(request.path_params["name"], *reads)
@@ -410,7 +415,7 @@ class _Writes(NamedTuple):
     patch_body: type[BaseModel]
     create: Callable[[Any, NativeBoard], Accepted]
     edit: Callable[[Any, str, NativeBoard], Accepted]
-    archive: Callable[[str, NativeBoard], Accepted]
+    archive: Callable[[str, NativeBoard, str | None], Accepted]
     restore: Callable[[str, NativeBoard], Accepted]
     answered: Callable[[NativeBoard, str], BaseModel]
 
@@ -459,7 +464,7 @@ def _record_writes(board: NativeBoard, one: str, kind: str, writes: _Writes) -> 
         return writes.edit(sent, request.path_params["id"], board)
 
     def archived(request: Request) -> Accepted:
-        return writes.archive(request.path_params["id"], board)
+        return writes.archive(request.path_params["id"], board, _reason(request))
 
     def restored(request: Request) -> Accepted:
         return writes.restore(request.path_params["id"], board)

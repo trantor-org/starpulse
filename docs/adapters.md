@@ -22,11 +22,11 @@ The `starpulse.board.NativeBoard` the server holds says:
   acceptance criteria, type, references, documentation, Definition of Done) and answers with its id
   (`POST /api/v1/tasks` for one, `POST /api/v1/tasks:batchCreate` for many),
 - milestone records: `milestones()`, `read_milestone(id)`, `create_milestone(title, details)` (answering with the new
-  id), `edit_milestone(id, changes)`, `archive_milestone(id)`, which refuses a milestone holding an open task, and
+  id), `edit_milestone(id, changes)`, `archive_milestone(id, reason)`, which refuses a milestone holding an open task, and
   `restore_milestone(id)`, which a task leaving Done runs on its archived milestone (served by
   [`/api/v1/milestones`](endpoints/tasks.md)),
 - and doc records the same way: `docs(type)` (every doc of a type, without bodies), `read_doc(id)`, `create_doc(title, details)`,
-  `edit_doc(id, changes)`, `archive_doc(id)` and `restore_doc(id, folder)` (served by
+  `edit_doc(id, changes)`, `archive_doc(id, reason)` and `restore_doc(id, folder)` (served by
   [`/api/v1/docs`](endpoints/tasks.md)).
 
 `serve` records every machine event (task- and run-keyed) and each Board lane change it

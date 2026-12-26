@@ -68,14 +68,14 @@ def restore_milestone(milestone: str, board: NativeBoard) -> Accepted:
     return Accepted.model_validate(accepted(current))
 
 
-def delete_milestone(milestone: str, board: NativeBoard) -> Accepted:
+def delete_milestone(milestone: str, board: NativeBoard, reason: str | None = None) -> Accepted:
     """Archive the open milestone `milestone` through the board's `archive_milestone`."""
     with PATCH_LOCK:
         write_steps.step("lock")
         if (current := board.read_milestone(milestone)) is None or current["archived"]:
             raise NotOpen(noun="milestone", ref=milestone).refused()
         write_steps.step("load")
-        taken(board.archive_milestone(current["id"]))
+        taken(board.archive_milestone(current["id"], reason))
         write_steps.step("land")
     return Accepted.model_validate(accepted(current))
 

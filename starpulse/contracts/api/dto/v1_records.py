@@ -63,6 +63,7 @@ class DocSummaryV1(_Api):
     milestoneId: UUID | None = Field(None, description="The id of the milestone that owns it, null for a task's doc.")
     etag: str = _etag()
     archivedOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
+    archiveReason: str | None = Field(None, json_schema_extra={"readOnly": True})
     createdBy: str = Field("", json_schema_extra={"readOnly": True})
     updatedBy: str = Field("", json_schema_extra={"readOnly": True})
 
@@ -91,6 +92,7 @@ class MilestoneV1(_Api):
     createdOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
     updatedOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
     archivedOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
+    archiveReason: str | None = Field(None, json_schema_extra={"readOnly": True})
     closedOn: AwareDatetime | None = Field(
         None,
         json_schema_extra={"readOnly": True},
@@ -206,6 +208,7 @@ class PolicyV1(_Api):
     roles: EngineRoles | None = None
     version: str
     etag: str = Field(description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
+    archiveReason: str | None = Field(None, json_schema_extra={"readOnly": True})
 
 
 class BindingWriteV1(_BindingFieldsV1[Hook]):

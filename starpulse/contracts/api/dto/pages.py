@@ -18,6 +18,7 @@ class MachineRow(_Api):
         description="Covers the fields a caller can edit; `/api/v1` sends it.",
         json_schema_extra={"readOnly": True},
     )
+    archiveReason: str | None = Field(None, json_schema_extra={"readOnly": True})
 
 
 class TaskMoves(_Api):

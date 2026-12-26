@@ -73,14 +73,14 @@ def restore_doc(doc: str, board: NativeBoard) -> Accepted:
     return Accepted.model_validate(accepted(current))
 
 
-def delete_doc(doc: str, board: NativeBoard) -> Accepted:
+def delete_doc(doc: str, board: NativeBoard, reason: str | None = None) -> Accepted:
     """Archive the open doc `doc` through the board's `archive_doc`."""
     with PATCH_LOCK:
         write_steps.step("lock")
         if (current := board.read_doc(doc)) is None or current["archived"]:
             raise NotOpen(noun="doc", ref=doc).refused()
         write_steps.step("load")
-        taken(board.archive_doc(current["id"]))
+        taken(board.archive_doc(current["id"], reason))
         write_steps.step("land")
     return Accepted.model_validate(accepted(current))
 

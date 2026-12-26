@@ -28,6 +28,7 @@ class Milestone(BaseModel):
     archived: bool = False
     created_on: datetime | None = None
     archived_on: datetime | None = None
+    archive_reason: str | None = None
     closed_on: datetime | None = None
     created_by: str = ""
     updated_by: str = ""

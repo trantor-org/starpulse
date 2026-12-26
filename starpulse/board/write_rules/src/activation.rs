@@ -41,6 +41,7 @@ pub struct ActivateMachine {
 pub struct RetireMachine {
     machine: String,
     by: String,
+    reason: Option<String>,
 }
 
 /// An unarchived task standing on the board machine: its ids, and the key and label of its state.
@@ -99,7 +100,8 @@ impl ActivateMachine {
         let first = self.record(db, name, &digest, held.as_deref())?;
         index(db, name, (&states, &machine), &self.carried)?;
         db.execute(
-            "UPDATE machines SET updated_by = ?2, created_by = iif(?3, ?2, created_by) WHERE name = ?1",
+            "UPDATE machines SET updated_by = ?2, created_by = iif(?3, ?2, created_by), archive_reason = NULL \
+             WHERE name = ?1",
             bound![name, self.by.as_str(), first],
         )?;
         for task in &live {
@@ -256,9 +258,9 @@ impl RetireMachine {
             return Err(invalid("refused_retire", error));
         }
         db.execute(
-            "UPDATE machines SET updated_by = ?2, last_version_id = \
+            "UPDATE machines SET updated_by = ?2, archive_reason = ?3, last_version_id = \
              (SELECT machine_version_id FROM machine_active WHERE machine_id = machines.id) WHERE name = ?1",
-            bound![name, self.by.as_str()],
+            bound![name, self.by.as_str(), self.reason],
         )?;
         db.execute(
             "DELETE FROM machine_active WHERE machine_id = (SELECT id FROM machines WHERE name = ?1)",

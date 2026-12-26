@@ -68,6 +68,7 @@ def _record(row: Any, specs: Collection[str], counts: tuple[int, int]) -> dict[s
         "created_on": row.created_on,
         "updated_on": row.at if row.at.timestamp() else None,  # a placeholder row no write has reached holds 0
         "archived_on": row.archived_on,
+        "archive_reason": row.archive_reason,
         "closed_on": row.closed_on,
         "created_by": row.created_by,
         "updated_by": row.updated_by,
@@ -280,14 +281,14 @@ def editor(engine: Engines) -> Callable[[str, Mapping[str, Any]], Written]:
     return edit
 
 
-def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | None]) -> Callable[[str], Written]:
-    """A board writer that archives a stored milestone once every task in it is done.
+def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | None]) -> Callable[..., Written]:
+    """A board writer that archives a stored milestone once every task in it is done, keeping the `reason` given.
 
     `holding` answers the open tasks filed under a milestone's id or title, or None while no task can be read: a
     milestone holding one, or whose tasks cannot be read, is refused and stays open.
     """
 
-    def archive(milestone: str, /) -> Written:
+    def archive(milestone: str, reason: str | None = None, /) -> Written:
         if (found := _stored(engine, milestone)) is None:
             return _missing(milestone)
         bound, row = found
@@ -302,7 +303,7 @@ def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | N
                 f"{milestone} holds open tasks {', '.join(open_tasks)}: a milestone is archived once every task in it is done",
             )
         try:
-            saved = _write(bound, row, {"archived": True})
+            saved = _write(bound, row, {"archived": True, "archive_reason": reason})
         except ValueError as refused:  # the write rules read the open tasks again as they write
             return Written(False, str(refused))
         if not saved:
