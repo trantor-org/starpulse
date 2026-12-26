@@ -4,7 +4,7 @@ from typing import Self
 
 from pydantic import Field, model_validator
 
-from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.api._base import RequestId, _Api, _Request
 from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedItemWriteV1
 
 _PATH = "The phases this kind takes through the lifecycle machine, in order."
@@ -29,6 +29,7 @@ class TaskKindListWriteV1(_Request):
     """The task kinds as they are applied: whole, in their order."""
 
     items: list[TaskKindWriteV1]
+    requestId: RequestId = None
 
     @model_validator(mode="after")
     def _keys(self) -> Self:

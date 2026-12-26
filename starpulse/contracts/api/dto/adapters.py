@@ -3,7 +3,7 @@ variable, never its value."""
 
 from pydantic import JsonValue, StrictBool
 
-from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.api._base import RequestId, _Api, _Request
 
 
 class AdapterDocument(_Request):
@@ -12,6 +12,7 @@ class AdapterDocument(_Request):
 
     enabled: StrictBool | None = None
     settings: dict[str, JsonValue] | None = None
+    requestId: RequestId = None
 
 
 class AdapterConfig(_Api):

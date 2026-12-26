@@ -8,15 +8,18 @@ import re
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from anyio import from_thread
 from opentelemetry import trace
 from pydantic import BaseModel
+from pydantic_core import from_json
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import PlainTextResponse, Response
 
 from starpulse.board.model import write_steps
 from starpulse.board.model.writes import ANONYMOUS
+from starpulse.contracts.api._base import REQUEST_ID_MAX
 from starpulse.contracts.api.dto.errors import (
     ApiError,
     BodyTooLarge,
@@ -24,6 +27,7 @@ from starpulse.contracts.api.dto.errors import (
     Refusal,
     SkillRefusal,
     StoreMigrating,
+    Unprocessable,
     WriteOutcomeUnknown,
     relayed,
 )
@@ -34,6 +38,7 @@ from starpulse.views.adapters.inbound.api.answering import (
     client,
     on_worker,
     operation_key,
+    query,
     refusal_body,
 )
 from starpulse.views.adapters.outbound import write_durations
@@ -45,11 +50,13 @@ from starpulse.views.application.commands.guard import (
     source_refusal,
     write_refusal,
 )
+from starpulse.views.application.commands.replays import Replays
 from starpulse.views.model.encoding import encode
 
 Pushed = Callable[[str | None, bytes], tuple[int, dict]]
 
 _BODY = "starpulse.body"  # in a write's scope: its `_Body`
+_WHOLE = "starpulse.whole"  # in a write's scope: its whole body, once read
 _BOARD_WRITE = re.compile(r"/api/v1/(task|doc|milestone|incident)s(?=$|[/:])")
 
 
@@ -137,8 +144,44 @@ def body(request: Request, size: int) -> bytes:
 
 
 def whole(request: Request) -> bytes:
+    """The request's whole body, the same bytes each time it is asked for."""
     client_commit.set(request.headers.get("X-StarPulse-Client-Commit", ""))
-    return body(request, int(request.headers.get("Content-Length") or 0))
+    if (read := request.scope.get(_WHOLE)) is None:
+        read = request.scope[_WHOLE] = body(request, int(request.headers.get("Content-Length") or 0))
+    return read
+
+
+def _request_key(request: Request) -> str | None:
+    """The `requestId` the write was sent under, its query's else its body's; raises a 422 for a query's of a length no
+    `requestId` has. A body's is judged by its route's model, which refuses the write before it is kept."""
+    if (asked := query(request).get("requestId")) is not None:
+        if not 1 <= len(asked[-1]) <= REQUEST_ID_MAX:
+            raise Unprocessable(error=f"requestId is 1 to {REQUEST_ID_MAX} characters").refused()
+        return asked[-1]
+    try:
+        sent = from_json(whole(request) or b"{}")
+    except ValueError:
+        return None  # no JSON: the route's model refuses it
+    key = sent.get("requestId") if isinstance(sent, dict) else None
+    return key if isinstance(key, str) else None
+
+
+def _once(
+    work: Callable[[Request], Any],
+    read: Callable[[Any], Any] | None,
+    keeps: Callable[[Any], bool] | None,
+) -> Callable[[Request], Any]:
+    """`work`, then `read` of what it made, once per `requestId`. What `work` made is kept apart from the answer, so a
+    `read` that fails is made again by the repeat without writing again. `keeps` is for a route with no `read`."""
+    writes, answered = Replays(), Replays()
+
+    def run(request: Request) -> Any:
+        key = _request_key(request)
+        if read is None:
+            return writes.run(key, lambda: work(request), keeps)
+        return answered.run(key, lambda: read(writes.run(key, lambda: work(request), keeps)))
+
+    return run
 
 
 def etagged[M: BaseModel](
@@ -157,24 +200,40 @@ def model_body[M: BaseModel](request: Request, model: type[M]) -> M:
 
 
 def returned(
-    kind: str, work: Callable[[Request], object], status: int = 200
+    kind: str,
+    work: Callable[[Request], Any],
+    status: int = 200,
+    *,
+    read: Callable[[Any], object] | None = None,
+    keeps: Callable[[Any], bool] | None = None,
+    keyed: bool = True,
 ) -> Callable[[Request], Awaitable[Response]]:
     """`work`, which returns a `kind` model and raises its refusals, answered with `status`, on a worker; None where a
-    deployment leaves the route unconfigured. `write_guard` has refused a write it must not answer before it runs."""
+    deployment leaves the route unconfigured. `write_guard` has refused a write it must not answer before it runs.
+    With `read`, `work` only writes and `read` makes the model of what it made. A `keyed` write applies once per
+    `requestId`, unless `keeps` says what it made is a refusal; an intake route takes none."""
+    once = _once(work, read, keeps) if keyed else work
 
     def handle(request: Request) -> Response | None:
-        made = work(request)
+        made = once(request)
         write_steps.step("work")
         return None if made is None else answer(request, encode(kind, made), status)
 
     return writing(handle)
 
 
-def encoded(work: Callable[[Request], tuple[int, bytes]]) -> Callable[[Request], Awaitable[Response]]:
-    """`work`, which returns its status and a body already encoded, as a read's cards are, answered on a worker."""
+def encoded(
+    work: Callable[[Request], Any],
+    *,
+    read: Callable[[Any], tuple[int, bytes]] | None = None,
+    keyed: bool = True,
+) -> Callable[[Request], Awaitable[Response]]:
+    """`work`, which returns its status and a body already encoded, as a read's cards are, answered on a worker; `read`
+    and `keyed` as on `returned`. A route whose command keys its own writes is not `keyed` here."""
+    once = _once(work, read, None) if keyed else work
 
     def handle(request: Request) -> Response:
-        status, body = work(request)
+        status, body = once(request)
         write_steps.step("work")
         return answer(request, body, status)
 

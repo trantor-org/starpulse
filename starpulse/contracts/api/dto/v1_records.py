@@ -8,7 +8,7 @@ from pydantic import AliasChoices, AwareDatetime, ConfigDict, Field, JsonValue, 
 from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.adapters import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
-from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.api._base import RequestId, _Api, _Request
 from starpulse.contracts.api.dto.cue import Cue
 from starpulse.contracts.api.dto.dag import Domain, JobFacts, JobPhase
 from starpulse.contracts.api.dto.machine_definition import MachineLink, MachineNext, MachineRecord, MachineType
@@ -38,7 +38,7 @@ from starpulse.contracts.api.dto.policy_definition import (
     TransitionHook,
     WriteHook,
 )
-from starpulse.contracts.api.dto.requests import DocDetails, DocEdits, MilestoneEdits, no_null
+from starpulse.contracts.api.dto.requests import DocDetails, DocEdits, MilestoneCreateRequest, MilestoneEdits, no_null
 from starpulse.contracts.api.dto.v1_tasks import RowFieldsV1, View
 from starpulse.contracts.classification import Kind
 from starpulse.contracts.task_events import StartCriteria
@@ -104,17 +104,19 @@ class MilestoneV1(_Api):
 class DocCreateRequestV1(DocDetails):
     """`POST /api/v1/docs`: file a doc owned by one task (`task`, `TASK-N`) or one milestone (`milestone`, `m-N`)."""
 
-    requestId: str | None = Field(
-        None,
-        min_length=1,
-        max_length=128,
-        description="The client's key for this send: a create sent again with it answers the first send's doc.",
-    )
+    requestId: RequestId = None
+
+
+class MilestoneCreateRequestV1(MilestoneCreateRequest):
+    """`POST /api/v1/milestones`: open a milestone; only the title is required."""
+
+    requestId: RequestId = None
 
 
 class _PatchV1[Fields: _Request](_Request):
     etag: str = Field(description="The etag the caller read; 409 ABORTED when the record changed since.")
     fields: Fields
+    requestId: RequestId = None
 
     @model_validator(mode="after")  # noqa: V105 -- pydantic runs it
     def _names_no_null(self) -> Self:
@@ -204,6 +206,7 @@ class PolicyCreateV1(_Request):
     requires: list[Text] | None = None
     bindings: list[BindingWriteV1]
     roles: EngineRoles | None = None
+    requestId: RequestId = None
 
 
 #: A field an answer holds and a PATCH ignores, so a record read can be sent back.
@@ -220,6 +223,7 @@ class PolicyPatchV1(_Request):
     requires: list[Text] | None = None
     bindings: list[BindingWriteV1] | SkipJsonSchema[None] = None
     roles: EngineRoles | None = None
+    requestId: RequestId = None
     id: _Ignored = None
     version: _Ignored = None
     missing: _Ignored = None
@@ -240,6 +244,7 @@ class MachinePatchV1(_Request):
     children: list[MachineLink] | SkipJsonSchema[None] = None
     layout: dict[str, JsonValue] | SkipJsonSchema[None] = None
     next: MachineNext | None = None
+    requestId: RequestId = None
     skill: _Ignored = None
     starMap: _Ignored = None
     hash: _Ignored = None
@@ -444,6 +449,7 @@ class KeyedListWriteV1(_Request):
     """An owner's list as it is applied: whole, in its order."""
 
     items: list[KeyedItemWriteV1]
+    requestId: RequestId = None
 
     @model_validator(mode="after")
     def _keys(self) -> Self:

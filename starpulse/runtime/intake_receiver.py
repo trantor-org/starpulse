@@ -278,6 +278,7 @@ def _github(
             ),
             published=partial(last_standing, events.engine),
             head_required=settings.required_of_head,
+            summaries=settings.summaries_of,
         )
         if publishes_checks
         else None

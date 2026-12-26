@@ -35,7 +35,8 @@
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from operator import attrgetter
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from opentelemetry import trace
 from pydantic import TypeAdapter
@@ -170,6 +171,13 @@ _MAX_SPEND_ROWS = 5000
 _TASK_SPEND_FIELDS = {"completedOn": datetime, "normRatio": float}
 #: A task spend `pageToken`'s parts: the completion time and task the page ended on, and its filter.
 _TASK_SPEND_TOKEN = TypeAdapter(tuple[datetime, str, str])
+
+
+class _Wrote(NamedTuple):
+    """What a task write that answers the task's view did: its status and the task's key."""
+
+    status: int
+    task: str
 
 
 def _views(api: Api) -> TaskViews:
@@ -496,27 +504,31 @@ def routes(api: Api) -> list[ApiRoute]:
         token = request.path_params["id"]  # the actor resolves it, and answers an unknown one with a refusal
         return ask_link_v1(client(request), whole(request), token, services.ask_link, event)
 
-    def start(request: Request) -> Answer:
+    def start(request: Request) -> _Wrote:
         task = feed.locate(request.path_params["id"])[0]
         sent, harnesses = whole(request), services.harness_config()
         start_task(client(request), sent, task, feed, assign, services.ask_start, harnesses, live=services.live)
-        return Answer(202, view(task))
+        return _Wrote(202, task)
 
-    def restart(request: Request) -> Answer:
+    def restart(request: Request) -> _Wrote:
         task = feed.locate(request.path_params["id"])[0]
         ask_restart(
             client(request), whole(request), task, feed, services.restarts, services.ask_restart, services.restart_asked
         )
-        return Answer(202, view(task))
+        return _Wrote(202, task)
 
-    def archive(request: Request) -> Answer:
+    def archive(request: Request) -> _Wrote:
         task, writer = feed.locate(request.path_params["id"])[0], request.headers.get(WRITER_HEADER, "").strip()
         reason = query(request).get("reason", [None])[-1]
-        return archive_task_v1(writer, reason, task, onto, view)
+        return _Wrote(archive_task_v1(writer, reason, task, onto), task)
 
-    def undelete(request: Request) -> Answer:
+    def undelete(request: Request) -> _Wrote:
         task = feed.locate(request.path_params["id"])[0]
-        return restore_task_v1(request.headers.get(WRITER_HEADER, "").strip(), task, onto, view)
+        restore_task_v1(request.headers.get(WRITER_HEADER, "").strip(), task, onto)
+        return _Wrote(200, task)
+
+    def viewed_task(made: _Wrote) -> Answer:
+        return Answer(made.status, view(made.task))
 
     def change(request: Request) -> HarnessesV1:
         sent = whole(request)
@@ -528,7 +540,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/v1/tasks/{id:path}:link",
             ("POST",),
-            returned("v1_task_link", partial(link, link_events.EVENT)),
+            returned("v1_task_link", partial(link, link_events.EVENT), keeps=attrgetter("written")),
             op=Op(
                 "Link a pull request to a task, and answer whether the task actor wrote it",
                 BODIES["v1_task_link"],
@@ -538,7 +550,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/v1/tasks/{id:path}:unlink",
             ("POST",),
-            returned("v1_task_link", partial(link, link_events.UNREQUESTED)),
+            returned("v1_task_link", partial(link, link_events.UNREQUESTED), keeps=attrgetter("written")),
             op=Op(
                 "Remove a pull request's link from a task, and answer whether the task actor removed it",
                 BODIES["v1_task_link"],
@@ -548,7 +560,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/v1/tasks/{id:path}:start",
             ("POST",),
-            encoded(start),
+            encoded(start, read=viewed_task),
             op=Op(
                 "Hand a task's session start to the task actor, which launches it and pins it as the holder",
                 BODIES["v1_task_start"],
@@ -559,7 +571,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/v1/tasks/{id:path}:restart",
             ("POST",),
-            encoded(restart),
+            encoded(restart, read=viewed_task),
             op=Op(
                 "Stop a task's idle session and resume it under its own id",
                 BODIES["v1_task_restart"],
@@ -570,17 +582,17 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/v1/tasks/{id:path}:undelete",
             ("POST",),
-            encoded(undelete),
-            op=Op("Restore an archived task", BODIES["v1_task_archive"], writer=True),
+            encoded(undelete, read=viewed_task),
+            op=Op("Restore an archived task", BODIES["v1_task_archive"], query=("requestId",), writer=True),
         ),
         WriteRoute(
             "/v1/tasks/{id:path}",
             ("DELETE",),
-            encoded(archive),
+            encoded(archive, read=viewed_task),
             op=Op(
                 "Archive a task: an agent's archive of one not Done only asks the task actor",
                 BODIES["v1_task_archive"],
-                query=("reason",),
+                query=("reason", "requestId"),
                 status=("200", "202"),
                 writer=True,
             ),
@@ -612,13 +624,13 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/v1/tasks",
             ("POST",),
-            encoded(create),
+            encoded(create, keyed=False),
             op=Op("Create a task", BODIES["v1_task_written"], CreateRequestV1, status=("201", "202")),
         ),
         WriteRoute(
             "/v1/tasks:batchCreate",
             ("POST",),
-            encoded(batch_create),
+            encoded(batch_create, keyed=False),
             op=Op(
                 "Create many tasks, all or none",
                 BODIES["v1_tasks_written"],
@@ -629,7 +641,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/v1/tasks:batchUpdate",
             ("POST",),
-            encoded(batch_update),
+            encoded(batch_update, keyed=False),
             op=Op(
                 "Edit many tasks, all or none",
                 BODIES["v1_tasks_written"],
@@ -640,7 +652,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/v1/tasks/{id:path}",
             ("PATCH",),
-            encoded(edit),
+            encoded(edit, keyed=False),
             op=Op(
                 "Change the fields named of a task, over the etag read: edit, reopen, complete, retire, park, or "
                 "ask for a freeze or unfreeze",

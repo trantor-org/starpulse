@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 
-const GITHUB_KEYS: [&str; 10] = [
+const GITHUB_KEYS: [&str; 11] = [
     "clones",
     "external_consumers",
     "head_checks",
@@ -13,6 +13,7 @@ const GITHUB_KEYS: [&str; 10] = [
     "reconcile_token_env",
     "repositories",
     "secret_env",
+    "summary_checks",
 ];
 const CLAUDE_CODE_KEYS: [&str; 6] = ["branch", "host", "key", "key_format", "port", "redactor"];
 
@@ -130,10 +131,11 @@ fn consumer(entry: &Value) -> bool {
     })
 }
 
-fn head_check(entry: &Value) -> bool {
+/// Whether `entry` is an object of exactly `keys`, each a non-empty string.
+fn of_strings(entry: &Value, keys: &[&str]) -> bool {
     entry.as_object().is_some_and(|entry| {
-        entry.len() == 3
-            && ["repository", "branch", "check"]
+        entry.len() == keys.len()
+            && keys
                 .iter()
                 .all(|key| entry.get(*key).and_then(non_empty).is_some())
     })
@@ -180,6 +182,7 @@ fn github(settings: &Settings) -> Result<(), String> {
     text("github", settings, "host")?;
     whole(settings, "port", Some(65535))?;
     variable(settings, "reconcile_token_env")?;
+    let head_check = |entry: &Value| of_strings(entry, &["repository", "branch", "check"]);
     if !list(settings, "head_checks", head_check) {
         return Err(
             "github: head_checks must be a list of {repository, branch, check} strings".into(),
@@ -187,6 +190,10 @@ fn github(settings: &Settings) -> Result<(), String> {
     }
     if !clones(settings) {
         return Err("github: clones must map owner/name to an absolute path".into());
+    }
+    let summary_check = |entry: &Value| of_strings(entry, &["repository", "check"]);
+    if !list(settings, "summary_checks", summary_check) {
+        return Err("github: summary_checks must be a list of {repository, check} strings".into());
     }
     Ok(())
 }

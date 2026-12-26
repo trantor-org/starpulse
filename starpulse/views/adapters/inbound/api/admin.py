@@ -96,7 +96,12 @@ def routes(api: Api) -> list[ApiRoute]:
             "/v1/admin",
             ("PATCH",),
             returned("v1_admin", change_v1),
-            op=Op("Change any of Admin's settings, naming only those; it answers them all", BODIES["v1_admin"], Admin),
+            op=Op(
+                "Change any of Admin's settings, naming only those; it answers them all",
+                BODIES["v1_admin"],
+                Admin,
+                query=("requestId",),
+            ),
         ),
         WriteRoute(
             "/v1/admin/adapters/{name}",

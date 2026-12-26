@@ -508,7 +508,6 @@ def start_delivery(
             if config.start_sessions
             else None,
             policy=policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd()),
-            archive_milestone=board.archive_milestone,
             alert_prefix=config.alert_owner_prefix,
             limits=config.session,
         )

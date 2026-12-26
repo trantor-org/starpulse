@@ -218,15 +218,14 @@ def _archived_edit(writer: dict[str, str], task: str, onto: Onto, **sent: Any) -
     return apply_edit(checked(TaskPatchRequest, lambda: TaskPatchRequest.model_validate(body)), task, onto)
 
 
-def archive_task_v1(writer: str, reason: str | None, task: str, onto: Onto, view: View) -> Answer:
-    """Archive `task`: an agent's archive of one not Done only asks the task actor, and answers 202. A DELETE alone
+def archive_task_v1(writer: str, reason: str | None, task: str, onto: Onto) -> int:
+    """Archive `task`, and answer the status: an agent's archive of one not Done only asks the task actor, a 202. A DELETE alone
     also takes the writer `agent`, an agent with no session."""
     named = {"actor": AGENT} if writer == AGENT else _named(writer)
     archived = _archived_edit(named, task, onto, changes={"archived": True}, reason=reason)
-    return Answer(202 if archived.requested else 200, view(task))
+    return 202 if archived.requested else 200
 
 
-def restore_task_v1(writer: str, task: str, onto: Onto, view: View) -> Answer:
+def restore_task_v1(writer: str, task: str, onto: Onto) -> None:
     """Return the archived `task` to the board."""
     _archived_edit(_named(writer), task, onto, changes={"archived": False})
-    return Answer(200, view(task))

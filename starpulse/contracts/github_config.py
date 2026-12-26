@@ -20,19 +20,27 @@ They are the `settings` of its `adapter_config` row (`PATCH /api/v1/admin/adapte
   the check passes, the head's verdict is not `passed`.
 - `clones`: `owner/name` to the absolute path of a local clone whose `origin` is that repository (default none). A push
   to a base of such a repository judges its open pull requests' conflicts with `git` there instead of asking GitHub.
+- `summary_checks`: checks that only sum up other checks (default none). Each is `{repository, check}`. A listed check's
+  failure sends no second message once another required check on the commit has failed; it still reads as failing.
 """
 
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from typing import Any
 
-__all__ = ["GitHub", "HeadCheck", "github_of"]
+__all__ = ["GitHub", "HeadCheck", "SummaryCheck", "github_of"]
 
 
 @dataclass(frozen=True)
 class HeadCheck:
     repository: str
     branch: str
+    check: str
+
+
+@dataclass(frozen=True)
+class SummaryCheck:
+    repository: str
     check: str
 
 
@@ -48,6 +56,11 @@ class GitHub:
     external_consumers: tuple[str, ...] = ()
     head_checks: tuple[HeadCheck, ...] = ()
     clones: dict[str, str] = field(default_factory=dict)
+    summary_checks: tuple[SummaryCheck, ...] = ()
+
+    def summaries_of(self, repository: str) -> frozenset[str]:
+        """The `summary_checks` of `repository`."""
+        return frozenset(summary.check for summary in self.summary_checks if summary.repository == repository)
 
     def required_of_head(self, repository: str, head_ref: str) -> frozenset[str]:
         """The `head_checks` of `repository` whose glob matches the branch `head_ref`."""
@@ -76,4 +89,5 @@ def github_of(raw: Any) -> GitHub:
         external_consumers=tuple(raw.get("external_consumers", ())),
         head_checks=tuple(HeadCheck(**entry) for entry in raw.get("head_checks", ())),
         clones=dict(raw.get("clones", {})),
+        summary_checks=tuple(SummaryCheck(**entry) for entry in raw.get("summary_checks", ())),
     )

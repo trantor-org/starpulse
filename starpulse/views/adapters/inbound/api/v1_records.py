@@ -29,7 +29,6 @@ from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.errors import NoMachineStore, NoPolicyStore, NotHere
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachineRow
-from starpulse.contracts.api.dto.requests import MilestoneCreateRequest
 from starpulse.contracts.api.dto.results import Accepted
 from starpulse.contracts.api.dto.v1 import InvalidView
 from starpulse.contracts.api.dto.v1_lists import TaskKindListV1, TaskKindListWriteV1
@@ -46,6 +45,7 @@ from starpulse.contracts.api.dto.v1_records import (
     KeyedListWriteV1,
     MachinePatchV1,
     MachineRowCountsV1,
+    MilestoneCreateRequestV1,
     MilestonePatchRequestV1,
     MilestonesV1,
     MilestoneV1,
@@ -305,48 +305,50 @@ def _machine_writes(api: Api) -> list[ApiRoute]:
     def created(request: Request) -> object:
         body = model_body(request, MachineRecord)
         create_machine(body, documents, store)
-        return _machine_row(api, body.name)
+        return body.name
 
     def patched(request: Request) -> object:
         name = request.path_params["name"]
         edit_machine(model_body(request, MachinePatchV1), name, documents, store)
-        return _machine_row(api, name)
+        return name
 
     def archived(request: Request) -> object:
         name = request.path_params["name"]
         delete_machine(name, store)
-        return _machine_row(api, name)
+        return name
 
     def undeleted(request: Request) -> object:
         name = request.path_params["name"]
         restore_machine(name, store)
-        return _machine_row(api, name)
+        return name
+
+    row = partial(_machine_row, api)
 
     written = BODIES["v1_machine_written"]
     return [
         WriteRoute(
             "/v1/machines",
             ("POST",),
-            returned("v1_machine_written", created, 201),
-            op=Op("Add a machine", written, MachineRecord, status=("201",), writer=True),
+            returned("v1_machine_written", created, 201, read=row),
+            op=Op("Add a machine", written, MachineRecord, query=("requestId",), status=("201",), writer=True),
         ),
         WriteRoute(
             "/v1/machines/{name}:undelete",
             ("POST",),
-            returned("v1_machine_written", undeleted),
-            op=Op("Restore an archived machine's last version", written, writer=True),
+            returned("v1_machine_written", undeleted, read=row),
+            op=Op("Restore an archived machine's last version", written, query=("requestId",), writer=True),
         ),
         WriteRoute(
             "/v1/machines/{name}",
             ("PATCH",),
-            returned("v1_machine_written", patched),
+            returned("v1_machine_written", patched, read=row),
             op=Op("Change the fields named of a machine, over the etag read", written, MachinePatchV1, writer=True),
         ),
         WriteRoute(
             "/v1/machines/{name}",
             ("DELETE",),
-            returned("v1_machine_written", archived),
-            op=Op("Archive a machine, keeping every version", written, query=("reason",), writer=True),
+            returned("v1_machine_written", archived, read=row),
+            op=Op("Archive a machine, keeping every version", written, query=("reason", "requestId"), writer=True),
         ),
     ]
 
@@ -359,43 +361,43 @@ def _policy_writes(api: Api) -> list[ApiRoute]:
     def written(name: str) -> PolicyV1:
         return records.one_policy(name, registry)
 
-    def created(request: Request) -> object:
-        return written(create_policy(model_body(request, PolicyCreateV1), *reads))
+    def created(request: Request) -> str:
+        return create_policy(model_body(request, PolicyCreateV1), *reads)
 
-    def patched(request: Request) -> object:
-        return written(edit_policy(model_body(request, PolicyPatchV1), request.path_params["name"], *reads))
+    def patched(request: Request) -> str:
+        return edit_policy(model_body(request, PolicyPatchV1), request.path_params["name"], *reads)
 
-    def archived(request: Request) -> object:
-        return written(archive_policy(request.path_params["name"], registry))
+    def archived(request: Request) -> str:
+        return archive_policy(request.path_params["name"], registry)
 
-    def undeleted(request: Request) -> object:
-        return written(restore_policy(request.path_params["name"], *reads))
+    def undeleted(request: Request) -> str:
+        return restore_policy(request.path_params["name"], *reads)
 
     answered = BODIES["v1_policy"]
     return [
         WriteRoute(
             "/v1/policies",
             ("POST",),
-            returned("v1_policy", created, 201),
+            returned("v1_policy", created, 201, read=written),
             op=Op("Create a policy", answered, PolicyCreateV1, status=("201",), writer=True),
         ),
         WriteRoute(
             "/v1/policies/{name}:undelete",
             ("POST",),
-            returned("v1_policy", undeleted),
-            op=Op("Restore an archived policy's last version", answered, writer=True),
+            returned("v1_policy", undeleted, read=written),
+            op=Op("Restore an archived policy's last version", answered, query=("requestId",), writer=True),
         ),
         WriteRoute(
             "/v1/policies/{name}",
             ("PATCH",),
-            returned("v1_policy", patched),
+            returned("v1_policy", patched, read=written),
             op=Op("Change the fields named of a policy", answered, PolicyPatchV1, writer=True),
         ),
         WriteRoute(
             "/v1/policies/{name}",
             ("DELETE",),
-            returned("v1_policy", archived),
-            op=Op("Archive a policy, keeping every version", answered, query=("reason",), writer=True),
+            returned("v1_policy", archived, read=written),
+            op=Op("Archive a policy, keeping every version", answered, query=("reason", "requestId"), writer=True),
         ),
     ]
 
@@ -433,7 +435,7 @@ _DOCS = _Writes(
 )
 _MILESTONES = _Writes(
     "milestone",
-    MilestoneCreateRequest,
+    MilestoneCreateRequestV1,
     MilestonePatchRequestV1,
     create_milestone,
     edit_milestone_v1,
@@ -449,44 +451,44 @@ def _record_writes(board: NativeBoard, one: str, kind: str, writes: _Writes) -> 
     def answered(written: Accepted) -> BaseModel:
         return writes.answered(board, str(written.key))
 
-    def created(request: Request) -> object:
-        return answered(writes.create(model_body(request, writes.create_body), board))
+    def created(request: Request) -> Accepted:
+        return writes.create(model_body(request, writes.create_body), board)
 
-    def edited(request: Request) -> object:
+    def edited(request: Request) -> Accepted:
         sent = model_body(request, writes.patch_body)
-        return answered(writes.edit(sent, request.path_params["id"], board))
+        return writes.edit(sent, request.path_params["id"], board)
 
-    def archived(request: Request) -> object:
-        return answered(writes.archive(request.path_params["id"], board))
+    def archived(request: Request) -> Accepted:
+        return writes.archive(request.path_params["id"], board)
 
-    def restored(request: Request) -> object:
-        return answered(writes.restore(request.path_params["id"], board))
+    def restored(request: Request) -> Accepted:
+        return writes.restore(request.path_params["id"], board)
 
     noun, body = writes.noun, BODIES[kind]
     return [
         WriteRoute(
             one.rpartition("/")[0],
             ("POST",),
-            returned(kind, created, 201),
+            returned(kind, created, 201, read=answered),
             op=Op(f"Create a {noun}", body, writes.create_body, status=("201",), writer=True),
         ),
         WriteRoute(
             f"{one}:undelete",
             ("POST",),
-            returned(kind, restored),
-            op=Op(f"Restore an archived {noun}", body, writer=True),
+            returned(kind, restored, read=answered),
+            op=Op(f"Restore an archived {noun}", body, query=("requestId",), writer=True),
         ),
         WriteRoute(
             one,
             ("PATCH",),
-            returned(kind, edited),
+            returned(kind, edited, read=answered),
             op=Op(f"Write the fields of a {noun} over its etag", body, writes.patch_body, writer=True),
         ),
         WriteRoute(
             one,
             ("DELETE",),
-            returned(kind, archived),
-            op=Op(f"Archive a {noun}", body, query=("reason",), writer=True),
+            returned(kind, archived, read=answered),
+            op=Op(f"Archive a {noun}", body, query=("reason", "requestId"), writer=True),
         ),
     ]
 

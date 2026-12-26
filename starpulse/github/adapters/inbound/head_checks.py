@@ -2,7 +2,8 @@
 
 `HeadChecks.plan` reads what a delivery alone cannot say (the open pull requests of its commit, the base branch's
 required checks, every check posted on the head) and returns the events to publish. A head is also required to pass
-the checks `head_required` names for its branch. The base's required set is cached per
+the checks `head_required` names for its branch. A check `summaries` names for its repository only sums up others, so
+its failure is not named once another required check has failed. The base's required set is cached per
 base branch and read again on each `pull_request` delivery, so a ruleset is never polled. A head's pull requests and posted
 checks are read once, then kept current by the deliveries, and a delivery whose payload names only unlinked pull requests
 reads nothing. While GitHub's quota is spent no read is made. A head's rollup is published
@@ -118,9 +119,10 @@ class HeadChecks:
         clock: Callable[[], float] = time.time,
         published: Published = lambda *_: None,
         head_required: HeadRequired = no_head_checks,
+        summaries: Callable[[str], frozenset[str]] = lambda _: frozenset(),
     ) -> None:
         self._reader, self._clock, self._published = reader, clock, published
-        self._head_required = head_required
+        self._head_required, self._summaries = head_required, summaries
         self._limited_until = 0.0
         self._heads: dict[tuple[str, str], list[Head]] = {}
         self._results: dict[tuple[str, str], dict[str, str]] = {}
@@ -276,12 +278,18 @@ class HeadChecks:
             state, unfinished = self._rollup(required, results)
             # the failure the head's rollup last named, which a cancelled check does not replace
             named_before = last[2] if last and last[:2] == (sha, state) else ""
+            summed = (  # a summary check is no news once another required check has failed
+                report is not None
+                and report.name in self._summaries(repository)
+                and any(results.get(name) == "failing" for name in required - {report.name})
+            )
             refailed = (
                 state == "failing"
                 and report is not None
                 and report.state == "failing"
                 and report.name in required
                 and not (report.cancelled and named_before)
+                and not summed
             )
             answer = (_failure(report.name, report.at) or key) if refailed and report is not None else ""
             mark = (sha, state, answer)
