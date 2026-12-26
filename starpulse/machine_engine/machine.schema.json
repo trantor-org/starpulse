@@ -202,7 +202,7 @@
           "minLength": 1
         },
         "role": {
-          "description": "The key of a role on the owner's role list (`/api/v1/roles`), which the machine store refuses to save when the list lacks it; many states may share one. StarPulse code reads the role and never the state's name, and today acts on the seeded keys: ready (a task waits to be picked up), working (a session works it), review (it waits on its pull request), attention (it waits on a person) and done (the work is done). Each is optional and a role no state declares is off for the machine. A state flagged initial has that role already and one flagged final has it unless it declares a role, as a final state does that declares done. On a phase machine, waiting types the phase a task waits in: it reads in the waiting lane, whatever lane the board holds.",
+          "description": "The key of a role on the owner's role list (`/api/v1/roles`), which the machine store refuses to save when the list lacks it; many states may share one. StarPulse code never reads the state's name and attaches no meaning to a key: a policy's `roles` section names the roles it acts on, and a role no state declares is off for the machine. A state flagged initial has that role already and one flagged final has it unless it declares a role. On a phase machine, the role the board's waiting lane declares types the phase a task waits in: it reads in the waiting lane, whatever lane the board holds.",
           "type": "string",
           "minLength": 1
         },

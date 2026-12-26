@@ -21,6 +21,7 @@ from starpulse.contracts.adapters import StartFailedError
 from starpulse.event_log import events, session_tasks
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
+from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import HARNESS, LAUNCH
 from starpulse.harness.model.harnesses import Harnesses
@@ -136,7 +137,8 @@ def builtin_starter(
             return cwd
         with log.engine.connect() as db:
             uuid = db.execute(select(task_uuid.of(task))).scalar_one()
-        if (failed := workspaces.make(uuid, task)) is not None:
+        title = ReadModel(log.engine).titled([task]).get(task, {}).get("title") or ""
+        if (failed := workspaces.make(uuid, task, title)) is not None:
             fact(LAUNCH.name, "WORKSPACE_FAILED", task, reason=failed)
             raise StartFailedError(f"the workspace of {task} was not made: {failed}")
         fact(LAUNCH.name, "WORKSPACE_READY", task)

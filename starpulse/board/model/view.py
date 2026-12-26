@@ -85,14 +85,16 @@ def read_lane(
     working: str | None = None,
     waiting: str | None = None,
     final: str | None = None,
+    waiting_role: str | None = None,
     phases: Mapping[str, Any] | None = None,
 ) -> str:
     """The lane a task in the `state` column reads in: the `final` one for an archived one outside the `done` column,
-    else the `waiting` one while the drawn phase machine `phases` types its `working` lane's phase as waiting, whatever
-    lane the board still holds. A board with none of those lanes reads the state as it is."""
+    else the `waiting` one while the drawn phase machine `phases` types its `working` lane's phase with `waiting_role`,
+    whatever lane the board still holds. A board with none of those lanes reads the state as it is."""
     if archived and state != done and final:
         return final
-    return waiting if waiting and working is not None and state == working and waits(phases, phase) else state
+    parked = working is not None and state == working and waits(phases, phase, waiting_role)
+    return waiting if waiting and parked else state
 
 
 #: The Deliver substates a pull request is open in, past the one that opens it; `review_fix` is every phase after.
@@ -132,8 +134,16 @@ def task_view(task: dict[str, Any], snapshot: dict[str, Any], done: set[str] | N
     entered = task.get("entered")
     dependencies = task.get("dependencies", [])
     phases = (linked_phases(snapshot) or {}).get("machine")
+    drawn = board_flow(snapshot)["machine"]["states"] if phase else ()
+    waiting_role = next((state.get("role") for state in drawn if state["id"] == points.waiting), None)
     lane = read_lane(
-        task["state"], phase, working=points.working, waiting=points.waiting, final=points.final, phases=phases
+        task["state"],
+        phase,
+        working=points.working,
+        waiting=points.waiting,
+        final=points.final,
+        waiting_role=waiting_role,
+        phases=phases,
     )
     return {
         "id": task["id"],

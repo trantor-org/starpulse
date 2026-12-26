@@ -1,20 +1,21 @@
-"""The named writes of the store's upkeep that delete the read model's rows: a machine's adopted rows and what the
-retention prune deletes. Their twins are in `writer/program/src/upkeep.rs`."""
+"""The named writes of the store's upkeep that write or delete many of the read model's rows: the rows copied from
+the `latest` bucket and what the retention prune deletes. Their twins are in `writer/program/src/upkeep.rs`."""
 
 from typing import Any, ClassVar
 
 from pydantic import field_serializer
 from sqlalchemy import Connection, case, delete, exists, func, or_, select
 
-from starpulse.event_log import changes, machine_refs
+from starpulse.event_log import changes
+from starpulse.event_log.readmodel import machine_place
 from starpulse.event_log.readmodel.queries import state_named
 from starpulse.event_log.readmodel.rows import raise_counters
-from starpulse.event_log.readmodel.tables import machine_tasks, tasks
+from starpulse.event_log.readmodel.tables import tasks
 from starpulse.event_log.store.board_tables import machine_states
 from starpulse.event_log.tables import documents, milestones, pull_requests, stored, task_links
 from starpulse.event_log.writer.writes import Write
 
-__all__ = ["PRUNE_BATCH", "DropMachineRows", "Prune"]
+__all__ = ["PRUNE_BATCH", "CopyMachineRows", "Prune"]
 
 #: `{tasks: [id, ...]}`: the retention prune deleted these tasks.
 STREAM = "task:pruned"
@@ -22,15 +23,18 @@ STREAM = "task:pruned"
 PRUNE_BATCH = 200
 
 
-class DropMachineRows(Write):
-    """Delete the rows `machine_tasks` holds for `machine`."""
+class CopyMachineRows(Write):
+    """Make each of `rows`, the agent the bucket holds for a subject of `machine`, its row in `machine_tasks`, unless the
+    store's is as far along; a subject with none loses its row."""
 
-    name: ClassVar[str] = "drop_machine_rows"
+    name: ClassVar[str] = "copy_machine_rows"
     repeatable: ClassVar[bool] = True
     machine: str
+    rows: dict[str, dict[str, Any] | None]
 
     def apply(self, db: Connection) -> None:
-        db.execute(delete(machine_tasks).where(machine_tasks.c.machine_id == machine_refs.id_of(self.machine)))
+        for key, agent in self.rows.items():
+            machine_place.copy(db, self.machine, key, agent)
 
 
 class Prune(Write):

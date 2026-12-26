@@ -262,12 +262,8 @@ class StateIndex:
         return state_id is not None and state_id == self._held().done
 
     def means(self, state_id: str | None, meaning: str) -> bool:
-        """Whether the state of `state_id` declares the role the engine's `meaning` is named by, as `StateRoles.meant`.
-        With no `meanings`, a state keyed `waiting` is that one whatever it declares."""
-        meanings = self._held().meanings
-        if not meanings and meaning == "waiting" and self.key_of_id(state_id) == meaning:  # lane-rule: no role declared
-            return True
-        role = meanings.get(meaning) if meanings else meaning
+        """Whether the state of `state_id` declares the role the engine's `meaning` is named by, as `StateRoles.meant`."""
+        role = self._held().meanings.get(meaning)
         return role is not None and self.role_of(state_id) == role
 
     def final_label(self) -> str | None:

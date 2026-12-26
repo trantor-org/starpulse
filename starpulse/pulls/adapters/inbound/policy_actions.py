@@ -580,7 +580,7 @@ class PolicyActions:
         if not (uuid := task.get("uuid")):
             return "the moment has no task"
         if kind == "make_workspace":
-            return self._workspaces.make(uuid, task["id"])
+            return self._workspaces.make(uuid, task["id"], str(task.get("title") or ""))
         if self._working(uuid):
             return f"a session of {task['id']} is working, so its workspace is kept"
         return self._workspaces.remove(uuid, task["id"], ended=bool(self._feed.finished([task["id"]])))

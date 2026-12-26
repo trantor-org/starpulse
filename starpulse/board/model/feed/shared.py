@@ -12,7 +12,6 @@ FEED_EVENT_RESEND = {
     "move": False,
     "pulls": False,
     "claim": False,
-    "verdict": False,
     "error": False,
     "scheduler": False,
 }

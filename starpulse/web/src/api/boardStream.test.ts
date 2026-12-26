@@ -1526,7 +1526,7 @@ describe("openStream", () => {
 
       const since = "2026-12-18T12:00:00.000Z";
       expect(asked.filter((url) => url.startsWith("/api/v1/tasks?"))).toEqual([
-        "/api/v1/tasks?pageSize=250",
+        "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse",
         `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
         `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`archivedOn >= "${since}"`)}`,
       ]);
@@ -2053,7 +2053,7 @@ describe("openStream", () => {
       await settle();
 
       expect(before[0]).toEqual(["/api/v1/health", expect.stringMatching(/^\/api\/v1\/starMap\?shape=/)]);
-      expect(sent).toEqual(expect.arrayContaining(["/api/v1/tasks?pageSize=250", JOBS_READ]));
+      expect(sent).toEqual(expect.arrayContaining(["/api/v1/tasks?pageSize=250&filter=ended%3Dfalse", JOBS_READ]));
       stream.close();
     });
 

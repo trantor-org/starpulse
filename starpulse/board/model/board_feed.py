@@ -24,7 +24,6 @@ from starpulse.machine_engine.model.state_roles import StateRoles
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.event_log import EventLog
     from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.board.model.feed.follow import Followed, InstanceRuns, Resumable, follow
 from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.feed.lifecycle import LifecycleMixin
 from starpulse.board.model.feed.machine_index import MachineIndex
@@ -32,7 +31,7 @@ from starpulse.board.model.feed.open_index import INDEX_READS, OpenIndex
 from starpulse.board.model.feed.pulls import PullMethods
 from starpulse.board.model.feed.reads import ReadMethods
 from starpulse.board.model.feed.records import RecordsMixin
-from starpulse.board.model.feed.runs import RunMethods
+from starpulse.board.model.feed.runs import InstanceRuns, RunMethods
 from starpulse.board.model.feed.shared import (
     FEED_EVENT_RESEND,
     LaneRecorder,
@@ -44,12 +43,9 @@ from starpulse.board.model.feed.summaries import SummaryMethods
 __all__ = [
     "BoardFeed",
     "FEED_EVENT_RESEND",
-    "Followed",
     "InstanceRuns",
     "LaneRecorder",
-    "Resumable",
     "entry_position",
-    "follow",
     "logger",
 ]
 

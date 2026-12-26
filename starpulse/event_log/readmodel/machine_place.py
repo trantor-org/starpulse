@@ -6,7 +6,7 @@ from typing import Any
 
 import _starpulse_events
 from pydantic_core import to_json
-from sqlalchemy import Connection, Engine, bindparam, select, update
+from sqlalchemy import Connection, Engine, select
 
 from starpulse.contracts.adapters import MachineEvent, TaskKeys
 from starpulse.event_log import latest
@@ -15,25 +15,16 @@ from starpulse.event_log.readmodel.machine_fold import Placer, event_of
 from starpulse.event_log.tables import event_outbox
 from starpulse.machine_engine.model.state_roles import StateRoles
 
-#: A placement's statement, built once: it runs in the append's transaction, under the store's write lock, where
-#: building it costs more than running it.
-_MARK = (
-    update(event_outbox)
-    .where(event_outbox.c.event_id == bindparam("of_event"), event_outbox.c.placed.is_not(True))
-    .values(placed=True)
-)
 
-
-def save(db: Connection, machine: str, key: str, agent: Mapping[str, Any]) -> None:
-    """Make `agent` the row `machine` holds for `key`, a task's (named by its UUID) when a Task row holds it, else a
-    run's."""
-    row = {field: agent[field] for field in ("state", "steps", "trail")}
-    _starpulse_events.save(db, machine, key, agent["active"], to_json(row).decode())
+def copy(db: Connection, machine: str, key: str, agent: Mapping[str, Any] | None) -> None:
+    """Make `agent`, the bucket's, the row `machine` holds for `key`, unless the store's is as far along; with none,
+    delete the store's."""
+    _starpulse_events.copy(db, machine, key, None if agent is None else to_json(agent).decode())
 
 
 class MachinePlacer:
     """Gives each appended machine event its place on `machine_tasks` and its card's phase, for the `drawn` machines, by the
-    Rust rules the store's writer places by; a machine of `latest.MACHINES` is placed in the `latest` bucket instead.
+    Rust rules the store's writer places by; a machine of `latest.MACHINES` is placed in the `latest` bucket too.
 
     No fold follows an append: a placement that fails leaves its event appended and its row as it was, and the task's
     next event places from that row.
@@ -49,10 +40,9 @@ class MachinePlacer:
     def write(self, db: Connection, event_id: str, fields: Mapping[str, Any]) -> None:
         """Place the entry `event_id` just appended with `fields`, in `db`'s transaction, and mark its outbox row, so a
         replay of it places nothing. A resend that appends nothing never reaches it, so a trail step lands once."""
-        # a `latest.MACHINES` entry sets only its session's row here
-        _starpulse_events.place(db, self._placer.machines, event_id, to_json(dict(fields)).decode())
-        if (event := self._bucketed(fields)) is not None and db.execute(_MARK, {"of_event": event_id}).rowcount:
-            self._place_latest(db.engine, event)  # its row is the bucket's, which no SQLite write follows
+        marked = _starpulse_events.place(db, self._placer.machines, event_id, to_json(dict(fields)).decode())
+        if marked and (event := self._bucketed(fields)) is not None:
+            self._place_latest(db.engine, event)  # the bucket's copy of the row, which no SQLite write follows
 
     def place_latest(self, engine: Engine, fields: Mapping[str, Any]) -> None:
         """Place an entry of a `latest.MACHINES` machine in the bucket, once the store's writer has appended it."""

@@ -201,7 +201,7 @@ def _get_once(base: str, path: str, timeout: float) -> tuple[int, Any, str]:
 
 def get_checked(base: str) -> dict[str, Any]:
     """What `doctor` checks of a server: that it counts its tasks, and what its runs adapter lists and reports."""
-    status, counted = get(base, "/api/v1/tasks?pageSize=1")
+    status, counted = get(base, "/api/v1/tasks?pageSize=1&filter=ended%3Dfalse")
     if status != 200 or not isinstance(counted, dict) or "totalSize" not in counted:
         raise CliError("unavailable", f"{base} answered {status} for /api/v1/tasks: is it a StarPulse server?")
     runs = get_runs(base)

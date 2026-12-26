@@ -1,9 +1,9 @@
-"""The machines whose latest row lives in the `latest` bucket (`bucket.LATEST`), not in `machine_tasks`.
+"""The machines whose latest row is read from the `latest` bucket (`bucket.LATEST`), though `machine_tasks` holds it too.
 
-A harness session's state is rewritten on every event it sends, which would rewrite its `machine_tasks` row in SQLite each
-time. Its row sits under `harness.<task>` as the JSON of the agent a placer folds (`machine_fold.Placer`). A write goes
-through the bucket's compare-and-set swap, so two processes placing one task's events lose neither step; a point read
-asks the bucket, and a read of several rows follows a watch, applied in memory.
+A harness session's state is rewritten on every event it sends. Its row sits under `harness.<task>` as the JSON of the
+agent a placer folds (`machine_fold.Placer`). A write goes through the bucket's compare-and-set swap, so two processes
+placing one task's events lose neither step; a point read asks the bucket, and a read of several rows follows a watch,
+applied in memory.
 
 Each engine has one `Latest`. A process names its bucket once (`use`); an engine opened before that has none, and `of` says
 so rather than answer from an empty one.
@@ -25,7 +25,7 @@ from starpulse.event_log.wake import StopEvent
 
 __all__ = ["MACHINES", "Latest", "of", "use", "warm"]
 
-#: The machines whose rows are kept here, not in `machine_tasks`.
+#: The machines whose rows are read from here.
 MACHINES = frozenset({"harness"})
 
 logger = logging.getLogger(__name__)

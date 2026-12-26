@@ -15,10 +15,8 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    the name is governing already) and `PATCH` writes a new version over what it names, and `etag` when sent
                    (409 for one that is not the governing version's; 404 for an archived policy). `roles` names the role key
                    of each meaning the engine acts on (`ready`, `waiting`, `working`, `review`, `attention`); unlike its
-                   rules and watches, a running board reads it when it next starts. While no running policy holds one, each
-                   meaning is the role of the same word, and `waiting` the state that waits for its criteria; once one
-                   does, a meaning no policy names acts on no state. 422, nothing stored, for a role the role list lacks or
-                   a meaning another policy names.
+                   rules and watches, a running board reads it when it next starts. A meaning no running policy names acts
+                   on no state. 422, nothing stored, for a role the role list lacks or a meaning another policy names.
                    It governs at once: every running board and task actor judges by its rules and checks its watches with
                    no reload. Every version is kept by its hash.
                    A binding is `{name, hook, condition?, action}`, whose hook points, condition operators

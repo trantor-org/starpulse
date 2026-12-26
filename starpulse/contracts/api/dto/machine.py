@@ -14,8 +14,8 @@ class MachineState(_Api):
     final: bool
     role: str | None = Field(
         default=None,
-        description="The type the machine declares the state: `initial`, `final`, `ready`, `waiting`, `working`, `review`, `attention` "
-        "or `done`; null when it declares none.",
+        description="The role key the machine declares the state, or `initial` or `final` for such a state that declares "
+        "none; null when it declares none.",
     )
     priority: int = Field(
         default=0,

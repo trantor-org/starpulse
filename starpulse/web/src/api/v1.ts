@@ -8,6 +8,10 @@ export const PAGE_SIZE = 250;
 /** The `filter` that keeps the Tasks that have not ended: neither Done nor archived. `index.html` spells it encoded. */
 export const UNFINISHED = "ended=false";
 
+/** The Tasks of `items` in the `done` lane that the list of open ones lacks. */
+export const finishedIn = (items: TaskListedV1[], open: ReadonlySet<string>, done: string | null | undefined) =>
+  items.filter((t) => !open.has(t.key) && t.state === done);
+
 /** A read's JSON body; undefined when the server refused it. */
 export type Ask = <T>(url: string) => Promise<T | undefined>;
 

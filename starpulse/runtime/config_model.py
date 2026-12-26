@@ -465,7 +465,7 @@ class WorkspaceFile(_Table):
         default_factory=list,
         description=(
             "`commands` only, required: the argv that makes a task's folder, run with no shell in the project; `{id}` "
-            "is the task's key. The last line it prints is the folder's absolute path."
+            "is the task's key and `{title}` its title. The last line it prints is the folder's absolute path."
         ),
     )
     remove: list[str] = Field(

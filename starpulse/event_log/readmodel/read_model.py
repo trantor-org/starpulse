@@ -75,6 +75,11 @@ def _windowed(statement: Select, live: Select, since: Any) -> CompoundSelect:
     )
 
 
+#: The rows of `machine_tasks` a read of every machine takes: the table holds those of `latest.MACHINES` too, which a read
+#: takes from the bucket.
+_SERVED = _mt.machine_id.not_in(machine_refs.ids_of(latest.MACHINES))
+
+
 #: One task's row on every machine, and the lane it holds the task in, of the task named `task`, in the live window or placed at or after
 #: `since`: `ReadModel._placed` for the one task a Detail read asks, built once per done lane since building it per call cost more than running it.
 @cache
@@ -83,7 +88,7 @@ def _placed_of(done: str) -> CompoundSelect:
         task_uuid.of(bindparam("task")) == queries.UUID
     )
     statement = select(*_MACHINE_COLUMNS).where(
-        or_(_mt.task_id == task_uuid.of(bindparam("task")), _mt.run == bindparam("task"))
+        _SERVED, or_(_mt.task_id == task_uuid.of(bindparam("task")), _mt.run == bindparam("task"))
     )
     return _windowed(statement, live, bindparam("since", type_=_mt.active_on.type))
 
@@ -234,7 +239,6 @@ class ReadModel:
     def page(
         self,
         done: str,
-        since: float,
         shape: hot_sql.Shape,
         selection: hot_sql.Selection,
         *,
@@ -246,13 +250,7 @@ class ReadModel:
         `shape` and the row parts the feed draws the rest of its fields from."""
         sql, bound = hot_sql.page(shape, selection, after)
         with self._selecting(selection) as db:
-            params = {
-                **bound,
-                "since": stored(since),
-                "attention": attention,
-                "limit": limit,
-                **hot_sql.done_params(done),
-            }
+            params = {**bound, "attention": attention, "limit": limit, **hot_sql.done_params(done)}
             texts, held, editable = db.exec_driver_sql(sql, params).one()
         if not texts:
             return []
@@ -269,12 +267,12 @@ class ReadModel:
         return [hot_sql.CardRow(card, *item[:-1]) for item, card in ordered]
 
     def every(
-        self, done: str, since: float, shape: hot_sql.Shape, selection: hot_sql.Selection
+        self, done: str, shape: hot_sql.Shape, selection: hot_sql.Selection
     ) -> tuple[list[bytes], list[list[Any]]]:
         """Every Task `selection` keeps, in the list's order: each one's card of `shape`, and its kind, size and model."""
         sql, bound = hot_sql.every(shape, selection)
         with self._selecting(selection) as db:
-            params = {**bound, "since": stored(since), **hot_sql.done_params(done)}
+            params = {**bound, **hot_sql.done_params(done)}
             texts, profiles = db.exec_driver_sql(sql, params).one()
         return (texts.split(b"\x1e"), from_json(profiles)) if texts else ([], [])
 
@@ -284,11 +282,11 @@ class ReadModel:
             editable = db.exec_driver_sql(hot_sql.EDITABLE_OF_KEY, (task_id,)).scalar()
         return None if editable is None else hot_sql.etag_of(editable)
 
-    def count(self, done: str, since: float, selection: hot_sql.Selection) -> int:
+    def count(self, done: str, selection: hot_sql.Selection) -> int:
         """How many Tasks `selection` keeps."""
         sql, bound = hot_sql.count(selection)
         with self._selecting(selection) as db:
-            return db.exec_driver_sql(sql, {**bound, "since": stored(since), **hot_sql.done_params(done)}).scalar_one()
+            return db.exec_driver_sql(sql, {**bound, **hot_sql.done_params(done)}).scalar_one()
 
     @contextmanager
     def _selecting(self, selection: hot_sql.Selection) -> Generator[Connection]:
@@ -691,8 +689,7 @@ class ReadModel:
     ) -> Select | CompoundSelect:
         mt = machine_tasks.c
         statement = select(*_MACHINE_COLUMNS)
-        if machine is not None:
-            statement = statement.where(mt.machine_id == machine_refs.id_of(machine))
+        statement = statement.where(_SERVED if machine is None else mt.machine_id == machine_refs.id_of(machine))
         if only_task is not None:
             statement = statement.where(or_(mt.task_id == task_uuid.of(only_task), mt.run == only_task))
         if open_outside is not None:

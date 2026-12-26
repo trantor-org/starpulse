@@ -7,17 +7,18 @@ GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks 
                    `filter` compares `state`, `assignee`, `source` and `milestoneId` (UUID or key) with `=` and `!=`, `id`
                    (UUID or key) with those or `:`, `labels` and `q` (text in a key, title or label) with `:`, `pull` with
                    `=`, `archived` and `ended` with `=` or `!=` of `true` or `false`, and `completedOn` and `archivedOn` with
-                   `<`, `<=`, `>` or `>=`. `id`, `archived` and the two times reach past the open and recently done tasks, so
-                   each joins by `OR` only with itself. `id` adds the archived ones; a task done long ago and not archived is
-                   read by name. `ended` only narrows: `ended=true` alone keeps the recently done tasks, and reaches the
-                   archived ones with `archived=true`; no task read says whether the task has ended. `assignee` is a session id: it keeps the tasks that session is the
-                   stored holder of, and each task another id holds whose newest session link is its own; no session file is
-                   read. With no term that reaches further, the list holds the open Tasks and the Done ones changed in the
-                   last 24 hours. `position` is the stream position the page was read at; 503 when the Board's changes are
-                   unavailable. With `Accept: text/event-stream` and `from=<position>`: a `next` event holding
+                   `<`, `<=`, `>` or `>=`. `id`, `archived` and the two times choose which Tasks are in reach, so each joins
+                   by `OR` only with itself. `id` adds the archived ones. `ended` only narrows: `ended=true` alone keeps the
+                   done tasks, and reaches the archived ones with `archived=true`; no task read says whether the task has
+                   ended. `assignee` is a session id: it keeps the tasks that session is the stored holder of, and each task
+                   another id holds whose newest session link is its own; no session file is read. With no term that reaches
+                   further, the list holds every Task not archived, a done one of any age among them, so a caller that wants
+                   the open ones says `ended=false`. `position` is the stream position the page was read at; 503 when the
+                   Board's changes are unavailable. With `Accept: text/event-stream` and `from=<position>`: a `next` event holding
                    `{position, id, event, card}` for each later change to a Task the same `filter` keeps. `id` is the task's
                    UUID, `event` the machine event that moved it (`{taskId, machine, event, from, to, at}`), and then `card`
-                   is null; else `card` is its `BASIC` view as it stands, and null when the Task left the list (archived).
+                   is null; else `card` is its `BASIC` view as it stands, and null when the Task left the list (archived, or
+                   ended out of an `ended=false` list).
                    `from` a change's `position` resumes after it. A Task an edit takes out of a filter is sent nothing, so a
                    filtered reader keeps its old card until it reads again. 422 for no usable `from`, 410 (reason `REREAD`)
                    when the position is no longer held

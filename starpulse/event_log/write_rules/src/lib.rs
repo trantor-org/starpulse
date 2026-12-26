@@ -12,8 +12,9 @@ use starpulse_engine::{
 };
 use uuid::Uuid;
 
-/// The machine whose rows live in the `latest` bucket, which no store statement reaches: its caller places it.
-const BUCKET_KEPT: &str = "harness";
+/// The session machine: its event also sets its session's row, and its caller keeps a second copy of its rows in the
+/// `latest` bucket.
+const HARNESS: &str = "harness";
 /// How many of a task's latest steps travel with it; a machine a third party moves keeps more.
 pub const TRAIL: usize = 12;
 pub const TRAIL_SOURCED: usize = 120;
@@ -25,6 +26,15 @@ const PINNED: [&str; 5] = [
     "DELIVER_STARTED",
     "DELIVER_FINISHED",
 ];
+
+/// The ids of the rows the machine of id `?2` holds for the subject `?1`. Two searches, not one `OR`: with `ANALYZE`'s
+/// samples SQLite reads every row of a machine with many instead.
+fn subject_rows() -> String {
+    format!(
+        "SELECT id FROM machine_tasks WHERE machine_id = ?2 AND task_id = {NAMED} \
+         UNION ALL SELECT id FROM machine_tasks WHERE machine_id = ?2 AND run = ?1"
+    )
+}
 
 /// A machine as events are placed on it.
 pub trait Drawn {
@@ -78,6 +88,74 @@ pub struct Agent {
     pub trail: Vec<Step>,
 }
 
+/// A row as it crosses as JSON: its data beside each step of its trail.
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Row {
+    pub state: Option<String>,
+    pub steps: i64,
+    pub trail: Vec<Entered>,
+}
+
+/// One step of its trail: an `id` and `data` only where it has them.
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Entered {
+    pub state: String,
+    pub event: String,
+    pub at: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
+}
+
+/// A row as the `latest` bucket holds it, and when it was last active.
+#[derive(Clone, Deserialize)]
+pub struct Kept {
+    pub active: f64,
+    #[serde(flatten)]
+    pub row: Row,
+}
+
+impl From<Row> for Agent {
+    fn from(row: Row) -> Self {
+        Self {
+            state: row.state,
+            steps: row.steps,
+            trail: row
+                .trail
+                .into_iter()
+                .map(|step| Step {
+                    state: step.state,
+                    event: step.event,
+                    at: step.at,
+                    id: step.id,
+                    data: step.data,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<Agent> for Row {
+    fn from(agent: Agent) -> Self {
+        Self {
+            state: agent.state,
+            steps: agent.steps,
+            trail: agent
+                .trail
+                .into_iter()
+                .map(|step| Entered {
+                    state: step.state,
+                    event: step.event,
+                    at: step.at,
+                    id: step.id,
+                    data: step.data,
+                })
+                .collect(),
+        }
+    }
+}
+
 /// What an event says of the step it takes.
 pub struct Event {
     pub event_id: String,
@@ -106,7 +184,7 @@ struct Entry {
 
 /// Place the entry `event_id` just appended with `fields` on its task's row and card, and mark its outbox row, so a
 /// replay of it places nothing. An entry that is no machine event, or of a machine the caller does not draw, places
-/// nothing.
+/// nothing. Answers whether this call marked the row.
 ///
 /// # Errors
 /// When the store refuses a statement or the caller cannot answer.
@@ -115,43 +193,131 @@ pub fn place(
     caller: &mut dyn Caller,
     event_id: &str,
     fields: &Map<String, Value>,
-) -> Result<(), Stop> {
+) -> Result<bool, Stop> {
     let Ok(entry) = Entry::deserialize(Value::Object(fields.clone())) else {
-        return Ok(());
+        return Ok(false);
     };
     let (Some(at), Some(task), true) = (
         seconds(&entry.time),
         entry.task.as_ref().or(entry.run.as_ref()),
         entry.task.is_some() != entry.run.is_some(),
     ) else {
-        return Ok(());
+        return Ok(false);
     };
-    if entry.machine == BUCKET_KEPT {
-        return session_row(store, &entry, at);
+    let session = entry.machine == HARNESS;
+    if session {
+        session_row(store, &entry, at)?;
     }
     let Some(drawn) = caller.drawn(&entry.machine)? else {
-        return Ok(());
+        return Ok(false);
     };
     let marked = store.execute(
         "UPDATE event_outbox SET placed = 1 WHERE event_id = ?1 AND placed IS NOT 1",
         bound![event_id],
     )?;
     // the Board's tasks come from their own writes
-    if marked == 0 || entry.machine == "board" || entry.run.is_none() && !caller.is_key(task)? {
+    if marked > 0 && entry.machine != "board" && (entry.run.is_some() || caller.is_key(task)?) {
+        let event = Event {
+            event_id: entry.event_id,
+            event: entry.event,
+            at,
+            data: entry.data,
+        };
+        let task_only = entry.task.is_some();
+        step(
+            store,
+            caller,
+            drawn.as_ref(),
+            &entry.machine,
+            task,
+            task_only,
+            event,
+        )?;
+    }
+    Ok(marked > 0)
+}
+
+/// Fold `event` into the row `machine` holds for `task`, which is no run's when `of_task`, and restate its card.
+fn step(
+    store: &dyn Store,
+    caller: &mut dyn Caller,
+    drawn: &dyn Drawn,
+    machine: &str,
+    task: &str,
+    of_task: bool,
+    event: Event,
+) -> Result<(), Stop> {
+    let session = machine == HARNESS;
+    let at = event.at;
+    let before = load(store, machine, task)?;
+    if session && trails(&before, &event.event, at) {
         return Ok(());
     }
-    let event = Event {
-        event_id: entry.event_id,
-        event: entry.event,
-        at,
-        data: entry.data,
-    };
-    let before = load(store, &entry.machine, task)?;
-    let Some(agent) = fold(before, drawn.as_ref(), event)? else {
+    let Some(agent) = fold(before, drawn, event)? else {
         return Ok(());
     };
-    save(store, &entry.machine, task, at, &agent)?;
+    // a session that ran no task leaves no row once it ends
+    if session && !of_task && agent.state.as_deref() == Some("ended") {
+        return delete(store, &machine_id(store, machine)?, task);
+    }
+    save(store, machine, task, at, &agent)?;
+    if session {
+        return Ok(()); // no card reads a session's row
+    }
     restate_phase(store, caller, task)
+}
+
+/// Whether a session's event at `at` was exported late, so it moves nothing: a tool or skill use older than the newest
+/// turn end, or that or a turn end older than the session's end. `starpulse.contracts.signals.trails` is its twin, by
+/// which the bucket's row is folded.
+fn trails(before: &Agent, event: &str, at: f64) -> bool {
+    let older = |names: &[&str]| {
+        before
+            .trail
+            .iter()
+            .any(|step| names.contains(&step.event.as_str()) && at < step.at)
+    };
+    let trailing = matches!(event, "SKILL_USED" | "TOOL_USED");
+    let quiets = matches!(event, "SESSION_STOPPED" | "SESSION_SETTLED");
+    (trailing || quiets) && older(&["SESSION_ENDED"])
+        || trailing && older(&["SESSION_STOPPED", "SESSION_SETTLED"])
+}
+
+/// Make `kept` the row `machine` holds for `task`, unless the store's row is as far along in both its steps and its
+/// last activity; with none, delete the store's row.
+///
+/// # Errors
+/// When the store refuses a statement or `kept`'s time is no time.
+pub fn copy(store: &dyn Store, machine: &str, task: &str, kept: Option<Kept>) -> Result<(), Stop> {
+    let id = machine_id(store, machine)?;
+    let Some(kept) = kept else {
+        return delete(store, &id, task);
+    };
+    let held = store
+        .query_row(
+            &format!(
+                "SELECT steps, active_on FROM machine_tasks WHERE id IN ({})",
+                subject_rows()
+            ),
+            bound![task, id],
+            |row| Ok((row.get::<i64>(0)?, row.get::<String>(1)?)),
+        )
+        .optional()?;
+    if let Some((steps, active)) = held
+        && kept.row.steps <= steps
+        && time::stored(store, kept.active)? <= active
+    {
+        return Ok(());
+    }
+    save(store, machine, task, kept.active, &kept.row.into())
+}
+
+fn delete(store: &dyn Store, machine: &str, task: &str) -> Result<(), Stop> {
+    store.execute(
+        &format!("DELETE FROM machine_tasks WHERE id IN ({})", subject_rows()),
+        bound![task, machine],
+    )?;
+    Ok(())
 }
 
 /// Set the row of the session a harness event names to the state the event says. An end leaves it `stopped` while its
@@ -313,27 +479,13 @@ fn held(store: &dyn Store, key: &str) -> rusqlite::Result<bool> {
 }
 
 /// Make `agent` the row `machine` holds for `task`, active at `at`: a task's when a Task row holds it, else a run's.
-///
-/// # Errors
-/// When the store refuses a statement or `at` is no time.
-pub fn save(
-    store: &dyn Store,
-    machine: &str,
-    task: &str,
-    at: f64,
-    agent: &Agent,
-) -> Result<(), Stop> {
+fn save(store: &dyn Store, machine: &str, task: &str, at: f64, agent: &Agent) -> Result<(), Stop> {
     let machine = machine_id(store, machine)?;
     if let Some(state) = &agent.state {
         declare_state(store, &machine, state)?;
     }
     let of_task = held(store, task)?;
-    store.execute(
-        &format!(
-            "DELETE FROM machine_tasks WHERE machine_id = ?2 AND (task_id = {NAMED} OR run = ?1)"
-        ),
-        bound![task, machine],
-    )?;
+    delete(store, &machine, task)?;
     let data: Vec<&Option<Value>> = agent.trail.iter().map(|step| &step.data).collect();
     let data = data
         .iter()

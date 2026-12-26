@@ -9,10 +9,10 @@ from starpulse.board.model.writes import COMMENT_CAP, Written
 if TYPE_CHECKING:
     from starpulse.board.adapters.native import NativeBoard
     from starpulse.board.adapters.native_scan import NativeScan
-    from starpulse.board.model.board_feed import BoardFeed, Followed, Resumable
+    from starpulse.board.model.board_feed import BoardFeed
 
-#: The feed's names load on first use: it pulls in the read model, which a caller that only needs `Written` does not.
-_FEED = frozenset({"BoardFeed", "Followed", "Resumable"})
+#: The feed loads on first use: it pulls in the read model, which a caller that only needs `Written` does not.
+_FEED = frozenset({"BoardFeed"})
 #: The native board and scan pull yaml and the file adapters (~0.1 s), which a CLI read verb never needs.
 _NATIVE = {"NativeBoard": "starpulse.board.adapters.native", "NativeScan": "starpulse.board.adapters.native_scan"}
 
@@ -20,10 +20,8 @@ __all__ = [
     "COMMENT_CAP",
     "BoardFeed",
     "CommitKeys",
-    "Followed",
     "NativeBoard",
     "NativeScan",
-    "Resumable",
     "Written",
 ]
 

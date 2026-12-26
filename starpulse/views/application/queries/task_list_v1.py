@@ -19,6 +19,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskStreamRequestV1,
     View,
 )
+from starpulse.contracts.filters import Term
 from starpulse.contracts.stamps import iso
 from starpulse.event_log import session_tasks
 from starpulse.event_log.readmodel.hot_sql import Selection
@@ -88,7 +89,8 @@ class TaskViews:
         return self._full([self._card(key)], listed=False)[0]
 
     def _card(self, key: str) -> bytes:
-        cards, _ = self._feed.summary_rows(Selection(ids=[key], every=True), 1, shape=V1_FIELDS)
+
+        cards, _ = self._feed.summary_rows(Selection(ids=[key]), 1, shape=V1_FIELDS)
         if not cards:
             raise NotHere(noun="task", ref=key).refused()
         return cards[0]
@@ -163,9 +165,11 @@ class TaskChangesV1:
         return cards[0] if cards else b""
 
     def _left(self, one: Selection) -> bool:
-        """Whether the filtered list held the Task that left the Board, found without the filters leaving it unmeets."""
+        """Whether the filtered list held the Task that left the Board, archived or ended, found without the filters
+        leaving it unmeets."""
         kept = [group for group in one.terms if all(term.field not in _LEFT for term in group)]
-        return bool(self._feed.summary_count(replace(one, archived=True, terms=kept)))
+        gone = [Term("archived", "=", True), Term("ended", "=", True)]
+        return bool(self._feed.summary_count(replace(one, archived=None, terms=[*kept, gone])))
 
     def _moved(self, data: dict) -> dict:
         """The move a `move` change holds, but the task it names."""

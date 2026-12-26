@@ -7,10 +7,10 @@ use std::rc::Rc;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use starpulse_engine::Stop;
-use starpulse_events::{Agent, Caller, Drawn, Event, Step};
+use starpulse_events::{Agent, Caller, Drawn, Event, Kept, Row};
 
 use crate::store::{Connection, carried, stopped};
 
@@ -83,66 +83,6 @@ impl Caller for Machines<'_, '_> {
     }
 }
 
-/// A task's row of a machine, as Python holds it.
-#[derive(Deserialize, Serialize)]
-struct Row {
-    state: Option<String>,
-    steps: i64,
-    trail: Vec<Entered>,
-}
-
-/// One step of its trail: an `id` and `data` only where it has them.
-#[derive(Deserialize, Serialize)]
-struct Entered {
-    state: String,
-    event: String,
-    at: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    data: Option<Value>,
-}
-
-impl From<Row> for Agent {
-    fn from(row: Row) -> Self {
-        Self {
-            state: row.state,
-            steps: row.steps,
-            trail: row
-                .trail
-                .into_iter()
-                .map(|step| Step {
-                    state: step.state,
-                    event: step.event,
-                    at: step.at,
-                    id: step.id,
-                    data: step.data,
-                })
-                .collect(),
-        }
-    }
-}
-
-impl From<Agent> for Row {
-    fn from(agent: Agent) -> Self {
-        Self {
-            state: agent.state,
-            steps: agent.steps,
-            trail: agent
-                .trail
-                .into_iter()
-                .map(|step| Entered {
-                    state: step.state,
-                    event: step.event,
-                    at: step.at,
-                    id: step.id,
-                    data: step.data,
-                })
-                .collect(),
-        }
-    }
-}
-
 /// `starpulse_events::place` on the connection `db`.
 #[pyfunction]
 fn place(
@@ -150,7 +90,7 @@ fn place(
     machines: &Bound<'_, PyAny>,
     event_id: &str,
     fields: &str,
-) -> PyResult<()> {
+) -> PyResult<bool> {
     let fields: Map<String, Value> = parsed(fields)?;
     let mut machines = Machines(machines);
     starpulse_events::place(&Connection(db), &mut machines, event_id, &fields).map_err(stopped)
@@ -163,11 +103,12 @@ fn restate_phase(db: &Bound<'_, PyAny>, machines: &Bound<'_, PyAny>, key: &str) 
     starpulse_events::restate_phase(&Connection(db), &mut machines, key).map_err(stopped)
 }
 
-/// `starpulse_events::save` of the row `agent`, on the connection `db`.
+/// `starpulse_events::copy` of the bucket's row `kept`, none to delete the store's, on the connection `db`.
 #[pyfunction]
-fn save(db: &Bound<'_, PyAny>, machine: &str, task: &str, at: f64, agent: &str) -> PyResult<()> {
-    let agent: Row = parsed(agent)?;
-    starpulse_events::save(&Connection(db), machine, task, at, &agent.into()).map_err(stopped)
+#[pyo3(signature = (db, machine, task, kept))]
+fn copy(db: &Bound<'_, PyAny>, machine: &str, task: &str, kept: Option<&str>) -> PyResult<()> {
+    let kept = kept.map(parsed::<Kept>).transpose()?;
+    starpulse_events::copy(&Connection(db), machine, task, kept).map_err(stopped)
 }
 
 /// `starpulse_events::fold` of one event into the row `before`, none for a task with no row: the row it leaves, or None
@@ -207,6 +148,6 @@ fn events_extension(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("TRAIL_SOURCED", starpulse_events::TRAIL_SOURCED)?;
     module.add_function(wrap_pyfunction!(place, module)?)?;
     module.add_function(wrap_pyfunction!(restate_phase, module)?)?;
-    module.add_function(wrap_pyfunction!(save, module)?)?;
+    module.add_function(wrap_pyfunction!(copy, module)?)?;
     module.add_function(wrap_pyfunction!(fold, module)?)
 }

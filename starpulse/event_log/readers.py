@@ -37,15 +37,6 @@ def pull_events(stream: str) -> str:
     return f"pull-events-{stream}"
 
 
-#: The streams a board feed that keeps its state follows: the task verdicts.
-FEED_STREAMS = ("task:verdicts",)
-
-
-def board_feed(stream: str) -> str:
-    """The durable reader of one of `FEED_STREAMS`."""
-    return f"board-feed-{stream}"
-
-
 #: The bridge's publisher of each entry to the agents' subjects.
 BRIDGE = "bridge"
 BRIDGE_STREAMS = ("board:lanes", "machine:events", "board:claims", "runs:pipelines")
@@ -54,7 +45,6 @@ DURABLE: dict[str, tuple[str, ...]] = {
     SLICE_METRICS: (lane_events.STREAM,),
     BOARD_FLOW: (lane_events.STREAM,),
     **{flow_aggregates(stream): (stream,) for stream in (lane_events.STREAM, "machine:events")},
-    **{board_feed(stream): (stream,) for stream in FEED_STREAMS},
     MOMENTS: ("task:moments", "machine:moves"),
     TASK_ACTOR: (changes.TASKS, changes.PULLS, changes.POLICY, changes.CHECKS, "machine:moves"),
     UNTIL: ("machine:events",),
@@ -70,4 +60,5 @@ RETIRED = (
     "conformance-machine:events",
     "bridge-down-incidents",
     "board-feed-runs:events",
+    "board-feed-task:verdicts",
 )

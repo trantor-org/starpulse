@@ -1,6 +1,26 @@
 """Feed runs: why each adapter instance cannot be read."""
 
-from starpulse.board.model.feed.follow import InstanceRuns
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # annotation only: the event log opens the database stack
+    from starpulse.board.model.board_feed import BoardFeed
+    from starpulse.contracts.task_keys import TaskKeys
+
+
+class InstanceRuns:
+    """The feed as one runs adapter instance sees it: it publishes its errors under its own name."""
+
+    def __init__(self, feed: BoardFeed, instance: str) -> None:
+        self._feed = feed
+        self._instance = instance
+
+    @property
+    def keys(self) -> TaskKeys | None:
+        """How the board names its tasks, which the adapter reads out of a workflow id, branch or title; None takes every key."""
+        return self._feed.keys
+
+    def set_error(self, error: str | None) -> None:
+        self._feed.set_error(self._instance, error)
 
 
 class RunMethods:
