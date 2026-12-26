@@ -10,7 +10,7 @@ __all__ = ["BOARD", "TEARDOWN", "Edges", "changes_raised", "edges_of", "matches"
 
 BOARD = "board"
 #: The Task changes raised with no field of that name: `task_hooks` raises each from its Event, `TEARDOWN` aside.
-_RAISED = ("created", "archived", "assignee", "frozen", "failed_action", "comments", "teardown")
+_RAISED = ("created", "archived", "assignee", "frozen", "failed_action", "comments", "teardown", "waiting")
 #: Raised once for each end of a task, when it has ended and no session of it is working, whichever comes second.
 TEARDOWN = {"point": "task_change", "field": "teardown", "value": True}
 #: The events of each edge of a machine, by (from, to).
@@ -59,7 +59,8 @@ def task_hooks(
 ) -> list[dict[str, Any]]:
     """The hook points the task Event `kind` raises, `before` and `after` the task's row around it and `names` a row
     field's name as a writer writes it. A lane move is a Transition; so are a creation, an archive and a restore where
-    the machine has that edge. Everything else is a Task change."""
+    the machine has that edge. A move into or out of the waiting state is also the Task change `waiting`, true or false.
+    Everything else is a Task change."""
     #: The state that archives a task, on a machine whose final state is not where its work is done.
     shelf = roles.final if roles.final != roles.done else None
 
@@ -74,7 +75,11 @@ def task_hooks(
         case "TaskCreated":
             return [crossing(roles.initial, key(after["state"]), "created", True)]
         case "Transitioned":
-            return [_move(edges, key(payload["from"]), key(payload["to"]), payload.get("event"))]
+            source, target = key(payload["from"]), key(payload["to"])
+            moved = [_move(edges, source, target, payload.get("event"))]
+            if roles.waiting and roles.waiting in (source, target):
+                moved.append(_task_change("waiting", target == roles.waiting))
+            return moved
         case "Archived":
             held = key(before["state"])
             return [crossing(key(before["previous"]) if held == shelf else held, shelf, "archived", True)]

@@ -242,6 +242,13 @@ class SessionRowsMixin:
                 else:
                     heard = SessionEvent(event, session, at, rebind, (prev[4] if prev else 0) + 1, waiting, boot)
                 self._memory.keep(name, session_event=list(heard), **({"booted": None} if boot else {}))
+                if (
+                    event == derivation.SESSION_ENDED
+                    and self._wakes_by_rule()
+                    and (agent := self._feed.task(name, lean=True))
+                    and agent["state"] == self._feed.roles.waiting
+                ):
+                    self._memory.keep(name, lost_answered=heard.seq)  # a slept session's end is no loss: `wake` has it
                 if event == derivation.SESSION_DISPATCHED and (
                     why := "no session"
                     if not session

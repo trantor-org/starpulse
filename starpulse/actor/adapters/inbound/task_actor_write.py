@@ -151,9 +151,14 @@ class WriteMixin:
 
     def _refuse(self: TaskActor, name: str, source: str, target: str, written: Written) -> bool:
         """A move the board refuses is a bug, as the rules for it are read first: the task goes to Needs attention with
-        the refusal, and no other lane is tried. The fault's own move is left: a refusal there has nowhere further to
-        go. Say whether the task moved."""
+        the refusal, and no other lane is tried. A rule's refusal to move work in progress to Review is no bug where a
+        live holder is told it (`_tell_refusal`), whichever writer met it. The fault's own move is left: a refusal
+        there has nowhere further to go. Say whether the task moved."""
         if target == self._moves.get((source, self._fault_event(source))):
+            return False
+        roles = self._feed.roles
+        to_review = (source, target) == (roles.working, roles.review)
+        if to_review and written.lint and self._tell_refusal(name, written.output):
             return False
         agent = self._feed.task(name, lean=True)
         return agent is not None and self._fault_refused(agent, target, written)
