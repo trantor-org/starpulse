@@ -1,7 +1,10 @@
 """Claude Code as the configured harness: its session records, transcripts, inbox sockets and launch command."""
 
+import json
 import math
 import re
+import shlex
+import sys
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
@@ -32,6 +35,7 @@ class ClaudeCodeSessions:
     name: str = Harness.CLAUDE_CODE
     skills_dir = ClaudeHarness.skills_dir
     abilities: tuple[Ability, ...] = ("launch", "stop", "freeze", "watch", "push")
+    reports_open = True
 
     def __init__(
         self, environ: Mapping[str, str], transcripts: str | None = None, freezer: CgroupFreezer | None = None
@@ -60,7 +64,13 @@ class ClaudeCodeSessions:
         return str(uuid4())  # `claude --session-id` takes the id the caller mints
 
     def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str) -> list[str]:
-        return self._launch(task, verb, agent, session)
+        # The line comes through the inbox, from the session's own start hook: a prompt on the command reads as typed.
+        *command, line = self._launch(task, verb, agent, session)
+        say = shlex.join([sys.executable, "-I", "-m", "starpulse", "session-hook", line])
+        hook = {"type": "command", "command": say, "timeout": 45}
+        # `startup` alone: a `/clear`, a compaction or a resume would hand it the line again
+        settings = {"hooks": {"SessionStart": [{"matcher": "startup", "hooks": [hook]}]}}
+        return [*command, "--settings", json.dumps(settings)]
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
         return claude_sessions.session_activity_of(self.transcripts, self._sessions, assignee, now=now)

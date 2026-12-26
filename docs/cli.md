@@ -27,7 +27,7 @@ A session with no hook, inbox or telemetry takes part through these two alone. `
 `active` says the session is still at work, as while a job it started outlives its turn. `--session` defaults to
 `$STARPULSE_SESSION`, and `report` takes `--at`, when it happened: one sent again with the same `--at` counts once.
 
-`starpulse session-hook` is the `Stop` hook StarPulse ships for Claude Code. It reads the hook's input on stdin and
+`starpulse session-hook` is the hook StarPulse ships for Claude Code. On a turn's end (`Stop`) it reads the hook's input on stdin and
 reports `active` while a background task still runs, else `settled`, again for 30 seconds while the server does not
 answer. It exits 0 whatever happens and names a report it could not make on stderr as
 `session <id> at <epoch> settle lost: <error>`. The `contexts` child logs each report it applies as
@@ -37,6 +37,10 @@ taken after the hook gave up:
 ```json
 {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "starpulse session-hook", "timeout": 45}]}]}}
 ```
+
+The built-in starter puts `session-hook "Start <task>"` on a launch's own `SessionStart` hook, which needs no
+registration: at `startup` it posts the line to the session's inbox, naming on stderr one it could not post, and reports
+`opened`.
 
 ## Running one worker
 

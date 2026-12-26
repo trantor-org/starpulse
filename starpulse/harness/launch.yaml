@@ -1,0 +1,19 @@
+# The facts of a task's launch, each one a policy rule can trigger on. The built-in starter records them; the session's
+# own start is the harness machine's SESSION_STARTED. A start asked again begins the chain over, from any state.
+name: launch
+type: machine
+states:
+  idle: {initial: true}
+  asked: {}
+  admitted: {}
+  ready: {}
+  failed: {}
+events:
+  START_ASKED:
+    - {from: [idle, asked, admitted, ready, failed], to: asked}
+  ROOM_FOUND:
+    - {from: [idle, asked, admitted, ready, failed], to: admitted}
+  WORKSPACE_READY:
+    - {from: [idle, asked, admitted, ready, failed], to: ready}
+  WORKSPACE_FAILED:
+    - {from: [idle, asked, admitted, ready, failed], to: failed}

@@ -15,14 +15,19 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine
+from sqlalchemy import select
 
 from starpulse.contracts.adapters import StartFailedError
-from starpulse.event_log import session_tasks
+from starpulse.event_log import events, session_tasks
+from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.readmodel import task_uuid
+from starpulse.event_log.store.workspaces import WorkspaceRecords
+from starpulse.harness.model.harness import HARNESS, LAUNCH
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.sessions.ports.harness import Account, SessionHarness
 from starpulse.sessions.ports.terminal import Terminal
+from starpulse.sessions.workspace import NO_WORKSPACE, Workspaces, WorkspaceSettings, command_run
 
 logger = logging.getLogger(__name__)
 
@@ -41,10 +46,11 @@ def scheduler_starter(
     harnesses: Harnesses | None,
     terminal: Terminal,
     accounts: Sequence[Account] = (),
-    engine: Engine | None = None,
     woken: Callable[[str], str | None] | None = None,
     held: Callable[[str], Collection[str]] = lambda harness: (),
     allow_full: Callable[[], bool] = lambda: False,
+    log: EventLog | None = None,
+    workspace: WorkspaceSettings = NO_WORKSPACE,
 ) -> Callable[..., str]:
     """A start no operator asked for by hand: the service `url` names, else the built-in starter."""
     return starter(url, by="scheduler") or builtin_starter(
@@ -53,10 +59,11 @@ def scheduler_starter(
         harnesses,
         terminal=terminal,
         accounts=accounts,
-        engine=engine,
         woken=woken,
         held=held,
         allow_full=allow_full,
+        log=log,
+        workspace=workspace,
     )
 
 
@@ -86,17 +93,22 @@ def builtin_starter(
     *,
     terminal: Terminal,
     accounts: Sequence[Account] = (),
-    engine: Engine | None = None,
     woken: Callable[[str], str | None] | None = None,
     held: Callable[[str], Collection[str]] = lambda harness: (),
     allow_full: Callable[[], bool] = lambda: False,
+    log: EventLog | None = None,
+    workspace: WorkspaceSettings = NO_WORKSPACE,
     run: Callable[..., Any] = subprocess.run,
     which: Callable[[str], str | None] = shutil.which,
 ) -> Callable[..., str]:
-    """Start a task's session in `terminal`, in `cwd`, and answer the new session's id.
+    """Start a task's session in `terminal`, in its `workspace` else `cwd`, and answer the new session's id.
+
+    Into `log` go the launch's facts, each one a rule triggers on: `START_ASKED`, `ROOM_FOUND`, then, where a workspace
+    is configured, `WORKSPACE_READY`, or `WORKSPACE_FAILED`, which launches nothing. A start this config cannot make
+    records none. The session's row in `log`'s store names its task from the start.
 
     With `accounts` of the adapter's harness, the session runs on the best one the adapter reports room on that `held`
-    does not name, and its row in `engine` names it. With none, `allow_full` takes a full one `held` does not name,
+    does not name, and its row names it. With none, `allow_full` takes a full one `held` does not name,
     else `StartFailedError`.
     A terminal that opens nothing by itself, a missing program the terminal or the adapter needs, a session the adapter
     cannot make, or a terminal that cannot start, raises
@@ -106,6 +118,30 @@ def builtin_starter(
     `Resume`, or a policy's). `model` and `effort` pass `--model` and `--effort` as `harnesses` maps them; one it
     does not offer passes neither.
     """
+
+    project = cwd.resolve()
+    workspaces = (
+        None
+        if log is None or workspace.kind == "none"
+        else Workspaces(WorkspaceRecords(log.engine), workspace, project, command_run(project))
+    )
+
+    def fact(machine: str, event: str, task: str, **data: str) -> None:
+        if log is not None:
+            events.publish(machine, event, actor=adapter.name, task=task, data=data or None, log=log)
+
+    def folder(task: str) -> Path:
+        """The folder `task`'s session opens in: its workspace, made now unless it has one, else `cwd`."""
+        if log is None or workspaces is None:
+            return cwd
+        with log.engine.connect() as db:
+            uuid = db.execute(select(task_uuid.of(task))).scalar_one()
+        if (failed := workspaces.make(uuid, task)) is not None:
+            fact(LAUNCH.name, "WORKSPACE_FAILED", task, reason=failed)
+            raise StartFailedError(f"the workspace of {task} was not made: {failed}")
+        fact(LAUNCH.name, "WORKSPACE_READY", task)
+        made = workspaces.read(uuid)
+        return Path(made["folder"]) if made else cwd
 
     def start(
         task: str,
@@ -135,24 +171,31 @@ def builtin_starter(
         for program in terminal.needs:  # before `new_session`, which may create the harness's chat
             if which(program) is None:
                 raise StartFailedError(f"the built-in starter needs {program} on PATH")
+        fact(LAUNCH.name, "START_ASKED", task)
         account = _next_account(adapter, accounts, held, allow_full)
         env = account.env if account else {}
-        session = adapter.new_session(partial(run, env={**os.environ, **env}) if env else run, cwd)
+        fact(LAUNCH.name, "ROOM_FOUND", task)
+        opens_in = folder(task)
+        session = adapter.new_session(partial(run, env={**os.environ, **env}) if env else run, opens_in)
         launch = adapter.launch(task, verb, known.agents().get((model or "", effort)) if known else None, session)
         if which(launch[0]) is None:
             raise StartFailedError(f"the built-in starter needs {launch[0]} on PATH")
         if env:
             launch = ["env", *(f"{name}={value}" for name, value in env.items()), *launch]
         # A shell in the terminal appends to what it inherits there, which under tmux is the server's environment
-        terminal.start(f"starpulse-{task}", ["sh", "-c", _ISSUE_ID, session, *launch], cwd)
-        if account and engine is not None:
-            # the row is made here, so the session's own report adds nothing: it takes the start's reason now
+        terminal.start(f"starpulse-{task}", ["sh", "-c", _ISSUE_ID, session, *launch], opens_in)
+        if log is not None:
+            # the session holds its task from here: the row is made now, so its own report adds nothing to it and it
+            # takes the start's reason and account
             try:
                 reason = (woken(task) if woken else None) or "claim"
-                session_tasks.bind(engine, adapter.name, session, task, reason=reason, account=account.name)
+                named = account.name if account else None
+                session_tasks.bind(log.engine, adapter.name, session, task, reason=reason, account=named)
             except Exception:
                 # the session runs: a raise would report it unstarted and start another
-                logger.warning("cannot record that %s runs on account %s", session, account.name, exc_info=True)
+                logger.warning("cannot record that %s runs %s", session, task, exc_info=True)
+        if not adapter.reports_open:
+            fact(HARNESS.name, "SESSION_STARTED", task, session=session)
         return session
 
     return start

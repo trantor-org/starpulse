@@ -9,12 +9,16 @@ from starpulse.machine_engine.model.snapshot import describe
 _PATH = packaged("harness")
 #: The session table as a machine document, served beside the declared machines.
 DOCUMENT = read_document(_PATH)
-SESSION_EVENTS = tuple(DOCUMENT["events"])
+_LAUNCH_PATH = packaged("launch")
+#: Each with the launch's own facts, which a session hears as it does a session event: only when it asks by name.
+SESSION_EVENTS = (*DOCUMENT["events"], *read_document(_LAUNCH_PATH)["events"])
 #: The events that put a session to work: those the table moves to `active`.
 WOKE = frozenset(event for event, rules in DOCUMENT["events"].items() if any(rule["to"] == "active" for rule in rules))
 HARNESS = load_machine(_PATH)
-#: The session table as the page draws it, keyed by name like a board adapter's machines.
-SESSION_MACHINES = {HARNESS.name: describe(HARNESS.machine)}
+#: The facts of a task's launch.
+LAUNCH = load_machine(_LAUNCH_PATH)
+#: The session table and the launch's as the page draws them, keyed by name like a board adapter's machines.
+SESSION_MACHINES = {machine.name: describe(machine.machine) for machine in (HARNESS, LAUNCH)}
 
 
 def ended_id(session: str, process: int | str) -> str:

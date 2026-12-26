@@ -73,6 +73,8 @@ class SessionHarness(Protocol):
     name: str
     abilities: tuple[Ability, ...]
     """What this harness can do, in the order the session read lists them."""
+    reports_open: bool
+    """Whether a session `launch` starts says itself that it opened; the built-in starter records it where not."""
     transcripts: Path
     """The directory the harness writes each session's transcript under."""
     skills_dir: str
@@ -92,8 +94,9 @@ class SessionHarness(Protocol):
         ...
 
     def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str) -> list[str]:
-        """The command that starts `task`'s session under the id `session` that `new_session` answered, `verb` its
-        prompt and `agent` the harness's `(model, effort)`."""
+        """The command that starts `task`'s session under the id `session` that `new_session` answered, `agent` the
+        harness's `(model, effort)`. It hands the session the one line `verb task`, through its inbox where the harness
+        has one."""
         ...
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:

@@ -5,6 +5,7 @@ two argvs, `harness` leaves the folder to the harness's own feature and records 
 keeps no record at all.
 """
 
+import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
@@ -12,7 +13,12 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 if TYPE_CHECKING:  # a config load reads the settings alone, so it loads no store and no SQLAlchemy
     from starpulse.event_log.store.workspaces import WorkspaceRecords
 
-__all__ = ["NO_WORKSPACE", "Run", "WorkspaceKind", "WorkspaceSettings", "Workspaces"]
+__all__ = ["NO_WORKSPACE", "REASON_CAP", "Run", "WorkspaceKind", "WorkspaceSettings", "Workspaces", "command_run"]
+
+#: How long a command run for a policy or a workspace may take.
+_COMMAND_S = 60.0
+#: How much of a failed command's output a logged reason keeps.
+REASON_CAP = 2000
 
 WorkspaceKind = Literal["harness", "commands", "none"]
 
@@ -30,6 +36,23 @@ class WorkspaceSettings(NamedTuple):
 
 #: What a config without a `[workspace]` table holds.
 NO_WORKSPACE = WorkspaceSettings()
+
+
+def command_run(cwd: Path | None) -> Run:
+    """A `Run` in `cwd` with no shell, which gives a command `_COMMAND_S` seconds."""
+
+    def ran(argv: Sequence[str]) -> tuple[str | None, str]:
+        try:
+            done = subprocess.run(
+                argv, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=_COMMAND_S, check=False
+            )
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:  # ValueError: a NUL in an argument
+            return str(exc)[:REASON_CAP], ""
+        if done.returncode == 0:
+            return None, done.stdout
+        return f"exit {done.returncode}: {(done.stderr.strip() or done.stdout.strip())[-REASON_CAP:]}", done.stdout
+
+    return ran
 
 
 def _filled(argv: Sequence[str], **values: str) -> list[str]:

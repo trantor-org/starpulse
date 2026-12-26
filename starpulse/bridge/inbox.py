@@ -22,6 +22,11 @@ _REGISTRATION_WAIT_S = 30.0
 _WAKE_WAIT_S = 1.0
 
 
+def _given(environ: Mapping[str, str]) -> tuple[str, str] | None:
+    socket, secret = environ.get("CLAUDE_CODE_MESSAGING_SOCKET", ""), environ.get("CLAUDE_CODE_MESSAGING_TOKEN", "")
+    return (socket, secret) if socket and secret else None
+
+
 def registry_of(config: Path | None, configured: str | None) -> Registry:
     """The registrations beside the config at `config`, or in the `configured` directory."""
     return Registry(directory(config.parent if config else Path.cwd(), configured))
@@ -32,17 +37,28 @@ def register(
 ) -> bool:
     """Record how to reach `session`, from the inbox the harness gave the process of `environ`, for the bridge's delivery;
     False when it gave none. `read_settings` reads the `[bridge]` of `config`, and its failure raises `ValueError`."""
-    socket, secret = environ.get("CLAUDE_CODE_MESSAGING_SOCKET", ""), environ.get("CLAUDE_CODE_MESSAGING_TOKEN", "")
-    if not (socket and secret):
+    if (given := _given(environ)) is None:
         return False
     try:
         settings = read_settings(config)
     except (OSError, ValueError) as exc:
         raise ValueError(f"config: {exc}") from exc
     registry_of(config, settings.sessions_dir if config else None).put(
-        token(session), Registration(session, socket, secret, str(Path.cwd()))
+        token(session), Registration(session, *given, str(Path.cwd()))
     )
     _wake_delivery(settings)
+    return True
+
+
+def post_own(environ: Mapping[str, str], text: str) -> bool:
+    """Post `text` to the inbox the harness gave the process of `environ`; False when it gave none or the socket refuses
+    the line."""
+    if (given := _given(environ)) is None:
+        return False
+    try:
+        claude_code_notify.post_inbox(*given, claude_code_notify.attested(text))
+    except OSError:
+        return False
     return True
 
 
