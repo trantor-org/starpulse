@@ -28,3 +28,4 @@ pub mod save;
 pub mod task_lists;
 pub mod task_write;
 mod waits;
+pub mod workspaces;

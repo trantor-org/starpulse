@@ -22,8 +22,10 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    A binding is `{name, hook, condition?, action}`, whose hook points, condition operators
                    and action kinds `GET /api/openapi` lists. Each session action is one step: `make_workspace`,
                    `launch`, `send_message`, `sleep`, `wake`, `freeze`, `thaw`, `stop` or `remove_workspace`. A
-                   trigger that needs two takes two bindings, each its own run. A run of `make_workspace`,
-                   `sleep`, `wake` or `remove_workspace` fails as not built yet. An action's `condition` is built from the blocks
+                   trigger that needs two takes two bindings, each its own run. A run of `sleep` or `wake`
+                   fails as not built yet. `make_workspace` makes the workspace `[workspace]` describes, once until
+                   it is removed, and does nothing for kind `none`; `remove_workspace` removes it, and fails on a task
+                   that has not ended. An action's `condition` is built from the blocks
                    below, and an owner adds none. A group is one key over a list of blocks: `all` (each holds; an
                    empty list holds), `any` (one or more holds) or `none` (no one holds), `any` and `none` taking at
                    least one. The top block is a group. A clause, `{subject, field, op, value?}`, tests one stored

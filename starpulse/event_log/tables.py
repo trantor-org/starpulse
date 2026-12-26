@@ -623,6 +623,22 @@ action_runs = Table(
     Index("ix_action_runs_waiting", "task_id", sqlite_where=text("outcome = 'waiting'")),
 )
 
+#: A task's workspace, one row for the folder its sessions work in: kept when one session replaces another, and stamped
+#: `removed_on` rather than deleted when it is removed, until a new one replaces it.
+workspaces = Table(
+    "workspaces",
+    metadata,
+    uuid_id(),
+    Column("task_id", String, task_key(), nullable=False),
+    Column("kind", String, nullable=False),
+    Column("folder", String, nullable=False),
+    Column("made_on", UtcDateTime, nullable=False),
+    Column("ready_on", UtcDateTime),
+    Column("removed_on", UtcDateTime),
+    one_of("workspaces", "kind", ("harness", "commands")),
+    UniqueConstraint("task_id"),
+)
+
 #: The board's documents: one row per doc file, owned by exactly one task (`task_id`, its UUID) or one milestone
 #: (`milestone_id`), and deleted with its owner; the application then deletes the file. `path` is relative to the board's
 #: root (`docs/specs/doc-1 - x.md`, or `archive/docs/...` once archived), found by `key` (`doc-N`), which an archived doc

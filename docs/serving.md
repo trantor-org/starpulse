@@ -870,6 +870,7 @@ names stop matching.
 - `account_room_alert` (text): The name of the alert that fires while no account has room to start a session. The scheduler starts nothing while that alert's latest event is `firing` and wakes on `resolved`; the task actor keeps a resume or restart waiting the same way; `fullAccounts` lifts both; unset, nothing waits for room.
 - `board_fault_deploy` (text): The deploy component whose `applied` event releases a task whose session start failed on a board fault (the session-start service refused the board's request with 400, or answered 5xx): the task actor parks it in Waiting on `starpulse.<board>.deploy.<component>.applied`; unset, it asks the operator in Needs attention.
 - `session` (`[session]` table): The times and counts the task actor holds a session to (see Task actor).
+- `workspace` (`[workspace]` table): The workspace a task gets: the folder its sessions work in (see [workspace]).
 - `bridge` (`[bridge]` table): The NATS server `serve` supervises, which it requires (see The NATS server).
 
 #### IncidentTopicFile
@@ -955,6 +956,12 @@ names stop matching.
 
 - `soft_mb` (whole number, 1 or more): Past this the child is replaced: the old one stops, then a new one starts (the Page API starts its replacement first).
 - `hard_mb` (whole number, 1 or more): Past this the child is killed and restarted. Above `soft_mb`.
+
+#### [workspace]
+
+- `kind` (`"harness"` or `"commands"` or `"none"`, default `"none"`): The folder a task's sessions work in, made and removed by a policy's `make_workspace` and `remove_workspace`. `commands`: the owner's `make` and `remove` argvs. `harness`: the harness's own feature makes and removes it; the record names the project's folder. `none`: no record, and no git or checkout is needed.
+- `make` (list of text): `commands` only, required: the argv that makes a task's folder, run with no shell in the project; `{id}` is the task's key. The last line it prints is the folder's absolute path.
+- `remove` (list of text): `commands` only, required: the argv that removes the folder of an ended task; `{id}` is its key and `{folder}` the folder `make` printed.
 
 <!-- config-reference:end -->
 

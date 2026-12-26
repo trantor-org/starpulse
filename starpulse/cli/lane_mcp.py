@@ -541,9 +541,7 @@ class _Run(_Step):
 class _Deliver(BaseModel):
     message: Text = Field(description="the commit message file; relative to `worktree`")
     body: Text = Field(description="the PR body file; relative to `worktree`")
-    worktree: str | SkipJsonSchema[None] = Field(
-        None, description="the checkout to deliver (default: the git toplevel of `cwd`)"
-    )
+    worktree: str | SkipJsonSchema[None] = Field(None, description="the checkout to deliver (default: `cwd`)")
     task: str | SkipJsonSchema[None] = Field(None, description="the task (default: the task the session holds)")
     cwd: str | SkipJsonSchema[None] = Field(None, description=_CWD)
 

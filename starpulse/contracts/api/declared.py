@@ -74,6 +74,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TasksWrittenV1,
     TaskWrittenV1,
 )
+from starpulse.contracts.api.dto.v1_workspace import WorkspaceV1
 from starpulse.contracts.writer import HEADER
 
 #: Where a document keeps the schema of the model named.
@@ -111,6 +112,7 @@ BODIES: dict[str, Any] = {
     "v1_task_comments": CommentsV1,
     "v1_task_spend": TaskSpendV1,
     "v1_task_record": TaskRecordV1,
+    "v1_task_workspace": WorkspaceV1,
     "v1_spend": SpendListV1,
     "v1_alert_owner_tasks": AlertOwnerTaskListV1,
     "v1_task_spend_list": TaskSpendListV1,

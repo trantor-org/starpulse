@@ -26,7 +26,7 @@ PR_TEMPLATES = (
     "docs/pull_request_template.md",
     "pull_request_template.md",
 )
-#: Filled by the run itself (`task`, the git toplevel, the extra arguments), so a caller names none of them.
+#: Filled by the run itself (`task`, the folder it runs in, the extra arguments), so a caller names none of them.
 _FILLED = {"task", "worktree", "args"}
 #: How much of a step's output a reply keeps, from its end: a verdict is printed last.
 _OUTPUT_TAIL = 20_000
@@ -36,25 +36,14 @@ _CACHE_LOCK = threading.Lock()
 
 
 class _Values(dict[str, str]):
-    """The placeholders' values; `{worktree}` is the git toplevel of `directory`, looked up only when an argv uses it."""
+    """The placeholders' values; a name none of them holds is the caller's to pass."""
 
-    def __init__(self, directory: Path, values: Mapping[str, str], passed_as: Callable[[str], str]) -> None:
+    def __init__(self, values: Mapping[str, str], passed_as: Callable[[str], str]) -> None:
         super().__init__(values)
-        self._directory = directory
         self._passed_as = passed_as
 
     def __missing__(self, key: str) -> str:
-        if key != "worktree":
-            raise CliError("usage", f"{{{key}}} has no value; pass it as {self._passed_as(key)}")
-        done = subprocess.run(  # noqa: S603 - a fixed argv
-            ["git", "-C", str(self._directory), "rev-parse", "--show-toplevel"],  # noqa: S607
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if done.returncode:
-            raise CliError("usage", f"{{worktree}} needs a git checkout; {self._directory} is in none")
-        return self.setdefault(key, done.stdout.strip())
+        raise CliError("usage", f"{{{key}}} has no value; pass it as {self._passed_as(key)}")
 
 
 def _fill(element: str, values: _Values) -> str:
@@ -188,8 +177,8 @@ def run(
     (this process's own when None), behind the project's `prefix`. `answer_within` bounds the wait on a step that may
     be called again."""
     project = _tool_project(directory, name)
-    named = {**({"task": task} if task else {}), **(values or {})}
-    filled = _Values(directory, named, lambda key: "task" if key == "task" else f"args.{key}")
+    named = {"worktree": str(directory.resolve()), **({"task": task} if task else {}), **(values or {})}
+    filled = _Values(named, lambda key: "task" if key == "task" else f"args.{key}")
     argv = [*project.prefix, *_argv(project.commands[name], filled, extra)]
     return _ran(name, argv, directory, env, project.pending.get(name), answer_within)
 

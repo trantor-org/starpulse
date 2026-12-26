@@ -28,6 +28,15 @@ lives on NFS or SMB. Run `starpulse doctor --config starpulse.toml` after an edi
 `terminal` names where a session StarPulse starts opens, whichever harness runs in it: `tmux` (the default) needs `tmux`
 on `PATH`; `plain` gives no automatic starts, though a `[bridge]` command still runs.
 
+`[workspace]` sets the folder a task's sessions work in. Ask which fits how the owner works; git is not assumed:
+
+- `kind = "none"` (the default): no workspace record, and no checkout is needed.
+- `kind = "harness"`: the harness's own feature makes and removes the folder.
+- `kind = "commands"`: the owner's `make` argv prints the folder it made for `{id}` as its last line, and `remove`
+  deletes `{folder}`.
+
+A policy's `make_workspace` and `remove_workspace` actions run them.
+
 ## Show Claude Code sessions
 
 1. Run the receiver beside the server: `uvx --from starpulse python -m starpulse.runtime.claude_code`.

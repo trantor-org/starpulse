@@ -27,6 +27,7 @@
   and effort, oldest completion first.
 - `GET /api/v1/taskSpend` (`pageSize`, `pageToken`, `filter`): a page of the completed tasks' spend against the norm, a
   row per task, oldest completion first. A `normRatio` term matches the ratios tasks settled with in the last 30 days.
+- `GET /api/v1/tasks/{id}/workspace`: the task's workspace record; 404 for a task with none.
 - `GET /api/v1/actionRuns` (`pageSize`, `pageToken`, `filter`): a page of the runs of policy actions, newest first.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
@@ -50,7 +51,7 @@ from starlette.responses import Response
 
 from starpulse.board.model import declared_views
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.errors import NoScheduler, Unimplemented
+from starpulse.contracts.api.dto.errors import NoScheduler, NotHere, Unimplemented
 from starpulse.contracts.api.dto.report import ReadyReport
 from starpulse.contracts.api.dto.requests import (
     StreamRequest,
@@ -94,11 +95,13 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskSpendV1,
     TaskStreamRequestV1,
 )
+from starpulse.contracts.api.dto.v1_workspace import WorkspaceV1
 from starpulse.contracts.filters import Term, holds, parse_filter
 from starpulse.contracts.writer import HEADER as WRITER_HEADER
 from starpulse.event_log import link_events
 from starpulse.event_log.pinned import pin
 from starpulse.event_log.store.action_runs import ActionRuns
+from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.views.adapters.inbound.api import (
     alert_owners,
     board,
@@ -249,6 +252,16 @@ def task_record_read(request: Request) -> TaskRecordV1:
         beside = beside_task(api, key, task["milestoneId"], task["documentation"])
         beside["rows"] = v1_rows(beside["rows"], api.feed, {key: task["id"]})
     return TaskRecordV1.model_validate({"task": task} | beside)
+
+
+@answers("v1_task_workspace")
+def task_workspace_read(request: Request) -> WorkspaceV1:
+    api = seams(request)
+    with api.feed.pinned_rows():
+        key = located(api.feed, request.path_params["id"])[0]
+    if (record := WorkspaceRecords(api.history.engine).read(key)) is None:
+        raise NotHere(noun="task with a workspace", ref=key).refused()
+    return WorkspaceV1.model_validate(record)
 
 
 @answers("v1_task_rows")
@@ -739,6 +752,13 @@ def routes(api: Api) -> list[ApiRoute]:
             "/v1/tasks/{id}/moves", moves, op=Op("The verdict on each column a task may move to", BODIES["task_moves"])
         ),
         ReadRoute("/v1/tasks/{id}/spend", task_spend, op=Op("A task's spend by phase", BODIES["v1_task_spend"])),
+        ReadRoute(
+            "/v1/tasks/{id}/workspace",
+            task_workspace_read,
+            op=Op(
+                "A task's workspace record, a removed one too; 404 for a task with none", BODIES["v1_task_workspace"]
+            ),
+        ),
         ReadRoute(
             "/v1/tasks/{id}/record",
             task_record_read,
