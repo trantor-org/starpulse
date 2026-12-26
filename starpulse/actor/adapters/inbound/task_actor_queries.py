@@ -27,10 +27,10 @@ class QueriesMixin:
             return [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] == self._review]
 
     def parked(self: TaskActor) -> list[str]:
-        """The tasks the feed holds in the attention or done lane, and the Done tasks archived in the last day (the board
-        archives a task as it completes, so none sits open in Done), which `follow_holder_idle` reads as parked when a
-        move into the working lane is the first it hears of them: a reopen from Done after a restart resumes its holder.
-        A release from Waiting resumes through the actor's own release wake."""
+        """The tasks the feed holds in the attention or done lane, and the Done tasks that ended in the last day, which
+        `follow_holder_idle` reads as parked when a move into the working lane is the first it hears of them: a reopen
+        from Done after a restart resumes its holder. A release from Waiting resumes through the actor's own release
+        wake."""
         roles = self._feed.roles  # the feed alone: read at the follower's start, never waiting on the actor's indexing
         open_ = [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] in (roles.attention, roles.done)]
         return open_ + self._feed.settled_ids()

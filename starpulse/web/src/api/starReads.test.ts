@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { lensStates, progressRead, starRead } from "./starReads";
+import { lensStates, progressRead, starMapRead, starRead } from "./starReads";
 import { kanbanReads } from "./kanbanReads";
 import type { Ask } from "./v1";
 import type { RawTask } from ".";
@@ -163,6 +163,33 @@ describe("the Star Map's read", () => {
 
     expect(read.tasks.settled.map((s) => [s.id, s.at, s.milestone])).toEqual([["PROJ-2", 40, "m-1"]]);
     expect(read.tasks.items.map((t) => [t.id, t.milestone?.key])).toEqual([["PROJ-3", "m-1"]]);
+  });
+
+  it("draws a task finished an hour ago with and without an archive time, and counts neither as archived today", async () => {
+    const hourAgo = Date.now() / 1000 - 3600;
+    const ended = (key: string, archivedOn: number | null) => ({
+      key,
+      state: "done",
+      createdOn: 1,
+      completedOn: hourAgo,
+      archivedOn,
+    });
+    const map = {
+      position: 4,
+      taskPrefix: "PROJ",
+      roles: { done: "done", final: "archived", working: "in_progress" },
+      tasks: [],
+      archivedTasks: [ended("PROJ-2", hourAgo), ended("PROJ-3", null)],
+      rows: [],
+      machines: Object.values(RECORDS),
+    };
+    const read = await starMapRead(async <T>() => map as T, "/api/v1/starMap");
+
+    expect(read.tasks.settled.map((s) => [s.id, s.at])).toEqual([
+      ["PROJ-2", hourAgo],
+      ["PROJ-3", hourAgo],
+    ]);
+    expect(read.tasks.archivedToday).toBe(0);
   });
 
   it("is refused without the board's machine, rather than drawing a Board with no place for a Task", async () => {
