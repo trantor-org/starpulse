@@ -21,7 +21,6 @@ import re
 from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
-from starpulse.contracts.analytics import Analytics
 from starpulse.contracts.signals import CLAUDE_CODE, Signal, main_thread_source
 from starpulse.harness.adapters.inbound.otlp import (
     BRANCH,
@@ -36,6 +35,7 @@ from starpulse.harness.model.activity import (
     paths,
     run_names,
 )
+from starpulse.harness.model.analytics import Analytics
 from starpulse.harness.model.intent_classification import intent_label
 
 if TYPE_CHECKING:  # annotation only: the ledger opens the database stack

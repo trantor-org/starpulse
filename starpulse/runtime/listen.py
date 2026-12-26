@@ -9,9 +9,9 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
-from starpulse.contracts.reads import BACKLOG
 from starpulse.runtime.config import Config
 from starpulse.runtime.hold import LISTEN_FD_ENV
+from starpulse.views.model.backlog import BACKLOG
 
 logger = logging.getLogger(__name__)
 

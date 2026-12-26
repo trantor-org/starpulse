@@ -4,7 +4,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from starpulse.contracts.settings import HarnessConfig
+from starpulse.event_log.settings import HarnessConfig
 from starpulse.harness.model.harnesses import HarnessError, Harnesses
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack

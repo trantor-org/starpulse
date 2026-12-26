@@ -33,7 +33,6 @@ from sqlalchemy import (
 )
 
 from starpulse.contracts.doc_types import DocType
-from starpulse.contracts.stamps import utc
 from starpulse.contracts.store_values import (
     ActionOutcome,
     Effort,
@@ -42,6 +41,7 @@ from starpulse.contracts.store_values import (
     PullState,
     RunStatus,
 )
+from starpulse.event_log.stamps import utc
 
 metadata = MetaData()
 
@@ -186,7 +186,7 @@ event_outbox = Table(
     Column("placed", Boolean, nullable=True),  # set by the machine placer in the transaction that placed the event
 )
 
-#: What an operator sets on the scheduler: one row, `scheduler_settings` in `starpulse.contracts.settings`. The migration
+#: What an operator sets on the scheduler: one row, `scheduler_settings` in `starpulse.event_log.settings`. The migration
 #: that made the table seeds the row, and a write names the columns it changes. `enabled_on` is when the
 #: switch last changed; a null cap or limit leaves `starpulse.toml`'s in force.
 scheduler_settings = Table(
@@ -214,7 +214,7 @@ scheduler_settings = Table(
     ),
 )
 
-#: How every device draws the page: one row, `ui_preferences` in `starpulse.contracts.settings`.
+#: How every device draws the page: one row, `ui_preferences` in `starpulse.event_log.settings`.
 ui_preferences = Table(
     "ui_preferences",
     metadata,

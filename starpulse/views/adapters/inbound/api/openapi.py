@@ -7,7 +7,6 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response
 
 from starpulse.contracts.api.declared import REF
-from starpulse.contracts.github_config import GitHub
 from starpulse.intake import routes as intake_routes
 from starpulse.views.adapters.inbound.api.answering import answer, reading
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
@@ -40,7 +39,7 @@ _RECEIVER = {
     "url": "{intake}",
     "description": "The intake receiver, which listens on the `host` and `port` of the `github` adapter's stored "
     "settings, or on port 4318 without that adapter.",
-    "variables": {"intake": {"default": f"http://127.0.0.1:{GitHub.port}"}},
+    "variables": {"intake": {"default": f"http://127.0.0.1:{intake_routes.DEFAULT_PORT}"}},
 }
 
 

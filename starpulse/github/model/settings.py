@@ -26,9 +26,12 @@ They are the `settings` of its `adapter_config` row (`PATCH /api/v1/admin/adapte
 
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
-from typing import Any
+from typing import Any, cast
 
-__all__ = ["GitHub", "HeadCheck", "SummaryCheck", "github_of"]
+from starpulse.intake.catalog import CATALOG
+from starpulse.intake.routes import DEFAULT_PORT
+
+__all__ = ["GitHub", "HeadCheck", "SummaryCheck", "parse_github"]
 
 
 @dataclass(frozen=True)
@@ -51,7 +54,7 @@ class GitHub:
     repositories: tuple[str, ...] = ()
     max_body_bytes: int = 5 * 1024 * 1024
     host: str = "127.0.0.1"
-    port: int = 8767
+    port: int = DEFAULT_PORT
     reconcile_token_env: str | None = None
     external_consumers: tuple[str, ...] = ()
     head_checks: tuple[HeadCheck, ...] = ()
@@ -76,18 +79,20 @@ class GitHub:
         return repository in self.repositories or (self.organisation is not None and owner == self.organisation)
 
 
-def github_of(raw: Any) -> GitHub:
-    """The settings `raw` holds, which the intake rules accepted (`starpulse.intake.catalog.parse_github`)."""
+def parse_github(raw: object) -> GitHub:
+    """The `github` settings of an enabled row, judged by the intake rules; the caller passes none for a config without one."""
+    CATALOG["github"].parse(raw)
+    row = cast(dict[str, Any], raw)
     return GitHub(
-        secret_env=raw["secret_env"],
-        organisation=raw.get("organisation"),
-        repositories=tuple(raw.get("repositories", ())),
-        max_body_bytes=raw.get("max_body_bytes", GitHub.max_body_bytes),
-        host=raw.get("host") or GitHub.host,
-        port=raw.get("port", GitHub.port),
-        reconcile_token_env=raw.get("reconcile_token_env"),
-        external_consumers=tuple(raw.get("external_consumers", ())),
-        head_checks=tuple(HeadCheck(**entry) for entry in raw.get("head_checks", ())),
-        clones=dict(raw.get("clones", {})),
-        summary_checks=tuple(SummaryCheck(**entry) for entry in raw.get("summary_checks", ())),
+        secret_env=row["secret_env"],
+        organisation=row.get("organisation"),
+        repositories=tuple(row.get("repositories", ())),
+        max_body_bytes=row.get("max_body_bytes", GitHub.max_body_bytes),
+        host=row.get("host") or GitHub.host,
+        port=row.get("port", GitHub.port),
+        reconcile_token_env=row.get("reconcile_token_env"),
+        external_consumers=tuple(row.get("external_consumers", ())),
+        head_checks=tuple(HeadCheck(**entry) for entry in row.get("head_checks", ())),
+        clones=dict(row.get("clones", {})),
+        summary_checks=tuple(SummaryCheck(**entry) for entry in row.get("summary_checks", ())),
     )

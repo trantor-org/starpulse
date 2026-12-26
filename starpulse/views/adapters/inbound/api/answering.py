@@ -14,10 +14,10 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import compile_path
 
-from starpulse.contracts import forwarded
 from starpulse.contracts.api.dto.v1 import Internal, error_response
 from starpulse.contracts.refusals import ApiError
 from starpulse.views.adapters.inbound.compression import Encoded, accepts_gzip
+from starpulse.views.model import forwarded
 from starpulse.views.model.encoding import encode
 
 if TYPE_CHECKING:  # annotation only
@@ -70,7 +70,7 @@ def query(request: Request) -> dict[str, list[str]]:
 
 
 def client(request: Request) -> str:
-    """The address a write is judged by (`contracts.forwarded.source`)."""
+    """The address a write is judged by (`views.model.forwarded.source`)."""
     return forwarded.source(request.client.host if request.client else "", request.headers.get("x-forwarded-for", ""))
 
 

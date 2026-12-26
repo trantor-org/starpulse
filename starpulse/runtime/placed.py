@@ -27,7 +27,6 @@ from starpulse.board.model.feed.keep import Keep
 from starpulse.contracts import routing
 from starpulse.contracts.adapters import BoardTask
 from starpulse.contracts.classification import ALLOWED, SHAPE, from_labels, settled
-from starpulse.contracts.stamps import utc
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log import machine_refs, outbox
 from starpulse.event_log.event_log import EventLog, store_engine
@@ -36,6 +35,7 @@ from starpulse.event_log.migrate import migrate
 from starpulse.event_log.readmodel.machine_place import MachinePlacer, place_logged
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.readmodel.signals import FOLDED_ROWS
+from starpulse.event_log.stamps import utc
 from starpulse.event_log.start_criteria_block import block_criteria
 from starpulse.event_log.store import EventStore, NewEvent
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_active, machine_versions

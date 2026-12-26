@@ -5,8 +5,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from starpulse.contracts.adapters import Move
-from starpulse.contracts.stamps import Stamp
 from starpulse.event_log.incident_scope import INCIDENT_LABEL, finders
+from starpulse.event_log.stamps import Stamp
 
 #: What an agent reads on the archived move: the move is the task actor's, and an agent asks for it through an edit.
 ARCHIVE_REQUEST = (

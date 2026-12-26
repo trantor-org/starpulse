@@ -74,7 +74,7 @@ from starpulse.history.adapters.outbound.session_ledger import SessionLedger
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.sessions.adapters.outbound.registry import Registry
-from starpulse.sessions.identity import held_tasks
+from starpulse.sessions.identity import held_tasks, running_session
 from starpulse.sessions.ports.harness import SessionHarness
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
@@ -371,6 +371,15 @@ def _continued(
     return dataclasses.replace(registration, session=branch, socket=socket, token=branched.token)
 
 
+def _restart_stops(harness: SessionHarness, state: Bucket, own: str, continuation: Callable[[str], str] | None) -> bool:
+    for holder, task in start_requests.restarts(state).items():
+        if harness.local_id(holder) == own:
+            process = running_session(harness, own, continuation(own) if continuation else "")
+            # a restart asked of a busy session stops nothing until it settles; its checkpoint is kept ahead of the stop
+            return process is None or not process.busy or start_requests.checkpoint_of(state, task) is not None
+    return False
+
+
 def continuation_of(feed: Callable[[], BoardFeed | None]) -> Callable[[str], str]:
     """The id a branch or resume gave the conversation of a task `session` holds; empty for none, or while the board is
     not built."""
@@ -492,8 +501,7 @@ def route(
         def deliver(events: list[Event]) -> bool:
             own = harness.local_id(session)
             # a process about to be stopped, or not yet resumed, takes no event and is resumed by no one else
-            restarts_under_way = start_requests.restarts(state) if state is not None else {}
-            if any(harness.local_id(holder) == own for holder in restarts_under_way):
+            if state is not None and _restart_stops(harness, state, own, continuation):
                 logger.info("session %s: %s held for its restart", name, ", ".join(event.subject for event in events))
                 return False
 

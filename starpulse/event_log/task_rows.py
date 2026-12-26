@@ -1,6 +1,6 @@
 """One canonical model per task child table: comments, criteria, links, pull requests, session bindings and spend.
 
-A table's columns, their nullability and each closed set of values are these models'; `tests/unit/contracts/test_task_rows.py`
+A table's columns, their nullability and each closed set of values are these models'; `tests/unit/event_log/test_task_rows.py`
 fails when a table or a response DTO differs from its model. A field with a closed set is a `Literal` (or `Harness`) here
 and a `<column> IN (<values>)` CHECK in the table, built from the same values.
 """

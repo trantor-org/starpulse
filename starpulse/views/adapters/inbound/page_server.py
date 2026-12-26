@@ -26,8 +26,8 @@ from hypercorn.protocol.events import StreamClosed
 from hypercorn.protocol.h2 import H2Protocol
 from hypercorn.utils import wrap_app
 
-from starpulse.contracts.reads import BACKLOG
 from starpulse.views.adapters.inbound.asgi_app import PageApp
+from starpulse.views.model.backlog import BACKLOG
 
 logger = logging.getLogger(__name__)
 

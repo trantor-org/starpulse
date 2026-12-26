@@ -11,7 +11,7 @@ from typing import Any
 
 from starpulse.contracts import routing
 from starpulse.contracts.classification import CHECKED, SHAPE, settled, split_profile
-from starpulse.contracts.stamps import utc
+from starpulse.event_log.stamps import utc
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.store.state_rows import StateIndex

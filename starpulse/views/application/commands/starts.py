@@ -1,4 +1,4 @@
-"""The answer to a start intent: whether the session a hand-started `agent-cmd start` names holds its task."""
+"""The answer to a start intent: whether the session a hand-run start command names holds its task."""
 
 from collections.abc import Callable, Mapping
 from functools import partial

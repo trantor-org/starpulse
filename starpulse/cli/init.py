@@ -23,10 +23,10 @@ from typing import Any, get_args
 
 import starpulse.event_log.migrate as migrations
 from starpulse.cli import harness_setup
-from starpulse.contracts.github_config import GitHub
 from starpulse.event_log.event_log import store_engine
 from starpulse.event_log.location import DEFAULT_FILE, database_url
 from starpulse.event_log.store.policy_registry import PolicyRegistry
+from starpulse.github.model.settings import GitHub
 from starpulse.harness.model.claude_code_config import OTLP_PORT
 from starpulse.intake.catalog import CATALOG
 from starpulse.intake.configured import Adapters

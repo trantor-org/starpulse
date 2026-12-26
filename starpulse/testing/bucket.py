@@ -5,7 +5,7 @@ import time
 import weakref
 from collections.abc import Callable, Collection
 
-from starpulse.contracts.bucket import Changes, Stop
+from starpulse.event_log.bucket import Changes, Stop
 
 
 def matches(keys: str, key: str) -> bool:

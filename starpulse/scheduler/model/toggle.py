@@ -3,8 +3,8 @@
 import logging
 import time
 
-from starpulse.contracts.stamps import utc
 from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.stamps import utc
 from starpulse.scheduler.model.changes import record
 
 logger = logging.getLogger(__name__)

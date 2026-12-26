@@ -22,7 +22,7 @@ from starpulse.contracts.api.dto.scheduler import (
     SchedulerSessionCap,
 )
 from starpulse.contracts.harness import Harness
-from starpulse.contracts.task_rows import PullState
+from starpulse.contracts.store_values import PullState
 
 
 class PullRequestCard(_Api):

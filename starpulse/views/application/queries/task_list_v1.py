@@ -20,9 +20,9 @@ from starpulse.contracts.api.dto.v1_tasks import (
     View,
 )
 from starpulse.contracts.filters import Term
-from starpulse.contracts.stamps import iso
 from starpulse.event_log import session_tasks
 from starpulse.event_log.readmodel.hot_sql import Selection
+from starpulse.event_log.stamps import iso
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.task_detail import incident_row, owned_fields

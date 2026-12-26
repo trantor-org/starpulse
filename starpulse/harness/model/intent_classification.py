@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx2
 
-from starpulse.contracts.analytics import Labeller
+from starpulse.harness.model.analytics import Labeller
 
 __all__ = ["UNSURE", "intent_label"]
 

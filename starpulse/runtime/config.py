@@ -33,13 +33,13 @@ from starpulse.board.model.adapter_types import module_name
 from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.bridge.subscriptions import parse_rules
 from starpulse.cli.project import Project, ProjectError, parse_project
-from starpulse.contracts.analytics import Analytics, AnalyticsError, parse_analytics
 from starpulse.contracts.classification import ALLOWED
-from starpulse.contracts.github_config import GitHub
 from starpulse.event_log.location import database_url
+from starpulse.github.model.settings import GitHub, parse_github
+from starpulse.harness.model.analytics import Analytics, AnalyticsError, parse_analytics
 from starpulse.harness.model.claude_code_config import OTLP_PORT, ClaudeCode
 from starpulse.harness.model.harnesses import Harnesses, load_harnesses
-from starpulse.intake.catalog import parse_claude_code, parse_github
+from starpulse.intake.catalog import parse_claude_code
 from starpulse.intake.rows import enabled as enabled_adapters
 from starpulse.pulls.model.pins import Repo
 from starpulse.runs.model.config import Producer, RunsInstance

@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import partial
 from typing import Any
 
-from starpulse.contracts.stamps import iso_utc
+from starpulse.event_log.stamps import iso_utc
 from starpulse.github.adapters.inbound.pull_facts import FACTS, Kept, forced_push, pushed_branch, unkept
 from starpulse.github.adapters.inbound.pull_projection import reopened
 from starpulse.github.adapters.outbound.pull_reads import (

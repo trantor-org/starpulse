@@ -8,7 +8,7 @@ from pydantic.json_schema import SkipJsonSchema
 from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto.scheduler import QuietHours
 from starpulse.contracts.harness import Harness
-from starpulse.contracts.settings import (
+from starpulse.contracts.preference_values import (
     Clock,
     Density,
     KeepHours,
