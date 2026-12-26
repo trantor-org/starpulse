@@ -1,6 +1,7 @@
 """Harness events and the session rows they land on a task."""
 
 from contextlib import nullcontext
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _RETRY, _STOPPED, _run_left, logger
@@ -92,6 +93,8 @@ class SessionRowsMixin:
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
                 if self._retries.owed.pop(name, None):
                     self._queue(name, lambda: self._send_handed(name))  # handed lines it owed, the start did not carry
+                if kept.get("answer_due"):  # asked again after the bound: the transcript may not show its prompt yet
+                    self._retry_later(name, partial(self._submit_answer, name))
             self._memory.keep(name, **changes)
             if works:
                 self._lift_start_ask(name)
