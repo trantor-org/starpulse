@@ -91,6 +91,12 @@ def _number(event: Event) -> int | None:
     return number if isinstance(number, int) and not isinstance(number, bool) else None
 
 
+def _reads_files(delivery: github.Delivery) -> bool:
+    if delivery.action != "edited":
+        return delivery.action in PULL_READS
+    return "base" in (json.loads(delivery.body).get("changes") or {})
+
+
 def _delivery(event: Event) -> github.Delivery:
     data = event.data
     if not isinstance(data, dict):
@@ -185,7 +191,7 @@ class GitHubAdapter(GitHubRoute):
             handle(self._pulls, delivery, self._clock(), self._clock, self._merged, self._checked, self._kept)
             self._threads(delivery)
             self._label(delivery, event)
-        elif self._reads is not None and (delivery.event != "pull_request" or delivery.action in PULL_READS):
+        elif self._reads is not None and (delivery.event != "pull_request" or _reads_files(delivery)):
             read(
                 self._pulls,
                 self._reads,

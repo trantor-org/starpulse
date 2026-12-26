@@ -30,8 +30,9 @@ class GitHubForge:
             self._call("POST", f"/repos/{repo}/issues/{number}/comments", {"body": comment})
         self._call("PATCH", f"/repos/{repo}/pulls/{number}", {"state": "closed"})
 
-    def merge_pull_request(self, repo: str, number: int) -> None:
+    def merge_pull_request(self, repo: str, number: int, head: str) -> None:
         path = f"/repos/{repo}/pulls/{number}/merge"
         if self._merger is None:
             raise GitHubError(401, path, "no GitHub App is configured to sign a merge")
-        self._call("PUT", path, {"merge_method": "squash"}, self._merger(repo))
+        body = {"merge_method": "squash"} | ({"sha": head} if head else {})
+        self._call("PUT", path, body, self._merger(repo))

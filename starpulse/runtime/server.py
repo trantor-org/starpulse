@@ -16,7 +16,7 @@ from pathlib import Path
 
 from starpulse.event_log.location import database_url, sqlite_file, writer_socket_path
 from starpulse.runtime import github_listen, mcp_listen, serve_events, wiring
-from starpulse.runtime.config import Config, discover, rehearsing
+from starpulse.runtime.config import Config, discover
 from starpulse.runtime.control import state_file
 from starpulse.runtime.hold import (
     BOOT_ENV,
@@ -182,8 +182,7 @@ def main(argv: list[str] | None = None) -> None:
         # none reads the store: a session never reopens a stream `mcp-listen` drops, and GitHub waits 10 s for the listener
         holds_through={CHILD, mcp_listen.CHILD, github_listen.CHILD},
         warm=180.0,  # the ceiling for the contexts worker (the pulls worker is quicker), which prepares in a few seconds beside the old one
-        # a rehearsal must not take the live state file, which `starpulse reload` finds serve by
-        control=None if rehearsing() else state_file(store),
+        control=state_file(store),
         limits=config.worker_memory,
         adopted=adopted or None,
         refuse=refuse,

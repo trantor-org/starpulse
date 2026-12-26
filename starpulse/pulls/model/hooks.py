@@ -1,5 +1,6 @@
 """The hook points a task's Events raise, the bindings a hook point matches and whether their conditions hold."""
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -101,6 +102,9 @@ def _meets(held: Any, op: str, value: Any) -> bool:
             return isinstance(value, list) and held in value
         case "has":
             return isinstance(held, list) and value in held
+        case "all_match":
+            items = held if isinstance(held, list) else []
+            return bool(items) and all(isinstance(each, str) and re.search(value, each) for each in items)
     return (held not in (None, "", [], {})) == (op == "set")
 
 

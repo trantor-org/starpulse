@@ -2,7 +2,8 @@
 
 use serde_json::{Map, Value};
 
-const GITHUB_KEYS: [&str; 9] = [
+const GITHUB_KEYS: [&str; 10] = [
+    "clones",
     "external_consumers",
     "head_checks",
     "host",
@@ -138,6 +139,18 @@ fn head_check(entry: &Value) -> bool {
     })
 }
 
+/// Whether `clones` is left out or maps each `owner/name` to an absolute path.
+fn clones(settings: &Settings) -> bool {
+    settings.get("clones").is_none_or(|clones| {
+        clones.as_object().is_some_and(|clones| {
+            clones.iter().all(|(name, path)| {
+                repository(&Value::from(name.as_str()))
+                    && path.as_str().is_some_and(|path| path.starts_with('/'))
+            })
+        })
+    })
+}
+
 fn github(settings: &Settings) -> Result<(), String> {
     known_keys("github", settings, &GITHUB_KEYS)?;
     if variable(settings, "secret_env")?.is_none() {
@@ -171,6 +184,9 @@ fn github(settings: &Settings) -> Result<(), String> {
         return Err(
             "github: head_checks must be a list of {repository, branch, check} strings".into(),
         );
+    }
+    if !clones(settings) {
+        return Err("github: clones must map owner/name to an absolute path".into());
     }
     Ok(())
 }

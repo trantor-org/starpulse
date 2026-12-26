@@ -2,7 +2,7 @@
 
 `refresh` reads only what a delivery names (the spec's Field Sources table): a pull request's changed files on `opened`
 and `synchronize`, whether it merges on a `push` to the base that changed one of its files (once per head and base tip,
-so a redelivery reads only those still unanswered), a base's required contexts on its first pull request and on each
+so a redelivery reads only those still unanswered; `git` answers instead for a repository with a local clone), a base's required contexts on its first pull request and on each
 `repository_ruleset`. Each read sends
 the stored ETag (`mergeable` only for an answer GitHub has given, never for one still computing), so a 304
 spends no rate limit and leaves the record as it was; there is no timer. A read GitHub refuses raises `GitHubError`, which fails the
@@ -18,6 +18,7 @@ from operator import itemgetter
 from typing import Any
 
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
+from starpulse.github.adapters.outbound.local_merges import LocalMerges
 from starpulse.github.adapters.outbound.rest import MERGEABLE, Client, GitHubError, Reply, Transport
 from starpulse.github.model.checks import HeadRequired, no_head_checks, required_of, rollup
 from starpulse.github.model.cursor import Cursor
@@ -52,7 +53,8 @@ Failed = Callable[[dict[str, Any], str, frozenset[str], Mapping[str, str]], None
 
 #: The deliveries that name a read; a `pull_request` one reads only for an action in `PULL_READS`.
 READ_EVENTS = frozenset({"push", "repository_ruleset", "pull_request"})
-#: The `pull_request` actions that read: a new head's files and its distance behind the base.
+#: The `pull_request` actions that read: a new head's files and its distance behind the base. An `edited` that names a
+#: new base reads too.
 PULL_READS = frozenset({"opened", "synchronize"})
 
 #: GitHub's page size, and the pages of a pull request's files: its listing stops at 3000.
@@ -70,8 +72,8 @@ _PUSH_COMMITS = 20
 class PullReads:
     """Reads over `client`, keeping each read's ETag (and a base's required contexts) in `etags`."""
 
-    def __init__(self, client: Client, etags: Cursors) -> None:
-        self._client, self._etags = client, etags
+    def __init__(self, client: Client, etags: Cursors, merges: LocalMerges | None = None) -> None:
+        self._client, self._etags, self.merges = client, etags, merges or LocalMerges({})
 
     def transport(self, method: str, path: str, _body: dict | None) -> tuple[int, dict]:
         """The client as a head reader's transport, with no ETag."""
@@ -214,21 +216,20 @@ def _judged_checks(current: dict[str, Any], checks: list[dict[str, str]], state:
 
 def _judged(
     store: PullStore,
-    reads: PullReads,
+    ask: Callable[[], str | None],
     record: dict[str, Any],
     tip: str,
     settled: bool,
     heard: Judged | None,
-    ended: Ended,
 ) -> bool:
-    """Store GitHub's answer whether `record` merges into the base at `tip`, with the head and tip it judged
-    (`mergeableAt`), so the task actor takes it instead of asking again; False while GitHub still computes it, and for a
+    """Store the answer `ask` gets whether `record` merges into the base at `tip`, with the head and tip it judged
+    (`mergeableAt`), so the task actor takes it instead of asking again; False while there is none, and for a
     `MERGEABLE` read before the push is `settled`. `heard` is told the answer first, so a refusal leaves the record
     holding the old one and the read repeats. A record that holds the answer for this head and tip is read no more."""
     judged = [record["headRefOid"], tip]
     if record["detail"].get("mergeableAt") == judged and record["mergeable"] in ("MERGEABLE", "CONFLICTING"):
         return True
-    answer = reads.mergeable(record["repo"], record["number"], record["headRefOid"], partial(ended, record))
+    answer = ask()
     if answer == "MERGEABLE" and not settled:
         return False
     if answer:
@@ -296,10 +297,10 @@ def refresh(
 ) -> None:
     """Make the reads `delivery` names and save what they returned in the pull requests' records. With `failed`, a ruleset
     change that requires more of a head reads its results, and `failed` hears a rollup they turn failing. Raises `LookupError` so the
-    queue retries the delivery: for a pull request delivery whose head or base the record does not hold yet, and for a push
-    after which GitHub has not said whether a pull request it moved merges, a `MERGEABLE` read within
-    `_MERGEABLE_SETTLE_S` of the push not counting. A delivery a later one superseded returns with
-    no read. `burst` is the earlier pushes to the same branch that this one stands
+    queue retries the delivery: for a pull request delivery whose head or base the record does not hold yet, and for a
+    push after which there is no answer whether a pull request it moved merges, a `MERGEABLE` GitHub gives within
+    `_MERGEABLE_SETTLE_S` of the push not counting. A repository with a clone (`reads.merges`) is answered by `git`
+    for a push. A delivery a later one superseded returns with no read. `burst` is the earlier pushes to the same branch that this one stands
     in for: a pull request whose files none of them changed keeps the tip its mergeability was judged at (`mergeBase`).
     `heard` hears each mergeability a push read, before it is stored, and `ended` each open record GitHub reports over.
     A push redelivered after a newer one applied reads at the newer tip, rolls none back and leaves each pull request
@@ -315,14 +316,14 @@ def refresh(
                 return  # a later push superseded this head: its own delivery reads the record's current one
             raise LookupError(f"{repository}#{pull['number']} does not hold the head and base this delivery names yet")
         _put(store, record, baseOid=pull["base"]["sha"], mergeBase=pull["base"]["sha"])
-        held = (
-            record["detail"].get("files") if "renamedFrom" in record["detail"] else None
-        )  # None re-reads without the ETag
+        listed = [record["headRefOid"], record["baseRefName"]]  # a retarget changes the files with no new head
+        # None re-reads without the ETag: an older listing, which a 304 would leave unstamped for this head and base
+        held = record["detail"].get("files") if record["detail"].get("filesAt") == listed else None
         reads.files(
             repository,
             pull["number"],
             held,
-            lambda files, renamed: _put(store, record, files=files, renamedFrom=renamed),
+            lambda files, renamed: _put(store, record, files=files, renamedFrom=renamed, filesAt=listed),
         )
         reads.required(repository, record["baseRefName"], force=False)
         # a new head leaves the conflict verdict unknown until this answer: GitHub computes it on the first read
@@ -332,11 +333,10 @@ def refresh(
             closed.append(over["number"])
             ended(over, body)
 
-        if (
-            heard is not None
-            and not _judged(store, reads, record, pull["base"]["sha"], True, heard, end_pull)
-            and not closed
-        ):
+        ask = partial(
+            reads.mergeable, repository, pull["number"], record["headRefOid"], partial(end_pull, record)
+        )  # the head's commit may not be in a clone yet, and GitHub computes it on this read
+        if heard is not None and not _judged(store, ask, record, pull["base"]["sha"], True, heard) and not closed:
             raise LookupError(f"{repository}#{pull['number']}: GitHub has not judged whether the new head merges")
     elif delivery.event == "push":
         base = str(body.get("ref", "")).removeprefix(_HEADS)
@@ -374,14 +374,22 @@ def refresh(
             over.add(record["number"])
             ended(record, pull)
 
+        # a deleted base has no tip to merge into; None also without a clone of the repository: GitHub is asked
+        heads = [record["headRefOid"] for record in judged]
+        local = None if body.get("deleted") or not judged else reads.merges.at(repository, tip, heads)
+
         def answered(record: dict[str, Any]) -> bool:
+            if local is not None:  # git's answer is of this tip: it needs no settle wait
+                return _judged(store, partial(local, record["headRefOid"]), record, tip, True, heard)
             settled = clock() - newest[0] >= _MERGEABLE_SETTLE_S
-            return _judged(store, reads, record, tip, settled, heard, end)
+            number, head = record["number"], record["headRefOid"]
+            ask = partial(reads.mergeable, repository, number, head, partial(end, record))
+            return _judged(store, ask, record, tip, settled, heard)
 
         # A first read only sets GitHub computing, and no later event reads these again, so the queue delivers this push
         # until GitHub has answered for each: a reread here, before it has had time to, would spend a call on each
         if waiting := [f"#{each['number']}" for each in judged if not answered(each) and each["number"] not in over]:
-            raise LookupError(f"{repository}: GitHub has not judged whether {', '.join(waiting)} merges into {base}")
+            raise LookupError(f"{repository}: not yet judged whether {', '.join(waiting)} merges into {base}")
     elif delivery.event == "repository_ruleset":
         opened = store.find(repository, state="OPEN")
         default = (body.get("repository") or {}).get("default_branch")  # MainGreen reads it, open pull requests or none

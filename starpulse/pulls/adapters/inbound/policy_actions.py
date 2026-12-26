@@ -192,22 +192,34 @@ class PolicyActions:
         depth: int,
     ) -> None:
         left: dict[str, str] = {}  # the state each machine's own post left it in: its read model folds the post later
+        asked: set[tuple[str, int]] = set()  # the pull requests this moment has asked a merge of
         for policy in policies:
             name = policy.document["name"]
             for binding in policy.document["bindings"]:
                 if not matches(binding["hook"], hook):
                     continue
                 clauses = (binding.get("condition") or {}).get("all", [])
-                if not holds(clauses, self._facts({each["subject"] for each in clauses}, task, pull)):
+                facts = self._facts(clauses, task, pull)
+                if not holds(clauses, facts):
                     continue
                 if depth >= MAX_CHAIN:
                     self._skipped.labels(name, binding["name"]).inc()
                     continue
                 action = binding["action"]
+                # a task delivers many pull requests: a merge takes only those that meet the clauses themselves
+                own = [each for each in clauses if each["subject"] == "pull_request"]
+                meeting = (
+                    [record for record in facts["pull_request"] if holds(own, {"pull_request": [record]})]
+                    if own
+                    else None
+                )
+                if action["kind"] == "merge_pull_requests" and meeting is not None:
+                    meeting = [record for record in meeting if (record["repo"], record["number"]) not in asked]
+                    asked.update((record["repo"], record["number"]) for record in meeting)
                 with chained(depth + 1):  # what the action writes is a moment one action deeper
                     event_id = f"policy:{source}:{name}:{binding['name']}"
                     failed = self._act(
-                        action, task, event_id, pull, left, starts, moves, f"policy:{name}/{binding['name']}"
+                        action, task, event_id, pull, meeting, left, starts, moves, f"policy:{name}/{binding['name']}"
                     )
                 if failed is not None:
                     logger.warning("policy %s binding %s: %s failed: %s", name, binding["name"], action["kind"], failed)
@@ -218,11 +230,12 @@ class PolicyActions:
         return generate_latest(self.registry).decode()
 
     def _facts(
-        self, subjects: set[str], task: Mapping[str, Any], pull: tuple[str, int] | None
+        self, clauses: Sequence[Mapping[str, Any]], task: Mapping[str, Any], pull: tuple[str, int] | None
     ) -> dict[str, list[Mapping[str, Any]]]:
-        """The stored records of each of `subjects`: the task, its session, criteria, dependency links and milestone, and
+        """The stored records of each subject `clauses` name: the task, its session, criteria, dependency links and milestone, and
         the pull request the hook point names or else those the task delivers. No workspace is stored, so it has none."""
         facts: dict[str, list[Mapping[str, Any]]] = {"workspace": []}
+        subjects = {each["subject"] for each in clauses}
         if "task" in subjects:
             record = {FIELD_NAMES.get(field, field): value for field, value in task.items()}
             lane = (
@@ -244,8 +257,10 @@ class PolicyActions:
             held = self._milestone(key) if key and self._milestone else None
             facts["milestone"] = [] if held is None else [held]
         if "pull_request" in subjects:
-            facts["pull_request"] = [  # a policy names a pull request's fields as its card does
+            listed = any(each["subject"] == "pull_request" and each["field"] == "paths" for each in clauses)
+            facts["pull_request"] = [  # a policy names a pull request's fields as its card does, and its `paths`
                 {**record, **card(record, pull_url(self._feed.changes, record["repo"], record["number"]))}
+                | ({"paths": self._state.changed_paths(dict(record))} if listed and self._state else {})
                 for record in self._pulls_of(task, pull)
             ]
         return facts
@@ -267,6 +282,7 @@ class PolicyActions:
         task: Mapping[str, Any],
         event_id: str,
         pull: tuple[str, int] | None,
+        meeting: Sequence[Mapping[str, Any]] | None,
         left: dict[str, str],
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool], bool],
@@ -286,8 +302,11 @@ class PolicyActions:
                 return self._edit(task["id"], {action["field"]: action.get("value")})
             case "post_event":
                 return self._post(action, task, event_id, left, moves)
-            case "post_pull_request_status" | "close_pull_requests" | "merge_pull_requests":
+            case "post_pull_request_status" | "close_pull_requests":
                 return self._on_pulls(action, self._pulls_of(task, pull), task.get("archive_reason", ""))
+            case "merge_pull_requests":
+                pulls = self._pulls_of(task, pull) if meeting is None else meeting
+                return self._on_pulls(action, pulls, task.get("archive_reason", ""))
             case "send_message" | "start_session" | "pause_session" | "resume_session" | "stop_session":
                 return self._session(action, task, starts)
         return f"no {action['kind']} action yet"
@@ -345,7 +364,7 @@ class PolicyActions:
                     case "close_pull_requests":
                         self._forge.close_pull_request(repo, number, _commented(action.get("comment"), reason))
                     case "merge_pull_requests":
-                        self._forge.merge_pull_request(repo, number)
+                        self._forge.merge_pull_request(repo, number, record["verdict"]["head"])
             except OSError as exc:
                 failed.append(f"{repo}#{number}: {exc}")
         return "; ".join(failed)[:_REASON_CAP] or None

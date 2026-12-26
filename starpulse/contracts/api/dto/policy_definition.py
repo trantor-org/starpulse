@@ -1,6 +1,7 @@
 """A policy: its name, whether it is on and its bindings, each a hook point, a condition on stored data and one action
 the engine provides. A write takes the document; a read answers it with the policy's `id` and `version`."""
 
+import re
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import AfterValidator, Field, JsonValue, StrictBool, StringConstraints, model_validator
@@ -112,10 +113,24 @@ SUBJECTS = (
 
 
 class Clause(_Request):
+    """One test of a stored field. `all_match` holds when the field is a non-empty list whose every item the regular
+    expression `value` finds."""
+
     subject: Literal[SUBJECTS]  # ty: ignore[invalid-type-form]
     field: Text
-    op: Literal["is", "is_not", "in", "has", "set", "unset"]
+    op: Literal["is", "is_not", "in", "has", "all_match", "set", "unset"]
     value: JsonValue = None
+
+    @model_validator(mode="after")
+    def _pattern(self) -> Self:
+        if self.op == "all_match":
+            if not isinstance(self.value, str):
+                raise ValueError("all_match takes a regular expression")
+            try:
+                re.compile(self.value)
+            except re.error as exc:
+                raise ValueError(f"all_match takes a regular expression: {exc}") from exc
+        return self
 
 
 class Condition(_Request):

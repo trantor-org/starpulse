@@ -78,7 +78,7 @@ class BridgeError(RuntimeError):
 
 @dataclass(frozen=True)
 class Bridge:
-    """The `[bridge]` table. NATS is required: a rehearsal starts its own server on a scratch port and store directory."""
+    """The `[bridge]` table. NATS is required."""
 
     port: int = DEFAULT_PORT
     store_dir: str | None = None

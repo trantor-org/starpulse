@@ -27,11 +27,9 @@ from starpulse.event_log.writer import client
 from starpulse.runtime.listen import listen_options
 from starpulse.runtime.memory import watch
 lazy from starpulse.runtime import event_stream, metrics_listen, serve_events
-lazy from starpulse.runtime.config import REHEARSE_ENV, rehearsing
-lazy from starpulse.runtime.contexts import REHEARSED_CONTEXTS, contexts_of
+lazy from starpulse.runtime.contexts import contexts_of
 lazy from starpulse.runtime.hold import BOOT_ENV, CONTEXTS_METRICS_FD_ENV, RESTARTED_ENV
 lazy from starpulse.runtime.readiness import readiness
-lazy from starpulse.runtime.supervisor import worker_commands
 
 logger = logging.getLogger(__name__)
 
@@ -82,9 +80,8 @@ def _readiness(log: Any, feed: Any, config: Any, restarted: bool = False) -> Cal
     with `restarted`, of `serve.ready`, which counts only the contexts this restart started."""
     from starpulse.runtime import buckets
 
-    own = [] if rehearsing() else ["pulls"]
     restart = os.environ.get(RESTARTED_ENV) if restarted else None
-    contexts = [*contexts_of(config), *own]
+    contexts = [*contexts_of(config), "pulls"]
     return readiness(log, buckets.state(config), feed, contexts, os.environ.get(BOOT_ENV), restart)
 
 
@@ -99,9 +96,6 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
     logging.basicConfig(level=logging.INFO)
     parser = parser or worker_parser()
     args = parser.parse_args(argv)
-    # a hand-started worker would reach the live host: `pulls` runs board hooks and reads GitHub
-    if rehearsing() and args.context not in {*worker_commands(None), *REHEARSED_CONTEXTS}:
-        parser.error(f"a rehearsal does not start the {args.context} worker: unset {REHEARSE_ENV} to run it")
     if args.context == "writer":
         from starpulse.runtime import writer_exec
 
