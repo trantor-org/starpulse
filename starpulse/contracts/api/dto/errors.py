@@ -1248,7 +1248,7 @@ class UnknownMilestone(Conflict):
     def _message(self) -> str:
         return (
             f"no open milestone has the id {self.milestone!r}: name an open milestone by its m-N id "
-            "(`board_milestones` lists them), or leave the milestone out"
+            "(`board_milestones` with `filter: closed=false` lists them), or leave the milestone out"
         )
 
 

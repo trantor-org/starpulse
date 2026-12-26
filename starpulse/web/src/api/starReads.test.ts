@@ -143,7 +143,7 @@ describe("the Star Map's read", () => {
     expect(asked.filter((url) => !/\/machines/.test(url)).sort()).toEqual(
       [
         "/api/v1/board",
-        "/api/v1/milestones?pageSize=250",
+        "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
         list,
         `${list}&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
         `${list}&filter=${encodeURIComponent(`archivedOn >= "${since}"`)}`,

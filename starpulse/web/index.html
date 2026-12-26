@@ -53,7 +53,7 @@
     // each read is held under the URL the stream asks it by (src/api/kanbanReads.ts, src/api/starReads.ts); the stream
     // takes `__earlyRead` and keeps `urls`, so a read added after that is still held for it
     var early = function (url, signal) { return urls[url] || (urls[url] = ask(url, signal)); };
-    var every = "/api/v1/tasks?pageSize=250", milestones = "/api/v1/milestones?pageSize=250";
+    var every = "/api/v1/tasks?pageSize=250", milestones = "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse";
     // the Kanban and the Clusters view list the tasks that have not ended
     var tasks = every + "&filter=ended%3Dfalse";
     // The Clusters view's pages of tasks and milestones, the Kanban's own reads of them: each next one is asked as the
