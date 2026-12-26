@@ -146,6 +146,10 @@ class StateRoles:
             return self._waiting_on(_MET)
         return self._first(key) if (key := self._key(meaning)) else None
 
+    def carrying(self, role: str) -> str:
+        """The State a setting's `role` names: the first that declares it, else the State whose key it is."""
+        return self._first(role) or role
+
     @property
     def lanes(self) -> tuple[str, ...]:
         """The open lanes a view draws, in the order the machine lists them: every State but the done, the final, the `rests`, the hidden and, on a machine, the initial.

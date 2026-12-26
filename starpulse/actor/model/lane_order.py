@@ -89,8 +89,11 @@ def watched(
 ) -> dict[str, dict[str, str]]:
     """Each lane's `{fact: event}`: the policy's `declared` rows, and for a lane with a role every fact of `EVENTS` the
     board has a move for. A declared row names its fact's event."""
-    # `roles.waiting` is the lane a declared row waits for criteria in; a board with no such row declares the role alone
-    declared_waiting = next((lane for lane, role in roles.roles.items() if role == "waiting"), None)
+    # `roles.waiting` is the lane a declared row waits for criteria in; a board with no such row that names no roles of
+    # its own declares the role alone
+    declared_waiting = (
+        None if roles.meanings else next((lane for lane, role in roles.roles.items() if role == "waiting"), None)
+    )
     lanes = {
         "ready": roles.ready,
         "waiting": roles.waiting or declared_waiting,

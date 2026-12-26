@@ -6,7 +6,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import _STARTED, note_unsettled
-from starpulse.actor.model.derivation import Roles, SessionEvent, StartFailure
+from starpulse.actor.model.derivation import SessionEvent, StartFailure
 from starpulse.board.model.writes import HELD, LaneRequest
 from starpulse.machine_engine.adapters.machine_files import DEFAULT_SLE
 from starpulse.pulls.adapters.outbound.pull_requests import landed
@@ -15,6 +15,7 @@ from starpulse.sessions.identity import holds
 
 if TYPE_CHECKING:
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
+    from starpulse.machine_engine.model.state_roles import StateRoles
 
 logger = logging.getLogger("starpulse.actor.adapters.inbound.task_actor")
 
@@ -28,7 +29,7 @@ class ActorFacts:
         self._actor = actor
 
     @property
-    def roles(self) -> Roles:
+    def roles(self) -> StateRoles:
         return self._actor._feed.roles
 
     @property

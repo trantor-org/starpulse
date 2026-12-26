@@ -2,13 +2,16 @@
 
 With no block the scheduler has everything it needs: the board's initial lane is the eligible lane and the four
 capacity dimensions have the limits below. `lane`, `review_lane` and `[scheduler.limits]` each override one default; a
-key left out keeps its default.
+key left out keeps its default. A lane setting names a role the board's machine declares, or a lane's id.
 """
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields
 from functools import partial
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from starpulse.machine_engine.model.state_roles import StateRoles
 
 __all__ = ["DIMENSIONS", "LEVELS", "Scheduler", "SchedulerError", "parse_scheduler", "served"]
 
@@ -47,9 +50,9 @@ def served(config_limit: float, override: float | None) -> dict[str, object]:
 @dataclass(frozen=True)
 class Scheduler:
     lane: str | None = None
-    """The lane whose tasks are eligible; none: the board's initial lane."""
+    """The role whose lane's tasks are eligible, or that lane's id; none: the board's initial lane."""
     review_lane: str | None = None
-    """The lane whose tasks' points are the review load; none: the board's lane that waits on a pull request."""
+    """The role, or lane id, whose tasks' points are the review load; none: the board's lane that waits on a pull request."""
     limits: Mapping[str, float] = field(default_factory=partial(dict, cpu=80, memory=80, sessions=2, review=20))
     """Each dimension's limit: CPU and memory in percent, sessions as a count, review in points."""
 
@@ -87,13 +90,13 @@ class Scheduler:
         """The cpu or memory limit in force, where it comes from and what the config would give it, as the status serves it."""
         return served(float(self.limits[name]), self.limit_override_of(name))
 
-    def eligible_lane(self, initial: str) -> str:
-        """The lane scheduler admits from: the configured one, else the board's `initial` lane."""
-        return self.lane or initial
+    def eligible_lane(self, initial: str, roles: StateRoles) -> str:
+        """The lane scheduler admits from: the one the configured role names, else the board's `initial` lane."""
+        return roles.carrying(self.lane) if self.lane else initial
 
-    def reviewed_lane(self, review: str | None) -> str | None:
-        """The lane whose points are the review load: the configured one, else the board's `review` lane."""
-        return self.review_lane or review
+    def reviewed_lane(self, roles: StateRoles) -> str | None:
+        """The lane whose points are the review load: the one the configured role names, else the board's `review` lane."""
+        return roles.carrying(self.review_lane) if self.review_lane else roles.review
 
     def priority_of(self, task: Mapping[str, Any]) -> tuple[str, float]:
         """The task's Priority cell (`default` without both Impact and Urgency) and the weight the matrix gives it."""
@@ -140,7 +143,7 @@ class _Overridden(Scheduler):
 
 def _lane(value: object, key: str) -> str | None:
     if value is not None and not (isinstance(value, str) and value):
-        raise SchedulerError(f"scheduler {key} must be the id of a lane")
+        raise SchedulerError(f"scheduler {key} must name a role or a lane")
     return value
 
 

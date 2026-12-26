@@ -740,8 +740,8 @@ path = "skills"
 
 # Optional: the scheduler's policy. Every key is optional; with no [scheduler] table the defaults below apply.
 # [scheduler]
-# lane = "to_do"          # the lane whose tasks are eligible; unset: the board's initial lane
-# review_lane = "qa"     # the lane whose tasks' points are the review load; unset: the board's lane that waits on a pull request
+# lane = "ready"         # the role (or lane id) whose tasks are eligible; unset: the board's initial lane
+# review_lane = "review" # the role (or lane id) whose tasks' points are the review load; unset: the lane that waits on a pull request
 # [scheduler.limits]        # each dimension's limit; a dimension left out keeps its limit
 # cpu = 80       # host CPU, percent
 # memory = 80    # host memory, percent
