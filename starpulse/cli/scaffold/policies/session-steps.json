@@ -1,0 +1,10 @@
+{
+  "name": "session-steps",
+  "on": true,
+  "bindings": [],
+  "roles": {
+    "ready": "ready",
+    "working": "working",
+    "review": "review"
+  }
+}

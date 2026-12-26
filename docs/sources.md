@@ -131,15 +131,14 @@ and norm it had then, and never revised; an `overcounted` task and a task with n
   and +Inf; its `le="1"` bucket is the share at or under goal. A size with no goal is not observed.
 - `starpulse_size_goal_wte{size}`: each `[analytics] size_goal_wte` amount (read at start; a fixed amount the operator sets,
   never derived from the norm or a rolling statistic).
-- `starpulse_slice_task_norm_ratio`, `_steps_ratio` (steps over the median of its cell's tasks of the same profile),
-  `_wte_per_step_ratio`, `_wte` and `_steps`, each labelled `task`, `title`, `kind`, `size` and `profile`: one series per task
-  that settled in the last 30 days at `[analytics] outlier_ratio` (3 by default) times its norm or more. Lowering the key
-  widens the set at the next start. A steps ratio is absent while the cell holds under 5 peers.
+
+No series names a task. `GET /api/v1/taskSpend` answers one task's figures as it settled: its norm ratio, steps ratio
+(steps over the median of its cell's tasks of the same profile), weighted tokens per step ratio, `wte` and steps. A steps
+ratio is absent while the cell holds under 5 peers.
 
 ```toml
 [analytics]
 size_goal_wte = { 1 = 250000, 2 = 600000, 3 = 1000000, 5 = 2250000, 8 = 5000000 }
-outlier_ratio = 3
 ```
 
 Blind spot: a task with no WORKTREE_READY has only its sessions' opening steps in `setup`; the rest of the work

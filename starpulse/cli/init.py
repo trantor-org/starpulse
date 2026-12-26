@@ -6,10 +6,11 @@
 
 Writes `starpulse.toml` (a native `[board]` and `[board.actor]`, which pins a dispatched session to its Task, a `[scheduler]` table and a `[[producers]]`
 entry whose token is read from `STARPULSE_TOKEN`), `board.yaml` (a five-State machine whose States declare their roles; a created Task waits in Backlog, which a session is dispatched from), `.starpulse/board/config.yml` (the board's lanes, the
-machine's States), an empty `tasks/` and the harness's telemetry export settings (`.claude/settings.json` for Claude Code, so its sessions reach the OTLP receiver
-and link to the Tasks they claim). Each `--adapter` chosen also creates the store beside `starpulse.toml` and enables that adapter
-there, the row the Admin API reads and changes afterwards (`PATCH /api/v1/admin/adapters/<name>`). It writes nothing when any of them
-exists or an adapter's settings cannot run, says which on stderr and exits 1; it never writes a token, and a secret is named by its
+machine's States), an empty `tasks/`, `policies/session-steps.json` (a policy that names the board's roles and binds no action, so no session step
+happens) and the harness's telemetry export settings (`.claude/settings.json` for Claude Code, so its sessions reach the OTLP receiver
+and link to the Tasks they claim). It creates the store beside `starpulse.toml` and stores the policy there as `POST /api/v1/policies` would. Each
+`--adapter` chosen is enabled there too, the row the Admin API reads and changes afterwards (`PATCH /api/v1/admin/adapters/<name>`). It writes nothing when
+any of them exists or an adapter's settings cannot run, says which on stderr and exits 1; it never writes a token, and a secret is named by its
 environment variable.
 """
 
@@ -23,6 +24,7 @@ import starpulse.event_log.migrate as migrations
 from starpulse.contracts.github_config import GitHub
 from starpulse.event_log.event_log import store_engine
 from starpulse.event_log.location import DEFAULT_FILE, database_url
+from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.harness.model.claude_code_config import OTLP_PORT
 from starpulse.intake.catalog import CATALOG
 from starpulse.intake.configured import Adapters
@@ -66,6 +68,9 @@ statuses: [Backlog, In Progress, Review, Done]
 task_prefix: task
 """
 
+#: The scaffolded policy, in the body `POST /api/v1/policies` takes.
+POLICY = Path("policies") / "session-steps.json"
+
 CLAUDE_CODE_TELEMETRY = {
     "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
     "OTEL_LOGS_EXPORTER": "otlp",
@@ -85,6 +90,7 @@ def _files(harness: str, receiver_port: int) -> dict[Path, str]:
         Path("board.yaml"): MACHINE,
         Path(".starpulse") / "board" / "config.yml": BOARD_CONFIG,
         Path(".starpulse") / "board" / "tasks" / ".gitkeep": "",
+        POLICY: (Path(__file__).parent / "scaffold" / POLICY).read_text(),
         settings: json.dumps({"env": env}, indent=2) + "\n",
     }
 
@@ -98,6 +104,16 @@ def _adapter_settings(args: argparse.Namespace) -> dict[str, dict[str, Any]]:
     }
     settings = {"github": {key: value for key, value in github.items() if value is not None}, "claude_code": {}}
     return {name: settings[name] for name in dict.fromkeys(args.adapter)}
+
+
+def _write_store(directory: Path, policy: str, adapters: dict[str, dict[str, Any]]) -> None:
+    migrations.migrate(engine := store_engine(database_url(None, directory)))
+    # The policy binds nothing, so it has no state to resolve. The API's checks live in `views`, above this tier; a
+    # test holds that the API takes the file and stores what this does.
+    PolicyRegistry(engine).put(json.loads(policy), [])
+    for name, settings in adapters.items():
+        Adapters(engine, CATALOG).put(name, True, settings)
+    engine.dispose()
 
 
 def main(argv: list[str]) -> int:
@@ -131,19 +147,15 @@ def main(argv: list[str]) -> int:
     port = GitHub.port if {"github", "claude_code"} <= chosen.keys() else OTLP_PORT
     files = {args.dir / name: text for name, text in _files(args.harness, port).items()}
     store = args.dir / DEFAULT_FILE
-    existing = [str(path) for path in [*files, *([store] if chosen else [])] if path.exists()]
+    existing = [str(path) for path in [*files, store] if path.exists()]
     if existing:
         print(f"starpulse init: {', '.join(existing)} already exists; nothing written", file=sys.stderr)
         return 1
     for path, text in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-    if chosen:
-        migrations.migrate(engine := store_engine(database_url(None, args.dir)))
-        for name, settings in chosen.items():
-            Adapters(engine, CATALOG).put(name, True, settings)
-        engine.dispose()
-    written = [*files, *([store] if chosen else [])]
+    _write_store(args.dir, files[args.dir / POLICY], chosen)
+    written = [*files, store]
     secrets = ["STARPULSE_TOKEN", *([args.github_secret_env] if "github" in chosen else [])]
     print(f"wrote {', '.join(str(path) for path in written)}; set {' and '.join(secrets)}, then run `starpulse serve`")
     return 0

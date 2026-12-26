@@ -96,18 +96,12 @@ working-lane seconds till then, or `none` for a cell with no budget. A park is n
 `review` from the review lane, the last `machine:state` of the `deliver`, `pull-request` or `ci` machine from the
 working lane, else `(none)`. `starpulse_task_reached_total{flow,state}` counts, as a task reaches done, each state of
 those machines it reached since its last done. Nothing is backfilled.
-The open tasks are also exported one series each, labelled `task` and `lane` as `starpulse_alert_owner_task` is, so a task that is Done or
-Archived has none: `starpulse_board_task_info{task,lane,title,gate,held_by_person,waiting_on}` (1; a table joins the rest to it on `task`),
-`starpulse_board_task_{wait_seconds,age_seconds,waiting_depth,open_dependencies,dead_dependencies,downstream_points,waiting_behind,deepest_chain,sessions}`
-(seconds in the lane, seconds since the task first entered the working lane, open dependencies down to a root, a Waiting task's open and
-missing dependencies, the size points of the longest chain behind an attention task (3 when unsized), the Waiting tasks and the
-longest chain behind a task with no open dependency, and the sessions ever pinned) and `starpulse_board_task_{backward_moves,rework_moves}`
-(moves to an earlier lane, and send-backs out of Review or Done, in the trailing 30 days).
+No series names a task or a session; one task's figures are read from the HTTP API.
 `starpulse_autopilot_enabled` (0/1), `starpulse_autopilot_switch_changed_timestamp_seconds` (when the `scheduler_settings.enabled`
 switch was last written), `starpulse_autopilot_runs_total`, `starpulse_autopilot_run_seconds` and the `starpulse_autopilot_run_peak_{cpu,memory}_percent` histograms (each ended run, by `tier`, `points` and `outcome`) and
 `starpulse_autopilot_decisions_total{verdict="admitted|refused"}` (verdicts the loop has logged, kept in the store), `starpulse_autopilot_held_starts{verb}` (session starts
-waiting for room) and `starpulse_autopilot_held_start_since_timestamp_seconds{task,verb}`
-(when each was first refused), and `starpulse_autopilot_sampled_timestamp_seconds` (the last capacity sample; no series before the first) read the store on each scrape.
+waiting for room) and `starpulse_autopilot_held_start_since_timestamp_seconds{verb}`
+(when the verb's oldest start held since the last capacity sample was first refused, else its oldest), and `starpulse_autopilot_sampled_timestamp_seconds` (the last capacity sample; no series before the first) read the store on each scrape.
 
 The modules an adapter may import. A context package exports exactly the names in its `__all__`; a `runtime` module
 is public for the names listed on its context package's page, `public-surface/<package>.md`; a new module is listed on that page, never here.

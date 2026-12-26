@@ -1,10 +1,10 @@
-"""`GET /api/v1/alertOwnerTasks` (`pageSize`, `pageToken`): the pairs `starpulse_alert_owner_task` serves, by alert then
-task key."""
+"""`GET /api/v1/alertOwnerTasks` (`pageSize`, `pageToken`): each alert and an open task answering it, by alert then task
+key."""
 
 from pydantic import TypeAdapter
 from starlette.requests import Request
 
-from starpulse.board.adapters.alert_owner_metrics import alert_owner_tasks
+from starpulse.board.adapters.alert_owner_tasks import alert_owner_tasks
 from starpulse.contracts.api.dto.v1_records import AlertOwnerTaskListRequestV1, AlertOwnerTaskListV1
 from starpulse.views.adapters.inbound.api.answering import answers, query, seams
 from starpulse.views.application.commands.guard import checked_query

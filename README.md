@@ -118,8 +118,10 @@ export STARPULSE_TOKEN=$(openssl rand -hex 16)  # producer token read by the sca
 starpulse serve                                 # open http://localhost:8766, then add a task on the page
 ```
 
-`init` writes a board machine with its roles declared, an example `[[board.guards]]` rule, a `[board.actor]` table, a `[scheduler]` table and
-Claude Code telemetry export settings (`--harness`, `--dir` to change them). It never overwrites an existing file.
+`init` writes a board machine with its roles declared, a `[board.actor]` table, a `[scheduler]` table and
+Claude Code telemetry export settings (`--harness`, `--dir` to change them). It also creates the store and applies
+`policies/session-steps.json` there: a policy that names the board's roles and binds no action. The policy, and the
+store's role, kind and type lists, are then yours to change through the API. It never overwrites an existing file.
 `starpulse doctor` checks the config, the server and each adapter.
 
 ## Using StarPulse with agents

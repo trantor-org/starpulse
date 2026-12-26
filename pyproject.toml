@@ -184,7 +184,7 @@ exclude = ["starpulse.*.verdicts*", "starpulse.*.write_rules*", "starpulse.*.ext
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
-starpulse = ["static/**/*", "contracts/schemas/*.schema.json", "bridge/*.schema.json", "machine_engine/*.schema.json", "board/*.schema.json", "board/*.yaml", "actor/*.yaml", "harness/*.yaml", "pulls/*.yaml", "runs/*.schema.json", "skills/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
+starpulse = ["static/**/*", "contracts/schemas/*.schema.json", "bridge/*.schema.json", "machine_engine/*.schema.json", "board/*.schema.json", "board/*.yaml", "actor/*.yaml", "harness/*.yaml", "pulls/*.yaml", "runs/*.schema.json", "skills/**/*", "cli/scaffold/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
 
 [tool.setuptools.exclude-package-data]
 # the web build writes it into `schemas/`, and include-package-data would ship it: `schemas` is a namespace package
@@ -212,6 +212,7 @@ cache-keys = [
     { file = "starpulse/pulls/*.yaml" },
     { file = "starpulse/runs/*.schema.json" },
     { file = "starpulse/skills/**/*" },
+    { file = "starpulse/cli/scaffold/**/*" },
     { file = "Cargo.toml" },
     { file = "Cargo.lock" },
     { file = "starpulse/**/Cargo.toml" },
@@ -478,14 +479,13 @@ ignored_imports = [
     "starpulse.testing.served -> starpulse.board.adapters.task_files",
     "starpulse.testing.sessions -> starpulse.sessions.adapters.outbound.registry",
     # views
-    "starpulse.views.adapters.inbound.api.alert_owners -> starpulse.board.adapters.alert_owner_metrics",
+    "starpulse.views.adapters.inbound.api.alert_owners -> starpulse.board.adapters.alert_owner_tasks",
     "starpulse.views.adapters.inbound.api.intake -> starpulse.runs.adapters.inbound.ingest",
     "starpulse.views.adapters.inbound.api.intake -> starpulse.runs.adapters.inbound.temporal_completion",
     "starpulse.views.adapters.inbound.api.routing -> starpulse.history.adapters.outbound.history",
     "starpulse.views.adapters.inbound.api.tasks -> starpulse.board.adapters.holder_idle",
     "starpulse.views.adapters.inbound.asgi_app -> starpulse.history.adapters.outbound.history",
     "starpulse.views.adapters.outbound.board_flow -> starpulse.history.adapters.outbound.history",
-    "starpulse.views.adapters.outbound.open_task_series -> starpulse.board.adapters.alert_owner_metrics",
     "starpulse.views.adapters.outbound.pull_metrics -> starpulse.pulls.adapters.outbound.pulls",
     "starpulse.views.adapters.outbound.signal_folds -> starpulse.history.adapters.outbound.session_ledger",
     "starpulse.views.adapters.outbound.signal_folds -> starpulse.history.adapters.outbound.stays",

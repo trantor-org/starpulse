@@ -1,11 +1,7 @@
-"""The open alert owner tasks as a Prometheus series, which the `contexts` worker serves on `/metrics`."""
+"""The open tasks answering each alert, which `GET /api/v1/alertOwnerTasks` lists."""
 
 from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
-
-
-def escape_label(value: str) -> str:
-    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
 def alert_owner_tasks(
@@ -34,23 +30,3 @@ def alert_owner_tasks(
         if label.startswith(prefix)
         for task_id in ids
     ]
-
-
-def alert_owner_exposition(
-    tasks: Collection[Mapping[str, Any]],
-    prefix: str | None,
-    done: str,
-    now: float,
-    final: str | None,
-    referrers: Callable[[str, Collection[str]], Iterable[tuple[list[str], list[str]]]],
-) -> str:
-    """The age at `now` of each open task answering an alert, one series per pair `alert_owner_tasks` answers. No prefix
-    serves nothing."""
-    if prefix is None:
-        return ""
-    name = "starpulse_alert_owner_task"
-    lines = [f"# HELP {name} Seconds since an open alert owner task was created.", f"# TYPE {name} gauge"]
-    for alert, card in alert_owner_tasks(tasks, prefix, done, final, referrers):
-        series = f'{name}{{alert="{escape_label(alert)}",task="{card["id"]}",lane="{card["state"]}"}}'
-        lines.append(f"{series} {int(now - card['created'])}")
-    return "\n".join([*lines, ""])
