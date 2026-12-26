@@ -73,7 +73,9 @@ class ReadMethods:
         stubs = {} if held is None else held[2]
         if lean:
             if key not in stubs:
-                stubs[key] = self._read_model.stub(key)
+                stubs[key] = found = self._read_model.stub(key)
+                if found is not None:
+                    stubs.setdefault(str(found["id"]), found)  # named by UUID or alias, read again by its key
             return stubs[key]
         rows[key] = self._read_model.task(key)
         return rows[key]
@@ -423,6 +425,12 @@ class ReadMethods:
         """Whether the task is open, whether it is archived, and when the read model last changed its row (for a
         settled Done task, when it entered Done), from one lookup of its row. The last is None without a row."""
         return self.locate(task_id)[1:]
+
+    def cell_fields(self, key: str) -> dict[str, Any]:
+        """The `kind`, `size` and `labels` of the task keyed `key`, which place it in its spend cell: off the row this
+        thread already holds within `pinned_rows`."""
+        row = self._lean(key)
+        return {} if row is None else {name: row[name] for name in ("kind", "size", "labels")}
 
     def titled(self, ids: Collection[str] | None = None) -> dict[str, dict]:
         """Every Board task's `title`, `labels` and `milestone`, open, cold or settled, by id; a settled task

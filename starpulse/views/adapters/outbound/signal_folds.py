@@ -275,21 +275,33 @@ class SignalFolds:
             )
         return weights
 
-    def tasks_spend(self, tasks: Collection[str], since: float, before: float | None = None) -> dict[str, Spend]:
+    def tasks_spend(
+        self,
+        tasks: Collection[str],
+        since: float,
+        before: float | None = None,
+        *,
+        named: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> dict[str, Spend]:
         """Each of `tasks`' phase rows (`spend.phases`, read from its Stays' running totals), the phase rows of the tasks
         in its (kind, size) cell that entered a board state at or after `since`,
         as `spend.task_spend` weighs it against them, and the board's labels of those tasks and it. A peer's row is its
         spend over all its Stays, as `SpendNorm` last kept it. The follower placed each peer in its cell (the board's
         `titled`) as it took the peer in, so a read looks its cell up. Without a board (`titled`), no task has a cell and no
         peers. However many `tasks`, the Stays and the overcounted marks are one read each. With `before`, a task's own rows
-        count only the Stays it entered before then."""
-        return self._spend_of(stays.of_tasks(self._engine, tasks, live=True), since, before)
+        count only the Stays it entered before then. `named` is the kind, size and labels of `tasks`, from a caller that
+        has read their rows, so `titled` is not asked again."""
+        return self._spend_of(stays.of_tasks(self._engine, tasks, live=True), since, before, named)
 
     def _spend_of(
-        self, held: Mapping[str, list[dict[str, Any]]], since: float, before: float | None
+        self,
+        held: Mapping[str, list[dict[str, Any]]],
+        since: float,
+        before: float | None,
+        named: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> dict[str, Spend]:
         tasks = list(held)
-        titled = (self._titled or (lambda _: {}))(set(tasks))
+        titled = named if named is not None else (self._titled or (lambda _: {}))(set(tasks))
         cutoff = self._counted_once_since
         early = stays.overcounted(self._engine, tasks, cutoff) if cutoff is not None else set()
         sessions = session_tasks.counts(self._engine, tasks)

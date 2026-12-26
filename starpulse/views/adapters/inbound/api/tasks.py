@@ -95,17 +95,18 @@ def moves(request: Request) -> TaskMoves:
 
 def held_spend(request: Request) -> list[dict[str, Any]]:
     """The spend by phase of the task the request's path names; 404 for none, 501 with no harness telemetry."""
-    api, key = _held(request)
-    if (phases := _spend(api, key)) is None:
-        raise Unimplemented(error="this server collects no harness telemetry").refused()
-    return phases
+    with seams(request).feed.pinned_rows():  # the task's row is read once
+        api, key = _held(request)
+        if (phases := _spend(api, key)) is None:
+            raise Unimplemented(error="this server collects no harness telemetry").refused()
+        return phases
 
 
 def beside_task(api: Api, key: str, milestone: str | None, documentation: list[str]) -> dict[str, Any]:
     """What a task's record holds beside the task keyed `key`, which names `milestone` (a key or UUID) and
     `documentation`; a member its own read would refuse is empty."""
     held = _milestone(api, milestone)
-    body, status = spend_response(api.services.telemetry, key, api.clock())
+    body, status = spend_response(api.services.telemetry, key, api.clock(), {key: api.feed.cell_fields(key)})
     return {
         "rows": trail_rows(key, api.feed),
         "moves": move_rows(api.feed.moves_of(key)),
@@ -133,7 +134,7 @@ def _docs(api: Api, entries: list[str]) -> list[TaskRecordDoc]:
 
 
 def _spend(api: Api, task: str) -> list[dict[str, Any]] | None:
-    body, status = spend_response(api.services.telemetry, task, api.clock())
+    body, status = spend_response(api.services.telemetry, task, api.clock(), {task: api.feed.cell_fields(task)})
     if status == 501:  # this server receives no harness telemetry
         return None
     if status != 200:

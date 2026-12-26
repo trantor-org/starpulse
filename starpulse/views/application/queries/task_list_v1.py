@@ -67,7 +67,7 @@ class TaskViews:
         rows(len(cards))
         if asked.view == "FULL":
             with phase("owned_fields"):
-                cards = self._full(cards, listed=True)
+                cards = [to_json(task) for task in self._full(cards, listed=True)]
         with phase("encode"):
             token = to_json(page_token(following, asked.filter) if following else "")
             # a first page with none following holds every match: a count would be one more statement for the same number
@@ -81,12 +81,19 @@ class TaskViews:
 
     def one(self, key: str, view: View) -> bytes:
         """The Task keyed `key` as its JSON bytes, archived or long done; a 404 for one with no row."""
+        return to_json(self.full(key)) if view == "FULL" else self._card(key)
+
+    def full(self, key: str) -> dict[str, Any]:
+        """The `FULL` Task `one` answers, unencoded, for a read that puts it in a larger answer."""
+        return self._full([self._card(key)], listed=False)[0]
+
+    def _card(self, key: str) -> bytes:
         cards, _ = self._feed.summary_rows(Selection(ids=[key], every=True), 1, shape=V1_FIELDS)
         if not cards:
             raise NotHere(noun="task", ref=key).refused()
-        return self._full(cards, listed=False)[0] if view == "FULL" else cards[0]
+        return cards[0]
 
-    def _full(self, cards: list[bytes], *, listed: bool) -> list[bytes]:
+    def _full(self, cards: list[bytes], *, listed: bool) -> list[dict[str, Any]]:
         """Each `BASIC` card with what its Task owns, and in a list its comments."""
         found = [from_json(card) for card in cards]
         keys = {card["key"]: card["id"] for card in found}
@@ -116,7 +123,7 @@ class TaskViews:
                 | {name: record[name] for name in ("planRevisions", "stateTimes")}
                 | {"kind": record.get("kind"), "rel": {"sessions": sessions.get(card["id"], []), "incident": incident}}
             ).model_dump(mode="json", by_alias=True)
-            full.append(to_json(card | owned | {"rel": card["rel"] | owned["rel"]}))
+            full.append(card | owned | {"rel": card["rel"] | owned["rel"]})
         return full
 
 

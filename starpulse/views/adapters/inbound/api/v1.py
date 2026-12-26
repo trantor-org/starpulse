@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from opentelemetry import trace
 from pydantic import TypeAdapter
-from pydantic_core import from_json, to_json
+from pydantic_core import to_json
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -245,9 +245,9 @@ def task_record_read(request: Request) -> TaskRecordV1:
     api = seams(request)
     with api.feed.pinned_rows():
         key = located(api.feed, request.path_params["id"])[0]
-        task = from_json(_views(api).one(key, "FULL"))
+        task = _views(api).full(key)
         beside = beside_task(api, key, task["milestoneId"], task["documentation"])
-        beside["rows"] = v1_rows(beside["rows"], api.feed)
+        beside["rows"] = v1_rows(beside["rows"], api.feed, {key: task["id"]})
     return TaskRecordV1.model_validate({"task": task} | beside)
 
 
