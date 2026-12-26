@@ -128,15 +128,13 @@ mounts a JSON route the document omits; a served route that is no JSON API route
 `Response`, a `JSONResponse` or a `(status, body)` tuple. Each route takes one tag from the first segment of
 its path (`TAGS` and `tag` in `starpulse/contracts/api/declared.py`); a route whose segment has no tag fails the build, so
 add the segment there.
-[`bench/`](benchmarks.md) holds the instance event-log benchmark and the page-latency harness that times every
-request against its 50 ms budget and every page surface (first paint, view switch, task modal, fly-to) against its 200 ms one.
 
 [`ci/ui_preview.py`](../ci/ui_preview.py) builds the public demo: the page
 is the normal multi-file build replaying a recording of a seeded server's reads, read-only
 ([`ci/demo_recording.py`](../ci/demo_recording.py) crawls the server and [`ci/replay.js`](../ci/replay.js) answers the page's `/api`
 reads from it, refusing a write). The seeded server runs against the demo config [`ci/preview.toml`](../ci/preview.toml). That config draws a fictional workspace at a working team's scale: the native board over the machines in
 [`ci/.starpulse/machines/`](../ci/.starpulse/machines) is an eight-lane Board whose In Progress opens an in-progress machine of Build, Deliver and Review-fix phase machines, with
-the other lifecycle machines beside it, and five DAG domains, and [`ci/seeded_server.py`](../ci/seeded_server.py), the one seeder the screenshots and the latency gate share, fills it with
+the other lifecycle machines beside it, and five DAG domains, and [`ci/seeded_server.py`](../ci/seeded_server.py), the one seeder the screenshots and the browser tests share, fills it with
 synthetic tasks.
 
 After a push to `main` that changes the page (`starpulse/web/**`) or another preview input, the
