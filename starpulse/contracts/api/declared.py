@@ -68,6 +68,7 @@ from starpulse.contracts.api.dto.v1 import (
     SchedulerReadV1,
     SessionsV1,
     SessionV1,
+    StarMapV1,
 )
 from starpulse.contracts.api.dto.v1_lists import TaskKindListV1
 from starpulse.contracts.api.dto.v1_records import (
@@ -145,6 +146,7 @@ BODIES: dict[str, Any] = {
     "ready": ReadyReport,
     "board_read": BoardRead,
     "v1_board": BoardReadV1,
+    "v1_star_map": StarMapV1,
     "v1_admin": AdminV1,
     "v1_adapter": AdapterConfigV1,
     "v1_adapters": AdapterConfigsV1,
@@ -284,6 +286,7 @@ TAGS = {
     "alertOwnerTasks": "The open tasks that answer an alert",
     "taskSpend": "Each completed task's spend against the norm",
     "board": "The board's task prefix and state roles",
+    "starMap": "What the Star Map's first draw shows",
     "scheduler": "The scheduler's status",
     "harnesses": "The harnesses and their windows",
     "sessions": "Each harness's sessions and their states",

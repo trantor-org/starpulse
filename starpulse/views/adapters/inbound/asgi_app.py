@@ -73,7 +73,7 @@ from starpulse.views.adapters.inbound.compression import Gzip
 from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
 from starpulse.views.application.commands.guard import write_refusal
-from starpulse.views.application.commands.settings import opens_on
+from starpulse.views.application.commands.settings import display_choices
 from starpulse.views.ports.services import Services
 
 if TYPE_CHECKING:
@@ -153,8 +153,8 @@ _BOOT = "<!--starpulse:boot-->"
 
 
 def _filled(index: Path, services: Services) -> str:
-    """The built page carrying `window.__boot`: Admin's "Opens on", and the Faro collector when one is configured."""
-    boot = {"opensOn": opens_on(services.display)} | ({"faroUrl": services.faro_url} if services.faro_url else {})
+    """The built page carrying `window.__boot`: Admin's display choices, and the Faro collector when one is set."""
+    boot = display_choices(services.display) | ({"faroUrl": services.faro_url} if services.faro_url else {})
     written = json.dumps(boot).replace("<", "\\u003c")  # no text in it can close the script
     return index.read_text(encoding="utf-8").replace(_BOOT, f"<script>window.__boot={written}</script>", 1)
 

@@ -189,7 +189,7 @@ class TaskActor(
     land, so the actor reads a refusal there first and skips a move the rules hold back.
     `latest(subject, since)` says whether an event subject's last event happened at or after `since` (None: none has). `read` is the
     board's task reader (`Board.read`).
-    `unfinished` is the work a task whose pull requests merged still has (`Board.unfinished`). `main_green` is the SHA of main's latest passed Validate (None: none passed, or no source),
+    `main_green` is the SHA of main's latest passed Validate (None: none passed, or no source),
     and `owner_source` the `source` prefix of the tasks that pass closes while nothing waits on them (empty: none).
     `alert_prefix` is the label prefix of the alert owner tasks whose sessions the actor starts itself (None: none).
     """
@@ -227,8 +227,6 @@ class TaskActor(
         background_at: Callable[[str], float | None] = lambda _task: None,
         sequences: Mapping[str, Sequence[str]] = MappingProxyType({}),
         awaits: Sequence[str] = (),
-        unfinished: Callable[[str], Sequence[str]] = lambda _task: (),
-        submodules: Callable[[], Sequence[tuple[str, str]]] | None = None,
         log: EventLog | None = None,
         state: Bucket | None = None,
         requests: LaneRequests | None = None,
@@ -279,10 +277,6 @@ class TaskActor(
             remember,
             deferring=lambda: self._lock.owned(),
         )
-        self._unfinished = unfinished
-        #: The parent's declared `(name, path)` submodules: with them and `board_repo`, a task citing pull requests has its
-        #: unfinished work answered here, never by `unfinished`.
-        self._submodules = submodules
         #: Each non-Board machine's links that exit on a skill machine's state, when there is somewhere to send the exit.
         self._links = _exit_links(feed.machines) if advance else {}
         self._feed = feed

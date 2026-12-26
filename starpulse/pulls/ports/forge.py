@@ -10,7 +10,6 @@ from starpulse.pulls.model.pins import Commits
 from starpulse.pulls.model.verdicts import Standing, Verdicts
 
 __all__ = [
-    "Branches",
     "Changes",
     "Commits",
     "Forge",
@@ -49,14 +48,6 @@ class Forge(Protocol):
 
     def merge_pull_request(self, repo: str, number: int) -> None:
         """Squash-merge the pull request now; the forge refuses it while branch protection is unmet."""
-        ...
-
-
-class Branches(Protocol):
-    """What a task's unfinished work asks of a forge: a read."""
-
-    def unmerged_branches(self, repo: str, prefix: str) -> list[str]:
-        """The pushed branches whose name starts with `prefix` and hold commits not on the default branch."""
         ...
 
 

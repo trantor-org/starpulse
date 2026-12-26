@@ -8,17 +8,15 @@ from starpulse.machine_engine.model.state_roles import StateRoles
 #: Every fact that moves a task between lanes, the first that holds and may move winning. Line 1, a lane placed by hand
 #: or frozen, is `kept`; a few facts sit off their line, each said beside it.
 ORDER = (
-    # 2. A question for the operator. A closed delivery whose work is finished asks nothing, so that fact goes first.
-    "pr_merged_unfinished",
+    # 2. A question for the operator.
     "pr_failing",
-    # 3. The work is finished; a merge outside Review passes through Review first, where the same fact closes it.
-    "pr_merged",
-    "pr_terminal",
-    "pr_closed_unmerged_complete",
+    # 3. The work is finished; a merge outside Review passes through Review first, where the same fact closes it. A
+    # closed delivery whose work is finished asks nothing, so these go before the question it asks.
+    "merged_finished",
+    "finished",
     "pr_closed_unmerged",
     "ask_requested",
     "deps_done_asked",
-    "criteria_checked",
     # 4. A blocker is open. A failure's owner closes only when nothing blocks it.
     "deps_unresolved",
     "wait_requested",
@@ -32,6 +30,9 @@ ORDER = (
     "phase_resumed",
     "pr_draft",
     "pr_conflicting",
+    # A finished task waits where its open proof belongs.
+    "sign_off_owed",
+    "proof_awaited",
     # 6. The actor gave up on the holder; a session dispatched since then holds the task instead.
     "session_dispatched",
     "start_failed",
@@ -50,16 +51,16 @@ def _out_of(event: str, *roles: str) -> dict[str, str]:
     return dict.fromkeys(roles, event)
 
 
-#: The event each fact fires out of each lane role it is watched in. A fact with none here (`pr_terminal`, `pr_failing`,
-#: `pr_draft`, `pr_conflicting`) moves a task only where the board's policy declares it.
+#: The event each fact fires out of each lane role it is watched in. A fact with none here (`pr_failing`, `pr_draft`,
+#: `pr_conflicting`) moves a task only where the board's policy declares it.
 EVENTS: dict[str, dict[str, str]] = {
-    "pr_merged_unfinished": _out_of("MERGED_UNFINISHED", "ready", "working", "review", "waiting"),
-    "pr_merged": _out_of("MERGED", "ready", "working", "attention", "review", "waiting"),
-    "pr_closed_unmerged_complete": _out_of("PR_CLOSED_COMPLETE", "ready", "working", "attention", "review", "waiting"),
+    "merged_finished": _out_of("MERGED", "ready", "working", "attention", "review", "waiting"),
+    "finished": _out_of("FINISHED", "ready", "working", "attention", "review", "waiting"),
     "pr_closed_unmerged": _out_of("PR_CLOSED_UNMERGED", "ready", "working", "review", "waiting"),
     "ask_requested": _out_of("DEFER", "working"),
     "deps_done_asked": _out_of("REASK", "waiting"),
-    "criteria_checked": _out_of("FINISHED", "working", "attention"),
+    "sign_off_owed": {**_out_of("DEFER", "working"), **_out_of("REASK", "waiting"), **_out_of("DEMOTE", "review")},
+    "proof_awaited": _out_of("PARK_ON_CRITERIA", "working", "attention", "review"),
     "deps_unresolved": {
         **_out_of("WAIT_ON_DEPS", "ready"),
         **_out_of("PARK_ON_TASK", "working"),

@@ -1375,8 +1375,8 @@ re-derived each poll, so a restart onto the new build settles the dependents its
 
 With a `[board.actor]` table, `serve` runs the task actor: an in-process worker that moves a task out of a lane when a
 fact that lane's machine state waits on (`waits`, [Public surface](public-surface.md)) holds, through the board's task
-editor as actor `starpulse/task-actor`. The board must edit tasks, else `serve` refuses to start. The table's keys are `repo`, `owner_source`, `gitmodules`, `branches` and `merge_label`. `repo` (`owner/name`) names the board's own repository: its pull
-requests read as `PR #N` in a closing comment, every other repository's as its URL. `owner_source` is the `source` prefix of the tasks that own a shared check failure; with it and `repo` set, the `owner_stale` fact (below) reads that repository's `main`. `gitmodules` (a path from beside the config) names the parent's `.gitmodules`: with `repo` set, the actor answers the unfinished work of a task citing pull requests itself, the repositories its Modified Files name (a file under a submodule's path belongs to that submodule, any other to `repo`) with no merged pull request in the store, so a merge spawns no process. `branches` (a glob, `{id}` the task's id in lower case, as `claude/{id}-*`) names a task's pushed branches in `repo`: a task citing no pull request has unfinished work for each such branch the forge reports with commits not on the default branch, read through the `GITHUB_TOKEN` or `GH_TOKEN` the server holds. Each of these reads sends the ETag of its last answer, which the server keeps until it restarts, so an unchanged branch list or comparison costs a 304 and no rate limit. With no token, no `repo` or no `branches` the actor reports none and nothing fails; it reads no local git state, so commits never pushed are invisible.
+editor as actor `starpulse/task-actor`. The board must edit tasks, else `serve` refuses to start. The table's keys are `repo`, `owner_source` and `merge_label`; the deprecated `gitmodules` and `branches` are ignored with a warning. `repo` (`owner/name`) names the board's own repository: its pull
+requests read as `PR #N` in a closing comment, every other repository's as its URL. `owner_source` is the `source` prefix of the tasks that own a shared check failure; with it and `repo` set, the `owner_stale` fact (below) reads that repository's `main`.
 
 `merge_label` names the pull request label that gives merge intent. With the `github` adapter enabled, adding it to a
 pull request adds a label of the same name to each task linking that pull request, and removing it removes the task's,
@@ -1389,14 +1389,16 @@ only along a move the Board machine draws from the task's lane.
 
 1. A task frozen, or moved by hand, keeps that lane until its facts next change. Becoming overdue is such a change for a task moved by hand.
 2. A question for the operator is open and no turn is running: Needs attention.
-3. The work is finished: Done. A merged task that is not in Review passes through Review first.
+3. The work is finished, every acceptance criterion met or struck: Done. A merged task that is not in Review passes through Review first.
 4. A blocker is open: Waiting.
 5. Ready for review: Review. The pull request is ready and the board's rules for entering Review pass.
+   Below it, a task whose word criteria are all met waits where its open proof belongs: Needs attention for a sign-off,
+   else Waiting for an event that is not its pull request's.
 6. The actor gave up on the holder and no turn is running: Needs attention.
 7. In Progress if the task was ever started, else Ready.
 
 The order is code, so a policy write does not change it. A Board state's `waits` names a fact's event where it differs
-from the built-in one, and adds `pr_terminal`, `pr_failing`, `pr_draft` and `pr_conflicting`, which move a task only
+from the built-in one, and adds `pr_failing`, `pr_draft` and `pr_conflicting`, which move a task only
 where declared.
 
 Without a declaration, a fact moves a task from a lane, named here by its role, when the machine draws this event from
@@ -1404,13 +1406,11 @@ it, in this order:
 
 | Fact | Event and lane |
 | --- | --- |
-| `pr_merged_unfinished` | `MERGED_UNFINISHED` from ready, working, review, waiting |
-| `pr_merged` | `MERGED` from ready, working, attention, review, waiting |
-| `pr_closed_unmerged_complete` | `PR_CLOSED_COMPLETE` from ready, working, attention, review, waiting |
+| `merged_finished` | `MERGED` from ready, working, attention, review, waiting |
+| `finished` | `FINISHED` from ready, working, attention, review, waiting |
 | `pr_closed_unmerged` | `PR_CLOSED_UNMERGED` from ready, working, review, waiting |
 | `ask_requested` | `DEFER` from working |
 | `deps_done_asked` | `REASK` from waiting |
-| `criteria_checked` | `FINISHED` from working, attention |
 | `deps_unresolved` | `WAIT_ON_DEPS` from ready; `PARK_ON_TASK` from working; `WAIT_ON_DEPS_LATE` from attention, review |
 | `wait_requested` | `PARK_ON_CRITERIA` from working, attention, review |
 | `owner_stale` | `CLOSE` from ready |
@@ -1419,6 +1419,8 @@ it, in this order:
 | `deps_done_with_pr` | `DEPS_DONE_REVIEW` from waiting |
 | `operator_pushback` | `SEND_BACK` from review |
 | `phase_resumed` | `SEND_BACK` from review |
+| `sign_off_owed` | `DEFER` from working; `REASK` from waiting; `DEMOTE` from review |
+| `proof_awaited` | `PARK_ON_CRITERIA` from working, attention, review |
 | `session_dispatched` | `CLAIM` from ready; `RESUME` from attention |
 | `start_failed` | `START_FAILED` from ready, working, review |
 | `session_lost_spent` | `NO_PROGRESS` from working |
@@ -1430,34 +1432,28 @@ it, in this order:
 
 The facts:
 
-- `pr_terminal`: every pull request the task cites is merged or closed in the PR store. A merged one is written with its
-  merge commit as the proof in the edit's comment. A record that says merged with no merge time (an event's word, not
-  a read of GitHub) is not terminal until the store's next read settles it.
-- `pr_merged`: `pr_terminal` holds and at least one cited pull request merged, so a task whose every pull request
-  closed unmerged stays. It closes a task parked for a person too, when its delivery merged while it waited. In the working lane a merge older than the task's latest entry (a
-  reopened task) holds only when a recorded `SeedReopened` (a red post-merge check's reopen) has a `SeedCleared`
-  after it (nothing writes either now), or when its holder's session
-  settles on a final summary recorded since the task entered the working lane, the holder's word that the reopen left
-  nothing to fix.
+- `finished`: the task is finished and no pull request that proves its work merged. A task is finished when every
+  acceptance criterion is met or struck, whatever it delivers; a task with no criteria, when its final summary is
+  recorded. A task no criterion proves (none, or all struck) needs a summary newer than the one it closed on before a
+  reopen. It does not hold while the holder is mid-turn, has background work running or is delivering, and holds again
+  when that ends; in Needs attention it does not hold while the task's ask waits for its live holder. A board rule that
+  refuses Done over an open pull request leaves the task in its lane with no fault.
+- `merged_finished`: the task is finished and a pull request that proves its work merged (with a merge time: a record
+  that says merged on an event's word settles at the next read of GitHub). The edit's comment names the merge commit.
+  It moves the task to Review, and from Review to Done.
+- `sign_off_owed`: every word criterion is met or struck, a sign-off is open, no own pull request is open and none of
+  the open proofs is the pull request's. The task asks the operator for the sign-off. In the working lane the holder's
+  turn has ended since the task entered it.
+- `proof_awaited`: the same, with no sign-off open and an event criterion open: the task waits in Waiting for it.
 - A park the task actor makes by itself stores a `stuck` mark, not an `ask`: the ask the operator reads and `lifted_by`,
-  what lifts it with no answer (`pull_request` a ready pull request, `wait` a wait or a no-PR close, `work` the holder at
+  what lifts it with no answer (`pull_request` a ready pull request, `wait` a wait or a finished task, `sign_off` the sign-off given, `work` the holder at
   work). Reads show the mark's ask as `ask`, so the card is the same; an agent's `ask` in the same words stays a question.
-- `pr_closed_unmerged`: `pr_terminal` holds and no cited pull request merged. It moves the task
-  to Needs attention, asking whether to redeliver or archive it.
+- `pr_closed_unmerged`: every pull request that proves the task's work is closed and none merged, and the task is not
+  finished. It moves the task to Needs attention, asking whether to redeliver or archive it.
   A task whose operator has recorded a typed answer to an ask is not parked on that ask again (`overdue`, `pr_failing`,
   `pr_closed_unmerged`); a different question parks it.
   Outside Review it does not hold when each of the task's own closed pull requests was superseded: a dependency, or a
   task citing that pull request, delivered a later one in the same repository that is on `main`.
-- `pr_closed_unmerged_complete`: `pr_terminal` holds with no cited pull request merged, every acceptance criterion is
-  checked or struck through, and a final summary is recorded (the work landed elsewhere or needed no merge), so a
-  finished task has nothing to ask. The operator's typed answer to the ask outranks the summary: an answer whose choice
-  is `other` is the statement once the task's session settles, since a session that ended its turn on the answer
-  redelivered nothing, and an answer whose choice is archive, redeliver or wait is none. A checked task with no
-  statement is a rejected change and keeps the `pr_closed_unmerged` ask. It closes the task.
-- `pr_merged_unfinished`: `pr_merged` holds and the actor finds work the merge leaves (the Modified Files left unmerged, or a pushed branch
-  the forge reports, see `branches`), so a task whose planned pull request in another repo never opened does not close. The edit's
-  comment names the merge proof and the work left. It moves the task to Needs attention. With none found it never holds. A read that fails
-  holds it, with the error as the work left: a task is not closed on a board that cannot say what is unfinished.
 - `pr_ready`: the task cites a pull request and any cited one is merged (with a merge time) or open and not a draft.
   After a `pushback` Start Criterion with `needsCommit`, an open one counts only with a head pushed since.
   A delivery run not yet finished (`DELIVER_STARTED` with no `DELIVER_FINISHED`, for at most four hours) holds the

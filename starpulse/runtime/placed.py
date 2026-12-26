@@ -142,7 +142,10 @@ def _board_document(drawn: Mapping[str, Any], roles: StateRoles) -> dict[str, An
     events: dict[str, list[dict[str, str]]] = {}
     for move in drawn["transitions"]:
         events.setdefault(move["event"], []).append({"from": move["source"], "to": move["target"]})
-    return {"name": TASK_MACHINE, "states": states, "events": events}
+    # a drawn machine flags each State it rests in as final, whatever role that State holds
+    drawn_ends = {state["id"] for state in drawn["states"] if state.get("final")}
+    rests = [key for key in states if key in drawn_ends or key in roles.rests]
+    return {"name": TASK_MACHINE, "states": states, "events": events, "rests": rests}
 
 
 def adopt_board(engine: Engine, drawn: Mapping[str, Any], roles: StateRoles) -> None:

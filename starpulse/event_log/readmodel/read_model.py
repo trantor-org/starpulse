@@ -3,7 +3,7 @@
 import json
 import sqlite3
 from collections import Counter
-from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
 from functools import cache
@@ -33,6 +33,7 @@ from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, t
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine_fold import agent_of
 from starpulse.event_log.readmodel.tables import comments, machine_tasks, tasks
+from starpulse.event_log.store.board_tables import TASK_MACHINE
 from starpulse.event_log.tables import RUN_TRAIL_MACHINES, epoch, epoch_sql, from_stored, machine_events, stored
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import StoreCardPulls
@@ -154,6 +155,17 @@ def _task_arrays(shape: hot_sql.Shape) -> Select:
     named = or_(_mt.task_id == task_uuid.of(bindparam("task")), _mt.run == bindparam("task"))
     one = _grouped(shape, select(*_MACHINE_COLUMNS).where(named)).subquery()
     return select(func.json_group_array(func.json_array(one.c.machine, one.c.rows, one.c.n)))
+
+
+def _placed_params(drawn: Collection[str], done: str, found: Iterable[tuple[str, Mapping[str, Any]]]) -> dict[str, Any]:
+    """What a statement over `hot_sql`'s placed rows binds: the machines `drawn`, and `found`, the `latest` bucket's rows."""
+    held = [
+        [name, a["id"], a["state"], a["steps"], stored(a["active"])]  # title and model follow from the first two
+        for name, a in found
+        if name in drawn
+    ]
+    drawn_json = json.dumps([name for name in drawn if name not in latest.MACHINES])
+    return hot_sql.done_params(done) | {"drawn": drawn_json, "held": json.dumps(held)}
 
 
 class ReadModel:
@@ -287,6 +299,16 @@ class ReadModel:
             ordered.sort(key=lambda row: row[0][-1], reverse=True)  # a stable sort: a tie stays in id order
         return [hot_sql.CardRow(card, *item[:-1]) for item, card in ordered]
 
+    def every(
+        self, done: str, since: float, shape: hot_sql.Shape, selection: hot_sql.Selection
+    ) -> tuple[list[bytes], list[list[Any]]]:
+        """Every Task `selection` keeps, in the list's order: each one's card of `shape`, and its kind, size and model."""
+        sql, bound = hot_sql.every(shape, selection)
+        with self._selecting(selection) as db:
+            params = {**bound, "since": stored(since), **hot_sql.done_params(done)}
+            texts, profiles = db.exec_driver_sql(sql, params).one()
+        return (texts.split(b"\x1e"), from_json(profiles)) if texts else ([], [])
+
     def etag(self, task_id: str) -> str | None:
         """The `etag` of the Task `task_id`, None when no row holds it."""
         with self._reading() as db:
@@ -403,10 +425,10 @@ class ReadModel:
         """The ids of unarchived Done Tasks of any age, in id order."""
         return self._ids(queries.held_done(done))
 
-    def finished(self, ids: Collection[str], done: str) -> set[str]:
-        """The ids among `ids` of Tasks a dependency no longer waits on: archived, or Done of any age."""
+    def finished(self, ids: Collection[str]) -> set[str]:
+        """The ids among `ids` of Tasks a dependency no longer waits on: archived, or ended however long ago."""
         with self._reading() as db:
-            return set(db.exec_driver_sql(*hot_sql.finished(ids, done)).scalars())
+            return set(db.exec_driver_sql(*hot_sql.finished(ids)).scalars())
 
     def done_with_source(self, source: str, done: str) -> list[str]:
         """The ids of the Tasks in a done lane, archived or not, filed under `source`, in id order."""
@@ -460,10 +482,10 @@ class ReadModel:
         """The ids `settled_done` names, without building their summaries."""
         return self._ids(queries.settled_ids(done, since))
 
-    def ready(self, state: str, done: str, only: str | None = None) -> list[str]:
-        """The ids of unarchived Tasks in `state` whose dependencies are all in `done`; `only` limits it to that id."""
+    def ready(self, state: str, only: str | None = None) -> list[str]:
+        """The ids of unarchived Tasks in `state` whose dependencies have all ended; `only` limits it to that id."""
         with self._reading() as db:
-            params = {"state": state, **hot_sql.done_params(done)} | ({} if only is None else {"only": only})
+            params = {"state": state, "machine": TASK_MACHINE} | ({} if only is None else {"only": only})
             return [row[0] for row in db.exec_driver_sql(hot_sql.ready(only is not None), params)]
 
     def since(self, seq: int, limit: int = 1000) -> list[dict[str, Any]]:
@@ -644,15 +666,8 @@ class ReadModel:
         else:
             found = self._latest_rows(machine, since, done or None, since, None)
             statement = hot_sql.WINDOW_ROWS_PAGE
-        held = [
-            [name, a["id"], a["state"], a["steps"], stored(a["active"])]  # title and model follow from the first two
-            for name, a in found
-            if name in drawn
-        ]
-        params = hot_sql.done_params(done) | {
+        params = _placed_params(drawn, done, found) | {
             "since": None if since is None else stored(since),
-            "drawn": json.dumps([name for name in drawn if name not in latest.MACHINES]),
-            "held": json.dumps(held),
             "after_machine": after[0],
             "after_id": after[1],
             "size": size,
@@ -661,6 +676,12 @@ class ReadModel:
             page, total, remaining, last = db.exec_driver_sql(statement, params).one()
         place = cast("tuple[str, str]", tuple(json.loads(last))) if (remaining or 0) > size else None
         return page, total, place
+
+    def open_map_rows(self, drawn: Collection[str], done: str) -> bytes:
+        """Every open Task's rows on the machines `drawn`, as the `/api/v1/starMap` rows' JSON array."""
+        params = _placed_params(drawn, done, self._latest_open(None, done))
+        with self._reading() as db:
+            return db.exec_driver_sql(hot_sql.OPEN_MAP_ROWS, params).scalar_one()
 
     def row_counts(self, drawn: Collection[str], done: str, since: float) -> list[tuple[str, str, int, int]]:
         """How many of the rows `machine_arrays` keeps from `since` sit in each state of each machine `drawn`, and how many

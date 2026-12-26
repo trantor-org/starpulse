@@ -14,7 +14,7 @@ from typing import Any
 
 import _starpulse_sessions
 from pydantic import TypeAdapter
-from sqlalchemy import ColumnElement, Connection, Engine, bindparam, exists, select, text
+from sqlalchemy import ColumnElement, Connection, Engine, bindparam, case, exists, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.contracts.harness import Harness, SessionId, holder_id
@@ -101,12 +101,14 @@ def bind(
     at: float | None = None,
     dispatch: Mapping[str, Any] | None = None,
     reason: str | None = None,
+    under: str | None = None,
 ) -> None:
-    """Bind `session` of `harness` to `task`, dispatched at `at` (now when None), unless it is bound already. A blank `session` binds nothing; a `harness` outside the enum or a `session` that is no UUID raises ValueError.
+    """Bind `session` of `harness` to `task`, dispatched at `at` (now when None), unless it is bound already; the task's newest binding is its one live session. A blank `session` binds nothing; a `harness` outside the enum or a `session` that is no UUID raises ValueError.
 
     A `dispatch` (`{session, replaces, rebind}` as the dispatch event carries it) is also the session's newest one: a
     session bound to the task already takes it in place of its last. `reason` is why the session started: a session
-    keeps the first one given."""
+    keeps the first one given. With `under`, the issued id of a bound session, `session` is the harness's own id for it
+    and is only listed on that row."""
     if not session:
         return
     newest = (
@@ -128,6 +130,7 @@ def bind(
         at=at,
         reason=reason,
         dispatch=newest or None,
+        under=under,
     )
     if send(engine.url.database, change) is not None:
         return
@@ -135,14 +138,29 @@ def bind(
         _starpulse_sessions.bind(db, change.model_dump_json())
 
 
+_ROW = select(task_uuid.key_of(session_tasks.c.task_id).label("task"), session_tasks.c.at).where(
+    session_tasks.c.harness == bindparam("harness")
+)
+_BOUND = _ROW.where(session_tasks.c.session == bindparam("session"))
+#: The row that lists `session` as the harness's own id; only rows with a list are read, through their partial index.
+_LISTED_UNDER = _ROW.where(
+    session_tasks.c.harness_ids.is_not(None),
+    text(f'EXISTS (SELECT 1 FROM json_each("{session_tasks.name}"."harness_ids") WHERE value = :session)'),
+)
+
+#: The id a row's conversation runs under when no dispatch made it the row's own: the newest the harness gave it, else
+#: the id of a row no dispatch made.
+_CONTINUES: ColumnElement[str] = func.coalesce(
+    func.json_extract(session_tasks.c.harness_ids, "$[#-1]"),
+    case((session_tasks.c.dispatched_on.is_(None), session_tasks.c.session)),
+)
+
+
 def bound(db: Connection, harness: str, session: str) -> tuple[str | None, float | None]:
     """The task `session` of `harness` is bound to and when it was bound: no task when the board never dispatched
     it, and no time when its binding kept none."""
-    row = db.execute(
-        select(task_uuid.key_of(session_tasks.c.task_id).label("task"), session_tasks.c.at).where(
-            session_tasks.c.harness == harness, session_tasks.c.session == session
-        )
-    ).first()
+    named = {"harness": harness, "session": session}
+    row = db.execute(_BOUND, named).first() or db.execute(_LISTED_UNDER, named).first()
     return (None, None) if row is None else (row.task, row.at and row.at.timestamp())
 
 
@@ -160,7 +178,7 @@ _LINKS = (
 
 #: Built once, as `_LINKS` is: the Detail of a held working task reads it too.
 _NEWEST_LINK = (
-    select(session_tasks.c.session, session_tasks.c.dispatched_on)
+    select(_CONTINUES.label("session"))
     .where(_of(bindparam("task")))
     .order_by(text(f"{SESSION_LINKED.format(session_tasks.name)} DESC"), session_tasks.c.id.desc())
     .limit(1)
@@ -168,11 +186,11 @@ _NEWEST_LINK = (
 
 
 def continuation(engine: Engine, task: str) -> str:
-    """The session of `task`'s newest link when no dispatch made that link: the id a branch or resume gave the holder's
-    conversation. Empty when the newest link is a dispatched session's, or none is linked."""
+    """The id a branch or resume gave the holder's conversation: the newest the harness gave the session of `task`'s
+    newest link, else that session when no dispatch made the link. Empty otherwise, or when none is linked."""
     with connected(engine) as db:
         row = db.execute(_NEWEST_LINK, {"task": task}).first()
-    return row.session if row and row.dispatched_on is None else ""
+    return (row and row.session) or ""
 
 
 def continued_by(engine: Engine, session: str) -> set[str]:
@@ -180,7 +198,7 @@ def continued_by(engine: Engine, session: str) -> set[str]:
     c, later = session_tasks.c, session_tasks.alias("later")
     newer = text(f"{SESSION_LINKED.format('later')} > {SESSION_LINKED.format(session_tasks.name)}")
     superseded = exists().select_from(later).where(later.c.task_id == c.task_id, newer)
-    found = select(task_uuid.key_of(c.task_id)).where(c.session == session, c.dispatched_on.is_(None), ~superseded)
+    found = select(task_uuid.key_of(c.task_id)).where(_CONTINUES.in_([session]), ~superseded)
     with engine.connect() as db:
         return set(db.scalars(found))
 
@@ -254,11 +272,21 @@ def links_of(engine: Engine, tasks: Collection[str]) -> dict[str, list[dict[str,
 
 
 def listed(engine: Engine, task: str | None) -> Sequence[Any]:
-    """The `harness`, `session` and task (`uuid`, `key`) of each session bound to `task`, or with none to any task not
-    archived, oldest binding first."""
+    """The `harness`, `session`, the id the harness now `runs` it under, task (`uuid`, `key`), `settled_on`, `ended_on`, `account` and `terminal` of each session
+    bound to `task`, or with none to any task not archived, oldest binding first."""
     c = session_tasks.c
     bound_to = _of(task) if task is not None else c.task_id.in_(task_uuid.open_tasks())
-    found = select(c.harness, c.session, c.task_id.label("uuid"), task_uuid.key_of(c.task_id).label("key"))
+    found = select(
+        c.harness,
+        c.session,
+        func.coalesce(func.json_extract(c.harness_ids, "$[#-1]"), c.session).label("runs"),
+        c.task_id.label("uuid"),
+        task_uuid.key_of(c.task_id).label("key"),
+        c.settled_on,
+        c.ended_on,
+        c.account,
+        c.terminal,
+    )
     with engine.connect() as db:
         return db.execute(found.where(bound_to).order_by(c.at, c.id)).all()
 

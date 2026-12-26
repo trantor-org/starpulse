@@ -1,7 +1,7 @@
 // @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { READ_TIMEOUT_MS } from "../api/jobReads";
+import { starMapUrl } from "../api/starReads";
 import { DETAIL_TIMEOUT_MS } from "../features/kanban/taskViewModel";
 
 const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
@@ -55,18 +55,8 @@ const LISTS = (since: string) => [
   `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
   "/api/v1/machines?view=FULL&pageSize=25",
 ];
-/** The Star Map's list reads, the one of every machine definition among them. */
-const STAR = (since: string) => [
-  "/api/v1/board",
-  "/api/v1/tasks?pageSize=250",
-  `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
-  `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`archivedOn >= "${since}"`)}`,
-  "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue",
-  "/api/v1/machines?view=FULL&pageSize=25",
-  "/api/v1/milestones?pageSize=250",
-];
-/** The first read of the jobs. */
-const JOBS = "/api/v1/jobs?pageSize=250";
+/** The one read the Star Map's first draw waits on, for a 1280x720 window less the navigator. */
+const STAR = ["/api/v1/starMap?shape=1.431"];
 
 type Early = Promise<{ ok: boolean; json: () => Promise<unknown> }>;
 
@@ -78,18 +68,22 @@ describe("index.html's early reads", () => {
   ) => {
     const win: {
       location: { search: string; pathname: string; hash: string };
+      innerWidth: number;
+      innerHeight: number;
       matchMedia: (q: string) => { matches: boolean };
       addEventListener: () => void;
-      __boot?: { opensOn: string };
+      __boot?: { prefs: { opensOn: string } };
       __earlyRecord?: { id: string; read: unknown };
       __earlyList?: Record<string, Early>;
-      __earlyRead?: { name: string; since?: string; jobs?: Early; urls?: Record<string, Early> };
+      __earlyRead?: { name: string; since?: string; map?: string; urls?: Record<string, Early> };
     } = {
       location: { search, pathname, hash },
+      innerWidth: 1280,
+      innerHeight: 720,
       matchMedia: (q) => ({ matches: phone && q === "(max-width: 900px)" }),
       addEventListener: () => {},
     };
-    if (filled) win.__boot = { opensOn };
+    if (filled) win.__boot = { prefs: { opensOn } };
     const asked: { url: string; query?: string; operationName?: string; variables?: object }[] = [];
     const parsed: string[] = [];
     const signals: Record<string, AbortSignal | null | undefined> = {};
@@ -127,35 +121,18 @@ describe("index.html's early reads", () => {
     expect(parsed).toEqual(LISTS(win.__earlyRead!.since!));
   });
 
-  it("reads the Star Map for a bare address when the server wrote that the Admin opens on it", async () => {
+  it("asks for the Star Map's first read alone for a bare address when the server wrote that the Admin opens on it", () => {
+    vi.stubGlobal("innerWidth", 1280);
+    vi.stubGlobal("innerHeight", 720);
     const { win, asked } = start();
 
     expect(win.__earlyRead!.name).toBe("star-map");
-    expect(asked).toEqual([...STAR(win.__earlyRead!.since!), JOBS].map((url) => ({ url })));
+    // no list, machine, row or job read is sent ahead of the map's first draw
+    expect(asked).toEqual(STAR.map((url) => ({ url })));
+    // the page's stream asks by the same URL, so the head's answer is the one it takes
+    expect([win.__earlyRead!.map, starMapUrl()]).toEqual([STAR[0], STAR[0]]);
     expect(Date.now() - Date.parse(win.__earlyRead!.since!)).toBeLessThan(86_400_000 + 1000);
-  });
-
-  it("asks for the jobs beside the Star Map's read, parsed as it ends, and for none beside the Kanban's", async () => {
-    const star = start(),
-      kan = start("?view=kanban");
-    const jobs = await star.win.__earlyRead!.jobs!;
-
-    expect([jobs.ok, await jobs.json(), star.parsed, kan.win.__earlyRead!.jobs]).toEqual([
-      true,
-      `read ${JOBS}`,
-      [...STAR(star.win.__earlyRead!.since!), JOBS],
-      undefined,
-    ]);
-  });
-
-  it("gives the jobs read up at the limit a read of its own has, so one that never answers cannot hold the first draw", () => {
-    const limit = new AbortController().signal,
-      timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit);
-
-    const { signals } = start();
-
-    expect([signals[JOBS], timeout.mock.calls]).toEqual([limit, [[READ_TIMEOUT_MS]]]);
-    timeout.mockRestore();
+    vi.unstubAllGlobals();
   });
 
   it.each([
@@ -167,9 +144,7 @@ describe("index.html's early reads", () => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe(view);
-    expect(asked.filter((a) => a.url !== JOBS).map((a) => a.url)).toEqual(
-      view === "kanban" ? LISTS(win.__earlyRead!.since!) : STAR(win.__earlyRead!.since!),
-    );
+    expect(asked.map((a) => a.url)).toEqual(view === "kanban" ? LISTS(win.__earlyRead!.since!) : STAR);
   });
 
   it.each([

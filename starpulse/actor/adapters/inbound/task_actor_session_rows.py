@@ -3,7 +3,7 @@
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _RETRY, _STOPPED, SETTLING, _run_left, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _RETRY, _STOPPED, _run_left, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import SessionEvent
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
@@ -263,19 +263,13 @@ class SessionRowsMixin:
                 self._touch_session(name, Trigger.ON_IDLE, event, settled=settled)
 
     def _touch_session(self: TaskActor, name: str, trigger: Trigger, reason: str, settled: bool) -> None:
-        """Touch `name` for a session event, as its holder's settle when `settled`, the holder is not awake and nothing is
-        in flight: a lens keeps the session busy until it ends, and a settle the holder woke after closes nothing."""
+        """Touch `name` for a session event; a settle (`settled`) of a parked task keeps what it still awaits."""
         read = self._feed.task(name, lean=True)
         # a working task's settle holds its wait in `settle_of`; a parked one has no idle row to hold it
         parked = settled and read is not None and read["state"] == self._feed.roles.attention
         if parked and (awaited := self._awaits(read, lenses=False)):
             self._memory.keep(name, awaited=awaited)
-        settled = settled and not self._woke(name) and (read is None or not self._awaits(read))
-        token = SETTLING.set(name if settled else "")
-        try:
-            self.touch([TaskTouched(name, trigger, reason)])
-        finally:
-            SETTLING.reset(token)
+        self.touch([TaskTouched(name, trigger, reason)])
 
     def _session_row(self: TaskActor, fact: str, agent: dict[str, Any], evidence: Any) -> None:
         """Carry out the stay row `fact` holds for `agent` on `evidence`, once for that evidence: one the board refused as

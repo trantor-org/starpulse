@@ -193,8 +193,8 @@ def _bound_task(
     log: EventLog, sessions: Path, session: str, issued: str = "", *, state: Bucket | None = None
 ) -> str | None:
     """The task `session` is bound to, fail-open: a store that cannot be read names none, and the next event asks again.
-    An unbound session binds, with the reason `state` kept for that start, to the task of `issued`, the id the board
-    issued its launch; with none, as the board did not launch it, to the task its running record is named for."""
+    An unbound session is listed under `issued`, the id the board issued its launch; with none, as the board did not
+    launch it, it binds, with the reason `state` kept for that start, to the task its running record is named for."""
     # A holder stored before the board issued ids is a bridge URL, which no link names: it counts as no issued id.
     issued = "" if "://" in issued else issued
     try:
@@ -202,10 +202,13 @@ def _bound_task(
             if task := session_tasks.bound(db, CLAUDE_CODE, session)[0]:
                 return task
             task = session_tasks.bound(db, CLAUDE_CODE, issued)[0] if issued else None
-        if not issued:
-            record = claude_sessions.record_of(sessions, session)
-            name = str(record.get("name", "")) if record else ""
-            task = TASKS.canonical(name) if TASKS.matches(name) else None
+        if issued:
+            if task:
+                session_tasks.bind(log.engine, CLAUDE_CODE, session, task, under=issued)
+            return task
+        record = claude_sessions.record_of(sessions, session)
+        name = str(record.get("name", "")) if record else ""
+        task = TASKS.canonical(name) if TASKS.matches(name) else None
         if task:
             reason = None if state is None else session_tasks.woken(state, task)
             session_tasks.bind(log.engine, CLAUDE_CODE, session, task, reason=reason)

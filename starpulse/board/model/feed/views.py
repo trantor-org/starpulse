@@ -395,7 +395,7 @@ class ViewMethods:
         found = self._read_model.snapshot(done, since, task_id)
         if not found:
             return None, self._read_model.cold_done(done, since, task_id).get(task_id)
-        ready = bool(self._read_model.ready(found[0]["state_key"], done, task_id))
+        ready = bool(self._read_model.ready(found[0]["state_key"], task_id))
         task = self._active(self._hot_agent(found[0], ready, self._pull_links(found).get(task_id, ())))
         return (done_dot(task) if task["state"] == done else task), None
 

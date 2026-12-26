@@ -24,6 +24,7 @@ from starpulse.actor.model.derivation import FACTS
 from starpulse.actor.model.effects import REQUEST_START, effects_of
 from starpulse.actor.model.lane_order import Pick, kept, pick_lane
 from starpulse.board.model import start_criteria
+from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.writes import FLAGGED, OPERATOR, Written, settling
 from starpulse.event_log import start_requests
@@ -48,22 +49,21 @@ _TOUCH_SOURCES = frozenset(
     }
 )
 #: The facts whose write moves a task because its pull requests ended; the merge-to-move histogram observes them.
-_MERGE_FACTS = frozenset({"pr_terminal", "pr_merged", "pr_merged_unfinished"})
+_MERGE_FACTS = frozenset({"merged_finished"})
 #: The facts whose event parks a task in Needs attention on an ask of their own, which their fact holds typed.
 _ASKS = (
     "overdue",
     "pr_failing",
     "pr_closed_unmerged",
-    "pr_merged_unfinished",
 )
 #: The facts that park a task whose holder or start failed, on a stuck mark that an earlier answer never settles.
 _FAILURE_ASKS = ("start_failed", "session_lost_spent")
 #: The only requests a frozen task takes: to freeze it again or to lift the freeze.
 _FREEZES = ("freeze_requested", "unfreeze_requested")
-#: The rows that carry out a pending archive, close, landed-elsewhere, freeze or hand move, in the order they are read,
-#: all before any lane is chosen: an archive or close outranks every release, so a dependent stripped of an archived
-#: dependency still archives. A holder's own park and ask are facts of the lane order, ranked there.
-_REQUEST_ROWS = ("archive_requested", "close_requested", *_FREEZES, "landed_requested", "move_requested")
+#: The rows that carry out a pending archive, close, freeze or hand move, in the order they are read, all before any
+#: lane is chosen: an archive or close outranks every release, so a dependent stripped of an archived dependency still
+#: archives. A holder's own park and ask are facts of the lane order, ranked there.
+_REQUEST_ROWS = ("archive_requested", "close_requested", *_FREEZES, "move_requested")
 #: The waits whose one event leads to In Progress for a task a session was dispatched to, else to Ready.
 _RESUMES = frozenset({"deps_done", "criteria_met"})
 #: The session facts whose row keeps the task's lane and carries out an effect.
@@ -99,6 +99,11 @@ class _Row(NamedTuple):
     idle: bool  # the move lifts an ask of the actor's own
 
 
+def _no_rule_refuses(verdict: Written) -> bool:
+    """Whether a judged move is refused by no board rule: a write that then fails is met and handled at the write."""
+    return verdict.ok or verdict.transient or not verdict.lint
+
+
 class DeriveMixin:
     def _init_derive(self, started: Callable[[str], bool], deployed: str) -> None:
         #: The event subject of the next StarPulse deploy, which a task whose session start failed on a board fault waits
@@ -126,7 +131,7 @@ class DeriveMixin:
             agent.get("type"),
             dependencies,
             pulls,
-            any(state[0] == "MERGED" for _url, state in pulls) and self._arm_run_end(name),  # a run holds the close
+            not open_criteria(agent.get("criteria", ())) and self._arm_run_end(name),  # a run holds the close
             agent.get("entered") if timed else None,
             bool(deadline and deadline[0] <= self._wall()),
             sorted(self._watching.heard.get(name, ())),
@@ -264,8 +269,6 @@ class DeriveMixin:
         """Answer a request nothing is carried out of, then carry out the one pending."""
         if "archive_requested" in requests and (dropped := derivation.archive_dropped(self._port, agent)):
             self._answer_request(agent, dropped, digest)
-        if "landed_requested" in requests and (refused := derivation.landed_refused(self._port, agent)):
-            self._answer_request(agent, refused, digest)
         for fact in requests:
             if (choice := self._carry(agent, fact, waits[fact], observed, digest)) is not None:
                 return choice
@@ -348,6 +351,10 @@ class DeriveMixin:
             return None if held is None else (held, ask_fields)
 
         def barred(fact: str, target: str) -> bool:
+            # a board rule may hold a finished task on its open pull request: it keeps its lane, with no fault
+            closing = target == roles.done and fact in ("finished", "merged_finished")
+            if closing and derivation.open_pull(self._port, agent) and not self._passes(agent, target, holds(fact)):
+                return True
             if self._lifts_ask(agent, fact):
                 return False
             # a lane that outranks the one a dependency leads to keeps its pending question: a park drops it
@@ -375,13 +382,18 @@ class DeriveMixin:
             return self._report_unmet(agent, unmet[0])
         return None
 
+    def _passes(self: TaskActor, agent: dict[str, Any], target: str, held: Any) -> bool:
+        """Whether the board's rules pass the move into `target` that makes `held`'s comment. Nothing is written."""
+        verdict = self._judged(agent["id"], {"status": target}, held[0][1], None)
+        return _no_rule_refuses(verdict)
+
     def _review_passes(self: TaskActor, agent: dict[str, Any], fact: str, comment: str, unmet: list[Written]) -> bool:
         """Whether the board's rules for entering Review pass the move `fact` makes; a rule's refusal goes in `unmet`.
         Nothing is written. A judgement that refuses by no rule passes: the write meets it again and handles it."""
         name = agent["id"]
         dropped = derivation.stale(self._port, agent) if fact == "deps_done_with_pr" else {}
         verdict = self._judged(name, {"status": self._feed.roles.review, **dropped}, comment, None)
-        if verdict.ok or verdict.transient or not verdict.lint:
+        if _no_rule_refuses(verdict):
             return True
         self._memory.keep(name, move_refused=True)  # a policy write derives the task again
         unmet.append(verdict)
@@ -397,9 +409,9 @@ class DeriveMixin:
 
     def _lifts_ask(self: TaskActor, agent: dict[str, Any], fact: str) -> bool:
         """Whether the move of `fact` lifts an ask of the actor's own."""
-        if fact == "pr_merged":
-            return derivation.cleared_merge(self._port, agent)
-        return fact in ("deps_unresolved", "criteria_checked") and derivation.no_progress_ask(agent)
+        if fact in ("merged_finished", "finished", "proof_awaited"):
+            return derivation.lifts_ask(self._port, agent)
+        return fact == "deps_unresolved" and derivation.no_progress_ask(agent)
 
     def _take(
         self: TaskActor, agent: dict[str, Any], pick: Pick, event: str, observed: float, digest: str
@@ -443,6 +455,8 @@ class DeriveMixin:
                 return None, {}
             lifts = ["pull_request"] if fact == "pr_failing" else []
             return (held[0], operator_ask.render(held[1])), {"stuck": {"ask": held[1], "lifted_by": lifts}}
+        if fact == "sign_off_owed":  # asked anew each time: the work an answer sent back is put to the operator again
+            return (held[0], operator_ask.render(held[1])), {"stuck": {"ask": held[1], "lifted_by": ["sign_off"]}}
         if fact in _FAILURE_ASKS:
             return (held[0], operator_ask.render(held[1]["ask"])), {"stuck": held[1]}
         if fact == "ask_requested":
@@ -600,7 +614,7 @@ class DeriveMixin:
         return written.ok
 
     def _answer_request(self: TaskActor, agent: dict[str, Any], text: str, digest: str, judged: str = "") -> None:
-        """Answer a request the actor carries out nothing of (an archive a merged pull request dropped, a landed-elsewhere
+        """Answer a request the actor carries out nothing of (an archive a merged pull request dropped,
         close that lands nothing) with one comment, once per request version and facts `digest`. With `judged`, the
         refused request's `kind:version`, a request made since is left pending."""
         name, asked = agent["id"], self._request(agent)

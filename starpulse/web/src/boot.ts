@@ -5,7 +5,7 @@
 import { epochResponse } from "./api/instants";
 import { AdminStore } from "./features/admin/adminPrefs";
 import { BoardKeepStore } from "./features/admin/boardKeep";
-import { readSettings } from "./features/admin/adminSettings";
+import { readSettings, type Settings } from "./features/admin/adminSettings";
 import { applyTheme } from "./features/admin/theme/apply";
 import { ThemeStore } from "./features/admin/theme/themeStore";
 import { linkedTask } from "./features/kanban/kanbanPrefs";
@@ -52,20 +52,21 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   const canvas = frameOf<HTMLCanvasElement>("c"),
     tip = frameOf<HTMLDivElement>("tip"),
     panel = frameOf<HTMLDivElement>("panel");
-  // the built-in theme goes on :root here, before the first paint; the server's choices follow as soon as it answers
+  // the built-in theme goes on :root here, before the first paint, then the server's choices as the page carries them
   const admin = new AdminStore(),
     board = new BoardKeepStore(),
     store = new HudStore(),
     theme = new ThemeStore(applyTheme);
-  // the server wrote "Opens on" into the page, so a bare address does not wait for the settings read to draw
-  const filled = (globalThis as { __boot?: { opensOn: unknown } }).__boot;
-  if (filled) admin.adopt({ prefs: { opensOn: filled.opensOn } });
-  void keepBootRead(readSettings()).then((held) => {
-    if (!held) return;
-    admin.adopt(held);
-    board.adopt(held);
-    theme.adopt(held);
-  });
+  const adopt = (settings: Settings) => {
+    admin.adopt(settings);
+    board.adopt(settings);
+    theme.adopt(settings);
+  };
+  // the server wrote Admin's display choices into the page, so the first draw does not wait for the settings read, which
+  // follows for what changed since
+  const filled = (globalThis as { __boot?: Settings }).__boot;
+  if (filled?.prefs) adopt(filled);
+  void keepBootRead(readSettings()).then((held) => held && adopt(held));
   // a task the address names has its Detail read already, by index.html's head; failing that it is read now, not when its modal mounts
   // behind the snapshot and the page's other fetches
   const records = new DetailCache(),

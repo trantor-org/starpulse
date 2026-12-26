@@ -22,6 +22,7 @@ from starpulse.event_log.readmodel.tables import PLAIN_KIND, comments, criteria,
 from starpulse.event_log.readmodel.upsert import upsert_changed
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.event_store import UUID
+from starpulse.event_log.store.state_rows import END_STATE_IDS
 from starpulse.event_log.tables import milestones
 from starpulse.event_log.tables import stored as stored_time
 
@@ -109,12 +110,13 @@ _INSERT_WAITS = insert(task_waits)
 _KEEP_OLD_COMMENTS = update(comments).values(task_id=bindparam("uuid")).where(comments.c.task_id.in_(_OLD))
 _DROP_OLD_COMMENTS = delete(comments).where(comments.c.task_id.in_(_OLD))
 #: Restates `met` on every dependency row with an end among the bound `tasks`: whether the Task it waits on is archived
-#: or in a done state. Only a row that differs is written.
+#: or in a state its machine marks as an end. Only a row that differs is written.
 _MARK_DONE = (
     f'UPDATE "{task_waits.name}" SET "met" = NOT "met" WHERE "depends_on_task_id" IS NOT NULL'
     f' AND ("task_id" IN (SELECT value FROM json_each(:tasks))'
     f' OR "depends_on_task_id" IN (SELECT value FROM json_each(:tasks))) AND "met" IS NOT (SELECT "archived_on" IS NOT NULL'
-    f' OR {_HOLDS.format("done")} FROM "{tasks.name}" WHERE "{tasks.name}"."id" = "{task_waits.name}"."depends_on_task_id")'
+    f' OR coalesce("state_id" IN ({END_STATE_IDS}), 0) FROM "{tasks.name}"'
+    f' WHERE "{tasks.name}"."id" = "{task_waits.name}"."depends_on_task_id")'
 )
 _STAMPED = f'SELECT "key", "id" FROM "{tasks.name}" WHERE "key" {_LISTED}'
 _HELD = f'SELECT "id" FROM "{tasks.name}" WHERE "id" {_LISTED}'

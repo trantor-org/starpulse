@@ -143,14 +143,6 @@ class EditBase(_Fields, total=False):
     causedBy: str
 
 
-@with_config(ConfigDict(extra="forbid"))
-class LandedRequest(TypedDict):
-    """The pull request another task merged that landed this task's fix: its repository (`owner/name`) and number."""
-
-    repo: Annotated[str, StringConstraints(pattern=r"^[\w.-]+/[\w.-]+$")]
-    number: Annotated[int, Field(strict=True, gt=0)]
-
-
 class Changes(_Fields, total=False):
     """An edit's fields by name, each as the board's writer takes it. `documentation` entries are links; `appendNotes`
     adds to the notes as they are when the write lands, `planReason` is why the plan changes and `answer` is the
@@ -175,7 +167,6 @@ class Changes(_Fields, total=False):
     #: The operator's approval of a sign-off criterion, named as the page read it.
     approve: Approval
     frozen: FrozenRequest | None
-    landedBy: LandedRequest
 
 
 @with_config(ConfigDict(extra="forbid"))

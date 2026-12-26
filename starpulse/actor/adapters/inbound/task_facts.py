@@ -5,12 +5,11 @@ import logging
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound.task_actor_shared import _STARTED, SETTLING, note_unsettled
+from starpulse.actor.adapters.inbound.task_actor_shared import _STARTED, note_unsettled
 from starpulse.actor.model.derivation import Roles, SessionEvent, StartFailure
 from starpulse.board.model.writes import HELD, LaneRequest
 from starpulse.machine_engine.adapters.machine_files import DEFAULT_SLE
-from starpulse.pulls.adapters.outbound.pull_requests import landed, pull_record
-from starpulse.pulls.adapters.outbound.unfinished import work_left
+from starpulse.pulls.adapters.outbound.pull_requests import landed
 from starpulse.sessions.checkpoint import refusal_of
 from starpulse.sessions.identity import holds
 
@@ -70,14 +69,6 @@ class ActorFacts:
     def request(self, agent: dict[str, Any]) -> LaneRequest | None:
         return self._actor._request(agent)
 
-    def seed(self, agent: dict[str, Any]) -> dict[str, Any] | None:
-        try:
-            return (self._actor._read(agent["id"]) or {}).get("seed")
-        except Exception as error:
-            logger.warning("task actor: cannot read the seed reopen of %s: %s", agent["id"], error)
-            self.unsettled()  # the read can succeed with no fact of the task changing: the next start derives it again
-            return None
-
     def dependency_needs(self, name: str) -> Sequence[str]:
         try:
             return (self._actor._read(name) or {}).get("dependencyNeeds") or ()
@@ -85,26 +76,6 @@ class ActorFacts:
             logger.warning("task actor: cannot read the dependency needs of %s: %s", name, error)
             self.unsettled()  # the read can succeed with no fact of the task changing: the next start derives it again
             return ()
-
-    def unfinished(self, name: str) -> tuple[str, ...]:
-        try:
-            answered = self._merged_unfinished(name)
-            return tuple(self._actor._unfinished(name)) if answered is None else answered
-        except Exception as error:
-            logger.warning("task actor: cannot read the unfinished work of %s: %s", name, error)
-            self.unsettled()  # the read can succeed with no fact of the task changing: the next start derives it again
-            return (f"the board's unfinished work cannot be read: {error}",)
-
-    def _merged_unfinished(self, name: str) -> tuple[str, ...] | None:
-        """The repositories the task modified with no merged pull request when it delivers a pull request, else None."""
-        actor = self._actor
-        if actor._submodules is None or not actor._board_repo or not (row := actor._read(name)):
-            return None
-        if not (cited := actor._feed.delivered(name)):
-            return None
-        records = [pull_record(actor._store, url) for url in cited]
-        parent = actor._board_repo.rsplit("/", 1)[-1]
-        return tuple(work_left(row.get("modifiedFiles") or (), records, actor._submodules(), parent))
 
     def started(self, name: str) -> bool:
         return self._actor._started(name)
@@ -123,17 +94,14 @@ class ActorFacts:
     def mid_turn(self, name: str) -> bool:
         return self._actor._memory.has(name, "turn_open")
 
-    def settling(self, name: str) -> bool:
-        return SETTLING.get() == name
-
     def main_green(self) -> str | None:
         return self._actor.reads.main_green()
 
     def is_open(self, name: str) -> bool:
         return self._actor._feed.is_open(name)
 
-    def is_done(self, name: str) -> bool:
-        return self._actor._feed.is_done(name)
+    def has_ended(self, name: str) -> bool:
+        return bool(self._actor._feed.finished([name]))
 
     def is_archived(self, name: str) -> bool:
         return self._actor._feed.is_archived(name)
@@ -159,9 +127,6 @@ class ActorFacts:
 
     def phases(self) -> list[str]:
         return sorted({phase for sequence in self._actor._sequences.values() for phase in sequence})
-
-    def sequence(self, agent: dict[str, Any]) -> Sequence[str]:
-        return self._actor._sequence(agent)
 
     def waiting_on(self, agent: dict[str, Any]) -> str | None:
         return self._actor._gate.waiting_on(agent)

@@ -131,18 +131,17 @@ class PullReadsMixin:
         return agent["delivered"]
 
     def _ended_unproved(self: TaskActor, agent: dict[str, Any]) -> bool | None:
-        # None while an own pull request is open or unread; else whether no lifecycle rule takes the task:
-        # none proves the work since its work floor and every merge has a time, or superseded closed pull requests
-        # raise no ask and nothing closes it
+        # None while an own pull request is open or unread; else whether no lifecycle rule takes the task: it neither
+        # closes, waits on its proof, goes to Review nor asks about a closed delivery, and every merge has a time
         records = [self._record(url) for url in self._own_prs(agent)]
         if not records or not all(record and record["state"] in TERMINAL for record in records):
             return None
-        if derivation.pr_terminal(self._port, agent) is None:
-            return all(record["verdict"]["merged_at"] or record["state"] != "MERGED" for record in records if record)
-        return (
-            derivation.closed_unmerged(self._port, agent) is not None
-            and derivation.pr_closed_unmerged(self._port, agent) is None
-            and derivation.pr_closed_unmerged_complete(self._port, agent) is None
+        if any(record["state"] == "MERGED" and not record["verdict"]["merged_at"] for record in records if record):
+            return False
+        return not (
+            derivation.closes(self._port, agent)
+            or derivation.pr_ready(self._port, agent)
+            or derivation.pr_closed_unmerged(self._port, agent)
         )
 
     def _pull_state(self: TaskActor, url: str) -> tuple[str, str | None, bool, str, str, str, str, int, bool, bool]:

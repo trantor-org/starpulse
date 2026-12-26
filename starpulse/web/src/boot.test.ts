@@ -67,9 +67,10 @@ describe("the page's boot", () => {
     expect(mount).not.toHaveBeenCalled();
   });
 
-  it("starts a bare address's Star Map on the Opens on the server wrote into the page, without waiting for the settings read", async () => {
+  it("starts a bare address's Star Map by the display choices the server wrote into the page, without waiting for the settings read", async () => {
     history.replaceState(null, "", "/");
-    vi.stubGlobal("__boot", { opensOn: "star-map" });
+    const keep = { keep: "hours", hours: 6 };
+    vi.stubGlobal("__boot", { prefs: { opensOn: "star-map", scale: 110 }, board: { starmap: keep, kanban: keep } });
     vi.stubGlobal(
       "fetch",
       vi.fn(() => new Promise<Response>(() => {})),
@@ -81,6 +82,10 @@ describe("the page's boot", () => {
     await Promise.resolve();
 
     expect(made.calls).toHaveLength(1);
+    const prefs = made.calls[0]![3] as () => { scale: number },
+      keeps = made.calls[0]![5] as () => object;
+    expect(prefs().scale).toBe(110);
+    expect(keeps()).toMatchObject({ starmap: keep });
   });
 
   it("rewrites a retired ?view=dags address to ?view=jobs before anything reads it", async () => {

@@ -103,7 +103,7 @@ describe("the page's timings", () => {
 
   it("are sent nowhere, with no SDK loaded, when the configuration names no collector", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("__boot", { opensOn: "kanban" });
+    vi.stubGlobal("__boot", { prefs: { opensOn: "kanban" } });
     const sdk = vi.fn();
     vi.doMock("./faro", () => ({ startFaro: sdk }));
     const { markDrawn } = await import("./boardMark");

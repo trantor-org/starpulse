@@ -517,9 +517,20 @@ def board_layout(
     return board_level(machines, lanes).layout()
 
 
+def shapes_drawn(shapes: Collection[float], canvas: float) -> set[float]:
+    """Which of the layout `shapes` a page whose canvas is `canvas` wide for its height may draw, as `render/scene.ts`
+    picks: the nearest, and where that is wider than the canvas the next narrower one past 16:9, which may draw larger."""
+    ranked = sorted(set(shapes), reverse=True)
+    if not ranked:
+        return set()
+    nearest = min(ranked, key=lambda shape: abs(math.log(shape / canvas)))
+    narrower = ranked[ranked.index(nearest) + 1 :][:1]
+    return {nearest, *(shape for shape in narrower if nearest > canvas and shape > 16 / 9)}
+
+
 def _levels(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | None) -> list[dict[str, Any]]:
     board = _board_of(machines, lanes)
     return [level for canvas in CANVAS_SHAPES for level in board.levels(canvas)]
 
 
-__all__ = ["BoardLayout", "board_layout", "board_level", "label_scale", "pick_rows", "sun_texts"]
+__all__ = ["BoardLayout", "board_layout", "board_level", "label_scale", "pick_rows", "shapes_drawn", "sun_texts"]

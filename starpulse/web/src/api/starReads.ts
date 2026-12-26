@@ -1,7 +1,16 @@
 // The Star Map's reads: the list and detail reads the page arranges into its Board, and the machine and task rows its
 // In Progress level is worked out from. The page counts the rows and works out the steps itself (`render/sky.ts`).
-import type { BoardLevel, BoardReadV1, ProgressLayout, ProgressModel, RawTask, ReviewLevel, TaskListedV1 } from ".";
-import { KANBAN_READS, tasksUrl, traceRows, type kanbanReads } from "./kanbanReads";
+import type {
+  BoardLevel,
+  BoardReadV1,
+  ProgressLayout,
+  ProgressModel,
+  RawTask,
+  ReviewLevel,
+  StarMapV1,
+  TaskListedV1,
+} from ".";
+import { KANBAN_READS, kanbanReads, tasksUrl, traceRows } from "./kanbanReads";
 import { midnight } from "../render/sky";
 import type { GqlRow, Read } from "./pageStream";
 import { listed, listedRows, milestoneKeys, milestoneList, need, one, settledOfV1, type Ask } from "./v1";
@@ -25,6 +34,89 @@ export async function runTotals(ask: Ask): Promise<Record<string, number>> {
 }
 
 type Machines = ReturnType<typeof kanbanReads>;
+
+/** How many of `archived` the map counts as archived today: a Done Task takes an archive time too when it leaves the Board,
+ *  and is not the Archived lane's. */
+function archivedToday(archived: readonly { state: string; archivedOn?: number | null }[], roles: StarMapV1["roles"]) {
+  const today = midnight();
+  return archived.filter((t) => t.state === roles.final && t.state !== roles.done && (t.archivedOn ?? 0) >= today)
+    .length;
+}
+
+/** The read the map's first draw waits on, for a canvas the shape of this window less the navigator (`--nav`), as index.html's head asks it. */
+export function starMapUrl(): string {
+  return `/api/v1/starMap?shape=${((globalThis.innerWidth - 250) / globalThis.innerHeight).toFixed(3)}`;
+}
+
+/**
+ * The map as its first draw shows it, from the one read at `url`; throws when it is refused. No Task has a name, label,
+ * dependency or pull request: `starRead` brings those once the map is drawn.
+ */
+export async function starMapRead(ask: Ask, url: string): Promise<Read> {
+  const map = await need<StarMapV1>(ask, url);
+  const machines = kanbanReads(ask);
+  map.machines.forEach(machines.hold);
+  const geometry = machines.record("board")?.geometry as
+    { levels?: BoardLevel[]; review?: ReviewLevel | null } | undefined;
+  if (!geometry) throw new Error("no answer: the board's machine");
+  const { done } = map.roles,
+    since = Date.now() / 1000 - 86_400;
+  // the order `starRead` then holds them in, which the map places its dots by: the day's completed by key, then the rest
+  const gone = map.archivedTasks.filter((t) => t.state === done),
+    completed = (t: (typeof gone)[number]) => (t.completedOn ?? 0) >= since;
+  return {
+    tasks: {
+      position: map.position,
+      items: map.tasks.map((t) => ({
+        id: t.key,
+        title: "",
+        state: t.state,
+        model: t.model,
+        effort: null,
+        created: t.createdOn,
+        entered: t.enteredOn,
+        frozen: t.frozen,
+        assignee: "",
+        labels: [],
+        dependencies: [],
+        prs: [],
+      })),
+      settled: [
+        ...gone.filter(completed).toSorted((a, b) => (a.key < b.key ? -1 : 1)),
+        ...gone.filter((t) => !completed(t)),
+      ].map((t) => ({
+        id: t.key,
+        state: t.state,
+        at: t.completedOn,
+        created: t.createdOn,
+        title: "",
+        model: t.model,
+        effort: null,
+        milestone: "",
+        labels: [],
+      })),
+      milestoneDone: [],
+      archivedToday: archivedToday(map.archivedTasks, map.roles),
+      machineTasks: map.rows.map((r) => ({
+        machine: r.machine,
+        id: r.key,
+        task: r.key,
+        title: r.taskId ? "" : r.key,
+        model: "",
+        state: r.state,
+        steps: r.steps,
+        active: r.activeOn,
+      })),
+    },
+    board: {
+      taskPrefix: map.taskPrefix,
+      roles: map.roles,
+      machines: machines.machines(),
+      layout: geometry.levels ?? [],
+      review: geometry.review ?? null,
+    },
+  };
+}
 
 /** The Board as the Star Map draws it, reading the finished and archived Tasks since `since`; throws when a read is refused. */
 export async function starRead(ask: Ask, machines: Machines, since: string): Promise<Read> {
@@ -52,7 +144,6 @@ export async function starRead(ask: Ask, machines: Machines, since: string): Pro
   );
   await milestoneKeys(ask, [...open.items, ...gone.values()], keyed);
   const settled = [...gone.values()].map((t) => settledOfV1(t, t.completedOn));
-  const today = midnight();
   return {
     tasks: {
       // the oldest of the reads: a change one of them lacks is replayed, and one it holds folds to nothing
@@ -60,10 +151,7 @@ export async function starRead(ask: Ask, machines: Machines, since: string): Pro
       items: open.items.map(machines.cardOf),
       settled,
       milestoneDone: [],
-      // Done Tasks take an archive time too when they leave the board: they are not the Archived lane's
-      archivedToday: archived.items.filter(
-        (t) => t.state === board.roles.final && t.state !== board.roles.done && (t.archivedOn ?? 0) >= today,
-      ).length,
+      archivedToday: archivedToday(archived.items, board.roles),
       machineTasks: rows.items,
     },
     board: {

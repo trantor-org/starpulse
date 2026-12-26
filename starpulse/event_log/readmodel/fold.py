@@ -334,8 +334,10 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
         role = states.role_of(row["state_id"])
         if role == "done":  # lane-rule: a role name; the reopen is over, so a later one is no seed's
             row["seed"] = None
-            row["completed_on"] = row["completed_on"] or utc(event.at)
-        elif role != "final":  # lane-rule: an archive from done stays complete
+        if role != "final":
+            ended = states.ends(row["state_id"])
+            row["completed_on"] = (row["completed_on"] or utc(event.at)) if ended else None
+        elif states.role_of(held) not in ("done", "final"):  # lane-rule: only an archive from Done stays complete
             row["completed_on"] = None
         if row["previous"] != was:
             row["previous_id"], row["previous_key"] = held, states.key_of_id(held)

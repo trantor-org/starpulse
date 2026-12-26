@@ -87,13 +87,6 @@ describe("the jobs read", () => {
     expect(jobs).toMatchObject({ position: 7, model: { rows: [{ name: "a/x" }, { name: "a/y" }] } });
   });
 
-  it("takes a read the page's head asked for ahead instead of asking again", async () => {
-    const get = vi.fn();
-    const ahead = Promise.resolve({ ok: true, json: async () => listed({ position: 3 }) });
-    expect(await readJobs(get, ahead)).toMatchObject({ position: 3, model: { rows: [{ name: "temporal/nightly" }] } });
-    expect(get).not.toHaveBeenCalled();
-  });
-
   it("is null when the server refuses the read", async () => {
     expect(await readJobs(async () => new Response("no", { status: 500 }))).toBeNull();
   });

@@ -63,6 +63,9 @@ pub struct Binding {
     at: f64,
     reason: Option<String>,
     dispatch: Option<Dispatch>,
+    /// The issued id whose row lists `session`, the harness's own id for it: no row of its own is made.
+    #[serde(default)]
+    under: Option<String>,
 }
 
 /// The model and effort that did most of a session's main-thread work.
@@ -158,42 +161,95 @@ fn uuid_of<S: Store>(store: &S, key: &str) -> Result<String, S::Error> {
 }
 
 /// Bind the session to its task unless it is bound already; a dispatch is also the session's newest, which a session
-/// bound to the same task takes in place of its last. A session keeps the first reason given.
+/// bound to the same task takes in place of its last. A session keeps the first reason given. A task has one live
+/// session: a dispatch moves it, ending the others unless one is newer, and a binding with no dispatch is live only when
+/// no other is. A binding `under` an issued id only lists the session on that row, and a later binding of a listed id is
+/// that row's.
 ///
 /// # Errors
 /// When the caller's store cannot run a statement.
 pub fn bind<S: Store>(store: &S, binding: &Binding) -> Result<(), S::Error> {
-    let mut params = vec![
-        Value::Text(Uuid::now_v7().to_string()),
-        text(&binding.harness),
-        text(&binding.session),
-        Value::Text(uuid_of(store, &binding.task)?),
-        Value::Text(stored(store, binding.at)?),
-        binding.reason.clone().into(),
-    ];
-    let Some(dispatch) = &binding.dispatch else {
+    let harness = text(&binding.harness);
+    if let Some(issued) = &binding.under {
         store.run(
-            "INSERT INTO session_tasks (id, harness, session, task_id, at, reason) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING",
-            &params,
+            "UPDATE session_tasks SET harness_ids = json_insert(coalesce(harness_ids, '[]'), '$[#]', ?2) \
+             WHERE harness = ?1 AND session = ?3 \
+             AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(harness_ids, '[]')) WHERE value = ?2)",
+            &[harness, text(&binding.session), text(issued)],
         )?;
         return Ok(());
+    }
+    let listing = store.text(
+        "SELECT session FROM session_tasks WHERE harness = ?1 AND (session = ?2 OR (harness_ids IS NOT NULL \
+         AND EXISTS (SELECT 1 FROM json_each(harness_ids) WHERE value = ?2))) ORDER BY session = ?2 DESC LIMIT 1",
+        &[harness.clone(), text(&binding.session)],
+    )?;
+    let session = text(listing.as_deref().unwrap_or(&binding.session));
+    let task = uuid_of(store, &binding.task)?;
+    let held = store.text(
+        "SELECT task_id FROM session_tasks WHERE harness = ?1 AND session = ?2",
+        &[harness.clone(), session.clone()],
+    )?;
+    if held.is_some_and(|held| binding.dispatch.is_none() || held != task) {
+        return Ok(());
+    }
+    let at = stored(store, binding.at)?;
+    let dispatch = binding.dispatch.as_ref();
+    let dispatched = match dispatch.and_then(|dispatch| dispatch.at) {
+        Some(dispatched) => Some(stored(store, dispatched)?),
+        None => None,
     };
-    let dispatched = dispatch.at.map(|at| stored(store, at)).transpose()?;
-    params.extend([
-        dispatch.name.clone().into(),
-        dispatch.replaces.clone().into(),
-        dispatch.rebind.into(),
-        dispatched.into(),
-    ]);
+    let since = Value::Text(dispatched.clone().unwrap_or_else(|| at.clone()));
+    let others = [
+        Value::Text(task.clone()),
+        harness.clone(),
+        session.clone(),
+        since.clone(),
+    ];
+    let outranked = store.text(
+        if dispatch.is_some() {
+            "SELECT id FROM session_tasks WHERE task_id = ?1 AND state <> 'ended' \
+             AND NOT (harness = ?2 AND session = ?3) AND coalesce(dispatched_on, at, '') > ?4"
+        } else {
+            "SELECT id FROM session_tasks WHERE task_id = ?1 AND state <> 'ended' \
+             AND NOT (harness = ?2 AND session = ?3)"
+        },
+        &others[..if dispatch.is_some() { 4 } else { 3 }],
+    )?;
+    let (state, ended) = if outranked.is_some() {
+        ("ended", since)
+    } else {
+        store.run(
+            "UPDATE session_tasks SET state = 'ended', ended_on = ?4 \
+             WHERE task_id = ?1 AND state <> 'ended' AND NOT (harness = ?2 AND session = ?3)",
+            &others,
+        )?;
+        ("working", Value::Null)
+    };
     store.run(
         "INSERT INTO session_tasks \
-         (id, harness, session, task_id, at, reason, dispatch_name, replaces, rebind, dispatched_on) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+         (id, harness, session, task_id, at, reason, state, ended_on, dispatch_name, replaces, rebind, dispatched_on) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
          ON CONFLICT (harness, session) DO UPDATE SET dispatch_name = excluded.dispatch_name, \
          replaces = excluded.replaces, rebind = excluded.rebind, dispatched_on = excluded.dispatched_on, \
-         reason = coalesce(session_tasks.reason, excluded.reason) WHERE session_tasks.task_id = ?4",
-        &params,
+         state = excluded.state, ended_on = excluded.ended_on, settled_on = NULL, \
+         reason = coalesce(session_tasks.reason, excluded.reason)",
+        &[
+            Value::Text(Uuid::now_v7().to_string()),
+            harness,
+            session,
+            Value::Text(task),
+            Value::Text(at),
+            binding.reason.clone().into(),
+            text(state),
+            ended,
+            dispatch.and_then(|dispatch| dispatch.name.clone()).into(),
+            dispatch
+                .and_then(|dispatch| dispatch.replaces.clone())
+                .into(),
+            dispatch.map(|dispatch| dispatch.rebind).into(),
+            dispatched.into(),
+        ],
     )?;
     Ok(())
 }
@@ -279,7 +335,8 @@ pub fn add<S: Store>(store: &S, spend: &Spend) -> Result<(), S::Error> {
     }
     if let Some(ran) = &spend.ran {
         store.run(
-            "UPDATE session_tasks SET model = ?3, effort = ?4 WHERE harness = ?1 AND session = ?2",
+            "UPDATE session_tasks SET model = ?3, effort = ?4 WHERE harness = ?1 AND (session = ?2 OR \
+             (harness_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(harness_ids) WHERE value = ?2)))",
             &[
                 text(&ran.harness),
                 text(&ran.session),

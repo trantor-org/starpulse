@@ -60,12 +60,12 @@ __all__ = [
 DRAWING = ("type", "parents", "tiers", "main_line", "rests", "submachines", "launches", "next", "star_map", "views")
 #: The fact kinds a lane's watch may name: what the task actor derives from a task's pull request, dependencies and criteria.
 WAIT_FACTS = (
-    "pr_terminal",
-    "pr_merged",
+    "merged_finished",
+    "finished",
     "pr_closed_unmerged",
-    "pr_closed_unmerged_complete",
-    "pr_merged_unfinished",
     "pr_ready",
+    "sign_off_owed",
+    "proof_awaited",
     "pr_failing",
     "pr_draft",
     "pr_conflicting",
@@ -74,7 +74,6 @@ WAIT_FACTS = (
     "wait_requested",
     "ask_requested",
     "archive_requested",
-    "landed_requested",
     "close_requested",
     "freeze_requested",
     "unfreeze_requested",

@@ -46,14 +46,14 @@ internal and can change in any release.
   never a deployment's state names. The snapshot serves it as the `role` of each `Machine.states` entry in
   the OpenAPI document (`null` when none), and the Kanban draws it on each column header. A state the machine's `rests`
   names ends the lifecycle though an event leaves it, so it is served as `final`.
-- A machine state's optional `waits` key: a map from a fact kind (`pr_terminal`, `pr_merged`, `pr_closed_unmerged`, `pr_closed_unmerged_complete`, `pr_merged_unfinished`, `pr_ready`, `pr_failing`, `pr_draft`, `pr_conflicting`, `deps_done`,
+- A machine state's optional `waits` key: a map from a fact kind (`merged_finished`, `finished`, `pr_closed_unmerged`, `pr_ready`, `sign_off_owed`, `proof_awaited`, `pr_failing`, `pr_draft`, `pr_conflicting`, `deps_done`,
   `deps_done_with_pr`, `deps_done_unasked`, `deps_unresolved`, `answer_recorded`, `owner_stale`, `criteria_met` or `overdue`) to the event that leaves the state when that fact holds. The loader refuses an
   unknown fact kind and an event that is not a transition out of the declaring state, naming the state and event, and
   exposes the declared map as `Compiled.waits` (`{state id: {fact kind: event}}`; a child flow's states carry their
   `<state>_<child state>` id). Declaring `waits` fires nothing by itself: the board hands the Board machine's map
 to the server as `NativeBoard.waits`, and the task actor (`[board.actor]`, [Task actor](serving.md#task-actor)) fires the event
-of the first fact that holds in its own fixed order, where a declared entry names that fact's event and `pr_terminal`,
-`pr_failing`, `pr_draft` and `pr_conflicting` move a task only where declared; the actor reads the work a merged task still has (its Modified Files, and the forge's pushed branches under `[board.actor] branches`), which holds `pr_merged_unfinished`. The actor's series, on the `/metrics` of the process that runs it, are
+of the first fact that holds in its own fixed order, where a declared entry names that fact's event and
+`pr_failing`, `pr_draft` and `pr_conflicting` move a task only where declared. The actor's series, on the `/metrics` of the process that runs it, are
 `starpulse_task_actor_refusals_total`, `starpulse_task_actor_latency_seconds`, `starpulse_task_actor_projection_seconds`,
 `starpulse_task_actor_handoff_seconds`, `starpulse_task_merge_move_seconds`, `starpulse_task_park_release_seconds`, `starpulse_task_receipt_done_seconds`, `starpulse_task_actor_pin_held`,
 `starpulse_task_actor_recovery_finished` and `starpulse_task_actor_merged_review_waiting`.

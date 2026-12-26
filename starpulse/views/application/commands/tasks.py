@@ -69,10 +69,8 @@ from starpulse.contracts.api.dto.results import (
     Retired,
     TasksBatched,
 )
-from starpulse.contracts.api.dto.task_fields import LandedRequest
 from starpulse.contracts.api.dto.v1_tasks import TaskPatchRequestV1
 from starpulse.contracts.classification import ALLOWED
-from starpulse.contracts.pull_urls import pull_url
 from starpulse.contracts.task_events import FrozenRequest
 from starpulse.contracts.tool_arguments import note_text
 from starpulse.contracts.writer import writer
@@ -632,22 +630,6 @@ def _unconfirmed(frozen: Mapping[str, Any], live: Live | None) -> bool:
     return bool(session := freezer_session(frozen)) and live is not None and not live(session)
 
 
-def _landed_requested(
-    task: str, landed: LandedRequest, who: Who, feed: BoardFeed, edit: Callable[..., Written]
-) -> Edited:
-    """Record a request that the task actor close `task` as landed by the pull request `landed` names: the holder's call,
-    since a holder moves itself to Done never. The actor alone judges the pull request and closes, or answers with a comment."""
-    if (agent := held_task(feed, task)) is None:
-        raise not_held(feed, task)
-    if (refused := holder_refusal(feed, agent, task, who)) is not None:
-        raise refused
-    url = pull_url(feed.changes, landed["repo"], landed["number"])
-    request = LaneRequest("landed", who.created_by, url)
-    comment = f"Asked to close as landed by {url}, by {who.created_by}."
-    taken(record_written(feed, task, who, lambda: _edited_as(request, edit, task, {}, comment, who.actor)))
-    return Edited(task=task, changed=[])
-
-
 def _freeze_requested(
     task: str,
     freeze: FrozenRequest | None,
@@ -992,9 +974,6 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     if "frozen" in changes:
         with _read_once(task, feed, board):
             return _freeze_requested(task, changes["frozen"], who, feed, board.edit, onto.started, onto.live)
-    if "landedBy" in changes:
-        with _read_once(task, feed, board):
-            return _landed_requested(task, changes["landedBy"], who, feed, board.edit)
     if "completed" in changes:
         return _completed(task, feed, board.complete)
     if "retired" in changes:
@@ -1056,7 +1035,7 @@ def _tell_parked(agent: dict, task: str, names: list[str], who: Who, onto: Onto)
     added = [
         name
         for name in dict.fromkeys(each.partition("#")[0] for each in names)
-        if name.casefold() not in before and not (onto.feed.is_done(name) or onto.feed.is_archived(name))
+        if name.casefold() not in before and not onto.feed.finished([name])
     ]
     if added:
         # the instruction leads, as a wake line cuts a long value

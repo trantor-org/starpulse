@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from starpulse.views.adapters.inbound.api import (
     admin,
@@ -56,6 +56,11 @@ class Api:
     machine_records: dict[str, tuple[object, Encoded]] = field(default_factory=dict, init=False)
     #: The same for the record a list holds of each, which lacks the screens a single machine's read holds.
     listed_records: dict[str, tuple[object, bytes]] = field(default_factory=dict, init=False)
+    #: The Star Map read's machines: the `record_inputs` they were built from, each record, and the answer's items by the
+    #: layout shapes they keep.
+    star_map_machines: tuple[object, dict[str, Any], dict[frozenset[float], bytes]] | None = field(
+        default=None, init=False
+    )
 
     @cached_property
     def exposition(self) -> Held[Encoded]:
