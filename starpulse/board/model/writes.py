@@ -187,6 +187,11 @@ def request_settled() -> int | None:
     return _SETTLING.get()
 
 
+class Raced(RuntimeError):
+    """A write that failed for a lost race (the database locked, or the task edited after it was judged): the operation
+    that raised it runs again, judged anew, and what waits on it stays unacked until it has."""
+
+
 def locked(text: str) -> bool:
     """Whether `text`, a raised error or a refusal that carries one, says SQLite found the database locked: no fault of the
     change written, so it is tried again, never refused."""

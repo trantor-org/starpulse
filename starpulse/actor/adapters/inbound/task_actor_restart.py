@@ -8,7 +8,7 @@ from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import _RESTARTED, _STARTED, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.model.acceptance import resolved
-from starpulse.board.model.writes import locked
+from starpulse.board.model.writes import Raced, locked
 from starpulse.event_log import start_requests
 from starpulse.pulls.adapters.inbound.task_memory import digest
 from starpulse.pulls.adapters.outbound.pull_requests import pull_record
@@ -42,7 +42,7 @@ class RestartMixin:
         try:
             done = self._hand_over(name, holder, sessions, state)
         except Exception as error:
-            if isinstance(error, shared.Raced) or locked(str(error)):
+            if isinstance(error, Raced) or locked(str(error)):
                 raise  # `queued` runs it again
             logger.exception("task actor: the restart of %s failed", name)
             self._not_restarted(name, holder, str(error))

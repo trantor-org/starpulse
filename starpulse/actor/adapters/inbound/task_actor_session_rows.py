@@ -87,11 +87,12 @@ class SessionRowsMixin:
                 changes.update(resumed=None, release_due=None, revive=None, restarting=None, ending=None, stuck=None)
                 changes.update(lost=None, unreachable=None, resume_held=None)  # a session at work answers a held loss
                 self._sent(name)  # its slot stays held until the board counts it
+                owed = self._retries.owed.pop(name, None)  # before the withdrawal, which leaves a start still owed
                 self._stop_waiting(name)  # its process runs: no start waits
                 if self._state is not None:
                     usage_limits.settle(self._state, name, at)
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
-                if self._retries.owed.pop(name, None):
+                if owed:
                     self._queue(name, lambda: self._send_handed(name))  # handed lines it owed, the start did not carry
                 if kept.get("answer_due"):  # asked again after the bound: the transcript may not show its prompt yet
                     self._retry_later(name, partial(self._submit_answer, name))

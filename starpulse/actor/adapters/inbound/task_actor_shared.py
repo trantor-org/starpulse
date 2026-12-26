@@ -121,11 +121,6 @@ _OWED = "owed:"
 _FREEZE_ZONE = derivation.PHOENIX
 
 
-class Raced(RuntimeError):
-    """A write that failed for a lost race (the database locked, or the task edited after it was judged): the operation
-    that raised it runs again, judged anew, and what waits on it stays unacked until it has."""
-
-
 def _run_left(delivery: Mapping[str, Any], now: float) -> float:
     """Seconds a queued delivery run may still be running, 0 when none is: it says so from `DELIVER_STARTED` to
     `DELIVER_FINISHED`, through every gate before its pull request opens, and no run lasts past `RUN_MAX_S`, so a

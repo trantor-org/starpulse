@@ -36,11 +36,13 @@ VERBS = ("resume", "revive", "restart", "launch", "policy", "pick", "limit", "as
 
 #: How a start refused for want of a Claude account says so (`claude_accounts.pick`).
 NO_ACCOUNT = "no Claude account has room"
-_TRANSIENT = re.compile(
-    rf"did not answer|timed out|{NO_ACCOUNT}|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
-    r"|has no \S.* yet|is not a session its harness confirms live",
-    re.IGNORECASE,
+#: A start held up rather than failed: no room for it yet, or the task's session still coming up.
+_HELD_UP = (
+    rf"{NO_ACCOUNT}|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
+    r"|has no \S.* yet|is not a session its harness confirms live"
 )
+_HELD = re.compile(_HELD_UP, re.IGNORECASE)
+_TRANSIENT = re.compile(rf"did not answer|timed out|{_HELD_UP}", re.IGNORECASE)
 
 
 def waiting(state: Bucket) -> dict[str, dict[str, Any]]:
@@ -235,6 +237,12 @@ def transient(text: str) -> bool:
     actor parks the task on it, and the scheduler keeps retrying the one task rather than moving to the next Ready
     one each round."""
     return _TRANSIENT.search(text) is not None
+
+
+def held_up(text: str) -> bool:
+    """Whether `text` refuses a start only for now, for want of room or while the task's session comes up. A service that
+    did not answer is not one: a policy's start fails on it, where `transient` has any other start sent again."""
+    return _HELD.search(text) is not None
 
 
 def held_elsewhere(text: str) -> bool:

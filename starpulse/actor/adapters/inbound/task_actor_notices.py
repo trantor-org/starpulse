@@ -4,9 +4,8 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import logger, note_hooked
-from starpulse.board.model.writes import locked
+from starpulse.board.model.writes import Raced, locked
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -44,7 +43,7 @@ class NoticesMixin:
             try:
                 run()
             except Exception as error:
-                if not (isinstance(error, shared.Raced) or locked(str(error))):
+                if not (isinstance(error, Raced) or locked(str(error))):
                     raise
                 self._owe(name, f"queued:{id(run)}", retrying)
 

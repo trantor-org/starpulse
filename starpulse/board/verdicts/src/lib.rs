@@ -13,6 +13,7 @@ use pyo3::prelude::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+use starpulse_board::action_runs::{CloseRuns, OpenRun};
 use starpulse_board::activation::{self, ActivateMachine, RetireMachine};
 use starpulse_board::create::CreateTasks;
 use starpulse_board::docs::PutDocs;
@@ -392,6 +393,18 @@ fn retire_policy(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String
     saved(connection, record, RetirePolicy::apply)
 }
 
+/// `OpenRun::apply`.
+#[pyfunction]
+fn open_run(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    saved(connection, record, OpenRun::apply)
+}
+
+/// `CloseRuns::apply`.
+#[pyfunction]
+fn close_runs(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    saved(connection, record, CloseRuns::apply)
+}
+
 /// `PutRoles::apply`.
 #[pyfunction]
 fn put_roles(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
@@ -478,6 +491,8 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(create_milestone, module)?,
         wrap_pyfunction!(update_milestone, module)?,
         wrap_pyfunction!(put_docs, module)?,
+        wrap_pyfunction!(open_run, module)?,
+        wrap_pyfunction!(close_runs, module)?,
         wrap_pyfunction!(put_policy, module)?,
         wrap_pyfunction!(retire_policy, module)?,
         wrap_pyfunction!(put_roles, module)?,

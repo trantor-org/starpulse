@@ -40,6 +40,7 @@ from starpulse.contracts.api.dto.v1 import (
     SessionV1,
     StarMapV1,
 )
+from starpulse.contracts.api.dto.v1_action_runs import ActionRunListV1
 from starpulse.contracts.api.dto.v1_lists import TaskKindListV1
 from starpulse.contracts.api.dto.v1_records import (
     AlertOwnerTaskListV1,
@@ -110,6 +111,7 @@ BODIES: dict[str, Any] = {
     "v1_spend": SpendListV1,
     "v1_alert_owner_tasks": AlertOwnerTaskListV1,
     "v1_task_spend_list": TaskSpendListV1,
+    "v1_action_runs": ActionRunListV1,
     "v1_docs": DocsV1,
     "v1_doc": DocRecordV1 | DocSummaryV1,
     "v1_doc_written": DocSummaryV1,
@@ -187,6 +189,7 @@ TAGS = {
     "machineRowCounts": "How many rows sit in each state of each machine",
     "spend": "What completed tasks spent",
     "alertOwnerTasks": "The open tasks that answer an alert",
+    "actionRuns": "The runs of policy actions",
     "taskSpend": "Each completed task's spend against the norm",
     "board": "The board's task prefix and state roles",
     "starMap": "What the Star Map's first draw shows",
