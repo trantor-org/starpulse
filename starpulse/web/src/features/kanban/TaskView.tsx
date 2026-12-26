@@ -11,6 +11,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { ago, fmtAt } from "../../shared/clock";
 import { frozenNote } from "../../shared/frozen";
 import { useMedia, usePhone } from "../../shared/usePhone";
@@ -1187,9 +1188,10 @@ export function TaskView(p: TaskViewProps) {
         setBase(fresh);
         setDraft((record) => rebased(fresh, base, record));
       }
-      setWriteRefusal({ reason: result.reason, skill: result.skill });
-      // where the columns stack the refusal is drawn under the whole rail, out of view of the button
-      requestAnimationFrame(() => refusal.current?.scrollIntoView({ block: "nearest" }));
+      // where the columns stack the refusal is drawn under the whole rail, out of view of the button;
+      // drawn at once, since a frame can come before React draws it on its own
+      flushSync(() => setWriteRefusal({ reason: result.reason, skill: result.skill }));
+      refusal.current?.scrollIntoView({ block: "nearest" });
     }
   };
   const [approvalRefusal, setApprovalRefusal] = useState<ChecksProps["approvalRefusal"]>(null);

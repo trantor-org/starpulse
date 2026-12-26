@@ -63,9 +63,10 @@ describe("Merge when ready", () => {
     write.mockResolvedValue(new Response(JSON.stringify({ error: { message: "The task changed." } }), { status: 409 }));
     const shown = vi.fn();
     Element.prototype.scrollIntoView = shown;
+    // a busy host can bring the next frame before React has drawn the refusal
+    vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => queueMicrotask(() => frame(0)));
     show(inLane("review"));
     await click(merge()!);
-    await act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 
     expect(shown.mock.contexts).toEqual([one(".editrefusal")]);
     expect(one(".editrefusal").textContent).toBe("Save refused. The task changed.");
