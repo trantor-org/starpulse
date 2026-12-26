@@ -1,7 +1,7 @@
 """The read routes' bodies and statuses: each takes the stores it reads and answers `(bytes, status)`."""
 
 import logging
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.pull_urls import Changes, pull_at
@@ -31,25 +31,30 @@ def cited_pulls(changes: Changes, pulls: PullStore | None, links: list[str]) -> 
 
 
 def spend_reports(
-    telemetry: SignalFoldReader | None, tasks: Collection[str], now: float
+    telemetry: SignalFoldReader | None,
+    tasks: Collection[str],
+    now: float,
+    named: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], str | None]:
     """Each of `tasks`' spend, read together: its tokens by phase (`spend.task_spend`), from its Stays' running totals,
     against the phases of its cell's peers that entered a board state in the last `PEER_HOURS`; else none and why, with
-    no telemetry or a database that cannot be read."""
+    no telemetry or a database that cannot be read. `named` is the kind, size and labels of `tasks`, when already read."""
     if telemetry is None:
         return {}, "this instance receives no harness telemetry, so it cannot report spend"
     try:
-        read = telemetry.tasks_spend(tasks, now - PEER_HOURS * 3600)
+        read = telemetry.tasks_spend(tasks, now - PEER_HOURS * 3600, named=named)
     except Exception as exc:  # the event log's database is unreachable
         logger.warning("spend: stays unreadable: %s", exc)
         return {}, "the telemetry log cannot be read"
     return {task: task_spend(rows, labels, peers) for task, (rows, peers, labels) in read.items()}, None
 
 
-def spend_response(telemetry: SignalFoldReader | None, task: str, now: float) -> tuple[bytes, int]:
+def spend_response(
+    telemetry: SignalFoldReader | None, task: str, now: float, named: Mapping[str, Mapping[str, Any]] | None = None
+) -> tuple[bytes, int]:
     """The body and status of `task`'s spend (`spend_reports`); no telemetry is 501, and a database that cannot be read
     503."""
-    reports, refused = spend_reports(telemetry, [task], now)
+    reports, refused = spend_reports(telemetry, [task], now, named)
     if refused:
         return encode("error", {"error": refused}), 501 if telemetry is None else 503
     return encode("spend", {"now": now, "window_s": PEER_HOURS * 3600, "spend": reports[task]}), 200

@@ -1,7 +1,7 @@
 """Machine rows as list resources: `GET /api/v1/tasks/{id}/rows` (every row of one task, the Board's lanes first, each with
 its whole trail) and `GET /api/v1/machines/{name}/rows` (the rows one machine, or with `-` every one but the Board's, holds, none with a trail)."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from operator import itemgetter
 from typing import Any
@@ -47,9 +47,14 @@ def trail_rows(key: str, feed: BoardFeed) -> list[dict[str, Any]]:
     return _with_trails(feed.machine_array(ROW, task=key)[0], feed.task_events(key), feed)
 
 
-def v1_rows(rows: list[dict[str, Any]], feed: BoardFeed) -> list[dict[str, Any]]:
-    """`rows` as `/api/v1` sends them: each subject by `key`, its Task by id, its times named as the API record says."""
-    ids = feed.uuids({row["id"] for row in rows})
+def v1_rows(
+    rows: list[dict[str, Any]], feed: BoardFeed, known: Mapping[str, str] | None = None
+) -> list[dict[str, Any]]:
+    """`rows` as `/api/v1` sends them: each subject by `key`, its Task by id, its times named as the API record says.
+    `known` is the ids, by key, a caller has already read; only the others are looked up."""
+    ids = dict(known or {})
+    if wanted := {row["id"] for row in rows} - ids.keys():
+        ids |= feed.uuids(wanted)
     return [_v1_row(row, ids.get(row["id"])) for row in rows]
 
 
