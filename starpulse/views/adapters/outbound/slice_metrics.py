@@ -2,10 +2,10 @@
 `starpulse_slice_steps` and `starpulse_slice_wte` by `profile`, `kind` and `size`. A task is counted once, at its first
 settle (its first lane change into a settled lane) with what it had spent by then, and never revised. Nothing settled
 before the follower first started is counted. Each task with a norm also counts into `starpulse_slice_norm_ratio` (its WTE over its norm, by the same labels) and is
-kept for the per-task gauges (`slice_outliers`); each task of a size with a goal counts into `starpulse_slice_goal_ratio`
+kept for the task spend read (`slice_outliers`); each task of a size with a goal counts into `starpulse_slice_goal_ratio`
 (its WTE over that goal, by `size`). An overcounted task or a task with no spend report adds to none of them. The `signal-folds` worker follows the lane stream, and its
 process serves them (`event_log.series`). The totals live in the process, so a restart starts them at zero and
-counts a task once more only if it settles again. No series of the histograms and the counter has a task id label; the per-task gauges (`slice_outliers`) do."""
+counts a task once more only if it settles again. No series has a task id label."""
 
 from collections.abc import Callable, Collection, Mapping
 from typing import Any

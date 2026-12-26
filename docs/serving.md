@@ -848,7 +848,7 @@ names stop matching.
 - `task_search_url` (text): The task search the `board_search` tool asks (`POST <url>/tasks/search`); unset: the tool is not listed.
 - `start_sessions` (true or false, default `true`): false: this server starts and resumes no session, through `session_start_url` or the built-in starter. Set it on a copy of another server's store, whose held tasks it would otherwise resume.
 - `start_stored_adapters` (true or false, default `true`): false: `serve` starts none of the stored adapters, the ones the Admin API enables in the store, and binds none of their ports; their rows stay as they are. Set it on a copy of another server's store, which would otherwise take that server's ports and telemetry. Restart `serve` after changing it.
-- `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; the `contexts` child's `/metrics` then carries `starpulse_alert_owner_task`, `GET /api/v1/alertOwnerTasks` lists its rows, and the task actor starts a Ready one itself, past the session cap. Unset: neither.
+- `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; `GET /api/v1/alertOwnerTasks` then lists the open owners, and the task actor starts a Ready one itself, past the session cap. Unset: neither.
 - `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude-code` and `cursor` ship.
 - `harnesses_file` (text): A file, relative to this one, that declares the tiers and per-harness models.
 - `pull_requests` (true or false, default `true`): `serve` keeps a pull request store, current from the lifecycle events and GitHub's webhook deliveries, that the task detail's `prs`, the `pull` query, the `ci` trail and `[release]` read. false never updates it: no event is applied, tasks carry no PR state, and those answer only from rows the database already holds. Set it on a second instance beside one that reads the same repositories, so one store is kept.
@@ -1582,10 +1582,9 @@ later finds the lane recorded. The same holds for every write `serve` makes on t
 actor. A change no such write recorded (a file edited by hand, a write that does not say the lane it
 set) is recorded at its placement as `external`.
 
-With [`alert_owner_prefix`](#settings-reference) set, the `contexts` child's `/metrics` also carries `starpulse_alert_owner_task{alert,task,lane}`, the
-seconds since each open task was created, one series per label `<prefix><alert>` the task carries. When no open task carries a label, its series name the open
-tasks referenced by the newest closed task that carries it and references an open one; a closed task counts when its `source` opens with the prefix. A task in
-the done lane or archived has no series of its own, so the `task` label is bounded by what is open now.
+With [`alert_owner_prefix`](#settings-reference) set, `GET /api/v1/alertOwnerTasks` lists one row per open task and label
+`<prefix><alert>` it carries. When no open task carries a label, its rows name the open tasks referenced by the newest closed task that carries it and
+references an open one; a closed task counts when its `source` opens with the prefix. A task in the done lane or archived has no row of its own.
 
 ## History writes
 
@@ -1648,6 +1647,11 @@ the machines it holds a session in (`N machines holding <task>`); closing its ca
 ## First install
 
 `starpulse init [--dir DIR] [--harness claude-code]` scaffolds a first install: `starpulse.toml` (a native `[board]` with
-one `[[board.guards]]` rule, a `[board.actor]` table, a `[scheduler]` table and a `[[producers]]` entry reading `STARPULSE_TOKEN`), `board.yaml`
+a `[board.actor]` table, a `[scheduler]` table and a `[[producers]]` entry reading `STARPULSE_TOKEN`), `board.yaml`
 (five States, every role declared; a created Task waits in Backlog, which `POST /api/v1/tasks/{id}:start` takes a session from, and the task actor pins it) and the harness's telemetry settings (`.claude/settings.json`). It never writes a
-token, and writes nothing, naming the file on stderr and exiting 1, when any of the files exists.
+token, and writes nothing, naming the file on stderr and exiting 1, when any of the files or the store exists.
+
+It also creates the store and applies the policy it writes to `policies/session-steps.json`, as
+`POST /api/v1/policies` would: its `roles` names the board's ready, working and review roles and it binds no action, so
+it runs no session step. It is then the owner's: `PATCH` and `DELETE /api/v1/policies/session-steps` change or remove
+it. The store's migrations seed the role, kind and type lists, which are the owner's to apply through the API too.

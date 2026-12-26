@@ -20,7 +20,12 @@ def autopilot_exposition(log: EventLog, state: Bucket) -> str:
     at = log.scheduler_settings().enabled_on
     switched = at.timestamp() if at else 0
     sample = SchedulerState(state).sample()
-    held = dict(sorted(start_requests.waiting(state).items()))
+    held = start_requests.waiting(state).values()
+    sampled = int(sample[1]) if sample else 0
+    since: dict[str, int] = {}
+    # one series a verb: the oldest start waiting since the last sample, which the not-sampling alert reads, else the oldest
+    for row in sorted(held, key=lambda row: (int(row["at"]) <= sampled, row["at"])):
+        since.setdefault(row["verb"], int(row["at"]))
     return "\n".join(
         [
             "# HELP starpulse_autopilot_enabled Whether the autopilot switch is on (1) or off (0).",
@@ -46,14 +51,15 @@ def autopilot_exposition(log: EventLog, state: Bucket) -> str:
             "# HELP starpulse_autopilot_held_starts Session starts waiting for room, by verb.",
             "# TYPE starpulse_autopilot_held_starts gauge",
             *(
-                f'starpulse_autopilot_held_starts{{verb="{verb}"}} {sum(row["verb"] == verb for row in held.values())}'
+                f'starpulse_autopilot_held_starts{{verb="{verb}"}} {sum(row["verb"] == verb for row in held)}'
                 for verb in start_requests.VERBS
             ),
-            "# HELP starpulse_autopilot_held_start_since_timestamp_seconds When each held start was first refused.",
+            "# HELP starpulse_autopilot_held_start_since_timestamp_seconds When the oldest start of a verb held since "
+            "the last capacity sample was first refused, else the oldest of all.",
             "# TYPE starpulse_autopilot_held_start_since_timestamp_seconds gauge",
             *(
-                f'starpulse_autopilot_held_start_since_timestamp_seconds{{task="{task}",verb="{row["verb"]}"}} {int(row["at"])}'
-                for task, row in held.items()
+                f'starpulse_autopilot_held_start_since_timestamp_seconds{{verb="{verb}"}} {at}'
+                for verb, at in sorted(since.items())
             ),
             "# HELP starpulse_autopilot_sampled_timestamp_seconds When the scheduler last sampled capacity.",
             "# TYPE starpulse_autopilot_sampled_timestamp_seconds gauge",

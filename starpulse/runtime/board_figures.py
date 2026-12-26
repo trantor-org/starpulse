@@ -1,7 +1,6 @@
 """The figures the `contexts` worker draws at each scrape of its `/metrics`: what the store, the board and NATS hold."""
 
 import logging
-import time
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -9,7 +8,6 @@ from typing import Any
 
 from sqlalchemy.engine import make_url
 
-from starpulse.board.adapters.alert_owner_metrics import alert_owner_exposition
 from starpulse.board.adapters.flow_aggregates import metrics_of as flow_aggregates_metrics_of
 from starpulse.board.adapters.native import DEFAULT_PATH
 from starpulse.bridge import down_incidents
@@ -25,7 +23,7 @@ from starpulse.runtime import buckets
 from starpulse.runtime.assembly import intake_metrics
 from starpulse.runtime.config import Config
 from starpulse.scheduler.adapters.exposition import autopilot_exposition, incident_hold_exposition
-from starpulse.views.adapters.outbound import board_flow, open_task_series, slice_outliers
+from starpulse.views.adapters.outbound import board_flow, slice_outliers
 from starpulse.views.adapters.outbound.pull_metrics import open_pulls_exposition
 from starpulse.views.adapters.outbound.storage_metrics import SCRAPE_CACHE_S, Held, docs_exposition, storage_exposition
 
@@ -35,8 +33,8 @@ logger = logging.getLogger(__name__)
 
 
 def _board_text(config: Config, feed: Any, store: Any) -> str:
-    """The open tasks' figures and the open alert owners of `feed`."""
-    now, roles = time.time(), feed.roles
+    """The open tasks' figures of `feed`, none naming a task."""
+    roles = feed.roles
     cards = feed.scheduled_tasks()
     # read together: each statement releases the interpreter, and one for each dependency held a scrape for seconds
     known = feed.titled({dep for card in cards for dep in card["dependencies"]})
@@ -44,15 +42,12 @@ def _board_text(config: Config, feed: Any, store: Any) -> str:
     def never_done(task: str) -> bool:
         return task not in known and feed.placement(task)[2] is None  # an archived one is finished
 
-    ids = [card["id"] for card in cards]
-    paths = store.lane_paths(ids)
+    paths = store.lane_paths([card["id"] for card in cards])
     ready_lane = config.scheduler.eligible_lane(Table(feed.machines["board"]).initial, roles)
     return (
-        alert_owner_exposition(cards, config.alert_owner_prefix, roles.done, now, roles.final, feed.closed_referrers)
-        + board_flow.open_tasks_exposition(cards, roles, never_done)
-        + open_task_series.exposition(cards, roles, never_done, now, paths, store.sessions(ids))
-        + open_task_series.park_sources(cards, roles, paths)
-        + open_task_series.open_asks(cards, roles)
+        board_flow.open_tasks_exposition(cards, roles, never_done)
+        + board_flow.park_sources(cards, roles, paths)
+        + board_flow.open_asks(cards, roles)
         + incident_hold_exposition(feed, ready_lane)
     )
 
@@ -88,9 +83,7 @@ def figures(
         storage.current,
         bridge_metrics_of(url, config.bridge.board),
         follower_lag_metrics_of(log, state, others=lags),
-        lambda: slice_outliers.exposition(
-            state, config.analytics.size_goal_wte, config.analytics.outlier_ratio, time.time()
-        ),
+        partial(slice_outliers.goal_exposition, config.analytics.size_goal_wte),
         child_cpu_metrics_of(state),
         partial(outbox_depth, log),
         Held(intake_metrics(config), SCRAPE_CACHE_S),

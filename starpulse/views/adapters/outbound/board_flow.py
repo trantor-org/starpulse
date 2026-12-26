@@ -12,11 +12,12 @@ while the worker was down is counted, and a replacement worker's counts start at
 
 `open_tasks_exposition` counts the open board at the scrape: `starpulse_board_open_tasks{lane,held_by_person,
 dependency_gated}`, the Waiting tasks by `depth` (open dependencies from a root) and the Waiting tasks whose dependency
-can never be Done. `runtime.board_figures` draws the latter; the follower's process serves the counters
+can never be Done. `park_sources` adds `starpulse_board_needs_attention_tasks{source}` and `open_asks`
+`starpulse_board_open_asks`. `runtime.board_figures` draws these; the follower's process serves the counters
 (`event_log.series`)."""
 
 import math
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from itertools import zip_longest
 from typing import Any
 
@@ -28,7 +29,7 @@ from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.history.adapters.outbound.history import HistoryStore
 
-__all__ = ["BoardFlow", "open_tasks_exposition", "waiting_depths"]
+__all__ = ["BoardFlow", "open_asks", "open_tasks_exposition", "park_sources"]
 FOLLOW_UP = "follow-up"
 
 _SPANS = ("cycle", "merge_latency", "working", "lead")
@@ -206,3 +207,51 @@ def open_tasks_exposition(cards: Collection[Mapping[str, Any]], roles: Any, dead
         "",
     ]
     return "\n".join(lines)
+
+
+_PARK_SOURCES = ("release_refused", "park_operator", "waiting_sle", "qa_round_limit", "other")
+
+
+def _park_source(step: Mapping[str, Any], roles: Any) -> str:
+    """What parked a task, from the lane its latest move into attention left and who made it: the task actor out of
+    Waiting is the retired release refusal, a `waiting-overdue` writer the SLE, the task actor out of working the QA round
+    limit and anyone else out of working an operator's park."""
+    left, by = roles.key_of(step["from"]), step.get("by") or ""
+    if left == roles.meant("waiting"):
+        if by == "starpulse/task-actor":
+            return "release_refused"
+        return "waiting_sle" if by.endswith("/waiting-overdue") else "other"
+    if left == roles.meant("working"):
+        return "qa_round_limit" if by == "starpulse/task-actor" else "park_operator"
+    return "other"
+
+
+def open_asks(cards: Collection[Mapping[str, Any]], roles: Any) -> str:
+    """`starpulse_board_open_asks`: the open tasks whose stored operator ask is set, 0 when none."""
+    held = sum(bool(card.get("ask")) for card in cards if card["state"] not in (roles.resting_end, roles.final))
+    return (
+        "# HELP starpulse_board_open_asks Open tasks holding an operator ask.\n"
+        "# TYPE starpulse_board_open_asks gauge\n"
+        f"starpulse_board_open_asks {held}\n"
+    )
+
+
+def park_sources(
+    cards: Collection[Mapping[str, Any]], roles: Any, paths: Mapping[str, Sequence[Mapping[str, Any]]]
+) -> str:
+    """`starpulse_board_needs_attention_tasks{source}`: the open tasks now in the attention lane by what parked them,
+    from the latest move of each one's lane path into it; every source answers, 0 when none."""
+    counts = dict.fromkeys(_PARK_SOURCES, 0)
+    for card in cards:
+        if card["state"] != roles.meant("attention"):
+            continue
+        parked = [step for step in paths.get(card["id"], []) if roles.key_of(step["to"]) == roles.meant("attention")]
+        counts[_park_source(parked[-1], roles) if parked else "other"] += 1
+    return "\n".join(
+        [
+            "# HELP starpulse_board_needs_attention_tasks Open tasks in the attention lane, by what parked them.",
+            "# TYPE starpulse_board_needs_attention_tasks gauge",
+            *(f'starpulse_board_needs_attention_tasks{{source="{source}"}} {n}' for source, n in counts.items()),
+            "",
+        ]
+    )

@@ -21,8 +21,8 @@ with no budget.
 `GAP_S` in a stay that ended in Review, charged to the event before it (`CLAIMED` for the claim), and
 `starpulse_in_progress_review_seconds_total` those stays' seconds; a replaced worker drops the stays it had open.
 `starpulse_harness_active_no_event_seconds` is the seconds
-since the last lane move, work event or OTel record of each working task whose harness reads `active` or whose holder a
-running shell keeps busy; it ages with no entry, so the log keeps the last activity and `no_event_exposition` counts it
+since the last lane move, work event or OTel record of the longest silent working task whose harness reads `active` or
+whose holder a running shell keeps busy; it ages with no entry, so the log keeps the last activity and `no_event_exposition` counts it
 at scrape. The `contexts` worker runs `start` and serves the counters (`event_log.series`); it keeps the
 last activity in the `state` bucket, and `metrics_of` draws that gauge from it. A replacement worker's counts start
 at 0, and its durable readers take the entries appended while none ran.
@@ -40,7 +40,6 @@ from typing import Any, get_args
 from prometheus_client import Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
-from starpulse.board.adapters.alert_owner_metrics import escape_label
 from starpulse.board.adapters.holder_idle import waiting
 from starpulse.contracts.classification import TIMED_PHASES, Size
 from starpulse.event_log import events, kept, lane_events, readers, series, session_activity, session_tasks
@@ -112,8 +111,8 @@ STAY_METRIC = "starpulse_in_progress_review_seconds_total"
 STAY_HELP = "Seconds of the In Progress stays that ended in Review, counted when each ends."
 NO_EVENT_METRIC = "starpulse_harness_active_no_event_seconds"
 NO_EVENT_HELP = (
-    "Seconds since the last lane move, work event or OTel record of a working task, per task, whose harness reads active "
-    "or whose settled holder a running shell keeps busy; no series when none."
+    "Seconds since the last lane move, work event or OTel record of the longest silent working task whose harness reads "
+    "active or whose settled holder a running shell keeps busy; no series when none."
 )
 #: Upper bounds, in seconds, of a lane stay (a minute to a week), of a job run (a second to four hours) and of a task's
 #: time in one phase (a minute to four hours).
@@ -529,10 +528,8 @@ def start(
 
 
 def no_event_exposition(active: Mapping[str, float], now: float) -> str:
-    """The no-event gauge at `now`: a series per task in `active`, none when there is none."""
-    quiet = "".join(
-        f'{NO_EVENT_METRIC}{{task="{escape_label(task)}"}} {max(now - last, 0.0)}\n' for task, last in active.items()
-    )
+    """The no-event gauge at `now`: the longest silence of the tasks in `active`, no series when there is none."""
+    quiet = f"{NO_EVENT_METRIC} {max(now - min(active.values()), 0.0)}\n" if active else ""
     return f"# HELP {NO_EVENT_METRIC} {NO_EVENT_HELP}\n# TYPE {NO_EVENT_METRIC} gauge\n{quiet}"
 
 
