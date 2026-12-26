@@ -15,9 +15,16 @@ class HarnessRestarts:
 
     harness: SessionHarness
     command: Sequence[str]
+    prompts: bool = True
+    """Whether the session-start service can resume a session on a prompt of its user's; the built-in starter cannot."""
 
     def running(self, holder: str, continuation: str) -> RunningSession | None:
         return next(filter(None, map(self.harness.running_session, conversation(holder, continuation))), None)
+
+    def stopped(self, holder: str, continuation: str) -> str:
+        running = self.running(holder, continuation)
+        session = running.session if running else self.harness.local_id(continuation or holder)
+        return session if self.prompts and session and self.harness.user_stopped(session) else ""
 
     def stop(self, session: RunningSession) -> None:
         self.harness.stop(session)

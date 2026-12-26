@@ -30,6 +30,7 @@ from starpulse.history.model.liveness import Waits, held
 from starpulse.machine_engine.model.phase import phase_machine
 from starpulse.pulls.adapters.inbound.task_memory import digest
 from starpulse.sessions.checkpoint import refusal_of
+from starpulse.sessions.ports.session import SessionRefused
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -127,7 +128,8 @@ class HolderIdleMixin:
     def _follow_answer(self: TaskActor, name: str, section: str) -> None:
         """Tell an answered task's holder of the answer its `section` carries: a live one, or one whose liveness cannot be
         read, is woken, and a task whose holder ended gets a session through start unless an open `global` incident holds it, the
-        answer being progress no earlier resume answered. One citing the holder's own session tells nobody."""
+        answer being progress no earlier resume answered. One whose user stopped it is instead given the answer as their
+        own prompt by that start (`_submit_answer`). One citing the holder's own session tells nobody."""
         with self._lock:
             blocked = bool(self._covering_blockers(name))
         with self._lock:
@@ -135,18 +137,93 @@ class HolderIdleMixin:
         if agent and (holder := self._holder(name)) and holder == derivation.answer_session(agent):
             self._send_held(name)
             return
+        if self._stopped(name):
+            with self._lock:
+                self._memory.keep(name, answer_due=True)
+            if not blocked:
+                self._submit_answer(name)
+            return
         if self._wakes_answered(name):
             self._wake_answered(name)
             return
-        if blocked:
-            return
+        if not blocked:
+            self._revive_answered(name)
+
+    def _revive_answered(self: TaskActor, name: str) -> None:
         with self._lock:  # a `revive` waits for room across the record change telling of the move
             self._memory.keep(name, resumed=None, resumes=None, revive=True, resume_held=True, unreachable=True)
         self._lose(name, unreachable=True)
 
     def _wakes_answered(self: TaskActor, name: str) -> bool:
-        """Whether an answered task's holder is told by the answer's wake rather than a session start."""
+        """Whether an answered task's open holder hears the answer with no line for its move: by the answer's wake, or,
+        when its user stopped it, by the prompt that submits the answer."""
         return self._idle is None or self._port.alive(name) is not False
+
+    def _stopped(self: TaskActor, name: str) -> str:
+        """The session holding `name` that its user stopped, empty when none did or none can be started."""
+        if self._idle is None or self._session_restarts is None or not (holder := self._holder(name)):
+            return ""
+        return self._session_restarts.stopped(holder, self._feed.continuation(name))
+
+    def _submit_answer(self: TaskActor, name: str) -> None:
+        """Start the resume that submits the answer owed to `name`'s stopped session: a running one is ended first, as
+        a session takes a prompt of its user's only as it launches, and an ended one is resumed once there is room. One
+        busy, or that does not end, is tried again; one its user wrote to meanwhile takes the answer in its inbox."""
+        sessions, holder = self._session_restarts, self._holder(name)
+        if sessions is None or not self._memory.of(name).get("answer_due"):
+            return
+        running = sessions.running(holder, self._feed.continuation(name))
+        if not self._stopped(name):
+            with self._lock:
+                self._memory.keep(name, answer_due=None)
+            if running is None:
+                self._revive_answered(name)
+            else:
+                self._wake_answered(name)
+            return
+        if running is None:
+            self._revive_answered(name)
+            return
+
+        def again() -> None:
+            self._submit_answer(name)
+
+        if self._busy(name, running):
+            self._retry_later(name, again)
+            return
+        with self._lock:
+            self._restart_began(name, holder)  # its end is no loss of the holder
+        try:
+            sessions.stop(running)
+        except SessionRefused as refused:
+            logger.warning("task actor: %s's stopped session did not end: %s", name, refused)
+            with self._lock:
+                self._memory.keep(name, restarting=None, resumed=None)
+            self._retry_later(name, again)
+            return
+
+        def resume() -> None:
+            self._resume(name, resume, cause="operator_answer")
+
+        resume()
+
+    def _send_answer(self: TaskActor, name: str, start: Callable[..., None]) -> bool:
+        """Have `start` submit the answer owed to `name`'s stopped session, its words as the user's prompt, led by the
+        task so none reads as a command. False when none is owed, or its user has written to it since."""
+        if not self._memory.of(name).get("answer_due"):
+            return False
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+        session, answer = self._stopped(name), derivation.answer_key(agent) if agent else None
+        if session and answer:
+            start(name, answer=f"{name}: {answer}", reopen=session, typed=True)
+        with self._lock:
+            self._memory.keep(name, answer_due=None)
+        if not (session and answer):
+            return False
+        self._count_answer(name)
+        self._send_held(name)
+        return True
 
     def _holder(self: TaskActor, name: str) -> str:
         return str((self._read(name) or {}).get("assignee") or "")
@@ -350,6 +427,8 @@ class HolderIdleMixin:
         if agent is not None and agent["state"] == self._feed.roles.attention:
             # reopened to be there for the operator's answer, not to work: it is given nothing to read
             self._resumer(name, quiet="1")
+            return
+        if self._send_answer(name, self._resumer):
             return
         refusal = refusal_of(self._memory.of(name))  # an unheld task's resume is told why its Review move was refused
         handed = None if self._state is None else start_requests.handed_of(self._state, name)
