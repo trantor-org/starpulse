@@ -172,7 +172,8 @@ def steps(pull: PullHistory, *, seen_at: float, floor: float = 0.0) -> list[Step
     for head in pull.heads:
         add(f"{'rebase' if head.forced else 'push'}:{head.oid}", "REBASED" if head.forced else "PUSHED", head.at)
         for key, event, at in _checks(head, pull.passed and head.oid == pull.head):
-            add(key, event, at)
+            # the wake line of a pass reads like the last head's without its commit
+            add(key, event, at, {"key": head.oid} if event == "CHECKS_PASSED" else None)
     last = pull.heads[-1].oid if pull.heads else "none"
     if pull.conflicting:
         add(f"conflict:{last}", "CONFLICTED", seen_at, {"head": pull.head} if pull.head else None)

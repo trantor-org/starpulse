@@ -63,10 +63,11 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
     theme.adopt(settings);
   };
   // the server wrote Admin's display choices into the page, so the first draw does not wait for the settings read, which
-  // follows for what changed since
+  // goes out behind it for what changed since. A page no server filled draws by that read, so it is asked at once.
   const filled = (globalThis as { __boot?: Settings }).__boot;
+  const readShared = () => void keepBootRead(readSettings()).then((held) => held && adopt(held));
   if (filled?.prefs) adopt(filled);
-  void keepBootRead(readSettings()).then((held) => held && adopt(held));
+  else readShared();
   // a task the address names has its Detail read already, by index.html's head; failing that it is read now, not when its modal mounts
   // behind the snapshot and the page's other fetches
   const records = new DetailCache(),
@@ -107,13 +108,15 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   const open = () => {
     if (mounted) return;
     mounted = true;
+    if (filled?.prefs) readShared();
     mount();
   };
-  // the draw's own frame: the mark is the page's first paint, and the page mounts a frame behind it
+  // the mark is the page's first paint; the page mounts two frames on, since the first one asked from here runs before
+  // the browser has shown the draw
   const drawn = (level: boolean) => {
     markDrawn(level);
     void loadLateFonts(); // Inter 500 and JetBrains: chrome after the board, not on the critical path
-    requestAnimationFrame(open);
+    requestAnimationFrame(() => requestAnimationFrame(open));
   };
   const run = () => {
     // a bare address opens the view the Admin chose; one that names a view opens that, and a view that covers the map leaves it undrawn;

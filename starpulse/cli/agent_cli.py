@@ -71,13 +71,18 @@ def _doctor(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, A
         config = load(path)
     except (OSError, ValueError) as exc:
         config = f"{path}: {exc}"
-    ready = None
+    ready = policies = None
     try:
         snapshot: dict[str, Any] | str = agent_wire.get_checked(base)
         ready = agent_wire.get(base, "/api/v1/health")
     except agent_wire.CliError as exc:
         snapshot = str(exc)
-    return doctor.run_checks(snapshot, config, doctor.LIVE, base, ready)
+    else:
+        try:
+            policies = agent_wire.get_policies(base)
+        except agent_wire.CliError as exc:
+            policies = str(exc)
+    return doctor.run_checks(snapshot, config, doctor.LIVE, base, ready, policies)
 
 
 def _skills_root(args: argparse.Namespace, environ: Mapping[str, str]) -> tuple[str, Path]:

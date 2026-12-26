@@ -15,6 +15,8 @@ StarPulse needs `uv`. Run it from the project whose work it should draw.
 3. Fix each failing `reason`, then run `starpulse doctor` again.
 
 Done when `ok` is true. Checks: `config`, `server`, `adapter:board` (and `adapter:<name>` per runs instance), and `gh`.
+A `rule:<policy>/<binding>` check appears only for a rule that cannot work here: no harness adapter has the ability its
+action needs, or it launches a session and `terminal = "plain"` opens none.
 
 ## Config
 

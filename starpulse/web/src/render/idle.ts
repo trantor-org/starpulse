@@ -6,6 +6,8 @@ import { FLARE, PULSE, TRAVEL } from "./sky";
 export interface FrameLoop {
   /** Draw a frame now-ish, and keep drawing while `animating()` holds. A no-op when a frame is already pending; `urgent` cuts a wait for the pace short. */
   wake(urgent?: boolean): void;
+  /** Draw as soon as the caller ends, waiting for no frame, and hold the next one until the browser has shown this draw. */
+  now(): void;
   stop(): void;
 }
 
@@ -59,6 +61,12 @@ export function frameLoop(opts: {
     if (animating()) schedule(pace());
     else idle?.();
   };
+  const drop = () => {
+    clearTimeout(wait);
+    wait = undefined;
+    if (id) cancel(id);
+    id = 0;
+  };
   return {
     wake(urgent = false) {
       if (stopped) return;
@@ -68,12 +76,16 @@ export function frameLoop(opts: {
       }
       if (!id && wait === undefined) schedule(urgent ? 0 : pace());
     },
+    now() {
+      if (stopped) return;
+      drop();
+      // a frame asked for outside one runs before the browser paints, so the next draw asks a second one from it
+      id = request(() => (id = request(step)));
+      queueMicrotask(() => stopped || draw(performance.now()));
+    },
     stop() {
       stopped = true;
-      clearTimeout(wait);
-      wait = undefined;
-      if (id) cancel(id);
-      id = 0;
+      drop();
     },
   };
 }

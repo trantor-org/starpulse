@@ -227,7 +227,7 @@ A consumer that is down delays its work only: the stream holds its messages.
    (`synchronize`) also gives `PUSHED` with the head commit (`key`) and its `branch`. A check delivery on a head gives the head's checks
    verdict from its rollup of the required checks: `CHECKS_PENDING` while one has not finished and none failed,
    `CHECKS_PASSED` once all passed, `CHECKS_FAILED` once one failed, with `settled` false until every required check has finished
-   and true after, so a verdict is published again when only `settled` changes (the ci trail also writes `CHECKS_PASSED`). A
+   and true after, so a verdict is published again when only `settled` changes (the ci trail also writes `CHECKS_PASSED`, with the head's `key`). A
    `CHECKS_FAILED` names the latest required check that failed, a cancelled one only when the head had named none, and a
    session already sent that failure of the commit is not sent it again, nor, once sent any failure of the commit, one
    naming no check. After a

@@ -296,6 +296,14 @@ const bentPath = (
 const bendsBy = (paths: BoardLevel["paths"], ox: number, oy: number) =>
   new Map(paths.map((q) => [`${q.source}>${q.target}`, q.bends.map((p) => ({ x: p.x + ox, y: p.y + oy }))]));
 
+/** How many bodies about `gap` apart a ring of radius R holds. */
+const perRing = (R: number, gap: number) => Math.max(6, Math.floor((TAU * R) / gap));
+/** The radius of the outermost ring `rings` opens for `n` bodies, found without placing them. */
+function outerRing(n: number, r0: number, gap: number, ringGap: number) {
+  let R = r0;
+  for (let ring = 1, left = n - perRing(R, gap); left > 0; left -= perRing(R, gap)) R = r0 + ring++ * ringGap;
+  return R;
+}
 /** Orbit rings round a host: ring 0 at r0, each further ring ringGap out, bodies about `gap` apart; a ring is added when the last one fills. */
 export function rings(n: number, r0: number, gap: number, ringGap: number) {
   const slots: { R: number; a0: number; w: number }[] = [],
@@ -303,7 +311,7 @@ export function rings(n: number, r0: number, gap: number, ringGap: number) {
   let i = 0;
   for (let ring = 0; i < n; ring++) {
     const R = r0 + ring * ringGap,
-      per = Math.max(6, Math.floor((TAU * R) / gap)),
+      per = perRing(R, gap),
       take = Math.min(per, n - i);
     radii.push(R);
     for (let j = 0; j < take; j++, i++)
@@ -334,7 +342,7 @@ function pack(n: number, r0: number, r1: number, gap: number, ringGap: number) {
     for (let m = 1; m < 64; m++) {
       const rg = m > 1 ? Math.min(ringGap, (r1 - r0) / (m - 1)) : ringGap;
       if (rg < LEAST_GAP - 0.01) break;
-      if (rings(n, r0, g, rg).outer <= r1 + 0.01) return { gap: g, ringGap: rg };
+      if (outerRing(n, r0, g, rg) <= r1 + 0.01) return { gap: g, ringGap: rg };
     }
   return { gap: LEAST_GAP, ringGap: LEAST_GAP };
 }

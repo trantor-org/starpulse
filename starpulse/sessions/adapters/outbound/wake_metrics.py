@@ -4,7 +4,8 @@ The notifier reports each line it posted. A line counts by its event and the lan
 it moved to, since the board's read side lags a move by a moment (`none` for a subject
 no task names, `unknown` when the board's read side is not up yet). A move the session holds only through
 `board_subscribe` counts as `moved_subscribed`. A repeat is a line whose subject and payload
-(its text without the event id) this session already received. Session and task ids are in the log line, never a label.
+(its text without the event id) this session already received, except a checks verdict it has since heard another verdict
+of that pull request after: checks that fail and pass again on one commit are news. Session and task ids are in the log line, never a label.
 The counters are prometheus_client's, served by the process that counts them (`event_log.series`). What each session received is kept in the `state` bucket, as digests, written when that set changes, so a
 line sent again after a restart still counts as a repeat.
 """
@@ -32,6 +33,10 @@ def _parts(subject: str) -> tuple[str, str]:
     """The task a `starpulse.<board>.task.<task>.<event>` subject names, else empty, and its event."""
     parts = subject.split(".")
     return (parts[3] if parts[2:3] == ["task"] and len(parts) > 3 else ""), parts[4] if len(parts) > 4 else "unknown"
+
+
+def _digest(*words: str) -> str:
+    return hashlib.sha256("\0".join(words).encode()).hexdigest()[:16]
 
 
 class Wakes:
@@ -74,7 +79,14 @@ class Wakes:
         if moved and line.asked:  # wanted in any lane, so no holder's wake
             event = "moved_subscribed"
         digest = hashlib.sha256((line.payload or line.text).encode()).hexdigest()[:12]
-        key = hashlib.sha256("\0".join((session, line.subject, digest)).encode()).hexdigest()[:16]
+        key = _digest(session, line.subject, digest)
+        stem, _, verdict = line.subject.rpartition(".")
+        if stem.endswith(".checks"):  # a verdict's key leads with its pull request's, so another verdict can forget it
+            pull = f"{_digest(session, stem)}."
+            own = f"{pull}{verdict}."
+            for heard in [heard for heard in self._seen if heard.startswith(pull) and not heard.startswith(own)]:
+                del self._seen[heard]
+            key = own + key
         repeat = key in self._seen
         self._seen.pop(key, None)
         self._seen[key] = None

@@ -168,6 +168,8 @@ debug = false
 [[tool.setuptools-rust.bins]]
 target = "starpulse-writer"
 path = "starpulse/event_log/writer/program/Cargo.toml"
+# A debug build is over 100 MB, and uv caches a copy for every build of every checkout.
+debug = false
 
 # One wheel for every CPython from 3.15 on: the extension uses the stable ABI (pyo3's `abi3-py315`).
 [tool.distutils.bdist_wheel]
@@ -446,7 +448,6 @@ ignored_imports = [
     "starpulse.intake.receiver -> starpulse.history.adapters.outbound.sieve",
     # pulls
     "starpulse.pulls.adapters.inbound.policy_actions -> starpulse.board.adapters.milestone_machine",
-    "starpulse.pulls.adapters.inbound.policy_actions -> starpulse.board.adapters.task_history",
     "starpulse.pulls.adapters.inbound.policy_actions -> starpulse.board.adapters.task_links",
     "starpulse.pulls.adapters.outbound.log_ingest -> starpulse.runs.adapters.inbound.cloudevents",
     "starpulse.pulls.model.actor_faults -> starpulse.machine_engine.adapters.machine_files",

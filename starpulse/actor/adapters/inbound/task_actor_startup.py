@@ -4,7 +4,7 @@ import queue
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -39,7 +39,7 @@ class StartupMixin:
         self._deadlines.arm(key, self._wall() + (self._deadlines.retry if after is None else after))
 
     @contextmanager
-    def _pressing(self: TaskActor) -> Iterator[None]:
+    def _pressing(self: TaskActor) -> Generator[None]:
         """Count the body as waiting for the lock or holding it, so a pass over many tasks yields to it."""
         with self._pressure.pressing():
             yield
@@ -48,6 +48,14 @@ class StartupMixin:
         """Wait, up to `_YIELD_S`, until no other fact, change or projection is pending (the caller's own never ends
         while it waits), then until no merge webhook is."""
         self._pressure.yielding(_YIELD_S, _MERGE_YIELD_S)
+
+    @contextmanager
+    def replaying(self: TaskActor) -> Generator[None]:
+        """Hold the lock over the follower's whole replay of what happened while the actor was down: it waits for the
+        actor's other work once, not before each call, of which it makes several per task closed in the last day. That
+        work waits for the replay meanwhile."""
+        with self._pressing(), self._lock:
+            yield
 
     # Its background work holds a merge in any lane, and the follower replays no settle of a Review or Waiting task.
     def _read_missed_settle(self: TaskActor, name: str) -> None:

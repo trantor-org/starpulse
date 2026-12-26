@@ -2,9 +2,9 @@
 
 A task's demand is its prior: its points times its tier's weight. A `BLOCKER` task goes first and holds the room
 it needs from every other Ready task, so it takes the next room that frees, never past a limit. The tasks that fit go in
-the order of the task's tier's position in `TIERS`, then the heaviest Priority weight, the most open tasks waiting
-on it directly, the deepest critical path and the id; nothing but its derived tier ranks a task, and no dependents lift
-crosses tiers. A task in a `LEFTOVER_TIERS` tier (`decide`) ranks after every other task and is priced against the
+the order of the task's tier's position in `TIERS`, then the heaviest Priority weight, the most open tasks it holds
+alone (those whose unfinished dependencies lead back to it and no other task), the deepest critical path and the id;
+nothing but its derived tier ranks a task, and no count lifts it across tiers. A task in a `LEFTOVER_TIERS` tier (`decide`) ranks after every other task and is priced against the
 headroom less the demand of every other task admitted, so it takes only the room the others leave. Its session frames the
 choice and parks for the operator.
 
@@ -14,6 +14,7 @@ again, with that task's demand in them, before deciding the next.
 """
 
 import logging
+from collections import Counter
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
@@ -121,25 +122,36 @@ def _blocker(task: Mapping[str, Any]) -> bool:
     return BLOCKER in task["labels"]
 
 
-def _dependents(tasks: Collection[Mapping[str, Any]]) -> dict[str, int]:
-    """How many open tasks wait on each task directly."""
-    counts: dict[str, int] = {}
+def _held_alone(tasks: Collection[Mapping[str, Any]]) -> Counter[str]:
+    """How many open tasks each root (no open dependency) holds alone: those whose walk up reaches it and no other."""
+    reached: dict[str, set[str]] = {task["id"]: set() for task in tasks}
+    waiting: dict[str, list[str]] = {}
+    walk: list[tuple[str, str]] = []
     for task in tasks:
-        for dependency in task["dependencies"]:
-            counts[dependency] = counts.get(dependency, 0) + 1
-    return counts
+        unfinished = [dependency for dependency in task["dependencies"] if dependency in reached]
+        for dependency in unfinished:
+            waiting.setdefault(dependency, []).append(task["id"])
+        if not unfinished:
+            walk.append((task["id"], task["id"]))
+    while walk:
+        task_id, root = walk.pop()
+        # Two roots already rule a task out, so it passes on no more: a cycle ends here and no walk is repeated per root.
+        if len(reached[task_id]) < 2 and root not in reached[task_id]:
+            reached[task_id].add(root)
+            walk.extend((after, root) for after in waiting.get(task_id, ()))
+    return Counter(root for task_id, roots in reached.items() if len(roots) == 1 for root in roots if root != task_id)
 
 
-def _enforced_key(task: Mapping[str, Any], dependents: int, weight: float, depth: int) -> tuple[Any, ...]:
+def _enforced_key(task: Mapping[str, Any], held_alone: int, weight: float, depth: int) -> tuple[Any, ...]:
     """Where `task` goes in the enforced order: a blocker first; a leftover tier last, else its `tier` field's position in `TIERS` (a task with none or an unknown one takes the
-    default tier), then the heaviest weight, dependents, depth and id."""
+    default tier), then the heaviest weight, the tasks it holds alone, depth and id."""
     tier = task.get("tier")
     return (
         not _blocker(task),
         _leftover(task),
         TIERS.index(tier if tier in TIERS else DEFAULT_TIER),
         -weight,
-        -dependents,
+        -held_alone,
         -depth,
         task["id"],
     )
@@ -167,9 +179,9 @@ def _depths(tasks: Collection[Mapping[str, Any]]) -> dict[str, int]:
 
 def places(tasks: Collection[Mapping[str, Any]], policy: Scheduler) -> dict[str, tuple[Any, ...]]:
     """Each open task's place in the enforced order, a lower one going first: the order the held picks launch in."""
-    depths, dependents = _depths(tasks), _dependents(tasks)
+    depths, held_alone = _depths(tasks), _held_alone(tasks)
     return {
-        task["id"]: _enforced_key(task, dependents.get(task["id"], 0), policy.priority_of(task)[1], depths[task["id"]])
+        task["id"]: _enforced_key(task, held_alone[task["id"]], policy.priority_of(task)[1], depths[task["id"]])
         for task in tasks
     }
 
@@ -234,7 +246,7 @@ def decide(
     `refusals_logged`, kept by the caller across passes, maps each task already logged to its cause and is trimmed to the
     ones still refused, so a task that is admitted and refused again, or refused for another cause, logs again.
     """
-    depths, dependents = _depths(tasks), _dependents(tasks)
+    depths, held_alone = _depths(tasks), _held_alone(tasks)
     dependencies = {task["id"]: task["dependencies"] for task in tasks}
     headroom = {reading.name: reading.limit - reading.use for reading in readings}
     limits = {reading.name: reading.limit for reading in readings}
@@ -275,7 +287,7 @@ def decide(
         decision = Decision(
             task["id"], blocked_by is None, blocked_by, need, depths[task["id"]], priority, weight, overfit=overfit
         )
-        keys[decision.task] = _enforced_key(task, dependents.get(decision.task, 0), weight, decision.depth)
+        keys[decision.task] = _enforced_key(task, held_alone[decision.task], weight, decision.depth)
         decisions.append(decision)
     admitted = [d for d in decisions if d.admitted]
     enforced = sorted(admitted, key=lambda d: keys[d.task])

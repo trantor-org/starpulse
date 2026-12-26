@@ -760,6 +760,9 @@ export function openStream(
           handlers.snapshot(skyOf(held ? overlaid(held, map) : map, true, Date.now() / 1000 + skew));
           drawn = true;
         }
+        // the hand-over queues the map's draw: the other reads are asked behind it
+        await null;
+        if (over) return;
         opened = true;
         jobsRead = startJobs();
         read = await starRead(ask, machines, since);

@@ -3,11 +3,14 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from starpulse.contracts.task_events import TaskFields
 from starpulse.machine_engine.model.state_roles import StateRoles
 
-__all__ = ["BOARD", "Edges", "edges_of", "matches", "task_hooks", "transition"]
+__all__ = ["BOARD", "Edges", "changes_raised", "edges_of", "matches", "task_hooks", "transition"]
 
 BOARD = "board"
+#: The Task changes `task_hooks` raises from an Event that writes no field of that name.
+_RAISED = ("created", "archived", "assignee", "frozen", "failed_action", "comments")
 #: The events of each edge of a machine, by (from, to).
 Edges = Mapping[tuple[str, str], Sequence[str]]
 #: A criterion Event's kind as the task field it changes.
@@ -34,6 +37,13 @@ def _move(edges: Edges, source: str, target: str, event: str | None = None) -> d
     """A lane move's hook point; with no `event` it names the edge's, when the edge has one only."""
     events = edges.get((source, target), ())
     return transition(BOARD, event or (events[0] if len(events) == 1 else None), source, target)
+
+
+def changes_raised(names: Mapping[str, str]) -> frozenset[str]:
+    """Every `field` a Task change hook point can be raised for, `names` as `task_hooks` takes it. A write of `state` is
+    a lane move, raised as a Transition."""
+    written = (names.get(field, field) for field in TaskFields.__annotations__ if field != "state")
+    return frozenset((*written, *_RAISED, *_CRITERIA.values()))
 
 
 def task_hooks(
