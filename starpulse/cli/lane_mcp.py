@@ -552,7 +552,7 @@ class _Deliver(BaseModel):
 def command_tools(
     root: Path | None, task: str | None, environ: Mapping[str, str] | None = None
 ) -> dict[str, LocalTool]:
-    """`command_run`, `command_show` and `deliver` for the repository `root`, the session's worktree, is a checkout of;
+    """`command_run`, `command_show` and `deliver` for `root`, the session's folder, and its repository when it is in one;
     `task` fills `{task}` when a call names none. A step runs in `environ`, its `WORKSPACE` the checkout it runs in."""
 
     def answered(arguments: dict[str, Any], step: Callable[[Path], dict[str, Any]]) -> tuple[dict[str, Any], bool]:
@@ -560,7 +560,7 @@ def command_tools(
             if not (named := arguments.get("cwd") or root):
                 raise agent_wire.CliError("refused", "this session has no worktree: name the checkout in `cwd`")
             directory = Path(named)
-            # the session's own worktree is a checkout; any other must be one, of the same repository
+            # the session's own folder passes; any other must be a git checkout, of the same repository
             if not (root and directory.resolve() == root.resolve()) and (
                 not _repository(directory) or root and not _same_repository(directory, root)
             ):
@@ -633,9 +633,13 @@ def _git(directory: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def _is_checkout(directory: Path) -> bool:
-    """Whether `directory` is the top of a git checkout: a header names the worktree, so a path that is none is no root."""
-    return directory.is_absolute() and _git(directory, "rev-parse", "--show-toplevel") == str(directory.resolve())
+def _is_session_folder(directory: Path) -> bool:
+    """Whether a header's `directory` can be its session's root: a folder holding a `starpulse.toml`, or the top of a git
+    checkout. Any other path is no root."""
+    return directory.is_absolute() and (
+        (directory / "starpulse.toml").is_file()
+        or _git(directory, "rev-parse", "--show-toplevel") == str(directory.resolve())
+    )
 
 
 def _repository(directory: Path) -> str:
@@ -772,7 +776,7 @@ def session_tools(
     served the stopgap. `reads` holds what the server's other sessions already read, the task prefix, that document and
     the tools built from it; the lane and the checkout are the caller's own, read for it alone."""
     reads = reads or Reads()
-    if caller.worktree and not _is_checkout(caller.worktree):
+    if caller.worktree and not _is_session_folder(caller.worktree):
         caller = caller._replace(worktree=None)
     environ = step_environment(caller, base, service)
     server = agent_wire.server_url(base, environ)

@@ -1005,10 +1005,15 @@ pub fn mark_done(db: &dyn Store, uuid: &str) -> rusqlite::Result<()> {
 
 /// Restate `met` on the dependency rows `mark_done` names, or on every one with no task.
 pub(crate) fn restate_met(db: &dyn Store, uuid: Option<&str>) -> rusqlite::Result<()> {
+    // one task's rows are found by index, which an `?1 IS NULL OR` in front of them would turn into a scan of every wait
+    let rows_of_task = match uuid {
+        Some(_) => "(task_id = ?1 OR depends_on_task_id = ?1)",
+        None => "?1 IS NULL",
+    };
     db.execute(
         &format!(
             "UPDATE task_waits SET met = NOT met WHERE depends_on_task_id IS NOT NULL \
-             AND (?1 IS NULL OR task_id = ?1 OR depends_on_task_id = ?1) AND met IS NOT \
+             AND {rows_of_task} AND met IS NOT \
              (SELECT t.archived_on IS NOT NULL OR coalesce(t.state_id IN ({ENDS}), 0) \
              FROM tasks t WHERE t.id = task_waits.depends_on_task_id)",
             ENDS = board::END_STATE_IDS

@@ -100,7 +100,7 @@ host, and refused to a page another site served as a write is). Each request nam
 (`STARPULSE_TASK`), `X-Starpulse-Worktree` (`STARPULSE_WORKTREE`) and `X-Starpulse-Session` (`STARPULSE_SESSION`, the id `claude --session-id` was
 given, or the id a resume keeps). The endpoint reads the task's lane on every request. It reads the Board machine once, for each lane's exits and whether a session works in it, and keeps that until the event log's commit watch sees another Board machine version active, so a new version is served with no restart. A call to an exit tool or API write
 names that session as its writer. A session the board did not launch sends none of them: it holds no task (the main checkout, a triage or docs session), so it is served every API tool and
-the command tools, no exit tool, and its harness tools are not scoped. A header naming no task of this board, or a worktree that is no checkout's top, is ignored: the same session. For a held task, a lane it cannot read lists no exit tools, leaves the scope as it was and says so in `initialize`'s
+the command tools, no exit tool, and its harness tools are not scoped. A header naming no task of this board, or a worktree that neither holds a `starpulse.toml` nor is a git checkout's top (a plain folder with one is the session's worktree), is ignored: the same session. For a held task, a lane it cannot read lists no exit tools, leaves the scope as it was and says so in `initialize`'s
 `instructions`. It lists only that lane's exit tools and API tools and refuses any other call before anything runs. An exit that lands the
 task in a lane answers with that lane's name, sends `notifications/tools/list_changed`, and rewrites the
 worktree's `.claude/settings.local.json` `permissions.deny` so the harness's own tools (`Agent`, `Bash`, `Edit`, …) are the
@@ -149,7 +149,7 @@ included once the board records it.
 `message` and `body` (files), `worktree`, `task` and `cwd`; its description names the project's pull request template.
 
 `command_run` and `command_show` are served in every lane and run and describe a step of the
-`starpulse.toml` of `cwd` (the session's worktree by default), which must be that worktree, another worktree of its repository or a clone with the same `origin` URL; a session with no worktree names `cwd`. A call
+`starpulse.toml` of `cwd` (the session's worktree by default), which must be that folder, or with git a worktree of its repository or a clone with the same `origin` URL; a session with no worktree names a git checkout as `cwd`. A call
 passes `name`, `task` (the held task by default), `args` for the placeholders and `extra` where the argv has `{args}`.
 `command_run` answers when the step exits, with the last 20,000 characters it wrote; a process the step leaves running
 does not hold the reply. A server that stops mid-step answers at once and leaves the step running: for a step `[project.pending]` names, the reply says to call it again for its outcome, so a step listed there joins its run in flight; for any other the outcome is unknown. The step's `WORKSPACE` is the directory it runs in; it otherwise runs in the session's environment (the service's, less its own variables, with the session as the writer of its board writes, behind the `prefix` argv the checkout's `starpulse.toml` names under `[project]`, if any, which Trantor uses to load its workspace environment), as a child of the service, so the harness's Bash sandbox, permission rules, tool

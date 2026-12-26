@@ -143,13 +143,13 @@ def _seconds(at: datetime | float) -> float:
     return at.timestamp() if isinstance(at, datetime) else at
 
 
-def summary_agent(
+def summary_task(
     summary: Mapping[str, Any],
     workable: bool = False,
     moves: Mapping[str, Any] = {},
     defaults: Mapping[str, Mapping[str, Mapping[str, str]]] = {},
 ) -> dict:
-    """One read-model summary as an agent on the Board machine: what a card draws; its record is the task query's.
+    """One read-model summary as a Task on the Board machine: what a card draws; its record is the task query's.
 
     `entered` is when the Task entered its lane, which a write that keeps the lane leaves, and a workable Task is workable
     since then: the read model keeps no finer date. `updated_at` is its last write of any kind. Its model and effort are
@@ -228,7 +228,7 @@ def done_dot(task: dict) -> dict:
 
 def settled_entry(summary: Mapping[str, Any], defaults: Mapping[str, Mapping[str, Mapping[str, str]]] = {}) -> dict:
     """A finished Done task as the snapshot's `settled` carries it, from the columns `settled_done` reads: the read model
-    keeps only when it last changed, so that is when it settled, and it has no creation date. Its model is `summary_agent`'s."""
+    keeps only when it last changed, so that is when it settled, and it has no creation date. Its model is `summary_task`'s."""
     model, effort = assigned(summary, defaults)
     return {
         "state": summary["state"],
@@ -330,7 +330,7 @@ class ViewMethods:
         pulls = self._pull_links(summaries) if "links" in reads else {}
         detailed = not _DETAILED.isdisjoint(reads)
         tasks = [
-            self._hot_agent(
+            self._hot_task(
                 summary, summary.get("ready", False), pulls.get(summary["id"], ()), "readable" in reads, detailed
             )
             for summary in summaries
@@ -338,7 +338,7 @@ class ViewMethods:
         return [self._active(task) for task in tasks] if "active" in reads else tasks
 
     def _card_field(self, name: str, row: Any, held: bool) -> Any:
-        """A card field SQL leaves to the feed, as `summary_agent`, `_active` and the `Task` resolvers draw it;
+        """A card field SQL leaves to the feed, as `summary_task`, `_active` and the `Task` resolvers draw it;
         `held` says a session works the card's task."""
         if name == "pauseReason":
             return pause_reason(from_json(row.ask)) if row.ask else ""
@@ -356,7 +356,7 @@ class ViewMethods:
                 found[named[uuid]] = pages
         return found
 
-    def _hot_agent(
+    def _hot_task(
         self,
         summary: dict,
         ready: bool,
@@ -366,7 +366,7 @@ class ViewMethods:
     ) -> dict:
         detail = read_model_detail(summary, self._roles.meant("attention"), links) if detailed else _UNDETAILED
         task = (
-            summary_agent(summary, ready, self._read_model_moves(summary), self._default_profiles)
+            summary_task(summary, ready, self._read_model_moves(summary), self._default_profiles)
             | detail
             | {"final_summary": summary["final_summary"], "references": list(summary["references"])}
         )
@@ -386,7 +386,7 @@ class ViewMethods:
         if not found:
             return None, self._read_model.cold_done(done, since, task_id).get(task_id)
         ready = bool(self._read_model.ready(found[0]["state_key"], task_id))
-        task = self._active(self._hot_agent(found[0], ready, self._pull_links(found).get(task_id, ())))
+        task = self._active(self._hot_task(found[0], ready, self._pull_links(found).get(task_id, ())))
         return (done_dot(task) if task["state"] == done else task), None
 
     def cold_done(self) -> dict[str, str]:
