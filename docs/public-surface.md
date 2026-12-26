@@ -17,8 +17,8 @@ internal and can change in any release.
   exports and hooks.
 - `starpulse reload`, which signals `serve`; the config key `reload_port` and the `claude_code` setting `port` load with a
   deprecation warning until release 0.7.0.
-- The `spend` field of `GET /api/v1/tasks/{id}` (`SpendPhase` in the OpenAPI document): the task's tokens by phase with the weighted total and
-  norm flag (see [Connect sources](sources.md#report-each-tasks-spend-by-phase)).
+- The `spend` field of `GET /api/v1/tasks/{id}/record` (`SpendPhaseV1` in the OpenAPI document): the task's tokens by phase with the
+  weighted total and norm flag (see [Connect sources](sources.md#report-each-tasks-spend-by-phase)).
 - Task search by meaning is not a StarPulse surface: the `board_search` tool reads the task search at `task_search_url`, and is not listed without one. The task list's `completedOn >=` filter keeps the tasks completed at or after an instant; the `doneWithinDays` filter is removed, as are `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`, `criteria` and `sessionActivity` from a listed task, each still on `GET /api/v1/tasks/{id}`.
 - The board machine's `mainLine` and `tiers` in the `Machine` record of the OpenAPI document: `tiers` is a list of
   tiers, each a list of state ids, that the Star Map draws left to right, one grid cell per tier with a tier's states
@@ -134,7 +134,7 @@ Release 0.y deleted the top-level facade modules and the `_internal` package; a 
 | `starpulse.claude_code` | `starpulse.runtime.claude_code` |
 | `starpulse._internal.*` | not public; use the context packages above |
 
-Release note: the routes outside `/api/v1` are removed, but `GET /api/openapi` and the two intake routes under `/intake`. A client reads and writes `/api/v1`, a refusal is AIP-193's alone, `WriteInstance.edit` takes the `etag` read in place of a `base`, and a Board file's `views` name `/api/v1` reads and filter them by `filter` fields. `starpulse.cli.agent_wire.put` is removed and `put_keyed` is `send_keyed`, which sends with `post` unless told otherwise.
+Release note: the routes outside `/api/v1` are removed, but `GET /api/openapi`, the two intake routes under `/intake`, `GET /metrics`, `GET /swagger` and the page and file routes ([Page and stream endpoints](endpoints/page.md)). A client reads and writes `/api/v1`, a refusal is AIP-193's alone, `WriteInstance.edit` takes the `etag` read in place of a `base`, and a Board file's `views` name `/api/v1` reads and filter them by `filter` fields. `starpulse.cli.agent_wire.put` is removed and `put_keyed` is `send_keyed`, which sends with `post` unless told otherwise.
 
 Release note: `POST /graphql`, its schema `starpulse/schemas/tasks.graphql` and `starpulse.cli.agent_wire.graphql` are removed. A client reads the REST resources that `GET /api/openapi` lists (`/api/v1/tasks`, `/api/v1/tasks/{id}`, `/api/v1/board`, `/api/v1/jobs`, `/api/v1/scheduler`, `/api/v1/health`) and follows changes by asking the same read with `Accept: text/event-stream`.
 
@@ -264,7 +264,7 @@ is recorded `anonymous`. A write no request makes (an import, a scan, the task a
 `created_by` empty unless it passes one, as a policy's filed task does. A row older than these columns holds neither.
 
 `POST /api/v1/tasks/{id}:start` takes an optional `actor` and calls a board writer's
-`assign` with it only when named. It answers `{task, at}` before the session launches: the task actor launches it outside the request and pins it as the task's holder, so no second write claims the task, and the session's link reaches callers as that dispatch. A launch that fails parks the task with the reason.
+`assign` with it only when named. It answers 202 with the task's `BASIC` view, `etag` included, before the session launches: the task actor launches it outside the request and pins it as the task's holder, so no second write claims the task, and the session's link reaches callers as that dispatch. A launch that fails parks the task with the reason.
 
 The `assignee` filter of `GET /api/v1/tasks` keeps the tasks a session holds under any id the harness knows it by (its
 session id, bridge id or Remote Control URL). `POST /api/v1/tasks/{id}:restart` hands the restart of the session holding

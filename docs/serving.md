@@ -989,7 +989,7 @@ history store's `ui_preferences` table, so they survive a restart and a new brow
 `star-map` or `kanban`), `density` (`comfortable` or `compact`) and `clock` (`24` or `12`). `theme` holds `pack` and
 `background`, the ids of the chosen color pack and background (built in, or one in `imported`), and `imported`, the packs
 (`{id, pack}`) and backgrounds (`{id, name, n}`) an operator imported. A `PATCH` with `{"prefs": {"clock": "12"}}` changes only
-the fields it names, and so does a `theme` in a `PATCH`, with `imported` replaced whole. An unknown value is a 400 and changes nothing.
+the fields it names, and so does a `theme` in a `PATCH`, with `imported` replaced whole. An unknown value is a 422 `INVALID_BODY` and changes nothing.
 The scheduler's status is `GET /api/v1/scheduler`, `{position, status}`; the event stream of `GET /api/v1/scheduler`
 follow it from `position`, one status for each the scheduler publishes, and every `PATCH /api/v1/admin` that changes a
 scheduler setting publishes one. `status` holds:
@@ -1061,8 +1061,9 @@ Every time in it is ISO 8601 text with its offset. `dimensions` is empty with `s
 `{"quietHours": {"start": "HH:MM", "end": "HH:MM", "timezone": "<IANA zone>"}}` or `{"quietHours": null}` sets or clears
 the quiet hours; `{"fullAccounts": true}` or `{"fullAccounts": false}` sets that choice; `{"sessionCap": <whole number above zero>}` or `{"sessionCap": null}` sets or clears the selected
 harness's session cap; `{"cpuLimit": <percent above 0, up to 100>}` or `{"memoryLimit": <percent>}` sets, and `null` clears, that
-admission limit; a body may carry several. It answers the same body as the `GET`, and a body with anything wrong is a 400
-that changes nothing. It answers only the `writers` networks, with 403 elsewhere, and like every write it needs
+admission limit; a body may carry several. It answers the same body as the `GET`, and a body with anything wrong changes
+nothing: one the request model refuses is a 422 (`INVALID_BODY`, or `UNKNOWN_FIELD` for a key the route does not take),
+and one refused after it parses, such as `{}`, is a 400. It answers only the `writers` networks, with 403 elsewhere, and like every write it needs
 `Content-Type: application/json`. A `serve` that runs no scheduler, an adapter-kit server, answers 404.
 
 The sampler reads every 60 seconds. The first sample is a baseline; after it, a dimension going from below its limit
@@ -1082,7 +1083,8 @@ scheduler control.
 The Scheduler card's **Session cap** row sets the selected harness's cap from StarPulse Admin, over `starpulse.toml`.
 `PATCH /api/v1/admin {"sessionCap": 12}` keeps 12 for that harness in the history store (a
 `session_cap_<harness>` column of `scheduler_settings`, one per harness); `{"sessionCap": null}` clears it, and the config's cap applies again.
-Anything but a whole number above zero is a 400 that changes the stored cap not at all. The admission loop reads the
+Anything but a whole number above zero or `null` is a 422 `INVALID_BODY` that changes the stored cap not at all. The
+admission loop reads the
 override on every pass and a save wakes it, so a new cap takes effect with no restart; sessions already running past a
 lowered cap continue and the admission loop starts nothing new until the count falls under it. The cap bounds only
 autopilot admissions: an ad hoc start (`POST /api/v1/tasks/{id}:start`) goes through past it. The override survives a restart. The
@@ -1093,9 +1095,9 @@ sampler's full/free log lines still read the configured limit.
 The Scheduler card's **CPU limit** and **Memory limit** rows set the two host limits from StarPulse Admin, over
 `[scheduler.limits]` in `starpulse.toml`. `PATCH /api/v1/admin {"cpuLimit": 95, "memoryLimit": 70}` keeps both in the
 history store (the `cpu_limit` and `memory_limit` columns of `scheduler_settings`, one percent per dimension); `null` clears one, and the config's limit
-applies again. Anything but a number above 0 and up to 100 is a 400 that changes neither stored limit. The sampler reads
-the limit on every call and a save wakes the loop, so the next admission pass judges cpu and memory against the new limit
-with no restart, and the sampler's full/free lines follow it. The override survives a restart and a reload; the
+applies again. Anything but a number above 0 and up to 100, or `null`, is a 422 `INVALID_BODY` that changes neither
+stored limit. The sampler reads the limit on every call and a save wakes the loop, so the next admission pass judges cpu
+and memory against the new limit with no restart, and the sampler's full/free lines follow it. The override survives a restart and a reload; the
 `review` limit and the other settings have no override.
 
 ### Quiet hours
