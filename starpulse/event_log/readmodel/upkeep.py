@@ -4,7 +4,7 @@ the `latest` bucket and what the retention prune deletes. Their twins are in `wr
 from typing import Any, ClassVar
 
 from pydantic import field_serializer
-from sqlalchemy import Connection, case, delete, exists, func, or_, select
+from sqlalchemy import Connection, case, delete, exists, func, or_, select, update
 
 from starpulse.event_log import changes
 from starpulse.event_log.readmodel import machine_place
@@ -60,8 +60,12 @@ class Prune(Write):
         chosen = select(tasks.c.uuid.label("uuid")).where(gone, entered).limit(PRUNE_BATCH)
         uuids = db.execute(chosen).scalars().all()
         paths = db.execute(select(documents.c.path).where(documents.c.task_id.in_(uuids))).scalars().all()
+        newest = db.execute(select(func.max(tasks.c.seq))).scalar()
         db.execute(delete(tasks).where(tasks.c.uuid.in_(uuids)))
         if uuids:
+            # A follower's cursor is the newest sequence, so a row keeps it and the next write lands above.
+            last = select(tasks.c.uuid).order_by(tasks.c.seq.desc()).limit(1).scalar_subquery()
+            db.execute(update(tasks).where(tasks.c.uuid == last, tasks.c.seq < newest).values(seq=newest))
             changes.raise_change(db, STREAM, {"tasks": list(uuids)})
         pulls, keys, specs = 0, [], []
         if len(uuids) < PRUNE_BATCH:

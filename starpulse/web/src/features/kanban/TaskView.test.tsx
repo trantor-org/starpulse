@@ -448,6 +448,35 @@ describe("the task view's right rail", () => {
       expect(open).not.toHaveBeenCalled();
     });
 
+    it("is not on the board once a later lookup answers, after one that failed", async () => {
+      let answered = false;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          if (!answered) throw new TypeError("network");
+          return Response.json({ nextPageToken: "", tasks: [] });
+        }),
+      );
+      const host = document.body.appendChild(document.createElement("div"));
+      const root = createRoot(host);
+      const show = async (reading: boolean) => {
+        await act(async () => {
+          root.render(<TaskView {...props({ task: { ...task, dependencies: ["TASK-404"] }, reading })} />);
+          await new Promise((done) => setTimeout(done));
+        });
+        return host.querySelector(".dep")?.textContent;
+      };
+
+      expect(await show(false)).toContain("could not be read");
+      answered = true;
+      await show(true);
+      expect(await show(false)).toContain("not on the board");
+
+      act(() => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    });
+
     it("draws the title and lane the open task's record carries, reading nothing", async () => {
       const read = vi.fn();
       vi.stubGlobal("fetch", read);

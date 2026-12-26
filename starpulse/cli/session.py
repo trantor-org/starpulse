@@ -145,6 +145,7 @@ def hook(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
             event = "opened"
             if not inbox.post_own(environ, argv[0]):
                 print(f"session {session} was not handed its line: {argv[0]}", file=sys.stderr)
+                return 0
         case _:
             return 0
     at = datetime.now(UTC)
