@@ -1,10 +1,10 @@
-"""Whether `serve` can serve the board, as `GET /api/health` and `starpulse rehearse` read it.
+"""Whether `serve` can serve the board, as `GET /api/health` reads it.
 
 A server is ready when the event log opened at the schema head or past it (a store a newer release's migrate moved
 ahead stays ready: migrations only add, so the release being replaced still reads it), the Board is assembled, the Board context (the writer of
 the Start Criteria dating) has started and every other supervised context has started. Each context records its start
 in the `ready.<boot>` map of the `state` bucket (`kept`), under the boot token `serve` handed it (`hold.BOOT_ENV`), so a stamp an earlier `serve` left in
-the store, or one a rehearsal copied from the live store, never counts, and another `serve` on the same store never
+the store, or one copied from another store, never counts, and another `serve` on the same store never
 replaces this one's. A `serve` that re-executes and adopts a
 child the old image started keeps that child's token; it drops that boot's stamps (`forget_starts`) unless it adopts
 the `contexts` child, whose stamps stay true. A re-exec hands over every child, replaced ones included, so it drops none

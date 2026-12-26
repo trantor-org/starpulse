@@ -25,14 +25,18 @@ class GitHubState:
     def __init__(self, pulls: PullStore | None = None) -> None:
         self._pulls = pulls
 
+    def _kept(self, repo: str, number: int) -> Record:
+        """The stored record with its `detail`, empty with none."""
+        kept = self._pulls.find(repo=repo, number=number, detailed=True) if self._pulls else []
+        return kept[0] if kept else {}
+
     def head_pushed_at(self, record: Record, time_of: Callable[[str], float | None]) -> float:
         """The time of the head's `PUSHED`. A head none reports (GitHub's opening of a pull request no task links yet, a
         bot's push, one a read found) takes the later of `headAt` and the pull request's `createdAt` in `pulls`."""
         repo, number = record["repo"], record["number"]
         if at := time_of(event_id(Fact("PUSHED", repo, number, record["verdict"]["head"]))):
             return at
-        kept = self._pulls.find(repo=repo, number=number, detailed=True) if self._pulls else []
-        detail = (kept[0]["detail"] if kept else None) or {}
+        detail = self._kept(repo, number).get("detail") or {}
         opened = (detail.get("ci") or {}).get("createdAt")
         return max(detail.get("headAt") or 0.0, epoch_of(opened) if opened else 0.0)
 
@@ -67,6 +71,14 @@ class GitHubState:
             {"detail": detail | {"mergeableAt": list(version)}} if detail else {}
         )  # a bare record gains no partial detail
         return record | {"mergeable": answer} | judged
+
+    def changed_paths(self, record: Record) -> list[str] | None:
+        kept = self._kept(record["repo"], record["number"])
+        detail, head = kept.get("detail") or {}, record["verdict"]["head"]
+        files = detail.get("files")
+        if files is None or detail.get("filesAt") != [head, kept.get("baseRefName")]:
+            return None
+        return [*files, *detail.get("renamedFrom", ())]
 
     def moved_head(self, record: Record, head: str, at: float) -> Record:
         """No `PUSHED` follows a head found this way, so a record's verdict moves to it here, with nothing judged."""

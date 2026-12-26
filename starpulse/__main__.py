@@ -4,8 +4,7 @@
 `init` scaffolds a first install (`starpulse.cli.init`), `event emit` publishes one CloudEvent to the JetStream ingest (`starpulse.cli.event`), `prune` runs one pass of the retention prune
 (`starpulse.runtime.prune`), `migrate` brings the store to its
 schema (`starpulse.runtime.store_migrate`), `revisions` prints the migration chain the release ships as JSON
-(`starpulse.runtime.store_revisions`), `rehearse` starts `serve` on a copy of a store and waits for `/api/health`
-(`starpulse.runtime.rehearse`), `import-history` adds a
+(`starpulse.runtime.store_revisions`), `import-history` adds a
 board's earlier lane changes to the store (`starpulse.runtime.history_import`), `openapi` prints the API description
 (`starpulse.views.adapters.inbound.fastapi_document`), `tables` prints the table description
 (`starpulse.event_log.schema_document`), `restart-needed` says whether a config change needs `serve` restarted
@@ -15,7 +14,6 @@ prints JSON (`starpulse.cli.agent_cli`); `starpulse help --agent` lists them, an
 """
 
 import importlib
-import os
 import sys
 from collections.abc import Callable
 
@@ -42,7 +40,6 @@ COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
     "migrate": _lazy("starpulse.runtime.store_migrate"),
     "prune": _lazy("starpulse.runtime.prune"),
     "revisions": _lazy("starpulse.runtime.store_revisions"),
-    "rehearse": _lazy("starpulse.runtime.rehearse"),
     "import-history": _lazy("starpulse.runtime.history_import"),
     "doc-index": _lazy("starpulse.runtime.doc_index"),
     "refold-runs": _lazy("starpulse.runtime.refold_runs"),
@@ -62,8 +59,6 @@ def main(argv: list[str] | None = None) -> int | None:
     if argv and argv[0] in COMMANDS:
         if argv[0] in ("api", "worker"):
             hold.watch_supervisor()
-        elif argv[0] == "serve" and hold.STACKS_ENV in os.environ:
-            hold.log_stacks_after(float(os.environ.pop(hold.STACKS_ENV)))
         return COMMANDS[argv[0]](argv[1:])
 
     return agent_cli.main(argv)

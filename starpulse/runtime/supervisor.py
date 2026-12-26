@@ -35,7 +35,7 @@ from starpulse.event_log.process_exit import ExitWatch
 from starpulse.runs.model import opt_in
 from starpulse.runtime import launch
 from starpulse.runtime.closure import ReloadError
-from starpulse.runtime.config import Config, MemoryLimit, rehearsing, runs_adapter
+from starpulse.runtime.config import Config, MemoryLimit, runs_adapter
 from starpulse.runtime.control import Control
 from starpulse.runtime.hold import (
     ADOPT_ENV,
@@ -78,12 +78,11 @@ def adapter_contexts(config: Config) -> list[str]:
 def worker_commands(config_path: Path | None) -> dict[str, list[str]]:
     """The command of each child `serve` supervises (`WORKER_CONTEXTS`): the writer, the Page API, the one `contexts` process,
     which runs the contexts the config names (`starpulse.runtime.contexts.contexts_of`), the `pulls` process, which runs
-    the Pulls context and its task actor alone so no other context's threads share its GIL. A rehearsal has no `pulls`."""
+    the Pulls context and its task actor alone so no other context's threads share its GIL."""
     tail = ["--config", str(config_path)] if config_path else []
     return {
         context: [launch.interpreter(), "-m", "starpulse", *([] if context == "api" else ["worker"]), context, *tail]
         for context in WORKER_CONTEXTS
-        if not (context == "pulls" and rehearsing())  # a rehearsal's task actor would move tasks of the live board
     }
 
 

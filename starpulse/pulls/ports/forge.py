@@ -46,8 +46,9 @@ class Forge(Protocol):
         """Close the pull request, after `comment` when there is one."""
         ...
 
-    def merge_pull_request(self, repo: str, number: int) -> None:
-        """Squash-merge the pull request now; the forge refuses it while branch protection is unmet."""
+    def merge_pull_request(self, repo: str, number: int, head: str) -> None:
+        """Squash-merge the pull request now; the forge refuses it while branch protection is unmet, or once its head is
+        no longer `head`, when one is named."""
         ...
 
 
@@ -125,6 +126,11 @@ class ForgeState(Protocol):
 
     def store_answer(self, record: Record, version: Version, answer: str) -> Record | None:
         """`record` to save with `answer` read for `version`, None when it moved since or holds it already."""
+        ...
+
+    def changed_paths(self, record: Record) -> list[str] | None:
+        """The paths the record's head changes against its base, a rename's old path among them; None when the forge's
+        listing is unread, cut short or of another head or base."""
         ...
 
     def moved_head(self, record: Record, head: str, at: float) -> Record:

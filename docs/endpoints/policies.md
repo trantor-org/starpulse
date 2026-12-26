@@ -16,7 +16,11 @@ PUT /api/policies/{name}
                    It governs at once, with no `base` and no guard: every running board and task actor judges by its rules
                    and checks its watches with no reload. Every version is kept by its hash.
                    A binding is `{name, hook, condition?, action}`, whose hook points, condition operators
-                   and action kinds `GET /api/openapi` lists. A `post_event` that moves a task out of Review tells its
+                   and action kinds `GET /api/openapi` lists. The op `all_match` holds when the field is a
+                   non-empty list whose every item its regular expression `value` finds. A `pull_request` subject's
+                   `paths` are the changed paths of its current head against its base, a rename's old path included, unset while the
+                   listing is unread or cut short. A `merge_pull_requests` action merges only the pull requests that
+                   each meet the binding's `pull_request` clauses, pinned to the head judged. A `post_event` that moves a task out of Review tells its
                    holder, unless it says `wake_holder: false`, which tells no session of the move.
                    `add_criterion` adds an unchecked acceptance criterion, `{text, proof?, machine?, event?}`:
                    `text` is one line, and `proof` is `word` (the default), `sign-off`, or `event` with a `machine` and

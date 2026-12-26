@@ -14,7 +14,6 @@ carry the same workflow name.
 """
 
 import importlib
-import json
 import logging
 import math
 import os
@@ -53,7 +52,6 @@ from starpulse.runtime.config_model import (
     RunsInstanceFile,
     memory_limit,
 )
-from starpulse.runtime.hold import REHEARSE_ENV
 from starpulse.runtime.nats_server import Bridge
 from starpulse.scheduler.model.config import Scheduler, SchedulerError, parse_scheduler
 from starpulse.sessions.harness import ADAPTERS, configured
@@ -255,7 +253,7 @@ class Config:
     session: SessionLimits = field(default_factory=SessionLimits)
     """The times and counts the task actor holds a session to (`[session]`)."""
     bridge: Bridge = field(default_factory=Bridge)
-    """The NATS server `serve` supervises as its `nats` child (`[bridge]`), which it requires; a rehearsal starts its own on a scratch port and store."""
+    """The NATS server `serve` supervises as its `nats` child (`[bridge]`), which it requires."""
 
     @property
     def timezone(self) -> str:
@@ -366,9 +364,9 @@ def _github(raw: object) -> GitHub | None:
 
 
 def _adapters(file: ConfigFile, path: Path | None) -> dict[str, dict[str, Any]]:
-    """The enabled adapters' stored settings, by name: the Admin API's rows in the store the config names. A rehearsal
-    runs none, nor does a config with `start_stored_adapters` false."""
-    if os.environ.get(REHEARSE_ENV) or not file.start_stored_adapters:
+    """The enabled adapters' stored settings, by name: the Admin API's rows in the store the config names. A config with
+    `start_stored_adapters` false runs none."""
+    if not file.start_stored_adapters:
         return {}
     return enabled_adapters(database_url(file.database_url, path.parent if path else Path.cwd()))
 
@@ -522,48 +520,6 @@ def _without_deprecated(raw: dict[str, Any]) -> dict[str, Any]:
     return kept
 
 
-#: The keys that reach a service beyond the store or answer on a network address: a rehearsal drops each.
-_OUTBOUND = (
-    "tls_cert",
-    "tls_key",
-    "session_start_url",
-    "faro_url",
-    "task_search_url",
-    "github_token_env",
-    "webhook_producer",
-    "webhook_token_env",
-    "producers",
-)
-
-
-def rehearsing() -> bool:
-    """Whether this process is a rehearsal's."""
-    return REHEARSE_ENV in os.environ
-
-
-def rehearsal(raw: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
-    """`raw` as a rehearsal loads it: the copy of the store in `spec`, its NATS server on `spec`'s port and store
-    directory (never the live ones), and TLS, telemetry, adapters, producers, pull requests and every outbound call off,
-    with no `mcp-listen` child, whose port is the live one's.
-    `repos` and `runs` stay: Board
-    assembly checks the writers and the release against them; `contexts_of` starts no context that reads them out."""
-    kept = {key: value for key, value in raw.items() if key not in _OUTBOUND}
-    return {
-        **kept,
-        "pull_requests": False,
-        "bridge": {
-            **{
-                key: value
-                for key, value in raw.get("bridge", {}).items()
-                if key not in ("mcp_listen_port", "github_listen_port", "contexts_metrics_port")
-            },
-            "port": spec["nats_port"],
-            "store_dir": spec["nats_dir"],
-        },
-        "database_url": spec["database_url"],
-    }
-
-
 def _distinct_listeners(config: Config) -> None:
     """Refuse a config in which two of `serve`'s listeners resolve to one host:port, defaults included; `0.0.0.0` is
     every host."""
@@ -583,7 +539,7 @@ def _distinct_listeners(config: Config) -> None:
 
 
 def load(path: Path | None, *, adapters: bool = True) -> Config:
-    """The config in `path`, or the defaults when there is none; under `REHEARSE_ENV` as `rehearsal` reshapes it.
+    """The config in `path`, or the defaults when there is none.
 
     The `github` and `claude_code` adapters come from the enabled rows of the store `database_url` names; a caller that
     reads none of them passes `adapters=False` and never opens the store."""
@@ -595,8 +551,6 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
                 f"PUT /api/admin/adapters/{table}, or `starpulse init --adapter`; delete the table",
                 [table],
             )
-    if spec := os.environ.get(REHEARSE_ENV):
-        raw = rehearsal(raw, json.loads(spec))
     if "views" in raw:
         raise ConfigError("[[views]] removed: declare Views under `views:` in the Board file (board.yaml)", ["views"])
     if "triggers" in raw:

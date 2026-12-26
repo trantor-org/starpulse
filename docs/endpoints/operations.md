@@ -15,7 +15,7 @@ GET /api/openapi   The OpenAPI 3.1 document FastAPI generates from the routes it
 GET /swagger       Swagger UI drawing that document (loads a pinned release from jsDelivr)
 GET /api/health     {ready, components}: 200 when the event log opened at the schema head (one a deploy's migrate moved ahead since still counts), the Board is assembled and every
                    context this `serve` supervises has started, else 503 naming each component (`store`, `board`, `writer`,
-                   `contexts`) that is not, each {ready, detail}; reads no task and writes nothing. `starpulse doctor` and
-                   `starpulse rehearse` read it. With `Accept: text/event-stream`: `next` events holding
+                   `contexts`) that is not, each {ready, detail}; reads no task and writes nothing. `starpulse doctor` reads
+                   it. With `Accept: text/event-stream`: `next` events holding
                    `{components: [{name, ready, detail}], build, restarting, at}`, as the health stream sends them
 ```

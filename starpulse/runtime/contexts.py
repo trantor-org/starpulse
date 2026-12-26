@@ -28,7 +28,7 @@ from starpulse.event_log import child_cpu, series, served_tools
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.wake import StopEvent
-from starpulse.runtime.config import Config, rehearsing
+from starpulse.runtime.config import Config
 from starpulse.runtime.hold import BOOT_ENV
 from starpulse.runtime.readiness import stamp
 lazy from starpulse.runtime import board_figures
@@ -67,18 +67,12 @@ BACKGROUND_CONTEXTS = (
     "board",
 )
 
-#: The contexts a rehearsal runs: the rest poll a service, start a session or a run, run a declared command, listen on a port or need more than the board's own streams.
-REHEARSED_CONTEXTS = ("board",)
-
 
 def contexts_of(config: Config) -> list[str]:
     """The contexts this process runs for `config`: `BACKGROUND_CONTEXTS`, Search only with an `embeddings_url`, then the
-    run Adapters its `[[runs]]` instances name, then the bridge and, with the `claude_code` adapter enabled, the fold of its exports;
-    `REHEARSED_CONTEXTS` alone under a rehearsal."""
+    run Adapters its `[[runs]]` instances name, then the bridge and, with the `claude_code` adapter enabled, the fold of its exports."""
     from starpulse.runtime.supervisor import adapter_contexts
 
-    if rehearsing():
-        return list(REHEARSED_CONTEXTS)
     kept = list(BACKGROUND_CONTEXTS)
     folds = ["claude-code"] if config.claude_code else []
     return [*kept, *adapter_contexts(config), "bridge", *folds]

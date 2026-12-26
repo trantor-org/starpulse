@@ -8,10 +8,8 @@ import gc
 import os
 import signal
 import subprocess
-import sys
 import threading
 import time
-import traceback
 import uuid
 from collections.abc import Callable, Mapping, MutableMapping
 
@@ -19,13 +17,6 @@ from starpulse.event_log.wake import StopEvent
 
 #: Set in a supervised child's environment: its stdin is a pipe from `serve`.
 SUPERVISED_ENV = "STARPULSE_SUPERVISED"
-
-#: Set to `{"database_url", "nats_port", "nats_dir"}` as JSON by `starpulse rehearse`: every process it starts then loads the config
-#: as `config.rehearsal` reshapes it.
-REHEARSE_ENV = "STARPULSE_REHEARSE"
-
-#: Set by `starpulse rehearse` on the `serve` it starts: the seconds after which `log_stacks_after` prints.
-STACKS_ENV = "STARPULSE_REHEARSE_STACKS"
 
 #: Freed pages stay resident on the free-threaded build until mimalloc's purge delay lapses; `0` returns them at once.
 PURGE_DELAY_ENV = "MIMALLOC_PURGE_DELAY"
@@ -208,27 +199,6 @@ def go_event(environ: MutableMapping[str, str]) -> threading.Event | None:
 
     threading.Thread(target=wait, name="standby-go", daemon=True).start()
     return go
-
-
-def log_stacks_after(seconds: float) -> None:
-    """Print one line naming where each thread is once `seconds` pass: a server that never answers logs nothing after
-    `migrate`, so the rehearsal's log tail names no cause without it."""
-
-    def stacks() -> None:
-        where = [
-            " < ".join(
-                f"{os.path.basename(f.filename)}:{f.lineno} {f.name}"
-                for f in reversed(traceback.extract_stack(frame)[-4:])
-            )
-            for ident, frame in sys._current_frames().items()
-            if ident != threading.get_ident()
-        ]
-        print("serve still not ready, thread stacks: " + " | ".join(where)[:500], file=sys.stderr, flush=True)
-
-    timer = threading.Timer(seconds, stacks)
-    timer.name = "rehearse-stacks"
-    timer.daemon = True
-    timer.start()
 
 
 def watch_supervisor() -> None:

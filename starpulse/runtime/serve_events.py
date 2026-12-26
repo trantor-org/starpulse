@@ -5,7 +5,7 @@ it starts inherit; a re-exec that adopts the reload's children keeps it. The Pag
 `starpulse.<board>.serve.ready` (`{restarted, ready}`) once its readiness report (`runtime.readiness`) first holds, and
 `serve` publishes `starpulse.<board>.serve.crashed` (`{restarted, at, worker, code}`) when a worker exits non-zero soon
 after it started. Both go straight to the bridge's NATS server, whose board stream keeps them, so a deploy that subscribes
-late still reads them, and neither needs the bridge context running. A rehearsal publishes neither: its server is not live.
+late still reads them, and neither needs the bridge context running.
 `starpulse wait-ready` is the wait as a command.
 """
 
@@ -26,7 +26,6 @@ from nats.errors import Error as NatsError
 from nats.js.api import ConsumerConfig, DeliverPolicy
 
 from starpulse.bridge.incident_publish import MSG_ID
-from starpulse.runtime.config import rehearsing
 from starpulse.runtime.config_file import bridge_settings, discover
 from starpulse.runtime.hold import RESTARTED_ENV
 
@@ -113,8 +112,8 @@ def announce_ready(
     stop: threading.Event,
     environ: Mapping[str, str] = os.environ,
 ) -> threading.Thread | None:
-    """Start the thread that publishes this Page API's `ready`; none in a rehearsal or a server `serve` did not start."""
-    if (restart := environ.get(RESTARTED_ENV)) is None or rehearsing():
+    """Start the thread that publishes this Page API's `ready`; none in a server `serve` did not start."""
+    if (restart := environ.get(RESTARTED_ENV)) is None:
         return None
     thread = threading.Thread(
         target=watch_ready,
@@ -135,7 +134,7 @@ def announce_crash(
     clock: Callable[[], float] = time.time,
 ) -> None:
     """Publish that `worker` exited with `code` soon after this start, on a thread of its own so the caller never waits."""
-    if (restart := environ.get(RESTARTED_ENV)) is None or rehearsing():
+    if (restart := environ.get(RESTARTED_ENV)) is None:
         return
     body = {"restarted": float(restart), "at": clock(), "worker": worker, "code": code, "unit": environ.get(UNIT_ENV)}
     threading.Thread(

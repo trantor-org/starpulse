@@ -31,6 +31,7 @@ from starpulse.github.adapters.inbound.redeliver import RedeliverOnArrival, app_
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
+from starpulse.github.adapters.outbound.local_merges import LocalMerges
 from starpulse.github.adapters.outbound.pull_reads import KeptReader, PullReads, kept_required
 from starpulse.github.adapters.outbound.pull_store import last_standing
 from starpulse.github.adapters.outbound.rest import Client, Reply, connect, connect_client
@@ -261,6 +262,7 @@ def _github(
                 connect_client(lambda: os.environ.get(env or ""), app_jwt, caller="pull_deliveries"), stop.is_set
             ),
             cursors,
+            LocalMerges(settings.clones),
         )
         if env
         else None

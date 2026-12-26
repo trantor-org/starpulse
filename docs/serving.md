@@ -120,8 +120,7 @@ With `[bridge] mcp_listen_port` set, `serve` also supervises an `mcp-listen` chi
 
 `GET /api/health` is the api child's readiness: each context stamps its start in the `ready:<boot>` worker state of the
 boot token `serve` handed it (`STARPULSE_BOOT`), so a stamp left by an earlier boot, or copied with a store, never counts,
-and a second `serve` on the same store never replaces the live boot's stamps. `starpulse rehearse` reads it (see the CLI
-document).
+and a second `serve` on the same store never replaces the live boot's stamps.
 
 A start publishes when that readiness first holds, so a deploy waits on an event instead of polling. `serve` notes the
 wall-clock time of its start, or of the `starpulse reload` that replaced its children, in `STARPULSE_RESTARTED`, which a
@@ -131,8 +130,7 @@ counts only the contexts this restart started (each stamp holds `STARPULSE_RESTA
 `/api/health` stays ready on the replaced contexts' stamps while the event waits for the replacements. And
 `serve` publishes `starpulse.<board>.serve.crashed` (`{restarted, at, worker, code}`) when a worker exits non-zero soon
 after it started. Both go straight to the bridge's NATS server, so the board stream keeps them without the bridge
-context, and a publish the NATS child is not yet up for is tried once a second for a minute. A rehearsal publishes
-neither. Each also carries `unit`, the systemd invocation `serve` runs under (`INVOCATION_ID`), so
+context, and a publish the NATS child is not yet up for is tried once a second for a minute. Each also carries `unit`, the systemd invocation `serve` runs under (`INVOCATION_ID`), so
 `starpulse.runtime.serve_events.await_event`, which reads the first of a start at or after a given time, kept or still to
 come, can take only the live unit's events and pass over another `serve` publishing on the same server and board.
 

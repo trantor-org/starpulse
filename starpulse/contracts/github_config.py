@@ -18,9 +18,11 @@ They are the `settings` of its `adapter_config` row (`PUT /api/admin/adapters/gi
 - `head_checks`: checks required of a pull request by its head branch, beside what its base's rules require (default
   none). Each is `{repository, branch, check}`: an `owner/name`, a glob of the head branch and the check's name. Until
   the check passes, the head's verdict is not `passed`.
+- `clones`: `owner/name` to the absolute path of a local clone whose `origin` is that repository (default none). A push
+  to a base of such a repository judges its open pull requests' conflicts with `git` there instead of asking GitHub.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from typing import Any
 
@@ -45,6 +47,7 @@ class GitHub:
     reconcile_token_env: str | None = None
     external_consumers: tuple[str, ...] = ()
     head_checks: tuple[HeadCheck, ...] = ()
+    clones: dict[str, str] = field(default_factory=dict)
 
     def required_of_head(self, repository: str, head_ref: str) -> frozenset[str]:
         """The `head_checks` of `repository` whose glob matches the branch `head_ref`."""
@@ -72,4 +75,5 @@ def github_of(raw: Any) -> GitHub:
         reconcile_token_env=raw.get("reconcile_token_env"),
         external_consumers=tuple(raw.get("external_consumers", ())),
         head_checks=tuple(HeadCheck(**entry) for entry in raw.get("head_checks", ())),
+        clones=dict(raw.get("clones", {})),
     )
