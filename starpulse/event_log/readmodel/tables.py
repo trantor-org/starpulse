@@ -94,7 +94,7 @@ tasks = Table(
     #: The closed time the Task spent in each state, by state key: `{seconds, stays}`, a stay's length added when the Task
     #: leaves the state; the stay it holds is not one yet.
     Column("state_times", JSON, nullable=False, server_default="{}"),
-    #: When the Task reached a done state, kept once it is archived from there; null while it is in none.
+    #: When the Task reached an end state other than the archive, kept once it is archived from Done; else null.
     Column("completed_on", UtcDateTime, nullable=True),
     #: The session each claim pinned to the Task, once, at its first pin, oldest first: `[{session, pinned_at}]`.
     Column("pins", JSON, nullable=False, server_default="[]"),

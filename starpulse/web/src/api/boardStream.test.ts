@@ -1809,6 +1809,37 @@ describe("openStream", () => {
       stream.close();
     });
 
+    it.each(["star-map", "kanban"] as const)(
+      "holds the %s's first draw through a drop ahead of the whole read, not a reading server's partial one",
+      async (view) => {
+        const s = server();
+        const links: string[] = [],
+          skies: Snapshot[] = [];
+        let fail: ((why: Error) => void) | undefined;
+        const stream = openStream(
+          { snapshot: (sky) => void skies.push(sky), live: () => {}, link: (l) => void links.push(l) },
+          (url, init) =>
+            !fail && url.startsWith("/api/v1/machines/-/rows")
+              ? new Promise<Response>((_, no) => (fail = no))
+              : s.post(url, init),
+          undefined,
+          view,
+        );
+        await settle();
+        s.push("health", health());
+        await settle();
+        const drawn = skies.length;
+        fail!(new Error("dropped"));
+        await settle();
+
+        s.push("health", health({}, false));
+        await vi.advanceTimersByTimeAsync(GRACE_MS);
+
+        expect([drawn, skies.length, links]).toEqual([1, 1, ["live", "stale"]]);
+        stream.close();
+      },
+    );
+
     it("backs off while the server stays away, says offline once it has been gone for LOST_MS, and reconnects when it returns", async () => {
       const links: string[] = [];
       const { s, stream } = await open(READ, { link: (l) => void links.push(l) });

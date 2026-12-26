@@ -52,7 +52,9 @@ class TaskFields(_Api):
     startCriteria: list[JsonValue]
     pauseReason: str
     stateTime: StateTime = Field(..., description="The closed stays in the lane the Task is in now.")
-    completeTime: AwareDatetime | None = Field(..., description="When the Task reached a done lane, null for none.")
+    completeTime: AwareDatetime | None = Field(
+        ..., description="When the Task reached an end lane; null for none, and once archived from any lane but Done."
+    )
     archiveTime: AwareDatetime | None = Field(..., description="When the Task was archived, null for none.")
 
 
