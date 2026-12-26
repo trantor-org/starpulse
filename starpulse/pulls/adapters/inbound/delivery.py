@@ -4,8 +4,9 @@ The Pulls worker (`starpulse worker pulls`) is the one writer of the pull store;
 keeps the store read-only. What the worker projects, and what `serve` must say back to it, cross JetStream key-value
 buckets (the ADR StarPulse Keeps Pull and Run State in JetStream Key-Value Buckets):
 
-- the worker keeps its latest projection in the `state` bucket, a key per task and one for the answers; `serve` and the
-  Board writer watch it and apply each change to their feed (`Projected`), so snapshots keep drawing pull request state;
+- the worker keeps its latest projection in the `state` bucket, a key per task and one for the answers; the Board writer
+  watches it and applies each change to its feed (`Projected`), so snapshots keep drawing pull request state. `serve`
+  follows none of it: it reads a task's pull requests from the task's row;
 - the worker puts the key of each save in the `saved` bucket (`announce_saves`); `serve` holds records in memory and
   takes those from the database again as each key arrives (`refresh_on_save`), so a pull request read follows a save by
   the push latency of the server;
@@ -66,7 +67,7 @@ class Publisher:
 
 
 class Projected:
-    """Applies the worker's kept projection to the serving feed."""
+    """Applies the worker's kept projection to a feed."""
 
     def __init__(self, bucket: Bucket, feed: Any) -> None:
         self._bucket = bucket
