@@ -10,13 +10,12 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, guards_of, moves_of
 from starpulse.board.adapters.holder_idle import dispatcher, follow_holder_idle, started
-from starpulse.board.adapters.task_links import TaskLinks, cite_by_ref, hold_by_link
+from starpulse.board.adapters.task_links import TaskLinks, cite_by_ref
 from starpulse.board.adapters.until_events import follow_until_events
 from starpulse.bridge.account_room import account_room
 from starpulse.bridge.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects import headers_for, payload, subject_for
 from starpulse.contracts.adapters import StartFailedError
-from starpulse.contracts.harness import session_ref
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import link_events, session_end_requests, session_tasks, start_intents, usage_limits
 from starpulse.event_log.bucket import Bucket
@@ -453,11 +452,6 @@ def start_delivery(
             config.board_repo,
             latest=lambda subject, since: last_event_is(log.engine, subject, since),
             started=lambda task: started(log.engine, task),
-            hold=lambda task, session: hold_by_link(
-                TaskLinks(log.engine),
-                ReadModel(log.engine),
-                lambda holder: session_ref(harness.name, harness.local_id(holder)),
-            )(task, session),
             cite=cite_by_ref(TaskLinks(log.engine), feed.relinked),
             answer_link=lambda ask: answer_link(
                 ask,

@@ -458,7 +458,7 @@ class IncidentRequest(_Writer):
     requestId: RequestId = None
 
 
-#: The roles a session asks for; `holds` is written only by the task actor when it makes a session holder.
+#: The roles a session asks for.
 LinkRole = Literal["delivers", "cites"]
 
 

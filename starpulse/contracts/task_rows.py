@@ -60,7 +60,7 @@ class CriterionRow(_Row):
 
 
 class LinkRow(_Row):
-    """`task_links`: a pull request a task delivers, cites or is held through."""
+    """`task_links`: a pull request or other ref a task delivers or cites."""
 
     id: str
     task_id: str
