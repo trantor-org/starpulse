@@ -48,6 +48,7 @@ class MachineRow(_Row):
     id: str
     name: str
     last_version_id: str | None
+    archive_reason: str | None
     created_by: str
     updated_by: str
 
@@ -102,6 +103,7 @@ class PolicyRow(_Row):
     id: str
     name: str
     hash: str | None
+    archive_reason: str | None
     created_by: str
     updated_by: str
 

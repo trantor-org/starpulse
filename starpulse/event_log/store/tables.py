@@ -2,7 +2,7 @@
 
 from typing import get_args
 
-from sqlalchemy import JSON, Column, ForeignKey, MetaData, String, Table, UniqueConstraint
+from sqlalchemy import JSON, Column, ForeignKey, MetaData, String, Table, Text, UniqueConstraint
 
 from starpulse.contracts.store_values import PolicyEnd
 from starpulse.event_log.tables import (
@@ -38,6 +38,7 @@ policies = Table(
     uuid_id(),
     Column("name", String, nullable=False, unique=True),
     Column("hash", String),
+    Column("archive_reason", Text),
     *owners(),
 )
 

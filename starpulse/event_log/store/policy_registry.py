@@ -44,6 +44,8 @@ class PolicyVersion(NamedTuple):
     id: str
     version: str
     document: Mapping[str, Any]
+    #: Why the policy was archived; None for a governing one and an archive that gave no reason.
+    archive_reason: str | None = None
 
 
 GOVERNING = select(policies.c.id, policies.c.name, policies.c.hash, policy_versions.c.document).join(
@@ -104,13 +106,21 @@ class PolicyRegistry:
     def retired(self) -> list[PolicyVersion]:
         """The last version written of every archived policy, by name."""
         query = (
-            select(policies.c.id, policies.c.name, policy_versions.c.hash, policy_versions.c.document)
+            select(
+                policies.c.id,
+                policies.c.name,
+                policies.c.archive_reason,
+                policy_versions.c.hash,
+                policy_versions.c.document,
+            )
             .join(policy_versions, policy_versions.c.policy_id == policies.c.id)
             .where(policies.c.hash.is_(None))
             .order_by(policies.c.name, policy_versions.c.id)  # ids are UUIDv7s, so the last write comes last
         )
         with self._engine.connect() as db:
-            found = {row.name: PolicyVersion(row.id, row.hash, row.document) for row in db.execute(query)}
+            found = {
+                row.name: PolicyVersion(row.id, row.hash, row.document, row.archive_reason) for row in db.execute(query)
+            }
         return list(found.values())
 
     def find(self, ref: str) -> tuple[PolicyVersion, bool] | None:
@@ -148,11 +158,11 @@ class PolicyRegistry:
         with self._engine.connect() as db:
             return db.execute(query).scalar()
 
-    def retire(self, name: str) -> bool:
-        """Leave the policy `name` with no governing version, keeping every write; False when it had none."""
+    def retire(self, name: str, reason: str | None = None) -> bool:
+        """Leave the policy `name` with no governing version, keeping every write and `reason`; False when it had none."""
         from starpulse.event_log.writer.writes import RetirePolicy  # noqa: PLC0415 -- loading a board loads no pydantic
 
-        return self._saved(RetirePolicy(policy=name, by=writer()), _starpulse_board.retire_policy)
+        return self._saved(RetirePolicy(policy=name, by=writer(), reason=reason), _starpulse_board.retire_policy)
 
 
 def revision(engine: Engine) -> tuple[Any, ...]:

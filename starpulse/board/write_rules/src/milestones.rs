@@ -55,6 +55,8 @@ struct Changes {
     retro: Option<String>,
     adrs: Option<Vec<String>>,
     archived: Option<bool>,
+    /// Why, beside `archived`: a restore keeps none.
+    archive_reason: Option<String>,
 }
 
 /// The key past every stored milestone's: `m-N`, its number one past the highest, archived ones counted.
@@ -161,6 +163,8 @@ impl UpdateMilestone {
                 Sql::Null
             };
             columns.push(("archived_on", since));
+            let reason = changes.archive_reason.clone().filter(|_| archived);
+            columns.push(("archive_reason", reason.map_or(Sql::Null, Sql::Text)));
         }
         columns.push(("version", Sql::Integer(self.version + 1)));
         columns.push(("at", Sql::Text(at.clone())));

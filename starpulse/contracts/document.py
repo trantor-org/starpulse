@@ -30,6 +30,7 @@ class Document(BaseModel):
     task_id: str | None = None
     milestone_id: str | None = None
     archived_on: datetime | None = None
+    archive_reason: str | None = None
     created_by: str = ""
     updated_by: str = ""
 

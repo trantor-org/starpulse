@@ -95,7 +95,9 @@ def machine_records(
 
 def _recorded(name: str, known: Documents, digest: str | None, feed: BoardFeed | None, detail: bool) -> MachineRecord:
     geometry = _levels(name, feed) | (_detail(name, feed) if detail else {})
-    return MachineRecord.model_validate(record(name, known) | {"hash": digest, "etag": digest, "geometry": geometry})
+    # only an active machine is read here, which holds no archive reason
+    held = {"hash": digest, "etag": digest, "archiveReason": None, "geometry": geometry}
+    return MachineRecord.model_validate(record(name, known) | held)
 
 
 def _levels(name: str, feed: BoardFeed | None) -> dict[str, object]:
@@ -165,12 +167,12 @@ def put_machine(
     return MachineAccepted(accepted=True, hash=revision)
 
 
-def delete_machine(name: str, store: MachineStore | None) -> MachineRetired:
-    """Retire `name`, keeping every version; 404 for a machine with no active version, 409 for the Board's machine or
-    one an active machine lists as a submachine."""
+def delete_machine(name: str, store: MachineStore | None, reason: str | None = None) -> MachineRetired:
+    """Retire `name`, keeping every version and `reason`; 404 for a machine with no active version, 409 for the Board's
+    machine or one an active machine lists as a submachine."""
     store = _held(store)
     try:
-        store.retire(name)
+        store.retire(name, reason)
     except (MachineDefinitionError, MissingMachine) as error:
         raise _refusal(error) from error
     return MachineRetired(machine=name)

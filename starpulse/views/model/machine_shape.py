@@ -49,9 +49,10 @@ def held_machines(
     return {name: declared for name in served if name in declared} | dict.fromkeys(stored, stored)
 
 
-def machine_row(name: str, known: Documents, etag: str | None = None) -> MachineRow:
+def machine_row(name: str, known: Documents, etag: str | None = None, reason: str | None = None) -> MachineRow:
     held = {"etag": etag} if etag else {}  # left unset, a row that holds no etag sends none
-    return MachineRow(name=name, type=known[name].get("type", "machine"), parents=parents_of(name, known), **held)
+    kind, parents = known[name].get("type", "machine"), parents_of(name, known)
+    return MachineRow(name=name, type=kind, parents=parents, archiveReason=reason, **held)
 
 
 def record(name: str, documents: Documents) -> dict[str, Any]:

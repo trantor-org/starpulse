@@ -388,6 +388,8 @@ machines = Table(
         # `machine_versions` points back here, so this side is left out of the table order
         ForeignKey("machine_versions.id", use_alter=True, name="fk_machines_last_version_id"),
     ),
+    #: Why the machine was archived; null for an active one and an archive that gave no reason.
+    Column("archive_reason", Text),
     *owners(),
 )
 
@@ -541,6 +543,7 @@ milestones = Table(
     #: Null for a row created, or archived, before the store kept the time, and `archived_on` for an open one.
     Column("created_on", UtcDateTime),
     Column("archived_on", UtcDateTime),
+    Column("archive_reason", Text),
     #: When its last open task ended, null while one is open. Triggers on `tasks` keep it (revision f3a9c1d7e5b8), and it
     #: outlives the tasks the 30-day deletion removes.
     Column("closed_on", UtcDateTime),
@@ -615,6 +618,7 @@ documents = Table(
     Column("milestone_id", String, ForeignKey("milestones.id", ondelete="CASCADE"), nullable=True),
     #: When the doc's row moved to the archive; null for an open doc and one archived before the store kept the time.
     Column("archived_on", UtcDateTime),
+    Column("archive_reason", Text),
     *owners(),
     one_of("documents", "type", get_args(DocType)),
     CheckConstraint("(task_id IS NULL) != (milestone_id IS NULL)", name="ck_documents_owner"),

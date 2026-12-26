@@ -65,7 +65,7 @@ class MachineStore:
     def active_definitions(self, names: Collection[str] | None = None) -> dict[str, Mapping[str, Any]]:
         return self.registry.active_definitions(names)
 
-    def retired_definitions(self) -> dict[str, tuple[str, Mapping[str, Any]]]:
+    def retired_definitions(self) -> dict[str, tuple[str, Mapping[str, Any], str | None]]:
         return self.registry.retired_definitions()
 
     def read[T](self, query: Callable[[Connection], T]) -> T:
@@ -109,12 +109,12 @@ class MachineStore:
         meanwhile, and `StrandedTasks` naming the States and Tasks a missing mapping strands."""
         return self._activated(document, self.active_hash(str(document.get("name"))))
 
-    def retire(self, name: str) -> None:
-        """Drop `name`'s active version, keeping every version. Raises `MissingMachine` for a name with none, and
+    def retire(self, name: str, reason: str | None = None) -> None:
+        """Drop `name`'s active version, keeping every version and `reason`. Raises `MissingMachine` for a name with none, and
         `RefusedRetire` for the Board's machine or one an active machine lists as a submachine."""
         from starpulse.event_log.writer.writes import RetireMachine  # noqa: PLC0415 -- loading a board loads no pydantic
 
-        self._saved(RetireMachine(machine=name, by=writer()), _starpulse_board.retire_machine)
+        self._saved(RetireMachine(machine=name, by=writer(), reason=reason), _starpulse_board.retire_machine)
 
     def _activated(self, document: Mapping[str, Any], base: str | None) -> str:
         """The hash `document` is activated under over `base`, the board's Tasks moved with it."""

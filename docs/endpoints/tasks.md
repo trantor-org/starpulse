@@ -113,7 +113,8 @@ POST, PATCH, DELETE, :undelete
                    `POST` creates one and answers 201 with its `BASIC` view; a doc's retry key is `requestId`, and a
                    milestone's create has none. `PATCH` takes `{etag, fields}` (a doc's `title`, `type`, `body` and
                    `folder`; a milestone's `title`, `outcome`, `adrs` and `retro`) and answers 409 for a stale `etag` or an
-                   archived record. `DELETE` archives it, taking a `reason` it does not keep, and `:undelete` restores it: a
-                   doc to the folder it was archived from, a milestone with its specs. They name the writer in
-                   `X-StarPulse-Writer`, and a request with no body still says `Content-Type: application/json`
+                   archived record. `DELETE` archives it, keeping a `reason` it sends as the record's `archiveReason` (null
+                   for none or a blank one), and `:undelete` clears that and restores it: a doc to the folder it was
+                   archived from, a milestone with its specs. They name the writer in `X-StarPulse-Writer`, and a
+                   request with no body still says `Content-Type: application/json`
 ```

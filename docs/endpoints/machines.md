@@ -31,7 +31,8 @@ POST /api/v1/machines, PATCH /api/v1/machines/{name}
                    not hold, is 422
 DELETE /api/v1/machines/{name}, POST /api/v1/machines/{name}:undelete
                    Archive a machine, keeping every version (404 with no active version; 409 for the Board's machine or one an
-                   active machine lists as a submachine), and make its last version active again
+                   active machine lists as a submachine), and make its last version active again. A `reason` the `DELETE`
+                   sends is its `archiveReason` until then
 GET /api/v1/roles  `{items, version}`: the owner's role list, the roles a machine state's `role` names, each
                    `{key, label, retired}`, the listed ones in their order, then the dropped ones (`retired`)
 PATCH /api/v1/roles

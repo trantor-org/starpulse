@@ -34,6 +34,7 @@ struct StateRef {
 pub struct RetirePolicy {
     policy: String,
     by: String,
+    reason: Option<String>,
 }
 
 impl PutPolicy {
@@ -51,7 +52,8 @@ impl PutPolicy {
             .ok_or_else(|| Stop::Malformed("a policy has a name".to_owned()))?;
         let held: String = db.query_row(
             "INSERT INTO policies (id, name, hash, created_by, updated_by) VALUES (?1, ?2, ?3, ?4, ?4) \
-             ON CONFLICT (name) DO UPDATE SET hash = excluded.hash, updated_by = excluded.updated_by RETURNING id",
+             ON CONFLICT (name) DO UPDATE SET hash = excluded.hash, updated_by = excluded.updated_by, \
+             archive_reason = NULL RETURNING id",
             bound![Uuid::now_v7().to_string(), name, self.digest, self.by],
             |row| row.get(0),
         )?;
@@ -95,8 +97,9 @@ impl RetirePolicy {
     pub fn apply(&self, db: &dyn Store) -> Result<Value, Stop> {
         let found: Option<String> = db
             .query_row(
-                "UPDATE policies SET hash = NULL, updated_by = ?2 WHERE name = ?1 AND hash IS NOT NULL RETURNING id",
-                bound![self.policy, self.by],
+                "UPDATE policies SET hash = NULL, updated_by = ?2, archive_reason = ?3 \
+                 WHERE name = ?1 AND hash IS NOT NULL RETURNING id",
+                bound![self.policy, self.by, self.reason],
                 |row| row.get(0),
             )
             .optional()?;

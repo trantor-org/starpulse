@@ -96,11 +96,12 @@ class MachineRegistry:
                 if names is None or name in names
             }
 
-    def retired_definitions(self) -> dict[str, tuple[str, Mapping[str, Any]]]:
-        """The hash and definition each machine with no active version last ran; its newest where the retire kept none."""
+    def retired_definitions(self) -> dict[str, tuple[str, Mapping[str, Any], str | None]]:
+        """The hash and definition each machine with no active version last ran (its newest where the retire kept none),
+        and the reason it was retired for."""
         active = select(machine_active.c.machine_id)
         query = (
-            select(machines.c.name, machine_versions.c.hash, machine_versions.c.document)
+            select(machines.c.name, machines.c.archive_reason, machine_versions.c.hash, machine_versions.c.document)
             .join(machine_versions, machine_versions.c.machine_id == machines.c.id)
             .where(machines.c.id.not_in(active))
             # the last row of a name wins: the version it last ran, else (all NULL) its newest
@@ -111,7 +112,7 @@ class MachineRegistry:
             )
         )
         with self._engine.connect() as db:
-            return {row.name: (row.hash, row.document) for row in db.execute(query)}
+            return {row.name: (row.hash, row.document, row.archive_reason) for row in db.execute(query)}
 
     def definition(self, digest: str) -> Mapping[str, Any]:
         """The definition document that has `digest`."""

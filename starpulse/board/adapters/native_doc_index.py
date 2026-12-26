@@ -53,10 +53,11 @@ class Entry(NamedTuple):
     #: The owner's key (`TASK-N`, `m-N`), read with the row and never written.
     task: str | None = None
     milestone: str | None = None
-    #: Who created and last changed the row, and when it was archived: read with it and written by `put` alone.
+    #: Who created and last changed the row, and when and why it was archived: read with it and written by `put` alone.
     created_by: str = ""
     updated_by: str = ""
     archived_on: datetime | None = None
+    archive_reason: str | None = None
 
 
 #: The highest number a `doc-N` key holds, read in SQL: a key with anything but digits after `doc-` is no number.
@@ -196,19 +197,24 @@ class DocIndex:
             db.execute(named, [{"at": entry.path, "held": entry.names} for entry in entries])
 
     def put(
-        self, entries: Iterable[Entry], replacing: str | None = None, *, filed: Mapping[str, Any] | None = None
+        self,
+        entries: Iterable[Entry],
+        replacing: str | None = None,
+        *,
+        filed: Mapping[str, Any] | None = None,
+        reason: str | None = None,
     ) -> Mapping[str, Any] | None:
         """Write the rows of `entries`, each replacing the row of its path; `replacing` names a path whose row goes in the
         same transaction, so a doc that moved or renamed has one row at every moment. A row keeps the `created_by` of
         the one it replaces and names the request's writer as `updated_by`. `filed` is a create's, which the write rules
         answer `{held}` or `{taken}` without writing (`PutDocs`); OSError for a write the writer did not keep. A row
-        moving from `docs/` to the archive takes that time as `archived_on`, which it keeps there, and raises the doc's
-        `ARCHIVED` event in the same transaction."""
+        moving from `docs/` to the archive takes that time as `archived_on` and `reason` as `archive_reason`, which it
+        keeps there, and raises the doc's `ARCHIVED` event in the same transaction."""
         if self.engine is None:
             raise OSError("the doc index is not open")
         rows = [{field: getattr(entry, field) for field in _STORED} for entry in entries]
         archived = _archived(rows, replacing)
-        answer = _saved(self.engine, rows, replacing, filed, archived)
+        answer = _saved(self.engine, rows, replacing, filed, archived, reason)
         return answer if isinstance(answer, dict) else None
 
 
@@ -220,7 +226,12 @@ def _archived(rows: list[dict[str, Any]], replacing: str | None) -> dict[str, An
 
 
 def _query(clauses: Collection, ordered: bool = False, offset: int = 0, limit: int | None = None):
-    stamps = (documents.c.created_by, documents.c.updated_by, documents.c.archived_on)
+    stamps = (
+        documents.c.created_by,
+        documents.c.updated_by,
+        documents.c.archived_on,
+        documents.c.archive_reason,
+    )
     query = select(*(documents.c[field] for field in _STORED), _TASK_KEY, _MILESTONE_KEY, *stamps).where(*clauses)
     if ordered:  # an open doc before an archived one, then by path
         query = query.order_by(case((documents.c.path.like(f"{ARCHIVE}%"), 1), else_=0), documents.c.path)
@@ -235,6 +246,7 @@ def _saved(
     replacing: str | None,
     filed: Mapping[str, Any] | None,
     archived: dict[str, Any] | None,
+    reason: str | None,
 ) -> Any:
     """What the write of the rows answered, made by the store's writer or here by its rules."""
     from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
@@ -246,6 +258,7 @@ def _saved(
         by=writer(),
         filed=None if filed is None else dict(filed),
         archived=archived,
+        reason=reason,
     )
     try:
         if (answer := client.send(engine.url.database, write)) is not None:

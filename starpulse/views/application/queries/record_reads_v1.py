@@ -60,13 +60,14 @@ def doc_view(record: Mapping[str, Any], view: str) -> DocSummaryV1:
     """`record` as the board reads a doc, in `view`."""
     stamps = {"createdOn": _stamped(record["created_date"]), "updatedOn": _stamped(record["updated_date"])}
     model = DocRecordV1 if view == "FULL" else DocSummaryV1
-    written = _camel_cased(record, "archived_on", "created_by", "updated_by")
+    written = _camel_cased(record, "archived_on", "archive_reason", "created_by", "updated_by")
     return model.model_validate(served(record) | stamps | written | {"etag": doc_etag(record)})
 
 
 def milestone_view(record: Mapping[str, Any]) -> MilestoneV1:
     """`record` as the board reads a milestone, which both views hold."""
     stamps = _camel_cased(record, "created_on", "updated_on", "archived_on", "closed_on", "created_by", "updated_by")
+    stamps |= _camel_cased(record, "archive_reason")
     return MilestoneV1.model_validate(served(record) | stamps | {"etag": milestone_etag(record)})
 
 
@@ -142,18 +143,20 @@ class Machines:
         self.etags: dict[str, str] = dict(store.read(active_versions)) if store else {}
         self.held = held_machines(self.active, feed.machines, documents)
         found = store.retired_definitions() if store and retired else {}
-        self.retired = {name: document for name, (_, document) in found.items() if name not in self.held}
+        self.retired = {name: document for name, (_, document, _) in found.items() if name not in self.held}
         self.etags |= {name: found[name][0] for name in self.retired}
+        self.reasons = {name: found[name][2] for name in self.retired}
 
     def _known(self, name: str) -> Documents:
         return {**self.active, name: self.retired[name]} if name in self.retired else self.held[name]
 
     def row(self, name: str) -> MachineRow:
-        return machine_row(name, self._known(name), self.etags.get(name))
+        return machine_row(name, self._known(name), self.etags.get(name), self.reasons.get(name))
 
     def retired_record(self, name: str) -> MachineRecord:
         known = self._known(name)
-        return MachineRecord.model_validate(shaped(name, known) | {"etag": self.etags[name]})
+        held = {"etag": self.etags[name], "archiveReason": self.reasons[name]}
+        return MachineRecord.model_validate(shaped(name, known) | held)
 
 
 def machines_listed(
@@ -175,7 +178,12 @@ def machines_listed(
 def _policies(found: Collection[PolicyVersion], registry: PolicyRegistry) -> list[PolicyV1]:
     enabled = registry.enabled_adapters() if found else set()
     # a version hashes what a caller can edit, so it is the etag
-    return [PolicyV1.model_validate(registry.shown(each, enabled) | {"etag": each.version}) for each in found]
+    return [
+        PolicyV1.model_validate(
+            registry.shown(each, enabled) | {"etag": each.version, "archiveReason": each.archive_reason}
+        )
+        for each in found
+    ]
 
 
 def list_policies(asked: RecordsRequestV1, registry: PolicyRegistry | None) -> PoliciesV1:

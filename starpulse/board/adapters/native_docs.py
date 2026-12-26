@@ -156,6 +156,7 @@ def _record(
         "path": str(path).removeprefix(prefix),
         "archived": archived,
         "archived_on": entry.archived_on if entry else None,
+        "archive_reason": entry.archive_reason if entry else None,
         "created_by": entry.created_by if entry else "",
         "updated_by": entry.updated_by if entry else "",
         "task": entry.task if entry else None,
@@ -465,27 +466,28 @@ def editor(root: Path, index: DocIndex) -> Callable[[str, Mapping[str, Any]], Wr
     return edit
 
 
-def archiver(root: Path, index: DocIndex) -> Callable[[str], Written]:
-    """A board writer that moves a doc's file to `archive/docs/`, under the folder it had in `docs/`, its row with it."""
+def archiver(root: Path, index: DocIndex) -> Callable[..., Written]:
+    """A board writer that moves a doc's file to `archive/docs/`, under the folder it had in `docs/`, its row with it,
+    the `reason` given kept on the row."""
 
-    def archive(doc: str, /) -> Written:
+    def archive(doc: str, reason: str | None = None, /) -> Written:
         if (found := _load(root, index, doc)) is None:
             return Written(False, f"{doc} has no doc file in {root / 'docs'}")
         target = root / "archive" / "docs" / found.path.relative_to(root / "docs")
-        if refusal := _relink(root, index, found, target):
+        if refusal := _relink(root, index, found, target, reason):
             return refusal
         return Written(True, f"Archived doc {doc}")
 
     return archive
 
 
-def _relink(root: Path, index: DocIndex, found: _Doc, target: Path) -> Written | None:
+def _relink(root: Path, index: DocIndex, found: _Doc, target: Path, reason: str | None = None) -> Written | None:
     """Move the doc's file to `target`, never replacing a file already there, and its row with it; a refusal, else None."""
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         os.link(found.path, target)
         try:
-            index.put([found.entry._replace(path=_rel(root, target))], replacing=found.entry.path)
+            index.put([found.entry._replace(path=_rel(root, target))], replacing=found.entry.path, reason=reason)
         except _UNSTORED:
             target.unlink()
             raise

@@ -696,9 +696,9 @@ class NativeBoard:
         it owns, so no edit sets them."""
         return self._edit_milestone(milestone, changes)
 
-    def archive_milestone(self, milestone: str) -> Written:
-        """Archive a milestone."""
-        return self._archive_milestone(milestone)
+    def archive_milestone(self, milestone: str, reason: str | None = None) -> Written:
+        """Archive a milestone, keeping `reason`."""
+        return self._archive_milestone(milestone, reason)
 
     def restore_milestone(self, milestone: str) -> Written:
         """Open an archived milestone again and restore the specs it owns, one already open left as it is. A milestone
@@ -735,9 +735,9 @@ class NativeBoard:
         """Replace the `title`, `type` or `body` a doc is given, keeping the rest."""
         return self._edit_doc(doc, changes)
 
-    def archive_doc(self, doc: str) -> Written:
-        """Archive a doc."""
-        return self._archive_doc(doc)
+    def archive_doc(self, doc: str, reason: str | None = None) -> Written:
+        """Archive a doc, keeping `reason`."""
+        return self._archive_doc(doc, reason)
 
     def restore_doc(self, doc: str, folder: str | None = None, /) -> Written:
         """Return an archived doc's file, unchanged, to the board's docs under `folder` (a path of plain names under
