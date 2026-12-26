@@ -133,10 +133,6 @@ def _written_here(name: str, drawn: Mapping[str, Any], link: Mapping[str, Any]) 
     return all(ACTOR in (writer["actor"] for writer in writers.get(event, ())) for event in link["exits"].values())
 
 
-def _unheld(_task: str, _session: str | None) -> None:
-    pass
-
-
 def moves_of(machine: Mapping[str, Any]) -> dict[tuple[str, str], str]:
     """`{(lane, event): target lane}` for the transitions of a drawn machine (`snapshot.describe`), and the same moves
     under `(lane, "<event>:<target>")`, which tells an event that leads to several lanes which one a request names."""
@@ -239,7 +235,6 @@ class TaskActor(
         main_green: Callable[[], str | None] | None = None,
         owner_source: str = "",
         started: Callable[[str], bool] = lambda _task: False,
-        hold: Callable[[str, str | None], None] = _unheld,
         mergeable: Callable[[str, int], str | None] = lambda _repo, _number: None,
         head: Callable[[str, int], str | None] | None = None,
         forge: ForgeReads | None = None,
@@ -259,8 +254,6 @@ class TaskActor(
         self._limits = limits
         #: Carries out the actions of the policy bindings a moment matches; None carries out none.
         self._policy = policy
-        #: Stores the `holds` link of a session to a task, or with None removes it: the assignee renders that link.
-        self._hold = hold
         self._read = read_in_pass(read, lambda: self._memory.landed)
         self._idle = self._holder_wake if idle == IN_PROCESS else idle
         #: Ends a task's holder session once idle (`[bridge] end`), and the lanes where a task's session is ended.

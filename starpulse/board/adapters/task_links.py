@@ -1,12 +1,11 @@
 """A task's links, to pull requests and the other things a ref names: each a row of `task_links`, keyed by the task's UUID
 so a rename of the task's key moves none. Only the task actor writes one: on the request of the session that holds the task,
-for its holder's session, and for the refs an incident it owns cites. A
+and for the refs an incident it owns cites. A
 row is its own version: a link already stored is returned unwritten, and one already removed is answered as none, so no
 write is lost. The Board's Rust rules make every write, in the store's writer or here when none holds the store.
 """
 
 import json
-import logging
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -16,16 +15,13 @@ import _starpulse_board
 from sqlalchemy import Connection, Engine, select
 
 from starpulse.event_log.pinned import writing
-from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.tables import from_stored, task_links
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import PutTaskLink, RemoveTaskLink
 
-__all__ = ["DeliveredElsewhere", "StoredLink", "TaskLinks", "cite_by_ref", "hold_by_link"]
+__all__ = ["DeliveredElsewhere", "StoredLink", "TaskLinks", "cite_by_ref"]
 
 WRITER = "task-actor"
-HOLDS = "holds"
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -111,29 +107,3 @@ def cite_by_ref(links: TaskLinks, relinked: Callable[[str], None]) -> Callable[[
             relinked(name)
 
     return cite
-
-
-def hold_by_link(
-    links: TaskLinks, tasks: ReadModel, session_ref: Callable[[str], str]
-) -> Callable[[str, str | None], None]:
-    """The task actor's `hold` seam: store the session holding the task `name` as its one `holds` link, replacing any
-    other, or remove it when the session is None. `session_ref` names the holder as a link ref, a ValueError when it
-    has no session UUID. A task with no UUID or a holder with no ref is logged and skipped:
-    the next dispatch to the same session writes the link again."""
-
-    def hold(name: str, session: str | None) -> None:
-        if not (uuid := str((tasks.task(name) or {}).get("uuid") or "")):
-            logger.warning("no holds link for %s: the task has no uuid", name)
-            return
-        try:
-            wanted = session_ref(session) if session else None
-        except ValueError as error:
-            logger.warning("no holds link for %s: %s", name, error)
-            return
-        for link in links.of(uuid, HOLDS):
-            if link.ref != wanted:
-                links.remove(uuid, HOLDS, link.ref, WRITER)
-        if wanted:
-            links.put(uuid, HOLDS, wanted, WRITER)
-
-    return hold

@@ -39,10 +39,9 @@ uv run --group bench python bench/page_latency.py http://127.0.0.1:8766 --assets
 That weight outweighs only the scope's siblings in the user manager's `app.slice`; work in `system.slice` still
 competes with the browser. So the run reads its scope's `cpu.pressure` before and after, and when the scope waited for
 CPU over `STARVED_SHARE` (0.25%) of the run, it ends the table with a `STARVED` line, sets `starved` in the JSON and
-exits 2, neither a pass nor a failure: its rows measure the host's load, not the page. The share is that small because
+exits 2, neither a pass nor a failure. The share is that small because
 a modal open is two frames, so one late frame puts it over budget: runs at load1 9 to 20 on a 36-core host waited 0.03%
 to 0.11% and opened every modal on time, and runs that waited 0.48% and up stalled opens for 250 ms and longer.
-A starved run is rerun with the server still under its load, never argued from.
 
 `--cpu-throttle N` slows the page's CPU N times once the board has painted (Chrome's `Emulation.setCPUThrottlingRate`), so
 a view switch, a stream event and a modal are timed on a machine N times slower than the bench's, as a viewer's laptop
@@ -76,8 +75,7 @@ that no row times. It exits 1 on either, so a new page request is measured befor
 record reads the first one the task query (`GET /api/v1/tasks`) lists. The task detail and its rows are timed as
 `/api/v1/tasks/<id>` and `/api/v1/tasks/<id>/rows` rows. `--no-requests` leaves every request and stream row out and times the page alone: the live server's request spans and the `StarPulse Request p95 Slow` alert judge a request.
 A route the server does not
-serve reports its status in the row's note. Wall-clock times on a busy host carry its load: a slow row is not a
-regression until [`--against`](#comparing-a-change-with-main) says so.
+serve reports its status in the row's note.
 
 `--repeat N` times every surface N times and judges each row on the median run's p95 (the lower median for an even
 count), so one starved run on a loaded runner neither fails a row nor hides a slow one; the row's note lists every
@@ -119,7 +117,7 @@ accepts), and calls a row `SLOWER` or `FASTER` only when its p50 moved the same 
 `CHANGE_SHARE` (30%) at the median. A row the baseline times and the candidate never does is `LOST`, and one the candidate answers
 with a non-2xx status the baseline never did is `FAILING`. The exit status is the verdict: 1 on a `SLOWER`, `LOST` or
 `FAILING` row or an untimed request, else 0.
-Budgets are not judged here, since a loaded host puts main over them too; the latency gate and the request alert judge
+Budgets are not judged here; the latency gate and the request alert judge
 those. `--judge`, `--no-page` and `--no-requests` narrow the run and its time.
 
 What a pass can see, measured on one tree served twice at load1 39 to 134 (68 cores): no row was called in any five of
@@ -129,8 +127,8 @@ fly-to start below `--samples 20`. A pass of the whole page at `--samples 10` ta
 
 ## Latency gate
 
-No job schedules `ci/latency_gate.sh`, and pull requests do not run it, because on the shared `validate` lane it was the slowest job and
-red from host load alone. It builds the page, serves `ci/seeded_server.py` (`ci/preview.toml`'s workspace with the real
+No job schedules `ci/latency_gate.sh`, and pull requests do not run it, because on the shared `validate` lane it was the slowest job.
+It builds the page, serves `ci/seeded_server.py` (`ci/preview.toml`'s workspace with the real
 request handler, a month of lane history for about 160 tasks, 16 milestones and 24 docs on a native board,
 and an scheduler with one capacity sample, and the live board's `machineTasks` rows and trail steps, so the page's first read is about 2 MB; `ci/tasks_read_size.py` prints its size beside the live read's before the rows run), runs `page_latency.py --repeat 3 --no-requests` against it with one ceiling (the main-thread row at 250 ms because the page's startup JavaScript is one 50-85 ms task on every load)
 and fails on a row over budget. Before that it runs `ci/cold_star_map.py`, which starts a seeded server of its own for each of five samples and times the slowest read the Star Map opens with,

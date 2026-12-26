@@ -1,13 +1,15 @@
 """The read model's hot reads as fixed SQL, run by `Connection.exec_driver_sql` (`fixed_sql`), so a cold worker's first
 request builds and compiles no statement.
 
-The tests run each beside the SQLAlchemy statement it replaced, on a seeded store: the same rows, the same indexes.
+The tests run each card read beside the SQLAlchemy statement it replaced, on a seeded store: the same rows, the same
+indexes.
 """
 
 import hashlib
 from collections import namedtuple
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
+from functools import cache
 from typing import Any
 
 from pydantic_core import from_json, to_json
@@ -28,12 +30,14 @@ from starpulse.event_log.readmodel.tables import criteria, machine_tasks, task_w
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.state_rows import END_STATE_IDS
 from starpulse.event_log.tables import (
+    RUN_TRAIL_MACHINES,
     SESSION_LINKED,
     Harness,
     UtcDateTime,
     epoch_sql,
     iso_epoch_sql,
     iso_sql,
+    machine_events,
     session_tasks,
     stored,
     task_links,
@@ -205,6 +209,37 @@ def machine_rows(shape: Shape) -> str:
     return f"group_concat({written}, ',' ORDER BY \"task\")"
 
 
+#: The UUID `task_uuid.of` gives the name bound as `:task`.
+_UUID_OF_TASK = f"coalesce((SELECT {_column('uuid')} FROM {_T} WHERE {_column('id')} = :task), :task)"
+
+
+@cache
+def task_arrays(shape: Shape) -> str:
+    """The `machine_rows` of `shape` of the Task or run bound as `:task` on every machine, as `[machine, rows, count]`
+    arrays nested in one row, so no machine costs its own wait for the GIL."""
+    key = f"(SELECT {_column('id')} FROM {_T} WHERE {_column('uuid')} = mt.task_id)"
+    placed = (
+        f"SELECT {_skill_of('mt.machine_id')} AS machine, coalesce({key}, mt.task_id, mt.run) AS task, "
+        f"{_key_of('mt.state_id')} AS state, mt.steps AS steps, mt.active_on AS active_on, mt.trail AS trail "
+        f'FROM "{machine_tasks.name}" AS mt WHERE mt.task_id = {_UUID_OF_TASK} OR mt.run = :task'
+    )
+    one = f"SELECT machine, {machine_rows(shape)} AS joined, count(*) AS n FROM ({placed}) GROUP BY machine"
+    return f"SELECT json_group_array(json_array(machine, joined, n)) FROM ({one})"
+
+
+_RUN_TRAILS = ", ".join(
+    f'(SELECT m."id" FROM "{machines.name}" AS m WHERE m."name" = {_q(name)})' for name in sorted(RUN_TRAIL_MACHINES)
+)
+#: Every event of the Task or run bound as `:task`, in one row (`ReadModel.task_events`).
+TASK_EVENTS = (
+    f"SELECT json_group_array(json_array(e.occurred_on, e.seq, {_skill_of('e.machine_id')}, e.event, "
+    f'{_key_of("e.state_id")}, e.event_id, e.actor)) FROM "{machine_events.name}" AS e '
+    f"WHERE (e.task_id = {_UUID_OF_TASK} OR e.run = :task AND e.task_id IS NULL AND e.machine_id IN ({_RUN_TRAILS}))"
+)
+#: `TASK_EVENTS` of the machine bound as `:machine` alone.
+MACHINE_TASK_EVENTS = (
+    f'{TASK_EVENTS} AND e.machine_id = (SELECT m."id" FROM "{machines.name}" AS m WHERE m."name" = :machine)'
+)
 #: A placed row's columns over `_JOINS`, its subject and the Task's UUID given. Names are joined: a subquery runs once a
 #: row.
 _PLACED = 'SELECT m."name" AS machine, {task} AS task, s."key" AS state, mt."steps" AS steps, mt."active_on" AS active_on, {uuid} AS uuid '

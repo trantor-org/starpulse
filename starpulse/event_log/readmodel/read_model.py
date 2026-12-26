@@ -16,7 +16,6 @@ from sqlalchemy import (
     Connection,
     Engine,
     Select,
-    and_,
     bindparam,
     func,
     literal_column,
@@ -34,7 +33,7 @@ from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine_fold import agent_of
 from starpulse.event_log.readmodel.tables import comments, machine_tasks, tasks
 from starpulse.event_log.store.board_tables import TASK_MACHINE
-from starpulse.event_log.tables import RUN_TRAIL_MACHINES, epoch, epoch_sql, from_stored, machine_events, stored
+from starpulse.event_log.tables import epoch, epoch_sql, from_stored, machine_events, stored
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import StoreCardPulls
 
@@ -117,46 +116,12 @@ _TASK_STEPS = select(
     machine_events.c.machine_id == machine_refs.id_of(bindparam("machine")),
 )
 
-_events = machine_events.c
-#: Every event of one task or run in one row, built once, as `_TASK_STEPS` is.
-_TASK_EVENTS = select(
-    func.json_group_array(
-        func.json_array(
-            _events.occurred_on,
-            _events.seq,
-            machine_refs.name_of(_events.machine_id),
-            _events.event,
-            machine_refs.key_of(_events.state_id),
-            _events.event_id,
-            _events.actor,
-        )
-    )
-).where(
-    or_(
-        _events.task_id == task_uuid.of(bindparam("task")),
-        and_(
-            _events.run == bindparam("task"),
-            _events.task_id.is_(None),
-            _events.machine_id.in_([machine_refs.id_of(name) for name in sorted(RUN_TRAIL_MACHINES)]),
-        ),
-    )
-)
-
 
 def _grouped(shape: hot_sql.Shape, placed: Select | CompoundSelect) -> Select:
     """`placed`'s rows as one JSON text and a count for each machine."""
     rows_of = placed.subquery()
     written = literal_column(hot_sql.machine_rows(shape))
     return select(rows_of.c.machine, written.label("rows"), func.count().label("n")).group_by(rows_of.c.machine)
-
-
-@cache
-def _task_arrays(shape: hot_sql.Shape) -> Select:
-    """One task's `_grouped` rows on every machine, built once a shape and nested in one row, so no machine costs its own
-    wait for the GIL."""
-    named = or_(_mt.task_id == task_uuid.of(bindparam("task")), _mt.run == bindparam("task"))
-    one = _grouped(shape, select(*_MACHINE_COLUMNS).where(named)).subquery()
-    return select(func.json_group_array(func.json_array(one.c.machine, one.c.rows, one.c.n)))
 
 
 def _placed_params(drawn: Collection[str], done: str, found: Iterable[tuple[str, Mapping[str, Any]]]) -> dict[str, Any]:
@@ -193,13 +158,9 @@ class ReadModel:
     def task(self, task_id: str) -> Row | None:
         """The Task's whole row, archived or not, found by its id in any case, else by its UUID or an alias; None when it has none."""
         with self._reading() as db:
-            if found := rows.load(db, task_id) or rows.load_any_case(db, task_id):
+            if found := rows.load(db, task_id):
                 return found
-            named = db.execute(select(tasks.c.id).where(tasks.c.uuid == task_id)).scalar()
-            if named is None:
-                named = db.execute(
-                    select(tasks.c.id).where(_ALIASED, _ALIASES.c.value.in_((task_id, task_id.lower())))
-                ).scalar()
+            named = rows.spelled(db, task_id)
             return None if named is None else rows.load(db, named)
 
     def tasks(self, ids: Collection[str], *, with_comments: bool = True) -> dict[str, Row]:
@@ -224,8 +185,10 @@ class ReadModel:
         `task` finds, without the criteria and comments of its whole row."""
         with self._reading() as db:
             found = db.exec_driver_sql(_STUB, (task_id, task_id)).mappings().first()
+            if found is None and (named := rows.spelled(db, task_id)) is not None:
+                found = db.exec_driver_sql(_STUB, (named, named)).mappings().first()
         if found is None:
-            return self.task(task_id)
+            return None
         return dict(found) | {  # as `task` gives them
             "uuid": found["uuid"] if rows.UUID.fullmatch(found["uuid"]) else "",
             "labels": fixed_sql.loads(found["labels"] or "[]"),
@@ -401,9 +364,8 @@ class ReadModel:
 
     def uuids(self, ids: Collection[str]) -> dict[str, str]:
         """The UUID of each of the Tasks `ids` keys, by key, archived Tasks included; a key that names none is absent."""
-        found = select(tasks.c.id, tasks.c.uuid).where(tasks.c.id.in_(list(ids)))
         with self._reading() as db:
-            return {key: uuid for key, uuid in db.execute(found)}
+            return rows.uuids(db, ids)
 
     def stored_prs(self, ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         """The pull requests each of `ids` holds (`store_prs`), by task id; a task with no row is left out."""
@@ -601,13 +563,10 @@ class ReadModel:
         """Every event the log holds of the task or run `task` (`machine`: that one's alone), by machine and oldest first, as
         (event, state it left the task in, when, id, actor). A run no task holds has one only on `RUN_TRAIL_MACHINES`: any
         other keeps just its latest event."""
-        statement, params = _TASK_EVENTS, {"task": task}
-        if machine is not None:
-            statement = statement.where(_events.machine_id == machine_refs.id_of(bindparam("machine")))
-            params["machine"] = machine
+        statement = hot_sql.TASK_EVENTS if machine is None else hot_sql.MACHINE_TASK_EVENTS
         # one row holds them all: each row fetched waits for the GIL again, past 50 ms in a busy process
         with self._reading() as db:
-            written = db.execute(statement, params).scalar_one()
+            written = db.exec_driver_sql(statement, {"task": task, "machine": machine}).scalar_one()
         found: dict[str, list[tuple[str, str | None, datetime, str, str | None]]] = {}
         for at, _, machine, event, state, event_id, actor in sorted(from_json(written)):  # stored times sort as text
             found.setdefault(machine, []).append((event, state, cast(datetime, from_stored(at)), event_id, actor))
@@ -649,7 +608,7 @@ class ReadModel:
         if machine not in latest.MACHINES:
             with self._reading() as db:
                 if task is not None and (machine, since, open_outside) == (None, None, None):
-                    found = from_json(db.execute(_task_arrays(shape), {"task": task}).scalar_one())
+                    found = from_json(db.exec_driver_sql(hot_sql.task_arrays(shape), {"task": task}).scalar_one())
                 else:
                     placed = self._placed(machine, since, keep_open, live_since, task, open_outside)
                     found = db.execute(_grouped(shape, placed)).all()

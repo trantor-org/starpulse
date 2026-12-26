@@ -146,12 +146,11 @@ class EndingsMixin:
                     )
                     self._memory.keep(name, unpinned=_unpinned_why(written))
                     return not written.transient
-        self._link_holder(name, session)
+        self._take_row(name, session)
         return True
 
-    def _link_holder(self: TaskActor, name: str, session: str) -> None:
-        """Link `session`, which `name` accepted, and make its row the live one unless the task records another holder."""
-        self._hold(name, session)
+    def _take_row(self: TaskActor, name: str, session: str) -> None:
+        """Make the row of `session`, which `name` accepted, the live one unless the task records another holder."""
         if self._feed.recorded_assignee(name) in ("", session):
             session_tasks.taken(self._feed.engine, name, session)
 
@@ -188,7 +187,7 @@ class EndingsMixin:
                 if (
                     self._feed.roles.keyed(row.get("status")) == self._port.roles.waiting
                 ):  # the record, which the feed may trail
-                    return  # a hibernated session sleeps: its task still names it and keeps its link
+                    return  # a hibernated session sleeps: its task still names it
                 if not replaced:
                     if not self._memory.has(name, "ending"):  # an end reported twice keeps the first one's bound
                         self._memory.keep(name, ending=session)
@@ -203,7 +202,6 @@ class EndingsMixin:
                 again=lambda: self._end_lease(name, session, replaced=replaced, unanswered=unanswered),
             )
         if written.ok:
-            self._hold(name, None)
             session_tasks.released(self._feed.engine, name)
         else:
             logger.warning("task actor: the lease of %s on %s was not ended: %s", session, name, written.output)

@@ -140,6 +140,14 @@ _BY_ALIAS = (
     f'SELECT lower(alias.value), "{tasks.name}"."id" FROM "{tasks.name}", json_each("aliases") AS alias WHERE "aliases" != \'[]\' '
     "AND lower(alias.value) IN (SELECT lower(value) FROM json_each(:keys))"
 )
+#: The id of the Task a name finds that is not stored as written (`spelled`), in the order tried. The last reads the rows
+#: `ix_tasks_aliased` holds.
+_SPELLINGS = (
+    f'SELECT "key" FROM "{tasks.name}" WHERE lower("key") = :lowered',
+    f'SELECT "key" FROM "{tasks.name}" WHERE "id" = :name',
+    f'SELECT "{tasks.name}"."key" FROM "{tasks.name}", json_each("{tasks.name}"."aliases") AS alias '
+    f'WHERE "{tasks.name}"."aliases" != \'[]\' AND alias.value IN (:name, :lowered)',
+)
 _MILESTONES = select(milestones.c.key, milestones.c.id).where(milestones.c.key.in_(bindparam("keys", expanding=True)))
 _HEAD = f'SELECT "id", "version" FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
 #: `_HEAD`'s version beside the holder, which a session row's write changes without moving the version.
@@ -279,10 +287,19 @@ def newest_seq(db: Connection) -> int:
     return db.execute(_NEWEST_SEQ).scalar_one()
 
 
-def load_any_case(db: Connection, task_id: str) -> Row | None:
-    """The Task's row under the id that spells `task_id` in any case, or None when it has none."""
-    spelled = db.execute(select(tasks.c.id).where(func.lower(tasks.c.id) == task_id.lower())).scalar()
-    return None if spelled is None else load(db, spelled)
+def spelled(db: Connection, name: str) -> str | None:
+    """The stored id of the Task `name` names as its id in any case, else as its UUID or an alias; None when it names
+    none."""
+    bound = {"name": name, "lowered": name.lower()}
+    for statement in _SPELLINGS:
+        if (found := db.exec_driver_sql(statement, bound).scalar()) is not None:
+            return found
+    return None
+
+
+def uuids(db: Connection, keys: Collection[str]) -> dict[str, str]:
+    """The UUID of each Task stored under one of `keys`, by that key, in one statement however many."""
+    return dict(db.exec_driver_sql(_STAMPED, {"keys": json.dumps(list(keys))}).all())
 
 
 def load_at(db: Connection, task_id: str, *, with_comments: bool = True) -> tuple[Row | None, int]:
@@ -369,7 +386,7 @@ def save_all(
         | {"start_criteria": [each for each in row["start_criteria"] if each.get("kind") not in ENTRY_WAITS]}
         for row, seq, uuid in items
     ]
-    stored = dict(db.exec_driver_sql(_STAMPED, {"keys": json.dumps([row["id"] for row, _, _ in items])}).all())
+    stored = uuids(db, [row["id"] for row, _, _ in items])
     unstored = [uuid for row, _, uuid in items if row["id"] not in stored]  # a stored key's row is held by definition
     held = {found for (found,) in db.exec_driver_sql(_HELD, {"keys": json.dumps(unstored)})} if unstored else set()
     moved = [
