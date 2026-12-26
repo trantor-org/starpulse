@@ -36,7 +36,8 @@ class Replays:
         self._runs: OrderedDict[str, Future[Any]] = OrderedDict()
         self._scopes = threading.local()
 
-    def run[T](self, key: str | None, work: Callable[[], T]) -> T:
+    def run[T](self, key: str | None, work: Callable[[], T], keeps: Callable[[T], bool] | None = None) -> T:
+        """`work`'s answer, or the one kept for `key`; an answer `keeps` is false of is not kept, as a refusal is not."""
         if key is None:
             return work()
         held, owner = self._claim(key)
@@ -49,6 +50,8 @@ class Replays:
             held.set_exception(exc)
             raise
         held.set_result(answer)
+        if keeps is not None and not keeps(answer):
+            self._drop(key, held)
         if (scope := getattr(self._scopes, "keys", None)) is not None:
             scope.append((key, held))
         return answer

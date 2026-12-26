@@ -9,6 +9,7 @@ from typing import Any, NamedTuple
 from pydantic import BaseModel
 from pydantic.json_schema import GenerateJsonSchema, models_json_schema
 
+from starpulse.contracts.api._base import REQUEST_ID_MAX, REQUEST_ID_MEANING
 from starpulse.contracts.api.dto.errors import ApiError
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import (
@@ -240,6 +241,9 @@ def _query_parameter(name: str, op: Op) -> dict[str, Any]:
     }
     if name in op.repeated:
         parameter |= {"schema": {"type": "array", "items": {"type": "string"}}, "style": "form", "explode": True}
+    if name == "requestId":
+        parameter["schema"] = {"type": "string", "minLength": 1, "maxLength": REQUEST_ID_MAX}
+        parameter["description"] = REQUEST_ID_MEANING
     return parameter
 
 

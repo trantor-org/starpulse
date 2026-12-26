@@ -13,7 +13,7 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.adapters import MAX_CITES, REF_PATTERN
-from starpulse.contracts.api._base import _Request
+from starpulse.contracts.api._base import RequestId, _Request
 from starpulse.contracts.api.dto import legacy_ask, legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.task_fields import DocLink, TaskChanges, TaskEditsV1, Title, check_proof
@@ -104,10 +104,13 @@ class TaskStartRequest(_Request):
     mode: str | None = None
     actor: NonBlank | None = None
     session: SessionId | None = None
+    requestId: RequestId = None
 
 
 class TaskRestartRequest(_Request):
-    """`POST /api/v1/tasks/{id}:restart`: restart the session holding the task; an empty object."""
+    """`POST /api/v1/tasks/{id}:restart`: restart the session holding the task; an empty object, but for its key."""
+
+    requestId: RequestId = None
 
 
 class TaskPatchRequest(_Writer):
@@ -444,6 +447,7 @@ class IncidentRequest(_Writer):
     owner: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
     failing_pull: bool = Field(False, alias="failingPull")
     cites: list[RefText] = Field([], max_length=MAX_CITES)
+    requestId: RequestId = None
 
 
 #: The roles a session asks for; `holds` is written only by the task actor when it makes a session holder.

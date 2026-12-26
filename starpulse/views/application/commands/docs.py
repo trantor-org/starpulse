@@ -42,9 +42,8 @@ def create_doc(request: DocCreateRequest, board: NativeBoard, besides: Collectio
 
 
 def create_doc_v1(request: DocCreateRequestV1, board: NativeBoard) -> Accepted:
-    """File the doc `request` names, as `create_doc` does, its `requestId` the key a send again is known by."""
-    details = request.model_dump(exclude_unset=True, exclude={"requestId"})
-    return create_doc(DocCreateRequest(**details, request_key=request.requestId), board)
+    """File the doc `request` names, as `create_doc` does."""
+    return create_doc(DocCreateRequest(**request.model_dump(exclude_unset=True)), board)
 
 
 def edit_doc_v1(request: DocPatchRequestV1, doc: str, board: NativeBoard) -> Accepted:

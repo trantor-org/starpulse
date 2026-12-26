@@ -252,14 +252,11 @@ class TaskActor(
         policy: PolicyActions | None = None,
         deployed: str = "",
         guards: Mapping[tuple[str, str], Mapping[str, Any]] = MappingProxyType({}),
-        archive_milestone: Callable[[str], Written] | None = None,
         alert_prefix: str | None = None,
         limits: SessionLimits = DEFAULT_LIMITS,
     ) -> None:
         #: The times and counts a session is held to (`[session]`).
         self._limits = limits
-        #: Archives a milestone the move of its last open task to Done closed.
-        self._archive_milestone = archive_milestone
         #: Carries out the actions of the policy bindings a moment matches; None carries out none.
         self._policy = policy
         #: Stores the `holds` link of a session to a task, or with None removes it: the assignee renders that link.

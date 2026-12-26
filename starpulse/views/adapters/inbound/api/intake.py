@@ -34,13 +34,13 @@ routes: list[ApiRoute] = [
     WriteRoute(
         "/intake/grafana",
         ("POST",),
-        returned("ingest", grafana, 202),
+        returned("ingest", grafana, 202, keyed=False),
         op=Op("Ingest a Grafana alert", BODIES["ingest"], "application/json", status=("202",)),
     ),
     WriteRoute(
         "/intake/temporal-completion",
         ("POST",),
-        returned("ingest", temporal_completion, 201),
+        returned("ingest", temporal_completion, 201, keyed=False),
         op=Op(
             "Ingest a Temporal completion",
             BODIES["ingest"],

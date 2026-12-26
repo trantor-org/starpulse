@@ -90,13 +90,12 @@ class EffectsMixin:
 
     def _close_milestone(self: TaskActor, name: str, milestone: str) -> None:
         """Publish `MILESTONE_CLOSED` when the move of `name` to Done left its milestone
-        no open task, which the feed lists as any outside Done and Archived: a retro still open keeps the milestone open."""
+        no open task, which the feed lists as any outside Done and Archived: a retro still open keeps the milestone open.
+        Nothing archives it: the write that ended the task set its close time."""
         if any(state != self._feed.roles.done for state in self.in_milestone(milestone, name).values()):
             return
         if self._log is not None:
             machine_events.publish(MILESTONE, CLOSED, actor=ACTOR, run=milestone, log=self._log)
-        if self._archive_milestone is not None and not (archived := self._archive_milestone(milestone)).ok:
-            logger.warning("task actor: milestone %s was not archived: %s", milestone, archived.output)
 
     def _tell_refusal(self: TaskActor, name: str, refusal: str) -> bool:
         """Tell the live holder of `name` why the Review rules refuse its move: comment the refusal on the task and wake

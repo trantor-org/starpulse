@@ -11,7 +11,7 @@ from pydantic.alias_generators import to_camel
 from pydantic.config import JsonDict
 from pydantic.json_schema import SkipJsonSchema
 
-from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.api._base import REQUEST_ID_MAX, RequestId, _Api, _Request
 from starpulse.contracts.api.dto.requests import (
     BATCH_MAX,
     CreateRequest,
@@ -40,6 +40,7 @@ class TaskLinkRequestV1(_Request):
     role: LinkRole = Field("delivers", description="How the task relates to the pull request.")
     session: SessionId
     harness: Harness
+    requestId: RequestId = None
 
 
 class TaskLinkAnswerV1(_Api):
@@ -273,7 +274,7 @@ class TaskPatchRequestV1(TaskPatchRequest):
     requestId: str | None = Field(
         None,
         min_length=1,
-        max_length=128,
+        max_length=REQUEST_ID_MAX,
         description="The client's key for this send: an edit sent again with it answers the first send's answer.",
     )
     move_to: str | None = Field(
@@ -290,7 +291,7 @@ class CreateRequestV1(CreateRequest):
     requestId: str | None = Field(
         None,
         min_length=1,
-        max_length=128,
+        max_length=REQUEST_ID_MAX,
         description="The client's key for this send: a create sent again with it answers the first send's answer.",
     )
 
@@ -314,7 +315,7 @@ _BatchKey = Annotated[
     str | None,
     Field(
         min_length=1,
-        max_length=128,
+        max_length=REQUEST_ID_MAX,
         description="The client's key for this send: a batch sent again with it answers the first send's answer.",
     ),
 ]

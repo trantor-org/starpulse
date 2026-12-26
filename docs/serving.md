@@ -771,8 +771,12 @@ variable (default `GITHUB_WEBHOOK_SECRET`) and `--github-repository owner/name` 
 
 | Adapter | Settings (all optional unless noted) |
 | --- | --- |
-| `github` | `secret_env` (required), `organisation` or `repositories` (one required), `max_body_bytes` (default 5 MiB), `host` (127.0.0.1), `port` (8767), `reconcile_token_env`, `external_consumers`, `head_checks` |
+| `github` | `secret_env` (required), `organisation` or `repositories` (one required), `max_body_bytes` (default 5 MiB), `host` (127.0.0.1), `port` (8767), `reconcile_token_env`, `external_consumers`, `head_checks`, `summary_checks` (none) |
 | `claude_code` | `host` (127.0.0.1), `key`, `branch`, `key_format`, `redactor` |
+
+`summary_checks` lists `{repository, check}` entries for checks that only sum up other checks. A listed check's failure sends
+no second message once another required check on that commit has failed, so a failure of its own that only it reports
+is not announced; the check still reads as failing ([GitHub deliveries](sources.md#take-github-webhook-deliveries)).
 
 Both adapters are served by one intake receiver, in the `pulls` child. It listens on the `github` row's `host` and `port`; with
 `claude_code` alone, on its `host` and port 4318. With `claude_code` enabled the receiver also serves Claude Code's
