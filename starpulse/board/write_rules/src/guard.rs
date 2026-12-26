@@ -87,35 +87,32 @@ fn state(record: &Record, board: &dyn Board) -> String {
     board.key_of(status.and_then(Value::as_str).unwrap_or_default())
 }
 
+/// What a write does to a task's lane, which picks the rules it can meet.
+#[derive(Clone, Copy)]
+enum Trigger {
+    Create,
+    Move,
+    Stay,
+}
+
 impl Rule {
-    /// Whether the write by `actor` that takes `before` (none for a create) to `after` is one this rule judges.
-    fn judges(
-        &self,
-        before: Option<&Record>,
-        after: &Record,
-        actor: &str,
-        board: &dyn Board,
-    ) -> bool {
-        if self.exempt.iter().any(|exempt| exempt == actor) {
-            return false;
-        }
-        if self.always {
-            return true;
-        }
-        if self.created {
-            return before.is_none();
-        }
+    /// Whether a write of `trigger` can meet the rule.
+    fn triggered_by(&self, trigger: Trigger) -> bool {
+        self.always
+            || match trigger {
+                Trigger::Create => self.origin.is_empty(),
+                Trigger::Move => !self.created,
+                Trigger::Stay => self.staying,
+            }
+    }
+
+    /// Whether the rule judges `actor`'s write from the lane `from` (none for a create) to the lane `to`.
+    fn judges(&self, from: Option<&str>, to: &str, actor: &str, board: &dyn Board) -> bool {
         let among =
             |names: &[String], state: &str| names.iter().any(|name| board.key_of(name) == state);
-        if !self.to.is_empty() && !among(&self.to, &state(after, board)) {
-            return false;
-        }
-        if !self.origin.is_empty()
-            && !before.is_some_and(|before| among(&self.origin, &state(before, board)))
-        {
-            return false;
-        }
-        self.staying || before.is_none_or(|before| state(before, board) != state(after, board))
+        !self.exempt.iter().any(|exempt| exempt == actor)
+            && (self.to.is_empty() || among(&self.to, to))
+            && (self.origin.is_empty() || from.is_some_and(|from| among(&self.origin, from)))
     }
 
     /// Whether the rule judges a move between lanes and no write that holds in every lane.
@@ -336,20 +333,52 @@ impl Board for Unread<'_> {
     }
 }
 
-/// The rules a write meets, in binding order.
-pub struct Rules(Vec<Rule>);
+/// A board's write rules, grouped by the trigger that meets them.
+pub struct Rules {
+    /// In binding order.
+    rules: Vec<Rule>,
+    /// The places in `rules` each `Trigger` meets, in binding order.
+    triggered: [Vec<usize>; 3],
+}
 
 impl Rules {
     pub fn load(bindings: &[Value]) -> Result<Self, String> {
-        bindings
+        let rules = bindings
             .iter()
             .filter(|binding| {
                 binding["hook"]["point"] == "write" && binding.get("refuse").is_some()
             })
             .enumerate()
             .map(|(number, binding)| rule(binding, number))
-            .collect::<Result<_, _>>()
-            .map(Self)
+            .collect::<Result<Vec<_>, _>>()?;
+        let triggered = [Trigger::Create, Trigger::Move, Trigger::Stay].map(|trigger| {
+            let met = rules.iter().enumerate();
+            met.filter(|(_, rule)| rule.triggered_by(trigger))
+                .map(|(place, _)| place)
+                .collect()
+        });
+        Ok(Self { rules, triggered })
+    }
+
+    /// The rules that judge `actor`'s write of `after` over `before` (none for a create), in binding order.
+    fn met<'a>(
+        &'a self,
+        before: Option<&Record>,
+        after: &Record,
+        actor: &str,
+        board: &dyn Board,
+    ) -> impl Iterator<Item = &'a Rule> {
+        let from = before.map(|before| state(before, board));
+        let to = state(after, board);
+        let trigger = match &from {
+            None => Trigger::Create,
+            Some(from) if *from == to => Trigger::Stay,
+            Some(_) => Trigger::Move,
+        };
+        self.triggered[trigger as usize]
+            .iter()
+            .map(|&place| &self.rules[place])
+            .filter(move |rule| rule.judges(from.as_deref(), &to, actor, board))
     }
 
     /// The `broken` rules as `actor` meets them: the first refuses, or for a warned actor the first that holds on every
@@ -415,11 +444,8 @@ impl Rules {
             let before = earlier.map(|earlier| earlier.record(None));
             let record = after.record(before.as_ref());
             let mut broken = Vec::new();
-            for rule in &self.0 {
-                if !(config.leaving && rule.staying)
-                    && rule.judges(before.as_ref(), &record, actor, board)
-                    && !(rule.require)(&record, board)?
-                {
+            for rule in self.met(before.as_ref(), &record, actor, board) {
+                if !(config.leaving && rule.staying || (rule.require)(&record, board)?) {
                     broken.push(rule);
                 }
             }
@@ -500,12 +526,9 @@ impl Rules {
         let before = task.record(None);
         let after = entered.record(Some(&before));
         let mut broken = Vec::new();
-        for rule in &self.0 {
+        for rule in self.met(Some(&before), &after, actor, &unread) {
             unread.read.set(false);
-            if rule.judges(Some(&before), &after, actor, &unread)
-                && !(rule.require)(&after, &unread)?
-                && !unread.read.get()
-            {
+            if !(rule.require)(&after, &unread)? && !unread.read.get() {
                 broken.push(rule);
             }
         }
@@ -554,7 +577,7 @@ impl Rules {
             return Ok(None);
         }
         let named: BTreeSet<&String> = self
-            .0
+            .rules
             .iter()
             .flat_map(|rule| &rule.exempt)
             .chain(&config.warn_actors)
@@ -575,7 +598,7 @@ impl Rules {
     pub fn readable(&self, task: &Task) -> Result<String, String> {
         let record = task.record(None);
         for explain in self
-            .0
+            .rules
             .iter()
             .filter(|rule| rule.readable)
             .filter_map(|rule| rule.explain.as_ref())

@@ -508,7 +508,6 @@ ignored_imports = [
     "starpulse.views.application.queries.runtime_reads_v1 -> starpulse.runs.adapters.outbound.run_history",
     "starpulse.views.bin.api_server -> starpulse.board.adapters.display_settings",
     "starpulse.views.bin.api_server -> starpulse.board.adapters.holder_idle",
-    "starpulse.views.bin.api_server -> starpulse.board.adapters.project_machines",
     "starpulse.views.bin.api_server -> starpulse.harness.adapters.outbound.harness_settings",
     "starpulse.views.bin.api_server -> starpulse.pulls.adapters.inbound.delivery",
     "starpulse.views.bin.api_server -> starpulse.pulls.adapters.outbound.card_prs",
