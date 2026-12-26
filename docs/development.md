@@ -76,8 +76,8 @@ when a tracked file other than a workflow, the runner-label list or a test names
 Engine code finds a state through the roles its machine declares and reads no lane label, so the `lane_reads` static check (`ci/lane_reads.py`) fails on a string naming a Trantor lane or phase (`in_progress`, `deliver`), on one compared with a lane, state or phase, and on an import of `lane_id`; a line that must keep one carries `# lane-rule: <why>`.
 A pull request's CI runs only the test files its changes can reach, chosen by the selector of the repository that holds
 this project from the import graph: changed test files, test files that directly import a changed Python file,
-every test below a changed `conftest.py`, and test files that name a changed data file. A change to dependency files
-alone runs the whole suite. `ci/reach.py` chooses the web, build and static checks by path. A test two or more imports
+every test whose pytest run loads a `conftest.py` whose parsed code changed (comments and formatting are no change),
+and test files that name a changed data file. A change to dependency files alone runs the whole suite. `ci/reach.py` chooses the web, build and static checks by path. A test two or more imports
 away from the change is not selected; the nightly full run is what catches it, and its `escapes` step names the PRs
 behind each such failure.
 `ci/run.sh build` proves a clean install: it builds the page and the package from HEAD (`ci/run.sh wheel DIR`), installs
