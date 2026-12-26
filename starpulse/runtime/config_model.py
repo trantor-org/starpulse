@@ -174,6 +174,40 @@ class ProducerFile(_Table):
         return names
 
 
+class AccountFile(_Table):
+    """One `[[accounts]]` table."""
+
+    model_config = ConfigDict(title="[[accounts]]")
+
+    harness: str = Field(
+        description=f"The harness whose account this is: {' or '.join(f'`{name}`' for name in ADAPTERS)}."
+    )
+    name: Text = Field(description="What a session's row records as its account.")
+    env: dict[EnvName, str] = Field(
+        default={},
+        description=(
+            "The environment variables a session's process takes to run on this account, such as the harness's "
+            "configuration directory; never a secret, as they show in the process list."
+        ),
+    )
+
+    @field_validator("harness")
+    @classmethod
+    def _shipped(cls, harness: str) -> str:
+        if harness not in ADAPTERS:
+            raise ValueError(f"no harness adapter is named {harness!r}")
+        return harness
+
+
+def _named_once(accounts: list[AccountFile]) -> list[AccountFile]:
+    seen: set[tuple[str, str]] = set()
+    for account in accounts:
+        if (account.harness, account.name) in seen:
+            raise ValueError(f"{account.harness} lists account {account.name!r} twice")
+        seen.add((account.harness, account.name))
+    return accounts
+
+
 class RepoFile(_Table):
     """One `[[repos]]` table."""
 
@@ -665,6 +699,14 @@ class ConfigFile(_Table):
             "A system that posts machine events as CloudEvents (see docs/sources.md, Post machine events as "
             "CloudEvents). The JetStream ingest applies nothing "
             "until one is declared. A producer writes only the machines and actors listed here."
+        ),
+    )
+    accounts: Annotated[list[AccountFile], AfterValidator(_named_once)] = Field(
+        default=[],
+        description=(
+            "Each harness's accounts. The built-in starter runs a session on the first of its harness's that the "
+            "harness adapter does not report full, and the session records it; a harness with none listed launches "
+            "as it is. Each account's session records and transcripts must be in the directories StarPulse reads."
         ),
     )
     repos: list[RepoFile] = Field(

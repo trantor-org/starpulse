@@ -9,6 +9,9 @@ from starpulse.sessions.ports.harness import SessionHarness
 #: The adapter a config that names none runs sessions in.
 DEFAULT = Harness.CLAUDE_CODE
 
+#: The adapter whose accounts `account_room_alert` speaks for: its firing holds only that harness's starts.
+ROOM_ALERTED = Harness.CLAUDE_CODE
+
 #: The adapters that ship, each a `module:class` taking the environment and the transcripts directory.
 ADAPTERS: dict[str, str] = {
     Harness.CLAUDE_CODE: "starpulse.sessions.adapters.outbound.claude_code:ClaudeCodeSessions",

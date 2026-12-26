@@ -15,7 +15,7 @@ from starpulse.event_log import claude_sessions
 from starpulse.harness.adapters.outbound.claude import ClaudeHarness
 from starpulse.sessions.adapters.outbound import claude_code_notify
 from starpulse.sessions.adapters.outbound.claude_code_identity import ClaudeCodeIdentity
-from starpulse.sessions.ports.harness import Ability, RunningSession
+from starpulse.sessions.ports.harness import Ability, Account, RunningSession
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -43,6 +43,9 @@ class ClaudeCodeSessions:
         self._started = claude_sessions.live_started(self._sessions)
         self._socket_runs = claude_sessions.socket_runs(self._sessions)
         self._identity = ClaudeCodeIdentity(self._sessions)
+
+    def full_accounts(self, accounts: Sequence[Account]) -> Collection[str]:
+        return ()  # reports no room
 
     def identity(self) -> ClaudeCodeIdentity:
         return self._identity

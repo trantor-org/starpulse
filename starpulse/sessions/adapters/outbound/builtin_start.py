@@ -6,17 +6,25 @@ nothing by itself refuses every such start. A start that names no model uses the
 routes each task to its own model sets `session_start_url` instead.
 """
 
+import logging
+import os
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import Engine
+
 from starpulse.contracts.adapters import StartFailedError
+from starpulse.event_log import session_tasks
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.sessions.adapters.outbound.session_start import starter
-from starpulse.sessions.ports.harness import SessionHarness
+from starpulse.sessions.ports.harness import Account, SessionHarness
 from starpulse.sessions.ports.terminal import Terminal
+
+logger = logging.getLogger(__name__)
 
 # Names the id the board issued (`$0`) to the launched process and its telemetry, apart from the id its harness uses
 _ISSUE_ID = (
@@ -27,10 +35,30 @@ _ISSUE_ID = (
 
 
 def scheduler_starter(
-    url: str | None, cwd: Path, adapter: SessionHarness, harnesses: Harnesses | None, terminal: Terminal
+    url: str | None,
+    cwd: Path,
+    adapter: SessionHarness,
+    harnesses: Harnesses | None,
+    terminal: Terminal,
+    accounts: Sequence[Account] = (),
+    engine: Engine | None = None,
+    woken: Callable[[str], str | None] | None = None,
 ) -> Callable[..., str]:
     """A start no operator asked for by hand: the service `url` names, else the built-in starter."""
-    return starter(url, by="scheduler") or builtin_starter(cwd, adapter, harnesses, terminal=terminal)
+    return starter(url, by="scheduler") or builtin_starter(
+        cwd, adapter, harnesses, terminal=terminal, accounts=accounts, engine=engine, woken=woken
+    )
+
+
+def _next_account(adapter: SessionHarness, accounts: Sequence[Account]) -> Account | None:
+    mine = [account for account in accounts if account.harness == adapter.name]
+    if not mine:
+        return None
+    full = adapter.full_accounts(mine)
+    free = next((account for account in mine if account.name not in full), None)
+    if free is None:
+        raise StartFailedError(f"no {adapter.name} account has room: each is full")
+    return free
 
 
 def builtin_starter(
@@ -39,11 +67,16 @@ def builtin_starter(
     harnesses: Harnesses | None = None,
     *,
     terminal: Terminal,
+    accounts: Sequence[Account] = (),
+    engine: Engine | None = None,
+    woken: Callable[[str], str | None] | None = None,
     run: Callable[..., Any] = subprocess.run,
     which: Callable[[str], str | None] = shutil.which,
 ) -> Callable[..., str]:
     """Start a task's session in `terminal`, in `cwd`, and answer the new session's id.
 
+    With `accounts` of the adapter's harness, the session runs on the first the adapter does not report full, and its
+    row in `engine` names it; with every one full, `StartFailedError`.
     A terminal that opens nothing by itself, a missing program the terminal or the adapter needs, a session the adapter
     cannot make, or a terminal that cannot start, raises
     `StartFailedError` naming the cause. It starts only the configured harness: another `harness` raises
@@ -81,12 +114,24 @@ def builtin_starter(
         for program in terminal.needs:  # before `new_session`, which may create the harness's chat
             if which(program) is None:
                 raise StartFailedError(f"the built-in starter needs {program} on PATH")
-        session = adapter.new_session(run, cwd)
+        account = _next_account(adapter, accounts)
+        env = account.env if account else {}
+        session = adapter.new_session(partial(run, env={**os.environ, **env}) if env else run, cwd)
         launch = adapter.launch(task, verb, known.agents().get((model or "", effort)) if known else None, session)
         if which(launch[0]) is None:
             raise StartFailedError(f"the built-in starter needs {launch[0]} on PATH")
+        if env:
+            launch = ["env", *(f"{name}={value}" for name, value in env.items()), *launch]
         # A shell in the terminal appends to what it inherits there, which under tmux is the server's environment
         terminal.start(f"starpulse-{task}", ["sh", "-c", _ISSUE_ID, session, *launch], cwd)
+        if account and engine is not None:
+            # the row is made here, so the session's own report adds nothing: it takes the start's reason now
+            try:
+                reason = (woken(task) if woken else None) or "claim"
+                session_tasks.bind(engine, adapter.name, session, task, reason=reason, account=account.name)
+            except Exception:
+                # the session runs: a raise would report it unstarted and start another
+                logger.warning("cannot record that %s runs on account %s", session, account.name, exc_info=True)
         return session
 
     return start

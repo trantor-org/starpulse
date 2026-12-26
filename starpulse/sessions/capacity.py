@@ -30,7 +30,7 @@ class _Reads(NamedTuple):
 
 class Capacity:
     """`limits` holds the session cap as `sessions` beside the `cpu` and `memory` percent limits, `probe` the host's use
-    of the latter two, `holders` the tasks that hold a session slot, `accounts` whether a Claude account has room
+    of the latter two, `holders` the tasks that hold a session slot, `accounts` whether an account has room
     (its change is the caller's to wake on), `places` each task's place in the scheduler's admission order, and
     `holding` a block within which the settings behind `limits` are read once."""
 
@@ -153,7 +153,7 @@ class Capacity:
 
     def _judge(self, reads: _Reads, task: str, slot: bool, verb: str, at_once: bool) -> tuple[str, str] | None:
         if not reads.accounts():
-            return "accounts", "no account headroom: every Claude account is at its usage cap"
+            return "accounts", "no account headroom: every account is at its usage cap"
         if at_once:
             return None
         if slot and (full := self._cap_full(reads, task, verb)):

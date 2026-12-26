@@ -104,6 +104,7 @@ def bind(
     dispatch: Mapping[str, Any] | None = None,
     reason: str | None = None,
     under: str | None = None,
+    account: str | None = None,
 ) -> None:
     """Bind `session` of `harness` to `task`, dispatched at `at` (now when None), unless it is bound already; the task's newest binding is its one live session. A blank `session` binds nothing; a `harness` outside the enum or a `session` that is no UUID raises ValueError.
 
@@ -133,6 +134,7 @@ def bind(
         reason=reason,
         dispatch=newest or None,
         under=under,
+        account=account,
     )
     if send(engine.url.database, change) is not None:
         return

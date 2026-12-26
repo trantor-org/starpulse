@@ -15,7 +15,7 @@ from starpulse.contracts.adapters import StartFailedError
 from starpulse.event_log import cursor_sessions
 from starpulse.sessions.adapters.outbound import cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent_identity import CursorAgentIdentity
-from starpulse.sessions.ports.harness import Ability, RunningSession
+from starpulse.sessions.ports.harness import Ability, Account, RunningSession
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -32,6 +32,9 @@ class CursorAgentSessions:
         self.transcripts = Path(transcripts or cursor_sessions.DEFAULT_TRANSCRIPTS).expanduser()
         self._written = cursor_sessions.transcript_written(self.transcripts)
         self._created: dict[str, float] = {}  # when this process made each chat: running before its first transcript
+
+    def full_accounts(self, accounts: Sequence[Account]) -> Collection[str]:
+        return ()  # reports no room
 
     def identity(self) -> CursorAgentIdentity:
         return CursorAgentIdentity(self.transcripts)

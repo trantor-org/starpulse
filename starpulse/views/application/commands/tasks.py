@@ -10,7 +10,15 @@ from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.model import start_criteria, write_steps
-from starpulse.board.model.acceptance import proof_of, proven, resolved, signable, strikes, unmet_by
+from starpulse.board.model.acceptance import (
+    proof_of,
+    proven,
+    resolved,
+    signable,
+    strikes,
+    unmet_by,
+    words_checked_with,
+)
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, CLOSE_REQUESTED, close_comment
@@ -529,9 +537,10 @@ def _edited(
             raise refused
         if isinstance(met := _approval(task, who, changes, current), Refusal):
             raise met
-        at = datetime.now(UTC).isoformat()
-        struck_numbers = strikes(current.get("acceptanceCriteria") or [], todo.get("acceptanceCriteria", []))
-        if met := met | {n: {"by": who.actor, "at": at} for n in struck_numbers}:
+        writer = {"by": who.actor, "at": datetime.now(UTC).isoformat()}
+        held, sent = current.get("acceptanceCriteria") or [], todo.get("acceptanceCriteria", [])
+        met |= {n: writer for n in strikes(held, sent)}
+        if met := met | {n: writer | {"words": words} for n, words in words_checked_with(held, sent).items()}:
             todo[_MET] = met
         if closing_now and who.actor in (AGENT, ANONYMOUS):
             # judged as its writer's: the task actor, who makes the close, meets no rule

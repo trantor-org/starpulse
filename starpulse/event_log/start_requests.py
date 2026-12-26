@@ -34,8 +34,8 @@ STARTS = "scheduler.starts"
 #: The starts that can wait for room, by the verb each carries.
 VERBS = ("resume", "revive", "restart", "launch", "policy", "pick", "limit", "ask")
 
-#: How a start refused for want of a Claude account says so (`claude_accounts.pick`).
-NO_ACCOUNT = "no Claude account has room"
+#: Matches how a start refused for want of an account says so: the built-in starter's words and a start service's.
+NO_ACCOUNT = r"no (?:\S+ )?account has room"
 #: A start held up rather than failed: no room for it yet, or the task's session still coming up.
 _HELD_UP = (
     rf"{NO_ACCOUNT}|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
