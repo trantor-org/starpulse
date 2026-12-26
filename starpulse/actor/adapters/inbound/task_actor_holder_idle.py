@@ -279,7 +279,7 @@ class HolderIdleMixin:
             self._memory.keep(name, awaited=None, resume_held=None, unreachable=None)
             if idle.wait_ended:
                 self._memory.keep(name, resumes=None)
-        self._send_nudge(name, lambda: self._count_nudge(name, idle.key))
+        self._send_nudge(name, "settled_idle", lambda: self._count_nudge(name, idle.key))
         return True
 
     def _hear_silence(self: TaskActor, name: str) -> None:
@@ -291,6 +291,8 @@ class HolderIdleMixin:
         with self._lock:
             agent = self._feed.task(name, lean=True)
             if agent is None or agent["state"] != self._feed.roles.working or self._state is None or self._idle is None:
+                return
+            if not self._ruled(agent["state"], "session_silent"):
                 return
             heard = session_activity.entry(self._state, name)
             nudged = self._memory.of(name).get("nudged") or 0.0
@@ -315,7 +317,7 @@ class HolderIdleMixin:
         if spent:
             self._park_silent(name, key, heard["at"])
         else:
-            self._send_nudge(name, lambda: self._count_nudge(name, key))
+            self._send_nudge(name, "session_silent", lambda: self._count_nudge(name, key))
 
     def _park_silent(self: TaskActor, name: str, key: tuple[Any, ...], heard_at: float) -> None:
         """Park the refused task whose holder stayed silent after its one nudge at progress `key`."""
@@ -342,14 +344,16 @@ class HolderIdleMixin:
     def turn_end(self: TaskActor, stop: Mapping[str, Any]) -> dict[str, Any]:
         """The answer to a session ending its turn, from its `Stop` hook input: `declared`, else what is `missing` of the
         working tasks it holds. A task is refused once at its progress: the next such stop parks it in Needs attention
-        and reads declared."""
+        and reads declared. With no rule on `settled_idle` none is refused."""
         session = str(stop.get("session_id") or "")
         background = waiting(dict(stop))
         with self._lock:
             missing = [
                 card["id"]
                 for card in held_tasks(self._feed, session)
-                if card["state"] == self._feed.roles.working and self._refuse_stop(card["id"], session, background)
+                if card["state"] == self._feed.roles.working
+                and self._ruled(card["state"], "settled_idle")
+                and self._refuse_stop(card["id"], session, background)
             ]
         if not missing:
             return {"declared": True}
@@ -462,6 +466,12 @@ class HolderIdleMixin:
             return
         if self._send_answer(name, self._resumer):
             return
+        holder = self._holder(name)
+        # a restart under way reopens the session it stopped, which replaces nobody
+        lost = holder and not self._memory.has(name, "restarting") and self._port.alive(name) is not True
+        if lost and not self._replaceable(holder):
+            logger.warning("task actor: %s is given no new session: %s cannot be watched", name, holder)
+            return
         refusal = refusal_of(self._memory.of(name))  # an unheld task's resume is told why its Review move was refused
         handed = None if self._state is None else start_requests.handed_of(self._state, name)
         lines = handed["lines"] if handed else {}
@@ -529,8 +539,8 @@ class HolderIdleMixin:
                     return f"continue the {link['machine']} phase" + (f" at {placed['state']}" if placed else "")
         return "continue the task's work"
 
-    def _send_nudge(self: TaskActor, name: str, count: Callable[[], None]) -> None:
-        """Send the holder's nudge, once: one that fails is the holder's loss, which `_nudge_failed` answers, since a
+    def _send_nudge(self: TaskActor, name: str, fact: str, count: Callable[[], None]) -> None:
+        """Send the holder's nudge for `fact`, once: one that fails is the holder's loss, which `_nudge_failed` answers, since a
         holder whose nudge was lost settles no more and no later settle comes."""
         try:
             if self._idle(name, "nudge") is False:
@@ -542,6 +552,15 @@ class HolderIdleMixin:
         with self._lock:
             count()
             session_tasks.nudged(self._feed.engine, name, self._wall())
+        self._ran_watch(name, self._feed.roles.working, fact)
+
+    def _ruled(self: TaskActor, lane: str, fact: str) -> bool:
+        """Whether a rule binds `fact` in `lane`: no rule, no session step."""
+        return fact in self._waits.get(lane, {})
+
+    def _ran_watch(self: TaskActor, name: str, lane: str | None, fact: str) -> None:
+        if self._policy is not None and lane is not None:
+            self._policy.ran(name, lane, fact, self._wall())
 
     def _nudge_failed(self: TaskActor, name: str, error: Exception) -> None:
         """A holder no session can reach is resumed once, as the `session_lost` row resumes one, which parks the task only when no

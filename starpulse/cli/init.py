@@ -6,8 +6,8 @@
 
 Writes `starpulse.toml` (a native `[board]` and `[board.actor]`, which pins a dispatched session to its Task, a `[scheduler]` table and a `[[producers]]`
 entry whose token is read from `STARPULSE_TOKEN`), `board.yaml` (a five-State machine whose States declare their roles; a created Task waits in Backlog, which a session is dispatched from), `.starpulse/board/config.yml` (the board's lanes, the
-machine's States), an empty `tasks/`, `policies/session-steps.json` (a policy that names the board's roles and binds no action, so no session step
-happens) and the harness's telemetry export settings (`.claude/settings.json` for Claude Code, so its sessions reach the OTLP receiver
+machine's States), an empty `tasks/`, `policies/session-steps.json` (a policy that names the board's roles and whose rules nudge a settled or silent session,
+resume a lost one and end an ended task's sessions and workspace; it starts no task) and the harness's telemetry export settings (`.claude/settings.json` for Claude Code, so its sessions reach the OTLP receiver
 and link to the Tasks they claim). It creates the store beside `starpulse.toml` and stores the policy there as `POST /api/v1/policies` would. Each
 `--adapter` chosen is enabled there too, the row the Admin API reads and changes afterwards (`PATCH /api/v1/admin/adapters/<name>`). It writes nothing when
 any of them exists or an adapter's settings cannot run, says which on stderr and exits 1; it never writes a token, and a secret is named by its
@@ -108,8 +108,8 @@ def _adapter_settings(args: argparse.Namespace) -> dict[str, dict[str, Any]]:
 
 def _write_store(directory: Path, policy: str, adapters: dict[str, dict[str, Any]]) -> None:
     migrations.migrate(engine := store_engine(database_url(None, directory)))
-    # The policy binds nothing, so it has no state to resolve. The API's checks live in `views`, above this tier; a
-    # test holds that the API takes the file and stores what this does.
+    # The policy binds no transition hook, so it names no state to resolve. The API's checks live in `views`, above
+    # this tier; a test holds that the API takes the file and stores what this does.
     PolicyRegistry(engine).put(json.loads(policy), [])
     for name, settings in adapters.items():
         Adapters(engine, CATALOG).put(name, True, settings)

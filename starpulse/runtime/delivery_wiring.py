@@ -332,6 +332,12 @@ def _other_ids(config: Config, harness: SessionHarness) -> dict[str, Callable[[s
     return {name: other.local_id for name, other in config.session_harnesses().items() if name != harness.name}
 
 
+def _watchable(config: Config, harness: SessionHarness) -> Callable[[str], bool]:
+    """Whether the harness that holds a session can watch it locally, the selected one for a session no other claims."""
+    others = [other for name, other in config.session_harnesses().items() if name != harness.name]
+    return lambda session: "watch" in next((o for o in others if o.local_id(session)), harness).abilities
+
+
 def _woken(config: Config) -> Callable[[str], str | None]:
     """Takes the reason the actor or the bridge kept for a task's start, for the dispatch to bind the session with."""
     return lambda task: session_tasks.woken(buckets.state(config), task, config.session.attach_s)
@@ -366,6 +372,7 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) ->
             env_of=account_env(log.engine, harness.name, config.accounts),
         ),
         others=_other_ids(config, harness),
+        can_watch=_watchable(config, harness),
     )
 
 
@@ -472,6 +479,7 @@ def start_delivery(
                 dispatcher(log, harness.local_id, partial(identity.harness_of, default=harness.name)),
                 lambda task: started(log.engine, task),
                 identity.current().live,
+                row_of=partial(session_tasks.task_of, log.engine),
             ),
             latest_sha=lambda subject: last_event_sha(log.engine, subject),
             read=board.read,
@@ -546,6 +554,7 @@ def start_delivery(
             policy=policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd()),
             alert_prefix=config.alert_owner_prefix,
             limits=config.session,
+            replaceable=_watchable(config, harness),
         )
         # its consumer holds what was recorded while the actor was down, handed over once the gates are indexed
         follow_until_events(

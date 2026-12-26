@@ -23,6 +23,7 @@ from sqlalchemy.engine import Engine
 from starpulse.board.adapters import native_docs, stored_milestones
 from starpulse.board.adapters.native_doc_index import index_of
 from starpulse.board.adapters.native_filing import Filing
+from starpulse.board.adapters.native_proposed import Proposals
 from starpulse.board.adapters.native_reads import (
     _archived_from,
     _served,
@@ -486,6 +487,7 @@ class NativeBoard:
         self._edit = edit_recorded
         self._judge = _editor(shelf, history, gate, link, _unstarted(roles), True, roles.meant(REVIEW))
         self._comment = _commenter(shelf, history)
+        self.proposals = Proposals(gate, spelled, link, _unstarted(roles), roles.meant(REVIEW), self._filing)
         self._remember = remember
         self._archive = history.recorded(_archiver(shelf, history, gate))
         self._restore = history.recorded(_restorer(shelf, history, migrations, gate))

@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
+from starpulse.actor.model.derivation import FACTS
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 #: Every fact that moves a task between lanes, the first that holds and may move winning. Line 1, a lane placed by hand
@@ -108,6 +109,29 @@ def watched(
             if (lane := lanes[role]) and (lane, event) in drawn:
                 held.setdefault(lane, {}).setdefault(fact, event)
     return held
+
+
+def moves_of(machine: Mapping[str, Any]) -> dict[tuple[str, str], str]:
+    """`{(lane, event): target lane}` for the transitions of a drawn machine (`snapshot.describe`), and the same moves
+    under `(lane, "<event>:<target>")`, which tells an event that leads to several lanes which one a request names."""
+    moves = {(move["source"], move["event"]): move["target"] for move in machine["transitions"]}
+    return moves | {
+        (move["source"], f"{move['event']}:{move['target']}"): move["target"] for move in machine["transitions"]
+    }
+
+
+def unread(
+    declared: Mapping[str, Mapping[str, str]], roles: StateRoles, machine: Mapping[str, Any]
+) -> list[tuple[str, str]]:
+    """The `(lane, fact)` rows of `declared` that the task actor never reads on the drawn board `machine`: an unknown
+    fact, or a row its own lane order already supplies."""
+    supplied = watched({}, roles, moves_of(machine))
+    return [
+        (lane, fact)
+        for lane, facts in declared.items()
+        for fact, event in facts.items()
+        if fact not in FACTS or supplied.get(lane, {}).get(fact) == event
+    ]
 
 
 def kept(agent: Mapping[str, Any], placed: Sequence[Any] | None, now: Sequence[Any]) -> bool:

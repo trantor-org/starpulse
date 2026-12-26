@@ -117,6 +117,14 @@ class Filing:
             "logged": False,
         }
 
+    def judged(self, title: str, details: Mapping[str, Any], actor: str, guard: Judge) -> Written:
+        """What `guard` says of the create `details` names, which takes no key and stores nothing."""
+        record = self.record(title, details, actor)
+        if record["unfit"]:
+            return Written(False, record["unfit"])
+        front = {**record["front"], "id": f"{self._config.prefix}-0"}
+        return guard.verdict(None, front, record["body"], actor, typed=record["typed"])
+
     def file(self, title: str, details: Mapping[str, Any], actor: str) -> Written:
         """One create of a caller in this process, which names no one for its lane: a feed's recorder does."""
         task = self.record(title, details, actor)

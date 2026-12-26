@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from starpulse.actor.adapters.inbound.task_actor import TaskActor, guards_of, moves_of
 from starpulse.actor.model.derivation import FACTS
-from starpulse.actor.model.lane_order import watched
+from starpulse.actor.model.lane_order import unread
 from starpulse.board.adapters.holder_idle import started
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.bindings import policy_of, waits_of
@@ -106,12 +106,10 @@ def unread_watches(
     watches = waits_of(policy_of(bindings))
     loaded = load_machine(machine)
     roles = StateRoles.of_machine(dataclasses.replace(loaded, waits=watches))
-    supplied = watched({}, roles, moves_of(describe(loaded.machine)))
     return [
         (lane, fact)
-        for lane, facts in watches.items()
-        for fact, event in facts.items()
-        if fact not in FACTS or (supplied.get(lane, {}).get(fact) == event and (lane, fact) not in read_as_declared)
+        for lane, fact in unread(watches, roles, describe(loaded.machine))
+        if fact not in FACTS or (lane, fact) not in read_as_declared
     ]
 
 

@@ -116,7 +116,18 @@ if TYPE_CHECKING:
     from starpulse.board import NativeBoard
     from starpulse.board.adapters.native_filing import Filing
 
-__all__ = ["WAITS", "Into", "Onto", "apply_edit", "batch_of", "create_all", "create_one"]
+__all__ = [
+    "WAITS",
+    "Into",
+    "Onto",
+    "apply_edit",
+    "batch_of",
+    "changed_fields",
+    "record_fields",
+    "create_all",
+    "create_details",
+    "create_one",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -367,7 +378,14 @@ def _summary_refusal(
     return None
 
 
-def _changed(
+def record_fields(changes: Mapping[str, Any]) -> dict[str, Any]:
+    """The `changes` that set a record field. `appendNotes` is none: it adds to the notes as they are when the write
+    lands, so no etag guards it."""
+    apart = (_APPEND_NOTES, _PLAN_REASON, _ANSWER, _APPROVE)
+    return {field: value for field, value in changes.items() if field not in apart}
+
+
+def changed_fields(
     fields: Mapping[str, Any],
     changes: Mapping[str, Any],
     current: Mapping[str, Any],
@@ -512,15 +530,10 @@ def _edited(
             raise NoRecord(task=task).refused()
         if refused := _answer_refusal(task, changes.get(_ANSWER), current):
             raise refused
-        # `appendNotes` is no record field: it adds to the notes as they are now, so no etag guards it
-        fields = {
-            field: value
-            for field, value in changes.items()
-            if field not in (_APPEND_NOTES, _PLAN_REASON, _ANSWER, _APPROVE)
-        }
+        fields = record_fields(changes)
         if refused := _etag_refusal(task, request.etag, fields, current):
             raise refused
-        todo = _changed(
+        todo = changed_fields(
             fields,
             changes,
             current,
@@ -672,7 +685,7 @@ def _stops(description: str) -> list[dict[str, Any]]:
     return start_criteria.stop_conditions(description)
 
 
-def _create_details(request: CreateSpec) -> dict[str, Any]:
+def create_details(request: CreateSpec) -> dict[str, Any]:
     """The filled details of a create, as the board's writer takes them."""
     fields = {field: getattr(request, field) for field in (*CREATE_TEXT, *CREATE_LISTS)}
     details = {field: value for field, value in fields.items() if value}
@@ -759,7 +772,7 @@ def _on_board(
             key = None if replays is None else spec.request_key
             repeats = None if key is None or (earlier := first.setdefault(key, at)) == at else earlier
             held = None if key is None else kept.get(key)
-            sent.append(Filed(spec, who, writer(), chain_depth(), _create_details(spec), barred, held, repeats))
+            sent.append(Filed(spec, who, writer(), chain_depth(), create_details(spec), barred, held, repeats))
         try:
             answers = file_on_board(sent, filing, feed, again_since(), all_or_none=all_or_none)
         except OperationalError as error:

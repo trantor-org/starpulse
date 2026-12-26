@@ -46,22 +46,30 @@ def entry(request: str, data: Mapping[str, Any], at: float, source: str, event: 
 
 
 def ask(
-    log: EventLog, data: Mapping[str, Any], event: str, *, wait_s: float = WAIT_S
+    log: EventLog,
+    data: Mapping[str, Any],
+    event: str,
+    *,
+    wait_s: float = WAIT_S,
+    stream: str = STREAM,
+    machine: str = MACHINE,
 ) -> tuple[str, dict[str, Any]] | None:
-    """Append the link ask `data` of type `event` to `log` and return the actor's answer to it: its event (`WRITTEN`,
-    `REMOVED` or `REFUSED`) and data. None when the log refuses the ask or no answer comes within `wait_s`."""
+    """Append the ask `data` of type `event` to `stream` of `log` and return the actor's answer to it, published under
+    `machine`: its event and data. None when the log refuses the ask or no answer comes within `wait_s`."""
     request, stop = uuid4().hex, StopEvent()
     answers: list[tuple[str, dict[str, Any]]] = []
 
     def answered(entry: Entry) -> None:
         fields = entry.fields
-        if fields.get("machine") == MACHINE and fields["data"]["request"] == request:
+        if fields.get("machine") == machine and fields["data"]["request"] == request:
             answers.append((fields["event"], fields["data"]))
             stop.set()
 
-    reader = log.read(f"link-answer-{request}", [machine_events.STREAM], live=True)  # before the append: none is missed
+    reader = log.read(
+        f"{machine}-answer-{request}", [machine_events.STREAM], live=True
+    )  # before the append: none missed
     hang_guard = threading.Timer(wait_s, stop.set)
-    if log.publish(STREAM, entry(request, data, time.time(), "api", event)) is None:
+    if log.publish(stream, entry(request, data, time.time(), "api", event)) is None:
         stop.set()
     hang_guard.start()
     try:

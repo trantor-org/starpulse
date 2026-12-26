@@ -1509,6 +1509,11 @@ def settled_idle(facts: TaskFacts, agent: Agent) -> Held:
     return IdleAnswer(seen.seq, settle.key, settle.wait_ended, seen.at, wake), ""
 
 
+def session_silent(facts: TaskFacts, agent: Agent) -> Held:
+    """Never holds on a derivation: the actor's silence deadline decides it, when a watch binds it."""
+    return None
+
+
 def stalled(facts: TaskFacts, name: str, since: str) -> str:
     """The stall a park after a spent nudge names: the nudge, when it was sent, and `since`, what never followed it."""
     at = facts.nudged_at(name)
@@ -1572,6 +1577,7 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "session_open": session_open,
     "session_lost": session_lost,
     "session_lost_spent": session_lost_spent,
+    "session_silent": session_silent,
     "settled_idle": settled_idle,
     "start_failed": failed_start,
     "start_failed_board": failed_start_board,

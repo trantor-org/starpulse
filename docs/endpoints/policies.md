@@ -7,7 +7,9 @@ GET /api/v1/policies
                    `pageToken` and `filter`, which compares `name` and `on` with `=` or `!=` and reaches archived policies
                    by an `archived` term or by naming them
 GET /api/v1/policies/{name}
-                   One policy, with its `etag`; 404 for a name no policy has
+                   One policy, with its `etag`; 404 for a name no policy has. Each policy read or written lists in
+                   `unreadWatches` the `{lane, fact}` of its `condition` hooks the task actor never reads, omitted when
+                   there is none: such a watch is stored and refuses nothing, and never fires
 POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    Write a policy, `{name, on, bindings, roles?}`; `on` false switches it off. `POST` creates it (409 when
                    the name is governing already) and `PATCH` writes a new version over what it names, and `etag` when sent

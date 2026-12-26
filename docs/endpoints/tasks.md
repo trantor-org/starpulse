@@ -44,6 +44,17 @@ POST /api/v1/tasks, PATCH /api/v1/tasks/{id}
                    with no `etag` parks the task on it. An operator's move that breaks a lane rule adds `warnings`, and a
                    create whose `blocks` or `claim` could not be done names it in `unblocked` or `unheld`. `requestId` is
                    the retry key: a send repeated under it answers the first send's answer
+POST /api/v1/tasks:judge
+                   What the board's rules say of a proposed write, writing nothing: `{allowed, reason, rule, skill,
+                   warnings}`, the `reason`, `rule` and `skill` those the write itself is refused with. The body names
+                   the `actor` and either a `create` (as `POST /api/v1/tasks` takes it) or an edit or move: `task`, the
+                   state before (`id` and `status` at least, `stuck` the task actor's stall mark), `changes` and
+                   `comment`. `createdBy` is the writer a create records. An edit by `starpulse/task-actor` is judged
+                   as the task actor judges its own before writing, though the write itself never refuses it; its
+                   create is judged by no rule. Every fact a rule reads is in the body: `tasks` (the other tasks, `archived` marking an
+                   archived one), `pulls` (the written task's pull requests) and `trails` (its machine steps, by
+                   machine). No stored task, link or pull request is read, so a fact left out is empty. It judges the
+                   board's rules and lane order alone: not an `etag`, nor the moves a session may ask a `PATCH` for
 POST /api/v1/tasks:batchCreate, :batchUpdate
                    `{requests, requestId}`, at most 25 requests, answering `{tasks}` (201 and 200, or 202 while the task
                    actor still has to act on any of them), each task's `BASIC` view in order. A create request is the body
@@ -70,6 +81,15 @@ POST /api/v1/tasks/{id}:start, :restart
                    lane that parks no failed start
 POST /api/v1/tasks/{id}:link, :unlink
                    Link a pull request to the task, or remove the link
+POST /api/v1/tasks/{id}:take
+                   `{session, harness, account, requestId}`: a session a person opened asks to hold the Task, on its own
+                   report of itself, so no harness is asked whether it runs. `session` is a UUID, `harness` one StarPulse
+                   names or null, and `account` the harness's account. 200 with the session's row (as
+                   `/api/v1/sessions` lists it) once the task actor holds the Task for it. 409 (`TAKE_REFUSED`, in the
+                   actor's words) while the Task names another holder, which a session's end clears, or the Task is frozen or
+                   outside the lanes a session is dispatched in, or the session has had another task: a session keeps the
+                   row of its first one, so a second task needs a new session; 503
+                   (`TAKE_UNCONFIRMED`) when the actor does not answer in 10 seconds, and asking again is safe
 GET /api/v1/tasks/{id}/rows
                    `{position, rows, nextPageToken, totalSize}`: the Task's row on the Board (machine `board`, a step per
                    lane change, the first `by` the Task's creator) and on each machine, the board's first and then by

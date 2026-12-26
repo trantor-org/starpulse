@@ -23,6 +23,7 @@ from sqlalchemy import select
 from starpulse.board.adapters.milestone_machine import TASKLESS
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.acceptance import ADD_CRITERION
+from starpulse.board.model.bindings import policy_of
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.markdown import ARCHIVED_PREFIX
 from starpulse.board.model.task_fields import FIELD_NAMES
@@ -333,6 +334,32 @@ class PolicyActions:
                 if failed is not None or not handed:  # the start a run handed on ends it (`end_starts`)
                     self._end([run], failed)
 
+    def ran(self, name: str, lane: str, fact: str, at: float) -> None:
+        """Record a run of each rule that watches `fact` in `lane`, whose session step the task actor took on `name`."""
+        hook = {"point": "condition", "lane": lane, "fact": fact}
+        bound = [
+            (policy, binding)
+            for policy in self._policies_on().policies
+            for binding in policy.document["bindings"]
+            if matches(binding["hook"], hook) and policy_of([binding]).watches
+        ]
+        if not bound:
+            return
+        task = self._stream(name)
+        for policy, binding in bound:
+            rule, policy_name = binding["name"], policy.document["name"]
+            run = self._runs.open(
+                key=f"watch:{task}:{policy_name}:{rule}:{at}",
+                task_id=task,
+                policy=policy_name,
+                version=policy.version,
+                rule=rule,
+                kind=binding["action"]["kind"],
+                depth=1,
+            )
+            if run is not None:
+                self._end([run], None)
+
     def end_starts(self, task: str, failed: str | None = None, note: str | None = None) -> None:
         """End the runs waiting on a start of `task`: as failed with the reason `failed`, else as done with `note`."""
         self._end(self._runs.waiting_starts(task), failed, note)
@@ -534,6 +561,8 @@ class PolicyActions:
                     verb = action.get("prompt") or "Start"
                     if holder and host.running(holder):
                         host.message(holder, f"{verb} {name}")
+                    elif holder and not host.can_watch(holder):
+                        return f"{holder} cannot be watched, so it is not replaced"
                     else:
                         starts(name, verb, holder)
         except SessionRefused as exc:

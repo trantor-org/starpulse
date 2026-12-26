@@ -149,6 +149,10 @@ class RestartMixin:
                 self._memory.keep(name, resume_held=None, unreachable=None, lost=None)
                 self._say_stays_closed(name)
                 return
+            if (holder := self._holder(name)) and not self._replaceable(holder):
+                self._memory.keep(name, resume_held=None, unreachable=None, lost=None, awaited=None)
+                logger.warning("task actor: %s is not resumed: %s cannot be watched", name, holder)
+                return
             if lost.boot:  # the host's boot is no fault of the task's: its one resume is whole again
                 self._memory.keep(name, resumed=None, resumes=None, rebooted=self._wall())
             memory = self._memory.of(name)
@@ -165,6 +169,7 @@ class RestartMixin:
                 self._lose(name, unreachable=True if unreachable else None, reopened=None)
 
             verb = "revive" if self._memory.has(name, "revive") else "resume"
+            lane = (self._feed.task(name, lean=True) or {}).get("state", "")
         # a Review task takes no slot, and waits for headroom
         if not self._room(name, verb, slot=not lost.operators, at_once=not lost.operators):
             logger.info("task actor: %s has no live session and its resume waits for room", name)
@@ -194,6 +199,7 @@ class RestartMixin:
             self._memory.keep(name, revive=None)
             if not (lost.operators or lost.boot):  # a host boot is no fault of the task's
                 self._count_phase_resume(name)
+        self._ran_watch(name, lane, "session_lost")
 
     def _count_phase_resume(self: TaskActor, name: str) -> None:
         """Count a working holder's resume against the phase it is in: a phase-final event since starts the count anew."""

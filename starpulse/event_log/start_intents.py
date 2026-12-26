@@ -31,6 +31,11 @@ def entry(request: str, data: Mapping[str, Any], at: float, source: str) -> dict
     return {**data, "request": request, "time": at, "source": source}
 
 
+def ask(log: EventLog, data: Mapping[str, Any]) -> tuple[str, dict] | None:
+    """`link_events.ask` of the start intent `data`, as the take of `/api/v1` sends it."""
+    return link_events.ask(log, data, EVENT, stream=STREAM, machine=MACHINE)
+
+
 def follow(requested: Callable[[Mapping[str, Any]], None], log: EventLog, stop: StopEvent) -> threading.Thread:
     """Call `requested` with the fields of each intent appended from now on, on a thread until `stop`; a raise is logged."""
     return link_events.follow(requested, log, stop, STREAM, "task-actor-starts")

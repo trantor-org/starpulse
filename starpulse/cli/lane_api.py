@@ -45,6 +45,7 @@ OPERATIONS: dict[str, tuple[str, bool]] = {
     "get_api_v1_machines_name": ("board_machine", False),
     "get_api_v1_jobs": ("board_runs", False),
     "post_api_v1_tasks_id_start": ("board_start", True),
+    "post_api_v1_tasks_id_take": ("board_take", True),
 }
 #: The argument of `board_batch` whose items each batch operation's `requests` takes.
 _PARTS = {"post_api_v1_tasks_batchCreate": "creates", "post_api_v1_tasks_batchUpdate": "patches"}
@@ -66,9 +67,17 @@ _BODY = "body"
 #: The type a query argument has, by the one its served schema names.
 _QUERY_TYPES = {"string": StrictStr, "integer": StrictInt, "boolean": StrictBool}
 _TIMEOUT_S = 10.0
-#: `board_start` answers only once the session is open.
-_START_TIMEOUT_S = 80.0
 _START = "board_start"
+_TAKE = "board_take"
+#: The tools that answer late: a start only once the session is open, a take once the task actor has it.
+_SLOW_S = {_START: 80.0, _TAKE: 15.0}
+#: No harness tells a tool server which session calls it, so no agent is asked: StarPulse's hook or the request's own
+#: header names it.
+_NAMED_FOR_YOU = "Leave it out: StarPulse names the calling session itself. Never type one."
+_UNNAMED = (
+    "StarPulse cannot tell which session this is, so do not type an id. Its owner registers `starpulse session-hook` "
+    "to run before this tool; or run `starpulse session take {task}` in this session's own shell."
+)
 
 
 #: The writer's body field and the variable naming it.
@@ -195,6 +204,9 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
         required += [key for key in body.get("required", []) if key not in params]
     if name == _EDIT and "changes" in properties:
         properties["changes"]["properties"]["archived"] = _ARCHIVED
+    if name == _TAKE:
+        required.remove("session")
+        properties["session"] = {"type": "string", "description": _NAMED_FOR_YOU}
     schema = {"type": "object", "properties": properties, **({"required": required} if required else {})}
     description = operation.get("description") or operation.get("summary") or f"{method} {path}"
     return ApiTool(name, method, path, description, schema, params, whole)
@@ -258,6 +270,8 @@ def api_request(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ:
         }
     else:
         body = rest.get(_BODY) if tool.whole else _signed(tool.schema, rest, signed)
+    if tool.name == _TAKE and not (body or {}).get("session"):
+        raise agent_wire.CliError("usage", _UNNAMED.format(task=arguments.get("id")))
     url = f"{base}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
     identity = {f"X-StarPulse-{field.title()}": value for field, value in writer.items()}
     return httpx2.Request(
@@ -347,7 +361,7 @@ def _send_archive(
 
 def _exchange(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[int, Any]:
     """One request of `tool` and its answer."""
-    timeout = _START_TIMEOUT_S if tool.name == _START else _TIMEOUT_S
+    timeout = _SLOW_S.get(tool.name, _TIMEOUT_S)
     request = api_request(base, tool, arguments, environ)
     response = httpx2.request(
         request.method,

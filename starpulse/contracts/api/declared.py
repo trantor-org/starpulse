@@ -41,6 +41,7 @@ from starpulse.contracts.api.dto.v1 import (
     StarMapV1,
 )
 from starpulse.contracts.api.dto.v1_action_runs import ActionRunListV1
+from starpulse.contracts.api.dto.v1_judge import TaskVerdictV1
 from starpulse.contracts.api.dto.v1_lists import TaskKindListV1
 from starpulse.contracts.api.dto.v1_records import (
     AlertOwnerTaskListV1,
@@ -100,6 +101,7 @@ BODIES: dict[str, Any] = {
     "v1_scheduler": SchedulerReadV1,
     "v1_scheduler_change": SchedulerChangeV1,
     "v1_task_link": TaskLinkAnswerV1,
+    "v1_task_take": SessionV1,
     "v1_task_start": TaskSummaryV1,
     "v1_task_restart": TaskSummaryV1,
     "v1_task_finish_phase": TaskSummaryV1,
@@ -107,6 +109,7 @@ BODIES: dict[str, Any] = {
     "v1_tasks": TasksV1,
     "v1_task_written": TaskWrittenV1,
     "v1_tasks_written": TasksWrittenV1,
+    "v1_task_verdict": TaskVerdictV1,
     "v1_task": TaskDetailV1 | TaskSummaryV1,
     "v1_task_rows": MachineTaskPageV1,
     "v1_task_comments": CommentsV1,

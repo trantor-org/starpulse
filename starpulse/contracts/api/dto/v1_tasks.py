@@ -43,6 +43,15 @@ class TaskLinkRequestV1(_Request):
     requestId: RequestId = None
 
 
+class TaskTakeRequestV1(_Request):
+    """The session that asks to hold the task."""
+
+    session: SessionId = Field(..., description="The session's own id, as its harness names it.")
+    harness: Harness | None = Field(None, description="Null for a session whose harness nothing names.")
+    account: str | None = Field(None, description="The harness's account the session runs on.")
+    requestId: RequestId = None
+
+
 class TaskLinkAnswerV1(_Api):
     """What the task actor did with the ask."""
 

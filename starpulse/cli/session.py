@@ -1,13 +1,24 @@
-"""`starpulse session report|collect`: what a session says of itself and the messages waiting for it, and `starpulse
-session-hook`, the hook StarPulse ships for Claude Code.
+"""`starpulse session report|collect|take`: what a session says of itself, the messages waiting for it and the task it
+asks to hold, and `starpulse session-hook`, the hook StarPulse ships for Claude Code and Cursor.
 
     starpulse session report settled --session <id>
     starpulse session collect --session <id>
+    starpulse session take <task>
 
-`session-hook` is a `Stop` hook's command: it reads the hook's input on stdin and runs `session report`, `active` while a
-job the session started still runs, else `settled`. Register it with a timeout of 45 seconds:
+`take` names the session by `--session`, else `$STARPULSE_SESSION`, else the variable the harness gives its own shell.
 
-    {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "starpulse session-hook", "timeout": 45}]}]}}
+`session-hook` reads the hook's input on stdin. At a `Stop` it runs `session report`, `active` while a job the session
+started still runs, else `settled`. Before a `board_take` tool call it writes the call's input back with the calling
+`session` and `harness` in it, which a tool server is told by no harness. It leaves a session the board launched as it
+is. Register both in Claude Code's settings:
+
+    {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "starpulse session-hook", "timeout": 45}]}],
+               "PreToolUse": [{"matcher": "mcp__starpulse__board_take",
+                               "hooks": [{"type": "command", "command": "starpulse session-hook"}]}]}}
+
+and in Cursor's `hooks.json`:
+
+    {"version": 1, "hooks": {"preToolUse": [{"matcher": "MCP:board_take", "command": "starpulse session-hook"}]}}
 
 The built-in starter puts `session-hook "<line>"` on a launch's own `SessionStart` hook: it posts the line to the
 session's inbox and reports `opened`.
@@ -35,6 +46,12 @@ lazy from starpulse.cli.agent_tasks import record_call
 _RESEND_FOR_S = 30.0
 #: A starting or busy StarPulse queues the report and answers seconds later.
 _ANSWER_WAIT_S = 8.0
+#: A take is answered once the task actor has it, within its own 10 s.
+_TAKE_WAIT_S = 15.0
+#: The variable each harness gives its own shell with the session's id, and that harness's name.
+_SHELL_SESSION = (("CLAUDE_CODE_SESSION_ID", "claude-code"), ("CURSOR_CONVERSATION_ID", "cursor"))
+#: Each harness's event before a tool call, and the field of its input that names the session.
+_BEFORE_TOOL = {"PreToolUse": ("session_id", "claude-code"), "preToolUse": ("conversation_id", "cursor")}
 
 
 def _post(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -70,14 +87,53 @@ def collect(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, A
     return _call(args, environ, "collect", {}, 200, partial(agent_wire.send_keyed, send_once=_post))
 
 
+def take(args: argparse.Namespace, environ: Mapping[str, str]) -> Any:
+    """Ask StarPulse to hold `args.task` for this session, and return the session's row once it does."""
+    named = {"session": args.session or environ.get("STARPULSE_SESSION", "")}
+    if not named["session"]:
+        found = ((environ[variable], harness) for variable, harness in _SHELL_SESSION if environ.get(variable))
+        named["session"], named["harness"] = next(found, ("", ""))
+    if not named["session"]:
+        raise agent_wire.CliError("usage", "name the session: --session or $STARPULSE_SESSION")
+    base = agent_wire.server_url(args.server, environ)
+    path = f"/api/v1/tasks/{quote(args.task, safe='')}:take"
+    status, reply = agent_wire.post(base, path, named, _TAKE_WAIT_S)
+    if status != 200:
+        record_call(base, path, status, reply, ok=())
+    return reply
+
+
+def _named_take(payload: Mapping[str, Any], environ: Mapping[str, str]) -> dict[str, Any] | None:
+    """What the hook writes before a tool call: the take's input with the calling session in it, else nothing."""
+    event = str(payload.get("hook_event_name"))
+    field, harness = _BEFORE_TOOL[event]
+    session, asked = payload.get(field), payload.get("tool_input")
+    # the board's launch names its sessions to the tools itself, by the id it issued
+    if not session or environ.get("STARPULSE_LAUNCH") or not isinstance(asked, dict):
+        return None
+    if not str(payload.get("tool_name")).endswith(("__board_take", ":board_take")):
+        return None
+    updated = {**asked, "session": session, "harness": harness}
+    if event == "preToolUse":
+        return {"updated_input": updated}
+    return {"hookSpecificOutput": {"hookEventName": event, "updatedInput": updated}}
+
+
 def hook(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
-    """Report what the hook's input names, again until StarPulse answers or `_RESEND_FOR_S` passed: a turn's end, or,
-    for a session the built-in starter launched with its line as `argv`, that it opened, once handed that line."""
+    """Name the calling session on a take about to run. Else report what the hook's input names, again until StarPulse
+    answers or `_RESEND_FOR_S` passed: a turn's end, or, for a session the built-in starter launched with its line as
+    `argv`, that it opened, once handed that line."""
     try:
         payload = json.loads(sys.stdin.read() or "{}")
     except ValueError:
         return 0
-    if not isinstance(payload, dict) or not payload.get("session_id"):
+    if not isinstance(payload, dict):
+        return 0
+    if payload.get("hook_event_name") in _BEFORE_TOOL:
+        if written := _named_take(payload, environ):
+            print(json.dumps(written))
+        return 0
+    if not payload.get("session_id"):
         return 0
     session = str(payload["session_id"])
     match payload.get("hook_event_name"):

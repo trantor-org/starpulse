@@ -11,6 +11,58 @@
       "name": "remove-workspace-of-an-ended-task",
       "hook": { "point": "task_change", "field": "teardown" },
       "action": { "kind": "remove_workspace" }
+    },
+    {
+      "name": "nudge-a-settled-session",
+      "hook": {
+        "point": "condition",
+        "lane": "in_progress",
+        "fact": "settled_idle"
+      },
+      "action": {
+        "kind": "post_event",
+        "machine": "harness",
+        "event": "NUDGE"
+      }
+    },
+    {
+      "name": "nudge-a-silent-session",
+      "hook": {
+        "point": "condition",
+        "lane": "in_progress",
+        "fact": "session_silent"
+      },
+      "action": {
+        "kind": "post_event",
+        "machine": "harness",
+        "event": "NUDGE"
+      }
+    },
+    {
+      "name": "resume-a-lost-session",
+      "hook": {
+        "point": "condition",
+        "lane": "in_progress",
+        "fact": "session_lost"
+      },
+      "action": {
+        "kind": "post_event",
+        "machine": "harness",
+        "event": "SESSION_RESUMED"
+      }
+    },
+    {
+      "name": "resume-a-lost-review-session",
+      "hook": {
+        "point": "condition",
+        "lane": "review",
+        "fact": "session_lost"
+      },
+      "action": {
+        "kind": "post_event",
+        "machine": "harness",
+        "event": "SESSION_RESUMED"
+      }
     }
   ],
   "roles": {

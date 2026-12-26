@@ -204,6 +204,13 @@ class BindingV1(
     """A `Binding`, its action's and refusal's fields in camelCase."""
 
 
+class UnreadWatchV1(_Api):
+    """A watch row of a policy: the lane it waits in and the fact it watches."""
+
+    lane: str
+    fact: str
+
+
 class PolicyV1(_Api):
     """A policy as the version that governs holds it; `BASIC` and `FULL` hold the same."""
 
@@ -217,6 +224,12 @@ class PolicyV1(_Api):
     version: str
     etag: str = Field(description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
     archiveReason: str | None = Field(None, json_schema_extra={"readOnly": True})
+    unreadWatches: list[UnreadWatchV1] | None = Field(
+        None,
+        description="The watch rows the task actor never reads: an unknown fact, or one its lane order already supplies. "
+        "They refuse nothing.",
+        json_schema_extra={"readOnly": True},
+    )
 
 
 class BindingWriteV1(_BindingFieldsV1[Hook]):
@@ -254,6 +267,7 @@ class PolicyPatchV1(_Request):
     id: _Ignored = None
     version: _Ignored = None
     missing: _Ignored = None
+    unreadWatches: _Ignored = None
 
 
 class MachinePatchV1(_Request):
