@@ -29,8 +29,8 @@ def roles_of(snapshot: dict[str, Any]) -> SimpleNamespace:
     return SimpleNamespace(**snapshot["roles"])
 
 
-def _actor_moves(task: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The verdict on each column as the agent meets it: a move the board machine leaves to others is refused."""
+def _agent_session_moves(task: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Each column's verdict as an agent session meets it: a move the board machine leaves to others is refused."""
     return {
         column: Move.read(raw).for_actor(AGENT).model_dump(include={"allowed", "reason", "skill"})
         for column, raw in (task.get("moves") or {}).items()
@@ -163,7 +163,7 @@ def task_view(task: dict[str, Any], snapshot: dict[str, Any], done: set[str] | N
         "source": task.get("source", ""),
         "follows": task.get("follows", ""),
         "prs": [pulls.get(url, {"url": url}) for url in task.get("prs", [])],
-        "moves": _review_held(_actor_moves(task), pulls.values(), roles_of(snapshot).review),
+        "moves": _review_held(_agent_session_moves(task), pulls.values(), roles_of(snapshot).review),
         "frozen": task.get("frozen"),
         "resume_held": bool(task.get("resume_held")),  # its holder is gone and the task actor holds its resume
         "reply_owed": task.get("reply_owed"),  # the reply a send-back hold still waits on

@@ -14,7 +14,7 @@ from sqlalchemy import Engine
 from starpulse.board.model.feed.keep import Keep, local_midnight
 from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.shared import DELIVERS
-from starpulse.board.model.feed.views import CARD_READS, done_dot, read_model_detail, summary_agent
+from starpulse.board.model.feed.views import CARD_READS, done_dot, read_model_detail, summary_task
 from starpulse.event_log import session_tasks
 from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.readmodel.read_model import ReadModel
@@ -51,7 +51,7 @@ class ReadMethods:
         entry is replaced, never changed in place.
         """
         key, row = self._found(task_id)
-        return None if row is None else self._read_model_agent(key, lean, row)
+        return None if row is None else self._read_model_task(key, lean, row)
 
     @property
     def engine(self) -> Engine:
@@ -152,7 +152,7 @@ class ReadMethods:
         done = self._roles.has("done", summary["state_key"])
         return {"readable": "" if done else self._readable(summary, summary["description"])}
 
-    def _read_model_agent(
+    def _read_model_task(
         self, task_id: str, lean: bool = False, row: Mapping[str, Any] | None = None, settled_done: bool = False
     ) -> dict | None:
         row = row or self._read_model.task(task_id)
@@ -163,7 +163,7 @@ class ReadMethods:
         row = {**row, "assignee": row["holder"]}
         ready = bool(self._read_model.ready(row["state_key"], task_id))
         moves = self._read_model_moves(row)
-        task = summary_agent(row, ready, moves if lean else self._guarded(task_id, moves), self._default_profiles)
+        task = summary_task(row, ready, moves if lean else self._guarded(task_id, moves), self._default_profiles)
         if task["state"] != self._roles.meant("working") or not task["assignee"]:
             task["awaiting"] = None  # only a held working task awaits, whatever its memory still holds
         detail = read_model_detail(row, self._roles.meant("attention"), self._pull_links([row]).get(task_id, ()))
@@ -186,7 +186,7 @@ class ReadMethods:
                 self.alias(alias, summary["id"])
             if states_only:
                 archived = summary["archived_on"] is not None
-                task = None if archived else summary_agent(summary, False, {}, self._default_profiles)
+                task = None if archived else summary_task(summary, False, {}, self._default_profiles)
                 self._publish("task", {"id": summary["id"], "agent": task, "settled": None, "archived_today": None})
                 continue
             task_id, settled = summary["id"], None
@@ -198,7 +198,7 @@ class ReadMethods:
                     continue
             else:
                 self._gone.discard(task_id)
-            task = None if summary["archived_on"] is not None else self._read_model_agent(task_id)
+            task = None if summary["archived_on"] is not None else self._read_model_task(task_id)
             if task and task["state"] == self._roles.resting_end:
                 task = done_dot(task)
             elif task:
@@ -222,7 +222,7 @@ class ReadMethods:
         """The open Board task as `task` has it, `lean` as there, or a settled Done one, which a reopen reaches. A held
         working task carries its holder's `session_activity`, as a list of cards does."""
         key, row = self._found(task_id)
-        task = None if row is None else self._read_model_agent(key, lean, row, settled_done=True)
+        task = None if row is None else self._read_model_task(key, lean, row, settled_done=True)
         return task if task is None or lean else self._active(task)
 
     def recorded_assignee(self, task_id: str) -> str:

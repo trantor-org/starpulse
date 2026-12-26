@@ -427,7 +427,7 @@ EDITABLE = "json_array({})".format(
 )
 EDITABLE_OF_KEY = f"SELECT CAST({EDITABLE} AS BLOB) FROM {_T} WHERE {_column('id')} = ?"
 
-#: The SQL of each scalar card field as JSON, read as `summary_agent`, `read_model_detail` and the `Task` resolvers draw it.
+#: The SQL of each scalar card field as JSON, read as `summary_task`, `read_model_detail` and the `Task` resolvers draw it.
 #: An archived Task is never workable and draws no phase, a lane the machine lacks keeps its label, and a milestone is
 #: its key alone.
 _PLAIN: dict[str, str] = {
