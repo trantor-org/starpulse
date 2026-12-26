@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from starpulse.event_log.incident_scope import token
 from starpulse.sessions.adapters.outbound.registry import Registry
-from starpulse.sessions.ports.harness import SessionHarness
+from starpulse.sessions.ports.harness import Ability, SessionHarness
 from starpulse.sessions.ports.notify import Line, Notifier
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -33,6 +33,7 @@ class HarnessHost:
         return process is not None or self._harness.identity().live(session)
 
     def message(self, session: str, text: str) -> None:
+        self._needs("push")
         names = filter(None, {session, self._harness.local_id(session)})
         registration = next(filter(None, (self._registry.get(token(name)) for name in names)), None)
         if registration is None:
@@ -50,8 +51,13 @@ class HarnessHost:
         self._run("stop", task)
 
     def _run(self, action: str, task: str) -> None:
+        self._needs("stop" if action == "stop" else "freeze")
         command = self._commands[action]
         if command is None:
             raise SessionRefused(f"this host cannot {action} a session: no [bridge] command is configured for it")
         if not command(task, ""):
             raise SessionRefused(f"the {action} command failed")
+
+    def _needs(self, ability: Ability) -> None:
+        if ability not in self._harness.abilities:
+            raise SessionRefused(f"{self._harness.name} cannot do this: it has no {ability} ability")

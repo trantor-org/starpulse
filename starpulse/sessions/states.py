@@ -22,8 +22,8 @@ __all__ = ["SessionChanges", "SessionStates"]
 
 
 class SessionStates:
-    """`rows`: `{session, harness, task, state, lastTurnAt}` of each session, `state` its row's: `working`, `settled`,
-    `stopped` (ended, and its task kept it) or `ended`."""
+    """`rows`: `{session, harness, task, state, lastTurnAt, abilities}` of each session, `state` its row's: `working`,
+    `settled`, `stopped` (ended, and its task kept it) or `ended`; `abilities` what its harness can do."""
 
     def __init__(self, engine: Engine, harnesses: Mapping[str, SessionHarness]) -> None:
         self._engine, self._harnesses = engine, harnesses
@@ -44,6 +44,7 @@ class SessionStates:
             "session": bound.session,
             "runs": bound.runs,
             "harness": bound.harness,
+            "abilities": list(self._harnesses[bound.harness].abilities),
             "task": {"uuid": bound.uuid, "key": bound.key},
             "state": bound.state,
             "lastTurnAt": found and found["last_turn_at"],
