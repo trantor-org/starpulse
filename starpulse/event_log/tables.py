@@ -541,6 +541,9 @@ milestones = Table(
     #: Null for a row created, or archived, before the store kept the time, and `archived_on` for an open one.
     Column("created_on", UtcDateTime),
     Column("archived_on", UtcDateTime),
+    #: When its last open task ended, null while one is open. Triggers on `tasks` keep it (revision f3a9c1d7e5b8), and it
+    #: outlives the tasks the 30-day deletion removes.
+    Column("closed_on", UtcDateTime),
     *owners(),
 )
 
