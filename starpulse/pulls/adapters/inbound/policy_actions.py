@@ -206,6 +206,8 @@ class PolicyActions:
                     self._skipped.labels(name, binding["name"]).inc()
                     continue
                 action = binding["action"]
+                if action["kind"] == "start_session" and self._reopened(hook, task):
+                    continue
                 # a task delivers many pull requests: a merge takes only those that meet the clauses themselves
                 own = [each for each in clauses if each["subject"] == "pull_request"]
                 meeting = (
@@ -310,6 +312,14 @@ class PolicyActions:
             case "send_message" | "start_session" | "pause_session" | "resume_session" | "stop_session":
                 return self._session(action, task, starts)
         return f"no {action['kind']} action yet"
+
+    def _reopened(self, hook: Mapping[str, Any], task: Mapping[str, Any]) -> bool:
+        """Whether `hook` is a session's end while the task's holder runs, as after the actor closes a stopped session
+        and reopens it: a start would only send that session a line it was not reopened for."""
+        if (hook.get("machine"), hook.get("event")) != ("harness", "SESSION_ENDED"):
+            return False
+        holder = str(task.get("assignee") or "")
+        return bool(holder and self._sessions and self._sessions.running(holder))
 
     def _file(self, action: Mapping[str, Any], milestone: str, by: str) -> str | None:
         """File the task `action` names into `milestone`, the moment's run, as created `by`; in Waiting when it has
