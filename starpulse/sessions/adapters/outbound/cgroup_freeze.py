@@ -1,12 +1,13 @@
 """Halt a session in place through Linux's cgroup freezer.
 
 A freeze writes `cgroup.freeze` on the session's control group, then on each other group a process of it has started,
-so a running command halts too. A group stays frozen while any holder holds it: a task's freeze marks it
+until no new one appears, so a running command halts too. A refused freeze releases what it newly held. A group stays frozen while any holder holds it: a task's freeze marks it
 `agent-scope-holds/<group name>/task-N` under the user's runtime directory, and a halt of the host's own marks it
 `overload-holds/<group name>` beside that. A thaw removes the task's marks and thaws only a group with none left. A
 group this user cannot write is a unit of the system manager, so systemd is asked to freeze or thaw it.
 """
 
+import errno
 import os
 import re
 import select
@@ -57,6 +58,25 @@ def _members(group: Path) -> set[int]:
     return {int(pid) for pid in (group / "cgroup.procs").read_text().split()}
 
 
+def _subtree(group: Path) -> set[int]:
+    """What a freeze of `group` halts: its members and those of every group below it."""
+    found = _members(group)  # a `group` that is gone raises; one below it that goes during the walk does not
+    for folder, _, _ in group.walk():
+        try:
+            found |= _members(folder)
+        except OSError as exc:
+            if folder == group or exc.errno not in (errno.ENOENT, errno.ENODEV):
+                raise
+    return found
+
+
+def _frozen(group: Path) -> bool:
+    try:
+        return (group / _FREEZE).read_text().strip() == "1"
+    except FileNotFoundError:
+        return False
+
+
 def _settled(group: Path) -> None:
     """Wait, briefly, for the kernel to report `group` frozen: it freezes asynchronously, and a process still running in
     it can start a group the scan for its commands would miss."""
@@ -102,7 +122,7 @@ class CgroupFreezer:
     def freeze(self, task: str, pid: int, sessions: Collection[int]) -> None:
         """Halt the group of `pid`, then of every command it runs, held for `task`. A group that also holds this server,
         one of the other `sessions` or a process that started `pid` is not the session's own, so it is left running and
-        `OSError` says so."""
+        `OSError` says so. A refused freeze releases only what this call newly held."""
         who = _holder(task)
         with _locked(self._holds, who):
             if (own := self._group(pid)) is None:
@@ -110,12 +130,14 @@ class CgroupFreezer:
             parents = self._parents()
             others = set(sessions) | _ancestors(parents, pid)
             strangers = {os.getpid()} | (others - {pid} - _descendants(parents, {pid}))
-            self._hold(own, who, strangers)
-            _settled(own)
-            commands = {self._group(child) for child in _descendants(self._parents(), _members(own))} - {own, None}
-            for group in sorted(filter(None, commands)):
-                with suppress(FileNotFoundError):  # a command that ended needs no halt
-                    self._hold(group, who, strangers)
+            marked: dict[Path, bool] = {}  # each group this call newly holds: whether it was frozen already
+            try:
+                self._halt(own, who, strangers, marked)
+            except OSError:
+                for group, was_frozen in reversed(marked.items()):
+                    with suppress(OSError):
+                        self._release(group, who, keep_frozen=was_frozen)
+                raise
 
     def thaw(self, task: str) -> None:
         """Let go of what `freeze` halted for `task`."""
@@ -139,23 +161,40 @@ class CgroupFreezer:
                 parents[int(stat.parent.name)] = int(stat.read_bytes().rpartition(b")")[2].split()[1])
         return parents
 
-    def _hold(self, group: Path, who: str, strangers: set[int]) -> None:
-        if shared := _members(group) & strangers:
+    def _halt(self, own: Path, who: str, strangers: set[int], marked: dict[Path, bool]) -> None:
+        self._hold(own, who, strangers, marked)
+        _settled(own)
+        tried, roots = {own}, _subtree(own)
+        # A command still running when the processes were read may have started another group since.
+        while found := {self._group(child) for child in _descendants(self._parents(), roots)} - tried - {None}:
+            for group in sorted(filter(None, found)):
+                tried.add(group)  # also one that is gone: a zombie goes on naming it
+                with suppress(FileNotFoundError):  # a command that ended needs no halt
+                    self._hold(group, who, strangers, marked)
+                    _settled(group)
+                    roots |= _subtree(group)
+
+    def _hold(self, group: Path, who: str, strangers: set[int], marked: dict[Path, bool]) -> None:
+        if shared := _subtree(group) & strangers:
             raise OSError(f"{group.name} also holds pid {min(shared)}, so it is not this session's own group")
         with _locked(self._holds, group.name):
             marker = self._holds / group.name / who
+            if not marker.exists():
+                marked[group] = _frozen(group)
             marker.parent.mkdir(exist_ok=True)
             marker.write_text(str(group))
             write_flag(group / _FREEZE, "1")
 
-    def _release(self, group: Path, who: str) -> None:
+    def _release(self, group: Path, who: str, keep_frozen: bool = False) -> None:
         """The mark stays until the thaw is written, so a refused thaw is retried by the next one."""
         marker = self._holds / group.name / who
         with _locked(self._holds, group.name):
-            held = (self._holds.parent / "overload-holds" / group.name).exists() or any(
-                other != marker for other in marker.parent.glob("*")
+            held = (
+                keep_frozen
+                or (self._holds.parent / "overload-holds" / group.name).exists()
+                or any(other != marker for other in marker.parent.glob("*"))
             )
-            if not held and (group / _FREEZE).exists():
+            if not held and _frozen(group):
                 write_flag(group / _FREEZE, "0")
             marker.unlink(missing_ok=True)
             with suppress(OSError):  # another holder's mark keeps the folder
