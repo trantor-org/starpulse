@@ -15,7 +15,7 @@ from starpulse.event_log import claude_sessions
 from starpulse.harness.adapters.outbound.claude import ClaudeHarness
 from starpulse.sessions.adapters.outbound import claude_code_notify
 from starpulse.sessions.adapters.outbound.claude_code_identity import ClaudeCodeIdentity
-from starpulse.sessions.ports.harness import RunningSession
+from starpulse.sessions.ports.harness import Ability, RunningSession
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -30,6 +30,7 @@ _URL_HOLDER = re.compile(r"https_claude_ai_code_((?:session|cse)_\w+)")
 class ClaudeCodeSessions:
     name: str = Harness.CLAUDE_CODE
     skills_dir = ClaudeHarness.skills_dir
+    abilities: tuple[Ability, ...] = ("launch", "stop", "freeze", "watch", "push")
 
     def __init__(self, environ: Mapping[str, str], transcripts: str | None = None) -> None:
         self._sessions = claude_sessions.sessions_dir(environ)

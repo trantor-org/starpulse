@@ -15,7 +15,7 @@ from starpulse.contracts.adapters import StartFailedError
 from starpulse.event_log import cursor_sessions
 from starpulse.sessions.adapters.outbound import cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent_identity import CursorAgentIdentity
-from starpulse.sessions.ports.harness import RunningSession
+from starpulse.sessions.ports.harness import Ability, RunningSession
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -24,6 +24,9 @@ class CursorAgentSessions:
     name = "cursor"
     #: This project's Cursor sessions load skills from the same tree Claude Code does.
     skills_dir = ".claude/skills"
+    #: No `watch`: it keeps no process registry to watch a session's process by. It pushes by resuming the session, and
+    #: stops and freezes by the `[bridge]` commands.
+    abilities: tuple[Ability, ...] = ("launch", "stop", "freeze", "push")
 
     def __init__(self, environ: Mapping[str, str] | None = None, transcripts: str | None = None) -> None:
         self.transcripts = Path(transcripts or cursor_sessions.DEFAULT_TRANSCRIPTS).expanduser()

@@ -4,12 +4,16 @@ import math
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only: an edit to the identity port reaches no importer of this one
     from starpulse.sessions.ports.identity import SessionIdentity
+
+
+#: What a harness may be able to do with a session. An action needing an ability its harness lacks fails.
+Ability = Literal["launch", "stop", "freeze", "watch", "push"]
 
 
 @dataclass(frozen=True)
@@ -48,6 +52,8 @@ class SessionRestarts(Protocol):
 
 class SessionHarness(Protocol):
     name: str
+    abilities: tuple[Ability, ...]
+    """What this harness can do, in the order the session read lists them."""
     transcripts: Path
     """The directory the harness writes each session's transcript under."""
     skills_dir: str

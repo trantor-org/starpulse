@@ -71,6 +71,8 @@ def builtin_starter(
             raise StartFailedError(
                 f"the built-in starter starts only {adapter.name}; set session_start_url to start {harness}"
             )
+        if "launch" not in adapter.abilities:
+            raise StartFailedError(f"{adapter.name} cannot start a session: it has no launch ability")
         if not terminal.automatic:
             raise StartFailedError(
                 'a plain terminal gives no automatic starts; set terminal = "tmux" to start sessions'
