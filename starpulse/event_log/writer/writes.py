@@ -25,6 +25,8 @@ __all__ = [
     "AppendEvent",
     "BindSession",
     "CloseRuns",
+    "EndWorkspace",
+    "KeepWorkspace",
     "CommentTask",
     "CreateMilestone",
     "CreateTasks",
@@ -600,6 +602,30 @@ class CloseRuns(Write):
 
     def apply(self, db: Connection) -> list[dict[str, str]]:
         return json.loads(_starpulse_board.close_runs(db, self.model_dump_json()))
+
+
+class KeepWorkspace(Write):
+    """Keep the workspace just made for a task; one not yet removed stays as it is."""
+
+    name: ClassVar[str] = "keep_workspace"
+    repeatable: ClassVar[bool] = True
+    task_id: str
+    kind: str
+    folder: str
+
+    def apply(self, db: Connection) -> None:
+        _starpulse_board.keep_workspace(db, self.model_dump_json())
+
+
+class EndWorkspace(Write):
+    """Stamp the removal of a task's workspace."""
+
+    name: ClassVar[str] = "end_workspace"
+    repeatable: ClassVar[bool] = True
+    task_id: str
+
+    def apply(self, db: Connection) -> None:
+        _starpulse_board.end_workspace(db, self.model_dump_json())
 
 
 class PutPolicy(Write):

@@ -47,6 +47,7 @@ CLASSES: dict[str, str] = {
     "tasks": "durable",
     "ui_preferences": "durable",
     "workflows": "derived",
+    "workspaces": "durable",
 }
 
 #: The tables with a column naming a task that the prune of a Done task leaves, by the reason each stays; every other
@@ -109,6 +110,7 @@ READERS: dict[str, str] = {
     "tasks": "the Board and task views",
     "ui_preferences": "the Admin page's display, theme and Board keeps",
     "workflows": "the pushed workflows the runs worker draws at start",
+    "workspaces": "`GET /api/v1/tasks/{id}/workspace`, the workspace actions and a condition on the workspace",
 }
 
 

@@ -88,6 +88,9 @@ GET /api/v1/tasks/{id}/moves
                    the write passes
 GET /api/v1/tasks/{id}/spend
                    {items}: the Task's tokens by phase with peer norms; 501 on a server with no harness telemetry
+GET /api/v1/tasks/{id}/workspace
+                   {kind, folder, madeOn, readyOn, removedOn}: the Task's workspace record, a removed one too; 404 for
+                   a Task with none, as every Task has under `[workspace]` kind `none`
 GET /api/v1/tasks/{id}/record
                    {task, rows, moves, spend, milestone, docs}: what a Task's open draws, read at once: the `FULL` view, the
                    rows without the Board row, the moves' `items`, the spend's `items` (null where that read would refuse),

@@ -26,6 +26,7 @@ use starpulse_board::policies::{PutPolicy, RetirePolicy};
 use starpulse_board::roles::PutRoles;
 use starpulse_board::rules::Board;
 use starpulse_board::task_lists::{PutTaskKinds, PutTaskTypes};
+use starpulse_board::workspaces::{EndWorkspace, KeepWorkspace};
 use starpulse_board::{ask_rules, criteria, entry, links, readable};
 use starpulse_engine::{Stop, Store};
 
@@ -405,6 +406,18 @@ fn close_runs(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
     saved(connection, record, CloseRuns::apply)
 }
 
+/// `KeepWorkspace::apply`.
+#[pyfunction]
+fn keep_workspace(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    saved(connection, record, KeepWorkspace::apply)
+}
+
+/// `EndWorkspace::apply`.
+#[pyfunction]
+fn end_workspace(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    saved(connection, record, EndWorkspace::apply)
+}
+
 /// `PutRoles::apply`.
 #[pyfunction]
 fn put_roles(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
@@ -493,6 +506,8 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(put_docs, module)?,
         wrap_pyfunction!(open_run, module)?,
         wrap_pyfunction!(close_runs, module)?,
+        wrap_pyfunction!(keep_workspace, module)?,
+        wrap_pyfunction!(end_workspace, module)?,
         wrap_pyfunction!(put_policy, module)?,
         wrap_pyfunction!(retire_policy, module)?,
         wrap_pyfunction!(put_roles, module)?,

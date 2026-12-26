@@ -9,7 +9,7 @@ coercion), and refuses the first violation as one line naming its key; a check t
 """
 
 from pathlib import PurePosixPath
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
@@ -32,6 +32,7 @@ from starpulse.event_log.location import sqlite_file
 from starpulse.runtime.nats_server import DEFAULT_BOARD, DEFAULT_RESUME
 from starpulse.sessions.harness import ADAPTERS
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
+from starpulse.sessions.workspace import WorkspaceKind
 from starpulse.views.model.writers import DEFAULT_WRITERS
 
 #: An environment variable's name: the setting holds the name, never the value.
@@ -446,6 +447,42 @@ class ReleaseFile(_Table):
         return self
 
 
+class WorkspaceFile(_Table):
+    """The `[workspace]` table."""
+
+    model_config = ConfigDict(title="[workspace]")
+
+    kind: WorkspaceKind = Field(
+        default="none",
+        description=(
+            "The folder a task's sessions work in, made and removed by a policy's `make_workspace` and "
+            "`remove_workspace`. `commands`: the owner's `make` and `remove` argvs. `harness`: the harness's own "
+            "feature makes and removes it; the record names the project's folder. `none`: no record, and no git or "
+            "checkout is needed."
+        ),
+    )
+    make: list[str] = Field(
+        default_factory=list,
+        description=(
+            "`commands` only, required: the argv that makes a task's folder, run with no shell in the project; `{id}` "
+            "is the task's key. The last line it prints is the folder's absolute path."
+        ),
+    )
+    remove: list[str] = Field(
+        default_factory=list,
+        description=(
+            "`commands` only, required: the argv that removes the folder of an ended task; `{id}` is its key and "
+            "`{folder}` the folder `make` printed."
+        ),
+    )
+
+    @model_validator(mode="after")  # noqa: V105 -- pydantic runs it
+    def _commands_named(self) -> Self:
+        if self.kind == "commands" and not (self.make and self.remove):
+            raise ValueError('kind = "commands" needs `make` and `remove`')
+        return self
+
+
 class SessionFile(_Table):
     """The `[session]` table."""
 
@@ -772,6 +809,10 @@ class ConfigFile(_Table):
     session: SessionFile = Field(
         default_factory=SessionFile,
         description="The times and counts the task actor holds a session to (see Task actor).",
+    )
+    workspace: WorkspaceFile = Field(
+        default_factory=WorkspaceFile,
+        description="The workspace a task gets: the folder its sessions work in (see [workspace]).",
     )
     bridge: BridgeFile = Field(
         default_factory=BridgeFile,

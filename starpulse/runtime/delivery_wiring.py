@@ -396,6 +396,7 @@ def policy_actions(
         sessions=_host(config, harness, base, log),
         create=board.create,
         milestone=board.read_milestone,
+        workspace=config.workspace,
     )
 
 

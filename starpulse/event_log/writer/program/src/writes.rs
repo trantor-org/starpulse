@@ -21,6 +21,7 @@ use crate::roles::PutRoles;
 use crate::task_lists::{PutTaskKinds, PutTaskTypes};
 use crate::task_write::TaskWrite;
 use crate::upkeep::{DeclareMachines, DropMachineRows, Prune, PutGeometry, SettleOutbox};
+use crate::workspaces::{EndWorkspace, KeepWorkspace};
 use crate::{adapters, create, events, harness, history, links, preferences, runs, scheduler};
 
 pub(crate) use starpulse_engine::{Stop, from_text, to_text, upsert};
@@ -66,6 +67,8 @@ pub(crate) enum Write {
     RetireMachine(RetireMachine),
     OpenRun(OpenRun),
     CloseRuns(CloseRuns),
+    KeepWorkspace(KeepWorkspace),
+    EndWorkspace(EndWorkspace),
     PutPolicy(PutPolicy),
     RetirePolicy(RetirePolicy),
     PutRoles(PutRoles),
@@ -169,6 +172,8 @@ impl Write {
             "retire_machine" => typed(record).map(Self::RetireMachine),
             "open_run" => typed(record).map(Self::OpenRun),
             "close_runs" => typed(record).map(Self::CloseRuns),
+            "keep_workspace" => typed(record).map(Self::KeepWorkspace),
+            "end_workspace" => typed(record).map(Self::EndWorkspace),
             "put_policy" => typed(record).map(Self::PutPolicy),
             "put_task_kinds" => typed(record).map(Self::PutTaskKinds),
             "put_task_types" => typed(record).map(Self::PutTaskTypes),
@@ -309,6 +314,8 @@ impl Write {
             Self::RetireMachine(record) => return record.apply(transaction),
             Self::OpenRun(record) => return record.apply(transaction),
             Self::CloseRuns(record) => return record.apply(transaction),
+            Self::KeepWorkspace(record) => return record.apply(transaction),
+            Self::EndWorkspace(record) => return record.apply(transaction),
             Self::PutPolicy(record) => return record.apply(transaction),
             Self::RetirePolicy(record) => return record.apply(transaction),
             Self::PutRoles(record) => return record.apply(transaction),

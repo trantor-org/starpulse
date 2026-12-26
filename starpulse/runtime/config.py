@@ -56,6 +56,7 @@ from starpulse.runtime.nats_server import Bridge
 from starpulse.scheduler.model.config import Scheduler, SchedulerError, parse_scheduler
 from starpulse.sessions.harness import ADAPTERS, configured
 from starpulse.sessions.ports.harness import Account, SessionHarness
+from starpulse.sessions.workspace import WorkspaceSettings
 
 _DEFAULTS = ConfigFile()
 _KEYS = set(ConfigFile.model_fields)
@@ -254,6 +255,8 @@ class Config:
     enabled: none runs."""
     session: SessionLimits = field(default_factory=SessionLimits)
     """The times and counts the task actor holds a session to (`[session]`)."""
+    workspace: WorkspaceSettings = field(default_factory=WorkspaceSettings)
+    """The workspace a task gets (`[workspace]`)."""
     bridge: Bridge = field(default_factory=Bridge)
     """The NATS server `serve` supervises as its `nats` child (`[bridge]`), which it requires."""
 
@@ -624,6 +627,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         board_fault_deploy=file.board_fault_deploy,
         project=project,
         session=SessionLimits(**file.session.model_dump()),
+        workspace=WorkspaceSettings(file.workspace.kind, tuple(file.workspace.make), tuple(file.workspace.remove)),
         claude_code=_claude_code(rows.get("claude_code")),
         github=_github(rows.get("github")),
         producer_intakes=tuple(name for name in ("job", "deploy") if name in rows),

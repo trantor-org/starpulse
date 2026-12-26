@@ -36,11 +36,13 @@ from starpulse.event_log.readmodel.queries import PLAIN_KIND
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store.action_runs import ActionRuns
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, kept
+from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.hooks import BOARD, edges_of, matches, task_hooks, transition
 from starpulse.pulls.model.verdict import card
 from starpulse.pulls.ports.forge import Forge, ForgeState
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
+from starpulse.sessions.workspace import NO_WORKSPACE, Workspaces, WorkspaceSettings
 
 __all__ = ["ACTIONS_METRIC", "MAX_CHAIN", "SKIPPED_METRIC", "Moment", "PolicyActions"]
 
@@ -127,6 +129,7 @@ class PolicyActions:
         sessions: SessionHost | None = None,
         create: Callable[..., Written] | None = None,
         milestone: Callable[[str], Mapping[str, Any] | None] | None = None,
+        workspace: WorkspaceSettings = NO_WORKSPACE,
     ) -> None:
         self._log = log
         self._feed = feed
@@ -143,6 +146,8 @@ class PolicyActions:
         self._links = TaskLinks(log.engine)
         self._policies = PolicyRegistry(log.engine)
         self._runs = ActionRuns(log.engine)
+        project = (cwd or Path.cwd()).resolve()
+        self._workspaces = Workspaces(WorkspaceRecords(log.engine), workspace, project, self._ran)
         self._revision = kept(log)
         self._on_lock = threading.Lock()
         self._on: tuple[tuple[Any, ...], _Running] | None = None
@@ -318,11 +323,13 @@ class PolicyActions:
     def _facts(
         self, reads: Sequence[tuple[str, str]], task: Mapping[str, Any], pull: tuple[str, int] | None
     ) -> dict[str, list[Mapping[str, Any]]]:
-        """The stored records of each subject `reads` names: the task, its session, criteria, dependency links and
-        milestone, and the pull request the hook point names or else those the task delivers. No workspace is stored, so
-        it has none."""
-        facts: dict[str, list[Mapping[str, Any]]] = {"workspace": []}
+        """The stored records of each subject `reads` names: the task, its session, workspace, criteria, dependency links
+        and milestone, and the pull request the hook point names or else those the task delivers."""
+        facts: dict[str, list[Mapping[str, Any]]] = {}
         subjects = {subject for subject, _ in reads}
+        if "workspace" in subjects:
+            made = self._workspaces.read(task["uuid"]) if task.get("uuid") else None
+            facts["workspace"] = [] if made is None else [made]
         if "task" in subjects:
             record = {FIELD_NAMES.get(field, field): value for field, value in task.items()}
             lane = (
@@ -379,6 +386,8 @@ class PolicyActions:
         match action["kind"]:
             case "run_command":
                 return self._command(action["command"], task["id"])
+            case "make_workspace" | "remove_workspace":
+                return self._workspace(action["kind"], task)
             case "create_task":
                 return self._file(action, task["id"], by)
             case "add_criterion":
@@ -495,17 +504,27 @@ class PolicyActions:
             return str(exc)[:_REASON_CAP]
         return None
 
+    def _workspace(self, kind: str, task: Mapping[str, Any]) -> str | None:
+        if not (uuid := task.get("uuid")):
+            return "the moment has no task"
+        if kind == "make_workspace":
+            return self._workspaces.make(uuid, task["id"])
+        return self._workspaces.remove(uuid, task["id"], ended=bool(self._feed.finished([task["id"]])))
+
     def _command(self, command: Sequence[str], task: str) -> str | None:
-        argv = [part.replace("{id}", task) for part in command]
+        return self._ran([part.replace("{id}", task) for part in command])[0]
+
+    def _ran(self, argv: Sequence[str]) -> tuple[str | None, str]:
+        """Run `argv` with no shell: why it failed, or None, and what it printed."""
         try:
             done = subprocess.run(
                 argv, cwd=self._cwd, capture_output=True, text=True, errors="replace", timeout=_COMMAND_S, check=False
             )
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:  # ValueError: a NUL in an argument
-            return str(exc)[:_REASON_CAP]
+            return str(exc)[:_REASON_CAP], ""
         if done.returncode == 0:
-            return None
-        return f"exit {done.returncode}: {(done.stderr.strip() or done.stdout.strip())[-_REASON_CAP:]}"
+            return None, done.stdout
+        return f"exit {done.returncode}: {(done.stderr.strip() or done.stdout.strip())[-_REASON_CAP:]}", done.stdout
 
     def _edit(self, task: str, changes: Mapping[str, Any]) -> str | None:
         if self._editor is None:
