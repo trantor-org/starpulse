@@ -23,11 +23,7 @@ is the run id and `data` carries `workflow`, `status` and, for a step's entry, `
 transaction (`run_history.record`), so a store that takes either takes neither and the post answers 503. A producer needs no
 machines to post it.
 
-A qa lens's verdict does too: `type` is `VerdictRecorded`, there is no `machine`, `subject` is the task and `data`
-carries `lens`, `round`, `outcome` (`PASS` or `CHANGES`) and an optional `reason`. A verdict missing any of the three,
-or one with another outcome, is refused. It lands on the `task:verdicts` stream with the producer as its `source`.
-
-A session's link ask is one too: `type` is `link-requested`, there is no `machine` and `data` carries `task`, `role`, exactly
+A session's link ask rides it too: `type` is `link-requested`, there is no `machine` and `data` carries `task`, `role`, exactly
 one of `ref` and `url`, `session` and `harness`; one with no `task` is refused. It lands on the `task:link-requests` stream
 with the CloudEvent id as its `request`, for the task actor to answer.
 
@@ -53,9 +49,9 @@ from pydantic import ValidationError
 
 from starpulse.board.model import write_steps
 from starpulse.board.model.adapter_types import module_name
-from starpulse.contracts.adapters import CloudEvent, LinkRequest, SessionEndRequest, StartIntent, VerdictEvent
+from starpulse.contracts.adapters import CloudEvent, LinkRequest, SessionEndRequest, StartIntent
 from starpulse.contracts.refusals import InvalidBody
-from starpulse.event_log import link_events, session_end_requests, start_intents, verdict_events
+from starpulse.event_log import link_events, session_end_requests, start_intents
 from starpulse.event_log.events import STREAM
 from starpulse.history.adapters.outbound import sieve
 from starpulse.intake.declaration import Kept, project
@@ -172,8 +168,6 @@ class CloudEventsIngest:
             raise _Refused(413, f"data is at most {max_data} bytes")
         if parsed.machine is None and parsed.type in (*run_events.EVENTS, *run_events.WORKFLOW_EVENTS):
             return run_events.STREAM, f"{producer.name}/{parsed.id}", self._run_entry(producer, parsed)
-        if parsed.machine is None and parsed.type == verdict_events.EVENT:
-            return verdict_events.STREAM, f"{producer.name}/{parsed.id}", self._verdict_entry(producer, parsed)
         if parsed.machine is None and parsed.type in (link_events.EVENT, link_events.UNREQUESTED):
             return link_events.STREAM, f"{producer.name}/{parsed.id}", self._link_entry(producer, parsed)
         if parsed.machine is None and parsed.type == start_intents.EVENT:
@@ -225,26 +219,6 @@ class CloudEventsIngest:
             instance=producer.name,
             facts=facts,
         )
-
-    def _verdict_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
-        """The `task:verdicts` fields of a verdict: a lens's `outcome` for the task in `round`."""
-        data = event.data
-        if data is None or event.subject is None:
-            raise _Refused(400, "a verdict carries a subject (the task) and data: lens, round, outcome and reason")
-        fields = verdict_events.entry(
-            event.subject,
-            data.get("lens"),
-            data.get("round"),
-            data.get("outcome"),
-            data.get("reason", ""),
-            self._at(event),
-            producer.name,
-        )
-        try:
-            VerdictEvent.model_validate(fields)
-        except ValidationError as invalid:
-            raise _Refused(422, InvalidBody.of(invalid)) from None
-        return fields
 
     def _link_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
         """The `task:link-requests` fields of a link or link removal ask: the task actor answers a fault in the rest with a refusal."""

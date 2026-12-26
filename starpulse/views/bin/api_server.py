@@ -42,9 +42,8 @@ from starpulse.event_log import (
 )
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.readmodel.adopt_latest import adopt_stored
+from starpulse.event_log.readmodel.copy_latest import copy_latest
 from starpulse.event_log.store.policy_registry import PolicyRegistry
-from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.intake import session
@@ -132,16 +131,6 @@ def check_views(machines: Mapping[str, Mapping[str, Any]]) -> None:
             raise ValueError(f"board.yaml views: {exc}") from exc
 
 
-def adopt_stored_rows(log: EventLog) -> None:
-    """Move the harness rows an older release left in `machine_tasks` into the `latest` bucket; a bucket that cannot take them now
-    leaves them stored, and the next start moves them."""
-    try:
-        if moved := adopt_stored(log.engine):
-            logger.info("moved %d harness rows to the latest bucket", moved)
-    except Unavailable:
-        logger.warning("the latest bucket is unreachable: the stored harness rows stay", exc_info=True)
-
-
 def _tell_listen_child(
     gone: threading.Event | None,
     listen_port: int,
@@ -193,7 +182,6 @@ def serve_page(
     try:
         log = EventLog(url)
         host.attach(log, config)
-        adopt_stored_rows(log)
         # the page is drawn from the Task read model each write saves, so no task file is read here
         model = ReadModel(log.engine)
         board, feed = host.assemble(config, base, board_keeps(DisplaySettings(log)), model)
@@ -205,6 +193,7 @@ def serve_page(
     store = host.history_store(config, base, feed.machines)
     feed.record_lanes(store, log)
     rows_held = latest.warm(log.engine)  # every harness row: seconds, beside the rest of the start
+    threading.Thread(target=copy_latest, args=(log.engine,), name="latest-copy", daemon=True).start()
     # `starpulse migrate` and `machines import` saved these levels; only a machine file or config edited since, with neither
     # run, leaves one to work out here, at the change itself
     drawn = (feed.machines, feed.roles.wire(), feed.phase_machine)

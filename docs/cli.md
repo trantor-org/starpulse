@@ -160,9 +160,8 @@ to open.
 `board_session_records`, `machine_validate` and `machine_import_mermaid` are served in every lane: none writes a task through the OpenAPI document. `board_search` is listed only with [`task_search_url`](serving.md#settings-reference) set. A relative path they take is read from the service's directory.
 
 `board_briefs(ids)` answers the key, title, state, description and criteria of at most 25 tasks, archived ones too,
-from one `GET /api/v1/tasks?view=FULL`, and is listed with `readOnlyHint`. It leaves out a key that names no task and a
-Done task not archived that the board no longer draws, which `board_task` reads. It leaves out comments too, since with
-them a page does not fit one tool answer: `board_task` reads a task's.
+from one `GET /api/v1/tasks?view=FULL`, and is listed with `readOnlyHint`. It leaves out a key that names no task. It
+leaves out comments too, since with them a page does not fit one tool answer: `board_task` reads a task's.
 
 `board_incident` requires `failure`, what failed: the operation and its error line. An open naming none is refused before
 any request. The owner task states it with the finder's session and task, and a later finder's join comments its own.

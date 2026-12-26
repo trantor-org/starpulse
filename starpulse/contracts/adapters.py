@@ -613,20 +613,6 @@ class LaneEvent(_Contract):
     quiet: bool = Field(default=False, description="Whether the sessions holding the task are not told of the move.")
 
 
-class VerdictEvent(_Contract):
-    """One qa lens's verdict on a task in a round; the `task:verdicts` entry's fields. Every verdict is kept."""
-
-    task: str = Field(min_length=1, description="The task key the lens judged.")
-    lens: str = Field(min_length=1, description="The lens that judged it, such as `security`, `ux`, `ui` or `code`.")
-    round: int = Field(ge=1, strict=True, description="The qa round the verdict belongs to, counted from 1.")
-    outcome: Literal["PASS", "CHANGES"] = Field(
-        description="`PASS` accepts the task; `CHANGES` asks for another round."
-    )
-    reason: str = Field(default="", description="Why the lens gave it; empty when none was given.")
-    time: float = Field(ge=0, allow_inf_nan=False, description="When the verdict was given, in epoch seconds.")
-    source: str = Field(default="", description="The producer that posted it through the CloudEvents ingest.")
-
-
 class LinkRequest(_Contract):
     """A session's ask that the task actor link a pull request to its task; the `task:link-requests` entry's fields."""
 
@@ -806,7 +792,6 @@ CONTRACTS: dict[str, type[BaseModel]] = {
     "run-events": RunEvent,
     "lane-events": LaneEvent,
     "pipeline-events": PipelineEvent,
-    "verdict-events": VerdictEvent,
     "link-requests": LinkRequest,
     "start-intents": StartIntent,
     "session-end-requests": SessionEndRequest,
@@ -829,7 +814,6 @@ EVENT_STREAMS: dict[str, str] = {
     "runs:events": "run-events",
     "runs:pipelines": "pipeline-events",
     "board:lanes": "lane-events",
-    "task:verdicts": "verdict-events",
     "task:link-requests": "link-requests",
     "task:intents": "start-intents",
     "task:session-ends": "session-end-requests",
@@ -840,7 +824,7 @@ EVENT_STREAMS: dict[str, str] = {
 SCHEMAS: dict[str, dict] = {name: model.model_json_schema() for name, model in CONTRACTS.items()}
 #: Where each schema is checked in: the folder of the context that owns it, else `contracts/schemas/`.
 _OWNERS = {"board": "board", "lane-events": "board", "bridge-messages": "bridge"} | dict.fromkeys(
-    ("run-events", "runs", "pools", "pipeline-events", "verdict-events"), "runs"
+    ("run-events", "runs", "pools", "pipeline-events"), "runs"
 )
 SCHEMA_PATHS: dict[str, Path] = {
     name: Path(__file__).parents[1] / _OWNERS.get(name, "contracts/schemas") / f"{name}.schema.json" for name in SCHEMAS

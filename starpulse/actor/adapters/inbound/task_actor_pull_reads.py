@@ -205,9 +205,9 @@ class PullReadsMixin:
         not yet finished (its `DELIVER_FINISHED`), a task citing
         none whose deliver machine opened its pull request (the cite or the record landing) until the run's
         `DELIVER_FINISHED`, after which a missing link was refused and the holder is nudged to link it, or an unfinished
-        placement in an awaited machine (`awaits`): a lens a link of the phase it is in runs, until its exit state (a
-        placement left while the task is in no such phase holds nothing), else a machine no link names, until a final
-        state. `lenses` False leaves the linked machines out: a settle asks `confirm` whether a lens runs."""
+        placement in an awaited machine (`awaits`): a lens a link of the phase it is in runs, until its exit or a final
+        state (a placement left while the task is in no such phase holds nothing), else a machine no link names, until
+        a final state. `lenses` False leaves the linked machines out: a settle asks `confirm` whether a lens runs."""
         name = agent["id"]
         own = self._own_prs(agent)
         for url in own:
@@ -227,7 +227,8 @@ class PullReadsMixin:
             return {"event": "deliver machine"}
         for machine in self._awaiting:
             placed = self._feed.machine_task(machine, name)
-            if not placed:
+            states = self._feed.machines.get(machine, {}).get("states", ())
+            if not placed or any(each["id"] == placed["state"] and each["final"] for each in states):
                 continue
             named = [
                 (parent, link) for parent, links in self._links.items() for link in links if link["machine"] == machine
@@ -241,10 +242,7 @@ class PullReadsMixin:
                     for parent, link in named
                 ):
                     return {"event": f"{machine} machine"}
-            elif not any(
-                each["id"] == placed["state"] and each["final"]
-                for each in self._feed.machines.get(machine, {}).get("states", ())
-            ):
+            else:
                 return {"event": f"{machine} machine"}
         return None
 

@@ -61,10 +61,6 @@ class SummaryMethods(ViewMethods):
     _time_budgets: Budgets
     _activity: Callable[[str, str], dict[str, Any]]
 
-    if TYPE_CHECKING:  # `ReadMethods` defines it
-
-        def done_since(self, now: float | None = None) -> float: ...
-
     def summary_rows(
         self,
         selection: Selection,
@@ -79,7 +75,6 @@ class SummaryMethods(ViewMethods):
         with phase("page"):
             rows = self._read_model.page(
                 self._roles.resting_end or "",
-                self.done_since(),
                 tuple(f for f in shape if f[1] in CARD_JSON),
                 selection,
                 limit=limit + 1,  # one past the page says whether another follows
@@ -118,7 +113,7 @@ class SummaryMethods(ViewMethods):
         """Every Task `selection` keeps, in the list's order, as the contents of a JSON array without its brackets: each
         Task's `shape` fields and `model`, the one a summary draws. `summary_rows` for a read that pages none, at a
         fraction of its time."""
-        rows, profiles = self._read_model.every(self._roles.resting_end or "", self.done_since(), shape, selection)
+        rows, profiles = self._read_model.every(self._roles.resting_end or "", shape, selection)
         drawn: dict[tuple[Any, ...], bytes] = {}  # a few dozen kind, size and model sets over hundreds of Tasks
         tasks = []
         for row, profile in zip(rows, profiles, strict=True):
@@ -131,7 +126,7 @@ class SummaryMethods(ViewMethods):
 
     def summary_count(self, selection: Selection) -> int:
         """How many Tasks `selection` keeps."""
-        return self._read_model.count(self._roles.resting_end or "", self.done_since(), selection)
+        return self._read_model.count(self._roles.resting_end or "", selection)
 
     def etag(self, key: str) -> str | None:
         """The `etag` of the Task keyed `key`, None when no row holds it."""

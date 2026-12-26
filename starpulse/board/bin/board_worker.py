@@ -19,12 +19,9 @@ from typing import Any, NamedTuple, Protocol
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
 from starpulse.board.adapters.native import NativeBoard
 from starpulse.board.application.queries.machine_tasks import MachineDeltas
-from starpulse.board.application.queries.verdicts import Verdicts
 from starpulse.board.bin.blocks import BoardConfig, board_built_blocks
 from starpulse.board.model.board_feed import BoardFeed, LaneRecorder
-from starpulse.board.model.board_feed import follow as follow_stream
 from starpulse.board.model.feed.held import HeldSnapshot
-from starpulse.event_log import verdict_events
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.readmodel.changes import Changes
@@ -82,8 +79,8 @@ def start(
     go: threading.Event | None = None,
 ) -> Callable[[], None]:
     """Start the Board writer's threads over `log`, each ending when `stop` is set, and return its reload. Its feed hears
-    every change the snapshot draws: the rows any process writes, the machine rows, the dates, the claim refusals, the
-    verdicts, and what `followers` start. `ready` is told the board and feed last, which another context in the process
+    every change the snapshot draws: the rows any process writes, the machine rows, the dates, the claim refusals
+    and what `followers` start. `ready` is told the board and feed last, which another context in the process
     may share. With `snapshots`, the held snapshot stores its deltas there. Raises `ValueError` as `assemble` does.
 
     With `go`, the writer starts as a standby beside the writer it replaces: it builds the feed and the held snapshot from
@@ -113,8 +110,6 @@ def start(
             held.take_over(snapshots)
 
         threading.Thread(target=take_over, name="board-take-over", daemon=True).start()
-    verdicts = Verdicts(feed)
-    follow_stream(verdicts, log, verdict_events.STREAM, verdicts.handle_entry, stop=stop)  # the verdicts
     followers.pulls(feed, log, stop)  # the pull requests, which the cards draw
     followers.runs(feed, log, stop)  # the runs and each opt-in worker's liveness
     followers.scheduler(feed, log, stop)  # the scheduler status

@@ -10,6 +10,7 @@ fn main() {
         "actor/task-actor.yaml",
         "pulls/pull-request.yaml",
         "board/milestone.yaml",
+        "harness/harness.yaml",
     ] {
         let source = PathBuf::from("../../..").join(file);
         println!("cargo::rerun-if-changed={}", source.display());

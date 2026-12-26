@@ -13,7 +13,18 @@ import type {
 import { KANBAN_READS, kanbanReads, tasksUrl, traceRows } from "./kanbanReads";
 import { midnight } from "../render/sky";
 import type { GqlRow, Read } from "./pageStream";
-import { listed, listedRows, milestoneKeys, milestoneList, need, one, settledOfV1, type Ask } from "./v1";
+import {
+  UNFINISHED,
+  finishedIn,
+  listed,
+  listedRows,
+  milestoneKeys,
+  milestoneList,
+  need,
+  one,
+  settledOfV1,
+  type Ask,
+} from "./v1";
 
 /** How many rows each machine holds, a read the Star Map alone makes. */
 const ROW_COUNTS = "/api/v1/machineRowCounts";
@@ -125,7 +136,7 @@ export async function starRead(ask: Ask, machines: Machines, since: string): Pro
   const tasksOf = (filter?: string) => listed<TaskListedV1>(ask, tasksUrl(KANBAN_READS.tasks, [filter]), "tasks");
   const [board, open, completed, archived, rows] = await Promise.all([
     need<BoardReadV1>(ask, KANBAN_READS.board),
-    tasksOf(),
+    tasksOf(UNFINISHED),
     tasksOf(`completedOn >= "${since}"`),
     tasksOf(`archivedOn >= "${since}"`),
     // every machine's rows of the open Tasks at once (AIP-159): a level reads its machines' whole rows
@@ -137,18 +148,17 @@ export async function starRead(ask: Ask, machines: Machines, since: string): Pro
   // without its machine the page would draw no task and call the Board live
   if (!geometry) throw new Error("no answer: the board's machine");
   const listedKeys = new Set(open.items.map((t) => t.key));
-  const gone = new Map(
-    [...completed.items, ...archived.items]
-      .filter((t) => !listedKeys.has(t.key) && t.state === board.roles.done)
-      .map((t) => [t.key, t]),
-  );
-  await milestoneKeys(ask, [...open.items, ...gone.values()], keyed);
-  const settled = [...gone.values()].map((t) => settledOfV1(t, t.completedOn));
+  const named = finishedIn([...completed.items, ...archived.items], listedKeys, board.roles.done);
+  const finished = [...new Map(named.map((t) => [t.key, t])).values()];
+  await milestoneKeys(ask, [...open.items, ...finished], keyed);
+  // a done Task no one archived is still on the Board, as a card; an archived one only settles by the sun
+  const onBoard = finished.filter((t) => !t.archivedOn);
+  const settled = finished.filter((t) => t.archivedOn).map((t) => settledOfV1(t, t.completedOn));
   return {
     tasks: {
       // the oldest of the reads: a change one of them lacks is replayed, and one it holds folds to nothing
       position: Math.min(open.position, completed.position, archived.position, rows.position),
-      items: open.items.map(machines.cardOf),
+      items: [...open.items, ...onBoard].map(machines.cardOf),
       settled,
       milestoneDone: [],
       archivedToday: archivedToday(archived.items, board.roles),

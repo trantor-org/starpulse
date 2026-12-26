@@ -99,13 +99,17 @@ class DeclaredBoard(NamedTuple):
 
 
 def unread_watches(
-    bindings: Sequence[Mapping[str, Any]], machine: Path, read_as_declared: set[tuple[str, str]]
+    bindings: Sequence[Mapping[str, Any]],
+    machine: Path,
+    read_as_declared: set[tuple[str, str]],
+    meanings: Mapping[str, str],
 ) -> list[tuple[str, str]]:
     """The `(lane, fact)` watch rows of `bindings` that the task actor never reads on the board `machine`: an unknown
-    fact, or a row its own lane order already supplies, unless `read_as_declared` names it."""
+    fact, or a row its own lane order already supplies, unless `read_as_declared` names it. `meanings` is the role key
+    the board's policy names each engine meaning by."""
     watches = waits_of(policy_of(bindings))
     loaded = load_machine(machine)
-    roles = StateRoles.of_machine(dataclasses.replace(loaded, waits=watches))
+    roles = StateRoles.of_machine(dataclasses.replace(loaded, waits=watches), meanings)
     return [
         (lane, fact)
         for lane, fact in unread(watches, roles, describe(loaded.machine))
@@ -113,14 +117,17 @@ def unread_watches(
     ]
 
 
-def declared_board(base: Path, host: Path, bindings: Sequence[Mapping[str, Any]]) -> DeclaredBoard:
-    """The board `host/starpulse.toml` declares, over a scratch store in `base`, with the policy `bindings` as its rules."""
+def declared_board(
+    base: Path, host: Path, bindings: Sequence[Mapping[str, Any]], roles: Mapping[str, str] | None = None
+) -> DeclaredBoard:
+    """The board `host/starpulse.toml` declares, over a scratch store in `base`, with the policy `bindings` as its rules
+    and `roles` as its `roles` section; without one it acts on no lane."""
     root = base / "board"
     root.mkdir()
     (root / "config.yml").write_text(
         yaml.safe_dump({"project_name": "demo", "statuses": _STATUSES, "task_prefix": "task"})
     )
-    written(base, host, [{"name": "board-rules", "on": True, "bindings": list(bindings)}])
+    written(base, host, [{"name": "board-rules", "on": True, "bindings": list(bindings), "roles": dict(roles or {})}])
     config = fresh_config(base, host)
     config = dataclasses.replace(config, board={**config.board, "path": str(root)})
     board, machines, *_ = declared(config, host)

@@ -22,7 +22,12 @@ __all__ = ["LANES", "Served", "served_board", "served_policies"]
 
 #: The lanes of the served board's machine, in order.
 LANES = ("Ready", "In Progress", "Done")  # lane-rule: the scratch board's lanes
-_ROLES = StateRoles({"ready": "ready", "in_progress": "working", "done": "done"}, {})  # lane-rule: their roles
+_ROLES = StateRoles(  # lane-rule: their roles
+    {"ready": "ready", "in_progress": "working", "done": "done"},
+    {},
+    meanings={"ready": "ready", "working": "working"},
+    finals=("done",),
+)
 
 
 class Served(NamedTuple):

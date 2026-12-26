@@ -10,8 +10,12 @@ use crate::pattern::Pattern;
 use crate::writes::Stop;
 
 /// The machines no store version need hold.
-const PACKAGED: [(&str, &str); 2] = [
+const PACKAGED: [(&str, &str); 3] = [
     ("ci", include_str!(concat!(env!("OUT_DIR"), "/ci.yaml"))),
+    (
+        "harness",
+        include_str!(concat!(env!("OUT_DIR"), "/harness.yaml")),
+    ),
     (
         "task-actor",
         include_str!(concat!(env!("OUT_DIR"), "/task-actor.yaml")),

@@ -16,11 +16,11 @@ def phase_machine(machines: Mapping[str, Mapping[str, Any]], board: str, state: 
     )
 
 
-def waits(machine: Mapping[str, Any] | None, phase: str | None) -> bool:
-    """Whether the drawn phase machine `machine` types `phase` with the `waiting` role: a task there waits, whatever
-    lane the board holds."""
+def waits(machine: Mapping[str, Any] | None, phase: str | None, role: str | None) -> bool:
+    """Whether the drawn phase machine `machine` types `phase` with `role`, the one the board's waiting lane declares: a
+    task there waits, whatever lane the board holds."""
     states = (machine or {}).get("states", ())
-    return any(state["id"] == phase and state.get("role") == "waiting" for state in states)  # lane-rule: a role
+    return role is not None and any(state["id"] == phase and state.get("role") == role for state in states)
 
 
 def standing(states: Mapping[str, Mapping[str, Any]], placed: Mapping[str, Any] | None, entered: float) -> str | None:

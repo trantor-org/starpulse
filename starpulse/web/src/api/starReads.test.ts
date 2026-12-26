@@ -76,7 +76,7 @@ function fake(tasks: { open?: object[]; completedOn?: object[]; archivedOn?: obj
     if (path === "/api/v1/board") return { taskPrefix: "PROJ", roles: { done: "done", working: "in_progress" } } as T;
     if (path === "/api/v1/milestones") return v1Milestones(["m-1"]) as T;
     if (path === "/api/v1/tasks") {
-      const field = /filter=(\w+)/.exec(query)?.[1] as "completedOn" | "archivedOn" | undefined;
+      const field = /filter=(completedOn|archivedOn)/.exec(query)?.[1] as "completedOn" | "archivedOn" | undefined;
       return v1Tasks(4, tasks[field ?? "open"] ?? []) as T;
     }
     // two pages, so a list the server cuts is followed
@@ -144,18 +144,17 @@ describe("the Star Map's read", () => {
       [
         "/api/v1/board",
         "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
-        list,
+        `${list}&filter=ended%3Dfalse`,
         `${list}&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
         `${list}&filter=${encodeURIComponent(`archivedOn >= "${since}"`)}`,
       ].sort(),
     );
   });
 
-  it("settles each done Task the finished and archived lists name once, and none the open list still holds", async () => {
-    const gone = summary("PROJ-2", "done", { completeTime: 40, milestone: "m-1" }),
-      kept = summary("PROJ-3", "done", { milestone: "m-1" });
+  it("settles each archived done Task the two lists name once, and draws one no one archived as a card", async () => {
+    const gone = summary("PROJ-2", "done", { completeTime: 40, archiveTime: 41, milestone: "m-1" }),
+      kept = summary("PROJ-3", "done", { completeTime: 40, milestone: "m-1" });
     const { ask } = fake({
-      open: [kept],
       completedOn: [gone, kept],
       archivedOn: [gone, summary("PROJ-4", "ready")],
     });

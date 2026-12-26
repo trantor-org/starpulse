@@ -74,16 +74,17 @@ class Workspaces:
         """The record of the task with UUID `task_id`, removed or not."""
         return self._records.read(task_id)
 
-    def make(self, task_id: str, task: str) -> str | None:
+    def make(self, task_id: str, task: str, title: str) -> str | None:
         """Make the workspace of the task with UUID `task_id` and key `task`, unless it has one; why it failed, or
-        None. The `make` command's `{id}` is the key, and the last line it prints is the folder it made."""
+        None. The `make` command's `{id}` is the key and `{title}` the task's title, and the last line it prints is the
+        folder it made."""
         held = self._records.read(task_id)
         kind = self._settings.kind
         if kind == "none" or (held is not None and held["removedOn"] is None):
             return None
         folder = str(self._project)
         if kind == "commands":
-            failed, printed = self._run(_filled(self._settings.make, id=task))
+            failed, printed = self._run(_filled(self._settings.make, id=task, title=title))
             if failed is not None:
                 return failed
             folder = next((line.strip() for line in reversed(printed.splitlines()) if line.strip()), "")

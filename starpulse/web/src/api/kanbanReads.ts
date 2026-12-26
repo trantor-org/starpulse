@@ -18,6 +18,7 @@ import {
   PAGE_SIZE,
   UNFINISHED,
   cardOfV1,
+  finishedIn,
   listed,
   listedRows,
   milestoneKeys,
@@ -332,10 +333,9 @@ export function kanbanReads(ask: Ask) {
     if (!drawn.has("board")) throw new Error("no answer: the board's machine");
     const whole = await milestoneKeys(ask, [...open.items, ...finished.items, ...(earlier?.items ?? [])], keyed);
     const listedOpen = new Set(open.items.map((t) => t.key)),
-      doneOf = (items: TaskListedV1[]) => items.filter((t) => !listedOpen.has(t.key) && t.state === done),
-      today = doneOf(finished.items),
+      today = finishedIn(finished.items, listedOpen, done),
       // a Done Task no one archived is still on the Board, as a card; one archived off it is only counted
-      onBoard = [...today, ...doneOf(earlier?.items ?? [])].filter((t) => !t.archivedOn),
+      onBoard = [...today, ...finishedIn(earlier?.items ?? [], listedOpen, done)].filter((t) => !t.archivedOn),
       cards = [...open.items, ...onBoard].map(cardOf),
       held = new Set(cards.map((t) => t.id)),
       gone = today.filter((t) => t.archivedOn);

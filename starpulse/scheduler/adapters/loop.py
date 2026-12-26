@@ -688,10 +688,9 @@ class Loop:
             state = agent["state"] if agent else None
             machine = phase_machine(self._feed.machines, BOARD, self._working)
             phase = self._feed.machine_task(machine, task) if machine else None
-            if (
-                machine and phase and waits(self._feed.machines[machine], phase["state"])
-            ):  # whatever lane it still holds
-                state = self._feed.roles.waiting
+            waiting_role = self._feed.roles.meanings.get("waiting")
+            if machine and phase and waits(self._feed.machines[machine], phase["state"], waiting_role):
+                state = self._feed.roles.waiting  # whatever lane it still holds
             if state not in (self._lane, self._working):
                 self._close(task, run, state or "closed", now)
                 continue

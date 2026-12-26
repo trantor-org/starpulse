@@ -39,7 +39,6 @@ if TYPE_CHECKING:
         StartIntent,
         Step,
         TestRef,
-        VerdictEvent,
     )
 
 __all__ = [
@@ -72,7 +71,6 @@ __all__ = [
     "StartIntent",
     "Step",
     "TaskKeys",
-    "VerdictEvent",
 ]
 
 

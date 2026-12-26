@@ -111,7 +111,7 @@ def search(
 
 def briefs(base: str, ids: Sequence[str]) -> dict[str, Any]:
     """The key, title, state, description and criteria of the tasks keyed `ids`, archived ones too, in one read. Left
-    out: a key that names no task, and a Done task not archived that the board no longer draws."""
+    out: a key that names no task."""
     keyed = " OR ".join(f"id={json.dumps(key, ensure_ascii=False)}" for key in ids)
     query = urllib.parse.urlencode({"view": "FULL", "pageSize": _BRIEFS_LIMIT, "filter": keyed})
     found = agent_wire.read_json(base, f"/api/v1/tasks?{query}")["tasks"]
@@ -400,8 +400,7 @@ def tools(base: str, environ: Mapping[str, str], search_url: str | None = None) 
     named = {
         "board_briefs": _tool(
             "The key, title, state, description and criteria of up to 25 tasks in one read, an archived task's too, "
-            "with no comments (`board_task` reads a task's). Left out: a key that names no task, and a Done task not "
-            "archived that the board no longer draws (`board_task` reads it).\n"
+            "with no comments (`board_task` reads a task's). Left out: a key that names no task.\n"
             "HTTP: GET /api/v1/tasks",
             _Briefs,
             lambda a: briefs(base, a["ids"]),

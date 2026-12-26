@@ -360,7 +360,7 @@ class RememberTask(Write):
 class AppendEvent(Write):
     """Queue `fields` as event `event_id` of `stream` and, for a machine event, keep its history rows and place it on its
     task's machine row and card in the same transaction; an event the outbox still holds is only answered. The answer is
-    `[cursor, whether this write queued it]`. The writer leaves a machine kept in the `latest` bucket to its caller.
+    `[cursor, whether this write queued it]`. The caller keeps the `latest` bucket's copy of a row the bucket holds.
     `task_keys` is the pattern a whole task key matches, None for any; `edge` the `(from, to)` a state-only machine's
     event took."""
 

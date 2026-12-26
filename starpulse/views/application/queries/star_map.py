@@ -1,6 +1,7 @@
 """`GET /api/v1/starMap`: what the Star Map's first draw shows, read in one answer."""
 
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from pydantic_core import to_json
@@ -8,7 +9,6 @@ from pydantic_core import to_json
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.summaries import STAR_MAP_ARCHIVED, STAR_MAP_OPEN
 from starpulse.event_log.readmodel.hot_sql import Selection
-from starpulse.views.application.queries.task_filter import filtered
 from starpulse.views.model.board_layout import shapes_drawn
 from starpulse.views.model.machine_shape import BOARD
 
@@ -44,6 +44,8 @@ def star_map(
     """A `StarMapV1`, encoded as it is read; `machines` answers the items of its `machines`."""
     at = position()  # before the reads: a change after it is replayed, none is missed
     drawn = [name for name in feed.machines if name != BOARD]
+    on_board = Selection(drawn_since=feed.done_since(now))
+    ended = replace(on_board, ended_since=now - _ENDED_FOR_S, by_archival=True)
     with feed.pinned_rows():
         return (
             b'{"position":%d,"taskPrefix":%s,"roles":%s,"tasks":[%s],"archivedTasks":[%s],"rows":%s,"machines":[%s]}'
@@ -51,8 +53,8 @@ def star_map(
                 at,
                 to_json(task_prefix),
                 to_json(feed.roles.wire()),
-                feed.map_tasks(filtered("", feed), STAR_MAP_OPEN),
-                feed.map_tasks(Selection(ended_since=now - _ENDED_FOR_S, by_archival=True), STAR_MAP_ARCHIVED),
+                feed.map_tasks(on_board, STAR_MAP_OPEN),
+                feed.map_tasks(ended, STAR_MAP_ARCHIVED),
                 feed.open_map_rows(drawn),
                 machines(),
             )

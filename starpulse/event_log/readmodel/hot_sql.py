@@ -17,6 +17,7 @@ from sqlalchemy import JSON, Boolean, ColumnElement
 
 from starpulse.contracts.filters import Term
 from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
+from starpulse.event_log import latest
 from starpulse.event_log.readmodel.queries import (
     CARD,
     dependency_keys,
@@ -211,6 +212,10 @@ def machine_rows(shape: Shape) -> str:
 
 #: The UUID `task_uuid.of` gives the name bound as `:task`.
 _UUID_OF_TASK = f"coalesce((SELECT {_column('uuid')} FROM {_T} WHERE {_column('id')} = :task), :task)"
+#: The ids of the machines whose rows a read takes from the `latest` bucket, though `machine_tasks` holds them too.
+_BUCKETED = (
+    f'SELECT m."id" FROM "{machines.name}" AS m WHERE m."name" IN ({", ".join(map(_q, sorted(latest.MACHINES)))})'
+)
 
 
 @cache
@@ -221,7 +226,8 @@ def task_arrays(shape: Shape) -> str:
     placed = (
         f"SELECT {_skill_of('mt.machine_id')} AS machine, coalesce({key}, mt.task_id, mt.run) AS task, "
         f"{_key_of('mt.state_id')} AS state, mt.steps AS steps, mt.active_on AS active_on, mt.trail AS trail "
-        f'FROM "{machine_tasks.name}" AS mt WHERE mt.task_id = {_UUID_OF_TASK} OR mt.run = :task'
+        f'FROM "{machine_tasks.name}" AS mt WHERE mt.machine_id NOT IN ({_BUCKETED}) '
+        f"AND (mt.task_id = {_UUID_OF_TASK} OR mt.run = :task)"
     )
     one = f"SELECT machine, {machine_rows(shape)} AS joined, count(*) AS n FROM ({placed}) GROUP BY machine"
     return f"SELECT json_group_array(json_array(machine, joined, n)) FROM ({one})"
@@ -578,10 +584,11 @@ class Selection:
     terms: Sequence[Sequence[Term]] = ()
     #: With no `archived`, archived Tasks are kept too, as `ids` keeps them.
     reaches_archived: bool = False
-    #: Every Task is in scope, however long ago it was done: a read of Tasks by name.
-    every: bool = False
     #: The archived alone are listed by when they were archived, which no later change moves.
     by_archival: bool = False
+    #: What a view draws, over every other field: the unarchived Tasks that are not done or changed since this time.
+    #: With `ended_since`, which takes it, the ended Tasks it leaves out.
+    drawn_since: float | None = None
 
     @property
     def newest_first(self) -> bool:
@@ -628,23 +635,24 @@ def _ended_sides() -> list[str]:
 
 
 def _scope(selection: Selection) -> str:
-    if selection.every:
-        return "1"
     if selection.ended_since is not None:
         return _union(_ended_sides())
+    if selection.drawn_since is not None:
+        return _LIVE
     if _timed(selection):
         return _union(_timed_sides(selection))
-    archived = f"{_column('archived_on')} IS NOT NULL"
     if selection.archived:
-        return archived
+        return f"{_column('archived_on')} IS NOT NULL"
     if selection.archived is None and (selection.ids is not None or selection.reaches_archived):
-        return f"(({_LIVE}) OR ({archived}))"
-    return _LIVE
+        return "1"
+    return f"{_column('archived_on')} IS NULL"
 
 
 def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
-    """The conditions `selection` puts on a Task and the parameters they bind besides `since` and `done_params`."""
+    """The conditions `selection` puts on a Task and the parameters they bind besides `done_params`."""
     where, params = [_scope(selection)], {}
+    if selection.drawn_since is not None:
+        params["since"] = stored(selection.drawn_since)
     if selection.ids is not None:
         where.append(f"{_column('id')} IN (SELECT value FROM json_each(:ids))")
         params["ids"] = to_json(list(selection.ids)).decode()
@@ -753,7 +761,7 @@ def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) ->
     holds only escaped, as UTF-8 bytes no caller has to decode and encode again, and a JSON array of each one's row parts
     with its `updated_on` last, both in one unspecified order, and in that order each one's `EDITABLE` joined as the
     cards are, null when `shape` names no `etag`.
-    Returns the SQL and the parameters it binds besides `since`, `attention`, `limit` and `done_params`."""
+    Returns the SQL and the parameters it binds besides `attention`, `limit` and `done_params`."""
     where, params = _selected(selection)
     order = _column("id")
     at = _column("archived_on" if selection.by_archival else "updated_on")
@@ -782,7 +790,7 @@ def every(shape: Shape, selection: Selection) -> tuple[str, dict[str, Any]]:
     """Every Task `selection` keeps, unpaged, as one row of two aggregates in the list's order: their cards of `shape`
     joined as `page`'s are, and a JSON array of each one's kind, size and model, from which the feed draws its model.
     It selects no cursor, ask or lane part, which a whole-list read draws none of. Returns the SQL and the parameters
-    it binds besides `since` and `done_params`."""
+    it binds besides `done_params`."""
     where, params = _selected(selection)
     order = _column("id")
     if selection.newest_first:
@@ -797,7 +805,7 @@ def every(shape: Shape, selection: Selection) -> tuple[str, dict[str, Any]]:
 
 
 def count(selection: Selection) -> tuple[str, dict[str, Any]]:
-    """How many Tasks `selection` keeps: the SQL and the parameters it binds besides `since` and `done_params`."""
+    """How many Tasks `selection` keeps: the SQL and the parameters it binds besides `done_params`."""
     where, params = _selected(selection)
     scopes = where[:1]
     if selection.ids is None and _timed(selection):

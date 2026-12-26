@@ -315,12 +315,6 @@ bridge then drops. A token writes only as its own producer: the bridge refuses a
 another producer's `source` 403, an event the contract does not allow 400 (422 for one its model refuses), and none of
 them writes anything; the other statuses are in the machine events' table below.
 
-A qa lens's verdict rides the ingest too: `type` `VerdictRecorded`, no `machine`, `subject` the task and `data` holding
-the `lens`, the `round` (an integer from 1), the `outcome` (`PASS` or `CHANGES`) and optionally a `reason`. A verdict
-missing a lens, round or outcome is logged by the bridge with status 400 and writes nothing. Every verdict is kept, per lens and round, by the
-history store, and the feed publishes each as a `verdict` event (`task`, `lens`, `round`, `outcome`, `reason`, `at`).
-A lens that has sent no verdict has no row, so a reader never counts it as `PASS`.
-
 A commit that broke the default branch is a `postmortem` doc, linked from the task that broke it through the task's
 `documentation` list. StarPulse keeps no breaking-change event, table or route: `BreakingChangeRecorded` and
 `BreakingChangePostmortemed` answer 400 like any unknown type, and `/metrics` counts the postmortems with the other docs

@@ -42,7 +42,7 @@ pub(crate) type Primitive = Box<dyn Fn(&Record, &dyn Board) -> Result<bool, Stri
 
 const COMBINATORS: [&str; 4] = ["all_of", "any_of", "exactly_one", "none_of"];
 /// Python's kinds in its order, which the refusal of an unknown one lists.
-const KINDS: [&str; 24] = [
+const KINDS: [&str; 23] = [
     "field",
     "label",
     "dependencies",
@@ -58,7 +58,6 @@ const KINDS: [&str; 24] = [
     "matrix_profile",
     "readable",
     "archive_cited",
-    "qa_verdict",
     "pulls_ready",
     "pulls_linked",
     "pulls_failing",
@@ -154,7 +153,6 @@ pub(crate) fn primitive(spec: &Value, place: &str) -> Result<Primitive, String> 
         "matrix_profile" => matrix_profile(&spec),
         "readable" => Ok(readable::primitive(readable::parse(body, &here)?)),
         "archive_cited" => archive_cited(&spec),
-        "qa_verdict" => Ok(constant(false)),
         "pulls_ready" => pulls_ready(&spec),
         "pulls_linked" => pulls_linked(&spec),
         "pulls_failing" => pulls_failing(&spec),

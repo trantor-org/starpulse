@@ -18,10 +18,6 @@ def spoken(key: str) -> str:
     return key.replace("_", " ").casefold()
 
 
-#: The fact the waiting point of the task lifecycle waits on: its Start Criteria met.
-_MET = "criteria_met"
-
-
 #: The meanings `StateRoles.meant` answers a State for.
 READY, WAITING, WORKING, REVIEW, ATTENTION = "ready", "waiting", "working", "review", "attention"
 
@@ -31,10 +27,9 @@ class StateRoles:
     """The States of one machine by role, in the order the machine lists them.
 
     The engine acts on five meanings (`ready`, `waiting`, `working`, `review`, `attention`), each answering the State
-    whose declared `role` is the key `meanings` names for it, and a role no State declares answers none. While
-    `meanings` is empty each meaning is the role of the same word, and `waiting` the State that waits for criteria.
-    The other points are found by what a State waits on and its place in the machine: `waits` names the facts a State
-    waits on, `rests` the States where a lifecycle ends without being final.
+    whose declared `role` is the key `meanings` names for it; a meaning it does not name, or names by a role no State
+    declares, answers none. The other points are found by a State's place in the machine: `rests` names the States
+    where a lifecycle ends without being final, `finals` the ones flagged final.
     """
 
     roles: Mapping[str, str | None]
@@ -48,6 +43,7 @@ class StateRoles:
     aliases: Mapping[str, str] = field(default_factory=dict)
     sles: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
     meanings: Mapping[str, str] = field(default_factory=dict)
+    finals: Sequence[str] = ()
 
     @classmethod
     def of_machine(cls, compiled: Compiled, meanings: Mapping[str, str] | None = None) -> StateRoles:
@@ -63,6 +59,7 @@ class StateRoles:
             aliases=compiled.aliases,
             sles=compiled.sles,
             meanings={} if meanings is None else meanings,
+            finals=tuple(state.id for state in compiled.machine.states if state.final),
         )
 
     @cached_property
@@ -112,7 +109,9 @@ class StateRoles:
         ids = [status_key(status) for status in statuses]
         last = len(ids) - 1
         roles = {s: "initial" if i == 0 else "done" if i == last else "working" for i, s in enumerate(ids)}
-        return cls(roles, {}, start_is_lane=True, labels=dict(zip(ids, statuses, strict=True)))
+        labels = dict(zip(ids, statuses, strict=True))
+        # the board is the engine's own drawing, so it names the role its sessions work in
+        return cls(roles, {}, start_is_lane=True, labels=labels, meanings={"working": "working"}, finals=ids[1:][-1:])
 
     @classmethod
     def of_drawn(cls, machine: Mapping[str, Any]) -> StateRoles:
@@ -123,7 +122,9 @@ class StateRoles:
                 for s in machine["states"]
             },
             {},
+            tuple(machine.get("rests", ())),
             labels={s["id"]: s["name"] for s in machine["states"] if s.get("name")},
+            finals=tuple(s["id"] for s in machine["states"] if s.get("final")),
         )
 
     def wire(self) -> dict[str, str | list[str] | None]:
@@ -137,18 +138,9 @@ class StateRoles:
             (state for state, declared in self.roles.items() if declared == role and state not in self.hidden), None
         )
 
-    def _waiting_on(self, fact: str) -> str | None:
-        return next((state for state, facts in self.waits.items() if fact in facts), None)
-
-    def _key(self, meaning: str) -> str | None:
-        return self.meanings.get(meaning) if self.meanings else meaning
-
     def meant(self, meaning: str) -> str | None:
-        """The State the engine's `meaning` names: the first of its role key, else none. With no `meanings`, `waiting`
-        is the State that waits for its Start Criteria or dependencies to be met."""
-        if meaning == "waiting" and not self.meanings:
-            return self._waiting_on(_MET)
-        return self._first(key) if (key := self._key(meaning)) else None
+        """The State the engine's `meaning` names: the first of its role key, else none."""
+        return self._first(key) if (key := self.meanings.get(meaning)) else None
 
     def carrying(self, role: str) -> str:
         """The State a setting's `role` names: the first that declares it, else the State whose key it is."""
@@ -160,12 +152,9 @@ class StateRoles:
 
         A board of statuses alone starts in its first status, which is a lane.
         """
-        off = ("done",) if self.start_is_lane else ("initial", "final", "done")
-        return tuple(
-            state
-            for state, role in self.roles.items()
-            if role not in off and state not in self.rests and state not in self.hidden
-        )
+        off = () if self.start_is_lane else ("initial", "final")
+        ends = {*self.rests, *self.finals, *self.hidden}
+        return tuple(state for state, role in self.roles.items() if role not in off and state not in ends)
 
     @property
     def initial(self) -> str | None:
@@ -184,9 +173,10 @@ class StateRoles:
 
     @property
     def resting_end(self) -> str | None:
-        """Where the work is done: the first State where the lifecycle rests, else, on a board that declares none, the
-        one of the role `done`."""
-        return next((state for state in self.rests if state not in self.hidden), None) or self._first("done")
+        """Where the work is done: the first State marked as an end, a resting one before a final one, that does not
+        settle a task for good."""
+        ends = (*self.rests, *self.finals)
+        return next((s for s in ends if s not in self.hidden and self.roles.get(s) != "final"), None)
 
     @property
     def working(self) -> str | None:
@@ -196,7 +186,7 @@ class StateRoles:
     @property
     def verifying(self) -> str | None:
         """Where a merged task rests while its post-merge QA runs: the working State after the first that `rests` omits."""
-        key = self._key("working")
+        key = self.meanings.get("working")
         working = [
             state
             for state, role in self.roles.items()
