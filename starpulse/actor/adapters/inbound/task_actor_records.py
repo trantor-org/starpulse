@@ -14,6 +14,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
     _lint_record,
     _view,
     logger,
+    one_pass,
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model import met as criteria
@@ -110,14 +111,17 @@ class RecordsMixin:
         self._open.memories[name] = (version, memory)
         return last is not None and version == last[0] + 1 and memory != last[1]
 
+    @one_pass()
     def _rederived(self: TaskActor, name: str, agent: dict[str, Any] | None, remembered: bool) -> str:
         """Re-derive what a change of one task's record touches: the task itself when its lane, dependencies, pull
         requests or checked criteria changed, and the tasks depending on it when its lane or checked criteria did: a
         dependency stays open for criteria its dependent may not need. A lane a comment alone can move derives on any
         other change but the actor's own memory write (`remembered`). Say what the change led to."""
         observed = self._clock()
-        if agent is not None and self._quiet(name, agent, remembered):
-            return "quiet"
+        if agent is not None:
+            if self._quiet(name, agent, remembered):
+                return "quiet"
+            self._memory.of(name)  # its record is read here, not under the lock: the pass answers from this read
         with self._lock:
             before = self._open.seen.get(name)
             if agent is None:  # merged or gone: the tasks that waited on it may now proceed
@@ -188,7 +192,7 @@ class RecordsMixin:
             if before is None or (before[0], before[3]) != (now[0], now[3]):
                 events += self._dependency_touched(self._dependents(name), name)
             if before is not None and lane and now[0] == self._feed.roles.done:
-                self._wake_citing(name)
+                self.queued(name, lambda: self._wake_citing(name))  # it reads every Needs attention task
             if lane and now[0] == self._feed.roles.waiting:
                 self.block_waiting([name])
             self.touch(events, observed)
@@ -230,10 +234,11 @@ class RecordsMixin:
 
     def _wake_citing(self: TaskActor, name: str) -> None:
         """Wake the holder of each Needs attention task whose reason names `name`, which just reached Done: the blocker
-        it names may be fixed, so the holder re-checks it, then resumes or re-parks with a current reason."""
+        it names may be fixed, so the holder re-checks it, then resumes or re-parks with a current reason. It reads
+        without the lock, so no merge webhook waits on it."""
         cited = re.compile(rf"(?i)(?<![\w-]){re.escape(name)}(?!\d)")
         attention = self._feed.roles.attention
-        for other in [other for other, (lane, *_) in self._open.seen.items() if lane == attention]:
+        for other in [other for other, (lane, *_) in tuple(self._open.seen.items()) if lane == attention]:
             agent = self._feed.task(other, lean=True)
             if not (agent and cited.search(derivation.question(agent))):
                 continue

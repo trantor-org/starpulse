@@ -22,7 +22,6 @@ import os
 import re
 import subprocess
 import threading
-import urllib.parse
 import uuid
 from collections.abc import Awaitable, Callable, Hashable, Iterable, Mapping, Sequence
 from concurrent.futures import Future
@@ -687,20 +686,17 @@ def _task_ref(task: str, until: str) -> str | None:
     return f"{prefix}-{named[1]}" if named else None
 
 
-def lane_of(base: str, task: str, cut_off: threading.Event | None = None) -> str | None:
-    """The lane the board holds `task` in, archived (a finished one) or not; None when it holds none or cannot be asked,
-    which warns and sets `cut_off`, so the next board read tells the session its tools changed."""
+def lane_of(lane_in: Callable[[str], str | None], task: str, cut_off: threading.Event) -> str | None:
+    """The lane `lane_in` finds `task` in; None when it holds none or cannot be read, which warns and sets `cut_off`, so
+    the next board read tells the session its tools changed."""
     try:
-        query = urllib.parse.urlencode({"filter": f"id={task}", "pageSize": 1})
-        items = agent_wire.read_json(base, f"/api/v1/tasks?{query}")["tasks"]
-    except agent_wire.CliError as exc:
+        return lane_in(task)
+    except Exception as exc:  # the session keeps its unworked tools, `board_incident` among them
         logging.getLogger(__name__).warning(
             "the lane of %s could not be read, so its tools are the unworked list: %s", task, exc
         )
-        if cut_off:
-            cut_off.set()
+        cut_off.set()
         return None
-    return items[0]["state"] if items else None
 
 
 def served_lanes(base: str) -> dict[str, Any]:
@@ -767,6 +763,7 @@ def session_tools(
     *,
     document: Callable[[], Mapping[str, Any]],
     search_url: str | None = None,
+    lane_in: Callable[[str], str | None],
 ) -> LaneTools:
     """The tools of `caller`'s session against the service at `base`: the lane of the task it holds, and none of a lane's
     exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
@@ -774,7 +771,8 @@ def session_tools(
     API document is read, so a change to it is a change a session started before must restart to see. `retell` is told
     that fingerprint, for every listening session to list its tools again, at the first read of a board after a caller was
     served the stopgap. `reads` holds what the server's other sessions already read, the task prefix, that document and
-    the tools built from it; the lane and the checkout are the caller's own, read for it alone."""
+    the tools built from it; the lane and the checkout are the caller's own, read for it alone. `lane_in` answers a task's lane inside the
+    server's own process."""
     reads = reads or Reads()
     if caller.worktree and not _is_session_folder(caller.worktree):
         caller = caller._replace(worktree=None)
@@ -824,7 +822,7 @@ def session_tools(
     return LaneTools(
         task,
         lanes,
-        lambda: lane_of(server, task, reads.cut_off) if task else None,
+        lambda: lane_of(lane_in, task, reads.cut_off) if task else None,
         # only an exit tool writes through this, and a session on no task is listed none
         lambda body: agent_wire.patch(server, f"/api/v1/tasks/{task}", {**body, **writer}),
         (lambda allowed: scope(root, allowed)) if root else (lambda allowed: None),
@@ -843,14 +841,24 @@ def mcp_app(
     retell: Callable[[str], None] = lambda fingerprint: None,
     activation: Callable[[], Hashable] | None = None,
     search_url: str | None = None,
+    *,
+    lane_in: Callable[[str], str | None],
 ) -> StarletteWithLifespan:
     """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of
     the service leaves a session nothing to reconnect. `document` is the OpenAPI document of the app it is mounted on,
     which its API tools are built from; `served` is told the fingerprint of the tools it serves, `retell` again when the
     listening sessions must list them again; `activation` moves at each activation of the Board machine; `search_url`
-    is the task search `board_search` asks."""
+    is the task search `board_search` asks; `lane_in` is the feed's own lane lookup."""
     reads = Reads(activation)
-    make = partial(session_tools, served=served, reads=reads, retell=retell, document=document, search_url=search_url)
+    make = partial(
+        session_tools,
+        served=served,
+        reads=reads,
+        retell=retell,
+        document=document,
+        search_url=search_url,
+        lane_in=lane_in,
+    )
     return shared_server(lambda caller, base: make(base, caller)).http_app(
         path="/mcp", stateless_http=True, host_origin_protection=False
     )
