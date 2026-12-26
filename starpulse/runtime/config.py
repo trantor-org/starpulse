@@ -521,6 +521,8 @@ def _without_deprecated(raw: dict[str, Any]) -> dict[str, Any]:
         kept["board"] = drop(kept["board"], "[board].", "type")
     if isinstance(board := kept.get("board"), dict) and "actor" in board:
         kept["board"] = board | {"actor": drop(board["actor"], "[board.actor].", "gitmodules", "branches")}
+    if "bridge" in kept:
+        kept["bridge"] = drop(kept["bridge"], "[bridge].", "pause", "unpause")
     if "scheduler" in kept:
         kept["scheduler"] = drop(kept["scheduler"], "[scheduler].", *_DEPRECATED_SCHEDULER)
     if isinstance(kept.get("repos"), list):
@@ -625,8 +627,6 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
             {lane: tuple(writers) for lane, writers in file.bridge.quiet_moves.items()},
             tuple(file.bridge.end),
             frozenset(file.bridge.end_lanes),
-            tuple(file.bridge.pause),
-            tuple(file.bridge.unpause),
             tuple(file.bridge.restart),
             file.bridge.mcp_listen_port,
             file.bridge.github_listen_port,

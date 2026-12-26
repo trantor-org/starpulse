@@ -20,12 +20,12 @@ class SessionHost(Protocol):
         """Post `text` to the live session's inbox."""
         ...
 
-    def pause(self, task: str) -> None:
-        """Freeze `task`'s session without ending it."""
+    def pause(self, task: str, holder: str) -> None:
+        """Freeze the session `holder` names, held for `task`, without ending it or waiting for it to settle."""
         ...
 
     def resume(self, task: str) -> None:
-        """Thaw `task`'s paused session."""
+        """Thaw what `pause` froze for `task`."""
         ...
 
     def stop(self, task: str) -> None:

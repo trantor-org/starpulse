@@ -137,8 +137,9 @@ class RecordsMixin:
             if before == (now := _view(agent)) and not (repaired or rearmed or regated or pushable):
                 return "quiet"
             unsettled = before == now and (pushable or regated)
-            if unsettled:
-                # a comment or a changed gate is no digest fact: a settled Waiting task derives again to read it
+            if pushable or regated:
+                # A comment or a changed gate is no digest fact: a settled Waiting task derives again to read it, even
+                # beside a change of the view, which a pass may have read and settled on before this delta told of it.
                 self._unsettle([name])
             self._index(agent)
             lane = before is None or before[0] != now[0]

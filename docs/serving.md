@@ -281,6 +281,21 @@ An incident older than six hours is acked with no line, so a consumer first gran
 old key the stream still holds. The publish needs no API, but the line needs the bridge and the session's registration,
 so a stopped `serve` delivers nothing and the finder's owner task is the record.
 
+#### Freezing a session
+
+A policy's `freeze` halts the session that holds the task at once, without waiting for it to settle, and `thaw` resumes it
+in the same turn. The `claude-code` adapter does it on Linux with the cgroup freezer
+(`starpulse/sessions/adapters/outbound/cgroup_freeze.py`); on a system without it, and for `cursor`, the adapter has no
+`freeze` ability and the action fails. It freezes the control group of the session's process, then each other group a
+process it started runs in, so a running command halts too. A group your user cannot write is a unit of the system
+manager, frozen through systemd's `FreezeUnit` and `ThawUnit`, which need a polkit grant. A group that also holds the server, another
+session or the process that started this one is not the session's own: it is left running and the action fails.
+
+A frozen group carries a mark, `/run/user/<uid>/agent-scope-holds/<group name>/task-<n>`. `thaw` removes the task's marks
+and thaws a group only when no other mark is left and `/run/user/<uid>/overload-holds/<group name>` is absent, so a halt
+of your own can hold the same group. Every StarPulse instance of one user shares these marks, by task number. A script
+may read them to tell a halted session from an idle one.
+
 #### Notifying a session
 
 `board_subscribe`, run by a Claude Code session, also registers how to reach it: the inbox socket and token the
@@ -805,6 +820,8 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 Release note: these keys are deprecated. A config that sets one still loads, logs a warning and ignores the value, and
 release 0.7.0 removes them: `mode`, `[level]`, `[[repos]] applied_by`, `[board] type`, and `[scheduler]` `verify_lane`,
 `verify_model`, `verify_effort`, `unsized_points`, `tier_weights`, `priority_matrix`, `session_limits` and `state_dir`.
+`[bridge] pause` and `unpause` are deprecated too: a policy's `freeze` and `thaw` halt the holder's session through its
+harness adapter, on Linux with the cgroup freezer, so no command is run for them.
 The verify admission pass is gone, so no session starts from a verify lane. Points (3 for an unsized task), tier weights
 (standard 2, deep 4) and the Priority matrix are fixed at their former defaults; every harness takes `limits.sessions`
 unless Admin sets its cap; the older switch file is read beside the config. `starpulse config check` no longer lists
@@ -883,8 +900,6 @@ names stop matching.
 - `resume` (list of text): The command that resumes a session that has ended when an event on its subjects arrives, ending in the flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in an element are replaced by the session's id and working directory, and the command runs in that directory. `{why}` is replaced by `restart` for `POST /api/v1/tasks/{id}:restart`, else `event`.
 - `end` (list of text): The command the task actor runs when a task enters a lane `end_lanes` names, and again each time the task's holder settles or ends while the task still sits in one; `{task}` in an element is replaced by the task id. It ends the task's idle session, so it should return at once rather than wait on the end. Up to four of these run at once, and one task's run in turn. Empty runs none.
 - `end_lanes` (list of text): The lane ids a task's entry runs `end` for, such as `done` or `archived`. Empty runs none.
-- `pause` (list of text): The command a policy's `freeze` runs to freeze a task's session without ending it; `{task}` in an element is replaced by the task id. Empty means the host cannot pause: the action is recorded as failed and the session is left running.
-- `unpause` (list of text): The command a policy's `thaw` runs to thaw a paused session; `{task}` as in `pause`. Empty fails the action.
 - `restart` (list of text): The command the bridge runs, before it posts an event to a live task session, when that session's process started before the MCP tool set the service serves last changed: a running client keeps the tools it listed at its start. `{task}` in an element is replaced by the task id. The command restarts the session in place and exits nonzero while it is mid-turn, so the next event asks again. Empty restarts none.
 - `mcp_listen_port` (whole number, 1 or more): The loopback port of the `mcp-listen` child `serve` then supervises, which holds sessions' MCP `subscriptions/listen` streams across reloads and tells them of a changed tool set, so `restart` is left for a session with no open stream. A proxy in front of `serve` must send `/mcp` requests whose `Mcp-Method` header is `subscriptions/listen` to it. Unset starts none.
 - `github_listen_port` (whole number, 1 or more): The port of the `github-listen` child `serve` then supervises while the `github` adapter is enabled, on that adapter's `host`: it verifies each delivery at `/ingest/github` and holds it in the `intake` stream while every worker is stopped for a migrate. A reload keeps it running until what it runs on changes. Point GitHub's webhook at this port. The child serves its own counts on its `/metrics`, not the Page API. Unset starts none.

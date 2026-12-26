@@ -235,7 +235,8 @@ A consumer that is down delays its work only: the stream holds its messages.
    event id is a SHA-256 over repository, number, event type and the head or merge SHA, so a repeated fact collapses on the ingest. The subject is the open task whose references hold
    the pull request URL. A delivery about one pull request that no task links (`pull_request`, review comment or
    thread) is dropped before any consumer reads it, with no row, retry or log; a `check_suite` or `check_run` naming only
-   unlinked pull requests, and a bot's pull request, are acked as `no-task` at once. Writing a link stores no record.
+   unlinked pull requests, is acked as `no-task` at once. A bot's `pull_request` delivery posts only `PUSHED`, so a
+   linked pull request's verdict follows its head; its head's checks verdict is posted as any other's. Writing a link stores no record.
    The task actor asks GitHub once how a linked pull request stands, and stores an open one's draft flag, head and verdicts
    where no `pull_request` delivery wrote the record, so the task sees its state without a later delivery.
 3. The `pr-checks` rollup reads GitHub once per head: its open pull requests and posted checks, kept in memory and

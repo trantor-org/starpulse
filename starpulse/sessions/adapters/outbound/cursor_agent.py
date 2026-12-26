@@ -24,9 +24,9 @@ class CursorAgentSessions:
     name = "cursor"
     #: This project's Cursor sessions load skills from the same tree Claude Code does.
     skills_dir = ".claude/skills"
-    #: No `watch`: it keeps no process registry to watch a session's process by. It pushes by resuming the session, and
-    #: stops and freezes by the `[bridge]` commands.
-    abilities: tuple[Ability, ...] = ("launch", "stop", "freeze", "push")
+    #: No `watch` or `freeze`: it keeps no process registry to find a session's process by. It pushes by resuming the
+    #: session, and stops by the `[bridge]` command.
+    abilities: tuple[Ability, ...] = ("launch", "stop", "push")
 
     def __init__(self, environ: Mapping[str, str] | None = None, transcripts: str | None = None) -> None:
         self.transcripts = Path(transcripts or cursor_sessions.DEFAULT_TRANSCRIPTS).expanduser()
@@ -99,6 +99,12 @@ class CursorAgentSessions:
 
     def stop(self, running: RunningSession) -> None:
         raise SessionRefused("Cursor Agent keeps no process registry, so no session of its is stopped")
+
+    def freeze(self, task: str, running: RunningSession) -> None:
+        raise SessionRefused("Cursor Agent keeps no process registry, so no session of its is frozen")
+
+    def thaw(self, task: str) -> None:
+        raise SessionRefused("Cursor Agent keeps no process registry, so no session of its is thawed")
 
     def socket(self, session: str) -> str | None:
         return None  # Cursor Agent opens no inbox socket.

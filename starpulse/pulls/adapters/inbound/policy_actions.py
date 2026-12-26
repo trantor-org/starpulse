@@ -480,7 +480,7 @@ class PolicyActions:
                         return "the task has no session to message"
                     host.message(holder, action["text"])
                 case "freeze":
-                    host.pause(name)
+                    host.pause(name, holder)
                 case "thaw":
                     host.resume(name)
                 case "stop":
