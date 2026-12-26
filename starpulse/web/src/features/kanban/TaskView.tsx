@@ -299,11 +299,18 @@ function SessionRows({
 }
 
 const checkClass = (p: Pull) =>
-  p.merged ? "merged" : p.closed ? "closed" : p.checks === "failing" ? "fail" : p.checks;
+  p.merged ? "merged" : p.closed ? "closed" : p.conflicting || p.checks === "failing" ? "fail" : p.checks;
+
+/** The CI state an unmerged pull request's row draws. An open one takes a conflict from its own verdict alone, never from the history's last step. */
+const rowState = (state: string, p: Pull) => {
+  if (p.closed) return state;
+  return p.conflicting ? "conflicting" : ciState(state === "conflicting" ? "running" : state, [p]);
+};
 
 /** One pull request's row: one state beside its link, the CI state when `ci` is recorded, and its unread review count, or "not read yet" with the reason; its CI counts go on the line below. */
 function PullRow({ p, ci, mapped }: { p: Pull; ci?: CiPull; mapped?: string | null }) {
   const read = prReadState(p);
+  const conflicted = p.conflicting && !p.merged && !p.closed;
   return (
     <div className="pull">
       <a href={p.url} target="_blank" rel="noopener">
@@ -312,11 +319,11 @@ function PullRow({ p, ci, mapped }: { p: Pull; ci?: CiPull; mapped?: string | nu
       {read.read ? (
         <>
           {ci && !p.merged ? (
-            <CiState c={{ ...ci, state: ciState(ci.state, [p]) }} mapped={mapped} />
+            <CiState c={{ ...ci, state: rowState(ci.state, p) }} mapped={mapped} />
           ) : (
             <span className={`chk ${checkClass(p)}`}>
               <i />
-              {read.state === "open" ? `checks ${read.checks}` : read.state}
+              {conflicted ? "conflicting" : read.state === "open" ? `checks ${read.checks}` : read.state}
             </span>
           )}
           {read.unreviewed > 0 && <span className="rd">{plural(read.unreviewed, "unread review")}</span>}
