@@ -53,11 +53,12 @@ from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, StateRef
 from starpulse.event_log.store.state_rows import rows_of
 from starpulse.intake.catalog import CATALOG
-from starpulse.pulls.model.hooks import changes_raised
+from starpulse.pulls.model.hooks import BOARD, changes_raised
 from starpulse.views.application.commands.guard import PATCH_LOCK, checked
-from starpulse.views.application.commands.machines import known_machines
+from starpulse.views.application.commands.machines import known_machines, refuse_overlaps
 from starpulse.views.application.commands.task_lists import named
 from starpulse.views.model.machine_shape import Documents
+from starpulse.views.model.overlaps import overlaps
 
 __all__ = ["put_policy"]
 
@@ -230,6 +231,14 @@ def _meant_once(request: PolicyDocument, machines: MachineStore | None, registry
             raise PolicyMeaningTaken(meaning=min(taken), policy=other.document["name"]).refused()
 
 
+def _refuse_overlapping(stored: Mapping[str, Any], known: Documents, registry: PolicyRegistry, report: bool) -> None:
+    """Refuse a rule of the policy `stored` that could move a task at once with another of it or of a governing one."""
+    name = stored["name"]
+    others = [each.document for each in registry.governing() if each.document["name"] != name]
+    found = overlaps([stored, *others], known.get(BOARD))
+    refuse_overlaps([pair for pair in found if name in (pair.first.policy, pair.second.policy)], report)
+
+
 def put_policy(
     request: PolicyDocument,
     name: str,
@@ -237,6 +246,7 @@ def put_policy(
     machines: MachineStore | None,
     registry: PolicyRegistry | None,
     forge_machines: Mapping[str, Mapping[str, Any]],
+    report_overlaps: bool = False,
 ) -> Policy:
     """Make the policy `request` holds the version of `name` that governs, creating the policy where there is none; 422,
     storing nothing, for a body naming another policy or one binding twice, a binding naming a machine, event or state
@@ -250,7 +260,9 @@ def put_policy(
     _meant_once(request, machines, registry)
     _listed_keys(request.bindings, registry)
     drawn = {machine for binding in request.bindings for machine, _, _ in _named(binding)}
-    states = bound(request, known_machines(documents, machines, drawn), forge_machines, machines, stored)
+    known = known_machines(documents, machines, drawn | {BOARD})
+    states = bound(request, known, forge_machines, machines, stored)
+    _refuse_overlapping(stored, known, registry, report_overlaps)
     found = registry.put(stored, states)
     # the body was validated as a PolicyDocument, so the answer is built from it, not validated again from the dump
     fields = {
@@ -279,6 +291,7 @@ def create_policy(
     machines: MachineStore | None,
     registry: PolicyRegistry | None,
     forge_machines: Mapping[str, Mapping[str, Any]],
+    report_overlaps: bool = False,
 ) -> str:
     """Add the policy `request` holds, as `put_policy` stores it, and answer its name; 409 when one of that name
     governs."""
@@ -287,7 +300,7 @@ def create_policy(
     with PATCH_LOCK:
         if registry.governing(made.name):
             raise Conflict(error=f"a policy named {made.name} already exists").refused()
-        put_policy(made, made.name, documents, machines, registry, forge_machines)
+        put_policy(made, made.name, documents, machines, registry, forge_machines, report_overlaps)
     return made.name
 
 
@@ -298,6 +311,7 @@ def edit_policy(
     machines: MachineStore | None,
     registry: PolicyRegistry | None,
     forge_machines: Mapping[str, Mapping[str, Any]],
+    report_overlaps: bool = False,
 ) -> str:
     """Write the fields `edit` names over the governing version of `ref` and answer the policy's name; 404 for an
     archived one, 409 for an `etag` sent that is not the governing version's."""
@@ -310,7 +324,9 @@ def edit_policy(
         if edit.etag is not None and edit.etag != found.version:
             raise StaleEdit(ident=name, stale=["etag"], current={}).refused()
         given = edit.model_dump(exclude_unset=True, exclude={"etag"})
-        put_policy(_document({**found.document, **given}), name, documents, machines, registry, forge_machines)
+        put_policy(
+            _document({**found.document, **given}), name, documents, machines, registry, forge_machines, report_overlaps
+        )
     return name
 
 
@@ -329,6 +345,7 @@ def restore_policy(
     machines: MachineStore | None,
     registry: PolicyRegistry | None,
     forge_machines: Mapping[str, Mapping[str, Any]],
+    report_overlaps: bool = False,
 ) -> str:
     """Make the last version of the archived policy `ref` govern again and answer its name; 409 for one that is not
     archived, 422 for one whose bindings the machines no longer hold."""
@@ -338,7 +355,7 @@ def restore_policy(
         name = found.document["name"]
         if not archived:
             raise Conflict(error=f"{name} is not archived").refused()
-        put_policy(_document(found.document), name, documents, machines, registry, forge_machines)
+        put_policy(_document(found.document), name, documents, machines, registry, forge_machines, report_overlaps)
     return name
 
 

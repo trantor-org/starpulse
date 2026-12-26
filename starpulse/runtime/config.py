@@ -209,6 +209,8 @@ class Config:
     start_stored_adapters: bool = _DEFAULTS.start_stored_adapters
     """Whether the stored adapters are read, so `serve` starts them; false leaves `claude_code`, `github` and
     `producer_intakes` empty."""
+    overlapping_rules: str = _DEFAULTS.overlapping_rules
+    """What a save does with two rules that could move one task at once: `refuse` it, or `report` them and store it."""
     worker_memory: Mapping[str, MemoryLimit] = field(default_factory=lambda: dict(WORKER_MEMORY))
     """The memory limits `serve` holds each worker child to: past `soft_mb` it replaces the child (starts a new one, then stops the old), past `hard_mb` it kills and restarts it. Keyed by context, `pulls`, `scheduler`, `runs`, `history` and `search`."""
     tls: tuple[Path, Path] | None = None
@@ -609,6 +611,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         producers=_producers(file.producers),
         start_sessions=file.start_sessions,
         start_stored_adapters=file.start_stored_adapters,
+        overlapping_rules=file.overlapping_rules,
         alert_owner_prefix=file.alert_owner_prefix,
         repos=_repos(file.repos),
         accounts=_accounts(file, path),

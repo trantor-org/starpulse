@@ -306,15 +306,16 @@ def _machine_row(api: Api, name: str) -> MachineRow:
 
 def _machine_writes(api: Api) -> list[ApiRoute]:
     store, documents = api.services.machines, api.services.documents
+    registry, report = api.services.policy_registry, api.services.report_overlaps
 
     def created(request: Request) -> object:
         body = model_body(request, MachineRecord)
-        create_machine(body, documents, store)
+        create_machine(body, documents, store, registry, report)
         return body.name
 
     def patched(request: Request) -> object:
         name = request.path_params["name"]
-        edit_machine(model_body(request, MachinePatchV1), name, documents, store)
+        edit_machine(model_body(request, MachinePatchV1), name, documents, store, registry, report)
         return name
 
     def archived(request: Request) -> object:
@@ -361,7 +362,7 @@ def _machine_writes(api: Api) -> list[ApiRoute]:
 def _policy_writes(api: Api) -> list[ApiRoute]:
     services = api.services
     registry = services.policy_registry
-    reads = (services.documents, services.machines, registry, services.forge_machines)
+    reads = (services.documents, services.machines, registry, services.forge_machines, services.report_overlaps)
 
     def written(name: str) -> PolicyV1:
         return records.one_policy(name, registry)

@@ -3,7 +3,7 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use serde_json::{Map, Value};
-use starpulse_machine::{Field, State};
+use starpulse_machine::{Field, Overlap, State};
 
 fn parsed<'a, T: serde::Deserialize<'a>>(text: &'a str) -> PyResult<T> {
     serde_json::from_str(text).map_err(|error| PyValueError::new_err(error.to_string()))
@@ -54,6 +54,16 @@ fn field_matches(when: &str, facts: &str) -> PyResult<bool> {
     ))
 }
 
+/// Whether two conditions can hold on the same facts: None for never, else False where only possibly.
+#[pyfunction]
+fn overlap(one: &str, other: &str, one_record: Vec<String>) -> PyResult<Option<bool>> {
+    let (one, other) = (parsed::<Value>(one)?, parsed::<Value>(other)?);
+    let one_record = one_record.into_iter().collect();
+    let found =
+        starpulse_machine::overlap(&one, &other, &one_record).map_err(PyValueError::new_err)?;
+    Ok((found != Overlap::Never).then_some(found == Overlap::Surely))
+}
+
 /// Conditions compiled once, each known by the number `add` gave it; facts are each subject's records by its name.
 #[pyclass]
 #[derive(Default)]
@@ -95,5 +105,6 @@ fn machines(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(read, module)?)?;
     module.add_function(wrap_pyfunction!(checked, module)?)?;
     module.add_function(wrap_pyfunction!(compiled, module)?)?;
-    module.add_function(wrap_pyfunction!(field_matches, module)?)
+    module.add_function(wrap_pyfunction!(field_matches, module)?)?;
+    module.add_function(wrap_pyfunction!(overlap, module)?)
 }

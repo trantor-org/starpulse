@@ -268,6 +268,7 @@ def serve_page(
         machines=MachineStore(log.engine),
         forge_machines=host.forge_machines,
         policy_registry=PolicyRegistry(log.engine),
+        report_overlaps=config.overlapping_rules == "report",
         adapters=Adapters(log.engine, CATALOG),
         harnesses=config.harnesses,
         harness_settings=kept_harnesses,

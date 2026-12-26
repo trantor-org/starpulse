@@ -678,6 +678,14 @@ class ConfigFile(_Table):
             "otherwise take that server's ports and telemetry. Restart `serve` after changing it."
         ),
     )
+    overlapping_rules: Literal["refuse", "report"] = Field(
+        default="refuse",
+        description=(
+            "What a policy or board machine save does with two rules that could move one task at once. `refuse`: the save "
+            "is refused, naming each pair. `report`: it is stored and the server logs each pair. Restart `serve` after "
+            "changing it."
+        ),
+    )
     alert_owner_prefix: Text | None = Field(
         default=None,
         description=(

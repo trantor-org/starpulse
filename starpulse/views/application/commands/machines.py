@@ -1,10 +1,13 @@
 """The machines: page the declared ones, read one in the structured shape, and write the store's. Each answers its
 model and raises the `Refusal` of what it will not do."""
 
+import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
+from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.errors import (
+    BindingsOverlap,
     InvalidMachine,
     MachineRefused,
     NoMachineStore,
@@ -18,15 +21,19 @@ from starpulse.contracts.api.dto.results import MachineAccepted, MachineRetired
 from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedListV1, KeyedListWriteV1, MachinePatchV1
 from starpulse.event_log.machine_store import MachineStore, MissingMachine, RefusedRetire, RoleInUse
 from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks, active_documents, active_versions
+from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.store.state_rows import keyed_ids, rows_of_machines, with_ids
 from starpulse.machine_engine.model.compiled import MachineDefinitionError
 from starpulse.machine_engine.model.state_roles import REVIEW, WORKING
 from starpulse.views.application.commands.guard import checked
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.machine_shape import BOARD, Documents, document, record
+from starpulse.views.model.overlaps import Pair, overlaps
 from starpulse.views.model.phase_layout import progress_layout
 from starpulse.views.model.review_layout import review_level
 from starpulse.views.model.sun_layout import skill_levels, steps_level
+
+logger = logging.getLogger(__name__)
 
 
 def known_machines(
@@ -136,14 +143,41 @@ def _refusal(error: Exception) -> Refusal:
     return InvalidMachine(error=str(error)).refused()
 
 
+def refuse_overlaps(pairs: Sequence[Pair], report: bool) -> None:
+    """422 naming every pair of rules in `pairs`; with `report`, log them instead."""
+    if not pairs:
+        return
+    if not report:
+        raise BindingsOverlap(pairs=[str(pair) for pair in pairs]).refused()
+    logger.warning("rules that could move one task at once: %s", "; ".join(map(str, pairs)))
+
+
+def _refuse_new_overlaps(
+    doc: Mapping[str, Any], known: Documents, registry: PolicyRegistry | None, report: bool
+) -> None:
+    """Refuse a board machine `doc` that lets two governing rules move one task at once which could not under the
+    machine `known` holds."""
+    if registry is None or doc["name"] != BOARD:
+        return
+    policies = [each.document for each in registry.governing()]
+    before = {pair.rules for pair in overlaps(policies, known.get(BOARD))}
+    refuse_overlaps([pair for pair in overlaps(policies, doc) if pair.rules not in before], report)
+
+
 def create_machine(
-    request: MachineRecord, documents: Callable[[], Documents] | None, store: MachineStore | None
+    request: MachineRecord,
+    documents: Callable[[], Documents] | None,
+    store: MachineStore | None,
+    registry: PolicyRegistry | None,
+    report_overlaps: bool = False,
 ) -> MachineAccepted:
     """Add the machine `request` holds to the store, with its policy rows, and answer its `hash`; 409 when the store has
     an active machine of the name, 422 for a definition or rows that do not validate."""
     store = _held(store)
     try:
-        doc = document(request, known_machines(documents, store))
+        known = known_machines(documents, store)
+        doc = document(request, known)
+        _refuse_new_overlaps(doc, known, registry, report_overlaps)
         revision = store.create(doc)
     except (MachineDefinitionError, ValueError) as error:
         raise _refusal(error) from error
@@ -151,7 +185,12 @@ def create_machine(
 
 
 def put_machine(
-    request: MachineRecord, name: str, documents: Callable[[], Documents] | None, store: MachineStore | None
+    request: MachineRecord,
+    name: str,
+    documents: Callable[[], Documents] | None,
+    store: MachineStore | None,
+    registry: PolicyRegistry | None,
+    report_overlaps: bool = False,
 ) -> MachineAccepted:
     """Make the machine `request` holds the version of `name` that follows `base`, with its policy rows written in the
     same transaction, and answer the new `hash`; 404 for a machine the store lacks, 409 for a stale `base` (the Board's
@@ -161,6 +200,7 @@ def put_machine(
         known = known_machines(documents, store)
         doc = document(request, known, name)
         doc |= {"name": request.name}
+        _refuse_new_overlaps(doc, known, registry, report_overlaps)
         revision = store.put(name, doc, request.base)
     except (MachineDefinitionError, MissingMachine, ValueError) as error:
         raise _refusal(error) from error
@@ -195,7 +235,12 @@ def apply_roles(request: KeyedListWriteV1, store: MachineStore | None) -> KeyedL
 
 
 def edit_machine(
-    edit: MachinePatchV1, name: str, documents: Callable[[], Documents] | None, store: MachineStore | None
+    edit: MachinePatchV1,
+    name: str,
+    documents: Callable[[], Documents] | None,
+    store: MachineStore | None,
+    registry: PolicyRegistry | None,
+    report_overlaps: bool = False,
 ) -> None:
     """Write the fields `edit` names over the version its `etag` names, as `put_machine` writes a whole record; 409 for
     an `etag` that is not the active version's, 422 for a change that leaves an invalid machine."""
@@ -209,7 +254,7 @@ def edit_machine(
     current = record(name, {**known_machines(documents, store), name: stored})
     given = edit.model_dump(mode="json", by_alias=True, exclude_unset=True, exclude={"etag"})
     merged = checked(MachineRecord, lambda: MachineRecord.model_validate(current | given | {"base": digest}))
-    put_machine(merged, name, documents, store)
+    put_machine(merged, name, documents, store, registry, report_overlaps)
 
 
 def restore_machine(name: str, store: MachineStore | None) -> None:

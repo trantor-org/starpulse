@@ -56,6 +56,7 @@ class ApiConfig(Protocol):
     alert_owner_prefix: str | None
     faro_url: str | None
     task_search_url: str | None
+    overlapping_rules: str
 
     @property
     def contexts_metrics_address(self) -> tuple[str, int] | None: ...
