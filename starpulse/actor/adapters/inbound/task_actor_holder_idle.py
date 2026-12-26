@@ -135,7 +135,7 @@ class HolderIdleMixin:
         if agent and (holder := self._holder(name)) and holder == derivation.answer_session(agent):
             self._send_held(name)
             return
-        if self._idle is None or self._port.alive(name) is not False:
+        if self._wakes_answered(name):
             self._wake_answered(name)
             return
         if blocked:
@@ -143,6 +143,10 @@ class HolderIdleMixin:
         with self._lock:  # a `revive` waits for room across the record change telling of the move
             self._memory.keep(name, resumed=None, resumes=None, revive=True, resume_held=True, unreachable=True)
         self._lose(name, unreachable=True)
+
+    def _wakes_answered(self: TaskActor, name: str) -> bool:
+        """Whether an answered task's holder is told by the answer's wake rather than a session start."""
+        return self._idle is None or self._port.alive(name) is not False
 
     def _holder(self: TaskActor, name: str) -> str:
         return str((self._read(name) or {}).get("assignee") or "")

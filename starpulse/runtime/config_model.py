@@ -295,6 +295,8 @@ class BridgeFile(_Table):
             '`review = ["starpulse/task-actor"]` quiets the task actor\'s moves into Review. Each value names '
             "writers as the move's `actor` records them, or `self` for a move the receiving session wrote itself: the task actor's In Progress move "
             "for a recorded answer is written under the answering session, so a holder's own answer matches it. "
+            "An answered move whose holder is told by the answer's own `holder_resume` line is marked quiet by the "
+            "task actor, whatever this table says. "
             "A lane with no entry notifies every move, and the published subjects are unchanged."
         ),
     )

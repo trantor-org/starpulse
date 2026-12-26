@@ -317,11 +317,12 @@ def intake_metrics(config: Any) -> Callable[[], str]:
     return lambda: lag() + dead()
 
 
-def prune_done(log: EventLog, config: Config, base: Path) -> int:
-    """One pass of the retention prune: each task Done 30 days ago with every row naming it, and each pull request closed
-    that long ago that no task links; the number of those it pruned."""
-    pruned = retention.prune(
+def prune_done(log: EventLog, config: Config, base: Path) -> tuple[int, list[str]]:
+    """One pass of the retention prune: each task Done 30 days ago with every row naming it, each pull request closed
+    that long ago that no task links and each milestone closed or archived that long ago that holds no task; the number
+    of tasks and pull requests it pruned and the keys of the milestones."""
+    pruned, milestones = retention.prune(
         log.engine, declared(config, base)[0].roles.done, root=base / str(config.board.get("path", native.DEFAULT_PATH))
     )
-    logger.info("Retention: pruned %d tasks and pull requests", pruned)
-    return pruned
+    logger.info("Retention: pruned %d tasks and pull requests and %d milestones", pruned, len(milestones))
+    return pruned, milestones

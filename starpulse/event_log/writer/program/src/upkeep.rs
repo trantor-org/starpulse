@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use rusqlite::{Transaction, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::events;
 use crate::writes::{Stop, to_text, upsert};
@@ -111,25 +112,70 @@ impl Prune {
             )?
             .collect::<rusqlite::Result<_>>()?;
         let uuids = to_text(&chosen);
-        let paths: Vec<String> = transaction
-            .prepare(
-                "SELECT path FROM documents WHERE task_id IN (SELECT value FROM json_each(?1))",
-            )?
-            .query_map([&uuids], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+        let mut paths = doc_paths(transaction, "task_id", &uuids)?;
         transaction.execute(
             "DELETE FROM tasks WHERE id IN (SELECT value FROM json_each(?1))",
             [&uuids],
         )?;
-        let pulls = if chosen.len() < PRUNE_BATCH as usize {
-            transaction.execute(
+        let mut pulls = 0;
+        let mut milestones = Vec::new();
+        if chosen.len() < PRUNE_BATCH as usize {
+            pulls = transaction.execute(
                 "DELETE FROM pull_requests WHERE state IN ('MERGED', 'CLOSED') AND updated_on < ?1 \
                  AND NOT EXISTS (SELECT 1 FROM task_links WHERE pull_request_id = pull_requests.id)",
                 [&self.closed_before],
-            )?
-        } else {
-            0
-        };
-        Ok(json!({"tasks": chosen.len(), "pulls": pulls, "paths": paths}))
+            )?;
+            milestones = self.drop_milestones(transaction, &mut paths)?;
+        }
+        Ok(json!({"tasks": chosen.len(), "pulls": pulls, "milestones": milestones, "paths": paths}))
     }
+
+    /// Delete the milestones that hold no task and closed, or were archived, before the cutoff, adding their docs'
+    /// paths to `paths`; their keys.
+    fn drop_milestones(
+        &self,
+        transaction: &Transaction,
+        paths: &mut Vec<String>,
+    ) -> Result<Vec<String>, Stop> {
+        let (ids, keys): (Vec<String>, Vec<String>) = transaction
+            .prepare(
+                "SELECT id, \"key\" FROM milestones \
+                 WHERE NOT EXISTS (SELECT 1 FROM tasks WHERE milestone_id = milestones.id) \
+                 AND CASE WHEN archived THEN coalesce(archived_on, closed_on, at) ELSE closed_on END < ?1 \
+                 LIMIT ?2",
+            )?
+            .query_map(params![self.entered_before, PRUNE_BATCH], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<(String, String)>>>()?
+            .into_iter()
+            .unzip();
+        if ids.is_empty() {
+            return Ok(keys);
+        }
+        let ids = to_text(&ids);
+        paths.append(&mut doc_paths(transaction, "milestone_id", &ids)?);
+        // the counter keeps a deleted key from being issued again, as it does a task's
+        transaction.execute(
+            "INSERT INTO task_counters (id, prefix, last_number) SELECT ?1, 'm', max(CAST(substr(\"key\", 3) AS INTEGER)) \
+             FROM milestones WHERE id IN (SELECT value FROM json_each(?2)) \
+             ON CONFLICT (prefix) DO UPDATE SET last_number = max(last_number, excluded.last_number)",
+            params![Uuid::now_v7().to_string(), ids],
+        )?;
+        transaction.execute(
+            "DELETE FROM milestones WHERE id IN (SELECT value FROM json_each(?1))",
+            [&ids],
+        )?;
+        Ok(keys)
+    }
+}
+
+/// The paths of the docs that the rows `ids` name in `owner` hold.
+fn doc_paths(transaction: &Transaction, owner: &str, ids: &str) -> Result<Vec<String>, Stop> {
+    Ok(transaction
+        .prepare(&format!(
+            "SELECT path FROM documents WHERE {owner} IN (SELECT value FROM json_each(?1))"
+        ))?
+        .query_map([ids], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
 }
