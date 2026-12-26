@@ -24,6 +24,8 @@ _FIELDS = {
 _COMPARED = {"=": eq, "<": lt, ">": gt, "<=": le, ">=": ge}
 #: The kind whose run stays `waiting` after its action returned, until the start it asked for is made or fails.
 _START = "launch"
+#: The kinds whose run stays `waiting` until a settle, which a restart does not lose.
+SETTLE_KINDS = ("sleep", "wake")
 
 
 def _matches(term: Term) -> ColumnElement[bool]:
@@ -62,20 +64,27 @@ class ActionRuns:
         outcome = "done" if failed is None else "failed"
         return client.write(self._engine, CloseRuns(ids=list(ids), outcome=outcome, reason=failed or note))
 
-    def waiting_starts(self, task: str) -> list[str]:
-        """The runs that wait on a start of the task `task` names."""
-        query = select(action_runs.c.id).where(
+    def waiting(self, task: str, *kinds: str) -> dict[str, list[str]]:
+        """The waiting runs of `kinds` on the task `task` names, by kind."""
+        query = select(action_runs.c.kind, action_runs.c.id).where(
             action_runs.c.outcome == "waiting",
-            action_runs.c.kind == _START,
+            action_runs.c.kind.in_(kinds),
             action_runs.c.task_id == task_uuid.of(task),
         )
+        found: dict[str, list[str]] = {}
         with self._engine.connect() as db:
-            return list(db.execute(query).scalars())
+            for kind, run in db.execute(query):
+                found.setdefault(kind, []).append(run)
+        return found
+
+    def waiting_starts(self, task: str) -> list[str]:
+        """The runs that wait on a start of the task `task` names."""
+        return self.waiting(task, _START).get(_START, [])
 
     def waiting_but(self, resent: Collection[str]) -> list[str]:
-        """Every waiting run but those on the start of a task `resent` names by key."""
+        """Every waiting run a restart cuts off: not those on a settle, nor on the start of a task `resent` names by key."""
         key = task_uuid.key_of(action_runs.c.task_id).label("task")
-        query = select(action_runs.c.id, action_runs.c.kind, key)
+        query = select(action_runs.c.id, action_runs.c.kind, key).where(action_runs.c.kind.not_in(SETTLE_KINDS))
         with self._engine.connect() as db:
             found = db.execute(query.where(action_runs.c.outcome == "waiting")).all()
         return [run.id for run in found if not (run.kind == _START and run.task in resent)]

@@ -33,7 +33,8 @@ class EffectsMixin:
         then the close of its milestone and, on a move to Done or Archived, the release of a task waiting on that milestone.
         The move itself, its comment and its dependencies are the write's own."""
         if RELEASE_HOLDER in effects:
-            self._release_holder(name, target, heard_at)
+            # a policy that sleeps or wakes does every wake itself, so its rule makes this one
+            self._release_holder(name, target, heard_at, tell=not self._wakes_by_rule())
         if (
             PIN_ASSIGNEE in effects and dispatch is not None
         ):  # a session was dispatched to the task: it holds it, and its answer wakes it
@@ -63,13 +64,15 @@ class EffectsMixin:
             if settled:
                 self.milestone_settled(milestone, name)
 
-    def _release_holder(self: TaskActor, name: str, target: str, heard_at: float | None) -> None:
+    def _release_holder(self: TaskActor, name: str, target: str, heard_at: float | None, *, tell: bool = True) -> None:
         """Tell the holder of a task released out of its wait to start: a task released to work is held busy until the hook
         runs, or a restart's, until answered (`_resume_dropped` reads it), and one not started is attended."""
         if heard_at is not None:
             lag = max(0.0, self._wall() - heard_at)
             self.metrics.park_release.observe(lag)
             logger.info("task actor: %s released to %s %.1f s after its event", name, target, lag)
+        if not tell:
+            return
         working = self._feed.roles.has("working", target)
         visit = uuid.uuid4().hex  # told apart from a later release of the task by its failure hook
         if working:
@@ -80,12 +83,17 @@ class EffectsMixin:
             visit if working else None,
         )
 
+    def _wakes_by_rule(self: TaskActor) -> bool:
+        return self._policy is not None and self._policy.wakes_by_rule()
+
     def _tell_released(self: TaskActor, hook: Callable[[str], None], name: str, visit: str | None) -> None:
         self._notice(
             hook,
             name,
             "was released but its holder was not told",
-            on_failure=None if visit is None else lambda error: self._attend_unstarted(name, visit, error),
+            on_failure=(lambda _error: self._lose(name) if self._wakes_by_rule() else None)
+            if visit is None
+            else lambda error: self._attend_unstarted(name, visit, error),
         )
 
     def _close_milestone(self: TaskActor, name: str, milestone: str) -> None:
@@ -150,6 +158,9 @@ class EffectsMixin:
             self._memory.keep(name, admitted=None)  # the board counts the slot from here
         if not live and not admitted and not self._room(name, "resume", at_once=True):
             logger.info("task actor: %s is released and its session waits for room", name)
+            if self._wakes_by_rule():  # the slept session's end was answered, so the loss is kept as its own mark
+                with self._lock:
+                    self._memory.keep(name, lost=True)
             return  # the `session_lost` row starts it, as the release is still owed
         try:
             self._released(name, self._feed.roles.working)

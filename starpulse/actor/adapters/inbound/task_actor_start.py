@@ -268,7 +268,7 @@ class StartMixin:
             try:
                 # The task may have moved while this waited its turn or was retried: act on it as it stands now.
                 if fresh := policy.resolve(entry):
-                    policy.run(entry, fresh, self.policy_start, self.policy_move)
+                    policy.run(entry, fresh, self.policy_start, self.policy_move, self.policy_wake)
             except Exception as error:
                 if isinstance(error, Raced) or locked(str(error)):
                     raise  # `queued` runs it again, and the ack waits for that
@@ -276,6 +276,15 @@ class StartMixin:
             ack()  # a moment whose actions raised is acked too, or each start would read it again
 
         self.queued(moment[0]["id"], act)
+
+    def policy_wake(self: TaskActor, name: str) -> None:
+        """A policy's `wake` of `name`: in the working or review lane, its kept session is reused or resumed once, as on
+        any release. A task anywhere else has none to wake."""
+        roles = self._feed.roles
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            if agent is not None and agent["state"] in (roles.working, roles.review):
+                self._release_holder(name, agent["state"], None)
 
     def policy_move(self: TaskActor, name: str, source: str, target: str, event: str, wake: bool) -> bool:
         """A policy's board `event` moving `name` from `source` to `target`, made by the one write as any move of the

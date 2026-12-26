@@ -34,7 +34,7 @@ from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.queries import PLAIN_KIND
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.store.action_runs import ActionRuns
+from starpulse.event_log.store.action_runs import SETTLE_KINDS, ActionRuns
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, kept
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.pulls.adapters.outbound.pulls import PullStore
@@ -73,22 +73,24 @@ class _Running(NamedTuple):
     policies: list[PolicyVersion]
     conditions: Conditions
     numbers: dict[tuple[str, str], int]
+    wakes: bool  # a binding sleeps or wakes, so the policies alone do both
 
 
 def _compiled(policies: list[PolicyVersion]) -> _Running:
-    conditions, numbers = Conditions(), {}
+    conditions, numbers, wakes = Conditions(), {}, False
     for policy in policies:
         name = policy.document["name"]
         for binding in policy.document["bindings"]:
             if "action" not in binding:
                 continue
+            wakes = wakes or binding["action"]["kind"] in SETTLE_KINDS
             try:  # a binding with no condition is an empty group, which holds
                 numbers[name, binding["name"]] = conditions.add(json.dumps(binding.get("condition") or {"all": []}))
             except ValueError as error:
                 logger.warning(
                     "policy %s binding %s never runs, its condition does not compile: %s", name, binding["name"], error
                 )
-    return _Running(policies, conditions, numbers)
+    return _Running(policies, conditions, numbers, wakes)
 
 
 def _told(facts: Mapping[str, Sequence[Mapping[str, Any]]], reads: Sequence[tuple[str, str]]) -> str:
@@ -184,18 +186,41 @@ class PolicyActions:
         moment: Moment,
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool], bool],
+        wakes: Callable[[str], None],
     ) -> None:
         """Carry out the actions of the bindings the moment `entry`, resolved to `moment`, matches; `starts` is how a
-        start is handed on, and `moves` how a board event moves a task: (task, from state, to state, event, wake)."""
+        start is handed on, `moves` how a board event moves a task: (task, from state, to state, event, wake), and
+        `wakes` how a task's kept session is woken."""
         running = self._policies_on()
-        if not running.policies:
-            return
         task, raised, pull = moment
+        if not running.policies:
+            self._sleep_and_wake(task, starts, wakes)
+            return
         depth = int(entry.fields.get("depth") or 0)  # the policy actions that led to this moment
         for index, hook in enumerate(raised):
             source = f"{entry.event_id}:{index}" if entry.stream == moments.STREAM else entry.event_id
             self._raise(source, hook, task, running, pull, starts, moves, depth)
         self._tear_down(task, running, starts, moves)
+        self._sleep_and_wake(task, starts, wakes)
+
+    def wakes_by_rule(self) -> bool:
+        """Whether a running policy sleeps or wakes a session, so the actor makes no release wake of its own."""
+        return self._policies_on().wakes
+
+    def _sleep_and_wake(
+        self, task: Mapping[str, Any], starts: Callable[[str, str, str], None], wakes: Callable[[str], None]
+    ) -> None:
+        """Carry out `task`'s waiting `sleep` and `wake` runs. A sleep stops the task's sessions once none is working, and
+        a wake waits for that stop."""
+        if not (uuid := task.get("uuid")) or not (runs := self._runs.waiting(uuid, *SETTLE_KINDS)):
+            return
+        if sleeps := runs.get("sleep"):
+            if self._working(uuid):
+                return
+            self._end(sleeps, self._session({"kind": "stop"}, task, starts))
+        if due := runs.get("wake"):
+            wakes(task["id"])
+            self._end(due, None)
 
     def _tear_down(
         self,
@@ -263,10 +288,11 @@ class PolicyActions:
             return db.execute(select(task_uuid.of(task))).scalar_one()
 
     def _row(self, stream: str, *, comments: bool = False) -> dict[str, Any]:
-        """The task as its row stands, its `uuid` the stream's id; empty for a stream with no row."""
+        """The task as its row stands, its `uuid` the stream's id and its `assignee` the session holding it now; empty
+        for a stream with no row."""
         with self._log.engine.connect() as db:
             row, _ = rows.load_at(db, stream, with_comments=comments)
-        return {**row, "uuid": stream} if row else {}
+        return {**row, "uuid": stream, "assignee": row["holder"]} if row else {}
 
     def _raise(
         self,
@@ -279,7 +305,7 @@ class PolicyActions:
         moves: Callable[[str, str, str, str, bool], bool],
         depth: int,
     ) -> None:
-        policies, conditions, numbers = running
+        policies, conditions, numbers, _ = running
         left: dict[str, str] = {}  # the state each machine's own post left it in: its read model folds the post later
         asked: set[tuple[str, int]] = set()  # the pull requests this moment has asked a merge of
         for policy in policies:
@@ -293,10 +319,11 @@ class PolicyActions:
                 facts = self._facts(reads, task, pull)
                 if not conditions.holds(number, _told(facts, reads)):
                     continue
-                if depth >= MAX_CHAIN:
+                action = binding["action"]
+                settles = action["kind"] in SETTLE_KINDS
+                if depth >= MAX_CHAIN and not settles:  # a sleep or wake writes nothing, so it extends no chain
                     self._skipped.labels(name, binding["name"]).inc()
                     continue
-                action = binding["action"]
                 if action["kind"] == "launch" and self._reopened(hook, task):
                     continue
                 # a task delivers many pull requests: a merge takes only those the condition holds for, each alone
@@ -338,7 +365,8 @@ class PolicyActions:
                     raise
                 if failed is not None and action["kind"] in _BOARD_WRITES and locked(failed):
                     raise Raced(failed)
-                if failed is not None or not handed:  # the start a run handed on ends it (`end_starts`)
+                # the start a run handed on ends it (`end_starts`), and `_sleep_and_wake` ends a sleep or wake
+                if failed is not None or not (handed or settles):
                     self._end([run], failed)
 
     def ran(self, name: str, lane: str, fact: str, at: float) -> None:
@@ -471,6 +499,8 @@ class PolicyActions:
                 return self._on_pulls(action, pulls, task.get("archive_reason", ""))
             case "launch" | "send_message" | "freeze" | "thaw" | "stop":
                 return self._session(action, task, starts)
+            case "sleep" | "wake":  # `_sleep_and_wake` carries it out
+                return None if task.get("uuid") else "the moment has no task"
         return f"no {action['kind']} action yet"
 
     def _reopened(self, hook: Mapping[str, Any], task: Mapping[str, Any]) -> bool:

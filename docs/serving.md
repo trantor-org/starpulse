@@ -1501,7 +1501,13 @@ that dependency counts as met: `deps_done` fires, and the release is one write t
 comments `Stale dependency TASK-X`. A lint refusal of the release is commented once on the task (a comment-only edit skips
 the board's guards, so the comment lands) and the actor retries when the lint record changes.
 
-A move from Waiting to Ready, Review or the working lane makes the task actor wake the task itself: a Review or working-lane task gets
+A policy's `sleep` and `wake` actions put a waiting task's session to sleep and wake it: `sleep` stops each of the task's
+sessions once none is working and keeps the workspace, and `wake` reuses or resumes the kept session of a task in Review or
+the working lane, after a pending stop. A move into or out of the waiting lane is the `task_change` of `waiting`. While a
+running policy binds either action, the actor makes no release wake of its own, and the end of a session heard while its
+task waits is no lost session.
+
+A move from Waiting to Ready, Review or the working lane otherwise makes the task actor wake the task itself: a Review or working-lane task gets
 its session from the session-start service, which reuses the live one or starts one on the task's profile. For the working lane, a start's return does not prove a session
 started: when `[session] attach_s` (300 s, the start bound) passes with no `SESSION_STARTED` and no session at work, the actor resumes the task again, whatever work is left (a start that fails because the board did
 not answer, timed out, is still starting or did not record the claim is answered the same way; any other failure parks the task instead). A session ending its turn asks `POST /v1/hooks/turn-end`: when its task In Progress has no park, operator ask, delivery or
@@ -1676,7 +1682,9 @@ a `[board.actor]` table, a `[scheduler]` table and a `[[producers]]` entry readi
 token, and writes nothing, naming the file on stderr and exiting 1, when any of the files or the store exists.
 
 It also creates the store and applies the policy it writes to `policies/session-steps.json`, as
-`POST /api/v1/policies` would: its `roles` names the board's ready, working and review roles, and its rules nudge a
-settled or silent session, resume a lost one and, once a task has ended and its sessions have settled, stop them and
-remove its workspace. It starts no task. It is then the owner's: `PATCH` and `DELETE /api/v1/policies/session-steps`
+`POST /api/v1/policies` would: its `roles` names the ready, waiting, working and review roles, and its rules nudge a
+settled or silent session, resume a lost one, stop a waiting task's session once it has settled and wake it when the
+task returns to work or review, and, once a task has ended and its sessions have settled, stop them and remove its
+workspace. The scaffolded board has no waiting State, so the two waiting rules act once you draw one with
+`role: waiting`. It starts no task. It is then the owner's: `PATCH` and `DELETE /api/v1/policies/session-steps`
 change or remove it. The store's migrations seed the role, kind and type lists, which are the owner's to apply through the API too.

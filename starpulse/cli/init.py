@@ -7,7 +7,7 @@
 Writes `starpulse.toml` (a native `[board]` and `[board.actor]`, which pins a dispatched session to its Task, a `[scheduler]` table and a `[[producers]]`
 entry whose token is read from `STARPULSE_TOKEN`), `board.yaml` (a five-State machine whose States declare their roles; a created Task waits in Backlog, which a session is dispatched from), `.starpulse/board/config.yml` (the board's lanes, the
 machine's States), an empty `tasks/`, `policies/session-steps.json` (a policy that names the board's roles and whose rules nudge a settled or silent session,
-resume a lost one and end an ended task's sessions and workspace; it starts no task) and the harness's telemetry export settings (`.claude/settings.json` for Claude Code, so its sessions reach the OTLP receiver
+resume a lost one, stop a waiting task's session and wake it, and end an ended task's sessions and workspace; it starts no task) and the harness's telemetry export settings (`.claude/settings.json` for Claude Code, so its sessions reach the OTLP receiver
 and link to the Tasks they claim). It creates the store beside `starpulse.toml` and stores the policy there as `POST /api/v1/policies` would. Each
 `--adapter` chosen is enabled there too, the row the Admin API reads and changes afterwards (`PATCH /api/v1/admin/adapters/<name>`). It writes nothing when
 any of them exists or an adapter's settings cannot run, says which on stderr and exits 1; it never writes a token, and a secret is named by its

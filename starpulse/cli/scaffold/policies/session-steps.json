@@ -13,6 +13,16 @@
       "action": { "kind": "remove_workspace" }
     },
     {
+      "name": "sleep-a-waiting-session",
+      "hook": { "point": "task_change", "field": "waiting", "value": true },
+      "action": { "kind": "sleep" }
+    },
+    {
+      "name": "wake-a-released-session",
+      "hook": { "point": "task_change", "field": "waiting", "value": false },
+      "action": { "kind": "wake" }
+    },
+    {
       "name": "nudge-a-settled-session",
       "hook": {
         "point": "condition",
@@ -67,6 +77,7 @@
   ],
   "roles": {
     "ready": "ready",
+    "waiting": "waiting",
     "working": "working",
     "review": "review"
   }

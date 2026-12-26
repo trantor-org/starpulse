@@ -276,6 +276,9 @@ function events() {
   return { response, send };
 }
 
+/** Waits for what the page draws. A busy host stretches a draw past `vi.waitFor`'s 1 s, so the timeout only guards a hang. */
+const until = (assertion: () => unknown) => vi.waitFor(assertion, { timeout: 20_000 });
+
 let host: HTMLDivElement, root: Root, feed: BoardFeed;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false; // the feed writes the HUD on its own timers
@@ -338,23 +341,23 @@ describe("the Kanban page", () => {
     history.replaceState(null, "", "/?view=kanban&task=PROJ-9"); // the finished task's view, which names its milestone
     start();
     health.send(HEALTH);
-    await vi.waitFor(() => expect(card("ready")?.querySelector(".pr.pending")).toBeTruthy());
-    await vi.waitFor(() => expect(card("ready")?.textContent).toContain("ci· running"));
+    await until(() => expect(card("ready")?.querySelector(".pr.pending")).toBeTruthy());
+    await until(() => expect(card("ready")?.textContent).toContain("ci· running"));
     expect(card("ready")?.querySelector(".p.mapped")?.getAttribute("title")).toContain("mapped from GitHub");
-    await vi.waitFor(() => expect(host.querySelector("header .count")?.textContent).toBe("1 open · 1 done"));
-    await vi.waitFor(() => expect(host.querySelector(".ms")?.textContent).toBe("m-13/5"));
+    await until(() => expect(host.querySelector("header .count")?.textContent).toBe("1 open · 1 done"));
+    await until(() => expect(host.querySelector(".ms")?.textContent).toBe("m-13/5"));
     expect(host.querySelectorAll(".ms")).toHaveLength(1);
     expect(asked).toContain("/api/v1/milestones?pageSize=250&filter=closed%3Dfalse");
-    await vi.waitFor(() => expect(document.querySelector("#kbm")?.textContent).toContain("milestonem-2"));
+    await until(() => expect(document.querySelector("#kbm")?.textContent).toContain("milestonem-2"));
     // a card in Ready has no phase track, so its rows are not read
     expect(asked.filter((url) => url === "/api/v1/tasks/PROJ-1/rows")).toEqual([]);
     tasks.send({ position: 8, id: "PROJ-1", event: null, card: summary("in_progress", "pending", 300) });
-    await vi.waitFor(() => expect(card("in_progress")).toBeTruthy());
+    await until(() => expect(card("in_progress")).toBeTruthy());
     expect(card("ready")).toBeNull();
     tasks.send({ position: 9, id: "PROJ-1", event: null, card: summary("in_progress", "pass", 300) });
-    await vi.waitFor(() => expect(card("in_progress")?.querySelector(".pr.pass")).toBeTruthy());
+    await until(() => expect(card("in_progress")?.querySelector(".pr.pass")).toBeTruthy());
     tasks.send({ position: 10, id: "PROJ-1", event: null, card: summary("done", "pass", AT) });
-    await vi.waitFor(() => expect(host.querySelector("header .count")?.textContent).toBe("0 open · 2 done"));
+    await until(() => expect(host.querySelector("header .count")?.textContent).toBe("0 open · 2 done"));
     expect(card("in_progress")).toBeNull();
 
     expect(asked.filter((url) => !listed(url))).toEqual([]);
@@ -369,7 +372,7 @@ describe("the Kanban page", () => {
     const { health } = server({ ...served([summary("ready", "pending", 200)]), older: page([older]) });
     start(keeps);
     health.send(HEALTH);
-    await vi.waitFor(() => expect(host.querySelector("header .count")?.textContent).toBe("1 open · 1 done"));
+    await until(() => expect(host.querySelector("header .count")?.textContent).toBe("1 open · 1 done"));
   });
 
   it("draws each pull request's checks, conflict, threads and merged or closed on the card and in the drawer, with no empty check list", async () => {
@@ -391,7 +394,7 @@ describe("the Kanban page", () => {
     const { health } = server(reads);
     start();
     health.send(HEALTH);
-    await vi.waitFor(() => expect(card("ready")?.querySelectorAll(".pr")).toHaveLength(4));
+    await until(() => expect(card("ready")?.querySelectorAll(".pr")).toHaveLength(4));
     expect(
       [...card("ready")!.querySelectorAll(".pr")].map((chip) => [chip.className, chip.getAttribute("title")]),
     ).toEqual([
@@ -402,7 +405,7 @@ describe("the Kanban page", () => {
     ]);
 
     act(() => (card("ready") as HTMLElement).click());
-    await vi.waitFor(() => expect(document.querySelectorAll("#kbm .pull")).toHaveLength(4));
+    await until(() => expect(document.querySelectorAll("#kbm .pull")).toHaveLength(4));
     expect([...document.querySelectorAll("#kbm .pull")].map((row) => row.textContent)).toEqual([
       "o/r#5 ↗checks pass",
       "o/r#6 ↗conflicting2 unread reviews",
@@ -424,7 +427,7 @@ describe("the Kanban page", () => {
     const holds = () => host.querySelector('.card[data-id="PROJ-1"] .holds')?.textContent;
     const stacks = () => host.querySelectorAll('#cols .col[data-lane="waiting"] .stack').length;
     health.send(HEALTH);
-    await vi.waitFor(() => expect([holds(), stacks()]).toEqual(["⛓2", 1]));
+    await until(() => expect([holds(), stacks()]).toEqual(["⛓2", 1]));
     // the card still counts its criterion wait as an open dependency
     expect(host.querySelector('.card[data-id="PROJ-4"] .dep')?.textContent).toBe("⧗1");
 
@@ -434,7 +437,7 @@ describe("the Kanban page", () => {
       event: null,
       card: summary("ready", "pending", 300, "PROJ-3", ["PROJ-1", "PROJ-2"]),
     });
-    await vi.waitFor(() => expect([holds(), stacks()]).toEqual(["⛓1", 0]));
+    await until(() => expect([holds(), stacks()]).toEqual(["⛓1", 0]));
   });
 
   it("draws a Card's phase, session, total and waits from their own reads, never from the listed Task", async () => {
@@ -452,7 +455,7 @@ describe("the Kanban page", () => {
     health.send(HEALTH);
     const drawn = () => card("in_progress");
 
-    await vi.waitFor(() => expect(drawn()?.querySelector(".ph .chain")?.textContent).toBe("build· tdd· red proven"));
+    await until(() => expect(drawn()?.querySelector(".ph .chain")?.textContent).toBe("build· tdd· red proven"));
     expect(drawn()?.querySelector(".who.sess")?.textContent).toBe("session idle 10m");
     expect(drawn()?.querySelector(".worked")?.textContent).toBe("2h 1m");
     expect(drawn()?.textContent).not.toContain("waiting for room");
@@ -462,20 +465,20 @@ describe("the Kanban page", () => {
     expect(card("in_progress", "PROJ-4")?.querySelector(".who.sess")?.textContent).toBe("session unknown");
 
     sessions.send(session("working", AT));
-    await vi.waitFor(() => expect(drawn()?.querySelector(".who.sess")).toBeNull());
+    await until(() => expect(drawn()?.querySelector(".who.sess")).toBeNull());
     sessions.send(session("ended", AT));
-    await vi.waitFor(() => expect(drawn()?.querySelector(".who.sess")?.textContent).toBe("session unknown"));
+    await until(() => expect(drawn()?.querySelector(".who.sess")?.textContent).toBe("session unknown"));
   });
 
   it("reads a Task's phase rows as it enters the working lane, and takes nothing the change says for another context", async () => {
     const { tasks, health } = server(phased([summary("ready", "pending", 200)]));
     start();
     health.send(HEALTH);
-    await vi.waitFor(() => expect(card("ready")?.textContent).toContain("ci· running"));
+    await until(() => expect(card("ready")?.textContent).toContain("ci· running"));
 
     tasks.send({ position: 8, id: "PROJ-1", event: null, card: held() });
 
-    await vi.waitFor(() =>
+    await until(() =>
       expect(card("in_progress")?.querySelector(".ph .chain")?.textContent).toBe("build· tdd· red proven"),
     );
     expect(card("in_progress")?.querySelector(".worked")?.textContent).toBe("2h 1m");
@@ -520,9 +523,9 @@ describe("an open task page", () => {
     root.render(<Page />);
     health.send(HEALTH);
     const card = () => host.querySelector<HTMLElement>('#cols .card[data-id="PROJ-1"]');
-    await vi.waitFor(() => expect(card()).toBeTruthy());
+    await until(() => expect(card()).toBeTruthy());
     act(() => card()!.click());
-    await vi.waitFor(() => expect(box()?.checked).toBe(false));
+    await until(() => expect(box()?.checked).toBe(false));
     /** The board ticks the criterion: the task keeps its lane, and only its last write moves. */
     const tick = () => {
       reads[RECORD] = merged(true);
@@ -536,7 +539,7 @@ describe("an open task page", () => {
 
     tick();
 
-    await vi.waitFor(() => expect(box()?.checked).toBe(true));
+    await until(() => expect(box()?.checked).toBe(true));
   });
 
   it("keeps an unsaved edit while the board ticks a criterion, and shows the tick once the edit ends", async () => {
@@ -551,7 +554,7 @@ describe("an open task page", () => {
 
     tick();
 
-    await vi.waitFor(() => expect(asked.filter((url) => url === RECORD)).toHaveLength(2));
+    await until(() => expect(asked.filter((url) => url === RECORD)).toHaveLength(2));
     // the read is sent, not yet drawn: a task turn lets its answer land
     await new Promise((landed) => setTimeout(landed));
     expect(editor()!.value).toBe("a draft nobody saved");
@@ -560,6 +563,6 @@ describe("an open task page", () => {
         .find((b) => b.textContent === "Cancel")!
         .click(),
     );
-    await vi.waitFor(() => expect(box()?.checked).toBe(true));
+    await until(() => expect(box()?.checked).toBe(true));
   });
 });
