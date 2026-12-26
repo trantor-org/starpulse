@@ -18,6 +18,7 @@ from sqlalchemy import (
     update,
 )
 
+from starpulse.event_log.readmodel.queries import is_open
 from starpulse.event_log.readmodel.tables import machine_tasks, task_waits, tasks
 
 #: Each written durable table that names a task.
@@ -35,8 +36,8 @@ def of(key: str | None | ColumnElement) -> ColumnElement[str]:
 
 
 def open_tasks() -> Select:
-    """The UUID of each task not archived, as a subquery to filter by."""
-    return select(tasks.c.uuid).where(tasks.c.archived_on.is_(None))
+    """The UUID of each open task (`queries.is_open`), as a subquery to filter by."""
+    return select(tasks.c.uuid).where(is_open())
 
 
 def uuids(db: Connection, keys: Collection[str]) -> dict[str, str]:

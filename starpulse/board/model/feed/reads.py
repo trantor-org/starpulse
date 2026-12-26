@@ -283,7 +283,7 @@ class ReadMethods:
         return self._read_model.closed_referrers(source_prefix, refs, self._roles.resting_end)
 
     def citing(self, ref: str, any_case: bool = False) -> list[str]:
-        """The ids of unarchived tasks with a `delivers` or `cites` link to the change `ref`, in id order."""
+        """The ids of open tasks with a `delivers` or `cites` link to the change `ref`, in id order."""
         return self._read_model.citing(ref, any_case)
 
     def citers(self, refs: Collection[str], done: str | None = None) -> list[str]:
@@ -433,7 +433,7 @@ class ReadMethods:
         return self._read_model.agents_by_machine(flows, tasks)
 
     def open_keys(self) -> set[str]:
-        """The keys of the open Tasks: unarchived and outside the done lane."""
+        """The keys of the open Tasks: unarchived, outside the done lane and in no end state."""
         return self._read_model.open_keys(self._roles.resting_end)
 
     def task_events(

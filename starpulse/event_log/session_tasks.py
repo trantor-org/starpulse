@@ -291,8 +291,8 @@ def links_of(engine: Engine, tasks: Collection[str]) -> dict[str, list[dict[str,
 
 def listed(engine: Engine, task: str | None) -> Sequence[Any]:
     """The `harness`, `session`, the id the harness now `runs` it under, task (`uuid`, `key`), `state`, `settled_on`,
-    `ended_on`, `account` and `terminal` of each session bound to `task`, or with none to any task not archived, oldest
-    binding first."""
+    `ended_on`, `account` and `terminal` of each session bound to `task`, or with none to any open task, oldest binding
+    first."""
     c = session_tasks.c
     bound_to = _of(task) if task is not None else c.task_id.in_(task_uuid.open_tasks())
     found = select(

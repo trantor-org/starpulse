@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.model.derivation import no_progress_ask
 from starpulse.board.model import start_criteria
+from starpulse.board.model.acceptance import open_sign_off
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.judge import ask_refusal
 from starpulse.board.model.writes import LaneRequest, Written, awaiting, requesting
@@ -255,6 +256,9 @@ def _refused_ask(ask: OperatorAsk, current: dict[str, Any]) -> None:
     if (broken := ask_refusal(ask, {"title": current.get("title")})) is not None:
         field, message = broken
         raise InvalidAsk(field=f"operator.{field}", message=message).refused()
+    if "signOff" in ask and not open_sign_off(current.get("acceptanceCriteria") or [], ask["signOff"]):
+        message = f"criterion {ask['signOff']} is no open sign-off criterion of the task"
+        raise InvalidAsk(field="operator.signOff", message=message).refused()
     stored = current.get("ask")
     if not stored or _ask_key(stored) != _ask_key(ask):
         return

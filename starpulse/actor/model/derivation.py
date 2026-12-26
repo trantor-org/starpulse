@@ -12,7 +12,7 @@ from typing import Any, NamedTuple, Protocol
 
 from starpulse.actor.model.met import PULLS
 from starpulse.board.model import start_criteria
-from starpulse.board.model.acceptance import RENDER_APPROVAL, resolved, struck, worded
+from starpulse.board.model.acceptance import RENDER_APPROVAL, open_sign_off, resolved, struck, worded
 from starpulse.board.model.acceptance import open_criteria as unresolved
 from starpulse.board.model.markdown import attention_ask, close_comment
 from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
@@ -932,12 +932,24 @@ def answer_session(agent: Agent) -> str:
     return "" if answer is None else answer.get("session") or ""
 
 
+def held_answer(agent: Agent) -> dict[str, Any] | None:
+    """The task's recorded answer while the ask it met names a sign-off criterion still open: it keeps the task in Needs
+    attention. None for any other."""
+    answer = start_criteria.answer_of(agent.get("start_criteria") or [])
+    ask = (answer or {}).get("ask")
+    holds = isinstance(ask, dict) and "signOff" in ask and open_sign_off(agent.get("criteria", ()), ask["signOff"])
+    return answer if holds else None
+
+
 def answer_recorded(facts: TaskFacts, agent: Agent) -> Held:
     """The answer a Needs attention task carries (`answer_key`), which a follow-up ask replaces. An answer the task
     already left the lane with moves nothing again, though a met criterion outlives the move. A `wait` answer never
-    resumes: an open dependency, milestone or event wait parks the task (`deps_unresolved`), else it stays."""
+    resumes: an open dependency, milestone or event wait parks the task (`deps_unresolved`), else it stays. Neither
+    does one that leaves its ask's sign-off open (`held_answer`)."""
     section = answer_key(agent)
-    if section is None or _chose_wait(agent) or facts.memory(agent["id"]).get("spent_answer") == section:
+    if section is None or _chose_wait(agent) or held_answer(agent):
+        return None
+    if facts.memory(agent["id"]).get("spent_answer") == section:
         return None
     return section, f"{ANSWERED_NOTE} the question carries an answer."
 
@@ -1165,8 +1177,9 @@ def dispatch_of(facts: TaskFacts, agent: Agent) -> Dispatch | None:
     if state == roles.attention and not rebound:
         key = answer_key(agent)
         answered = key is not None and session != answer_session(agent)
-        if key is None and (holder or start_criteria.unanswered(agent.get("start_criteria") or [])):
-            facts.journal(name, f"{name} stays parked on its unanswered ask, dispatched again to {session}")
+        unsettled = key is None and (holder or start_criteria.unanswered(agent.get("start_criteria") or []))
+        if unsettled or held_answer(agent):
+            facts.journal(name, f"{name} stays parked on its ask, dispatched again to {session}")
             return Dispatch(session, "hold" if holder else "pin", False, seen.at)  # an unanswered ask stays parked
     moving = state != roles.working and not rebound
     if holder and not moving:

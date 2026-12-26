@@ -244,10 +244,10 @@ class ReadModel:
             by_task.get(item.pop("task_id"), []).append(item)
         return [summary | {"criteria": by_task[summary["id"]]} for summary in summaries]
 
-    def live_values(self, done: str, since: float, column: str) -> list[tuple[str, Any]]:
-        """The live Tasks' ids, each with its `column` and nothing else, in id order."""
+    def open_values(self, done: str, column: str) -> list[tuple[str, Any]]:
+        """The open Tasks' ids, each with its `column` and nothing else, in id order."""
         with self._reading() as db:
-            return [(task, value) for task, value in db.execute(queries.live_values(done, since, column))]
+            return [(task, value) for task, value in db.execute(queries.open_values(done, column))]
 
     def listed(
         self,
@@ -378,7 +378,7 @@ class ReadModel:
             return [{"role": role, "ref": ref, "requestedBy": by, "at": at} for role, ref, by, at in found]
 
     def citing(self, ref: str, any_case: bool = False) -> list[str]:
-        """The ids of unarchived Tasks with a `delivers` or `cites` link to the change `ref`, in id order."""
+        """The ids of open Tasks with a `delivers` or `cites` link to the change `ref`, in id order."""
         return self._ids(queries.citing(ref, any_case))
 
     def citers(self, refs: Collection[str], done: str | None = None) -> list[str]:
@@ -386,7 +386,7 @@ class ReadModel:
         return self._ids(queries.citers(refs, done))
 
     def cited(self) -> list[str]:
-        """The ids of unarchived Tasks with a `delivers` or `cites` link to any change, in id order."""
+        """The ids of open Tasks with a `delivers` or `cites` link to any change, in id order."""
         return self._ids(queries.cited())
 
     def linking(self, ref: str) -> list[str]:
@@ -420,10 +420,10 @@ class ReadModel:
         with self._engine.begin() as db:
             card_fields.store_prs(db, prs)
 
-    def held_tasks(self) -> list[tuple[str, str, str | None]]:
-        """The key, State label and State key of each unarchived Task, Done ones of any age included."""
+    def held_tasks(self, finished: bool = False) -> list[tuple[str, str, str | None]]:
+        """The key, State label and State key of each open Task; with `finished`, of each unarchived one."""
         with self._reading() as db:
-            return [(row.task, row.state, row.state_key) for row in db.execute(queries.held_tasks())]
+            return [(row.task, row.state, row.state_key) for row in db.execute(queries.held_tasks(finished))]
 
     def held_done(self, done: str) -> list[str]:
         """The ids of unarchived Done Tasks of any age, in id order."""
@@ -487,7 +487,7 @@ class ReadModel:
         return self._ids(queries.settled_ids(done, since))
 
     def ready(self, state: str, only: str | None = None) -> list[str]:
-        """The ids of unarchived Tasks in `state` whose dependencies have all ended; `only` limits it to that id."""
+        """The ids of open Tasks in `state` whose dependencies have all ended; `only` limits it to that id."""
         with self._reading() as db:
             params = {"state": state, "machine": TASK_MACHINE} | ({} if only is None else {"only": only})
             return [row[0] for row in db.exec_driver_sql(hot_sql.ready(only is not None), params)]

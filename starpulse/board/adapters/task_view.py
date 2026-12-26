@@ -19,8 +19,6 @@ if TYPE_CHECKING:
 
 #: How many replayed rows are kept, the least recently read dropped first.
 _KEPT = 2048
-#: A `since` no task changed at or after, so `open` leaves out every Done task.
-_FOREVER = 1e18
 
 
 class TaskView:
@@ -54,14 +52,9 @@ class TaskView:
             self._aliases = {alias.casefold(): task for task, aliases in found.items() for alias in aliases}
         return list(found.items())
 
-    def open(self, done: str | None) -> list[dict[str, Any]]:
-        """The unarchived tasks not in the `done` lane, as the read model has folded them: each one's id, milestone, labels,
-        dependencies and references."""
-        return [] if self._model is None else self._model.snapshot(done or "", _FOREVER)
-
     def open_values(self, done: str | None, column: str) -> list[tuple[str, Any]]:
-        """The open tasks' ids, each with its `column` of `open` alone: a rule that looks across them reads no other."""
-        return [] if self._model is None else self._model.live_values(done or "", _FOREVER, column)
+        """The open tasks' ids, each with its `column` alone: a rule that looks across them reads no other."""
+        return [] if self._model is None else self._model.open_values(done or "", column)
 
     def holding(self, done: str | None, milestone: Collection[str]) -> list[str] | None:
         """The ids of the open tasks whose milestone is one of the names in `milestone`, in any case; None before the view
@@ -69,7 +62,8 @@ class TaskView:
         if self._model is None:
             return None
         wanted = {name.casefold() for name in milestone if name}
-        return [item["id"] for item in self.open(done) if str(item.get("milestone") or "").casefold() in wanted]
+        held = self.open_values(done, "milestone")
+        return [task for task, named in held if str(named or "").casefold() in wanted]
 
     def finished(self, done: str | None) -> list[str]:
         """The ids of the unarchived tasks in the `done` lane, of any age, as the read model has folded them."""

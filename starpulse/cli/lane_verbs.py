@@ -54,11 +54,14 @@ class _Check(_Verb):
     checked: bool = Field(True, description="false to uncheck (default: true)")
 
 
-#: `OperatorAsk`'s own fields, so what the tool refuses and what the board stores are one rule.
+#: `OperatorAsk`'s own required fields, so what the tool refuses and what the board stores are one rule.
 _ASK_FIELDS: dict[str, Any] = {
     name: (kind, Field(description=_ASKED[name]))
     for name, kind in get_type_hints(OperatorAsk, include_extras=True).items()
+    if name in _ASKED
 }
+_SIGN_OFF = "an open sign-off criterion's number: answers keep the task parked until it is approved or struck"
+_ASK_FIELDS["signOff"] = (int | SkipJsonSchema[None], Field(None, ge=1, description=_SIGN_OFF))
 _Ask = create_model("_Ask", __base__=_Verb, **_ASK_FIELDS)
 
 
@@ -122,6 +125,8 @@ def _ask(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
         "options": arguments["options"],
         "question": arguments["question"],
     }
+    if (sign_off := arguments.get("signOff")) is not None:
+        ask["signOff"] = sign_off
     return {"changes": {"ask": ask}}
 
 
