@@ -17,8 +17,9 @@ import json
 import os
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 from urllib.parse import quote
 
@@ -32,12 +33,23 @@ _RESEND_FOR_S = 30.0
 _ANSWER_WAIT_S = 8.0
 
 
-def _call(args: argparse.Namespace, environ: Mapping[str, str], method: str, body: dict[str, Any], ok: int) -> Any:
+def _post(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    return agent_wire.post(base, path, body, _ANSWER_WAIT_S)
+
+
+def _call(
+    args: argparse.Namespace,
+    environ: Mapping[str, str],
+    method: str,
+    body: dict[str, Any],
+    ok: int,
+    send: Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]] = _post,
+) -> Any:
     session = args.session or environ.get("STARPULSE_SESSION")
     if not session:
         raise agent_wire.CliError("usage", "name the session: --session or $STARPULSE_SESSION")
     base, path = agent_wire.server_url(args.server, environ), f"/api/v1/sessions/{quote(session, safe='')}:{method}"
-    status, reply = agent_wire.post(base, path, body, _ANSWER_WAIT_S)
+    status, reply = send(base, path, body)
     if status != ok:
         record_call(base, path, status, reply, ok=())
     return reply
@@ -51,7 +63,7 @@ def report(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, An
 
 def collect(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """The messages waiting for the session, which StarPulse then holds as delivered."""
-    return _call(args, environ, "collect", {}, 200)
+    return _call(args, environ, "collect", {}, 200, partial(agent_wire.send_keyed, send_once=_post))
 
 
 def hook(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:

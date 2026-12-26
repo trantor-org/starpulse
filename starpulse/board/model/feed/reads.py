@@ -398,16 +398,12 @@ class ReadMethods:
                 "task", {"id": task["id"], "agent": self._active(task), "settled": None, "archived_today": None}
             )
 
-    def redrawn(self, task_id: str) -> None:
-        """Tell the feed something the task's card draws moved without a task row write: the page gets the task again."""
-        if (task := self.held(task_id)) is not None and task["state"] != self._roles.resting_end:
-            self._publish("task", {"id": task["id"], "agent": task, "settled": None, "archived_today": None})
-
     def relinked(self, task_id: str) -> None:
         """Tell the feed a link of the task was written or removed, which moves no task row: the page gets the task again."""
         if (held := getattr(self._rows, "held", None)) is not None:
             held.links.clear()
-        self.redrawn(task_id)
+        if (task := self.held(task_id)) is not None and task["state"] != self._roles.resting_end:
+            self._publish("task", {"id": task["id"], "agent": task, "settled": None, "archived_today": None})
         self._open_index.touch(task_id)
         for listener in self._relink_listeners:
             listener(task_id)

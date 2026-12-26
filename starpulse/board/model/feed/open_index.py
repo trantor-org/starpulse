@@ -9,7 +9,7 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 #: Every card part the scheduler reads. Left out: what draws on the whole row or a live process (`readable`, `active`),
-#: the long text, and the derived columns restated without moving a row's `seq`, which the change stream could not follow.
+#: the long text, the pull requests, and the phase columns, restated without moving a row's `seq`.
 INDEX_READS = CARD_READS - {
     "readable", "active", "description", "final_summary", "criteria", "phase", "substate", "skill", "prs", "open_dependencies"
 }

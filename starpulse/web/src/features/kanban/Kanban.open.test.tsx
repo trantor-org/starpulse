@@ -9,7 +9,7 @@ import type { KanbanTask } from "./kanbanModel";
 import { MoveStore, fetchStanding } from "./move";
 import { StartStore, startLane } from "./start";
 import { TaskView } from "./TaskView";
-import { DetailCache, READ_AHEAD_MS, type TaskRecord } from "./taskViewModel";
+import { DETAIL_TIMEOUT_MS, DetailCache, READ_AHEAD_MS, type TaskRecord } from "./taskViewModel";
 import { card } from "../../tests/cards";
 import { sendThrough } from "../../shared/timings";
 import { detailOf as flatDetail, wholeOf } from "../../tests/taskViewFixtures";
@@ -436,7 +436,9 @@ describe("opening a task's modal", () => {
     await settle();
 
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
-    expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("could not be read");
+    expect(dialog()?.querySelector("[role=alert]")?.textContent).toBe(
+      "The server could not be reached. Reload the page. Retry",
+    );
     expect(dialog()?.textContent).not.toContain("the full record's notes");
 
     act(() => dialog()!.querySelector<HTMLButtonElement>("[role=alert] button")!.click());
@@ -481,7 +483,7 @@ describe("opening a task's modal", () => {
       ),
     );
     await settle();
-    expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("could not be read");
+    expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("could not be reached");
     expect(dialog()?.textContent).toContain("the full record's notes");
 
     down = false;
@@ -705,6 +707,35 @@ describe("a task modal's timing", () => {
 
     expect(dialog()).not.toBeNull();
     expect(sent).toEqual([]);
+  });
+
+  const UNREACHED = "The server could not be reached. Reload the page. Retry";
+  const alert = () => dialog()!.querySelector("[role=alert]")?.textContent;
+
+  it.each([
+    ["an error", async () => Response.json({}, { status: 500 })],
+    ["a body that is not JSON", async () => new Response("<html>")],
+  ])("says a record read answered with %s could not be read, with its Retry", async (_name, answer) => {
+    vi.mocked(fetch).mockImplementationOnce(answer);
+
+    act(() => cardOf("TASK-3").click());
+    await act(() => new Promise((done) => setTimeout(done)));
+
+    expect(alert()).toBe("The full record could not be read. Retry");
+  });
+
+  it("says the server could not be reached when the record read times out", async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetch).mockImplementationOnce(
+      (_url, init) =>
+        new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(new Error("aborted")))),
+    );
+
+    act(() => cardOf("TASK-3").click());
+    await act(() => vi.advanceTimersByTimeAsync(DETAIL_TIMEOUT_MS));
+    vi.useRealTimers();
+
+    expect(alert()).toBe(UNREACHED);
   });
 
   it("is not reported for an open whose read failed, since the retry also counts the reader's wait", async () => {

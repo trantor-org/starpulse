@@ -45,9 +45,9 @@ export interface KanbanTask {
   model?: string;
   effort?: string;
   dependencies: string[];
-  /** The dependencies an incident parked the task on, an archived owner's included. */
+  /** The dependencies an incident's unfinished park holds the task on. */
   parks?: IncidentPark[];
-  /** The parks whose owner is still open: the card face names only these, while the modal keeps every park. */
+  /** The parks whose owner is still open on the board: the card face names only these, while the modal keeps every park. */
   openParks?: IncidentPark[];
   /** Dependencies still on the Board and not Done. */
   openDeps: number;

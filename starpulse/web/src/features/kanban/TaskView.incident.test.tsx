@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { parksOf } from "../../api/pageStream";
 import { applyTaskRecord, offBoardTask, type KanbanTask } from "./kanbanModel";
 import { TaskView } from "./TaskView";
 import { detailOf, props, record, task } from "../../tests/taskViewFixtures";
@@ -58,6 +59,39 @@ async function mounted(
 const section = (host: HTMLElement, name: string) =>
   [...host.querySelectorAll(".tvrail .sec")].find((s) => s.querySelector(".sh .t")?.textContent === name);
 
+/** A dialog parked once by an incident, with TASK-22833's link to it as the record read answered it, finished or not. */
+const linked = (done: boolean) => {
+  const link = {
+    ...LINK,
+    task: { key: "TASK-23026" },
+    source: "incident.global.actor-restarts-archived-task-session",
+    title: "Unwedge CI",
+    state: done ? "done" : "in_progress",
+    done,
+  };
+  const drawn: KanbanTask = { ...task, dependencies: ["TASK-23026"], parks: parksOf([link]) };
+  return mounted({ task: drawn, tasks: [drawn], detail: detailOf(record, { dependencies: [link] }) }, {});
+};
+
+describe("a task record's incident link", () => {
+  it("is listed under Depends on as Done once its incident is over, parking nothing and keeping its history", async () => {
+    const host = await linked(true),
+      deps = section(host, "Dependencies")!;
+
+    expect(host.querySelector("#comments")!.textContent).toContain(PARKED);
+    expect(deps.textContent).not.toContain("Parked by");
+    expect(deps.querySelector(".lb")!.textContent).toBe("Depends on");
+    expect(deps.querySelector("button.dep")!.textContent).toBe("TASK-23026⚡ Unwedge CIDone");
+  });
+
+  it("parks the task while its incident is open", async () => {
+    const deps = section(await linked(false), "Dependencies")!;
+
+    expect(deps.textContent).toContain("⚡ Parked by incident.global.actor-restarts-archived-task-session");
+    expect(deps.textContent).not.toContain("Depends on");
+  });
+});
+
 describe("a task record's incident parks", () => {
   it("reach the card from its Detail's dependencies, so a task off the snapshot keeps them", () => {
     const stored = { ...record, status: "Done", dependencies: ["TASK-7"] };
@@ -65,33 +99,6 @@ describe("a task record's incident parks", () => {
 
     expect(drawn.parks).toEqual([{ id: "TASK-7", source: SOURCE }]);
     expect(applyTaskRecord(drawn, { ...stored, dependencies: [] }).parks).toEqual([]);
-  });
-});
-
-describe("a parked task's dialog after its incident's owner is Done", () => {
-  const owner = card("TASK-7", "done", { title: "Unwedge CI", labels: ["incident"] });
-  const parked: KanbanTask = { ...task, dependencies: ["TASK-7"], parks: [{ id: "TASK-7", source: SOURCE }] };
-
-  it("names the incident and its owner apart from what it depends on, and keeps the park in its history", async () => {
-    const host = await mounted(
-      { task: parked, tasks: [owner, parked], record: { ...record, dependencies: ["TASK-7"] } },
-      {},
-    );
-
-    const deps = section(host, "Dependencies")!;
-    expect(deps.textContent).toContain(`⚡ Parked by ${SOURCE}`);
-    expect(deps.textContent).not.toContain("Depends on");
-    expect(deps.querySelector("button.dep")!.textContent).toBe("TASK-7⚡ Unwedge CIDone");
-    expect(host.querySelector("#comments")!.textContent).toContain(PARKED);
-  });
-
-  it("reads a Done owner the snapshot leaves out", async () => {
-    const host = await mounted(
-      { task: parked, tasks: [parked] },
-      { "TASK-7": { ...record, title: "Unwedge CI", status: "done", labels: ["incident"] } },
-    );
-
-    expect(section(host, "Dependencies")!.querySelector("button.dep")!.textContent).toBe("TASK-7⚡ Unwedge CIDone");
   });
 });
 

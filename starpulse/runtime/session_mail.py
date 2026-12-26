@@ -26,6 +26,8 @@ def _message(event: Event) -> dict[str, Any]:
     try:
         body = json.loads(event.body)
     except ValueError:
+        body = None
+    if not isinstance(body, dict):
         body = {}
     # an incident comes straight from its finder: its body names no event id, and one is published once per subject
     at = body.get("at")

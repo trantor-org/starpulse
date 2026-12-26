@@ -816,8 +816,8 @@ function Modal({
     return whole ? { whole, lane: streamed.lane } : null;
   });
   const [record, setRecord] = useState<TaskRecord | null>(() => (read ? recordOf(read.whole.task, roles) : null));
-  // a read that fails is shown, with a retry, rather than leaving the modal busy for good
-  const [failed, setFailed] = useState(false);
+  // a read that fails is said, with a retry, rather than leaving the modal busy for good
+  const [failed, setFailed] = useState<string | null>(null);
   const [reading, setReading] = useState(() => !held?.got);
   const [attempt, setAttempt] = useState(0);
   const [saves, setSaves] = useState(0);
@@ -835,7 +835,7 @@ function Modal({
     // one read ahead that failed is read once more rather than shown, the click's own read is not
     const ahead =
       held && !usedHeld.current
-        ? held.read.then((w) => w ?? (held.clicked ? null : fetchWhole(streamed.id)))
+        ? held.read.then((w) => (w || held.clicked ? w : fetchWhole(streamed.id)))
         : fetchWhole(streamed.id);
     usedHeld.current = true;
     // a click's read serves the one modal it opened: a later open reads again, a failed one too
@@ -860,7 +860,9 @@ function Modal({
         }
       }
       // a failed re-read in the same lane leaves what is drawn; in another it leaves the menu unjudged, so it is shown
-      setFailed(!w && (adopt || readLane.current !== streamed.lane));
+      const unreadMessage =
+        w === undefined ? "The server could not be reached. Reload the page." : "The full record could not be read.";
+      setFailed(!w && (adopt || readLane.current !== streamed.lane) ? unreadMessage : null);
     });
     return () => {
       current = false;
@@ -908,8 +910,9 @@ function Modal({
         ) : (
           failed && (
             <UnreadNote
+              what={failed}
               retry={() => {
-                setFailed(false);
+                setFailed(null);
                 setReading(true);
                 setAttempt((n) => n + 1);
               }}

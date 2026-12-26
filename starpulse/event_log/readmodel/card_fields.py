@@ -1,11 +1,12 @@
 """A card's derived fields, restated onto its `tasks` row in the transaction that changed what they derive from, so
-a list reads them with no resolver pass. They leave `seq` alone: the machine stream has no Task Event to number."""
+a list reads them with no resolver pass. A phase leaves `seq` alone, restated by a write that moves it; pull requests
+have no such write, so restating them moves `seq` itself."""
 
 from collections.abc import Collection, Mapping
 from typing import Any
 
 import _starpulse_events
-from sqlalchemy import Connection, bindparam, update
+from sqlalchemy import Connection, bindparam, func, select, update
 
 from starpulse.event_log.readmodel.tables import tasks
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -27,9 +28,12 @@ def restate_phase(
 
 
 def store_prs(db: Connection, prs: Mapping[str, list[dict[str, Any]]]) -> None:
-    """Set the pull requests each task's row holds: its card's scalar fields, as the store holds them when it is told."""
+    """Set the pull requests each task's row holds: its card's scalar fields, as the store holds them when it is told.
+    Each row moves to the next `seq`, which the followers of the rows publish it from."""
     if prs:
+        newest = tasks.alias()
+        after = select(func.max(newest.c.seq) + 1).scalar_subquery()
         db.execute(
-            update(tasks).where(tasks.c.id == bindparam("task")).values(prs=bindparam("b_prs")),
+            update(tasks).where(tasks.c.id == bindparam("task")).values(prs=bindparam("b_prs"), seq=after),
             [{"task": task, "b_prs": found} for task, found in prs.items()],
         )

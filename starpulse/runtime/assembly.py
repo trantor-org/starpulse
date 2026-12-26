@@ -222,7 +222,7 @@ def follow_board(
         board.swap(fresh)
         rebuild_in_append()  # an appending writer compiled the old version
         feed.swap_board(machines["board"], cues)
-        applied = active
+        applied = fresh.document  # `declared` reads the store again, so a later activation may be what it built
 
     follow = (stop, reread, "board: following the activations failed; retrying", BOARD_ACTIVATIONS)
     threading.Thread(target=log.run_on_wake, args=follow, name="board-follow", daemon=True).start()

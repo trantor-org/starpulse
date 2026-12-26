@@ -31,7 +31,7 @@ from starpulse.event_log.tables import (  # the read model keys tasks to milesto
 )
 
 #: One row per Task: StarPulse's own fields as typed columns, the claim, the criteria and the card's derived fields. `seq` is the position of the
-#: last Event folded in, which is the cursor a delta read resumes from.
+#: last Event folded in, or a later one a restate of the pull requests took: the cursor a delta read resumes from.
 tasks = Table(
     "tasks",
     metadata,

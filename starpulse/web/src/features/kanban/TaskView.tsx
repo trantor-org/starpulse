@@ -522,13 +522,15 @@ function OffBoardDep({
   const { id, recorded: known, pending } = row;
   const key = waitedKey(id);
   const [read, setRead] = useState<OffBoard | null | undefined>(undefined);
+  const [lookupFailed, setLookupFailed] = useState(false);
   const unread = !known && !pending;
   useEffect(() => {
     if (!unread) return;
     let current = true;
-    void fetchOffBoard(key).then((found) => {
-      if (current) setRead(found);
-    });
+    void fetchOffBoard(key).then(
+      (found) => current && setRead(found),
+      () => current && setLookupFailed(true),
+    );
     return () => {
       current = false;
     };
@@ -558,7 +560,9 @@ function OffBoardDep({
   return (
     <div className="dep off">
       <span className="id">{id}</span>
-      <span className="tt">{found !== undefined && "not on the board"}</span>
+      <span className="tt">
+        {unread && lookupFailed ? "could not be read" : found !== undefined && "not on the board"}
+      </span>
     </div>
   );
 }

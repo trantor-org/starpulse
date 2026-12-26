@@ -59,7 +59,8 @@ class LocalMerges:
         if missing := [commit for commit in (tip, head) if not _has(clone, commit)]:
             logger.warning("no answer whether %s merges into %s: %s lacks %s", head, tip, clone, ", ".join(missing))
             return None
-        done = _git(clone, "merge-tree", "--write-tree", "--no-messages", tip, head)
+        # GitHub follows no rename: a pull request renaming a file its base edited conflicts there
+        done = _git(clone, "merge-tree", "--write-tree", "--no-messages", "-X", "no-renames", tip, head)
         if done.returncode not in _ANSWERS:
             logger.warning("git merge-tree %s %s in %s: %s", tip, head, clone, done.stderr.strip())
         return _ANSWERS.get(done.returncode)
