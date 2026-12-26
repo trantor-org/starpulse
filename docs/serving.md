@@ -1676,10 +1676,27 @@ the machines it holds a session in (`N machines holding <task>`); closing its ca
 
 ## First install
 
-`starpulse init [--dir DIR] [--harness claude-code]` scaffolds a first install: `starpulse.toml` (a native `[board]` with
-a `[board.actor]` table, a `[scheduler]` table and a `[[producers]]` entry reading `STARPULSE_TOKEN`), `board.yaml`
-(five States, every role declared; a created Task waits in Backlog, which `POST /api/v1/tasks/{id}:start` takes a session from, and the task actor pins it) and the harness's telemetry settings (`.claude/settings.json`). It never writes a
-token, and writes nothing, naming the file on stderr and exiting 1, when any of the files or the store exists.
+`starpulse init [--dir DIR] [--harness claude-code|cursor] [--workspace none|harness|commands]` scaffolds a first
+install: `starpulse.toml` (`harness`, `terminal`, a `[workspace]` table, a native `[board]` with a `[board.actor]` table,
+a `[scheduler]` table and a `[[producers]]` entry reading `STARPULSE_TOKEN`) and `board.yaml` (five States, every role
+declared; a created Task waits in Backlog, which `POST /api/v1/tasks/{id}:start` takes a session from, and the task actor
+pins it). It never writes a token.
+
+The harness defaults to the first on `PATH` of `claude` (`claude-code`) and `cursor-agent` (`cursor`), else
+`claude-code`; `terminal` to `tmux`, else `herdr` (its `hc`), else `plain`. Each missing program is named on stderr, and
+`init` still finishes. `--workspace commands` writes `.starpulse/workspace.sh`, whose `make` adds a git worktree beside
+the project on branch `task/<id>` and whose `remove` keeps one holding uncommitted work.
+
+| Harness | Settings file | What `init` adds |
+| --- | --- | --- |
+| `claude-code` | `.claude/settings.json` | The telemetry `env`, the `Stop` and `board_take` hooks, `enabledMcpjsonServers` |
+| `claude-code` | `.mcp.json` | The `starpulse` tool server, at `$STARPULSE_URL`, else `http://127.0.0.1:8766` |
+| `cursor` | `.cursor/hooks.json` | The `board_take` hook |
+| `cursor` | `.cursor/mcp.json` | The `starpulse` tool server, at `http://127.0.0.1:8766` |
+
+A settings file that exists is merged by key: a missing key is added, a list gains the entries it lacks, and the diff is
+printed before the write. `init` writes nothing, saying why on stderr and exiting 1, when a key holds another value than
+the addition (both are shown), a settings file is not JSON, or any other file it writes or the store exists.
 
 It also creates the store and applies the policy it writes to `policies/session-steps.json`, as
 `POST /api/v1/policies` would: its `roles` names the ready, waiting, working and review roles, and its rules nudge a

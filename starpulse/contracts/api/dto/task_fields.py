@@ -208,7 +208,6 @@ class TaskState(_Described, total=False):
     comments: list[str]
     stuck: ProposedStuck | None
     frozen: FrozenState | None
-    dependencyKinds: dict[str, JsonValue]
     createdBy: str
     aliases: list[str]
     #: Whether the task is archived; only a task a rule reads beside the written one says so.

@@ -17,3 +17,16 @@ events:
     - {from: [idle, asked, admitted, ready, failed], to: ready}
   WORKSPACE_FAILED:
     - {from: [idle, asked, admitted, ready, failed], to: failed}
+writers:
+  START_ASKED:
+    - {actor: claude-code, trigger: "the built-in starter, before it picks an account for a start it can make"}
+    - {actor: cursor, trigger: "the built-in starter, before it picks an account for a start it can make"}
+  ROOM_FOUND:
+    - {actor: claude-code, trigger: "the built-in starter, once it has picked the account"}
+    - {actor: cursor, trigger: "the built-in starter, once it has picked the account"}
+  WORKSPACE_READY:
+    - {actor: claude-code, trigger: "the built-in starter, once the task's workspace is there"}
+    - {actor: cursor, trigger: "the built-in starter, once the task's workspace is there"}
+  WORKSPACE_FAILED:
+    - {actor: claude-code, trigger: "the built-in starter, when the task's workspace could not be made"}
+    - {actor: cursor, trigger: "the built-in starter, when the task's workspace could not be made"}
