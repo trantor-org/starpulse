@@ -18,6 +18,7 @@ SHARED: Kept = {
     "sha": "the history store: the commit on the event's row",
     "depth": "the write rules: how many policy actions led to the event",
     "verdict": "the task actor: a green delivery run pushed its commit",
+    "repository": "the pull request store: a phase machine's PUSHED moves only that repository's pull request",
 }
 
 #: Each adapter to the machines it feeds, and each machine to the `data` fields its events store with their readers.
