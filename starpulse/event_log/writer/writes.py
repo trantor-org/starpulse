@@ -2,12 +2,14 @@
 `program/src/writes.rs` and judges its rules there; a process that routes to no writer (an offline verb) judges with
 the Python rules and applies the row it leaves itself."""
 
+import json
 import re
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
+import _starpulse_board
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_serializer
 from sqlalchemy import Connection, delete, insert, select
 from sqlalchemy.dialects import sqlite
@@ -22,12 +24,14 @@ __all__ = [
     "AddSpend",
     "AppendEvent",
     "BindSession",
+    "CloseRuns",
     "CommentTask",
     "CreateMilestone",
     "CreateTasks",
     "EditTask",
     "JudgeTaskWrite",
     "MarkSession",
+    "OpenRun",
     "PatchHarnessConfig",
     "PatchUiPreferences",
     "PutAdapterConfig",
@@ -566,6 +570,35 @@ class RetireMachine(Write):
     machine: str
     by: str
     reason: str | None
+
+
+class OpenRun(Write):
+    """Keep the run of `key` waiting; the answer is its id, or None for one that ended, whose action is not taken again."""
+
+    name: ClassVar[str] = "open_run"
+    repeatable: ClassVar[bool] = True
+    key: str
+    task_id: str | None
+    policy: str
+    version: str
+    rule: str
+    kind: str
+    depth: int
+
+    def apply(self, db: Connection) -> str | None:
+        return json.loads(_starpulse_board.open_run(db, self.model_dump_json()))
+
+
+class CloseRuns(Write):
+    """End each of the runs `ids` still waiting as `outcome`; the answer is the policy, rule and kind of each ended."""
+
+    name: ClassVar[str] = "close_runs"
+    ids: list[str]
+    outcome: Literal["done", "failed"]
+    reason: str | None
+
+    def apply(self, db: Connection) -> list[dict[str, str]]:
+        return json.loads(_starpulse_board.close_runs(db, self.model_dump_json()))
 
 
 class PutPolicy(Write):

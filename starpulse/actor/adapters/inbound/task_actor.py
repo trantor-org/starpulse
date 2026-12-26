@@ -380,6 +380,7 @@ class TaskActor(
     def start(self, stop: StopEvent) -> threading.Thread:
         """Follow the feed, and the moments a policy binds to, on daemon threads until `stop` is set."""
         self._halted = stop
+        self.close_cut_off_runs()  # before a moment or a waiting start is handed, so only a stopped run is open
         thread = threading.Thread(target=self._run, args=(stop,), name="task-actor", daemon=True)
         thread.start()
         if self._policy is not None and self._log is not None:

@@ -2,16 +2,17 @@
 the actions they name, each counted on `/metrics` as `starpulse_policy_actions_total`.
 
 A moment arrives as an entry the engine raised (`event_log.moments`): a task Event or a machine's move. The task's facts
-are read from its row as it stands when the action runs, so no History is read. The moment is acked after its actions, so
-one cut short by a crash runs again, and an action it took before the crash with it. Every write is made as the task
-actor.
+are read from its row as it stands when the action runs, so no History is read. Each action is kept as a run
+(`event_log.store.action_runs`): a failed one raises the task's `failed_action` moment and is never taken again. The
+moment is acked after its actions, so one cut short by a crash is handed again, and only an action with no ended run is
+taken. Every write is made as the task actor.
 """
 
 import logging
 import re
 import subprocess
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -24,13 +25,14 @@ from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.acceptance import ADD_CRITERION
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.markdown import ARCHIVED_PREFIX
-from starpulse.board.model.writes import TASK_ACTOR, Written, chain_depth, chained
+from starpulse.board.model.writes import TASK_ACTOR, Raced, Written, chain_depth, chained, locked
 from starpulse.contracts.pull_urls import pull_url
 from starpulse.event_log import events, moments, series
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.queries import PLAIN_KIND
 from starpulse.event_log.readmodel.read_model import ReadModel
+from starpulse.event_log.store.action_runs import ActionRuns
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, kept
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.hooks import BOARD, edges_of, holds, matches, task_hooks, transition
@@ -50,6 +52,8 @@ MAX_CHAIN = 3
 #: A moment's task as its row stands, the hook points it raises and the pull request it names.
 Moment = tuple[dict[str, Any], list[dict[str, Any]], tuple[str, int] | None]
 
+#: The actions that write the board, whose failure naming a locked database is the store's: held up, not failed.
+_BOARD_WRITES = ("set_task_field", "add_criterion", "create_task")
 #: How long a binding's command may run.
 _COMMAND_S = 60.0
 #: How much of a failed command's output a logged reason keeps.
@@ -101,6 +105,7 @@ class PolicyActions:
         self._milestone = milestone
         self._links = TaskLinks(log.engine)
         self._policies = PolicyRegistry(log.engine)
+        self._runs = ActionRuns(log.engine)
         self._revision = kept(log)
         self._on_lock = threading.Lock()
         self._on: tuple[tuple[Any, ...], list[PolicyVersion]] | None = None
@@ -218,14 +223,51 @@ class PolicyActions:
                 if action["kind"] == "merge_pull_requests" and meeting is not None:
                     meeting = [record for record in meeting if (record["repo"], record["number"]) not in asked]
                     asked.update((record["repo"], record["number"]) for record in meeting)
-                with chained(depth + 1):  # what the action writes is a moment one action deeper
-                    event_id = f"policy:{source}:{name}:{binding['name']}"
-                    failed = self._act(
-                        action, task, event_id, pull, meeting, left, starts, moves, f"policy:{name}/{binding['name']}"
-                    )
-                if failed is not None:
-                    logger.warning("policy %s binding %s: %s failed: %s", name, binding["name"], action["kind"], failed)
-                self._counted.labels(name, binding["name"], action["kind"], "ok" if failed is None else "failed").inc()
+                event_id = f"policy:{source}:{name}:{binding['name']}"
+                run = self._runs.open(
+                    key=event_id,
+                    task_id=task.get("uuid"),
+                    policy=name,
+                    version=policy.version,
+                    rule=binding["name"],
+                    kind=action["kind"],
+                    depth=depth + 1,
+                )
+                if run is None:  # it ended before this moment was handed again
+                    continue
+                handed: list[tuple[str, str, str]] = []
+
+                def start(*ask: str, handed: list = handed) -> None:
+                    handed.append(ask)
+                    starts(*ask)
+
+                by = f"policy:{name}/{binding['name']}"
+                try:
+                    with chained(depth + 1):  # what the action writes is a moment one action deeper
+                        failed = self._act(action, task, event_id, pull, meeting, left, start, moves, by)
+                except Exception as error:
+                    if not (isinstance(error, Raced) or locked(str(error))):  # held up, it waits and is taken again
+                        self._end([run], str(error))
+                    raise
+                if failed is not None and action["kind"] in _BOARD_WRITES and locked(failed):
+                    raise Raced(failed)
+                if failed is not None or not handed:  # the start a run handed on ends it (`end_starts`)
+                    self._end([run], failed)
+
+    def end_starts(self, task: str, failed: str | None = None, note: str | None = None) -> None:
+        """End the runs waiting on a start of `task`: as failed with the reason `failed`, else as done with `note`."""
+        self._end(self._runs.waiting_starts(task), failed, note)
+
+    def close_cut_off(self, resent: Collection[str]) -> None:
+        """Fail each run a restart cut off: every one still waiting but those on the start of a task in `resent`, which
+        the task actor sends again."""
+        self._end(self._runs.waiting_but(resent), "cut off by a restart")
+
+    def _end(self, runs: Sequence[str], failed: str | None, note: str | None = None) -> None:
+        for run in self._runs.close(runs, None if failed is None else failed[:_REASON_CAP], note):
+            if failed is not None:
+                logger.warning("policy %s binding %s: %s failed: %s", run["policy"], run["rule"], run["kind"], failed)
+            self._counted.labels(run["policy"], run["rule"], run["kind"], "ok" if failed is None else "failed").inc()
 
     def exposition(self) -> str:
         """The actions taken since this process started, one series for each policy, binding, action and outcome."""

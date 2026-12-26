@@ -16,7 +16,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 )
 from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import open_criteria
-from starpulse.board.model.writes import AGENT, COMMENT_CAP, HELD, Written, locked, moved_by
+from starpulse.board.model.writes import AGENT, COMMENT_CAP, HELD, Raced, Written, locked, moved_by
 from starpulse.event_log import lane_events
 from starpulse.machine_engine.model.runner import field_matches
 
@@ -132,7 +132,7 @@ class WriteMixin:
         if dispatch is not None:
             self._memory.keep(name, unpinned=_unpinned_why(written))
         if raise_locked and written.transient:  # the moment stays unacked, and its retry judges the move again
-            raise shared.Raced(written.output)
+            raise Raced(written.output)
         if written.transient:  # not a refusal: the task stays in its lane and the next pass tries the move again
             note_unsettled()
             self._untry(name)

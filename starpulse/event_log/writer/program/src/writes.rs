@@ -6,6 +6,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
 
+use crate::action_runs::{CloseRuns, OpenRun};
 use crate::activation::{ActivateMachine, RetireMachine};
 use crate::create::CreateTasks;
 use crate::docs::PutDocs;
@@ -63,6 +64,8 @@ pub(crate) enum Write {
     PutDocs(PutDocs),
     ActivateMachine(Box<ActivateMachine>),
     RetireMachine(RetireMachine),
+    OpenRun(OpenRun),
+    CloseRuns(CloseRuns),
     PutPolicy(PutPolicy),
     RetirePolicy(RetirePolicy),
     PutRoles(PutRoles),
@@ -164,6 +167,8 @@ impl Write {
             "put_docs" => typed(record).map(Self::PutDocs),
             "activate_machine" => typed(record).map(Self::ActivateMachine),
             "retire_machine" => typed(record).map(Self::RetireMachine),
+            "open_run" => typed(record).map(Self::OpenRun),
+            "close_runs" => typed(record).map(Self::CloseRuns),
             "put_policy" => typed(record).map(Self::PutPolicy),
             "put_task_kinds" => typed(record).map(Self::PutTaskKinds),
             "put_task_types" => typed(record).map(Self::PutTaskTypes),
@@ -302,6 +307,8 @@ impl Write {
             Self::PutDocs(record) => return record.apply(transaction),
             Self::ActivateMachine(record) => return record.apply(transaction),
             Self::RetireMachine(record) => return record.apply(transaction),
+            Self::OpenRun(record) => return record.apply(transaction),
+            Self::CloseRuns(record) => return record.apply(transaction),
             Self::PutPolicy(record) => return record.apply(transaction),
             Self::RetirePolicy(record) => return record.apply(transaction),
             Self::PutRoles(record) => return record.apply(transaction),

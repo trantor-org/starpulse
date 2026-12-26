@@ -35,6 +35,7 @@ from sqlalchemy import (
 from starpulse.contracts.doc_types import DocType
 from starpulse.contracts.stamps import utc
 from starpulse.contracts.store_values import (
+    ActionOutcome,
     Effort,
     Harness,
     LinkRole,
@@ -597,6 +598,29 @@ task_links = Table(
     Index("ix_task_links_ref", "ref", "role"),
     Index("ix_task_links_pull_request", "pull_request_id"),
     Index("ux_task_links_delivers", "ref", unique=True, sqlite_where=text("role = 'delivers'")),
+)
+
+#: One row per run of a policy binding's action, `waiting` until it ends. `key` names the moment, policy and binding, so a
+#: moment handed again takes no action twice; `depth` is how many policy actions led to the moment its failure raises.
+#: A task's runs go with its row; a run of no task, such as a milestone's, names none.
+action_runs = Table(
+    "action_runs",
+    metadata,
+    uuid_id(),
+    Column("key", String, nullable=False, unique=True),
+    Column("task_id", String, task_key(), nullable=True),
+    Column("policy", String, nullable=False),
+    Column("policy_version", Integer, nullable=False),
+    Column("rule", String, nullable=False),
+    Column("kind", String, nullable=False),
+    Column("outcome", String, nullable=False),
+    Column("reason", String),
+    Column("depth", Integer, nullable=False),
+    Column("started_on", UtcDateTime, nullable=False),
+    Column("ended_on", UtcDateTime),
+    one_of("action_runs", "outcome", get_args(ActionOutcome)),
+    Index("ix_action_runs_task", "task_id"),
+    Index("ix_action_runs_waiting", "task_id", sqlite_where=text("outcome = 'waiting'")),
 )
 
 #: The board's documents: one row per doc file, owned by exactly one task (`task_id`, its UUID) or one milestone

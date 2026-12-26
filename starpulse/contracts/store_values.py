@@ -4,6 +4,7 @@ from enum import StrEnum
 from typing import Literal
 
 __all__ = [
+    "ActionOutcome",
     "ENTRY_WAITS",
     "CriterionKind",
     "Deed",
@@ -16,6 +17,8 @@ __all__ = [
     "RunStatus",
 ]
 
+#: How a run of a policy action stands.
+ActionOutcome = Literal["waiting", "done", "failed"]
 #: The end of a binding's Transition hook a policy state names.
 PolicyEnd = Literal["from", "to"]
 #: What a link says of a pull request; `holds` is written only by the task actor, so a session's ask names the other two.

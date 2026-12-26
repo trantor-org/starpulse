@@ -82,6 +82,8 @@ def task_hooks(
             return [_task_change("frozen", dict(payload))]
         case "TaskUnfrozen":
             return [_task_change("frozen", None)]
+        case "ActionFailed":  # a policy action's run of the task failed
+            return [_task_change("failed_action", payload["kind"])]
         case "CommentAdded":
             return [_task_change("comments", payload["text"])]
     return []

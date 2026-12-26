@@ -26,6 +26,8 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    listing is unread or cut short. A `merge_pull_requests` action merges only the pull requests that
                    each meet the binding's `pull_request` clauses, pinned to the head judged. A `post_event` that moves a task out of Review tells its
                    holder, unless it says `wake_holder: false`, which tells no session of the move.
+                   An action that fails on a task raises the `task_change` of `failed_action`, whose value is
+                   the action's kind, and is not taken again.
                    `add_criterion` adds an unchecked acceptance criterion, `{text, proof?, machine?, event?}`:
                    `text` is one line, and `proof` is `word` (the default), `sign-off`, or `event` with a `machine` and
                    one of its `event`s.
@@ -47,4 +49,9 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
 DELETE /api/v1/policies/{name}, POST /api/v1/policies/{name}:undelete
                    Archive a policy, keeping its versions (404 with none), and restore it under the same `id`. A `reason`
                    the `DELETE` sends is its `archiveReason` until it is restored
+GET /api/v1/actionRuns
+                   `{items, nextPageToken, totalSize}`: the runs of policy actions, newest first, each `{id, taskId,
+                   kind, policy, policyVersion, rule, outcome, reason, startedOn, endedOn}`; `outcome` is `waiting`,
+                   `done` or `failed`. `pageSize` (50 by default, 250 at most), `pageToken` and `filter`, which compares
+                   `taskId` (a key or an id), `policy`, `rule`, `kind`, `outcome` and `startedOn`
 ```

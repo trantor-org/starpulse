@@ -26,6 +26,7 @@
   and effort, oldest completion first.
 - `GET /api/v1/taskSpend` (`pageSize`, `pageToken`, `filter`): a page of the completed tasks' spend against the norm, a
   row per task, oldest completion first. A `normRatio` term matches the ratios tasks settled with in the last 30 days.
+- `GET /api/v1/actionRuns` (`pageSize`, `pageToken`, `filter`): a page of the runs of policy actions, newest first.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
 - `GET /api/v1/alertOwnerTasks` (`pageSize`, `pageToken`): the open tasks that answer an alert.
@@ -66,6 +67,7 @@ from starpulse.contracts.api.dto.v1 import (
     SessionsV1,
     StarMapRequestV1,
 )
+from starpulse.contracts.api.dto.v1_action_runs import ActionRunListRequestV1, ActionRunListV1
 from starpulse.contracts.api.dto.v1_records import AlertOwnerTaskListRequestV1
 from starpulse.contracts.api.dto.v1_tasks import (
     BatchCreateRequestV1,
@@ -91,6 +93,7 @@ from starpulse.contracts.filters import Term, holds, parse_filter
 from starpulse.contracts.writer import HEADER as WRITER_HEADER
 from starpulse.event_log import link_events
 from starpulse.event_log.pinned import pin
+from starpulse.event_log.store.action_runs import ActionRuns
 from starpulse.views.adapters.inbound.api import (
     alert_owners,
     board,
@@ -142,7 +145,7 @@ from starpulse.views.application.commands.tasks_v1 import (
     restore_task_v1,
 )
 from starpulse.views.application.queries.machine_rows import task_rows, v1_rows
-from starpulse.views.application.queries.page_tokens import page_place, page_token
+from starpulse.views.application.queries.page_tokens import NAMED, page_place, page_token
 from starpulse.views.application.queries.record_reads_v1 import list_comments
 from starpulse.views.application.queries.task_filter import operators
 from starpulse.views.application.queries.task_list_v1 import TaskChangesV1, TaskViews
@@ -171,6 +174,9 @@ _MAX_SPEND_ROWS = 5000
 _TASK_SPEND_FIELDS = {"completedOn": datetime, "normRatio": float}
 #: A task spend `pageToken`'s parts: the completion time and task the page ended on, and its filter.
 _TASK_SPEND_TOKEN = TypeAdapter(tuple[datetime, str, str])
+
+
+_ACTION_RUN_FIELDS = dict.fromkeys(("taskId", "policy", "rule", "kind", "outcome"), str) | {"startedOn": datetime}
 
 
 class _Wrote(NamedTuple):
@@ -305,6 +311,33 @@ def task_spend_list(request: Request) -> TaskSpendListV1:
 
 def _completion_order(row: dict[str, Any]) -> tuple[datetime, str]:
     return row["completedOn"], row["taskId"]
+
+
+@answers("v1_action_runs")
+def action_run_list(request: Request) -> ActionRunListV1:
+    api = seams(request)
+    asked = checked_query(ActionRunListRequestV1, query(request))
+    groups = _parsed(asked.filter, _ACTION_RUN_FIELDS)
+    after = page_place(asked.pageToken, asked.filter, NAMED)[0] if asked.pageToken else None
+    size = min(asked.pageSize or _PAGE, _MAX_PAGE)
+    rows, total = ActionRuns(api.history.engine).page(groups, after, size + 1)  # one past: whether another follows
+    token = page_token((rows[size - 1]["id"],), asked.filter) if len(rows) > size else ""
+    items = [
+        {
+            "id": row["id"],
+            "taskId": row["task_id"],
+            "kind": row["kind"],
+            "policy": row["policy"],
+            "policyVersion": row["policy_version"],
+            "rule": row["rule"],
+            "outcome": row["outcome"],
+            "reason": row["reason"],
+            "startedOn": row["started_on"],
+            "endedOn": row["ended_on"],
+        }
+        for row in rows[:size]
+    ]
+    return ActionRunListV1.model_validate({"items": items, "nextPageToken": token, "totalSize": total})
 
 
 @answers("v1_board")
@@ -724,6 +757,16 @@ def routes(api: Api) -> list[ApiRoute]:
                 "normRatio",
                 BODIES["v1_task_spend_list"],
                 bare=Unimplemented,
+            ),
+        ),
+        ReadRoute(
+            "/v1/actionRuns",
+            action_run_list,
+            frozenset(ActionRunListRequestV1.model_fields),
+            op=Op(
+                "A page of the runs of policy actions, newest first. `filter` takes taskId, policy, rule, kind, outcome "
+                "and startedOn",
+                BODIES["v1_action_runs"],
             ),
         ),
         ReadRoute(
