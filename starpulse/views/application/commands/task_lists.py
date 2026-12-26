@@ -53,7 +53,7 @@ def named(binding: Binding, field: str) -> set[str]:
     elif isinstance(action, SetTaskFieldAction) and action.field == field:
         found.append(action.value)
     if isinstance(condition, Condition):
-        for clause in condition.all_:
+        for clause in condition.clauses():
             if clause.subject == "task" and clause.field == field:
                 found += clause.value if isinstance(clause.value, list) else [clause.value]
     else:

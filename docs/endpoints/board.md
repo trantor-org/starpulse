@@ -35,6 +35,16 @@ GET /api/v1/sessions
                    that takes a session it sent out of the filter included; turns send nothing. It takes no `from`: a
                    reconnect is sent the sessions as they stand. A Cursor session publishes no turn event, so it keeps the
                    state its end or another session's binding last gave it
+POST /api/v1/sessions/{id}:report
+                   `{event, at, requestId}`, `event` one of `opened`, `settled`, `ended` or `active` (still at work after
+                   its turn, as while a job it started runs on) and `at` when it happened, now by default. 202 with no
+                   body once the event stream holds it; the session's row follows. The same `at` sent again counts once.
+                   503 `sessions_unavailable`, with nothing recorded, while the stream does not answer
+POST /api/v1/sessions/{id}:collect
+                   `{messages}`, each `{id, text, sentOn}`: up to 100 waiting for the session, oldest first, marked
+                   delivered once the answer is sent. None for a session no subscription covers. A call sent again with
+                   its `requestId` answers the same messages, for a client whose first answer was lost. It takes no
+                   body, but like every write it must be sent as `Content-Type: application/json`
 POST /api/v1/incidents
                    Ask the task actor to open an incident: 202
 ```

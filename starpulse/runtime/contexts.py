@@ -32,6 +32,7 @@ from starpulse.runtime.config import Config
 from starpulse.runtime.hold import BOOT_ENV
 from starpulse.runtime.readiness import stamp
 lazy from starpulse.runtime import board_figures
+lazy from starpulse.runtime import session_reports as reports
 
 if TYPE_CHECKING:
     from starpulse.history.adapters.outbound.session_ledger import SessionLedger
@@ -70,12 +71,12 @@ BACKGROUND_CONTEXTS = (
 
 def contexts_of(config: Config) -> list[str]:
     """The contexts this process runs for `config`: `BACKGROUND_CONTEXTS`, Search only with an `embeddings_url`, then the
-    run Adapters its `[[runs]]` instances name, then the bridge and, with the `claude_code` adapter enabled, the fold of its exports."""
+    run Adapters its `[[runs]]` instances name, then the bridge, what sessions report and, with the `claude_code` adapter enabled, the fold of its exports."""
     from starpulse.runtime.supervisor import adapter_contexts
 
     kept = list(BACKGROUND_CONTEXTS)
     folds = ["claude-code"] if config.claude_code else []
-    return [*kept, *adapter_contexts(config), "bridge", *folds]
+    return [*kept, *adapter_contexts(config), "bridge", "session-reports", *folds]
 
 
 class _Refusing(argparse.ArgumentParser):
@@ -154,6 +155,7 @@ def default_starters(
     context or a `[[runs]]` instance whose adapter the config cannot load."""
     from starpulse.runtime.assembly import (
         assemble,
+        follow_board,
         own_pull_merged,
         worker_board,
     )
@@ -179,7 +181,8 @@ def default_starters(
 
         return board_worker.start(
             config, path, base, log, own, load=load, assemble=assemble, history_store=history_store, follow=follow,
-            followers=feed_followers(adapters, buckets.state(config), config.session_harnesses()), ready=shared.publish,
+            follow_board=follow_board, ready=shared.publish,
+            followers=feed_followers(adapters, buckets.state(config), config.session_harnesses()),
             snapshots=BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board), go=go,
         )  # fmt: skip
 
@@ -260,6 +263,7 @@ def default_starters(
             state=state,
             goals=dict(config.analytics.size_goal_wte),
         )
+        feed.on_swapped(lambda: slices.settle_in((feed.roles.review, feed.roles.done)))
         threading.Thread(target=slices.follow, args=(own,), name="slice-metrics", daemon=True).start()
         flow = BoardFlow(log, store, feed.titled, feed.roles)
         threading.Thread(target=flow.follow, args=(own,), name="board-flow", daemon=True).start()
@@ -284,7 +288,7 @@ def default_starters(
             buckets.state(config),
             own,
             store.lane_path,
-            work=work_machines(feed.machines, flows.BOARD, feed.roles.working),
+            work=lambda: work_machines(feed.machines, flows.BOARD, feed.roles.working),
             sessions=SESSION_MACHINES,
             phase_time=store.phase_time,
             finish_time=store.finish_time,
@@ -406,9 +410,14 @@ def default_starters(
         fold(settings, config, log, own, session_ledger())
         return lambda: None  # nothing to re-read: enabling the adapter is a restart block
 
+    def session_reports(own: StopEvent) -> Callable[[], None]:
+        reports.start(config, log, own, session_ledger)
+        return lambda: None  # nothing to re-read
+
     known: dict[str, Starter] = {
         "board": board, "scheduler": scheduler, "runs": runs,
         "signal-folds": signal_folds, "flow-aggregates": flow_aggregates, "bridge": bridge, "claude-code": claude_code,
+        "session-reports": session_reports,
         **{name: adapter(name) for name in ADAPTER_CONTEXTS},
     }  # fmt: skip
     unknown = [name for name in names if name not in known]

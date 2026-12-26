@@ -180,7 +180,6 @@ class Loop:
         end: Callable[[str], None] = lambda task: None,
     ) -> None:
         self._feed = feed
-        self._working = feed.roles.working
         self._policy = policy
         self._toggle = toggle
         self._sampler = sampler
@@ -221,6 +220,15 @@ class Loop:
         self._blocked = False  # the last pass was refused for capacity: only a capacity event retries it
         self._sampled_at: float | None = None  # the sample of the last `scheduler` status the loop was offered
         self._restore()
+
+    @property
+    def _working(self) -> str | None:
+        return self._feed.roles.working
+
+    def admit_from(self, lane: str) -> None:
+        """Admit from `lane` from here on, as another version of the Board machine names it."""
+        self._lane = lane
+        self.wake()
 
     def selected_harness(self) -> str:
         """The harness this loop starts on: the setting when one is wired, else Claude."""

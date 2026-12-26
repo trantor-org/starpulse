@@ -30,6 +30,7 @@ lazy from starpulse.runtime import event_stream, metrics_listen, serve_events
 lazy from starpulse.runtime.contexts import contexts_of
 lazy from starpulse.runtime.hold import BOOT_ENV, CONTEXTS_METRICS_FD_ENV, RESTARTED_ENV
 lazy from starpulse.runtime.readiness import readiness
+lazy from starpulse.runtime.session_mail import collector
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +118,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
         from starpulse.cli import doctor
         from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
         from starpulse.runtime import buckets, listen, sched, wiring
-        from starpulse.runtime.assembly import assemble, documents
+        from starpulse.runtime.assembly import assemble, documents, follow_board
         from starpulse.runtime.config import discover
         from starpulse.runtime.hold import LISTEN_FD_ENV, announce_ready, go_event
         from starpulse.views.bin import api_server
@@ -137,11 +138,13 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             announce=wiring.announce,
             announce_ready=serving,
             assemble=assemble,
+            follow_board=follow_board,
             documents=documents,
             history_store=history_store,
             contract=doctor.contract,
             readiness=_readiness,
             buckets=buckets.both,
+            collector=collector,
             attach=event_stream.attach,
             serve_ready=serve_events.announce_ready,
             probes=doctor.LIVE,
@@ -240,7 +243,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
     if args.context == "board":
         from starpulse.board.bin import board_worker
         from starpulse.runtime import buckets
-        from starpulse.runtime.assembly import assemble
+        from starpulse.runtime.assembly import assemble, follow_board
         from starpulse.runtime.row_follow import follow
         from starpulse.runtime.wiring import run_adapters
         from starpulse.runtime.writer_followers import feed_followers
@@ -250,7 +253,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
 
         return board_worker.main(
             argv, parser, **loader, assemble=assemble, history_store=history_store, follow=follow,
-            followers=followers, hold=hold, attach=event_stream.attach,
+            follow_board=follow_board, followers=followers, hold=hold, attach=event_stream.attach,
         )  # fmt: skip
     from starpulse.event_log.child_cpu import keep_process
     from starpulse.github.adapters.inbound.pull_projection import GitHubFields

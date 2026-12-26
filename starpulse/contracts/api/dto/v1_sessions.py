@@ -1,0 +1,38 @@
+"""What a session sends to report in, and the messages it collects."""
+
+from typing import Literal
+
+from pydantic import AwareDatetime, Field
+
+from starpulse.contracts.api._base import RequestId, _Request
+from starpulse.contracts.refusals import Sent as _Api
+
+#: What a session may say of itself.
+SessionReport = Literal["opened", "settled", "ended", "active"]
+
+
+class SessionReportV1(_Request):
+    """What a session says of itself."""
+
+    event: SessionReport = Field(
+        description="`settled` is a session with nothing left running; `active` is one still at work, as while a job it "
+        "started runs on after its turn."
+    )
+    at: AwareDatetime | None = Field(
+        None, description="When it happened, now by default. A report sent again with the same `at` counts once."
+    )
+    requestId: RequestId = None
+
+
+class SessionMessageV1(_Api):
+    """A message that waited for a session."""
+
+    id: str
+    text: str
+    sentOn: AwareDatetime
+
+
+class SessionMessagesV1(_Api):
+    """The messages that waited for a session, oldest first."""
+
+    messages: list[SessionMessageV1]

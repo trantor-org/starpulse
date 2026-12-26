@@ -29,6 +29,8 @@
 - `GET /api/v1/actionRuns` (`pageSize`, `pageToken`, `filter`): a page of the runs of policy actions, newest first.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
+- `POST /api/v1/sessions/{id}:report` records what a session says of itself, 202 once the event stream holds it, and
+  `:collect` answers the messages waiting for it and marks them delivered.
 - `GET /api/v1/alertOwnerTasks` (`pageSize`, `pageToken`): the open tasks that answer an alert.
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
 """
@@ -69,6 +71,7 @@ from starpulse.contracts.api.dto.v1 import (
 )
 from starpulse.contracts.api.dto.v1_action_runs import ActionRunListRequestV1, ActionRunListV1
 from starpulse.contracts.api.dto.v1_records import AlertOwnerTaskListRequestV1
+from starpulse.contracts.api.dto.v1_sessions import SessionReportV1
 from starpulse.contracts.api.dto.v1_tasks import (
     BatchCreateRequestV1,
     BatchUpdateRequestV1,
@@ -125,7 +128,9 @@ from starpulse.views.adapters.inbound.api.v1_records import viewed
 from starpulse.views.adapters.inbound.api.writing import (
     encoded,
     etagged,
+    recorded,
     returned,
+    returned_then,
     whole,
 )
 from starpulse.views.adapters.inbound.compression import Encoded, accepts_gzip
@@ -823,6 +828,24 @@ def routes(api: Api) -> list[ApiRoute]:
                         "for each whose state changes, the change that takes it out of the filter included",
                     ),
                 ),
+            ),
+        ),
+        WriteRoute(
+            "/v1/sessions/{id}:report",
+            ("POST",),
+            recorded(sessions.report),
+            op=Op("Record what a session says of itself", request=SessionReportV1, status=("202",)),
+        ),
+        WriteRoute(
+            "/v1/sessions/{id}:collect",
+            ("POST",),
+            returned_then("v1_session_messages", sessions.collect),
+            op=Op(
+                "Collect the messages waiting for a session, oldest first, which marks them delivered",
+                BODIES["v1_session_messages"],
+                query=("requestId",),
+                description="At most 100 a call: call again until none is left. A call whose answer was lost is sent "
+                "again with its `requestId`, which answers the same messages.",
             ),
         ),
         ReadRoute(

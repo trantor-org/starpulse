@@ -14,6 +14,7 @@ from anyio import from_thread
 from opentelemetry import trace
 from pydantic import BaseModel
 from pydantic_core import from_json
+from starlette.background import BackgroundTask
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import PlainTextResponse, Response
 
@@ -168,8 +169,8 @@ def _request_key(request: Request) -> str | None:
 
 def _once(
     work: Callable[[Request], Any],
-    read: Callable[[Any], Any] | None,
-    keeps: Callable[[Any], bool] | None,
+    read: Callable[[Any], Any] | None = None,
+    keeps: Callable[[Any], bool] | None = None,
 ) -> Callable[[Request], Any]:
     """`work`, then `read` of what it made, once per `requestId`. What `work` made is kept apart from the answer, so a
     `read` that fails is made again by the repeat without writing again. `keeps` is for a route with no `read`."""
@@ -222,6 +223,33 @@ def returned(
     return writing(handle)
 
 
+def recorded(work: Callable[[Request], None]) -> Callable[[Request], Awaitable[Response]]:
+    """`work`, which hands what it is sent on and returns nothing, answered 202 with no body, once per `requestId`."""
+    once = _once(work)
+
+    def handle(request: Request) -> Response:
+        once(request)
+        return Response(status_code=202)
+
+    return writing(handle)
+
+
+def returned_then(
+    kind: str, work: Callable[[Request], tuple[object, Callable[[], None]]]
+) -> Callable[[Request], Awaitable[Response]]:
+    """`returned` for a `work` that also hands back what to call once the answer is sent, and only then: an answer the
+    server fails to send leaves it uncalled. A repeat under the same `requestId` answers the same and calls it again."""
+    once = _once(work)
+
+    def handle(request: Request) -> Response:
+        made, then = once(request)
+        response = answer(request, encode(kind, made))
+        response.background = BackgroundTask(then)
+        return response
+
+    return writing(handle)
+
+
 def encoded(
     work: Callable[[Request], Any],
     *,
@@ -230,7 +258,7 @@ def encoded(
 ) -> Callable[[Request], Awaitable[Response]]:
     """`work`, which returns its status and a body already encoded, as a read's cards are, answered on a worker; `read`
     and `keyed` as on `returned`. A route whose command keys its own writes is not `keyed` here."""
-    once = _once(work, read, None) if keyed else work
+    once = _once(work, read) if keyed else work
 
     def handle(request: Request) -> Response:
         status, body = once(request)

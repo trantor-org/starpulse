@@ -1,7 +1,7 @@
 """A policy: its name, whether it is on and its bindings, each a hook point, a condition on stored data and one action
 the engine provides. A write takes the document; a read answers it with the policy's `id` and `version`."""
 
-import re
+from collections.abc import Iterator
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import AfterValidator, Field, JsonValue, StrictBool, StringConstraints, model_validator
@@ -121,20 +121,29 @@ class Clause(_Request):
     op: Literal["is", "is_not", "in", "has", "all_match", "set", "unset"]
     value: JsonValue = None
 
-    @model_validator(mode="after")
-    def _pattern(self) -> Self:
-        if self.op == "all_match":
-            if not isinstance(self.value, str):
-                raise ValueError("all_match takes a regular expression")
-            try:
-                re.compile(self.value)
-            except re.error as exc:
-                raise ValueError(f"all_match takes a regular expression: {exc}") from exc
-        return self
-
 
 class Condition(_Request):
-    all_: list[Clause] = Field(alias="all")
+    """A group of blocks, under exactly one of `all` (each holds), `any` (one or more holds) and `none` (no one holds); a
+    block is a clause or another group."""
+
+    all_: list[Clause | Condition] | None = Field(None, alias="all")
+    any_: list[Clause | Condition] | None = Field(None, alias="any", min_length=1)
+    none_: list[Clause | Condition] | None = Field(None, alias="none", min_length=1)
+
+    @model_validator(mode="after")  # noqa: V105 -- pydantic runs it
+    def _one_group(self) -> Self:
+        given = [getattr(self, name) for name in self.model_fields_set]
+        if len(given) != 1 or given[0] is None:
+            raise ValueError("a condition has one of all, any and none")
+        return self
+
+    def clauses(self) -> Iterator[Clause]:
+        """Every clause in the group, however deep."""
+        for block in self.all_ or self.any_ or self.none_ or []:
+            if isinstance(block, Clause):
+                yield block
+            else:
+                yield from block.clauses()
 
 
 class MakeWorkspaceAction(_Request):
@@ -295,7 +304,7 @@ class Binding(_Request):
         if isinstance(self.hook, WriteHook) and self.refuse is None:
             raise ValueError("a write hook point takes a refuse outcome")
         if self.action is not None and self.condition is not None and not isinstance(self.condition, Condition):
-            raise ValueError("an action binding's condition is {all: [clauses]} or none")
+            raise ValueError("an action binding's condition is {all|any|none: [blocks]} or left out")
         return self
 
 

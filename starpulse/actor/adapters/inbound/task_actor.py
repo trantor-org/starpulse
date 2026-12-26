@@ -377,6 +377,23 @@ class TaskActor(
         """How many times each task's waits were derived, for the tests and a diagnosis."""
         return self.metrics.derivations
 
+    def board_swapped(
+        self,
+        waits: Mapping[str, Mapping[str, str]],
+        moves: Mapping[tuple[str, str], str],
+        guards: Mapping[tuple[str, str], Mapping[str, Any]],
+    ) -> None:
+        """Derive every open task again on another version of the Board machine, whose watches, moves and guards
+        replace the held ones; each is as the constructor takes it."""
+        with self._pressing(), self._lock:
+            self._watches, self._moves, self._guards = waits, moves, guards
+            self._review = self._feed.roles.review
+            self._links = _exit_links(self._feed.machines) if self._advance else {}
+            # every open task, not only the watched ones: a lane the old version did not watch may be watched now
+            self._rewatch.update(agent["id"] for agent in self._feed.open_tasks(()))
+            self._reread_watches(moved=True)
+        self.policy_written()
+
     def start(self, stop: StopEvent) -> threading.Thread:
         """Follow the feed, and the moments a policy binds to, on daemon threads until `stop` is set."""
         self._halted = stop

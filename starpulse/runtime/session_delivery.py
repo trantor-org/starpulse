@@ -245,7 +245,14 @@ def _unasked(event: Event) -> bool:
     return not event.named and session_event(event.subject)
 
 
-def _held(event: Event, frozen: Callable[[str], bool] | None) -> bool:
+def passes_over(event: Event) -> bool:
+    """Whether `event` is acked with no line whatever its session's task is: a session event nobody asked for, or an
+    incident too old to act on."""
+    return _unasked(event) or _stale(event)
+
+
+def held_back(event: Event, frozen: Callable[[str], bool] | None) -> bool:
+    """Whether `event` is feedback on a frozen task, which waits for the unfreeze."""
     parts = event.subject.split(".")
     return bool(frozen and parts[-1] == "feedback" and len(parts) >= 5 and frozen(parts[-2]))
 
@@ -510,7 +517,7 @@ def route(
             ]
             if waiting and any(event.subject.startswith(INCIDENT) for event in sent) and waiting(session):
                 sent = [event for event in sent if not event.subject.startswith(INCIDENT)]
-            held = [event for event in sent if _held(event, frozen)]
+            held = [event for event in sent if held_back(event, frozen)]
             sent = [event for event in sent if event not in held]
             lines = [dataclasses.replace(line_for(event), asked=_subscribed(event)) for event in sent]
             before = dict(received)

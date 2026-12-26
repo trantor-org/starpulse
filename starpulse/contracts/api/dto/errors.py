@@ -936,7 +936,7 @@ class BindingNeedsCondition(Unprocessable):
 
 
 class BindingRuleUnloadable(Unprocessable):
-    """A refuse binding whose write rule the board cannot load, with the loader's `reason`."""
+    """A binding whose write rule the board cannot load, or whose condition does not compile, with the loader's `reason`."""
 
     code: Literal["binding_rule_unloadable"] = "binding_rule_unloadable"
     binding: str
@@ -1387,6 +1387,15 @@ class LinkUnconfirmed(Unavailable):
         return f"the task actor has not answered for {self.task}: ask again"
 
 
+class SessionsUnavailable(Unavailable):
+    """A session's report or collection the event stream cannot take now: nothing was recorded or marked delivered."""
+
+    code: Literal["sessions_unavailable"] = "sessions_unavailable"
+
+    def _message(self) -> str:
+        return "the event stream does not answer; send this again shortly"
+
+
 class ChangesUnavailable(Unavailable):
     """A changes read the Board cannot serve now."""
 
@@ -1551,6 +1560,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NoAdapterStore,
         StoreMigrating,
         ChangesUnavailable,
+        SessionsUnavailable,
         WriteOutcomeUnknown,
         LinkUnconfirmed,
     ),

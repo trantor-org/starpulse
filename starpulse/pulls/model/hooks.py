@@ -1,12 +1,11 @@
-"""The hook points a task's Events raise, the bindings a hook point matches and whether their conditions hold."""
+"""The hook points a task's Events raise and the bindings a hook point matches."""
 
-import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from starpulse.machine_engine.model.state_roles import StateRoles
 
-__all__ = ["BOARD", "Edges", "edges_of", "holds", "matches", "task_hooks", "transition"]
+__all__ = ["BOARD", "Edges", "edges_of", "matches", "task_hooks", "transition"]
 
 BOARD = "board"
 #: The events of each edge of a machine, by (from, to).
@@ -92,31 +91,3 @@ def task_hooks(
 def matches(declared: Mapping[str, Any], raised: Mapping[str, Any]) -> bool:
     """Whether the hook point `raised` has everything the binding's hook `declared` names."""
     return all(name in raised and raised[name] == value for name, value in declared.items())
-
-
-def _meets(held: Any, op: str, value: Any) -> bool:
-    match op:
-        case "is":
-            return held == value
-        case "is_not":
-            return held != value
-        case "in":
-            return isinstance(value, list) and held in value
-        case "has":
-            return isinstance(held, list) and value in held
-        case "all_match":
-            items = held if isinstance(held, list) else []
-            return bool(items) and all(isinstance(each, str) and re.search(value, each) for each in items)
-    return (held not in (None, "", [], {})) == (op == "set")
-
-
-def holds(clauses: Sequence[Mapping[str, Any]], facts: Mapping[str, Sequence[Mapping[str, Any]]]) -> bool:
-    """Whether every clause holds on its subject's records, any one of them: a task has many pull requests. A subject
-    with no record reads as one with no field set."""
-    return all(
-        any(
-            _meets(record.get(each["field"]), each["op"], each.get("value"))
-            for record in facts[each["subject"]] or [{}]
-        )
-        for each in clauses
-    )

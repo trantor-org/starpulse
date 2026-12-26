@@ -8,14 +8,16 @@ moment is acked after its actions, so one cut short by a crash is handed again, 
 taken. Every write is made as the task actor.
 """
 
+import json
 import logging
 import re
 import subprocess
 import threading
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
+from _starpulse_machines import Conditions
 from prometheus_client import Counter, generate_latest
 from sqlalchemy import select
 
@@ -35,7 +37,7 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store.action_runs import ActionRuns
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, kept
 from starpulse.pulls.adapters.outbound.pulls import PullStore
-from starpulse.pulls.model.hooks import BOARD, edges_of, holds, matches, task_hooks, transition
+from starpulse.pulls.model.hooks import BOARD, edges_of, matches, task_hooks, transition
 from starpulse.pulls.model.verdict import card
 from starpulse.pulls.ports.forge import Forge, ForgeState
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
@@ -58,6 +60,41 @@ _BOARD_WRITES = ("set_task_field", "add_criterion", "create_task")
 _COMMAND_S = 60.0
 #: How much of a failed command's output a logged reason keeps.
 _REASON_CAP = 2000
+
+
+class _Running(NamedTuple):
+    """The governing policies that are on, with each action binding's condition compiled, numbered by (policy, binding)."""
+
+    policies: list[PolicyVersion]
+    conditions: Conditions
+    numbers: dict[tuple[str, str], int]
+
+
+def _compiled(policies: list[PolicyVersion]) -> _Running:
+    conditions, numbers = Conditions(), {}
+    for policy in policies:
+        name = policy.document["name"]
+        for binding in policy.document["bindings"]:
+            if "action" not in binding:
+                continue
+            try:  # a binding with no condition is an empty group, which holds
+                numbers[name, binding["name"]] = conditions.add(json.dumps(binding.get("condition") or {"all": []}))
+            except ValueError as error:
+                logger.warning(
+                    "policy %s binding %s never runs, its condition does not compile: %s", name, binding["name"], error
+                )
+    return _Running(policies, conditions, numbers)
+
+
+def _told(facts: Mapping[str, Sequence[Mapping[str, Any]]], reads: Sequence[tuple[str, str]]) -> str:
+    """`facts` as a condition takes them: of each subject's records, the fields `reads` names."""
+    return json.dumps(
+        {
+            subject: [{field: record.get(field) for named, field in reads if named == subject} for record in records]
+            for subject, records in facts.items()
+        },
+        default=str,
+    )
 
 
 def _archive_reason(comments: Sequence[Mapping[str, Any]]) -> str:
@@ -108,7 +145,7 @@ class PolicyActions:
         self._runs = ActionRuns(log.engine)
         self._revision = kept(log)
         self._on_lock = threading.Lock()
-        self._on: tuple[tuple[Any, ...], list[PolicyVersion]] | None = None
+        self._on: tuple[tuple[Any, ...], _Running] | None = None
         self.registry = series.registry("policy_actions")
         self._counted = Counter(
             ACTIONS_METRIC,
@@ -132,21 +169,22 @@ class PolicyActions:
     ) -> None:
         """Carry out the actions of the bindings the moment `entry`, resolved to `moment`, matches; `starts` is how a
         start is handed on, and `moves` how a board event moves a task: (task, from state, to state, event, wake)."""
-        if not (policies := self._policies_on()):
+        running = self._policies_on()
+        if not running.policies:
             return
         task, raised, pull = moment
         depth = int(entry.fields.get("depth") or 0)  # the policy actions that led to this moment
         for index, hook in enumerate(raised):
             source = f"{entry.event_id}:{index}" if entry.stream == moments.STREAM else entry.event_id
-            self._raise(source, hook, task, policies, pull, starts, moves, depth)
+            self._raise(source, hook, task, running, pull, starts, moves, depth)
 
-    def _policies_on(self) -> list[PolicyVersion]:
+    def _policies_on(self) -> _Running:
         """The governing policies that are on, read from the store again only after a policy write: each moment of every
         task asks, and a moment no policy binds to is most of them."""
         with self._on_lock:
             version = self._revision()
             if self._on is None or self._on[0] != version:
-                self._on = (version, self._policies.running_policies())
+                self._on = (version, _compiled(self._policies.running_policies()))
             return self._on[1]
 
     def resolve(self, entry: Entry) -> Moment | None:
@@ -190,12 +228,13 @@ class PolicyActions:
         source: str,
         hook: Mapping[str, Any],
         task: Mapping[str, Any],
-        policies: Sequence[PolicyVersion],
+        running: _Running,
         pull: tuple[str, int] | None,
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool], bool],
         depth: int,
     ) -> None:
+        policies, conditions, numbers = running
         left: dict[str, str] = {}  # the state each machine's own post left it in: its read model folds the post later
         asked: set[tuple[str, int]] = set()  # the pull requests this moment has asked a merge of
         for policy in policies:
@@ -203,9 +242,11 @@ class PolicyActions:
             for binding in policy.document["bindings"]:
                 if not matches(binding["hook"], hook):
                     continue
-                clauses = (binding.get("condition") or {}).get("all", [])
-                facts = self._facts(clauses, task, pull)
-                if not holds(clauses, facts):
+                if (number := numbers.get((name, binding["name"]))) is None:  # its condition did not compile
+                    continue
+                reads = conditions.reads(number)
+                facts = self._facts(reads, task, pull)
+                if not conditions.holds(number, _told(facts, reads)):
                     continue
                 if depth >= MAX_CHAIN:
                     self._skipped.labels(name, binding["name"]).inc()
@@ -213,13 +254,14 @@ class PolicyActions:
                 action = binding["action"]
                 if action["kind"] == "launch" and self._reopened(hook, task):
                     continue
-                # a task delivers many pull requests: a merge takes only those that meet the clauses themselves
-                own = [each for each in clauses if each["subject"] == "pull_request"]
-                meeting = (
-                    [record for record in facts["pull_request"] if holds(own, {"pull_request": [record]})]
-                    if own
-                    else None
-                )
+                # a task delivers many pull requests: a merge takes only those the condition holds for, each alone
+                meeting = None
+                if any(subject == "pull_request" for subject, _ in reads):
+                    meeting = [
+                        record
+                        for record in facts["pull_request"]
+                        if conditions.holds(number, _told({**facts, "pull_request": [record]}, reads))
+                    ]
                 if action["kind"] == "merge_pull_requests" and meeting is not None:
                     meeting = [record for record in meeting if (record["repo"], record["number"]) not in asked]
                     asked.update((record["repo"], record["number"]) for record in meeting)
@@ -274,12 +316,13 @@ class PolicyActions:
         return generate_latest(self.registry).decode()
 
     def _facts(
-        self, clauses: Sequence[Mapping[str, Any]], task: Mapping[str, Any], pull: tuple[str, int] | None
+        self, reads: Sequence[tuple[str, str]], task: Mapping[str, Any], pull: tuple[str, int] | None
     ) -> dict[str, list[Mapping[str, Any]]]:
-        """The stored records of each subject `clauses` name: the task, its session, criteria, dependency links and milestone, and
-        the pull request the hook point names or else those the task delivers. No workspace is stored, so it has none."""
+        """The stored records of each subject `reads` names: the task, its session, criteria, dependency links and
+        milestone, and the pull request the hook point names or else those the task delivers. No workspace is stored, so
+        it has none."""
         facts: dict[str, list[Mapping[str, Any]]] = {"workspace": []}
-        subjects = {each["subject"] for each in clauses}
+        subjects = {subject for subject, _ in reads}
         if "task" in subjects:
             record = {FIELD_NAMES.get(field, field): value for field, value in task.items()}
             lane = (
@@ -301,7 +344,7 @@ class PolicyActions:
             held = self._milestone(key) if key and self._milestone else None
             facts["milestone"] = [] if held is None else [held]
         if "pull_request" in subjects:
-            listed = any(each["subject"] == "pull_request" and each["field"] == "paths" for each in clauses)
+            listed = ("pull_request", "paths") in reads
             facts["pull_request"] = [  # a policy names a pull request's fields as its card does, and its `paths`
                 {**record, **card(record, pull_url(self._feed.changes, record["repo"], record["number"]))}
                 | ({"paths": self._state.changed_paths(dict(record))} if listed and self._state else {})

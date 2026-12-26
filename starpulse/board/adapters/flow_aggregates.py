@@ -207,6 +207,7 @@ class FlowAggregates:
         self._running, self._open_tasks, self._moved = running, open_tasks, moved
         self._phase_time, self._review, self._over = phase_time, review, {done, final}
         self._background = dict(background)
+        self._sessions = dict(sessions)
         self._tables: dict[str, Table] = tables({**sessions, **machines})
         self._names = [name for name in machines if name in self._tables]
         board = machines.get(BOARD, {"states": (), "transitions": ()})
@@ -259,7 +260,7 @@ class FlowAggregates:
             for event in sorted(self._tables[name].moves):
                 for source, targets in self._tables[name].moves[event].items():
                     declared += [(name, source, target) for target in targets if source != target]
-        self._transitions = {move: moves.labels(*move) for move in declared}
+        self._moves, self._transitions = moves, {move: moves.labels(*move) for move in declared}
         self._attentions = Counter(ATTENTION_METRIC, ATTENTION_HELP, ["step"], registry=self.registry)
         self._reached = Counter(REACHED_METRIC, REACHED_HELP, ["flow", "state"], registry=self.registry)
         delivery = [(name, s["id"]) for name in DELIVERY_MACHINES if name in machines for s in machines[name]["states"]]
@@ -270,6 +271,7 @@ class FlowAggregates:
         self._done_types = done_types
         for kind in (*sorted(listed("type")), "", OTHER_TYPE):
             done_types.labels(kind)
+        self._lane_family = lane_hist
         self._lane_hist = {state["id"]: lane_hist.labels(state["id"]) for state in board["states"]}
         self._job_hist = {name: job_hist.labels(name) for name in self._names if self._tables[name].finals}
         self._lanes: dict[str, str] = {}
@@ -281,6 +283,27 @@ class FlowAggregates:
         #: The open stay of each task in the working lane, dropped when it leaves for any lane.
         self._stays: dict[str, _Stay] = {}
         self._lock = threading.Lock()
+
+    def swap(
+        self,
+        machines: Mapping[str, dict],
+        *,
+        working: str,
+        done: str,
+        review: str,
+        attention: str,
+        over: Collection[str],
+        work: Collection[str],
+    ) -> None:
+        """Count by another version of the Board machine: its states, its moves and the lane it gives each role."""
+        board = machines[BOARD]
+        with self._lock:
+            self._tables = tables({**self._sessions, **machines})
+            self._working, self._done, self._review = working, done, review
+            self._attention, self._over, self._work = attention, set(over), set(work)
+            self._lane_hist |= {state["id"]: self._lane_family.labels(state["id"]) for state in board["states"]}
+            moves = [(BOARD, t["source"], t["target"]) for t in board["transitions"] if t["source"] != t["target"]]
+            self._transitions |= {move: self._moves.labels(*move) for move in moves}
 
     def handle_lane(self, entry: Entry) -> None:
         task, lane = entry.fields.get("task"), entry.fields.get("lane")
@@ -408,7 +431,7 @@ def start(
     state: Bucket,
     stop: StopEvent,
     lane_path: Callable[[str], list[dict]],
-    work: Collection[str] = (),
+    work: Callable[[], Collection[str]] = tuple,
     sessions: Mapping[str, dict] = {},
     phase_time: Callable[..., PhaseTime | None] | None = None,
     finish_time: Callable[..., tuple[str | None, object, float] | None] | None = None,
@@ -452,23 +475,25 @@ def start(
             task, at, DELIVERY_MACHINES, roles.meant(WORKING), roles.meant(REVIEW), roles.resting_end
         )
 
+    def lanes() -> dict[str, str]:
+        roles = feed.roles
+        working, review, attention = roles.meant(WORKING), roles.meant(REVIEW), roles.meant(ATTENTION)
+        return dict(working=working, done=roles.resting_end, review=review, attention=attention)
+
     jobs = kept.load_map(state, BACKGROUND)
     aggregates = FlowAggregates(
         feed.machines,
-        feed.roles.meant(WORKING),
-        feed.roles.resting_end,
-        work=work,
+        **lanes(),
+        work=work(),
         sessions=sessions,
         running=lambda task: "busy" in ((board.read(task) or {}).get("actorMemory") or {}),
         open_tasks=lambda: feed.open_tasks(()),
         moved=moved,
         phase_time=timed,
-        review=feed.roles.meant(REVIEW),
         final=feed.roles.final,
         background=jobs,
         finished=finished,
         time_budget=feed.time_budget,
-        attention=feed.roles.meant(ATTENTION),
         delivery_progress=progressed,
         models=session_tasks.models(log.engine, time.time() - _SEEDED_S) if feed.phase_machine else (),
         listed=TaskLists(log.engine).keys,
@@ -489,6 +514,8 @@ def start(
                 written = found
 
     keep()
+    over = lambda: (feed.roles.resting_end, feed.roles.final)  # noqa: E731
+    feed.on_swapped(lambda: aggregates.swap(feed.machines, over=over(), work=work(), **lanes()))
     for stream, handle in ((lane_events.STREAM, aggregates.handle_lane), (events.STREAM, aggregates.handle_event)):
         reader = log.read(readers.flow_aggregates(stream), [stream])
         threading.Thread(

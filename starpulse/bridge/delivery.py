@@ -14,7 +14,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from starpulse.bridge.consumers import all_consumers, subscription_of
 from starpulse.bridge.durable import lag as backlog
@@ -176,7 +176,9 @@ class JetStreamMailbox:
     def lag(self, consumer: str) -> Lag:
         return self._link.run(lambda js: backlog(js, self._stream, consumer))
 
-    def fetch(self, name: str) -> Fetched:
+    def fetch(self, name: str, leave: Callable[[Event], bool] = lambda _event: False) -> Fetched:
+        """A batch waiting on `name`, less the events `leave` picks: those stay unacknowledged, so the server delivers them
+        again after the ack wait."""
         held = []
         asked: set[str] = set()
         origins: dict[str, set[str]] = {}
@@ -201,19 +203,19 @@ class JetStreamMailbox:
 
         self._link.run(read)
 
+        taken: list[Any] = []
+        events: list[Event] = []
+        for message in held:
+            covering = frozenset(
+                o for o, subjects in origins.items() if any(covers(s, message.subject) for s in subjects)
+            )
+            event = Event(message.subject, message.data, _named(message.subject, asked), covering)
+            if not leave(event):
+                taken.append(message)
+                events.append(event)
+
         async def acknowledge(js):  # noqa: ANN001, ANN202, ARG001
-            for message in held:
+            for message in taken:
                 await message.ack()
 
-        events = [
-            Event(
-                message.subject,
-                message.data,
-                _named(message.subject, asked),
-                frozenset(
-                    o for o, held_subjects in origins.items() if any(covers(s, message.subject) for s in held_subjects)
-                ),
-            )
-            for message in held
-        ]
         return Fetched(events, lambda: self._link.run(acknowledge))

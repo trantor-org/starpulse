@@ -23,11 +23,20 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    and action kinds `GET /api/openapi` lists. Each session action is one step: `make_workspace`,
                    `launch`, `send_message`, `sleep`, `wake`, `freeze`, `thaw`, `stop` or `remove_workspace`. A
                    trigger that needs two takes two bindings, each its own run. A run of `make_workspace`,
-                   `sleep`, `wake` or `remove_workspace` fails as not built yet. The op `all_match` holds when the field is a
-                   non-empty list whose every item its regular expression `value` finds. A `pull_request` subject's
-                   `paths` are the changed paths of its current head against its base, a rename's old path included, unset while the
-                   listing is unread or cut short. A `merge_pull_requests` action merges only the pull requests that
-                   each meet the binding's `pull_request` clauses, pinned to the head judged. A `post_event` that moves a task out of Review tells its
+                   `sleep`, `wake` or `remove_workspace` fails as not built yet. An action's `condition` is built from the blocks
+                   below, and an owner adds none. A group is one key over a list of blocks: `all` (each holds; an
+                   empty list holds), `any` (one or more holds) or `none` (no one holds), `any` and `none` taking at
+                   least one. The top block is a group. A clause, `{subject, field, op, value?}`, tests one stored
+                   field with one of these ops:
+                   `is` and `is_not` compare it with `value`; `in` holds when it is one of the list `value`; `has`
+                   when it is a list holding `value`; `all_match` when it is a non-empty list whose every item the
+                   regular expression `value` finds; `set` and `unset` when it has or lacks a value (null, `""`,
+                   `[]` and `{}` are none). A field a record lacks reads as null. A clause holds when any one record of
+                   its subject passes, and a subject with no record reads as one with no field. A `pull_request`
+                   subject's `paths` are the changed paths of its current head against its base, a rename's old path
+                   included, unset while the listing is unread or cut short. A `merge_pull_requests` action whose
+                   condition reads `pull_request` runs when the condition holds over all of them, and merges only those
+                   it also holds for when judged as the only one, pinned to the head judged. A `post_event` that moves a task out of Review tells its
                    holder, unless it says `wake_holder: false`, which tells no session of the move.
                    An action that fails on a task raises the `task_change` of `failed_action`, whose value is
                    the action's kind, and is not taken again.
@@ -41,7 +50,7 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    422, nothing stored, for a hook, `post_event` or `add_criterion` action naming a
                    machine, event or state the server lacks (the message names the binding and the key), a body named
                    apart from its path, a binding name listed twice, an `action` binding whose `condition` is not
-                   `{"all": [clause, ...]}`, or a `refuse` binding the board cannot load: one with no
+                   a group of those blocks or does not compile, or a `refuse` binding the board cannot load: one with no
                    `condition`, or one whose pattern or parameters it cannot read, a binding on a `milestone` move with a
                    condition or an action other than `run_command` or `create_task`, or a `create_task` on any other hook
                    point, or a `create_task` with no `task_kind` or `size`, or a binding naming a kind the kind list

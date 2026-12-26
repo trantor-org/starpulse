@@ -324,14 +324,15 @@ class RecordsMixin:
         #: The lanes that wait on a task's Start Criteria.
         self._gated_lanes = {lane for lane, facts in waits.items() if "criteria_met" in facts}
 
-    def _reread_watches(self: TaskActor) -> None:
-        """Take the watches a policy write left, and keep every open task to derive on them: none when unchanged.
+    def _reread_watches(self: TaskActor, *, moved: bool = False) -> None:
+        """Take the watches a policy write left, and keep every open task to derive on them: none when unchanged,
+        unless the Board machine `moved` to another version under them.
 
         Every settled digest goes with the old watches, so the next touch of a task derives it."""
         if isinstance(self._watches, Watches):
             self._watches.reread()
         waits = watched(self._watches, self._feed.roles, self._moves)
-        if waits == self._waits:
+        if waits == self._waits and not moved:
             return
         self._adopt(waits)
         self._rewatch.update(self._open.seen)

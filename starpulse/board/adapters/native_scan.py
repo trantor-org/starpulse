@@ -23,7 +23,7 @@ from starpulse.machine_engine.model.state_roles import ATTENTION, StateRoles
 from starpulse.yaml_load import load_yaml
 lazy from starpulse.contracts.adapters import BoardTask
 lazy from starpulse.contracts.operator_ask import pause_reason, pending
-lazy from starpulse.machine_engine.adapters.machine_files import load_machine
+lazy from starpulse.machine_engine.model.compiled import compile_document
 lazy from starpulse.machine_engine.model.snapshot import describe
 
 if TYPE_CHECKING:
@@ -340,16 +340,16 @@ def _listing(folder: Path) -> list[tuple[str, tuple[int, int]]]:
 
 
 def _machine(
-    path: Path, config: BacklogConfig, waits: Mapping[str, Mapping[str, str]]
+    path: Path, config: BacklogConfig, waits: Mapping[str, Mapping[str, str]], document: Mapping[str, Any]
 ) -> tuple[Compiled, dict, list[dict]]:
-    """The Board machine a file declares, compiled and drawn, with the lanes' `waits` the policy DB holds, with its cues, each beside the lane its event reaches;
+    """The Board machine `document` declares, `path` naming it in errors, compiled and drawn, with the lanes' `waits` the policy DB holds, with its cues, each beside the lane its event reaches;
     refused when a cued event reaches no lane or several.
 
     A lane the machine and the statuses disagree on is tolerated: a state no status names is drawn empty, and a status no
     state names is off the board, so its tasks sit in no column and no move reaches it.
     """
 
-    compiled = replace(load_machine(path), waits=waits)
+    compiled = replace(compile_document(dict(document), path), waits=waits)
     drawn = describe(compiled.machine)
     roles = StateRoles.of_machine(compiled)
     ids = [key for status in config.statuses if (key := roles.key_of(status))]
@@ -365,7 +365,8 @@ def project_board(
     root: Path,
     settings: Mapping[str, Any],
     base: Path,
-    statuses: tuple[str, ...] = (),
+    statuses: tuple[str, ...],
+    document: Mapping[str, Any] | None,
 ) -> SimpleNamespace:
     """The parts of the Board of the Markdown project in `root`: its `config`, machines, keys, cues, waits, roles and source.
 
@@ -377,8 +378,10 @@ def project_board(
     require_project(root, config)
     board_file = base / str(settings["machine"]) if "machine" in settings else None
     rows = settings.get("policy_rows")
-    if board_file:
-        compiled, drawn, cues = _machine(board_file, config, Watches(waits_of(rows) if rows is not None else {}))
+    if board_file and document is not None:  # the board reads one whenever `machine` is set
+        compiled, drawn, cues = _machine(
+            board_file, config, Watches(waits_of(rows) if rows is not None else {}), document
+        )
     else:
         compiled, drawn, cues = None, board_machine(config.statuses), []
     roles = (

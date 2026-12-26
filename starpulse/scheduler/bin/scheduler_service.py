@@ -51,8 +51,10 @@ def start_scheduler(
         return delivered(log, agent)
 
     harness = config.session_harness()
-    initial = next(state["id"] for state in feed.machines["board"]["states"] if state.get("initial"))
-    lane = config.scheduler.eligible_lane(initial, feed.roles)
+
+    def eligible() -> str:
+        initial = next(state["id"] for state in feed.machines["board"]["states"] if state.get("initial"))
+        return config.scheduler.eligible_lane(initial, feed.roles)
 
     started: list[Runtime] = []
 
@@ -73,7 +75,7 @@ def start_scheduler(
         probe,
         start=hand_over,
         merged=merged,
-        lane=lane,
+        lane=eligible(),
         clock=clock,
         transcript=harness.transcript_written,
         end=_aside(harness.end_with(config.bridge.end)),
@@ -86,6 +88,7 @@ def start_scheduler(
     threading.Thread(
         target=runtime.sampler.run_forever, args=(stop, pressure), name="scheduler-sampler", daemon=True
     ).start()
-    if runtime.loop is not None:
-        threading.Thread(target=runtime.loop.run_forever, args=(stop,), name="scheduler-loop", daemon=True).start()
+    if (loop := runtime.loop) is not None:
+        feed.on_swapped(lambda: loop.admit_from(eligible()))
+        threading.Thread(target=loop.run_forever, args=(stop,), name="scheduler-loop", daemon=True).start()
     return runtime
