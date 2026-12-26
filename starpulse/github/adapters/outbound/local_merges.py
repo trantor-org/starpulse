@@ -18,14 +18,23 @@ _ANSWERS = {0: "MERGEABLE", 1: "CONFLICTING"}
 
 
 def _git(clone: str, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603
-        ["git", "-C", clone, *args],  # noqa: S607
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=_GIT_TIMEOUT_S,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-    )
+    argv = ["git", "-C", clone, *args]
+    try:
+        return subprocess.run(  # noqa: S603
+            argv,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=_GIT_TIMEOUT_S,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+    except subprocess.TimeoutExpired as expired:
+        # a hung call is a failed one, so it keeps only its own head's answer back
+        return subprocess.CompletedProcess(argv, 124, "", str(expired))
+
+
+def _has(clone: str, commit: str) -> bool:
+    return not _git(clone, "cat-file", "-e", f"{commit}^{{commit}}").returncode
 
 
 class LocalMerges:
@@ -40,12 +49,16 @@ class LocalMerges:
         if (clone := self._clones.get(repository)) is None:
             return None
         for commit in (tip, *heads):
-            if _git(clone, "cat-file", "-e", f"{commit}^{{commit}}").returncode:
+            if not _has(clone, commit):
                 # one at a time, so a commit that cannot be fetched keeps only its own answer back
                 _git(clone, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-gc", "origin", commit)
         return partial(self._answer, clone, tip)
 
     def _answer(self, clone: str, tip: str, head: str) -> str | None:
+        # `merge-tree` exits 1, its answer for a conflict, for a commit the clone lacks
+        if missing := [commit for commit in (tip, head) if not _has(clone, commit)]:
+            logger.warning("no answer whether %s merges into %s: %s lacks %s", head, tip, clone, ", ".join(missing))
+            return None
         done = _git(clone, "merge-tree", "--write-tree", "--no-messages", tip, head)
         if done.returncode not in _ANSWERS:
             logger.warning("git merge-tree %s %s in %s: %s", tip, head, clone, done.stderr.strip())

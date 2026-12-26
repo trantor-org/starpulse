@@ -69,7 +69,11 @@ def _held(registry: PolicyRegistry | None) -> PolicyRegistry:
 
 
 def _stored(request: PolicyDocument) -> dict[str, Any]:
-    return request.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    stored = request.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    # a null role names no meaning; kept, the board's merge of every policy's roles would let it hide another's
+    if roles := stored.get("roles"):
+        stored["roles"] = {meaning: key for meaning, key in roles.items() if key is not None}
+    return stored
 
 
 def _policy(found: PolicyVersion, registry: PolicyRegistry) -> Policy:
