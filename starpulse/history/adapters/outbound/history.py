@@ -420,9 +420,9 @@ class HistoryStore:
         """A page of what completed tasks spent per model and effort (`completed_spend.completed_spend`)."""
         return completed_spend(self.engine, groups, after, limit)
 
-    def finished_spend(self, groups: Sequence[Sequence[Term]]) -> list[dict]:
+    def finished_spend(self, groups: Sequence[Sequence[Term]], keys: Collection[str] | None = None) -> list[dict]:
         """The completed tasks that hold spend (`completed_spend.finished_spend`)."""
-        return finished_spend(self.engine, groups)
+        return finished_spend(self.engine, groups, keys)
 
     def phase_time(
         self,

@@ -2,7 +2,7 @@
 spend."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -34,13 +34,17 @@ _SPEND = (
     f"steps, quote(wte), first_on, sessions) ORDER BY {_ORDER}) "
     f"FROM (SELECT * FROM held WHERE {{following}} ORDER BY {_ORDER} LIMIT :limit)"
 )
-#: One JSON array of the completed tasks `{where}` keeps that hold any spend, oldest completion first.
+#: One JSON array of the completed tasks `{where}` keeps among `{among}`, oldest completion first.
 _FINISHED = (
     "SELECT json_group_array(json_array(completed_on, id, key, title, kind, size) ORDER BY completed_on, id) "
-    "FROM tasks AS task WHERE completed_on IS NOT NULL AND {where} "
-    f"AND task.id IN (SELECT event.task_id FROM {task_spend.name} AS spent "
+    "FROM tasks AS task WHERE completed_on IS NOT NULL AND {where} AND {among}"
+)
+#: The tasks that hold any spend.
+_HOLDING = (
+    f"task.id IN (SELECT event.task_id FROM {task_spend.name} AS spent "
     f"CROSS JOIN {machine_events.name} AS event ON event.id = spent.machine_event_id)"
 )
+_NAMED = "task.key IN (SELECT value FROM json_each(:keys))"
 
 
 def completed_spend(
@@ -88,12 +92,18 @@ def _completed_clause(groups: Sequence[Sequence[Term]], params: dict[str, Any]) 
     return " AND ".join(where) or "1"
 
 
-def finished_spend(engine: Engine, groups: Sequence[Sequence[Term]]) -> list[dict[str, Any]]:
-    """The completed tasks that hold spend and whose completion time meets `groups`, oldest completion first."""
+def finished_spend(
+    engine: Engine, groups: Sequence[Sequence[Term]], keys: Collection[str] | None = None
+) -> list[dict[str, Any]]:
+    """The completed tasks that hold spend and whose completion time meets `groups`, oldest completion first. With `keys`,
+    tasks the caller knows to hold spend, only those of them are read, and no spend."""
     params: dict[str, Any] = {}
     where = _completed_clause(groups, params)
+    if keys is not None:
+        params["keys"] = json.dumps(list(keys))
+    statement = _FINISHED.format(where=where, among=_HOLDING if keys is None else _NAMED)
     with connected(engine) as db:
-        held = db.exec_driver_sql(_FINISHED.format(where=where), params).scalar_one()
+        held = db.exec_driver_sql(statement, params).scalar_one()
     return [
         {"completedOn": from_stored(on), "taskId": task, "key": key, "title": title, "kind": kind, "size": size}
         for on, task, key, title, kind, size in json.loads(held)

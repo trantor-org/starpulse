@@ -131,25 +131,11 @@ class SliceMetrics:
         weight = self._weigh(task, at - _STORE_PRECISION_S)  # spend of stays entered before the settle's
         if weight is None or weight.overcounted:
             return
-        profile, kind, size = cell
+        size = cell[2]
         if (ratio := weight.norm_ratio) is not None:
             self._norm.labels(*cell).observe(ratio)
-            slice_outliers.keep(
-                self._state,
-                task,
-                {
-                    "at": at,
-                    "title": str(facts.get("title") or ""),
-                    "kind": kind,
-                    "size": size,
-                    "profile": profile,
-                    "ratio": ratio,
-                    "wte": weight.wte,
-                    "steps": weight.steps,
-                    "steps_ratio": weight.steps_ratio,
-                    "wps_ratio": weight.wte_per_step_ratio,
-                },
-            )
+            record = slice_outliers.record(at, str(facts.get("title") or ""), cell, weight)
+            slice_outliers.keep(self._state, task, record)
             slice_outliers.forget_before(self._state, at - slice_outliers.WINDOW_S)
         if goal := self._goals.get(int(size) if size.isdigit() else 0):
             self._goal.labels(size).observe(weight.wte / goal)

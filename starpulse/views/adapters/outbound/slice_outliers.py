@@ -2,10 +2,11 @@
 
 A counted gauge stays until its process is replaced, so a task that left the per-task window would stay. Each
 settled task with a norm is kept instead as one entry of the `state` bucket's `OUTLIERS` map when it settles, and
-forgotten once a later settle is `WINDOW_S` past it. A scrape serves the entries at or above the `[analytics]`
-`outlier_ratio` that settled within `WINDOW_S`, as the gauges `starpulse_slice_task_norm_ratio`, `_steps_ratio` (its steps
-over its cell's median), `_wte_per_step_ratio`, `_wte` and `_steps`, labelled `task`, `title`, `kind`, `size` and
-`profile`. `starpulse_size_goal_wte{size}` is each `[analytics] size_goal_wte`.
+forgotten once a later settle is `WINDOW_S` past it. `GET /api/v1/taskSpend` reads the same map. A scrape serves the
+entries at or above the `[analytics]` `outlier_ratio` that settled within `WINDOW_S`, as the gauges
+`starpulse_slice_task_norm_ratio`, `_steps_ratio` (its steps over its cell's median), `_wte_per_step_ratio`, `_wte` and
+`_steps`, labelled `task`, `title`, `kind`, `size` and `profile`. `starpulse_size_goal_wte{size}` is each
+`[analytics] size_goal_wte`.
 """
 
 import logging
@@ -18,8 +19,9 @@ from prometheus_client.registry import Collector
 
 from starpulse.event_log import kept
 from starpulse.event_log.bucket import Bucket
+from starpulse.history.model.spend import Weight
 
-__all__ = ["OUTLIERS", "WINDOW_S", "exposition", "forget_before", "keep"]
+__all__ = ["OUTLIERS", "WINDOW_S", "exposition", "forget_before", "keep", "record"]
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +41,23 @@ _SERIES = {
     "wte": ("starpulse_slice_task_wte", "Weighted tokens a settled task spent"),
     "steps": ("starpulse_slice_task_steps", "Agent steps a settled task spent"),
 }
+
+
+def record(at: float, title: str, cell: tuple[str, str, str], weight: Weight) -> dict[str, Any]:
+    """The entry of a task that settled `at` with `weight`, `cell` its (profile, kind, size)."""
+    profile, kind, size = cell
+    return {
+        "at": at,
+        "title": title,
+        "kind": kind,
+        "size": size,
+        "profile": profile,
+        "ratio": weight.norm_ratio,
+        "wte": weight.wte,
+        "steps": weight.steps,
+        "steps_ratio": weight.steps_ratio,
+        "wps_ratio": weight.wte_per_step_ratio,
+    }
 
 
 def keep(state: Bucket, task: str, record: Mapping[str, Any]) -> None:
