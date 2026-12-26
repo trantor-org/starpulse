@@ -440,6 +440,10 @@ class ReadModel:
         """The ids of the Tasks in a done lane, archived or not, filed under `source`, in id order."""
         return self._ids(queries.done_with_source(source, done))
 
+    def filed_under(self, source_prefix: str, ids: Collection[str]) -> set[str]:
+        """The ids among `ids` of Tasks filed under a source opening with `source_prefix`."""
+        return set(self._ids(queries.filed_under(source_prefix, ids)))
+
     def closed_referrers(
         self, source_prefix: str, refs: Collection[str], done: str
     ) -> list[tuple[list[str], list[str]]]:
@@ -493,6 +497,13 @@ class ReadModel:
         with self._reading() as db:
             params = {"state": state, "machine": TASK_MACHINE} | ({} if only is None else {"only": only})
             return [row[0] for row in db.exec_driver_sql(hot_sql.ready(only is not None), params)]
+
+    def ready_among(self, ids: Collection[str]) -> set[str]:
+        """The ids among `ids` of open Tasks whose dependencies have all ended, in one read however many."""
+        if not ids:
+            return set()
+        with self._reading() as db:
+            return set(db.exec_driver_sql(*hot_sql.ready_among(ids)).scalars())
 
     def since(self, seq: int, limit: int = 1000) -> list[dict[str, Any]]:
         """Summaries of the Tasks changed after `seq`, archived ones included, in the order they changed."""

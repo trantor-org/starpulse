@@ -1,6 +1,6 @@
 """The pull requests behind a task: their reads, links and merges, and the work and awaits they answer."""
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import BOARD, HOLDER_RESUME, _run_left, logger
@@ -79,12 +79,12 @@ class PullReadsMixin:
                 logger.exception("task actor: cannot derive the tasks of a merge webhook")
 
     def _derive_main_readers(self: TaskActor) -> None:
-        """Re-derive every open task whose checks read main's health (`_reads_main`), on the caller's thread. A failure is
-        logged, never raised to the consumer. Which tasks those are is read before the lock, a record per task and
-        dependency, so no merge webhook waits on it; a task indexed meanwhile derives on the new health by itself."""
+        """Re-derive every open task whose checks read main's health (`_main_readers`), on the caller's thread. A failure
+        is logged, never raised to the consumer. Which tasks those are is read before the lock, so no merge webhook waits
+        on it; a task indexed meanwhile derives on the new health by itself."""
         observed = self._clock()
         try:
-            readers = [name for name, view in tuple(self._open.seen.items()) if self._reads_main(name, view[1])]
+            readers = self._main_readers()
             with self._pressing(), self._lock:
                 names = [name for name in readers if name in self._open.seen]
                 self._unsettle(names)  # main's health is no fact a digest holds
@@ -92,9 +92,15 @@ class PullReadsMixin:
         except Exception:
             logger.exception("task actor: cannot derive the tasks that read main's health")
 
-    def _reads_main(self: TaskActor, name: str, dependencies: Iterable[str]) -> bool:
-        """Whether the task owns a failure or waits on a task that does: the two checks that read main's health."""
-        return self._owns_failure(name) or any(map(self._owns_failure, dependencies))
+    def _main_readers(self: TaskActor) -> list[str]:
+        """The open tasks that own a failure or wait on a task that does: the two checks that read main's health, the
+        owners read together."""
+        if not (self._owner_source and self.reads.watches_main):
+            return []
+        seen = dict(self._open.seen)  # a copy: the lock is not held here
+        named = {*seen, *(each for view in seen.values() for each in view[1])}
+        owners = self._feed.filed_under(self._owner_source, named)
+        return [name for name, view in seen.items() if name in owners or not owners.isdisjoint(view[1])]
 
     def _pulls_unread(self: TaskActor) -> bool:
         return any(self._open.pull_states.get(url) != self._pull_state(url) for url in tuple(self._open.by_pr))
