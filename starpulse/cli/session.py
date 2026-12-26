@@ -1,5 +1,5 @@
 """`starpulse session report|collect`: what a session says of itself and the messages waiting for it, and `starpulse
-session-hook`, the turn-end hook StarPulse ships for Claude Code.
+session-hook`, the hook StarPulse ships for Claude Code.
 
     starpulse session report settled --session <id>
     starpulse session collect --session <id>
@@ -9,7 +9,10 @@ job the session started still runs, else `settled`. Register it with a timeout o
 
     {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "starpulse session-hook", "timeout": 45}]}]}}
 
-It always exits 0, as a hook that fails would hold the session's turn open, and names a report it could not make on stderr.
+The built-in starter puts `session-hook "<line>"` on a launch's own `SessionStart` hook: it posts the line to the
+session's inbox and reports `opened`.
+
+It always exits 0, as a hook that fails would hold the session's turn open, and names what it could not do on stderr.
 """
 
 import argparse
@@ -24,6 +27,7 @@ from typing import Any
 from urllib.parse import quote
 
 from starpulse.cli import agent_wire
+lazy from starpulse.bridge import inbox
 lazy from starpulse.cli import agent_cli
 lazy from starpulse.cli.agent_tasks import record_call
 
@@ -67,22 +71,34 @@ def collect(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, A
 
 
 def hook(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
-    """Report the turn end the hook's input names, again until StarPulse answers or `_RESEND_FOR_S` passed."""
+    """Report what the hook's input names, again until StarPulse answers or `_RESEND_FOR_S` passed: a turn's end, or,
+    for a session the built-in starter launched with its line as `argv`, that it opened, once handed that line."""
     try:
         payload = json.loads(sys.stdin.read() or "{}")
     except ValueError:
         return 0
-    if not isinstance(payload, dict) or payload.get("hook_event_name") != "Stop" or not payload.get("session_id"):
+    if not isinstance(payload, dict) or not payload.get("session_id"):
         return 0
-    jobs = payload.get("background_tasks") or ()
-    event = "active" if any(isinstance(job, dict) and job.get("status") == "running" for job in jobs) else "settled"
-    session, at = str(payload["session_id"]), datetime.now(UTC)
+    session = str(payload["session_id"])
+    match payload.get("hook_event_name"):
+        case "Stop":
+            jobs = payload.get("background_tasks") or ()
+            running = any(isinstance(job, dict) and job.get("status") == "running" for job in jobs)
+            event = "active" if running else "settled"
+        case "SessionStart" if argv and payload.get("source") == "startup":
+            event = "opened"
+            if not inbox.post_own(environ, argv[0]):
+                print(f"session {session} was not handed its line: {argv[0]}", file=sys.stderr)
+        case _:
+            return 0
+    at = datetime.now(UTC)
     say = ["session", "report", event, "--session", session, "--at", at.isoformat()]
     give_up = time.monotonic() + _RESEND_FOR_S
     while (answer := agent_cli.execute(say, environ))[0]:
         status, document = answer
         if status != 3 or time.monotonic() >= give_up:  # only an unavailable server may take it later
-            print(f"session {session} at {at.timestamp()} settle lost: {document['error']}", file=sys.stderr)
+            lost = "open" if event == "opened" else "settle"
+            print(f"session {session} at {at.timestamp()} {lost} lost: {document['error']}", file=sys.stderr)
             break
         # adr-exempt: retry
         time.sleep(1)

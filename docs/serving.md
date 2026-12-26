@@ -1235,14 +1235,24 @@ A session starts through `session_start_url` when the config sets it; the loop's
 unlike one an operator opened (an operator's start has no `by`, and the page's `POST /api/v1/tasks/{id}:start` body names `harness` with
 `mode` defaulting to `interactive`). With none, the built-in starter opens the harness's launch command in the terminal the
 `terminal` key names, apart from the harness. `tmux` (the default) runs
-`tmux new-session -d -s starpulse-<task> -c <config directory> claude --session-id <uuid> --name <task> "Start <task>"` and
+`tmux new-session -d -s starpulse-<task> -c <folder> claude --session-id <uuid> --name <task> --settings <hook>` and
 needs `tmux` and `claude` on `PATH`, so a board with no `[scheduler]` table and no `session_start_url` starts a task out of the
 box. `herdr` runs the same launch command in a herdr-core terminal through `hc`, which it needs on `PATH`, under the
 session's name in lower case; a server `hc` cannot reach fails the start. `plain` is a terminal a person sits at, so it
 gives no automatic starts: every start and resume the server asks of
 the built-in starter is refused, naming the key, while a `[bridge]` command still runs. A shell in the pane sets `STARPULSE_LAUNCH` to the new session id and appends `starpulse.session=<id>` to any
 `OTEL_RESOURCE_ATTRIBUTES` the pane inherits. The task is held by that new session id, and its spend bills there; for Cursor the id is the chat
-`cursor-agent create-chat` makes, which the launch then resumes. The built-in starter starts only the configured
+`cursor-agent create-chat` makes, which the launch then resumes. The session is handed one line, `Start <task>`: Claude
+Code's through its inbox, posted by the `SessionStart` hook in `--settings` (`starpulse session-hook "Start <task>"`),
+which then reports `opened`; Cursor's on the launch command, its opening recorded by the starter.
+
+A built-in launch records facts a policy rule binds to with a `transition` hook: the `launch` machine's `START_ASKED`,
+`ROOM_FOUND` and, where `[workspace]` sets a kind, `WORKSPACE_READY` or `WORKSPACE_FAILED`, then the `harness`
+machine's `SESSION_STARTED`. The workspace is made before the launch and the session opens in its folder, else in the
+config directory; a failed one records its reason and launches nothing. A start the config cannot make records no
+fact, and one through `session_start_url` records none of the `launch` ones.
+
+The built-in starter starts only the configured
 `harness`: with another one selected it refuses the start, naming `session_start_url`, and ignores `mode`. A board whose
 sessions need more than a terminal adapter gives (an environment or a resource limit of their own) sets
 `session_start_url` to a service that starts them. `start_sessions = false` turns off both, and the

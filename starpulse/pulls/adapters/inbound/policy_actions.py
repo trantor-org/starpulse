@@ -11,7 +11,6 @@ taken. Every write is made as the task actor.
 import json
 import logging
 import re
-import subprocess
 import threading
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
@@ -42,7 +41,13 @@ from starpulse.pulls.model.hooks import BOARD, edges_of, matches, task_hooks, tr
 from starpulse.pulls.model.verdict import card
 from starpulse.pulls.ports.forge import Forge, ForgeState
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
-from starpulse.sessions.workspace import NO_WORKSPACE, Workspaces, WorkspaceSettings
+from starpulse.sessions.workspace import (
+    NO_WORKSPACE,
+    REASON_CAP,
+    Workspaces,
+    WorkspaceSettings,
+    command_run,
+)
 
 __all__ = ["ACTIONS_METRIC", "MAX_CHAIN", "SKIPPED_METRIC", "Moment", "PolicyActions"]
 
@@ -58,10 +63,6 @@ Moment = tuple[dict[str, Any], list[dict[str, Any]], tuple[str, int] | None]
 
 #: The actions that write the board, whose failure naming a locked database is the store's: held up, not failed.
 _BOARD_WRITES = ("set_task_field", "add_criterion", "create_task")
-#: How long a binding's command may run.
-_COMMAND_S = 60.0
-#: How much of a failed command's output a logged reason keeps.
-_REASON_CAP = 2000
 
 
 class _Running(NamedTuple):
@@ -138,7 +139,7 @@ class PolicyActions:
         self._read_model = ReadModel(log.engine)
         self._pulls = pulls if pulls is not None else PullStore(log.engine)
         self._state = state
-        self._cwd = cwd
+        self._ran = command_run(cwd)
         self._forge = forge
         self._sessions = sessions
         self._create = create
@@ -311,7 +312,7 @@ class PolicyActions:
         self._end(self._runs.waiting_but(resent), "cut off by a restart")
 
     def _end(self, runs: Sequence[str], failed: str | None, note: str | None = None) -> None:
-        for run in self._runs.close(runs, None if failed is None else failed[:_REASON_CAP], note):
+        for run in self._runs.close(runs, None if failed is None else failed[:REASON_CAP], note):
             if failed is not None:
                 logger.warning("policy %s binding %s: %s failed: %s", run["policy"], run["rule"], run["kind"], failed)
             self._counted.labels(run["policy"], run["rule"], run["kind"], "ok" if failed is None else "failed").inc()
@@ -471,7 +472,7 @@ class PolicyActions:
                         self._forge.merge_pull_request(repo, number, record["verdict"]["head"])
             except OSError as exc:
                 failed.append(f"{repo}#{number}: {exc}")
-        return "; ".join(failed)[:_REASON_CAP] or None
+        return "; ".join(failed)[:REASON_CAP] or None
 
     def _session(
         self, action: Mapping[str, Any], task: Mapping[str, Any], starts: Callable[[str, str, str], None]
@@ -501,7 +502,7 @@ class PolicyActions:
                     else:
                         starts(name, verb, holder)
         except SessionRefused as exc:
-            return str(exc)[:_REASON_CAP]
+            return str(exc)[:REASON_CAP]
         return None
 
     def _workspace(self, kind: str, task: Mapping[str, Any]) -> str | None:
@@ -513,18 +514,6 @@ class PolicyActions:
 
     def _command(self, command: Sequence[str], task: str) -> str | None:
         return self._ran([part.replace("{id}", task) for part in command])[0]
-
-    def _ran(self, argv: Sequence[str]) -> tuple[str | None, str]:
-        """Run `argv` with no shell: why it failed, or None, and what it printed."""
-        try:
-            done = subprocess.run(
-                argv, cwd=self._cwd, capture_output=True, text=True, errors="replace", timeout=_COMMAND_S, check=False
-            )
-        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:  # ValueError: a NUL in an argument
-            return str(exc)[:_REASON_CAP], ""
-        if done.returncode == 0:
-            return None, done.stdout
-        return f"exit {done.returncode}: {(done.stderr.strip() or done.stdout.strip())[-_REASON_CAP:]}", done.stdout
 
     def _edit(self, task: str, changes: Mapping[str, Any]) -> str | None:
         if self._editor is None:

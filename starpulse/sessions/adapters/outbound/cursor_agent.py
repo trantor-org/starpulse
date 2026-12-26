@@ -27,6 +27,7 @@ class CursorAgentSessions:
     #: No `watch` or `freeze`: it keeps no process registry to find a session's process by. It pushes by resuming the
     #: session, and stops by the `[bridge]` command.
     abilities: tuple[Ability, ...] = ("launch", "stop", "push")
+    reports_open = False  # no hook rides its launch command
 
     def __init__(self, environ: Mapping[str, str] | None = None, transcripts: str | None = None) -> None:
         self.transcripts = Path(transcripts or cursor_sessions.DEFAULT_TRANSCRIPTS).expanduser()

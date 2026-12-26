@@ -256,10 +256,11 @@ def _scheduler_start(config: Config, harness: SessionHarness, base: Path, log: E
         config.harnesses,
         terminal,
         config.accounts,
-        log.engine,
         _woken(config),
         _held(config),
         FullAccountsSetting(log).get,
+        log,
+        config.workspace,
     )
 
 
@@ -295,10 +296,11 @@ def _resumer(
         config.harnesses,
         terminal=_TERMINALS[config.terminal](),
         accounts=config.accounts,
-        engine=log.engine,
         woken=_woken(config),
         held=_held(config),
         allow_full=FullAccountsSetting(log).get,
+        log=log,
+        workspace=config.workspace,
     )
     if not config.start_sessions:
         start = _no_session
