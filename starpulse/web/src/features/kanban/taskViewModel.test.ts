@@ -226,7 +226,7 @@ describe("a task's Detail the server never answers", () => {
 
     await vi.advanceTimersByTimeAsync(DETAIL_TIMEOUT_MS);
 
-    expect(await reads).toEqual([null, null]);
+    expect(await reads).toEqual([undefined, undefined]);
   });
 });
 

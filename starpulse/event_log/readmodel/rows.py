@@ -286,7 +286,8 @@ def load_any_case(db: Connection, task_id: str) -> Row | None:
 
 
 def load_at(db: Connection, task_id: str, *, with_comments: bool = True) -> tuple[Row | None, int]:
-    """The Task's row and the position of the last Event folded into it, or (None, 0) when it has no row.
+    """The Task's row and its `seq` (the last Event folded into it, or a later restate of its pull requests), or
+    (None, 0) when it has no row.
 
     Without `with_comments` the row lists no comments, so a fold onto it lists only the ones it adds, which `save_all`
     numbers after those stored: a write's read, which never reads a long comment list to add one."""

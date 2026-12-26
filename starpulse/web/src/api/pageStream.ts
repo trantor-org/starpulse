@@ -110,6 +110,7 @@ export type GqlTask = Pick<
       source: string | null;
       task: { key: string } | null;
       criterion: number | null;
+      done?: boolean;
     }[];
     prs: GqlPull[];
     previousLane?: string | null;
@@ -163,7 +164,13 @@ const pullOf = (p: GqlPull): Pull => ({
 });
 
 /** One dependency as a read answers it. */
-type Waited = { kind: string; source?: string | null; task?: { key: string } | null; criterion?: number | null };
+type Waited = {
+  kind: string;
+  source?: string | null;
+  task?: { key: string } | null;
+  criterion?: number | null;
+  done?: boolean;
+};
 
 /** A dependency as the card holds it: the key waited on, `#N` naming the criterion when it waits on one. */
 export const dependencyOf = ({ task, criterion }: Waited) =>
@@ -172,10 +179,10 @@ export const dependencyOf = ({ task, criterion }: Waited) =>
 /** The key of the task a dependency waits on, its criterion left off. */
 export const waitedKey = (dependency: string) => dependency.split("#")[0];
 
-/** The dependencies an incident's park made, none as undefined so a card without one holds nothing for it. */
+/** The dependencies an incident's unfinished park made, none as undefined so a card without one holds nothing for it. */
 export const parksOf = (dependencies: Waited[]) => {
   const parks = dependencies
-    .filter((d) => d.kind === "INCIDENT")
+    .filter((d) => d.kind === "INCIDENT" && !d.done)
     .map((d) => ({ id: dependencyOf(d), source: d.source ?? "" }));
   return parks.length ? parks : undefined;
 };

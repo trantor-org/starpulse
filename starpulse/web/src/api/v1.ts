@@ -123,8 +123,9 @@ export const settledOfV1 = (
 });
 
 /** One dependency as the page holds it:the task waited on by key, with the title and lane v1 carries beside it. */
-export const dependencyOfV1 = ({ kind, source, criterion, taskKey, taskTitle, taskState }: DependencyV1) => ({
+export const dependencyOfV1 = ({ kind, source, criterion, taskKey, taskTitle, taskState, done }: DependencyV1) => ({
   kind,
+  ...(done && { done }),
   source: source ?? null,
   criterion: criterion ?? null,
   task: taskKey ? { key: taskKey } : null,

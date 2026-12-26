@@ -92,13 +92,16 @@ pub fn save(transaction: &Transaction, pulls: &[Pull]) -> Result<Value, Stop> {
     Ok(Value::Array(keys))
 }
 
-/// Set the pull requests each task's row holds (`prs`, by task key).
+/// Set the pull requests each task's row holds (`prs`, by task key), moving each row to the next `seq`, which the
+/// followers of the rows publish it from.
 ///
 /// # Errors
 ///
 /// Fails when the store refuses a row.
 pub fn store_cards(transaction: &Transaction, prs: &Map<String, Value>) -> Result<(), Stop> {
-    let mut update = transaction.prepare_cached("UPDATE tasks SET prs = ?1 WHERE key = ?2")?;
+    let mut update = transaction.prepare_cached(
+        "UPDATE tasks SET prs = ?1, seq = (SELECT max(seq) FROM tasks) + 1 WHERE key = ?2",
+    )?;
     for (task, found) in prs {
         update.execute(params![to_text(found), task])?;
     }

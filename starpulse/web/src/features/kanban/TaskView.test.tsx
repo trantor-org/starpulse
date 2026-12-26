@@ -392,6 +392,7 @@ describe("the task view's right rail", () => {
       vi.stubGlobal(
         "fetch",
         vi.fn(async () => {
+          if (answer instanceof Error) throw answer;
           const named = answer && { key: "TASK-404", labels: [], state: (answer as { status: string }).status };
           const body = { nextPageToken: "", tasks: named ? [{ ...answer, ...named }] : [] };
           return Response.json(body, { status: answer === FAILED ? 500 : 200 });
@@ -428,10 +429,14 @@ describe("the task view's right rail", () => {
       expect(open).not.toHaveBeenCalled();
     });
 
-    it("is not on the board when the read of it fails", async () => {
-      const { className, text } = await mounted(FAILED);
+    it.each([
+      ["an error answer", FAILED],
+      ["a rejected request", new TypeError("network")],
+    ])("could not be read, never not on the board, when its lookup gets %s", async (_name, answer) => {
+      const { className, text } = await mounted(answer);
       expect(className).toBe("dep off");
-      expect(text).toContain("not on the board");
+      expect(text).toContain("could not be read");
+      expect(text).not.toContain("not on the board");
     });
 
     it("draws an archived task's title with an Archived label, and opens nothing", async () => {

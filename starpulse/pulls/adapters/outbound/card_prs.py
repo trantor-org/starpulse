@@ -30,10 +30,8 @@ def restater(
     pulls: PullStore,
     cited: Callable[[str], list[str]],
     delivered: Callable[[str], list[str]],
-    moved: Callable[[str], None] = lambda _: None,
 ) -> Callable[[Iterable[str]], None]:
-    """The call that sets, from the store as it stands, the pull requests of each given task whose row holds others,
-    then calls `moved` with each of those."""
+    """The call that sets, from the store as it stands, the pull requests of each given task whose row holds others."""
 
     def restate(ids: Iterable[str]) -> None:
         wanted = list(dict.fromkeys(ids))
@@ -43,8 +41,6 @@ def restater(
             changed = {task: found for task, found in rows.items() if held.get(task, []) != found}
             if changed:
                 model.store_prs(changed)
-                for task in changed:
-                    moved(task)
 
     return restate
 

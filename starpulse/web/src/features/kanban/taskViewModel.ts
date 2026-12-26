@@ -644,21 +644,25 @@ export function recordOf(d: TaskDetail, roles?: CriteriaLanes): TaskRecord {
 /** Milliseconds a Detail read may wait for the server's answer before it is aborted and counts as failed, so the modal shows its Retry rather than staying busy. */
 export const DETAIL_TIMEOUT_MS = 15_000;
 
-/** One read of `url`'s JSON, bounded by `DETAIL_TIMEOUT_MS` over the request and its body, or null when it was not answered ok, failed or was aborted. */
-async function readJson<T>(url: string, fetcher: typeof apiFetch, signal?: AbortSignal): Promise<T | null> {
+/**
+ * One read of `url`'s JSON, bounded by `DETAIL_TIMEOUT_MS` over the request and its body: null when the server answered with no
+ * readable body, undefined when no answer arrived (the request failed, timed out or was aborted).
+ */
+async function readJson<T>(url: string, fetcher: typeof apiFetch, signal?: AbortSignal): Promise<T | null | undefined> {
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(), DETAIL_TIMEOUT_MS);
   try {
     const response = await fetcher(url, { signal: signal ? AbortSignal.any([signal, limit.signal]) : limit.signal });
     return response.ok ? await response.json() : null;
-  } catch {
-    return null;
+  } catch (error) {
+    // a body that is not JSON was still answered
+    return (error as Error).name === "SyntaxError" ? null : undefined;
   } finally {
     clearTimeout(timer);
   }
 }
 
-/** One read of the task `id`'s `route`, or null when the board cannot read it, holds no such task or the request failed or was aborted. */
+/** One read of the task `id`'s `route`: null when the board cannot read it or holds no such task, undefined as `readJson` is. */
 const readTask = <T>(route: string, id: string, fetcher: typeof apiFetch, signal?: AbortSignal) =>
   readJson<T>(one(route, id), fetcher, signal);
 
@@ -696,13 +700,13 @@ let pending: { keys: Set<string>; rows: Promise<Map<string, OffBoard>> } | null 
 async function readOffBoard(keys: Set<string>, fetcher: typeof apiFetch): Promise<Map<string, OffBoard>> {
   const filter = [...keys].map((key) => `id = ${JSON.stringify(key)}`).join(" OR ");
   const ask: Ask = async <T>(url: string) => (await readJson<T>(url, fetcher)) ?? undefined;
-  const read = await listed<TaskSummaryV1>(ask, tasksUrl(KANBAN_READS.tasks, [filter]), "tasks").catch(() => null);
+  const read = await listed<TaskSummaryV1>(ask, tasksUrl(KANBAN_READS.tasks, [filter]), "tasks");
   return new Map(
-    read?.items.map((t) => [t.key, { title: t.title, lane: t.state, owner: t.labels.includes(INCIDENT_LABEL) }]),
+    read.items.map((t) => [t.key, { title: t.title, lane: t.state, owner: t.labels.includes(INCIDENT_LABEL) }]),
   );
 }
 
-/** `key`'s title and lane, or null when the board holds no such task or the read failed; every key asked for in one tick shares one list read. */
+/** `key`'s title and lane, or null when the board holds no such task; rejects when the read failed. Every key asked for in one tick shares one list read. */
 export async function fetchOffBoard(key: string, fetcher: typeof apiFetch = apiFetch): Promise<OffBoard | null> {
   if (!pending) {
     const keys = new Set<string>();
@@ -800,15 +804,16 @@ type WholeV1 = Omit<TaskWhole, "task" | "rows" | "spend"> & {
   spend: SpendPhaseV1[] | null;
 };
 
-/** The task's whole record in one read, or null as `fetchDetail` is. index.html's early read asks the same. */
+/** The task's whole record in one read, null as `fetchDetail` is, or undefined when the record request got no answer. index.html's early read asks the same. */
 export async function fetchWhole(
   id: string,
   fetcher: typeof apiFetch = apiFetch,
   signal?: AbortSignal,
-): Promise<TaskWhole | null> {
+): Promise<TaskWhole | null | undefined> {
   const read = await readTask<WholeV1>(KANBAN_READS.taskRecord, id, fetcher, signal);
-  // a body without its task or rows is no answer
-  if (!read?.task || !read.rows || !(await keyed(read.task.milestoneId, fetcher))) return null;
+  // a body without its task or rows is no record
+  if (!read?.task || !read.rows || !(await keyed(read.task.milestoneId, fetcher)))
+    return read === undefined ? undefined : null;
   return {
     ...read,
     task: detailOfV1(read.task),
@@ -914,7 +919,7 @@ export const READ_AHEAD_MS = 10_000;
 export interface HeldDetail {
   at: number;
   lane?: string;
-  read: Promise<TaskWhole | null>;
+  read: Promise<TaskWhole | null | undefined>;
   got?: TaskWhole | null;
   clicked?: boolean;
 }
@@ -950,7 +955,7 @@ export class DetailCache {
   }
 
   /** The fresh read held for `id`, or a new one: what a view that has no card for the task waits on, so the modal it opens finds that read held. */
-  read(id: string): Promise<TaskWhole | null> {
+  read(id: string): Promise<TaskWhole | null | undefined> {
     this.readAhead(id);
     return this.held.get(id)!.read;
   }
