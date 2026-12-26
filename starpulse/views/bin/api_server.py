@@ -49,7 +49,7 @@ from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.intake import session
 from starpulse.intake.catalog import CATALOG
 from starpulse.intake.configured import Adapters
-from starpulse.pulls.adapters.inbound.delivery import Projected, refresh_on_save
+from starpulse.pulls.adapters.inbound.delivery import refresh_on_save
 from starpulse.pulls.adapters.outbound.card_prs import restater
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.grafana_notice import notice_webhook
@@ -218,11 +218,6 @@ def serve_page(
         lambda task: restater(feed.changes, model, pulls, feed.cited, feed.delivered)([task])
     )  # a link moves the pull requests its row holds
     saved.watch(refresh_on_save(pulls), stop)  # the first change set holds every save the store's load may have missed
-    # `starpulse worker pulls` runs the context, as a child of this process or beside it; this process reads its
-    # projection and asks it
-    pulled = Projected(state, feed)
-    pulled.restore()  # what the bucket holds now is drawn before the first request; the watch keeps it current
-    pulled.follow(stop)
     # the analytics routes read the per-session folds of the signal table; the `signal-folds` context of
     # `starpulse worker contexts` keeps them current, so no fold runs in this process
     signal_folds = SignalFolds(
