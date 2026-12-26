@@ -154,6 +154,8 @@ class TaskFacts(Protocol):
     def heard(self, name: str) -> Sequence[str]: ...
     def session(self, name: str) -> SessionEvent | None: ...
     def holder(self, name: str) -> str: ...
+    def recorded(self, name: str) -> str: ...
+    def refused(self, name: str, session: str) -> None: ...
     def restarting(self, agent: Agent) -> bool: ...
     def holds(self, name: str, session: str) -> bool: ...
     def holder_gone(self, name: str) -> bool: ...
@@ -1135,8 +1137,7 @@ def ended_session(facts: TaskFacts, agent: Agent) -> Held:
     return seen.at, ""
 
 
-def _holding(facts: TaskFacts, name: str, session: str) -> str:
-    holder = facts.holder(name)
+def _holding(facts: TaskFacts, name: str, session: str, holder: str) -> str:
     # an ended holder keeps the task until a session takes it, `session` here
     return "" if holder and holder != session and facts.holder_gone(name) else holder
 
@@ -1148,7 +1149,7 @@ def undispatched(facts: TaskFacts, agent: Agent, session: str, rebind: bool) -> 
         return f"{name}: the dispatch was not acted on: state {state}"
     if state == roles.review and not rebind:
         return f"{name} is in {roles.review}: only a resume is dispatched to it"
-    holder = _holding(facts, name, session)
+    holder = _holding(facts, name, session, facts.holder(name))
     if holder and not facts.holds(name, session):
         return f"{name} is held by {holder}"
     unstarted = facts.memory(name).get("unstarted") == session
@@ -1169,9 +1170,11 @@ def dispatch_of(facts: TaskFacts, agent: Agent) -> Dispatch | None:
         return None
     session, state = seen.session, agent["state"]
     if why := undispatched(facts, agent, session, seen.rebind):
+        facts.refused(name, session)
         holder = facts.holder(name) or "none"
         return facts.journal(name, f"a dispatch of {session!r} to {name} was not acted on (holder {holder}): {why}")
-    holder = _holding(facts, name, session)
+    # the actor's own record, not the session row: a dispatch's row is live before the actor writes the holder
+    holder = _holding(facts, name, session, facts.recorded(name))
     rebound = seen.rebind and state in (roles.attention, roles.review)  # its session runs on under a new id
     answered = False
     if state == roles.attention and not rebound:

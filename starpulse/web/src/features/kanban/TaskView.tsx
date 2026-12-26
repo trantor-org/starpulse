@@ -24,6 +24,7 @@ import { Inline, Md, RepoBase } from "./Markdown";
 import { sessionNickname } from "./nickname";
 import { asOperator, warnsOf } from "./move";
 import { SpendRail, plural } from "./spend";
+import { useKinds } from "./kinds";
 import type { Incident, Pull, Roles } from "../../api";
 import { waitedKey } from "../../api/pageStream";
 import {
@@ -916,11 +917,17 @@ const fromSnapshot = (task: KanbanTask): TaskRecord => ({
 const CHECKLIST_FIELDS = ["acceptanceCriteria", "definitionOfDone"] as const;
 const unnumbered = (r: TaskRecord) => CHECKLIST_FIELDS.some((field) => r[field].some((item) => !item.n));
 
-/** A read of the task that failed, with the button that reads it again. */
-export function UnreadNote({ retry }: { retry: () => void }) {
+/** A read that failed (the task's record unless `what` names another), with the button that reads it again. */
+export function UnreadNote({
+  retry,
+  what = "The full record could not be read.",
+}: {
+  retry: () => void;
+  what?: string;
+}) {
   return (
     <div className="editrefusal" role="alert">
-      <b>The full record could not be read.</b>{" "}
+      <b>{what}</b>{" "}
       <button className="hidebtn" onClick={retry}>
         Retry
       </button>
@@ -937,6 +944,7 @@ export function TaskView(p: TaskViewProps) {
   const [base, setBase] = useState<TaskRecord>(opened);
   const [draft, setDraft] = useState<TaskRecord>(opened);
   const [preview, setPreview] = useState(false);
+  const { kinds } = useKinds(editing === "details");
   const [evidence, setEvidence] = useState<Record<number, string>>({});
   const [tried, setTried] = useState<Set<number>>(new Set());
   const [invalid, setInvalid] = useState<Set<TaskField>>(new Set());
@@ -1532,7 +1540,7 @@ export function TaskView(p: TaskViewProps) {
           const areas = live
             ? [...new Set([...p.tasks.map((t) => detailFields(t.labels).area), area])].filter(Boolean).sort()
             : [];
-          const pick = (name: "kind" | "size" | "model" | "effort") => (
+          const pick = (name: "size" | "model" | "effort") => (
             <Select
               {...fp(name, "details")}
               label={name[0].toUpperCase() + name.slice(1)}
@@ -1545,7 +1553,20 @@ export function TaskView(p: TaskViewProps) {
           return (
             <table className="props">
               <tbody>
-                {row("kind", live ? pick("kind") : draft.kind || "—")}
+                {row(
+                  "kind",
+                  live ? (
+                    <Select
+                      {...fp("kind", "details")}
+                      label="Kind"
+                      value={draft.kind ?? ""}
+                      options={[["", "—"], ...kinds]}
+                      onChange={(value) => change("kind", value || null)}
+                    />
+                  ) : (
+                    draft.kind || "—"
+                  ),
+                )}
                 {row("size", live ? pick("size") : draft.size ? <span className="sz">{draft.size}</span> : "—")}
                 {row(
                   "area",

@@ -65,7 +65,7 @@ from starpulse.contracts.api.dto.results import (
     Restored,
     Retired,
 )
-from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.classification import SHAPE
 from starpulse.contracts.task_events import FrozenRequest
 from starpulse.contracts.tool_arguments import note_text
 from starpulse.contracts.writer import writer
@@ -667,7 +667,7 @@ def _create_details(request: CreateSpec) -> dict[str, Any]:
     """The filled details of a create, as the board's writer takes them."""
     fields = {field: getattr(request, field) for field in (*CREATE_TEXT, *CREATE_LISTS)}
     details = {field: value for field, value in fields.items() if value}
-    details |= {field: getattr(request, field) for field in ALLOWED if getattr(request, field) is not None}
+    details |= {field: getattr(request, field) for field in SHAPE if getattr(request, field) is not None}
     details["description"] = request.description
     details["startCriteria"] = _stops(request.description)
     if criteria := details.get("acceptanceCriteria"):

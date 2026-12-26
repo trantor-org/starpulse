@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringConstraints, with_config
 
-from starpulse.contracts.classification import Effort, Kind, Model, Size
+from starpulse.contracts.classification import Effort, Model, Size
 from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk, StuckMark
 from starpulse.contracts.routing import Level
 from starpulse.contracts.store_values import Proof
@@ -158,7 +158,7 @@ class TaskFields(TypedDict, total=False):
 
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     title: str
-    #: Free text as an Event holds it, since the History keeps what each writer sent: the fold reads it as `TaskType` and `Priority`.
+    #: Free text as an Event holds it, since the History keeps what each writer sent: the fold reads it as a type and a `Priority`.
     type: str
     state: str
     priority: str | None
@@ -174,7 +174,7 @@ class TaskFields(TypedDict, total=False):
     modified_files: list[str]
     assignee: str
     archived: StrictBool
-    kind: Kind | None
+    kind: str | None
     size: Size | None
     model: Model | None
     effort: Effort | None

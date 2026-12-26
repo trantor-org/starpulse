@@ -448,13 +448,15 @@ class BindSession(Write):
 
 
 class MarkSession(Write):
-    """Note that `task`'s live session was nudged at `nudged`, or with None end the `stopped` row of the holder the task
-    released."""
+    """Note that `task`'s live session was nudged at `nudged`, that the task let go of the holder `released`, or that it
+    accepted `taken` as its holder. With none of them, end the `stopped` row of the holder the task let go of."""
 
     name: ClassVar[str] = "mark_session"
     repeatable: ClassVar[bool] = True
     task: str
     nudged: float | None
+    released: str | None = None
+    taken: str | None = None
 
 
 class AddSpend(Write):

@@ -14,6 +14,7 @@ from sqlalchemy import (
     Boolean,
     ColumnElement,
     Select,
+    String,
     and_,
     bindparam,
     case,
@@ -28,10 +29,24 @@ from sqlalchemy import (
 from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, task_waits, tasks, wait_criteria
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.state_rows import END_STATE_IDS
-from starpulse.event_log.tables import milestones, task_links
+from starpulse.event_log.tables import milestones, session_tasks, task_links
 
 #: The Task model's `id` and `uuid` as a row read by name holds them: the table stores them as `key` and `id`.
 ID, UUID = tasks.c.id.label("id"), tasks.c.uuid.label("uuid")
+
+
+def holder_sql(table: str) -> str:
+    """The SQL of the session holding the Task of `table`, a row of the tasks table: its live session row's, empty with
+    none. A stored holder text with no session row of its own stands, as nothing but the text names that holder."""
+    rows = f'FROM "{session_tasks.name}" AS h WHERE h."task_id" = {table}."{tasks.c.uuid.name}"'
+    text = f'{table}."{tasks.c.assignee.name}"'
+    return (
+        f"CASE WHEN {text} <> '' AND NOT EXISTS (SELECT 1 {rows} AND h.\"session\" = {text}) THEN {text} "
+        f"ELSE coalesce((SELECT h.\"session\" {rows} AND h.\"state\" <> 'ended'), '') END"
+    )
+
+
+HOLDER = type_coerce(literal_column(holder_sql(f'"{tasks.name}"')), String).label("assignee")
 
 
 def dependency_keys(task: str) -> str:
@@ -158,7 +173,7 @@ SUMMARY = (
     PREVIOUS_KEY,
     tasks.c.priority,
     MILESTONE,
-    tasks.c.assignee,
+    HOLDER,
     PREVIOUS,
     ARCHIVED,
     tasks.c.archived_on,
@@ -346,7 +361,12 @@ def snapshot(done: str, since: float, only: str | None = None) -> Select[Any]:
 
 def open_values(done: str, column: str) -> Select[Any, Any]:
     """The open Tasks' (`open_task`) ids, each with its `column` and nothing else, in id order."""
-    joined = {"dependencies": DEPENDENCIES, "start_criteria": START_CRITERIA, "milestone": MILESTONE}
+    joined = {
+        "assignee": HOLDER,
+        "dependencies": DEPENDENCIES,
+        "start_criteria": START_CRITERIA,
+        "milestone": MILESTONE,
+    }
     value = joined[column] if column in joined else tasks.c[column]
     return select(tasks.c.id, value).where(open_task(done)).order_by(tasks.c.id)
 

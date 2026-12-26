@@ -103,6 +103,10 @@ impl Board for Reads<'_, '_> {
         found.and_then(|text| self.kept(parsed(&text).map(Some)))
     }
 
+    fn listed(&self, field: &str) -> Vec<String> {
+        self.read("listed", (field,))
+    }
+
     fn trail_of(&self, machine: &str, task: &str) -> Vec<Value> {
         let found: String = self.read("trail_of", (machine, task));
         if found.is_empty() {

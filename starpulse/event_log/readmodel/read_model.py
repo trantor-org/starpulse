@@ -42,7 +42,8 @@ from starpulse.event_log.writer.writes import StoreCardPulls
 _STUB = (
     f"SELECT key AS id, id AS uuid, coalesce((SELECT s.label FROM machine_states AS s WHERE s.id = tasks.state_id), '') AS state, {epoch_sql('updated_on')} AS updated_on, {epoch_sql('archived_on')} AS archived_on, "
     f"{rows.ARCHIVED_SQL} AS archived, "
-    "(SELECT s.key FROM machine_states AS s WHERE s.id = tasks.state_id) AS state_key, assignee, "
+    "(SELECT s.key FROM machine_states AS s WHERE s.id = tasks.state_id) AS state_key, "
+    f"{queries.holder_sql('tasks')} AS holder, "
     f"{queries.dependency_keys('tasks.id')} AS dependencies FROM tasks WHERE key = ? OR id = ?"
 )
 
@@ -219,7 +220,7 @@ class ReadModel:
             return list(found), db.execute(select(func.count()).select_from(comments).where(*held)).scalar_one()
 
     def stub(self, task_id: str) -> Mapping[str, Any] | None:
-        """The id, UUID, archived flag, state, assignee, dependency keys and last change of the Task `task` finds, without
+        """The id, UUID, archived flag, state, holder, dependency keys and last change of the Task `task` finds, without
         the criteria and comments of its whole row."""
         with self._reading() as db:
             found = db.exec_driver_sql(_STUB, (task_id, task_id)).mappings().first()

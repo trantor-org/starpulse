@@ -16,7 +16,7 @@ from pydantic import (
     with_config,
 )
 
-from starpulse.contracts.classification import Effort, Kind, Model, Priority, Size, TaskType
+from starpulse.contracts.classification import Effort, Model, Priority, Size
 from starpulse.contracts.doc_links import PATTERN, doc_link
 from starpulse.contracts.operator_ask import Approval, OperatorAnswer, OperatorAsk
 from starpulse.contracts.routing import Level, cause
@@ -102,7 +102,7 @@ class _Fields(TypedDict, total=False):
     notes: str
     finalSummary: str
     assignee: str
-    kind: Kind | None
+    kind: str | None
     size: Size | None
     model: Model | None
     effort: Effort | None
@@ -135,7 +135,7 @@ class Changes(_Fields, total=False):
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]
     title: Title
     documentation: list[DocLink] | None
-    type: TaskType
+    type: str
     #: A priority, impact, urgency or tier is one of its set, or blank to clear it.
     priority: Priority | Literal[""]
     impact: Level | Literal[""]

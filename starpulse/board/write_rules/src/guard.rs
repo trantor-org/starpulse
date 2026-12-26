@@ -24,7 +24,6 @@ pub struct Config {
     pub(crate) done: Option<String>,
     /// The lane a finished task is settled in.
     pub(crate) final_lane: Option<String>,
-    types: Vec<String>,
     pub(crate) waiting: Option<String>,
     pub(crate) attention: Option<String>,
     ready: String,
@@ -298,6 +297,10 @@ impl Board for Unread<'_> {
         self.board.key_of(name)
     }
 
+    fn listed(&self, field: &str) -> Vec<String> {
+        self.board.listed(field)
+    }
+
     fn archived(&self, _task: &str) -> bool {
         false
     }
@@ -412,32 +415,13 @@ impl Rules {
         if let Some(refusal) = memory_refusal(earlier, frontmatter, actor) {
             return Ok(Verdict::refused(refusal));
         }
-        let held = |front: &Map<String, Value>| {
-            front
-                .get("type")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned()
+        let mut reasons = if config.audit {
+            Vec::new()
+        } else {
+            unlisted(board, earlier, frontmatter)
         };
-        let kind = held(frontmatter);
-        // a write that leaves the type alone is not refused for it
-        let was = earlier
-            .map(|earlier| held(&earlier.front))
-            .unwrap_or_default();
-        let mut reasons = Vec::new();
-        if !config.types.is_empty()
-            && !kind.is_empty()
-            && kind != was
-            && !config.types.contains(&kind)
-        {
-            reasons.push(format!(
-                "type {} is not one of this board's types: {}",
-                quoted(&kind),
-                config.types.join(", ")
-            ));
-            if earlier.is_some() {
-                return Ok(Verdict::refused(reasons.remove(0)));
-            }
+        if earlier.is_some() && !reasons.is_empty() {
+            return Ok(Verdict::refused(reasons.remove(0)));
         }
         let mut warnings = Vec::new();
         if config.audit || actor != TASK_ACTOR {
@@ -635,6 +619,31 @@ impl Rules {
         let verdict = self.verdict(config, board, earlier, &after, &frontmatter, actor)?;
         Ok((verdict, after))
     }
+}
+
+/// Why each kind or type the write sets is none the owner lists. A write that leaves one alone is not refused for it,
+/// and a board with no list takes any.
+fn unlisted(board: &dyn Board, earlier: Option<&Task>, front: &Map<String, Value>) -> Vec<String> {
+    let held = |front: &Map<String, Value>, field: &str| {
+        let value = front.get(field).and_then(Value::as_str);
+        value.unwrap_or_default().to_owned()
+    };
+    let refused = |field: &str| {
+        let set = held(front, field);
+        let was = earlier.map(|earlier| held(&earlier.front, field));
+        if set.is_empty() || was.as_ref() == Some(&set) {
+            return None;
+        }
+        let listed = board.listed(field);
+        (!listed.is_empty() && !listed.contains(&set)).then(|| {
+            format!(
+                "{field} {} is not one of this board's {field}s: {}",
+                quoted(&set),
+                listed.join(", ")
+            )
+        })
+    };
+    ["kind", "type"].into_iter().filter_map(refused).collect()
 }
 
 /// Why the write of an existing task is refused for its memory: only the task actor writes `actorMemory`.

@@ -10,6 +10,8 @@ import {
   refusedField,
   type NewTaskDraft,
 } from "./newTaskModel";
+import { useKinds } from "./kinds";
+import { UnreadNote } from "./TaskView";
 import { FIELD_VALUES, LEVELS, PRIORITIES } from "./taskViewModel";
 
 type Field = Exclude<keyof NewTaskDraft, "acceptanceCriteria">;
@@ -48,6 +50,7 @@ export interface NewTaskFormProps {
 export function NewTaskForm({ draft, busy, refused, lane, milestones, change, cancel, submit }: NewTaskFormProps) {
   const set = (field: Field) => (e: { currentTarget: { value: string } }) =>
     change({ ...draft, [field]: e.currentTarget.value });
+  const { kinds, retry: retryKinds } = useKinds();
   const criteria = draft.acceptanceCriteria.length ? draft.acceptanceCriteria : [""];
   const setCriteria = (items: string[]) => change({ ...draft, acceptanceCriteria: items });
   const bad = refusedField(refused);
@@ -218,12 +221,23 @@ export function NewTaskForm({ draft, busy, refused, lane, milestones, change, ca
                         disabled={busy}
                         onChange={set(field)}
                       >
-                        {["", ...FIELD_VALUES[field]].map((v) => (
-                          <option key={v} value={v}>
-                            {v || "—"}
-                          </option>
-                        ))}
+                        {[["", "—"], ...(field === "kind" ? kinds : FIELD_VALUES[field].map((v) => [v, v]))].map(
+                          ([v, label]) => (
+                            <option key={v} value={v}>
+                              {label}
+                            </option>
+                          ),
+                        )}
                       </select>
+                      {field === "kind" && retryKinds && (
+                        <UnreadNote
+                          what="Could not read the kinds"
+                          retry={() => {
+                            dialog.current?.focus(); // the pressed button goes away, and the form's keys are heard only inside
+                            retryKinds();
+                          }}
+                        />
+                      )}
                     </td>
                   </tr>
                 ))}

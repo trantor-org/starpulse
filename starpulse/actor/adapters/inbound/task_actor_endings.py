@@ -137,6 +137,7 @@ class EndingsMixin:
             if kind != "rebind":
                 self._deadlines.arm(_STARTED + name, self._wall() + self._limits.attach_s)
             if kind != "hold":
+                session_tasks.taken(self._feed.engine, name, session)  # first, so the write's change names it
                 comment = f"{derivation.DISPATCHED_NOTE} {session} holds it."
                 written = self._apply(name, {"assignee": session}, comment, again=again, session=session)
                 if not written.ok:
@@ -145,8 +146,14 @@ class EndingsMixin:
                     )
                     self._memory.keep(name, unpinned=_unpinned_why(written))
                     return not written.transient
-        self._hold(name, session)
+        self._link_holder(name, session)
         return True
+
+    def _link_holder(self: TaskActor, name: str, session: str) -> None:
+        """Link `session`, which `name` accepted, and make its row the live one unless the task records another holder."""
+        self._hold(name, session)
+        if self._feed.recorded_assignee(name) in ("", session):
+            session_tasks.taken(self._feed.engine, name, session)
 
     def _end_lease(
         self: TaskActor, name: str, session: str, *, replaced: bool = False, unanswered: bool = False
@@ -164,7 +171,8 @@ class EndingsMixin:
 
         with self._lock:
             row = self._read(name) or {}
-            holder = str(row.get("assignee") or "")
+            # rows ended by a release whose write failed leave only the record naming the holder
+            holder = str(row.get("assignee") or self._feed.recorded_assignee(name))
             continuation = self._feed.continuation(name)
             if not holds(holder, session, continuation):
                 return
@@ -186,6 +194,8 @@ class EndingsMixin:
                         self._memory.keep(name, ending=session)
                         self._deadlines.arm(_LEASE + name, self._wall() + self._limits.attach_s)
                     return
+            # the row ends first, so the change the write publishes already reads the task as free
+            session_tasks.released(self._feed.engine, name, holder)
             written = self._apply(
                 name,
                 {"assignee": ""},

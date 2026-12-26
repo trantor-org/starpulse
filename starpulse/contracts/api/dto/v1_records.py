@@ -40,7 +40,6 @@ from starpulse.contracts.api.dto.policy_definition import (
 )
 from starpulse.contracts.api.dto.requests import DocDetails, DocEdits, MilestoneCreateRequest, MilestoneEdits, no_null
 from starpulse.contracts.api.dto.v1_tasks import RowFieldsV1, View
-from starpulse.contracts.classification import Kind
 from starpulse.contracts.task_events import StartCriteria
 
 
@@ -137,7 +136,7 @@ class ClosePullRequestsActionV1(ClosePullRequestsAction):
 
 
 class CreateTaskActionV1(CreateTaskAction):
-    task_kind: Kind = Field(alias="taskKind")
+    task_kind: str = Field(alias="taskKind")
     start_criteria: StartCriteria = Field(default_factory=list, alias="startCriteria")
 
 

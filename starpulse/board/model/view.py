@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
-from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.classification import SHAPE
 from starpulse.machine_engine.model.phase import linked_phases, phase_of, waits
 lazy from starpulse.contracts.adapters import Move
 
@@ -151,7 +151,7 @@ def task_view(task: dict[str, Any], snapshot: dict[str, Any], done: set[str] | N
         "impact": task.get("impact", ""),
         "urgency": task.get("urgency", ""),
         "labels": task["labels"],
-        **{field: task.get(field) for field in ALLOWED},
+        **{field: task.get(field) for field in SHAPE},
         "dependencies": dependencies,
         "waiting_on": [dependency for dependency in dependencies if dependency not in done],
         "criteria": task.get("criteria", []),

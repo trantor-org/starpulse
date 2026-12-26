@@ -17,7 +17,7 @@ from starpulse.contracts.api._base import RequestId, _Request
 from starpulse.contracts.api.dto import legacy_ask, legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.task_fields import DocLink, TaskChanges, TaskEditsV1, Title, check_proof
-from starpulse.contracts.classification import Effort, Kind, Model, Priority, Size, TaskType, refuse_shape
+from starpulse.contracts.classification import Effort, Model, Priority, Size, refuse_shape
 from starpulse.contracts.doc_types import TYPES
 from starpulse.contracts.harness import Harness, SessionId, checked_session_ref
 from starpulse.contracts.routing import Level, cause
@@ -219,7 +219,7 @@ class CreateSpec(_Request):
     tier: Override | None = None
     milestone: str | None = None
     status: str | None = None
-    type: TaskType | None = None
+    type: str | None = None
     source: str | None = None
     adrNeeded: str | None = None
     duplicateSearch: str | None = None
@@ -230,7 +230,7 @@ class CreateSpec(_Request):
         | None
     ) = Field(None, description="The change that caused a bug: a task key (TASK-N) or a pull request (owner/name#N).")
     task: str | None = None
-    kind: Kind = Field(description="The kind of work the task is.")
+    kind: str = Field(min_length=1, description="The kind of work the task is, a key of the kind list.")
     size: Size = Field(description="The task's size in points.")
     model: Model | None = Field(
         None,

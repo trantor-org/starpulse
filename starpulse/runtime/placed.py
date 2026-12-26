@@ -26,7 +26,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
 from starpulse.contracts import routing
 from starpulse.contracts.adapters import BoardTask
-from starpulse.contracts.classification import ALLOWED, from_labels, settled
+from starpulse.contracts.classification import ALLOWED, SHAPE, from_labels, settled
 from starpulse.contracts.stamps import utc
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log import machine_refs, outbox
@@ -40,6 +40,7 @@ from starpulse.event_log.start_criteria_block import block_criteria
 from starpulse.event_log.store import EventStore, NewEvent
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_active, machine_versions
 from starpulse.event_log.store.state_rows import index as index_states
+from starpulse.event_log.store.task_lists import TaskLists
 from starpulse.event_log.tables import milestones
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine
@@ -60,20 +61,24 @@ _ROUTED = ("impact", "urgency", "tier")
 
 
 def placed_events(
-    task: BoardTask, held: Mapping[str, Any] | None, roles: StateRoles
+    task: BoardTask, held: Mapping[str, Any] | None, roles: StateRoles, lists: TaskLists
 ) -> list[tuple[str, dict[str, Any]]]:
     """The Events that take the row `held` (None before the task's first Event) to the task `task` records."""
+    shape = dict.fromkeys(SHAPE) | from_labels(task.labels)
+    if shape["kind"] not in lists.keys("kind"):
+        shape["kind"] = None
+    typed = str(task.type or "").lower()
     columns: dict[str, Any] = {
         "title": task.title,
         "state": task.lane,
-        "type": settled("type", task.type),
+        "type": settled("type", typed if typed in lists.keys("type") else ""),
         "milestone": task.milestone,
         "description": task.description,
         "labels": list(task.labels),
         "dependencies": list(task.dependencies),
         "references": list(task.references),
         # A `BoardTask` carries the shape as labels, as a tracker files it: the readers take the fields they name.
-        **dict.fromkeys(ALLOWED) | from_labels(task.labels),
+        **shape,
         **{name: value if (value := getattr(task, name)) in ALLOWED[name] else None for name in ("model", "effort")},
     }
     # A `BoardTask` carries its Start Criteria as its description's block, as a tracker files them; none leaves the
@@ -255,7 +260,7 @@ class Placed:
                 )
         with self._appending:
             held = self.events.row(KIND, task.id)
-            if events := placed_events(task, held, self.roles):
+            if events := placed_events(task, held, self.roles, TaskLists(self.log.engine)):
                 self.events.append(
                     KIND,
                     task.id,

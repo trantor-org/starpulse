@@ -333,6 +333,17 @@ impl Board for Stored<'_> {
         self.config.key_of(name)
     }
 
+    fn listed(&self, field: &str) -> Vec<String> {
+        let table = match field {
+            "kind" => "task_kinds",
+            _ => "task_types",
+        };
+        let query =
+            format!("SELECT \"key\", '' FROM {table} WHERE retired = 0 ORDER BY position, \"key\"");
+        let held = self.read(|db| texts(db, &query, bound![]));
+        held.into_iter().map(|(key, _)| key).collect()
+    }
+
     fn archived(&self, task: &str) -> bool {
         self.read(|db| archived(db, task))
     }

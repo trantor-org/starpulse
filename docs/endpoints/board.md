@@ -39,5 +39,6 @@ POST /api/v1/incidents
                    Ask the task actor to open an incident: 202
 ```
 
-Filing, the write rules and the model and effort table still read the kinds and types built into StarPulse, and a
-task's phases still come from `[sequences]`.
+A task's `kind` and `type` are keys of these lists: a write that sets either to a key its list lacks is refused, and
+one that leaves a dropped key alone stands. A task filed with no type takes `chore`. A task's phases still come from
+`[sequences]`.

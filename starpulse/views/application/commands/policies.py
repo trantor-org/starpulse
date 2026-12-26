@@ -17,6 +17,7 @@ from starpulse.contracts.api.dto.errors import (
     BindingUnknownKind,
     BindingUnknownMachine,
     BindingUnknownState,
+    BindingUnknownType,
     Conflict,
     NoPolicyStore,
     NotHere,
@@ -80,12 +81,15 @@ def _policy(found: PolicyVersion, registry: PolicyRegistry) -> Policy:
     return Policy.model_validate(registry.shown(found))
 
 
-def _listed_kinds(bindings: list[Binding], registry: PolicyRegistry) -> None:
-    """422 for the first binding naming a kind the owner's list lacks."""
-    listed = {item["key"] for item in registry.lists.kinds()[0] if not item["retired"]}
+def _listed_keys(bindings: list[Binding], registry: PolicyRegistry) -> None:
+    """422 for the first binding naming a kind the owner's list lacks, or filing a type it lacks."""
+    kinds, types = (set(registry.lists.keys(field)) for field in ("kind", "type"))
     for binding in bindings:
-        if unknown := sorted(named(binding, "kind") - listed):
+        if unknown := sorted(named(binding, "kind") - kinds):
             raise BindingUnknownKind(binding=binding.name, kind=unknown[0]).refused()
+        action = binding.action
+        if isinstance(action, CreateTaskAction) and action.type and action.type not in types:
+            raise BindingUnknownType(binding=binding.name, type=action.type).refused()
 
 
 def _named(binding: Binding) -> Iterator[tuple[str, str | None, dict[PolicyEnd, str]]]:
@@ -209,7 +213,7 @@ def put_policy(
         raise PolicyUnknownAdapter(adapter=unknown).refused()
     stored = _stored(request)
     _meant_once(request, machines, registry)
-    _listed_kinds(request.bindings, registry)
+    _listed_keys(request.bindings, registry)
     drawn = {machine for binding in request.bindings for machine, _, _ in _named(binding)}
     states = bound(request, known_machines(documents, machines, drawn), forge_machines, machines, stored)
     found = registry.put(stored, states)

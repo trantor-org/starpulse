@@ -40,6 +40,7 @@ __all__ = [
     "nudged",
     "released",
     "started",
+    "taken",
     "waking",
     "waking_session",
     "woken",
@@ -144,9 +145,14 @@ def nudged(engine: Engine, task: str, at: float) -> None:
     _mark(engine, MarkSession(task=task, nudged=at))
 
 
-def released(engine: Engine, task: str) -> None:
-    """End the row of the holder `task` let go of, whose session had stopped."""
-    _mark(engine, MarkSession(task=task, nudged=None))
+def released(engine: Engine, task: str, holder: str = "") -> None:
+    """End the row of `holder`, which `task` let go of; with none named, the row of a holder whose session had stopped."""
+    _mark(engine, MarkSession(task=task, nudged=None, released=holder or None))
+
+
+def taken(engine: Engine, task: str, session: str) -> None:
+    """Make `session`'s row the live one of `task`, which accepted it as its holder; nothing for a session with no row."""
+    _mark(engine, MarkSession(task=task, nudged=None, taken=session))
 
 
 def _mark(engine: Engine, change: MarkSession) -> None:
