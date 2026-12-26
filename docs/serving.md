@@ -473,7 +473,7 @@ only record. The `EventStore` name stays because the board still speaks in Event
 - `state_times` holds the closed time the task spent in each state, `{seconds, stays}` by state key, a stay's length added
   when the task leaves the state (`import-history` totals it again from the machine events); `completed_on` is when it reached an end state other than the archive, kept once archived
   from Done and null again once reopened or archived from anywhere else; a dependency's `task_waits.met` is whether the task waited on is archived or done, restated by a
-  save of either end.
+  save of either end and by a `board` machine activation.
 - Everything a task waits on is one list, `task_waits`: a row per dependency and per `event` or `milestone` Start
   Criteria entry, each with `met`. `tasks.start_criteria` holds the entries that are no wait, and every read puts the
   waits back at their places, so the API serves `dependencies` and `startCriteria` whole.

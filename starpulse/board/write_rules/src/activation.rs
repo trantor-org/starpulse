@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::create::{mark_done, raise, touched};
+use crate::create::{mark_done, raise, restate_met, touched};
 use crate::milestones::restate_closed;
 use crate::task_write::now;
 use starpulse_engine::refusal::{Invalid, repr};
@@ -112,6 +112,7 @@ impl ActivateMachine {
         self.announce(db, &digest)?;
         if name == BOARD {
             resolve_held(db, &states)?;
+            restate_met(db, None)?; // an end can change under a task that does not move
             restate_closed(db)?;
         }
         Ok(json!(digest))
