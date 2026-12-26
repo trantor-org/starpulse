@@ -60,9 +60,13 @@ struct Changes {
 /// # Errors
 /// When the store cannot read them.
 pub fn next_key(db: &dyn Store) -> Result<String, Stop> {
-    let keys = db.query_map("SELECT \"key\" FROM milestones", bound![], |row| {
-        row.get::<String>(0)
-    })?;
+    // the counter holds the highest key a prune deleted, so none is issued again
+    let keys = db.query_map(
+        "SELECT \"key\" FROM milestones \
+         UNION ALL SELECT prefix || '-' || last_number FROM task_counters WHERE prefix = 'm'",
+        bound![],
+        |row| row.get::<String>(0),
+    )?;
     let numbers = keys.iter().map(|key| {
         let digits: String = key.chars().filter(char::is_ascii_digit).collect();
         digits.parse::<u64>().map_or(1, |number| number + 1)

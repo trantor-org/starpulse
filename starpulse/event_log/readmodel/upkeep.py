@@ -4,13 +4,14 @@ retention prune deletes. Their twins are in `writer/program/src/upkeep.rs`."""
 from typing import Any, ClassVar
 
 from pydantic import field_serializer
-from sqlalchemy import Connection, delete, exists, or_, select
+from sqlalchemy import Connection, case, delete, exists, func, or_, select
 
 from starpulse.event_log import machine_refs
 from starpulse.event_log.readmodel.queries import state_named
+from starpulse.event_log.readmodel.rows import raise_counters
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 from starpulse.event_log.store.board_tables import machine_states
-from starpulse.event_log.tables import documents, pull_requests, stored, task_links
+from starpulse.event_log.tables import documents, milestones, pull_requests, stored, task_links
 from starpulse.event_log.writer.writes import Write
 
 __all__ = ["PRUNE_BATCH", "DropMachineRows", "Prune"]
@@ -32,8 +33,10 @@ class DropMachineRows(Write):
 
 class Prune(Write):
     """Delete up to `PRUNE_BATCH` tasks that entered the lane `done`, or an archive's final state, before
-    `entered_before`, and once no more are left each pull request closed before `closed_before` that no task links.
-    Answers the `tasks` and `pulls` deleted and the `paths` of the docs those tasks owned."""
+    `entered_before`, and once no more are left each pull request closed before `closed_before` that no task links and
+    up to `PRUNE_BATCH` milestones that hold no task and closed, or were archived, before `entered_before`; an archived
+    one with neither time counts from its last write. Answers the `tasks` and `pulls` deleted, the keys of the
+    `milestones` and the `paths` of the docs those tasks and milestones owned."""
 
     name: ClassVar[str] = "prune"
     done: str
@@ -52,9 +55,22 @@ class Prune(Write):
         uuids = db.execute(chosen).scalars().all()
         paths = db.execute(select(documents.c.path).where(documents.c.task_id.in_(uuids))).scalars().all()
         db.execute(delete(tasks).where(tasks.c.uuid.in_(uuids)))
-        pulls = 0
+        pulls, keys, specs = 0, [], []
         if len(uuids) < PRUNE_BATCH:
             linked = exists().where(task_links.c.pull_request_id == pull_requests.c.id)
             closed = pull_requests.c.state.in_(("MERGED", "CLOSED")), pull_requests.c.updated_on < self.closed_before
             pulls = db.execute(delete(pull_requests).where(*closed, ~linked)).rowcount
-        return {"tasks": len(uuids), "pulls": pulls, "paths": list(paths)}
+            keys, specs = self._drop_milestones(db)
+        return {"tasks": len(uuids), "pulls": pulls, "milestones": keys, "paths": [*paths, *specs]}
+
+    def _drop_milestones(self, db: Connection) -> tuple[list[str], list[str]]:
+        archived_at = func.coalesce(milestones.c.archived_on, milestones.c.closed_on, milestones.c.at)
+        ended = case((milestones.c.archived, archived_at), else_=milestones.c.closed_on)
+        held = exists().where(tasks.c.milestone_id == milestones.c.id)
+        chosen = select(milestones.c.id, milestones.c.key).where(~held, ended < self.entered_before).limit(PRUNE_BATCH)
+        rows = db.execute(chosen).all()
+        ids, keys = [row.id for row in rows], [row.key for row in rows]
+        specs = db.execute(select(documents.c.path).where(documents.c.milestone_id.in_(ids))).scalars().all()
+        raise_counters(db, keys)  # a deleted key is not issued again, as a task's is not
+        db.execute(delete(milestones).where(milestones.c.id.in_(ids)))
+        return keys, list(specs)

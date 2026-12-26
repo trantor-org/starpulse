@@ -1,5 +1,6 @@
 """`starpulse prune`: one pass of the retention prune, which deletes each task Done 30 days ago with every row naming it,
-and each pull request closed that long ago, and prints `prune: N tasks and pull requests`."""
+each pull request closed that long ago and each milestone closed or archived that long ago that holds no task, and prints
+`prune: N tasks and pull requests`, then `; milestones m-1, m-2` naming each milestone it deleted."""
 
 import argparse
 import sys
@@ -26,5 +27,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"prune: config unreadable: {exc}", file=sys.stderr)
         return 1
     base = path.parent if path else Path.cwd()
-    print(f"prune: {prune_done(log, config, base)} tasks and pull requests")
+    pruned, milestones = prune_done(log, config, base)
+    named = f"; milestones {', '.join(milestones)}" if milestones else ""
+    print(f"prune: {pruned} tasks and pull requests{named}")
     return 0

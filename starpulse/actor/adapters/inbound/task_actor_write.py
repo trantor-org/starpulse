@@ -2,6 +2,7 @@
 
 import sys
 from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
@@ -16,6 +17,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.writes import AGENT, COMMENT_CAP, HELD, Written, locked, moved_by
+from starpulse.event_log import lane_events
 from starpulse.machine_engine.model.runner import field_matches
 
 if TYPE_CHECKING:  # annotation only
@@ -91,7 +93,10 @@ class WriteMixin:
             name, "move_refused"
         )  # a move the board refused waited on its repair, not on the merge webhook
         begun = self._clock()
-        with moved_by(event):  # two events may share an edge, so the History records the one that moved it
+        # an answer's wake is the one line its holder is sent; one it cites (`session`) or a start tells hears the move
+        told_by_wake = bool(answer) and self._holder(name) != session and self._wakes_answered(name)
+        lane_mark = lane_events.quieted() if told_by_wake else nullcontext()
+        with moved_by(event), lane_mark:  # two events may share an edge, so the History records the one that moved it
             written = (
                 refusal
                 if not refusal.ok

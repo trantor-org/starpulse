@@ -1,6 +1,6 @@
 """The Tasks in the shape a list answers: SQL writes each row's JSON and the feed adds the fields it alone holds."""
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -97,8 +97,22 @@ class SummaryMethods(ViewMethods):
                 "working"
             )  # read once: it walks the machine's states, and a page holds hundreds of rows
             held = tuple(name for _, name, _ in shape if name in _HELD | _DRAWN)
-            # each row's object less its `}`, then the held fields' object less its `{`
-            return [row.card[:-1] + b"," + self._held_fields(row, lane, held) for row in rows], following
+            return self._with_held(rows, lane, held), following
+
+    def _with_held(self, rows: Sequence[Any], working: str | None, names: tuple[str, ...]) -> list[bytes]:
+        """Each row's card with the held fields `names` added."""
+        # a few dozen profiles over hundreds of rows: each draw holds Python's lock, which parallel reads wait on
+        alike: dict[tuple[Any, ...], bytes] = {}
+        cards = []
+        for row in rows:
+            # a row with any of these draws its own; any other, from its profile alone
+            if row.ask or row.awaited or row.refused:
+                fields = self._held_fields(row, working, names)
+            elif (fields := alike.get(profile := (row.model, row.effort, row.kind, row.size))) is None:
+                fields = alike[profile] = self._held_fields(row, working, names)
+            # the card less its `}`, then the held fields' object less its `{`
+            cards.append(row.card[:-1] + b"," + fields)
+        return cards
 
     def map_tasks(self, selection: Selection, shape: Shape) -> bytes:
         """Every Task `selection` keeps, in the list's order, as the contents of a JSON array without its brackets: each
