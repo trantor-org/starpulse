@@ -108,6 +108,12 @@ def _archive_reason(comments: Sequence[Mapping[str, Any]]) -> str:
     return text.removeprefix(ARCHIVED_PREFIX).strip() if text.startswith(ARCHIVED_PREFIX) else ""
 
 
+def _ended(task: Mapping[str, Any]) -> Any:
+    """When `task` ended, None or False while it has not."""
+    # a move straight into the final state archives a task and stamps neither time, so its entry names that end
+    return task.get("completed_on") or task.get("archived_on") or (task.get("archived") and task.get("entered_on"))
+
+
 def _commented(comment: str | None, reason: str) -> str | None:
     """`comment` with each `{reason}` the archive reason, or "no reason given" when it gave none."""
     return comment and comment.replace("{reason}", reason or "no reason given")
@@ -201,9 +207,10 @@ class PolicyActions:
         """Raise `TEARDOWN` for a moment's task that has ended with no session working, or count its end as early. The
         end and the settle each raise a moment, so the second one finds both; the run's key names the end, so each rule
         acts once on it. An end is no step of a chain, so `MAX_CHAIN` never drops its teardown."""
-        # a move straight into the final state archives a task and stamps neither time, so its entry names that end
-        ended = task.get("completed_on") or task.get("archived_on") or (task.get("archived") and task.get("entered_on"))
-        if not ended or not (uuid := task.get("uuid")):
+        if not _ended(task) or not (uuid := task.get("uuid")):
+            return
+        task = {**task, **self._row(uuid)}  # a binding of this moment may have reopened it
+        if not (ended := _ended(task)):
             return
         key = f"teardown:{uuid}:{ended}"
         if not self._working(uuid):

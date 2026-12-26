@@ -130,7 +130,7 @@ class CgroupFreezer:
             parents = self._parents()
             others = set(sessions) | _ancestors(parents, pid)
             strangers = {os.getpid()} | (others - {pid} - _descendants(parents, {pid}))
-            marked: dict[Path, bool] = {}  # each group this call newly holds: whether it was frozen already
+            marked: dict[Path, bool] = {}  # each group this call newly holds: whether it was frozen with no holder
             try:
                 self._halt(own, who, strangers, marked)
             except OSError:
@@ -180,7 +180,8 @@ class CgroupFreezer:
         with _locked(self._holds, group.name):
             marker = self._holds / group.name / who
             if not marker.exists():
-                marked[group] = _frozen(group)
+                # a holder's freeze is not one to restore: it may let go before this call rolls back
+                marked[group] = _frozen(group) and not self._held_by_another(group, marker)
             marker.parent.mkdir(exist_ok=True)
             marker.write_text(str(group))
             write_flag(group / _FREEZE, "1")
@@ -189,13 +190,14 @@ class CgroupFreezer:
         """The mark stays until the thaw is written, so a refused thaw is retried by the next one."""
         marker = self._holds / group.name / who
         with _locked(self._holds, group.name):
-            held = (
-                keep_frozen
-                or (self._holds.parent / "overload-holds" / group.name).exists()
-                or any(other != marker for other in marker.parent.glob("*"))
-            )
-            if not held and _frozen(group):
+            if not (keep_frozen or self._held_by_another(group, marker)) and _frozen(group):
                 write_flag(group / _FREEZE, "0")
             marker.unlink(missing_ok=True)
             with suppress(OSError):  # another holder's mark keeps the folder
                 marker.parent.rmdir()
+
+    def _held_by_another(self, group: Path, marker: Path) -> bool:
+        """Whether the overload halt or a task other than `marker`'s holds `group`."""
+        if (self._holds.parent / "overload-holds" / group.name).exists():
+            return True
+        return any(other != marker for other in marker.parent.glob("*"))
