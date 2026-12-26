@@ -578,13 +578,13 @@ describe("a task's CI history", () => {
       ...over,
     }) as KanbanTask;
 
-  it("counts each pull request's runs, re-runs, rebases and conflicts and names the state its trail left it in, then sums the task", () => {
+  it("counts each pull request's runs, re-runs and rebases and names the state its trail left it in, then sums the task", () => {
     expect(ciHistory(task({}))).toEqual({
       pulls: [
-        { number: 12, url: url(12), runs: 1, reruns: 1, rebases: 1, conflicts: 1, state: "merged" },
-        { number: 15, url: url(15), runs: 2, reruns: 0, rebases: 0, conflicts: 0, state: "failing" },
+        { number: 12, url: url(12), runs: 1, reruns: 1, rebases: 1, state: "merged" },
+        { number: 15, url: url(15), runs: 2, reruns: 0, rebases: 0, state: "failing" },
       ],
-      total: { runs: 3, reruns: 1, rebases: 1, conflicts: 1 },
+      total: { runs: 3, reruns: 1, rebases: 1 },
     });
   });
 
@@ -593,7 +593,7 @@ describe("a task's CI history", () => {
     expect(
       ciHistory(task({ prs: [pull(12)], machines: [{ machine: "ci", state: "running", at: 2, trail: doubled }] }))
         ?.pulls,
-    ).toEqual([{ number: 12, url: url(12), runs: 2, reruns: 0, rebases: 0, conflicts: 0, state: "running" }]);
+    ).toEqual([{ number: 12, url: url(12), runs: 2, reruns: 0, rebases: 0, state: "running" }]);
   });
 
   it("keeps a pull request absent from the task's list from shifting another's counts, and links it by the url its id holds", () => {
@@ -616,7 +616,7 @@ describe("a task's CI history", () => {
     const bare = [step(null, "", "PUSHED", "running", 2), step(null, "", "CHECKS_FAILED", "failing", 3)];
     expect(
       ciHistory(task({ prs: [], machines: [{ machine: "ci", state: "running", at: 3, trail: bare }] }))?.pulls,
-    ).toEqual([{ number: null, url: null, runs: 1, reruns: 0, rebases: 0, conflicts: 0, state: "failing" }]);
+    ).toEqual([{ number: null, url: null, runs: 1, reruns: 0, rebases: 0, state: "failing" }]);
   });
 });
 

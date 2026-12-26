@@ -361,16 +361,11 @@ function Box({ children }: { children: ReactNode }) {
   );
 }
 
-/** The four counts the D10 interview defined, in the order they happen to a pull request. */
-function CiCounts({ c }: { c: Pick<CiPull, "runs" | "reruns" | "rebases" | "conflicts"> }) {
+/** A pull request's runs, re-runs and rebases; whether it conflicts is its light's to say. */
+function CiCounts({ c }: { c: Pick<CiPull, "runs" | "reruns" | "rebases"> }) {
   return (
     <>
-      {[
-        plural(c.runs, "run"),
-        plural(c.reruns, "re-run"),
-        plural(c.rebases, "rebase"),
-        plural(c.conflicts, "conflict"),
-      ].map((text, i) => (
+      {[plural(c.runs, "run"), plural(c.reruns, "re-run"), plural(c.rebases, "rebase")].map((text, i) => (
         <span key={i} className={text.startsWith("0 ") ? "c z" : "c"}>
           {text}
         </span>

@@ -782,14 +782,15 @@ describe("the task view's Pull requests section carries each pull request's CI h
     expect(railOf(html).split("o/r#12").length).toBe(2);
   });
 
-  it("gives each pull request row one state, its CI state, and its four counts", () => {
+  it("gives each pull request row one state, its CI state, and its counts, with none of conflicts", () => {
     const html = draw({ task: { ...task, ...two } });
     const merged = rowOf(html, "o/r#12");
     const open = rowOf(html, "o/r#15");
 
-    expect(merged).toMatch(/merged[\s\S]*1 run[\s\S]*1 re-run[\s\S]*1 rebase[\s\S]*1 conflict/);
+    expect(merged).toMatch(/merged[\s\S]*1 run[\s\S]*1 re-run[\s\S]*1 rebase/);
     expect(merged.split("<i>").length).toBe(2);
-    expect(open).toMatch(/passing[\s\S]*1 run[\s\S]*0 re-runs[\s\S]*0 rebases[\s\S]*0 conflicts/);
+    expect(section(html)).not.toMatch(/\d conflict/); // the rows and the total
+    expect(open).toMatch(/passing[\s\S]*1 run[\s\S]*0 re-runs[\s\S]*0 rebases/);
     expect(open).not.toContain("checks pass");
   });
 
@@ -805,10 +806,9 @@ describe("the task view's Pull requests section carries each pull request's CI h
       draw({ task: { ...task, prs: [{ ...pull(15), checks }], machines: [{ ...ci()[0], trail: last }] } }),
       "o/r#15",
     );
-    const conflicts = ends === "failing" ? "0 conflicts" : "1 conflict";
 
     expect(row).toContain(`<i></i>${drawn}</span>`);
-    expect(row).toMatch(new RegExp(`1 run<[\\s\\S]*0 re-runs[\\s\\S]*0 rebases[\\s\\S]*${conflicts}<`));
+    expect(row).toMatch(/1 run<[\s\S]*0 re-runs[\s\S]*0 rebases</);
   });
 
   const conflicted = "<i></i>conflicting</span>";
@@ -850,7 +850,7 @@ describe("the task view's Pull requests section carries each pull request's CI h
 
     expect(html).toContain('class="tot"');
     expect(html.indexOf('class="tot"')).toBeLessThan(html.indexOf("o/r#"));
-    expect(html).toMatch(/class="tot"[\s\S]*2 runs[\s\S]*1 re-run[\s\S]*1 rebase[\s\S]*1 conflict/);
+    expect(html).toMatch(/class="tot"[\s\S]*2 runs[\s\S]*1 re-run[\s\S]*1 rebase/);
     expect(section(draw({ task: { ...task, ...one } }))).not.toContain('class="tot"');
     expect(rowOf(draw({ task: { ...task, ...one } }), "o/r#12")).toContain("merged");
   });
@@ -870,7 +870,7 @@ describe("the task view's Pull requests section carries each pull request's CI h
     expect(section(html)).toContain('<span class="n">2</span>');
     expect(section(html)).not.toContain("pull request</span>");
     expect(rowOf(html, "o/r#12")).toContain('href="https://github.com/o/r/pull/12"');
-    expect(rowOf(html, "o/r#12")).toMatch(/merged[\s\S]*1 run[\s\S]*1 re-run[\s\S]*1 rebase[\s\S]*1 conflict/);
+    expect(rowOf(html, "o/r#12")).toMatch(/merged[\s\S]*1 run[\s\S]*1 re-run[\s\S]*1 rebase/);
     expect(rowOf(html, "o/r#15")).toMatch(/passing[\s\S]*1 run[\s\S]*0 re-runs/);
   });
 

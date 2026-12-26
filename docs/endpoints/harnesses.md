@@ -14,6 +14,6 @@ GET /api/v1/admin, PATCH /api/v1/admin
                    Every setting the Admin view governs; `PATCH` names only the fields that change and answers the whole
                    record, with an `etag` over every setting but `pauses`
 GET /api/v1/admin/adapters, GET /api/v1/admin/adapters/{name}, PATCH /api/v1/admin/adapters/{name}
-                   Every adapter the server knows, enabled or not, with its settings, and a change of one: `enabled`, and
-                   `settings` when they change, with an `etag` over the two
+                   Every adapter the server knows, enabled or not, with its settings, and a change of one: `enabled`,
+                   `settings` or both, naming what changes, with an `etag` over the two
 ```

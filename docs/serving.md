@@ -758,7 +758,7 @@ rows replace the `[github]` and `[claude_code]` tables of `starpulse.toml`, whic
 ```
 GET /api/v1/admin/adapters          every adapter the server knows, enabled or not: {items: [{name, enabled, settings}], total}
 GET /api/v1/admin/adapters/{name}   one adapter; a known adapter never configured is off with no settings, an unknown name is 404
-PATCH /api/v1/admin/adapters/{name}   {"enabled": true, "settings": {...}}: enable, disable or configure; omitted `settings` keep the stored ones
+PATCH /api/v1/admin/adapters/{name}   {"enabled": true, "settings": {...}}: enable, disable or configure; an omitted field stays as stored
 ```
 
 A write is checked before it is stored: 422 names the setting the adapter cannot run (a missing secret, an unknown key, a port out

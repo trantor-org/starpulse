@@ -211,13 +211,13 @@ class PutHarnessConfig(Write):
 
 
 class PutAdapterConfig(Write):
-    """Make this the row of adapter `adapter`, keeping its stored settings when `settings` is None, if its kind can run
-    them; a caller writing the store itself names them."""
+    """Make this the row of adapter `adapter`, keeping its stored `enabled` or `settings` where None, if its kind can
+    run the settings; a caller writing the store itself names both."""
 
     name: ClassVar[str] = "put_adapter_config"
     repeatable: ClassVar[bool] = True
     adapter: str
-    enabled: StrictBool
+    enabled: StrictBool | None
     settings: dict[str, Any] | None
     #: What Python, which reads them, finds wrong with the settings' patterns; the writer refuses with it.
     unreadable: str = ""

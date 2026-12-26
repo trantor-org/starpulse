@@ -1178,15 +1178,14 @@ export interface CiPull {
   runs: number;
   reruns: number;
   rebases: number;
-  conflicts: number;
   state: string;
 }
 export interface CiHistory {
   pulls: CiPull[];
-  total: Pick<CiPull, "runs" | "reruns" | "rebases" | "conflicts">;
+  total: Pick<CiPull, "runs" | "reruns" | "rebases">;
 }
 
-const CI_COUNTED = { PUSHED: "runs", RERUN: "reruns", REBASED: "rebases", CONFLICTED: "conflicts" } as const;
+const CI_COUNTED = { PUSHED: "runs", RERUN: "reruns", REBASED: "rebases" } as const;
 /** A CI step's id is `ci:<pull url>:<kind>[:sha]`: the pull request it moved, as its url and number. */
 const CI_PULL = /^ci:(.+\/pull\/(\d+))(?::|$)/;
 
@@ -1202,7 +1201,7 @@ export function ciHistory(task: KanbanTask): CiHistory | null {
   const pulls: CiPull[] = [];
   const pullOf = (number: number | null, url: string | null) => {
     let pull = pulls.find((p) => p.number === number);
-    if (!pull) pulls.push((pull = { number, url, runs: 0, reruns: 0, rebases: 0, conflicts: 0, state: "" }));
+    if (!pull) pulls.push((pull = { number, url, runs: 0, reruns: 0, rebases: 0, state: "" }));
     return pull;
   };
   for (const step of trail) {
@@ -1219,7 +1218,7 @@ export function ciHistory(task: KanbanTask): CiHistory | null {
   const sum = (key: keyof CiHistory["total"]) => pulls.reduce((n, p) => n + p[key], 0);
   return {
     pulls,
-    total: { runs: sum("runs"), reruns: sum("reruns"), rebases: sum("rebases"), conflicts: sum("conflicts") },
+    total: { runs: sum("runs"), reruns: sum("reruns"), rebases: sum("rebases") },
   };
 }
 
