@@ -857,7 +857,7 @@ names stop matching.
 - `github_token_env` (text): The name of an environment variable holding a GitHub token. `serve` exports its value as `GITHUB_TOKEN` and `GH_TOKEN` before it starts any worker, so the GitHub reads and the child processes sign in with it; unset, or naming an unset variable, leaves both as they were. The value is the name, never the token.
 - `runs` (list of `[[runs]]` table): One instance of a runs adapter per `[[runs]]` table.
 - `producers` (list of `[[producers]]` table): A system that posts machine events as CloudEvents (see docs/sources.md, Post machine events as CloudEvents). The JetStream ingest applies nothing until one is declared. A producer writes only the machines and actors listed here.
-- `accounts` (list of `[[accounts]]` table): Each harness's accounts. The built-in starter runs a session on the first of its harness's that the harness adapter does not report full, and the session records it; a harness with none listed launches as it is. Each account's session records and transcripts must be in the directories StarPulse reads.
+- `accounts` (list of `[[accounts]]` table): Each harness's accounts. The built-in starter skips one that its usage file or a usage-limit stop says is full, takes one under 95% of every window before one over it, then the one whose week resets soonest, else the first listed, and the session records it. A harness with none listed launches as it is. Each account's session records and transcripts must be in the directories StarPulse reads.
 - `repos` (list of `[[repos]]` table): A repository whose merges apply through the parent's pin bump rather than a run of their own.
 - `ci` (`[ci]` table): Draws each task's pull-request CI as a sub-flow of these Board states.
 - `release` (`[release]` table): Releases Waiting tasks natively. With the table present, `serve` moves a Waiting task to Ready once every task it depends on is Done (see Release); with no `[release]` table it releases none. The board must edit tasks and draw `waiting` and `ready` lanes, else `serve` refuses to start.
@@ -887,6 +887,7 @@ names stop matching.
 - `harness` (text, required): The harness whose account this is: `claude-code` or `cursor`.
 - `name` (text, required): What a session's row records as its account.
 - `env` (table): The environment variables a session's process takes to run on this account, such as the harness's configuration directory; never a secret, as they show in the process list.
+- `usage_file` (text, default `""`): The file the account's status line writes with the JSON Claude Code hands it, whose `rate_limits` say each window's use and reset; a relative path is from beside this file. An account at 99% of a window takes no session until it resets; unset or missing, the account counts as one with room. Cursor reads none.
 
 #### [bridge]
 

@@ -164,9 +164,9 @@ def _mark(engine: Engine, change: MarkSession) -> None:
         _starpulse_sessions.mark(db, change.model_dump_json())
 
 
-_ROW = select(task_uuid.key_of(session_tasks.c.task_id).label("task"), session_tasks.c.at).where(
-    session_tasks.c.harness == bindparam("harness")
-)
+_ROW = select(
+    task_uuid.key_of(session_tasks.c.task_id).label("task"), session_tasks.c.at, session_tasks.c.account
+).where(session_tasks.c.harness == bindparam("harness"))
 _BOUND = _ROW.where(session_tasks.c.session == bindparam("session"))
 #: The row that lists `session` as the harness's own id; only rows with a list are read, through their partial index.
 _LISTED_UNDER = _ROW.where(
@@ -185,9 +185,20 @@ _CONTINUES: ColumnElement[str] = func.coalesce(
 def bound(db: Connection, harness: str, session: str) -> tuple[str | None, float | None]:
     """The task `session` of `harness` is bound to and when it was bound: no task when the board never dispatched
     it, and no time when its binding kept none."""
-    named = {"harness": harness, "session": session}
-    row = db.execute(_BOUND, named).first() or db.execute(_LISTED_UNDER, named).first()
+    row = _row(db, harness, session)
     return (None, None) if row is None else (row.task, row.at and row.at.timestamp())
+
+
+def _row(db: Connection, harness: str, session: str) -> Any:
+    named = {"harness": harness, "session": session}
+    return db.execute(_BOUND, named).first() or db.execute(_LISTED_UNDER, named).first()
+
+
+def account_of(engine: Engine, harness: str, session: str) -> str:
+    """The account `session` of `harness` runs on, under either of its ids; empty when its row names none."""
+    with connected(engine) as db:
+        row = _row(db, harness, session)
+    return (row and row.account) or ""
 
 
 def _of(task: str | ColumnElement) -> Any:

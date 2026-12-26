@@ -45,6 +45,11 @@ internal and can change in any release.
   never a deployment's state names. The snapshot serves it as the `role` of each `Machine.states` entry in
   the OpenAPI document (`null` when none), and the Kanban draws it on each column header. A state the machine's `rests`
   names ends the lifecycle though an event leaves it, so it is served as `final`.
+- A phase machine state's optional `outcome` key: the one value that ends the phase, which
+  [`POST /api/v1/tasks/{id}:finishPhase`](endpoints/tasks.md) takes. Its optional `pulls` key says the task's own pull
+  requests report it instead: the `outcome` is then an event leaving the state, which the task actor sends once they
+  are `ready`, or `resolved` (ready with no unresolved thread), and the call refuses the phase. The loader refuses
+  `pulls` without such an event. The snapshot serves both keys on the state.
 - A machine state's optional `waits` key: a map from a fact kind (`merged_finished`, `finished`, `pr_closed_unmerged`, `pr_ready`, `sign_off_owed`, `proof_awaited`, `pr_failing`, `pr_draft`, `pr_conflicting`, `deps_done`,
   `deps_done_with_pr`, `deps_done_unasked`, `deps_unresolved`, `answer_recorded`, `owner_stale`, `criteria_met` or `overdue`) to the event that leaves the state when that fact holds. The loader refuses an
   unknown fact kind and an event that is not a transition out of the declaring state, naming the state and event, and

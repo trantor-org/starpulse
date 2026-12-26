@@ -249,6 +249,10 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         """The phase, and machine of its own, that opens a Task's pull request; None when the board declares none."""
         return self._delivery_phase
 
+    def sequence(self, task: Mapping[str, Any]) -> Sequence[str]:
+        """The phases configured for `task` (`[sequences]`)."""
+        return sequence_of(self._sequences, task)
+
     def ships_no_pr(self, task: Mapping[str, Any]) -> bool:
         """Whether the phases of `task` hold no delivery phase."""
         phases = sequence_of(self._sequences, task)

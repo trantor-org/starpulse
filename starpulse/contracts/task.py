@@ -176,6 +176,7 @@ EXTRA: dict[str, frozenset[str]] = {
             "lane_request",
             "seed",
             "phase_id",
+            "phase_entered_on",
             "substate_id",
             "skill_id",
             "prs",

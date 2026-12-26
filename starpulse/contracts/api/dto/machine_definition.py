@@ -92,6 +92,8 @@ class MachineState(_Request):
     hidden: StrictBool | None = None
     sle: MachineSle | None = None
     role: Text | None = None
+    outcome: Text | None = None
+    pulls: Literal["ready", "resolved"] | None = None
     uuid: Annotated[str, Field(pattern=_UUID)] | None = None
 
 

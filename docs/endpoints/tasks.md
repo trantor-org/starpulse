@@ -57,6 +57,10 @@ DELETE /api/v1/tasks/{id}, POST /api/v1/tasks/{id}:undelete
                    (`operator` or `<harness>:<session>`), and like every write they say `Content-Type: application/json`.
                    An agent's DELETE of a task that is not Done needs its `reason`, asks the task actor and answers 202; a
                    DELETE with no header is anonymous and archives at once
+POST /api/v1/tasks/{id}:finishPhase
+                   `{phase, outcome}`: end the phase a working task is in with the outcome that phase declares in the
+                   phase machine, and answer 202: the next phase of the task's kind is entered. A task not in `phase`,
+                   or a phase that pull request events end, is a 409; another outcome is a 422.
 POST /api/v1/tasks/{id}:start, :restart
                    Hand the task actor a session start or restart: 202 with the task's `BASIC` view and `etag` once it has
                    the request. `:restart` takes a busy session: the actor keeps that restart, writing nothing, until the

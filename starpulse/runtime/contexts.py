@@ -33,6 +33,7 @@ from starpulse.runtime.hold import BOOT_ENV
 from starpulse.runtime.readiness import stamp
 lazy from starpulse.runtime import board_figures
 lazy from starpulse.runtime import session_reports as reports
+lazy from starpulse.sessions.adapters.outbound.restarts import account_env
 
 if TYPE_CHECKING:
     from starpulse.history.adapters.outbound.session_ledger import SessionLedger
@@ -349,7 +350,12 @@ def default_starters(
         refresh = harness.refresh_with(
             lambda: served_tools.since(state), held_by, harness.end_with(config.bridge.restart), heard
         )
-        notifier = harness.notifier(config.bridge.resume if config.start_sessions else (), wakes, refresh)
+        notifier = harness.notifier(
+            config.bridge.resume if config.start_sessions else (),
+            wakes,
+            refresh,
+            env_of=account_env(log.engine, harness.name, config.accounts),
+        )
         registry = Registry(directory(base, config.bridge.sessions_dir))
         events = None
         if config.producers:

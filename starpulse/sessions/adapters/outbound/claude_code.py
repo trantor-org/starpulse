@@ -13,7 +13,7 @@ lazy import psutil
 from starpulse.contracts.harness import Harness
 from starpulse.event_log import claude_sessions
 from starpulse.harness.adapters.outbound.claude import ClaudeHarness
-from starpulse.sessions.adapters.outbound import claude_code_notify
+from starpulse.sessions.adapters.outbound import claude_code_notify, claude_code_usage
 from starpulse.sessions.adapters.outbound.cgroup_freeze import CgroupFreezer
 from starpulse.sessions.adapters.outbound.claude_code_identity import ClaudeCodeIdentity
 from starpulse.sessions.ports.harness import Ability, Account, RunningSession
@@ -50,8 +50,8 @@ class ClaudeCodeSessions:
         self._socket_runs = claude_sessions.socket_runs(self._sessions)
         self._identity = ClaudeCodeIdentity(self._sessions)
 
-    def full_accounts(self, accounts: Sequence[Account]) -> Collection[str]:
-        return ()  # reports no room
+    def accounts_with_room(self, accounts: Sequence[Account]) -> Sequence[Account]:
+        return claude_code_usage.with_room(accounts, time.time())
 
     def identity(self) -> ClaudeCodeIdentity:
         return self._identity
@@ -141,10 +141,12 @@ class ClaudeCodeSessions:
         resume: Sequence[str],
         delivered: Callable[[str, Sequence[Line]], None],
         refresh: Callable[[Registration], bool] | None = None,
+        *,
+        env_of: Callable[[str], Mapping[str, str]],
     ) -> claude_code_notify.ClaudeCodeNotifier:
         return claude_code_notify.ClaudeCodeNotifier(
             post=claude_code_notify.post_inbox,
-            resume=claude_code_notify.resume_with(resume),
+            resume=claude_code_notify.resume_with(resume, env_of=env_of),
             alive=self._socket,
             now=time.monotonic,
             delivered=delivered,

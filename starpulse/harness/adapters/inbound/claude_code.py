@@ -40,6 +40,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.contracts.signals import CLAUDE_CODE
@@ -173,9 +174,10 @@ def publisher(log: EventLog) -> Callable[[dict], int | None]:
     return publish
 
 
-def limit_reporter(state: Bucket) -> Callable[[dict[str, Any]], None]:
+def limit_reporter(state: Bucket, engine: Engine) -> Callable[[dict[str, Any]], None]:
     """Keeps each usage-limit report of a session's `StopFailure` hook for the task actor, which alone decides whether
-    the session moves to another account or waits; a report naming no task, session or reset is dropped."""
+    the session moves to another account or waits, and holds the session's account full until the reset; a report naming
+    no task, session or reset is dropped."""
 
     def report(payload: dict[str, Any]) -> None:
         task, session, until = (
@@ -184,6 +186,11 @@ def limit_reporter(state: Bucket) -> Callable[[dict[str, Any]], None]:
             payload.get("until"),
         )
         if isinstance(task, str) and isinstance(session, str) and isinstance(until, int | float):
+            try:  # the account first: the actor, woken by the report, starts on another
+                if account := session_tasks.account_of(engine, CLAUDE_CODE, session):
+                    usage_limits.hold(state, CLAUDE_CODE, account, float(until))
+            except SQLAlchemyError:
+                logger.warning("cannot read the account %s runs on", session, exc_info=True)
             usage_limits.report(state, task, session, float(until))
 
     return report
@@ -247,4 +254,4 @@ def configured(
         if event["event"] == "SESSION_ENDED":
             end(event["session"])
 
-    return routes(adapter, publish_event, exports, limit_reporter(state), turn_end)
+    return routes(adapter, publish_event, exports, limit_reporter(state, log.engine), turn_end)

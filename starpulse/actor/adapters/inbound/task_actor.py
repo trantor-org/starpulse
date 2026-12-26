@@ -280,6 +280,8 @@ class TaskActor(
         )
         #: Each non-Board machine's links that exit on a skill machine's state, when there is somewhere to send the exit.
         self._links = _exit_links(feed.machines) if advance else {}
+        if advance and (phases := feed.phase_machine) in feed.machines:  # pull requests end phases that link no machine
+            self._links.setdefault(str(phases), [])
         self._feed = feed
         self._init_until_event(pins, board_repo, latest, latest_sha)
         self._init_phases(advance, sequences)

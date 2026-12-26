@@ -7,8 +7,9 @@ resuming the same session more than once.
 """
 
 import logging
+import os
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from starpulse.sessions.ports.notify import Line, Registration
 
@@ -19,15 +20,19 @@ RESUME_GRACE_S = 120.0
 _RESUME_TIMEOUT_S = 120.0
 
 
-def resume_with(command: Sequence[str]) -> Callable[[Registration, str], bool]:
-    """Resume by running ``command`` with the session id and the prompt appended, in the session's directory;
-    ``{why}`` in an element reads ``event``, as a restart never resumes a Cursor session."""
+def resume_with(
+    command: Sequence[str], env_of: Callable[[str], Mapping[str, str]] = lambda session: {}
+) -> Callable[[Registration, str], bool]:
+    """Resume by running ``command`` with the session id and the prompt appended, in the session's directory, on top of
+    this process's environment what ``env_of`` names for the session; ``{why}`` in an element reads ``event``, as a
+    restart never resumes a Cursor session."""
 
     def resume(registration: Registration, prompt: str) -> bool:
         try:
             done = subprocess.run(  # fixed argv, no shell
                 [*(part.replace("{why}", "event") for part in command), "--resume", registration.session, prompt],
                 cwd=registration.cwd or None,
+                env={**os.environ, **env_of(registration.session)},
                 capture_output=True,
                 timeout=_RESUME_TIMEOUT_S,
                 check=False,

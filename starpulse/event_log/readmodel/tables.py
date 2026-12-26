@@ -122,6 +122,8 @@ tasks = Table(
     Column("phase_id", String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED")),
     Column("substate_id", String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED")),
     Column("skill_id", String(36), ForeignKey("machines.id")),
+    #: When the task entered the phase `phase_id` names; null with it, and for one entered before this column.
+    Column("phase_entered_on", UtcDateTime),
     Column("prs", JSON, nullable=False, server_default="[]"),
     *(one_of("tasks", field, allowed) for field, allowed in (ALLOWED | CHECKED).items()),
     Index("ux_tasks_id", "id", unique=True),

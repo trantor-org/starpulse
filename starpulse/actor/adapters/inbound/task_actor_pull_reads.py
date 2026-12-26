@@ -59,6 +59,7 @@ class PullReadsMixin:
             if self._store.rev != self._open.store_rev:  # a pin bump is no pull request any task cites
                 self._open.store_rev = self._store.rev
                 touched |= self._holding("pin_held")
+            self._end_on_pulls(touched)
             self.touch(self._webhooks(touched, "pull requests projected"), observed)
 
     def merge_received(self: TaskActor, received_at: float) -> None:
@@ -71,7 +72,9 @@ class PullReadsMixin:
                 with self._pressing(), self._lock:
                     self.metrics.merge_lock_wait.observe(self._clock() - observed)
                     self.metrics.merge_receipt_lock.observe(max(0.0, self._wall() - received_at))
-                    self.touch(self._webhooks(self._read_pulls(), "merge webhook"), observed)
+                    touched = self._read_pulls()
+                    self._end_on_pulls(touched)
+                    self.touch(self._webhooks(touched, "merge webhook"), observed)
             except Exception:
                 logger.exception("task actor: cannot derive the tasks of a merge webhook")
 
@@ -125,7 +128,9 @@ class PullReadsMixin:
                 self.metrics.pull_revision += 1
                 self._open.pull_states[url] = self._pull_state(url)
                 if not self._hooks.ended:  # a move made after the notices close would miss its hook
-                    self.touch(self._webhooks(sorted(self._open.by_pr.get(url, ())), why))
+                    citing = sorted(self._open.by_pr.get(url, ()))
+                    self._end_on_pulls(citing)
+                    self.touch(self._webhooks(citing, why))
         except Exception:  # touch derives under the lock and may raise
             logger.exception("task actor: cannot derive the tasks of %s on its %s", url, why)
 
