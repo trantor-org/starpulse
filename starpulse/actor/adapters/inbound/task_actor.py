@@ -79,6 +79,7 @@ from starpulse.actor.adapters.inbound.task_facts import ActorFacts
 from starpulse.actor.adapters.inbound.timed_lock import TimedLock
 from starpulse.actor.model.derivation import ATTENTION_QUESTION, StartFailure
 from starpulse.actor.model.lane_order import watched
+from starpulse.actor.model.limits import DEFAULT_LIMITS, SessionLimits
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.bindings import Watches
 from starpulse.board.model.board_feed import BoardFeed
@@ -253,7 +254,10 @@ class TaskActor(
         guards: Mapping[tuple[str, str], Mapping[str, Any]] = MappingProxyType({}),
         archive_milestone: Callable[[str], Written] | None = None,
         alert_prefix: str | None = None,
+        limits: SessionLimits = DEFAULT_LIMITS,
     ) -> None:
+        #: The times and counts a session is held to (`[session]`).
+        self._limits = limits
         #: Archives a milestone the move of its last open task to Done closed.
         self._archive_milestone = archive_milestone
         #: Carries out the actions of the policy bindings a moment matches; None carries out none.

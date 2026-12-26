@@ -75,9 +75,6 @@ SESSION_DISPATCHED = "SESSION_DISPATCHED"
 SESSION_SETTLED = "SESSION_SETTLED"
 #: The resumes or wakes a task's holder is owed at one progress: a loss after it parks the task.
 ONE_RESUME = 1
-#: Resumes a working holder gets in one phase with no phase-final event before its next loss parks the task, however
-#: much progress each session made, so a holder that keeps ending mid-phase is bounded.
-PHASE_RESUMES = 3
 #: What lifts the mark of a holder that made no progress: finished work, or a wait that replaces it.
 _NO_PROGRESS_LIFTS: tuple[Lift, ...] = ("pull_request", "wait")
 
@@ -188,6 +185,8 @@ class TaskFacts(Protocol):
     def nudge_key(self, agent: Agent) -> tuple[Any, ...]: ...
     def resumes(self, name: str, key: tuple[Any, ...]) -> int: ...
     def phase_resumes(self, agent: Agent) -> tuple[str, int]: ...
+    @property
+    def phase_resume_limit(self) -> int: ...
     def wait_ended(self, name: str) -> bool: ...
     def starting(self, name: str) -> bool: ...
     def refusal(self, name: str) -> str: ...
@@ -1453,12 +1452,13 @@ def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
 
 
 def _phase_spent(facts: TaskFacts, agent: Agent, exempt: bool) -> StartFailure | None:
-    """The failure of a working holder resumed `PHASE_RESUMES` times in its phase with no phase-final event; None before,
-    or when `exempt` (an operator's lane, a host boot)."""
+    """The failure of a working holder resumed `phase_resume_limit` times in its phase with no phase-final event, however
+    much progress each session made, so a holder that keeps ending mid-phase is bounded; None before, or when `exempt`
+    (an operator's lane, a host boot)."""
     if exempt:
         return None
     phase, resumes = facts.phase_resumes(agent)
-    if resumes < PHASE_RESUMES:
+    if resumes < facts.phase_resume_limit:
         return None
     return StartFailure(
         f"its holder was resumed {resumes} times in its {phase} phase with no phase-final event", "keeps ending"

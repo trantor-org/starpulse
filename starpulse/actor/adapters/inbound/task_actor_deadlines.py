@@ -20,7 +20,6 @@ from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE
 from starpulse.board.model import start_criteria
 from starpulse.event_log import session_activity
-from starpulse.history.model.liveness import SILENCE_S
 from starpulse.pulls.adapters.inbound.pull_reader import AWAITS
 
 if TYPE_CHECKING:  # annotation only
@@ -106,11 +105,11 @@ class DeadlinesMixin:
             session = (last.get("data") or {}).get("session", "")
             self._memory.keep(name, unstarted=session)  # its replay is not taken while the task is stuck on it
             if self._idle is None or self._restarted(
-                name, agent, f"{derivation.unstarted_why(session, shared._START_BOUND_S)}; "
+                name, agent, f"{derivation.unstarted_why(session, self._limits.attach_s)}; "
             ):
                 self._fail_start(
                     name,
-                    derivation.unstarted_why(session, shared._START_BOUND_S),
+                    derivation.unstarted_why(session, self._limits.attach_s),
                     "dispatch never started",
                     *shared.HAND_START_ASK,
                     unstarted=True,
@@ -119,23 +118,24 @@ class DeadlinesMixin:
         self._send_restart(name)
 
     def _park_stalled_phase(self: TaskActor, name: str) -> None:
-        """The phase deadline fell: a task still working, unfrozen, with no phase-final event for `PHASE_IDLE_S` is parked
+        """The phase deadline fell: a task still working, unfrozen, with no phase-final event for `phase_s` is parked
         in Needs attention whatever its holder does, unless the holder's own park is in flight; a phase that moved on
         since the deadline was armed arms it again."""
         agent = self._feed.task(name, lean=True)
         if agent is None or agent["state"] != self._feed.roles.working or agent.get("frozen") or self._asking(name):
             return
         phase, since = self._phase_entry(agent)
-        if (due := since + shared.PHASE_IDLE_S) > self._wall():
+        if (due := since + self._limits.phase_s) > self._wall():
             self._deadlines.arm(_PHASE + name, due)
             return
-        hours = round(shared.PHASE_IDLE_S / 3600)
+        limit = self._limits.phase_s
+        span = f"{limit / 3600:.0f} h" if limit % 3600 == 0 else f"{limit:.0f} s"
         entered = datetime.fromtimestamp(since, _FREEZE_ZONE).strftime("%Y-%m-%d %H:%M %Z")
         self._phase_fired[name] = due  # a park that does not land must not arm this past deadline again
         self._memory.keep(name, stuck=True)  # the bound holds in an open turn, so the park waits for none
         self._fail_start(
             name,
-            f"no phase-final event in {hours} h since it entered its {phase} phase at {entered}",
+            f"no phase-final event in {span} since it entered its {phase} phase at {entered}",
             "stalled in its phase",
         )
 
@@ -155,18 +155,18 @@ class DeadlinesMixin:
         """Time the phase of a working task from when it entered it; a task out of the working lane has none."""
         if agent["state"] != self._feed.roles.working or not self._feed.phase_machine or not derivation.entered(agent):
             self._deadlines.cancel(_PHASE + name)  # a task with no entry time has no phase to time
-        elif (due := self._phase_entry(agent)[1] + shared.PHASE_IDLE_S) != self._phase_fired.get(name):
+        elif (due := self._phase_entry(agent)[1] + self._limits.phase_s) != self._phase_fired.get(name):
             self._deadlines.arm(_PHASE + name, due)
 
     def _arm_silence(self: TaskActor, name: str, agent: dict[str, Any]) -> None:
-        """Check a working task's session for silence one `SILENCE_S` after it entered the lane, unless a check after that
+        """Check a working task's session for silence one `silence_s` after it entered the lane, unless a check after that
         is armed; a task out of the working lane has none."""
         if self._state is None or self._idle is None or agent["state"] != self._feed.roles.working:
             self._deadlines.cancel(
                 _SILENT + name
             )  # with no `state` bucket no activity is read, with no `idle` none is nudged
             return
-        first = derivation.entered(agent) + SILENCE_S
+        first = derivation.entered(agent) + self._limits.silence_s
         self._deadlines.arm(_SILENT + name, max(first, self._deadlines.due(_SILENT + name) or first))
 
     def _arm(self: TaskActor, name: str, agent: dict[str, Any]) -> None:

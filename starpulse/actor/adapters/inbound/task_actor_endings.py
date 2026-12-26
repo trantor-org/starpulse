@@ -4,7 +4,6 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import _LEASE, _REAP, _STARTED, _unpinned_why, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.event_log.kept import keep_entry, load_map
@@ -135,7 +134,7 @@ class EndingsMixin:
         the board's lock held the write up, which then runs `again` after its backoff."""
         with self._lock:
             if kind != "rebind":
-                self._deadlines.arm(_STARTED + name, self._wall() + shared._START_BOUND_S)
+                self._deadlines.arm(_STARTED + name, self._wall() + self._limits.attach_s)
             if kind != "hold":
                 comment = f"{derivation.DISPATCHED_NOTE} {session} holds it."
                 written = self._apply(name, {"assignee": session}, comment, again=again, session=session)
@@ -184,7 +183,7 @@ class EndingsMixin:
                 if not replaced:
                     if not self._memory.has(name, "ending"):  # an end reported twice keeps the first one's bound
                         self._memory.keep(name, ending=session)
-                        self._deadlines.arm(_LEASE + name, self._wall() + shared._START_BOUND_S)
+                        self._deadlines.arm(_LEASE + name, self._wall() + self._limits.attach_s)
                     return
             written = self._apply(
                 name,

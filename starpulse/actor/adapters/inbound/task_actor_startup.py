@@ -106,7 +106,7 @@ class StartupMixin:
                 self._arm_silence(agent["id"], agent)
                 self._owner_ready(agent)
                 if self._memory.has(agent["id"], "ending"):  # the stop lost the bound on its next conversation
-                    self._deadlines.arm(_LEASE + agent["id"], self._wall() + shared._START_BOUND_S)
+                    self._deadlines.arm(_LEASE + agent["id"], self._wall() + self._limits.attach_s)
         self.indexed.set()
         try:
             self.block_waiting([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.waiting])
@@ -282,7 +282,7 @@ class StartupMixin:
             try:
                 kept = self._memory.of(name) if memories is None else memories.get(name) or {}
                 if "restarting" in kept:
-                    self._deadlines.arm(_RESTARTED + name, self._wall() + shared._START_BOUND_S)
+                    self._deadlines.arm(_RESTARTED + name, self._wall() + self._limits.attach_s)
                 if {"release_due", "revive"} & kept.keys() and not self._session_live(name):
                     self._queue(name, lambda name=name: self._lose(name))
             except Exception:  # one task's failure leaves the others their resume

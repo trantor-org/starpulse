@@ -91,13 +91,8 @@ BLOCKED: ContextVar[set[str] | None] = ContextVar("blocked", default=None)
 #: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention: a
 #: silent holder gets one nudge, whatever it has left, and a lost one one resume.
 _ONE_TRY = 1
-#: Seconds a dispatched or resumed session has to report its start; a healthy dispatch reports within seconds.
-_START_BOUND_S = 300.0
 #: The prefix of the deadline key that checks a resume's start, apart from a task's own overdue deadline.
 _STARTED = "started:"
-#: How long a working task may stay in one phase with no phase-final event before it is parked in Needs attention,
-#: whatever its holder does, so a holder that neither finishes nor parks its phase is bounded.
-PHASE_IDLE_S = 6 * 3600.0
 #: The prefix of the deadline key that parks a task stalled in its phase, apart from its own overdue deadline.
 _PHASE = "phase:"
 #: The prefix of the deadline key that checks the session a restart resumes started.
@@ -116,7 +111,7 @@ _LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its
 #: The question and choices of a park for a session a hand could start.
 HAND_START_ASK = ("Start one by hand or rescope?", ("start a session on it by hand", "rescope the task"))
 _ASK = "ask"  # `POST /api/tasks/{id}/start` handed its start over: the actor launches it, room or none
-#: The prefix of the deadline key that checks whether a working task's session went silent (`SILENCE_S`).
+#: The prefix of the deadline key that checks whether a working task's session went silent (`silence_s`).
 _SILENT = "silent:"
 _ROOM = "room:"  # the deadline that tries again the starts refused for CPU or memory
 #: The prefix of the deadline key that runs one call again: a write a locked board refused, a delivery run's end, a

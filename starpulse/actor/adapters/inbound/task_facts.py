@@ -227,6 +227,10 @@ class ActorFacts:
         mark = self._actor._memory.of(agent["id"]).get("phase_resumes") or (None, 0)
         return phase, mark[1] if mark[0] == since else 0
 
+    @property
+    def phase_resume_limit(self) -> int:
+        return self._actor._limits.phase_resumes
+
     def wait_ended(self, name: str) -> bool:
         return self._actor._memory.has(name, "awaited")
 
