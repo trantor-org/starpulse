@@ -5,7 +5,6 @@ from collections.abc import Callable
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.contracts.harness import Harness
 from starpulse.event_log import kept
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
@@ -22,13 +21,15 @@ from starpulse.scheduler.model.settings import WAKE
 from starpulse.scheduler.model.state import INFLIGHT_KEY, SchedulerState
 from starpulse.sessions.adapters.outbound.probe import LocalProbe
 from starpulse.sessions.capacity import Capacity
+from starpulse.sessions.harness import ROOM_ALERTED
 
 
 def session_capacity(
     config: Scheduler, log: EventLog, state: Bucket, feed: BoardFeed, accounts: Callable[[], bool] = lambda: True
 ) -> Capacity:
     """The selected harness's capacity under `config`, with the Admin overrides and the harness read at each ask.
-    `accounts` is whether a Claude account has room: it binds a Claude start unless Admin's `fullAccounts` is on."""
+    `accounts` is whether the account-room alert leaves room: it binds its harness's starts unless Admin's
+    `fullAccounts` is on."""
     policy = config.with_overrides(SessionCapSetting(log).get, CapacityLimitSetting(log).get)
     harness = HarnessSetting(log)
     scheduler = SchedulerState(state)
@@ -42,7 +43,7 @@ def session_capacity(
         return slot_holders(feed.scheduled_tasks(), feed.roles.working, scheduler.inflight(), harness.get(), ended)
 
     def room() -> bool:
-        return harness.get() != Harness.CLAUDE_CODE or full_accounts.get() or accounts()
+        return harness.get() != ROOM_ALERTED or full_accounts.get() or accounts()
 
     def order() -> dict[str, tuple[Any, ...]]:
         return places(feed.scheduled_tasks(), policy)

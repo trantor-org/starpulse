@@ -654,6 +654,8 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #kbm .tv .ritem .how .savebtn[aria-disabled=true] { opacity: .4; }
 #kbm .tv .ritem .how .savebtn:focus-visible { outline: 1px solid color-mix(in srgb, var(--ok) 60%, transparent); }
 #kbm .tv .ritem .editrefusal { display: block; margin-top: 6px; }
+/* read by a screen reader, never drawn */
+#kbm .tv .announce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* On a phone the label opens the line under the text, so the text keeps the row's width; Approve and its refusal take the full width. */
 @media (max-width: 900px) {
   #kbm .tv .ritem .how { gap: 8px 10px; margin-top: 7px; font-size: calc(12px * var(--fs)); }

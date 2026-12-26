@@ -1,7 +1,7 @@
 """What StarPulse's runtime, scheduler and views ask of the harness a session runs in: the configured adapter answers, never a read of its files by the core."""
 
 import math
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
@@ -14,6 +14,15 @@ if TYPE_CHECKING:  # annotation only: an edit to the identity port reaches no im
 
 #: What a harness may be able to do with a session. An action needing an ability its harness lacks fails.
 Ability = Literal["launch", "stop", "freeze", "watch", "push"]
+
+
+@dataclass(frozen=True)
+class Account:
+    """One of a harness's accounts: `env` is what a session's process takes to run on it."""
+
+    harness: str
+    name: str
+    env: Mapping[str, str]
 
 
 @dataclass(frozen=True)
@@ -58,6 +67,10 @@ class SessionHarness(Protocol):
     """The directory the harness writes each session's transcript under."""
     skills_dir: str
     """Where the harness discovers skills, relative to a project or the home directory."""
+
+    def full_accounts(self, accounts: Sequence[Account]) -> Collection[str]:
+        """The names of those of `accounts` with no room for a session; none where the harness reports no room."""
+        ...
 
     def identity(self) -> SessionIdentity:
         """How this harness tells one session from another."""

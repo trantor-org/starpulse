@@ -100,7 +100,8 @@ class _Freeze(_Verb):
 
 
 def _check(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
-    """The edit of the criteria list over the `etag` the board holds now, the evidence its comment."""
+    """The edit of the criteria list over the `etag` the board holds now, the evidence on the criterion it checks and
+    the edit's comment."""
     task, n = arguments["task"], arguments["n"]
     found = agent_wire.get_task(base, task)
     held = (found or {}).get("criteria") or []
@@ -108,9 +109,10 @@ def _check(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
         numbers = ", ".join(str(item["n"]) for item in held) or "none"
         raise agent_wire.CliError("not_found", f"{task} has no acceptance criterion {n}: it has {numbers}")
     checked = arguments.get("checked", True)
-    # `evidence` sets nothing on a write and the board keeps what it holds; as read here its time is no longer text
+    # the board keeps what it holds, so a held `evidence` is not sent back; as read here its time is no longer text
     changed = [{key: value for key, value in item.items() if key != "evidence"} for item in held]
-    changed = [{**item, "checked": checked} if item["n"] == n else item for item in changed]
+    given = {"evidence": {"words": arguments["evidence"]}} if checked else {}
+    changed = [{**item, "checked": checked, **given} if item["n"] == n else item for item in changed]
     return {
         "etag": (found or {})["etag"],
         "changes": {"acceptanceCriteria": changed},
@@ -171,8 +173,8 @@ def verb_tools(held: bool) -> list[ApiTool]:
         _verb(
             "board_check",
             "Check or uncheck one acceptance criterion in one write, recording the evidence (the command run and its "
-            "result) as the task's comment. On a task that ships no PR, checking the last criterion closes it Done at "
-            "once, so the board refuses that check until the final summary is recorded.",
+            "result) on the criterion and as the task's comment. On a task that ships no PR, checking the last "
+            "criterion closes it Done at once, so the board refuses that check until the final summary is recorded.",
             _Check,
             _check,
             held=held,

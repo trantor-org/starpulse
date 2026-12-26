@@ -22,6 +22,7 @@ __all__ = [
     "struck",
     "unmet_by",
     "worded",
+    "words_checked_with",
 ]
 
 #: The key of an edit that names one criterion to add, as `appended` does, to those the task holds as it is written.
@@ -118,6 +119,23 @@ def strikes(held: Iterable[Mapping[str, Any]], written: Iterable[Mapping[str, An
         for item in proven(before.values(), written)
         if (old := before.get(item.get("n"))) and struck(item) and not worded(item) and item["text"] != old["text"]
     ]
+
+
+def words_checked_with(held: Iterable[Mapping[str, Any]], written: Iterable[Mapping[str, Any]]) -> dict[int, str]:
+    """By number, the words `written` checks each `held` word criterion with: a new check's, or a checked one's new
+    words."""
+    before = {item["n"]: item for item in held}
+    return {
+        item["n"]: words
+        for item in written
+        if (old := before.get(item.get("n")))
+        and item["checked"]
+        and not struck(item)
+        and worded(old)
+        and worded(item)
+        and (words := (item.get("evidence") or {}).get("words"))
+        and not (old["checked"] and words == evidence_of(old).get("evidence", {}).get("words"))
+    }
 
 
 def appended(held: Sequence[Mapping[str, Any]], new: Mapping[str, Any]) -> list[Mapping[str, Any]] | None:

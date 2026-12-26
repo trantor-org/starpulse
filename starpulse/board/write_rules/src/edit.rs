@@ -242,7 +242,8 @@ fn opened(new: &mut [Value]) -> Option<String> {
         let refs: Vec<&str> = refs.filter_map(Value::as_str).collect();
         let by = if met.is_object() {
             let (by, at) = (text(&met, "by"), text(&met, "at"));
-            format!(" (met by {by} at {at}: {})", refs.join(", "))
+            let refs = (!refs.is_empty()).then(|| format!(": {}", refs.join(", ")));
+            format!(" (met by {by} at {at}{})", refs.unwrap_or_default())
         } else {
             String::new()
         };
@@ -758,7 +759,8 @@ impl EditTask {
             relist |= !(grown && contiguous);
             if grown {
                 for (was, item) in old.iter().zip(&new) {
-                    if was["checked"] != item["checked"] {
+                    let reworded = truthy(&item["evidence"]) && was["evidence"] != item["evidence"];
+                    if was["checked"] != item["checked"] || reworded {
                         let mut payload =
                             json!({ "kind": kind, "n": item["n"], "checked": item["checked"] });
                         if truthy(&item["evidence"]) {
@@ -808,7 +810,10 @@ impl EditTask {
                                 && was["n"] == item["n"]
                                 && was["checked"] == item["checked"]
                         });
-                        if let Some(was) = unchanged {
+                        // a criterion checked again keeps what this write says met it
+                        let met =
+                            item["kind"] == "ac" && self.met.contains_key(&item["n"].to_string());
+                        if let Some(was) = unchanged.filter(|_| !met) {
                             item["evidence"] = was["evidence"].clone();
                         }
                         item

@@ -1205,11 +1205,14 @@ export function TaskView(p: TaskViewProps) {
     }
   };
   const [approvalRefusal, setApprovalRefusal] = useState<ChecksProps["approvalRefusal"]>(null);
+  // the line as it read on success: its age ticking on would be announced again
+  const [approved, setApproved] = useState("");
   /** Approve a sign-off as it is drawn, then draw the task as it is now: approved, or refused over a newer text to read. An edit in progress keeps what was typed. */
   const approve = async (item: Item) => {
     if (unavailable) return;
     setWriting(true);
     setApprovalRefusal(null);
+    setApproved("");
     const reason = await approveCriterion(p.task.id, item);
     void readComments(p.task.id);
     const fresh = await fetchRecord(p.task.id, undefined, roles);
@@ -1219,6 +1222,10 @@ export function TaskView(p: TaskViewProps) {
       p.onSaved?.(fresh, []);
     }
     if (reason) setApprovalRefusal({ n: item.n, reason });
+    else {
+      const met = fresh?.acceptanceCriteria.find((c) => c.n === item.n);
+      if (met) setApproved(proofLine(met, p.now));
+    }
     setWriting(false);
   };
   const [copied, setCopied] = useState(false);
@@ -1841,6 +1848,9 @@ export function TaskView(p: TaskViewProps) {
               )}
             </div>
             {!stacked && rail}
+          </div>
+          <div className="announce" role="status">
+            {approved}
           </div>
           {toast && (
             <div className="toast" role="status">

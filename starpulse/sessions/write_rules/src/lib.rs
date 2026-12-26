@@ -66,6 +66,9 @@ pub struct Binding {
     /// The issued id whose row lists `session`, the harness's own id for it: no row of its own is made.
     #[serde(default)]
     under: Option<String>,
+    /// The harness's account the session was launched on; a later binding that names none keeps it.
+    #[serde(default)]
+    account: Option<String>,
 }
 
 /// The model and effort that did most of a session's main-thread work.
@@ -237,8 +240,8 @@ pub fn bind<S: Store>(store: &S, binding: &Binding) -> Result<(), S::Error> {
     };
     store.run(
         "INSERT INTO session_tasks \
-         (id, harness, session, task_id, at, reason, state, ended_on, dispatch_name, replaces, rebind, dispatched_on) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
+         (id, harness, session, task_id, at, reason, state, ended_on, dispatch_name, replaces, rebind, dispatched_on, \
+         account) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
          ON CONFLICT (harness, session) DO UPDATE SET dispatch_name = excluded.dispatch_name, \
          replaces = excluded.replaces, rebind = excluded.rebind, dispatched_on = excluded.dispatched_on, \
          state = excluded.state, ended_on = excluded.ended_on, settled_on = NULL, \
@@ -258,6 +261,7 @@ pub fn bind<S: Store>(store: &S, binding: &Binding) -> Result<(), S::Error> {
                 .into(),
             dispatch.map(|dispatch| dispatch.rebind).into(),
             dispatched.into(),
+            binding.account.clone().into(),
         ],
     )?;
     Ok(())

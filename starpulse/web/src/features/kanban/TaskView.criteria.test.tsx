@@ -142,10 +142,14 @@ describe("approving a sign-off", () => {
       evidence: { by: "operator", at: wire(NOW) },
     });
     const host = view(signOff);
+    // a screen reader hears only a region that was on the page before its words arrived
+    const region = host.querySelector('.announce[role="status"]');
+    expect(region?.textContent).toBe("");
 
     act(() => presses[how](approveButton(host, 2)!));
 
-    await vi.waitFor(() => expect(line(host, 2)?.textContent).toContain("Approved by operator · just now"));
+    await vi.waitFor(() => expect(region?.textContent).toBe("Approved by operator · just now"));
+    expect(line(host, 2)?.textContent).toContain("Approved by operator · just now");
     expect(writes).toEqual([{ changes: { approve: { n: 2, text: signOff.text } }, actor: "operator" }]);
     expect(approveButton(host, 2)).toBeUndefined();
   });
@@ -167,6 +171,33 @@ describe("approving a sign-off", () => {
     await vi.waitFor(() => expect(row(host, 2).querySelector('[role="alert"]')).toBeNull());
   });
 
+  it("empties the announcement for the next approval, so the same words are heard again", async () => {
+    const other = { ...signOff, n: 4 };
+    const approved = { checked: true, evidence: { by: "operator", at: wire(NOW) } };
+    let writes = 0;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") {
+        writes += 1;
+        return new Response("{}");
+      }
+      const acceptanceCriteria = [{ ...signOff, ...approved }, writes > 1 ? { ...other, ...approved } : other];
+      return url.startsWith("/api/v1/tasks/")
+        ? new Response(JSON.stringify(v1Detail(detailOf({ ...record, acceptanceCriteria }))))
+        : new Response("{}", { status: 404 });
+    });
+    const host = view(signOff, other);
+    const region = host.querySelector('.announce[role="status"]')!;
+    const line = "Approved by operator · just now";
+
+    act(() => approveButton(host, 2)!.click());
+    await vi.waitFor(() => expect(region.textContent).toBe(line));
+    await vi.waitFor(() => expect(approveButton(host, 4)?.getAttribute("aria-disabled")).toBe("false"));
+
+    act(() => approveButton(host, 4)!.click());
+    expect(region.textContent).toBe("");
+    await vi.waitFor(() => expect(region.textContent).toBe(line));
+  });
+
   it("leaves an approval's evidence out of a later save, which the board keeps itself", async () => {
     const approved = { ...signOff, ...met("operator", NOW) };
     const base = { ...record, acceptanceCriteria: [word, approved] };
@@ -185,5 +216,6 @@ describe("approving a sign-off", () => {
     act(() => approveButton(host, 2)!.click());
 
     await vi.waitFor(() => expect(row(host, 2).querySelector('[role="alert"]')?.textContent).toBe("TASK-9 is frozen"));
+    expect(host.querySelector('.announce[role="status"]')?.textContent).toBe("");
   });
 });

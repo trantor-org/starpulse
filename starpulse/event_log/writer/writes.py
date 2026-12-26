@@ -438,7 +438,7 @@ class BindSession(Write):
     """Bind `session` of `harness` to `task`, bound at `at`, unless it is bound already; a `dispatch`
     (`dispatch_name`, `replaces`, `rebind`, `dispatched_on`) is also the session's newest, which a session bound to the same task takes in place
     of its last. `reason` is why the session started, of which a session keeps the first. With `under`, `session` is only
-    listed on the row of that issued id, as the harness's own id for it."""
+    listed on the row of that issued id, as the harness's own id for it. `account` is the one a launch ran it on."""
 
     name: ClassVar[str] = "bind_session"
     repeatable: ClassVar[bool] = True
@@ -449,6 +449,7 @@ class BindSession(Write):
     reason: str | None
     dispatch: dict[str, Any] | None
     under: str | None = None
+    account: str | None = None
 
 
 class MarkSession(Write):

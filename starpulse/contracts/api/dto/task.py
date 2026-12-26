@@ -68,7 +68,9 @@ class CriterionEvidence(_Api):
     at: str = Field(description="When it was met or struck, as ISO 8601 in UTC.")
     refs: list[str] = Field(default_factory=list, description="The event ids or merged pull request pages that met it.")
     citation: str | None = Field(None, description="Where the operator wrote an approval given in words.")
-    words: str | None = Field(None, description="The operator's own words of that approval.")
+    words: str | None = Field(
+        None, description="The operator's own words of that approval, or what a word criterion was checked with."
+    )
 
 
 class NumberedCriterion(TaskCriterion):
@@ -81,7 +83,7 @@ class NumberedCriterion(TaskCriterion):
     machine: str | None = Field(None, description="The machine of an `event` proof.")
     event: str | None = Field(None, description="The event of that machine that meets an `event` proof.")
     evidence: CriterionEvidence | None = Field(
-        None, description="What met or struck it; null while open or proven by word."
+        None, description="What met or struck it; null while open, or checked by word with no evidence."
     )
 
 

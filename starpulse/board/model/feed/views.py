@@ -70,8 +70,6 @@ _UNREAD: dict[str, Any] = {
 }
 #: Every row column and derived part a card can be drawn from: what `BoardFeed.listed` reads unless told less.
 CARD_READS = frozenset({*_UNREAD, "workable", "readable", "links", "active"})
-#: What a `lean` read of a Task holds: the card without its derived verdicts.
-LEAN_READS = CARD_READS - {"workable", "readable", "active"}
 #: The reads `read_model_detail` draws from; a read naming none of them takes `_UNDETAILED` instead.
 _DETAILED = frozenset({"description", "criteria", "links", "readable"})
 _UNDETAILED = {"delivered": [], "definition_of_done": [], "pause_reason": ""}

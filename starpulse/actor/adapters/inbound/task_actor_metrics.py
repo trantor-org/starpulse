@@ -8,7 +8,6 @@ from starpulse.actor.adapters.inbound.actor_metrics import OTHER_REFUSAL
 from starpulse.actor.adapters.inbound.task_actor_shared import _run_left
 from starpulse.actor.model import derivation
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
-from starpulse.board.model.feed.views import LEAN_READS
 from starpulse.board.model.writes import Written
 
 if TYPE_CHECKING:  # annotation only
@@ -45,7 +44,7 @@ class MetricsMixin:
         )  # before the reads: a delta during them reads again
         counted = self.metrics.counted
         if counted is None or counted[0] != revision or self._wall() >= counted[1]:
-            tasks = self._feed.open_tasks(LEAN_READS)  # the counts read no verdict a task's description or edges draw
+            tasks = self._feed.open_tasks(("frozen", "links"))  # all the counts read, beside id and lane
             waiting = sum(map(self._merged_review, tasks))
             idle, until = self._idle_holders(tasks)
             counted = self.metrics.counted = (revision, until, waiting, idle)

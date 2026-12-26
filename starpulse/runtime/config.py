@@ -55,7 +55,7 @@ from starpulse.runtime.config_model import (
 from starpulse.runtime.nats_server import Bridge
 from starpulse.scheduler.model.config import Scheduler, SchedulerError, parse_scheduler
 from starpulse.sessions.harness import ADAPTERS, configured
-from starpulse.sessions.ports.harness import SessionHarness
+from starpulse.sessions.ports.harness import Account, SessionHarness
 
 _DEFAULTS = ConfigFile()
 _KEYS = set(ConfigFile.model_fields)
@@ -183,6 +183,8 @@ class Config:
     """The systems that post machine events as CloudEvents, each with its token variable, machines and actors."""
     repos: tuple[Repo, ...] = ()
     """The repositories whose merges apply through the parent's pin bump (`[[repos]]`)."""
+    accounts: tuple[Account, ...] = ()
+    """Each harness's accounts in the order the config lists them (`[[accounts]]`)."""
     ci: tuple[str, ...] = ()
     """The Board states the shipped `ci` machine is attached to as a submachine (`[ci] states`); none: it is not drawn."""
     scheduler: Scheduler = field(default_factory=Scheduler)
@@ -590,6 +592,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         start_stored_adapters=file.start_stored_adapters,
         alert_owner_prefix=file.alert_owner_prefix,
         repos=_repos(file.repos),
+        accounts=tuple(Account(table.harness, table.name, table.env) for table in file.accounts),
         ci=tuple(file.ci.states) if file.ci is not None else (),
         scheduler=_scheduler(file.scheduler),
         analytics=_analytics(file.analytics),

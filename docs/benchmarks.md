@@ -129,7 +129,7 @@ fly-to start below `--samples 20`. A pass of the whole page at `--samples 10` ta
 
 ## Latency gate
 
-Trantor's nightly `starpulse-latency` Temporal command job runs `ci/latency_gate.sh` against main; pull requests do not, because on the shared `validate` lane it was the slowest job and
+No job schedules `ci/latency_gate.sh`, and pull requests do not run it, because on the shared `validate` lane it was the slowest job and
 red from host load alone. It builds the page, serves `ci/seeded_server.py` (`ci/preview.toml`'s workspace with the real
 request handler, a month of lane history for about 160 tasks, 16 milestones and 24 docs on a native board,
 and an scheduler with one capacity sample, and the live board's `machineTasks` rows and trail steps, so the page's first read is about 2 MB; `ci/tasks_read_size.py` prints its size beside the live read's before the rows run), runs `page_latency.py --repeat 3 --no-requests` against it with one ceiling (the main-thread row at 250 ms because the page's startup JavaScript is one 50-85 ms task on every load)
@@ -141,5 +141,5 @@ uv run python -m ci.seeded_server --port 8766 --dir .tmp/gate
 uv run --group bench python bench/page_latency.py http://127.0.0.1:8766 --repeat 3
 ```
 
-The seeded board's tasks read is near the live one's (2026-12-01: 2.66 MB, 2,666 machine rows, 18,201 trail steps; `ci/tasks_read_size.py` holds the numbers), and it adds about 18 s to the server's start. The rest of the seeded board is smaller than a live one, so the nightly latency job will not catch a cost that grows with it.
+The seeded board's tasks read is near the live one's (2026-12-01: 2.66 MB, 2,666 machine rows, 18,201 trail steps; `ci/tasks_read_size.py` holds the numbers), and it adds about 18 s to the server's start. The rest of the seeded board is smaller than a live one, so the gate will not catch a cost that grows with it.
 

@@ -1,5 +1,6 @@
 """Room and launches: admission, policy starts, usage limits and the queue of tasks waiting for room."""
 
+import re
 from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import datetime
@@ -380,7 +381,7 @@ class StartMixin:
                     self._memory.keep(name, limit_said=None)
 
         def unsent(refusal: str) -> None:
-            if start_requests.NO_ACCOUNT in refusal:
+            if re.search(start_requests.NO_ACCOUNT, refusal):
                 say()
 
         if not (admitted := self._room(name, _LIMIT, slot=False, keep=True, at_once=True)):
