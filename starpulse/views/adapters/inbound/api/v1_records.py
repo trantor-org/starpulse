@@ -526,7 +526,7 @@ def routes(api: Api) -> list[ApiRoute]:
             "/v1/milestones",
             milestone_list,
             "v1_milestones",
-            "A page of the milestones a filter keeps. `filter` takes id and archived",
+            "A page of the milestones a filter keeps. `filter` takes id, archived and closed",
         ),
         _record("/v1/milestones/{id}", milestone_read, "v1_milestone", "A milestone by its id or key"),
         _list(

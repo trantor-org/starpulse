@@ -90,6 +90,12 @@ class MilestoneV1(_Api):
     createdOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
     updatedOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
     archivedOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
+    closedOn: AwareDatetime | None = Field(
+        None,
+        json_schema_extra={"readOnly": True},
+        description="When the milestone's last open Task ended; null while a Task in it has not ended, or it never had "
+        "one. It stays set after the retention deletion of its Tasks.",
+    )
     createdBy: str = Field("", json_schema_extra={"readOnly": True})
     updatedBy: str = Field("", json_schema_extra={"readOnly": True})
 

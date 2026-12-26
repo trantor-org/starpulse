@@ -68,6 +68,7 @@ def _record(row: Any, specs: Collection[str], counts: tuple[int, int]) -> dict[s
         "created_on": row.created_on,
         "updated_on": row.at if row.at.timestamp() else None,  # a placeholder row no write has reached holds 0
         "archived_on": row.archived_on,
+        "closed_on": row.closed_on,
         "created_by": row.created_by,
         "updated_by": row.updated_by,
         "done": counts[1],
@@ -133,8 +134,8 @@ def lister(engine: Engines, done: str | None) -> Callable[[], list[Mapping[str, 
 
 
 def pager(engine: Engines, done: str | None) -> Callable[..., tuple[list[tuple[tuple[int, str], Mapping]], int]]:
-    """A board reader of the first `limit` milestones the terms of `groups` (`id`, `archived`) keep that follow `after`,
-    each at its place (its number and UUID), by place, and how many they keep."""
+    """A board reader of the first `limit` milestones the terms of `groups` (`id`, `archived`, `closed`) keep that
+    follow `after`, each at its place (its number and UUID), by place, and how many they keep."""
 
     def paged(groups: list[list[Term]], after: tuple[int, str] | None, limit: int, /):
         if (bound := engine()) is None:
@@ -145,6 +146,9 @@ def pager(engine: Engines, done: str | None) -> Callable[..., tuple[list[tuple[t
             {
                 "id": lambda value: or_(milestones.c.key == value, milestones.c.id == value),
                 "archived": lambda value: milestones.c.archived.is_(value),
+                "closed": lambda value: (
+                    milestones.c.closed_on.is_not(None) if value else milestones.c.closed_on.is_(None)
+                ),
             },
         )
         following = [tuple_(number, milestones.c.id) > after] if after else []
