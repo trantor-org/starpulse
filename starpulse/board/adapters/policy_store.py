@@ -6,19 +6,21 @@ reads them again once a policy was written.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import inspect
 from sqlalchemy.engine import make_url
 
 from starpulse.board.model.bindings import Policy, policy_of
 from starpulse.event_log.event_log import EventLog, store_engine
+from starpulse.event_log.store.machine_registry import TASK_MACHINE, active_documents, holds_machine_rows
 from starpulse.event_log.store.policy_registry import PolicyRegistry, kept
 from starpulse.event_log.store.task_lists import TaskLists
 
-__all__ = ["current", "held", "listed_kinds"]
+__all__ = ["active_board", "current", "held", "listed_kinds"]
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +47,22 @@ def _absent(url: str) -> bool:
         and target.database not in (None, ":memory:")
         and not Path(target.database).exists()
     )
+
+
+def active_board(url: str) -> Mapping[str, Any] | None:
+    """The Board machine's active version in the store at `url`; None when the store holds none (absent, or not yet
+    migrated to machine rows)."""
+    if _absent(url):
+        return None
+    engine = store_engine(url)
+    try:
+        with engine.connect() as db:
+            if not holds_machine_rows(db):
+                return None  # a store behind that migration: `starpulse migrate` assembles the board before migrating
+            found = active_documents(db, [TASK_MACHINE])
+    finally:
+        engine.dispose()
+    return found[TASK_MACHINE][1] if TASK_MACHINE in found else None
 
 
 def held(url: str) -> Policy | None:

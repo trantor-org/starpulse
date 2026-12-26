@@ -150,7 +150,7 @@ not start`, the child's reason above it. A change to `[bridge]` restarts `serve`
 
 ### The bridge
 
-The `contexts` child also runs the bridge (`starpulse/bridge/`), which publishes the event
+The `contexts` child also applies what sessions report (`intake.session.report`) and runs the bridge (`starpulse/bridge/`), which publishes the event
 log to the NATS server above. It reads `board:lanes`, `machine:events` and `runs:pipelines` in log order from its own checkpoint, `bridge:nats`,
 which it saves after each entry the server acknowledged; a restart resumes at the first entry not published. A first start
 has no checkpoint and starts at the newest entry, so a subscriber is given the latest state and never the history. The

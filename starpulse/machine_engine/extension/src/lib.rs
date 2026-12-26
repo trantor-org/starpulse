@@ -3,7 +3,7 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use serde_json::{Map, Value};
-use starpulse_machine::State;
+use starpulse_machine::{Field, State};
 
 fn parsed<'a, T: serde::Deserialize<'a>>(text: &'a str) -> PyResult<T> {
     serde_json::from_str(text).map_err(|error| PyValueError::new_err(error.to_string()))
@@ -54,8 +54,43 @@ fn field_matches(when: &str, facts: &str) -> PyResult<bool> {
     ))
 }
 
+/// Conditions compiled once, each known by the number `add` gave it; facts are each subject's records by its name.
+#[pyclass]
+#[derive(Default)]
+struct Conditions(starpulse_machine::Conditions);
+
+#[pymethods]
+impl Conditions {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn add(&mut self, condition: &str) -> PyResult<usize> {
+        self.0
+            .add(&parsed::<Value>(condition)?)
+            .map_err(PyValueError::new_err)
+    }
+
+    /// The `(subject, field)` pairs condition `number` reads.
+    fn reads(&self, number: usize) -> Vec<Field> {
+        let reads = self.0.reads(number);
+        reads.map_or_else(Vec::new, |fields| fields.iter().cloned().collect())
+    }
+
+    fn holds(&self, number: usize, facts: &str) -> PyResult<bool> {
+        Ok(self.0.holds(number, &parsed(facts)?))
+    }
+
+    /// Judge the conditions that read `field` of `subject`, and no other, each as `(number, holds)`.
+    fn changed(&self, subject: String, field: String, facts: &str) -> PyResult<Vec<(usize, bool)>> {
+        Ok(self.0.changed(&(subject, field), &parsed(facts)?))
+    }
+}
+
 #[pymodule(name = "_starpulse_machines")]
 fn machines(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<Conditions>()?;
     module.add_class::<Runner>()?;
     module.add_function(wrap_pyfunction!(read, module)?)?;
     module.add_function(wrap_pyfunction!(checked, module)?)?;

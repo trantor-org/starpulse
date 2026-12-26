@@ -6,7 +6,7 @@ use crate::machine::{State, Transition};
 
 /// Equal as Python compares the two: a boolean is the number 1 or 0.
 #[expect(clippy::float_cmp, reason = "Python compares the numbers exactly")]
-fn equal(one: &Value, other: &Value) -> bool {
+pub(crate) fn equal(one: &Value, other: &Value) -> bool {
     let number = |value: &Value| match value {
         Value::Bool(flag) => Some(f64::from(u8::from(*flag))),
         Value::Number(number) => number.as_f64(),

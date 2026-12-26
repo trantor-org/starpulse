@@ -317,8 +317,11 @@ class NativeBoard:
     """What the page says the Board is read from until the board is ready."""
 
     _filing: Filing | None = None
+    document: Mapping[str, Any] | None
+    """The Board machine document the board judges by; None with no `machine` setting."""
 
-    def __init__(self, settings: Mapping[str, Any], base: Path) -> None:
+    def __init__(self, settings: Mapping[str, Any], base: Path, document: Mapping[str, Any] | None = None) -> None:
+        """`document` is the Board machine's active version in the store; without one the `machine` file is read."""
         if hooks := sorted(settings.keys() & _HOOK_KEYS):
             raise ValueError(
                 f"board: hook key(s) {', '.join(hooks)} run no command; bind the behavior in a policy (`POST /api/v1/policies` creates one, `PATCH /api/v1/policies/<name>` edits it)"
@@ -337,8 +340,10 @@ class NativeBoard:
         restore_doc = native_docs.restorer(root, docs_index)
         migrations: Mapping[str, str] = {}
         states: Mapping[str, Mapping[str, Any]] = {}
-        if "machine" in settings:
-            document = read_document(base / str(settings["machine"]))
+        if "machine" not in settings:
+            document = None
+        else:
+            document = document or read_document(base / str(settings["machine"]))
             migrations = document.get("migrations", {})
             states = document.get("states", {})
         store = _Store()
@@ -361,7 +366,7 @@ class NativeBoard:
             matrix=matrix,
         )
 
-        project = project_board(root, settings, base, _statuses(states))
+        project = project_board(root, settings, base, _statuses(states), document)
         config, roles = project.config, project.roles
         spelled = _Spelled(roles, config.statuses)
         history = TaskHistory(roles.key_of)
@@ -459,6 +464,7 @@ class NativeBoard:
             return store.engine
 
         self.keys, self.waits, self.roles, self.source = project.keys, project.waits, roles, project.source
+        self._base, self.document, self._drawn = base, document, None
         self._settings, self._store, self._view, self._doc_index, self._history = (
             settings,
             store,
@@ -522,7 +528,7 @@ class NativeBoard:
         self._store.engine = log.engine  # the pull requests and links live in the view's history store
         reads_of = self._reads_of
         self._store.reads = cache(lambda: reads_of(log)) if reads_of else None
-        self._milestone_log = log
+        self._milestone_log, self._drawn = log, drawn
         self._doc_index.engine = log.engine
         self._history.attach(log.engine, drawn=drawn, roles=self.roles)
         self._governing.held = policy_store.current(
@@ -537,6 +543,15 @@ class NativeBoard:
         if self._settings.get("complete_done"):
             for done_task in self._view.finished(self.roles.resting_end):
                 self._complete(done_task)  # a Done task left on the board before a move completed it on landing
+
+    def swap(self, fresh: NativeBoard) -> None:
+        """Become `fresh`, a board built from another version of the Board machine, in place: the board and its `roles`
+        stay the objects their holders read, and an attached board attaches again."""
+        object.__setattr__(self.roles, "__dict__", dict(vars(fresh.roles)))  # one assignment: no reader sees half
+        fresh.roles, fresh._reads_of = self.roles, self._reads_of
+        if self._milestone_log is not None:
+            fresh.attach(self._milestone_log, drawn=self._drawn)
+        self.__dict__ = fresh.__dict__
 
     def read_pulls_with(self, reads_of: Callable[[EventLog], PullReads]) -> None:
         """Settle a rule on a pull request by the reads `reads_of` builds over the log the board attaches to, as the pull

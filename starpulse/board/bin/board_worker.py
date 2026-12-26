@@ -75,6 +75,7 @@ def start(
     assemble: Callable[..., tuple[NativeBoard, BoardFeed]],
     history_store: Callable[[BoardConfig, Path, Mapping[str, dict]], WriterStore],
     follow: Callable[[BoardFeed, StopEvent, EventLog], object],
+    follow_board: Callable[..., None],
     followers: Followers,
     ready: Callable[[NativeBoard, BoardFeed], None] | None = None,
     snapshots: Changes | None = None,
@@ -94,6 +95,7 @@ def start(
     feed.ready.set()
     feed.record_lanes(store, log)  # the lane each write makes is recorded by `serve`; the Board child places none
     board.attach(log, drawn=feed.machines)
+    follow_board(config, base, board, feed, log, stop)
     held = HeldSnapshot(feed, store=None if go else snapshots)
     stop.listen(held.retire)  # a stream open tells its page the Board is stale from here until a writer stores again
     threading.Thread(
@@ -131,6 +133,7 @@ def main(
     assemble: Callable[..., tuple[NativeBoard, BoardFeed]],
     history_store: Callable[[BoardConfig, Path, Mapping[str, dict]], WriterStore],
     follow: Callable[..., threading.Thread],
+    follow_board: Callable[..., None],
     followers: Callable[[argparse.ArgumentParser, BoardConfig], Followers],
     hold: Callable[[threading.Event, Callable[[], None]], None],
     attach: Callable[[EventLog, Any], None] = lambda log, config: None,
@@ -150,7 +153,7 @@ def main(
     try:
         reload_config = start(
             config, path, base, log, stop, load=load, assemble=assemble, history_store=history_store, follow=follow,
-            followers=followers(parser, config),
+            follow_board=follow_board, followers=followers(parser, config),
         )  # fmt: skip
     except ValueError as exc:
         stop.set()  # `worker_board` may have started its read model follower before the start refused

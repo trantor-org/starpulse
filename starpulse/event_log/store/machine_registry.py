@@ -16,7 +16,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from sqlalchemy import Connection, Engine, select
+from sqlalchemy import Connection, Engine, inspect, select
 
 from starpulse.event_log.store import state_rows
 from starpulse.event_log.store.event_store import EventStore, NewEvent, StoredEvent
@@ -37,6 +37,14 @@ def active_versions(db: Connection) -> dict[str, str]:
     """The hash of the version each machine with an active version runs under, read on `db`."""
     folded = db.exec_driver_sql(f"SELECT {state_rows.FOLD[db.dialect.name]}{_ACTIVE_VERSIONS}").scalar()
     return dict(line.rsplit(" ", 1) for line in folded.split("\n")) if folded else {}
+
+
+def holds_machine_rows(db: Connection) -> bool:
+    """Whether `db`'s store has the migration that keys an active version by its machine's row."""
+    seen = inspect(db)
+    return seen.has_table(machine_active.name) and "machine_id" in {
+        column["name"] for column in seen.get_columns(machine_active.name)
+    }
 
 
 def active_documents(db: Connection, names: Collection[str]) -> dict[str, tuple[str, Mapping[str, Any]]]:

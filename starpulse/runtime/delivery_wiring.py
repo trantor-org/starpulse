@@ -226,6 +226,12 @@ def archiving(board: NativeBoard, roles: StateRoles) -> tuple[Callable[..., Any]
     return edit, judge
 
 
+def _swapped(actor: TaskActor, board: NativeBoard, feed: BoardFeed) -> None:
+    """Hand the task actor what it keeps of the Board machine `board` and `feed` were swapped to."""
+    drawn = feed.machines["board"]
+    actor.board_swapped(board.waits, moves_of(drawn), guards_of(drawn))
+
+
 def _room_freed(actor: Callable[[], TaskActor | None]) -> Callable[[], None]:
     """The wake for an account's room: the actor is built after the capacity that holds it, so it is read at the wake."""
 
@@ -519,6 +525,7 @@ def start_delivery(
         # then; once at the start too, for a write made after the board read them
         follow_written(log, actor.policy_written, stop)
         actor.start(stop)
+        feed.on_swapped(partial(_swapped, actor, board, feed))  # after `start`: a swap already made is taken now
         follow_holder_idle(
             actor.harness_event,
             log,

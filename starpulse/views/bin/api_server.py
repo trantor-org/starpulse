@@ -22,6 +22,7 @@ import socket
 import tempfile
 import threading
 import time
+from collections import ChainMap
 from collections.abc import Callable, Mapping, MutableMapping
 from functools import partial
 from pathlib import Path
@@ -37,6 +38,7 @@ from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
+from starpulse.intake import session
 from starpulse.intake.catalog import CATALOG
 from starpulse.intake.configured import Adapters
 from starpulse.pulls.adapters.inbound.delivery import Projected, refresh_on_save
@@ -58,7 +60,7 @@ from starpulse.views.adapters.outbound.storage_metrics import SCRAPE_CACHE_S
 from starpulse.views.application.commands import geometry, guard
 from starpulse.views.application.queries.jobs_read import read_job_names
 from starpulse.views.bin.blocks import ApiConfig
-from starpulse.views.ports.services import Services
+from starpulse.views.ports.services import Collected, Services
 lazy from starpulse.bridge.board_changes import BoardChanges
 lazy from starpulse.cli import board_tools
 lazy from starpulse.cli.lane_mcp import mcp_app, served_fingerprint
@@ -89,6 +91,7 @@ class Host:
     announce: Callable[..., None]
     announce_ready: Callable[[Any], None]
     assemble: Callable[..., tuple[Any, Any]]
+    follow_board: Callable[..., None]  # swaps the assembled board and feed to each activated Board machine version
     documents: Callable[..., dict[str, Mapping[str, Any]]]
     history_store: Callable[..., Any]
     contract: Callable[..., Any]
@@ -99,6 +102,8 @@ class Host:
     listen_fd_env: str
     discover: Callable[[Path | None], Path | None]  # the config file in use, linked ones resolved
     forge_machines: Mapping[str, dict[str, Any]]  # the forge adapter's described machines, by name
+    #: collects a session's waiting messages, told which tasks are frozen (`runtime.session_mail`)
+    collector: Callable[[Any, Callable[[str], bool]], Callable[[str], Collected]]
     attach: Callable[[Any, Any], None] = lambda log, config: None  # gives the log its events stream
     #: starts publishing the `serve.ready` event once the readiness report holds (`runtime.serve_events`)
     serve_ready: Callable[..., Any] = lambda report, port, board, stop: None
@@ -202,6 +207,10 @@ def serve_page(
     stop = StopEvent()
     bound_wal(log.engine, stop, store.engine)  # this thread checkpoints, so no request's COMMIT here does
     board.attach(log, drawn=feed.machines)
+    feed.on_swapped(
+        lambda: geometry.save(log.engine, feed.machines, feed.roles.wire(), feed.phase_machine, serving=True)
+    )
+    host.follow_board(config, base, board, feed, log, stop)  # after `attach`, which a swap does again
     feed.ready.set()
     # what the workers keep in the key-value buckets is applied as each change is pushed, so no request waits for it
     state, saved = host.buckets(config)
@@ -241,7 +250,7 @@ def serve_page(
             {p.name: p for p in config.producers},
             producer_tokens,
             log,
-            {**feed.machines, **host.forge_machines},
+            ChainMap(dict(host.forge_machines), feed.machines),  # a view, so a swapped Board machine is the one read
         )
         if producer_tokens
         else None
@@ -264,6 +273,8 @@ def serve_page(
         alert_owner_prefix=config.alert_owner_prefix,
         harness=config.harness,
         sessions=SessionStates(log.engine, config.session_harnesses()).rows,
+        report_session=session.publisher(f"nats://127.0.0.1:{config.bridge.port}"),
+        collect_messages=host.collector(config, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))),
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
         ask_link=partial(link_events.ask, log) if config.task_actor else None,
         dispatch=dispatcher(

@@ -47,7 +47,7 @@ class SliceMetrics:
     ) -> None:
         self._events, self._history, self._titled = events, history, titled
         self._weigh, self._state, self._goals = weigh, state, goals
-        self._settled_lanes = frozenset(settled_lanes)
+        self.settle_in(settled_lanes)
         self.registry = series.registry("slices")
         self._settled = Counter(
             "starpulse_slice_settled_total",
@@ -85,6 +85,10 @@ class SliceMetrics:
         )
         self._seen: set[str] = set()
         self._reader = events.read(readers.SLICE_METRICS, [lane_events.STREAM])
+
+    def settle_in(self, lanes: Collection[str]) -> None:
+        """Count a task at its first move into one of `lanes`."""
+        self._settled_lanes = frozenset(lanes)
 
     def catch_up(self) -> None:
         """Count every settle the log holds past what was read, then return."""

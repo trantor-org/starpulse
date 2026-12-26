@@ -10,7 +10,7 @@ import threading
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from zoneinfo import ZoneInfo
 
 from starpulse.board.model.cells import Budgets, Cells
@@ -180,9 +180,10 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         #: What `relinked` tells after a task's link is written or removed (`on_relinked`).
         self._relink_listeners: list[Callable[[str], None]] = []
         #: The open tasks as the scheduler reads them, kept current from the read model's changes (`scheduled_tasks`).
-        self._open_index = OpenIndex(
-            read_model, lambda only: self.listed(INDEX_READS, only=only), self._roles, self.done_since
-        )
+        self._open_index = self._indexed()
+        #: What `swap_board` tells after the Board machine changed (`on_swapped`), and whether it ever has.
+        self._swap_listeners: list[Callable[[], None]] = []
+        self._swapped = False
         #: Each machine's recent rows as the scheduler reads them, kept current from the read model's changes (`machine_tasks`).
         self._machine_index = MachineIndex(read_model)
         #: What the pull request projection kept (`PullRequests.answers`), saved so a restart reads warm.
@@ -193,6 +194,34 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._seen = 0
         #: Set once the stream has been read up to the last entry it held when the feed started.
         self.ready = threading.Event()
+
+    def _indexed(self) -> OpenIndex:
+        return OpenIndex(
+            self._read_model, lambda only: self.listed(INDEX_READS, only=only), self._roles, self.done_since
+        )
+
+    def swap_board(self, drawn: dict, cues: Sequence[dict]) -> None:
+        """Draw the Board as another version of its machine declares it, once `roles` holds that version's: every holder
+        of `machines` reads it, subscribers get the Board whole, then `on_swapped` listeners are called."""
+        with self._lock:
+            cast("dict[str, dict]", self._drawn)["board"] = drawn
+            self._lane_moves = read_model_lane_moves(drawn)
+            self._cues = cues
+            self._open_index = self._indexed()  # its cards were drawn by the old lanes
+            self._publish("snapshot", self.snapshot())
+            self._swapped = True
+            listeners = list(self._swap_listeners)
+        for listener in listeners:
+            listener()
+
+    def on_swapped(self, listener: Callable[[], None]) -> None:
+        """Call `listener` after each `swap_board`, for a reader that keeps what it derived from the Board machine; and
+        now when a swap has already happened, which the reader may have derived before."""
+        with self._lock:
+            self._swap_listeners.append(listener)
+            swapped = self._swapped
+        if swapped:
+            listener()
 
     def spawn(self, target: Callable[[StopEvent], None], name: str) -> None:
         """Run `target(stopped)` on a daemon thread that `stop` ends: `target` returns once `stopped` is set."""

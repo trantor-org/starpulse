@@ -60,6 +60,7 @@ from starpulse.contracts.api.dto.v1_records import (
     PoliciesV1,
     PolicyV1,
 )
+from starpulse.contracts.api.dto.v1_sessions import SessionMessagesV1
 from starpulse.contracts.api.dto.v1_tasks import (
     CommentsV1,
     MachineTaskPageV1,
@@ -94,6 +95,7 @@ BODIES: dict[str, Any] = {
     "v1_harnesses": HarnessesV1,
     "v1_sessions": SessionsV1,
     "v1_session_change": SessionV1,
+    "v1_session_messages": SessionMessagesV1,
     "v1_scheduler": SchedulerReadV1,
     "v1_scheduler_change": SchedulerChangeV1,
     "v1_task_link": TaskLinkAnswerV1,

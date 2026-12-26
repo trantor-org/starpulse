@@ -1,7 +1,9 @@
-"""`starpulse config|doctor|skills|help --agent`: the process and ops verbs that read no board.
+"""`starpulse config|doctor|session|skills|help --agent`: the process and ops verbs, and the two calls of a session.
 
     starpulse config check
     starpulse doctor
+    starpulse session report settled --session ID
+    starpulse session collect --session ID
     starpulse skills list
     starpulse skills install --claude-code
     starpulse help --agent
@@ -34,7 +36,7 @@ if TYPE_CHECKING:
 lazy from starpulse.actor.adapters.inbound.task_actor import ACTOR
 lazy from starpulse.board.adapters import project_machines
 lazy from starpulse.board.model.writes import ENGINE_WRITERS
-lazy from starpulse.cli import doctor, skill_install
+lazy from starpulse.cli import doctor, session, skill_install
 lazy from starpulse.machine_engine.adapters.machine_files import load_machine
 lazy from starpulse.machine_engine.model.compiled import MachineDefinitionError, refuse_unlisted
 lazy from starpulse.runtime.config import ConfigError, discover, load
@@ -271,6 +273,28 @@ def _parser() -> argparse.ArgumentParser:
         (0, 1, 2),
     )
     check.add_argument("--config", type=Path, help="the TOML config file; default starpulse.toml when it exists")
+    calls = verbs.add_parser("session", description="a session's own calls", help="a session's own calls")
+    call_verbs = calls.add_subparsers(dest="verb", required=True, metavar="verb")
+    report = leaf(
+        call_verbs,
+        "report",
+        "say the session opened, settled, ended or is active, still at work after its turn",
+        lambda args, environ: session.report(args, environ),
+        ("reported",),
+        (0, 1, 2, 3),
+    )
+    report.add_argument("event", choices=("opened", "settled", "ended", "active"), help="what the session says")
+    report.add_argument("--at", help="when it happened, as an ISO 8601 time with its zone; default now")
+    collect = leaf(
+        call_verbs,
+        "collect",
+        "the messages waiting for the session, oldest first, which marks them delivered",
+        lambda args, environ: session.collect(args, environ),
+        ("messages",),
+        (0, 1, 2, 3),
+    )
+    for sub in (report, collect):
+        sub.add_argument("--session", help="the session's id, else $STARPULSE_SESSION")
     skills = verbs.add_parser("skills", description="the skills StarPulse bundles", help="the skills StarPulse bundles")
     skill_verbs = skills.add_subparsers(dest="verb", required=True, metavar="verb")
     listing = leaf(

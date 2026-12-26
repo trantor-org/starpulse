@@ -2,7 +2,8 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 
@@ -22,6 +23,13 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.views.ports.signal_folds import SignalFoldReader
 
 
+class Collected(NamedTuple):
+    """The messages waiting for a session, oldest first, each `{id, text, sentOn}`, and the call that marks them delivered."""
+
+    messages: list[dict[str, Any]]
+    delivered: Callable[[], None]
+
+
 @dataclass(frozen=True)
 class Services:
     """What the routes use beside the Board: each field None (or empty) leaves its routes unconfigured."""
@@ -33,6 +41,10 @@ class Services:
     """The board's one harness (doc-2511 D9), named on each session a task answers: a pin records no harness of its own."""
     sessions: Callable[[str | None], list[dict[str, Any]]] | None = None
     """Every harness's sessions bound to the task named, or to any open one, each with its state."""
+    report_session: Callable[[str, str, datetime], None] | None = None
+    """Publishes what a session says of itself: `(session, event, at)`; raises `Unavailable` while the stream does not answer."""
+    collect_messages: Callable[[str], Collected] | None = None
+    """The messages waiting for a session; raises `Unavailable` as `report_session` does."""
     ask_start: Callable[..., None] | None = None
     """Hands the task actor a task's session start in the harness the page picked; the actor launches it."""
     ask_link: Callable[[Mapping[str, Any], str], tuple[str, dict[str, Any]] | None] | None = None

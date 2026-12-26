@@ -1,8 +1,11 @@
 """The named policies: page them, read one, write one whole and archive one. Each answers its model and raises the
 `Refusal` of what it will not do."""
 
+import json
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
+
+from _starpulse_machines import Conditions
 
 from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES, TASKLESS
 from starpulse.board.model.bindings import policy_of
@@ -156,6 +159,17 @@ def _loaded(bindings: list[Binding], stored: list[dict[str, Any]]) -> None:
             raise BindingRuleUnloadable(binding=binding.name, reason=str(error)).refused() from error
 
 
+def _compiles(bindings: list[Binding], stored: list[dict[str, Any]]) -> None:
+    """422 for the first action binding whose condition the engine cannot compile."""
+    conditions = Conditions()
+    for binding, as_stored in zip(bindings, stored, strict=True):
+        if binding.action is not None and binding.condition is not None:
+            try:
+                conditions.add(json.dumps(as_stored["condition"]))
+            except ValueError as error:
+                raise BindingRuleUnloadable(binding=binding.name, reason=str(error)).refused() from error
+
+
 def accepted_machines(known: Documents, forge_machines: Mapping[str, Mapping[str, Any]]) -> Documents:
     """The machines StarPulse accepts events for: the `known` ones beside those it ships, the milestone's and the
     `forge_machines`."""
@@ -179,6 +193,7 @@ def bound(
     if twice := next((given for given in names if names.count(given) > 1), None):
         raise BindingTwice(binding=twice).refused()
     _loaded(request.bindings, stored["bindings"])
+    _compiles(request.bindings, stored["bindings"])
     _taskless(request.bindings)
     return _resolved(request.bindings, accepted_machines(known, forge_machines), machines)
 

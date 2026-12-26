@@ -428,6 +428,13 @@ def warm_in_append() -> None:
             logger.warning("EventLog: the writer of %s was not built ahead of its first append", stream, exc_info=True)
 
 
+def rebuild_in_append() -> None:
+    """Build every `write_in_append` writer again, now: what one was built from changed."""
+    for build in IN_APPEND.values():
+        build.cache_clear()  # ty: ignore[missing-attribute]  # each is a `functools.cache`
+    warm_in_append()
+
+
 def _savepoint(db: Connection, key: str, write: Callable[..., None], *args: Any) -> None:
     """Run `write(*args)` in `db`'s transaction; when it raises, roll back its writes alone and log, unless SQLite rolled
     back the whole transaction, which raises."""

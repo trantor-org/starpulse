@@ -156,14 +156,19 @@ pub fn place(
 
 /// Set the row of the session a harness event names to the state the event says. An end leaves it `stopped` while its
 /// task is open, `ended` once the task is closed or another session replaced it. A settled or stopped row returns to
-/// `working` by a start or skill use no older than its settle or end, as one exported late wakes nothing. Only rows not
-/// `ended` change, so each statement reads the live rows' index.
+/// `working` by a start or skill use no older than its settle or end, as one exported late wakes nothing, and by a
+/// settle that waits on a job the session still runs. Only rows not `ended` change, so each statement reads the live
+/// rows' index.
 fn session_row(store: &dyn Store, entry: &Entry, at: f64) -> Result<(), Stop> {
     let named = entry.data.as_ref().and_then(|data| data.get("session"));
     let Some(session) = named.and_then(Value::as_str) else {
         return Ok(());
     };
-    let (set, when) = match entry.event.as_str() {
+    let event = match entry.event.as_str() {
+        "SESSION_SETTLED" if waits(entry) => "SESSION_STARTED",
+        event => event,
+    };
+    let (set, when) = match event {
         "SESSION_STARTED" | "SKILL_USED" => (
             "state = 'working', ended_on = NULL",
             "state IN ('settled', 'stopped') AND ?2 >= max(coalesce(settled_on, ''), coalesce(ended_on, ''))",
@@ -188,6 +193,18 @@ fn session_row(store: &dyn Store, entry: &Entry, at: f64) -> Result<(), Stop> {
         bound![session, time::stored(store, at)?],
     )?;
     Ok(())
+}
+
+/// Whether a settle lists a job the session still runs, which its next settle follows.
+fn waits(entry: &Entry) -> bool {
+    let listed = entry
+        .data
+        .as_ref()
+        .and_then(|data| data.get("background_tasks"));
+    let running = |job: &Value| job.get("status").and_then(Value::as_str) == Some("running");
+    listed
+        .and_then(Value::as_array)
+        .is_some_and(|jobs| jobs.iter().any(running))
 }
 
 /// The row `event` leaves a task whose row is `before`, or None when it takes no step: its step is placed already, or

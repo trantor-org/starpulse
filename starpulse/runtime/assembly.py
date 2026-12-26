@@ -3,8 +3,10 @@
 import functools
 import logging
 import os
+import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections import ChainMap
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -17,7 +19,7 @@ from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.writes import ENGINE_WRITERS, TASK_ACTOR
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import latest
-from starpulse.event_log.event_log import EventLog, Followed, Sent, write_in_append
+from starpulse.event_log.event_log import EventLog, Followed, Sent, rebuild_in_append, write_in_append
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
@@ -40,15 +42,17 @@ lazy from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES
 lazy from starpulse.board.application.queries.machine_tasks import MachineDeltas
 lazy from starpulse.bridge.intake import STREAM, Intake
 lazy from starpulse.bridge.metrics import ConsumerLag
+lazy from starpulse.event_log.machine_store import MachineStore
 lazy from starpulse.event_log.readmodel import retention
 lazy from starpulse.event_log.readmodel.machine_place import MachinePlacer
+lazy from starpulse.event_log.store.machine_registry import BOARD_ACTIVATIONS, TASK_MACHINE
 lazy from starpulse.github.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 lazy from starpulse.github.adapters.outbound.pull_store import check_standings
 lazy from starpulse.history.adapters.outbound.history import HistoryStore
 lazy from starpulse.intake.consume import dead_letter_metrics
 lazy from starpulse.sessions import identity
 
-__all__ = ["declared", "documents", "history_store"]
+__all__ = ["declared", "documents", "follow_board", "history_store"]
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +128,7 @@ def declared(
     url = database_url(config.database_url, base)
     refuse_unlisted_kinds(config.board, policy_store.listed_kinds(url))
     rows = policy_store.held(url)
-    board = native.NativeBoard({**config.board, "policy_rows": rows}, base)
+    board = native.NativeBoard({**config.board, "policy_rows": rows}, base, policy_store.active_board(url))
     domains = domains_of(config)
     qualify = qualifier(domains)
     # `[board.actor]` makes the task actor a writer the machine may name beside the adapters' workflows; the scheduler is always one.
@@ -196,6 +200,34 @@ def assemble(
     return board, feed
 
 
+def follow_board(
+    config: Config, base: Path, board: NativeBoard, feed: BoardFeed, log: EventLog, stop: StopEvent
+) -> None:
+    """On a thread until `stop`, swap `board` and `feed` to each Board machine version another activation makes active.
+
+    A version this process cannot build is logged and built again, the board judging by the one it had until then."""
+    if "machine" not in config.board:
+        return
+
+    store = MachineStore(log.engine)
+    applied = board.document  # set once a swap reached every holder, so one that raised part way is made again
+
+    def reread() -> None:
+        nonlocal applied
+        active = store.active_definitions([TASK_MACHINE]).get(TASK_MACHINE)
+        if active is None or active == applied:
+            return
+        fresh, machines, domains, _ = declared(config, base)
+        cues = fresh.cues(qualifier(domains))
+        board.swap(fresh)
+        rebuild_in_append()  # an appending writer compiled the old version
+        feed.swap_board(machines["board"], cues)
+        applied = active
+
+    follow = (stop, reread, "board: following the activations failed; retrying", BOARD_ACTIVATIONS)
+    threading.Thread(target=log.run_on_wake, args=follow, name="board-follow", daemon=True).start()
+
+
 def _pull_reads(log: EventLog, model: ReadModel) -> Any:
     """The forge adapter the Board's pull request settles ask: its reads of GitHub, and the ends it finds posted to `log`."""
     from starpulse.board.adapters.native import HOOK_TIMEOUT
@@ -213,6 +245,7 @@ def worker_board(config: Config, base: Path, log: EventLog, stop: StopEvent) -> 
     its task and machine-row deltas, and the board is attached to `log`, so its writes append the History events and save the rows. The task actor hands a finished delivery's verdict to its holder from a machine `move` delta.
     Raises ValueError as `assemble` does."""
     board, feed, model = _read_model_board(config, base, log)
+    follow_board(config, base, board, feed, log, stop)
     row_follow.follow(feed, stop, log)
     MachineDeltas(feed, model, log).follow(stop)
     return board, feed
@@ -226,6 +259,7 @@ def scheduler_board(config: Config, base: Path, log: EventLog, stop: StopEvent) 
     from starpulse.scheduler.adapters.changes import follow_changes
 
     board, feed, model = _read_model_board(config, base, log)
+    follow_board(config, base, board, feed, log, stop)
     follow_changes(feed, stop, log)
     MachineDeltas(feed, model, log).follow(stop)
     return board, feed
@@ -249,13 +283,11 @@ def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> H
     and a milestone's moves are known.
     """
 
+    own = {**{name: GITHUB_MACHINES[name] for name in ("pull-request", "pr-checks")}, **MILESTONE_MACHINES}
     return HistoryStore(
         database_url(config.database_url, base),
-        {
-            **machines,
-            **{name: GITHUB_MACHINES[name] for name in ("pull-request", "pr-checks")},
-            **MILESTONE_MACHINES,
-        },
+        # a view, so a swapped Board machine is the one read; a ChainMap writes its first map alone
+        ChainMap(own, cast("MutableMapping[str, dict]", machines)),
         check_standings=check_standings,
     )
 

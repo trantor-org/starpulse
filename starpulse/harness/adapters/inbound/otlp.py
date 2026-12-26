@@ -17,9 +17,10 @@ POST /v1/logs   an OTLP/HTTP logs export as JSON (`http/json`), plain or gzipped
                 export the stream will never take. A fault of the machine-event consumer is logged and still
                 answered 200. A body that is not JSON is 400, a protobuf body 415, a body over 8 MiB 413.
 POST /v1/hooks/stop
-                a Claude Code `Stop` hook's input as JSON, the one source of a settle: the session, the turn
-                (`prompt_id`) and the background tasks it still runs. Answers 200 `{}` like a logs export; a body
-                that is not a JSON object is 400.
+                a Claude Code `Stop` hook's input as JSON, a settle: the session, the turn (`prompt_id`) and the
+                background tasks it still runs. `starpulse session-hook` reports a settle through the API instead;
+                a session whose hooks predate it still posts here, and only one of the two may be registered.
+                Answers 200 `{}` like a logs export; a body that is not a JSON object is 400.
 POST /v1/hooks/limit
                 a Claude Code `StopFailure` hook's report that a session stopped on its account's usage limit, as JSON:
                 the `task`, `session` and the epoch `until` the account is full to. Answers 200 `{}`; a body that is
@@ -64,7 +65,7 @@ USER_PROMPT = "user_prompt"
 TOOL_RESULT = "tool_result"
 SKILL_ACTIVATED = "skill_activated"
 ASSISTANT_RESPONSE = "assistant_response"
-#: The session settled: its `Stop` hook sent its input to `/v1/hooks/stop`.
+#: The session settled: its `Stop` hook sent its input to `/v1/hooks/stop` (`starpulse session-hook` reports it now).
 SETTLED = "settled"
 LOGS = "/v1/logs"
 STOP = "/v1/hooks/stop"

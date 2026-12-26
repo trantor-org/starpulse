@@ -2,7 +2,7 @@
 
 The `starpulse` command runs and maintains the server: `init`, `serve`, `worker`, `reload`, `doctor`, `config check`,
 `import-history`, `machines`, `migrate`, `backup`, `prune`, `openapi`, `tables`, `restart-needed`, `wait-ready`, `help`
-and `skills`. It has no verb that reads or writes the board.
+and `skills`. `session` and `session-hook` are a session's own calls. It has no verb that reads or writes the board.
 An agent, a hook or a worker reaches the board through the MCP tools of the lane server (`board_task`, `board_edit`,
 `board_park`, `board_search`, `command_run` and the rest) or, in Python, through `starpulse.cli.agent_wire`.
 
@@ -15,6 +15,28 @@ starpulse skills install      # copy the bundled skills to a harness's skills di
 
 Each verb prints one JSON document; the exit code is `0` ok, `1` refused or invalid, `2` usage, `3` unavailable and `4`
 not found. A verb the CLI does not have is a usage error.
+
+## Reporting a session
+
+```sh
+starpulse session report settled --session <id>   # or opened, ended, active
+starpulse session collect --session <id>          # the messages waiting for it, which marks them delivered
+```
+
+A session with no hook, inbox or telemetry takes part through these two alone. `settled` says nothing is left running;
+`active` says the session is still at work, as while a job it started outlives its turn. `--session` defaults to
+`$STARPULSE_SESSION`, and `report` takes `--at`, when it happened: one sent again with the same `--at` counts once.
+
+`starpulse session-hook` is the `Stop` hook StarPulse ships for Claude Code. It reads the hook's input on stdin and
+reports `active` while a background task still runs, else `settled`, again for 30 seconds while the server does not
+answer. It exits 0 whatever happens and names a report it could not make on stderr as
+`session <id> at <epoch> settle lost: <error>`. The `contexts` child logs each report it applies as
+`session report: session=<id> at=<epoch> event=<event>`, so a lost line with a receipt of the same session and time was
+taken after the hook gave up:
+
+```json
+{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "starpulse session-hook", "timeout": 45}]}]}}
+```
 
 ## Running one worker
 

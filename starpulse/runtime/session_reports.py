@@ -1,0 +1,41 @@
+"""The consumer that puts each session's report in the event log (`intake.session`), as the `contexts` worker runs it."""
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from starpulse.bridge.intake import Intake
+from starpulse.contracts.signals import CLAUDE_CODE
+from starpulse.event_log import claude_sessions, session_tasks
+from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.wake import StopEvent
+from starpulse.harness.adapters.inbound.telemetry import telemetry_log
+from starpulse.history.adapters.outbound.session_ledger import SessionLedger
+from starpulse.intake.consume import dead_letters
+from starpulse.intake.core import consume
+from starpulse.intake.metrics import Metrics
+from starpulse.intake.session import SessionAdapter
+
+
+def start(config: Any, log: EventLog, stop: StopEvent, ledger: Callable[[], SessionLedger]) -> None:
+    """Run the consumer until `stop`. A Claude Code session whose turn ended in a terminal halt is ended with its settle,
+    and what its exports opened in `ledger()` is closed. Raises `Unavailable` when the NATS server does not answer."""
+    transcripts = Path(config.board.get("transcripts", claude_sessions.DEFAULT_TRANSCRIPTS)).expanduser()
+    halt_of = claude_sessions.terminal_halt(lambda session: claude_sessions.last_turn(transcripts, session))
+
+    def bound(session: str) -> tuple[str, str | None]:
+        with log.engine.connect() as db:
+            for harness in config.session_harnesses():
+                if task := session_tasks.bound(db, harness, session)[0]:
+                    return harness, task
+        return config.harness, None
+
+    def halted(harness: str, session: str) -> float | None:
+        halt = halt_of(session) if harness == CLAUDE_CODE else None
+        return halt and halt[0]
+
+    adapter = SessionAdapter(
+        log, bound, halted, lambda harness, session: telemetry_log(ledger()).close(harness, session)
+    )
+    url = f"nats://127.0.0.1:{config.bridge.port}"
+    consume(url, Intake(url), adapter, log.engine, dead_letters(url), Metrics(), stop)

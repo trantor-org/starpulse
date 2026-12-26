@@ -407,7 +407,6 @@ ignored_imports = [
     # board
     "starpulse.board.adapters.milestone_machine -> starpulse.machine_engine.adapters.machine_files",
     "starpulse.board.adapters.native -> starpulse.machine_engine.adapters.machine_files",
-    "starpulse.board.adapters.native_scan -> starpulse.machine_engine.adapters.machine_files",
     "starpulse.board.adapters.project_machines -> starpulse.machine_engine.adapters.machine_files",
     # bridge
     "starpulse.bridge.account_room -> starpulse.board.adapters.until_events",
