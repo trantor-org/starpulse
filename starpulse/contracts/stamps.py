@@ -60,6 +60,7 @@ TIME_FIELDS = frozenset(
         "openedOn",
         "sampledAt",
         "sampledOn",
+        "sentOn",
         "settledOn",
         "started",
         "startedOn",
