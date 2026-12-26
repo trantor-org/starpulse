@@ -308,8 +308,8 @@ const rowState = (state: string, p: Pull) => {
   return p.conflicting ? "conflicting" : ciState(state === "conflicting" ? "running" : state, [p]);
 };
 
-/** One pull request's row: one state beside its link, the CI state when `ci` is recorded, and its unread review count, or "not read yet" with the reason; its CI counts go on the line below. */
-function PullRow({ p, ci, mapped }: { p: Pull; ci?: CiPull; mapped?: string | null }) {
+/** One pull request's row: one state beside its link, the CI state when `ci` is recorded, and its unread review count, or "not read yet" with the reason; its CI counts go on the line below when `counted`. */
+function PullRow({ p, ci, mapped, counted }: { p: Pull; ci?: CiPull; mapped?: string | null; counted: boolean }) {
   const read = prReadState(p);
   const conflicted = p.conflicting && !p.merged && !p.closed;
   return (
@@ -338,7 +338,7 @@ function PullRow({ p, ci, mapped }: { p: Pull; ci?: CiPull; mapped?: string | nu
           <span className="rd">{read.reason}</span>
         </>
       )}
-      {ci && <CiLine c={ci} />}
+      {ci && counted && <CiLine c={ci} />}
     </div>
   );
 }
@@ -399,8 +399,8 @@ function CiLine({ c }: { c: CiPull }) {
 /** `owner/repo#N` for a pull request url, or the url itself when it is not shaped as one. */
 const pullName = (url: string) => /([^/]+\/[^/]+)\/pull\/(\d+)/.exec(url)?.slice(1).join("#") ?? url;
 
-/** The task's pull requests, each with its CI line, under the task's CI totals when it has two or more; a CI entry no pull request matches is its own row. */
-function PullRows({ task }: { task: KanbanTask }) {
+/** The task's pull requests, each with its CI line, under the task's CI totals when it has two or more; a CI entry no pull request matches is its own row. Counts need the record's whole trail: a card holds only the steps that arrived live. */
+function PullRows({ task, counted }: { task: KanbanTask; counted: boolean }) {
   const history = ciHistory(task);
   const mapped = task.machines.find((m) => m.machine === "ci")?.source;
   const ciOf = new Map((history?.pulls ?? []).map((c) => [c.number, c]));
@@ -408,7 +408,7 @@ function PullRows({ task }: { task: KanbanTask }) {
   if (!task.prs.length && !unmatched.length) return <span className="none">None yet</span>;
   return (
     <>
-      {history && history.pulls.length > 1 && (
+      {counted && history && history.pulls.length > 1 && (
         <div className="tot">
           <CiCounts c={history.total} />
         </div>
@@ -416,7 +416,7 @@ function PullRows({ task }: { task: KanbanTask }) {
       <Box>
         <div className="prs">
           {task.prs.map((p) => (
-            <PullRow key={`${p.repo}#${p.number}`} p={p} ci={ciOf.get(p.number)} mapped={mapped} />
+            <PullRow key={`${p.repo}#${p.number}`} p={p} ci={ciOf.get(p.number)} {...{ mapped, counted }} />
           ))}
           {unmatched.map((c, i) => (
             <div key={i} className="pull">
@@ -428,7 +428,7 @@ function PullRows({ task }: { task: KanbanTask }) {
                 <span className="k">pull request</span>
               )}
               <CiState c={c} mapped={mapped} />
-              <CiLine c={c} />
+              {counted && <CiLine c={c} />}
             </div>
           ))}
         </div>
@@ -1484,7 +1484,7 @@ export function TaskView(p: TaskViewProps) {
         </RailSection>
       )}
       <RailSection name="Pull requests" count={p.task.prs.length + unlistedPulls(p.task, ciHistory(p.task)).length}>
-        <PullRows task={p.task} />
+        <PullRows task={p.task} counted={!!p.record} />
       </RailSection>
       <RailSection name="Spend">
         <SpendRail key={p.task.id} task={p.task.id} spend={p.spend} />
