@@ -21,6 +21,24 @@ vi.mock("./fonts", () => ({
   loadLateFonts: () => Promise.resolve(),
 }));
 
+/** A Board of one state: the canvas is painted only once there is a map. */
+const BOARD: Snapshot = {
+  graphs: ["board"],
+  flows: [
+    {
+      name: "board",
+      agents: [],
+      machine: { states: [{ id: "ready", name: "ready", initial: true, final: false }], transitions: [] },
+    },
+  ],
+  dags: [],
+  domains: [],
+  cues: [],
+  settled: {},
+  error: null,
+  now: 1_700_000_000,
+};
+
 /** Canvas 2D that counts the clears it is asked for. */
 function stubContext(cv: HTMLCanvasElement) {
   const store: Record<string, unknown> = {},
@@ -30,13 +48,14 @@ function stubContext(cv: HTMLCanvasElement) {
       if (p in store) return store[p];
       if (p === "canvas") return cv;
       if (p === "clearRect") return () => void clears.n++;
-      if (p === "createLinearGradient") return () => ({ addColorStop() {} });
+      if (p === "createLinearGradient" || p === "createRadialGradient") return () => ({ addColorStop() {} });
       if (p === "measureText") return (s: string) => ({ width: String(s).length * 6 });
       return () => {};
     },
     set: (_, p: string, v) => ((store[p] = v), true),
   }) as unknown as CanvasRenderingContext2D;
-  vi.spyOn(cv, "getContext").mockReturnValue(cx);
+  // every canvas: the still parts of the map are saved on one of their own
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(cx);
   return clears;
 }
 
@@ -67,6 +86,8 @@ describe("the night sky after a theme change", () => {
       panel: document.getElementById("panel")!,
     });
     r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    push.snapshot!(BOARD);
     await vi.advanceTimersByTimeAsync(2000);
     const sky = cv.style.getPropertyValue("--sky");
     expect(sky).toMatch(/^[\d.]+px$/);

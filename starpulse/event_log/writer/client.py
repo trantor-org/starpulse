@@ -40,6 +40,7 @@ __all__ = [
 WAIT_S = WRITER_WAIT_S
 _clock = time.monotonic
 _routed = False
+_UNHELD = object()
 
 
 class Held(list[Write]):
@@ -115,7 +116,7 @@ def write(engine: Engine, change: Write, direct: Callable[[], Write | None] | No
     """Make `change` on `engine`'s store: by its writer when this process routes to one that `serve` holds a socket
     for, which judges it, else here. Here `direct`, the Python rules, judges it and names the write to apply, None for one
     that only judged; without it `change` applies as it is. Answers what the write answers."""
-    if (answer := send(engine.url.database, change)) is not None:
+    if (answer := send(engine.url.database, change, _UNHELD)) is not _UNHELD:
         return answer
     if (here := change if direct is None else direct()) is None:
         return None
@@ -143,12 +144,13 @@ def once_sent(step: Callable[[], object]) -> None:
         held.then.append(step)
 
 
-def send(database: str | None, change: Write) -> Any:
+def send(database: str | None, change: Write, unheld: Any = None) -> Any:
     """What the writer of the store file `database` answered for making `change`, True for a write that answers nothing
-    more; None when no writer holds it, so the caller makes it itself. Raises `WriteOutcomeUnknown`, `WriteFailed`, `WriteRefused`, `WriteInvalid`, and `OperationalError` for a
-    store the writer could not write, as a write of the caller's own would."""
+    more; `unheld` when no writer holds it, so the caller makes it itself. Raises `WriteOutcomeUnknown`, `WriteFailed`,
+    `WriteRefused`, `WriteInvalid`, and `OperationalError` for a store the writer could not write, as a write of the
+    caller's own would."""
     if database is None or not routes(database):
-        return None
+        return unheld
     if (held := _held.get()) is not None:
         if change.held is None:  # sent now, it would land ahead of the writes it goes with, and outlive their refusal
             raise WriteFailed(f"{change.name} is not made with other writes")
@@ -163,7 +165,7 @@ def send(database: str | None, change: Write) -> Any:
             reply = _exchange(path, message, left)
         except (FileNotFoundError, ConnectionRefusedError) as exc:
             if not taken:
-                return None
+                return unheld
             raise WriteOutcomeUnknown("the writer is gone") from exc
         except BlockingIOError:  # the socket's backlog is full
             time.sleep(0.01)  # adr-exempt: retry

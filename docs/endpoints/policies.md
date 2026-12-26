@@ -55,7 +55,9 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    condition or an action other than `run_command` or `create_task`, or a `create_task` on any other hook
                    point, or a `create_task` with no `task_kind` or `size`, or a binding naming a kind the kind list
                    (`GET /api/v1/taskKinds`) lacks, or a `create_task` whose `type` the type list
-                   (`GET /api/v1/taskTypes`) lacks. A `task_change` field is not checked.
+                   (`GET /api/v1/taskTypes`) lacks. So is a binding that would never run: a `condition` hook's `fact` the
+                   task actor does not derive, or a `task_change` `field` no task change raises (a lane move is a
+                   `transition`, so `status` is none).
                    A `write` hook with no key judges every write.
                    503 where the server keeps no policy store (the reads then answer empty and 404)
 DELETE /api/v1/policies/{name}, POST /api/v1/policies/{name}:undelete

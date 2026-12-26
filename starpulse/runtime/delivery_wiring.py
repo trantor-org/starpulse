@@ -556,6 +556,7 @@ def start_delivery(
             gone=actor.gone_holder,
             turn_ended=turn_ended(harness, feed),
             reviewing=actor.reviewing,
+            replaying=actor.replaying,
         )
         follow_waiting(actor.capacity_changed, state, stop)
         follow_handed(actor.events_handed, state, stop)

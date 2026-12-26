@@ -59,6 +59,7 @@ Pushed = Callable[[str | None, bytes], tuple[int, dict]]
 _BODY = "starpulse.body"  # in a write's scope: its `_Body`
 _WHOLE = "starpulse.whole"  # in a write's scope: its whole body, once read
 _BOARD_WRITE = re.compile(r"/api/v1/(task|doc|milestone|incident)s(?=$|[/:])")
+_READ_AHEAD_BYTES = 64 * 1024  # far over a board write's body
 
 
 def _count_refused(request: Request, refused: ApiError) -> None:
@@ -82,22 +83,32 @@ def _count_refused(request: Request, refused: ApiError) -> None:
 
 
 class _Body:
-    """A request's body, read by a worker thread only as much as a route asks for: a push over its limit is refused
-    without the body being taken off the wire."""
+    """A request's body. One declared no longer than `_READ_AHEAD_BYTES` is read on the event loop before a worker
+    takes the request, so the worker waits for no hop back to the loop; a longer one is read by the worker only as much
+    as its route asks for, so a push over its limit is refused without the body being taken off the wire."""
 
     def __init__(self, request: Request) -> None:
         self._chunks = request.stream()
         self._held = bytearray()
+        self._left = False
 
-    async def _read(self, size: int) -> bytes:
-        while len(self._held) < size and (chunk := await anext(self._chunks, b"")):
-            self._held += chunk
+    async def fill(self, size: int) -> None:
+        try:
+            while len(self._held) < size and (chunk := await anext(self._chunks, b"")):
+                self._held += chunk
+        except ClientDisconnect:
+            self._left = True  # raised to the worker, whose write is then timed as any other
+
+    def __call__(self, size: int) -> bytes:
+        if size <= 0:
+            return b""
+        if size > len(self._held) and not self._left:
+            from_thread.run(self.fill, size)
+        if self._left:
+            raise ClientDisconnect
         taken = bytes(self._held[:size])
         del self._held[:size]
         return taken
-
-    def __call__(self, size: int) -> bytes:
-        return from_thread.run(self._read, size) if size > 0 else b""
 
 
 def writing(work: Callable[[Request], Response | None]) -> Callable[[Request], Awaitable[Response]]:
@@ -108,8 +119,11 @@ def writing(work: Callable[[Request], Response | None]) -> Callable[[Request], A
 
     @functools.wraps(work)
     async def endpoint(request: Request) -> Response:
-        request.scope[_BODY] = _Body(request)
+        sent = request.scope[_BODY] = _Body(request)
         arrived = time.monotonic()
+        declared = request.headers.get("Content-Length", "")
+        if declared.isdigit() and int(declared) <= _READ_AHEAD_BYTES:
+            await sent.fill(int(declared))
 
         def run() -> Response:
             try:

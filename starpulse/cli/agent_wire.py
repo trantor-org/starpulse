@@ -246,6 +246,16 @@ def get_pages(base: str, path: str, query: dict[str, str]) -> tuple[int, Any]:
             return status, {**document, "items": items}
 
 
+def get_policies(base: str) -> list[dict[str, Any]]:
+    """Every policy the server at `base` holds that is not archived."""
+    found, token = [], ""
+    while True:
+        page = read_json(base, f"/api/v1/policies?{urllib.parse.urlencode({'pageToken': token})}")
+        found += page["policies"]
+        if not (token := page["nextPageToken"]):
+            return found
+
+
 def get_runs(base: str) -> dict[str, Any]:
     """The workflow names, cues and adapter report the server at `base` answers beside its jobs, one job read with them."""
     status, document = get(base, "/api/v1/jobs?pageSize=1")

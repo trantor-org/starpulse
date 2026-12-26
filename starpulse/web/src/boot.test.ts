@@ -165,7 +165,7 @@ describe("the page's boot", () => {
     expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/v1/admin"]);
   });
 
-  it("marks in the frame the renderer first draws, then mounts the page a frame behind it", async () => {
+  it("marks as the renderer first draws, then mounts the page once that draw is shown", async () => {
     const mount = vi.fn();
     const { boot } = await import("./boot");
     boot(mount);
@@ -173,10 +173,11 @@ describe("the page's boot", () => {
 
     onDrawn();
     expect(marked()).toBe(true);
+
+    frame();
     expect(mount).not.toHaveBeenCalled();
 
     frame();
-
     expect(mount).toHaveBeenCalledTimes(1);
   });
 

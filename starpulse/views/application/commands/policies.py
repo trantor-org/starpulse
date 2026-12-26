@@ -7,9 +7,11 @@ from typing import Any
 
 from _starpulse_machines import Conditions
 
+from starpulse.actor.model.derivation import FACTS
 from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES, TASKLESS
 from starpulse.board.model.bindings import policy_of
 from starpulse.board.model.judge import compiled
+from starpulse.board.model.task_fields import FIELD_NAMES
 from starpulse.contracts.api.dto.errors import (
     BindingFilesOnTask,
     BindingNeedsCondition,
@@ -17,6 +19,8 @@ from starpulse.contracts.api.dto.errors import (
     BindingRuleUnloadable,
     BindingTwice,
     BindingUnknownEvent,
+    BindingUnknownFact,
+    BindingUnknownField,
     BindingUnknownKind,
     BindingUnknownMachine,
     BindingUnknownState,
@@ -33,12 +37,14 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.policy_definition import (
     AddCriterionAction,
     Binding,
+    ConditionHook,
     CreateTaskAction,
     Policy,
     PolicyDocument,
     PolicyRetired,
     PostEventAction,
     RunCommandAction,
+    TaskChangeHook,
     TransitionHook,
 )
 from starpulse.contracts.api.dto.v1_records import PolicyCreateV1, PolicyPatchV1
@@ -47,6 +53,7 @@ from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, StateRef
 from starpulse.event_log.store.state_rows import rows_of
 from starpulse.intake.catalog import CATALOG
+from starpulse.pulls.model.hooks import changes_raised
 from starpulse.views.application.commands.guard import PATCH_LOCK, checked
 from starpulse.views.application.commands.machines import known_machines
 from starpulse.views.application.commands.task_lists import named
@@ -139,6 +146,17 @@ def _taskless(bindings: list[Binding]) -> None:
             raise BindingNeedsTask(binding=binding.name, machine=hook.machine).refused()
 
 
+def _recorded(bindings: list[Binding]) -> None:
+    """422 for the first binding on a condition fact or a task field's change that nothing records: it would never run."""
+    fields = changes_raised(FIELD_NAMES)
+    for binding in bindings:
+        hook = binding.hook
+        if isinstance(hook, ConditionHook) and hook.fact not in FACTS:
+            raise BindingUnknownFact(binding=binding.name, fact=hook.fact).refused()
+        if isinstance(hook, TaskChangeHook) and hook.field not in fields:
+            raise BindingUnknownField(binding=binding.name, field=hook.field).refused()
+
+
 def _loaded(bindings: list[Binding], stored: list[dict[str, Any]]) -> None:
     """422 for the first write rule the board cannot load from the policy as `stored`, which would stop its next start."""
     refusing = [as_stored for binding, as_stored in zip(bindings, stored, strict=True) if binding.refuse is not None]
@@ -184,10 +202,11 @@ def bound(
     stored: Mapping[str, Any] | None = None,
 ) -> list[StateRef]:
     """The state ids the bindings of `request` name among the machines `known` draws beside those StarPulse ships
-    (the milestone's and the `forge_machines`); 422
-    for a binding listed twice, naming a machine, event or state key they lack, holding a write rule the board cannot
-    load, or needing a task on a machine whose moves name none. What `put_policy` checks before it stores, so a caller holding the declared machine files can check a policy
-    with no server. `stored` is the document `request` dumps to, which a caller that holds it has already made."""
+    (the milestone's and the `forge_machines`); 422 for a binding listed twice, naming a machine, event, state key, fact
+    or task field nothing declares, holding a write rule the board cannot load, or needing a task on a machine whose
+    moves name none. What `put_policy` checks before it stores, so a caller holding the declared machine files can check
+    a policy with no server. `stored` is the document `request` dumps to, which a caller that holds it has already
+    made."""
     stored = stored or _stored(request)
     names = [binding.name for binding in request.bindings]
     if twice := next((given for given in names if names.count(given) > 1), None):
@@ -195,6 +214,7 @@ def bound(
     _loaded(request.bindings, stored["bindings"])
     _compiles(request.bindings, stored["bindings"])
     _taskless(request.bindings)
+    _recorded(request.bindings)
     return _resolved(request.bindings, accepted_machines(known, forge_machines), machines)
 
 

@@ -5,6 +5,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any
 
 import psutil
@@ -197,6 +198,7 @@ def follow_holder_idle(
     turn_ended: Callable[[str], bool] = lambda _task: False,
     reviewing: Callable[[], list[str]] = list,
     booted: Callable[[], float] = psutil.boot_time,
+    replaying: Callable[[], AbstractContextManager[None]] = nullcontext,
 ) -> threading.Thread:
     """Call `heard(task, event, at, **fields)` with each event that touches a task's holder, in the tail's order: every harness
     event with the time it happened (`session`, `rebind` and `waiting` on a dispatch, a start, an end and a settle that
@@ -206,10 +208,11 @@ def follow_holder_idle(
     follows the log and nothing else. A catch-up event of a task that is judged by none is called with `record=False`: it
     only moves the session's bookkeeping.
 
-    Once `ready` is set (the actor has indexed its tasks) it calls `heard` first with what the log holds of the tasks the
-    actor was down for: each task of `working`, `unstarted`, `closed` or `reviewing` gets its newest harness event, a
-    `SESSION_STOPPED` aside, with the time it occurred, after the dispatch the actor may not have heard (the newest of an
-    In Progress task, whose session no end followed, or of a task `parked_since` names for one published since it entered).
+    Once `ready` is set (the actor has indexed its tasks) it calls `heard` first, all inside one `replaying` block, with
+    what the log holds of the tasks the actor was down for: each task of `working`, `unstarted`, `closed` or `reviewing`
+    gets its newest harness event, a `SESSION_STOPPED` aside, with the time it occurred, after the dispatch the actor may
+    not have heard (the newest of an In Progress task, whose session no end followed, or of a task `parked_since` names
+    for one published since it entered).
     A task of `working` whose newest event is neither a settle, an end nor a dispatch while `turn_ended` reads its holder's
     turn as ended gets a settle: the board dropped that settle, so only the holder's transcript tells. A task of `closed`
     with any newest event but an end gets a settle too, `CATCH_UP_ENDS` of them, the most recently active first: the move
@@ -257,8 +260,8 @@ def follow_holder_idle(
         if stop.is_set():
             return
 
-        def follow() -> None:
-            # a failed pass raises, and `run_on_wake` reads again before any event is called
+        def replay() -> dict[str, str]:
+            """Call `heard` with what the actor was down for; the holders whose process is gone, by their task."""
             tasks, shut, ready_tasks, held = working(), closed(), unstarted(), parked()
             delivered = reviewing()  # no settle is judged in Review: only a holder that ended or is gone
             every = [*tasks, *shut, *ready_tasks, *delivered]
@@ -341,6 +344,12 @@ def follow_holder_idle(
                 event, data, at = newest[task]
                 if event == ENDED:
                     heard(task, REPLACED if task in shut else ENDED, at, session=str(data.get("session") or ""))
+            return holders
+
+        def follow() -> None:
+            # a failed pass raises, and `run_on_wake` reads again before any event is called
+            with replaying():
+                holders = replay()
             for task, holder in holders.items():  # the event id keeps a pass run again from ending it twice
                 once = f"gone-at-start:{task}:{holder}:{started}"
                 data = {"session": holder}

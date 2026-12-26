@@ -868,6 +868,28 @@ class BindingUnknownState(Unprocessable):
         return f"binding {self.binding}: {self.machine} has no state {self.state}"
 
 
+class BindingUnknownFact(Unprocessable):
+    """A policy binding on a condition fact the task actor does not derive."""
+
+    code: Literal["binding_unknown_fact"] = "binding_unknown_fact"
+    binding: str
+    fact: str
+
+    def _message(self) -> str:
+        return f"binding {self.binding}: nothing records the fact {self.fact}"
+
+
+class BindingUnknownField(Unprocessable):
+    """A policy binding on the change of a field no task change raises."""
+
+    code: Literal["binding_unknown_field"] = "binding_unknown_field"
+    binding: str
+    field: str
+
+    def _message(self) -> str:
+        return f"binding {self.binding}: nothing records a change of {self.field}"
+
+
 class BindingUnknownKind(Unprocessable):
     """A policy binding naming a kind the owner's list lacks."""
 
@@ -1536,6 +1558,8 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         ProofUnaccepted,
         ProofRefused,
         BindingUnknownState,
+        BindingUnknownFact,
+        BindingUnknownField,
         BindingUnknownKind,
         BindingUnknownType,
         UndeclaredPhase,

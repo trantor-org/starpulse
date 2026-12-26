@@ -1,9 +1,10 @@
 """The checks behind `starpulse doctor`, each reported as pass, warn or fail with why.
 
-The checks cover config loading, the server, each configured adapter, and the contract between the
-config and the machines' DAG cues: each cued DAG exists and takes the parameter its `[runs.commit]` key names, and each
-`[[repos]]` path is a submodule. A warning (a cued DAG with no `[runs.commit]` `after` key) never fails the run. One
-failure never stops the others, so a report names every fault at once.
+The checks cover config loading, the server, each configured adapter, the contract between the
+config and the machines' DAG cues (each cued DAG exists and takes the parameter its `[runs.commit]` key names, and each
+`[[repos]]` path is a submodule), and each running policy's session actions against what the harness adapters and the
+terminal can do. A warning (a cued DAG with no `[runs.commit]` `after` key) never fails the run. One failure never stops
+the others, so a report names every fault at once.
 """
 
 import subprocess
@@ -14,6 +15,7 @@ from typing import Any
 from starpulse.cli import agent_wire
 from starpulse.runs.model.config import RunsInstance
 from starpulse.runtime.config import Config, runs_adapter
+from starpulse.sessions.ports.harness import ACTION_ABILITIES
 
 #: Seconds a command may take.
 _COMMAND_TIMEOUT = 10
@@ -141,6 +143,28 @@ def _contract(snapshot: dict[str, Any] | str, config: Config | str, probes: Prob
     ]
 
 
+def _rules(policies: list[dict[str, Any]] | str | None, config: Config | str) -> list[dict[str, str]]:
+    """A failure for each binding of a running policy that cannot work here: no harness adapter has the ability its
+    action needs, or it launches a session and the plain terminal opens none. None while no policy or config was read."""
+    if isinstance(policies, str):
+        return [_result("rules", False, policies)]
+    if policies is None or isinstance(config, str):
+        return []
+    abilities = {ability for harness in config.session_harnesses().values() for ability in harness.abilities}
+    # a session-start service opens sessions itself, so `terminal` is unused beside it
+    manual = config.terminal == "plain" and not config.session_start_url
+    found = []
+    for policy in (p for p in policies if p["on"] and not p.get("missing")):
+        for binding in policy["bindings"]:
+            kind = (binding.get("action") or {}).get("kind")
+            check = f"rule:{policy['name']}/{binding['name']}"
+            if (needed := ACTION_ABILITIES.get(kind)) and needed not in abilities:
+                found.append(_result(check, False, f"{kind} needs the {needed} ability, which no harness adapter has"))
+            elif kind == "launch" and manual:
+                found.append(_result(check, False, 'launch needs a terminal that opens sessions; "plain" opens none'))
+    return found
+
+
 def _report(checks: list[dict[str, str]]) -> dict[str, Any]:
     return {"ok": all(c["status"] != "fail" for c in checks), "checks": checks}
 
@@ -156,12 +180,14 @@ def run_checks(
     probes: Probes,
     server: str,
     ready: tuple[int, Any] | None = None,
+    policies: list[dict[str, Any]] | str | None = None,
 ) -> dict[str, Any]:
     """Every check as `{ok, checks: [{check, status, reason}]}`.
 
     `snapshot` is the server's snapshot, or the reason it could not be read; `config` is the loaded config, or the
     reason it could not be loaded; `server` is the address the snapshot was read from; `ready` is
-    the status and body of its `/api/v1/health`, which the `ready` check judges."""
+    the status and body of its `/api/v1/health`, which the `ready` check judges; `policies` is its
+    `/api/v1/policies`, or the reason they could not be read."""
     checks = [
         _result(
             "config", *((False, config) if isinstance(config, str) else (True, f"{len(config.runs)} runs instances"))
@@ -170,5 +196,6 @@ def run_checks(
         *([] if ready is None else [_ready(*ready)]),
         *_adapters(snapshot, config),
         *_contract(snapshot, config, probes),
+        *_rules(policies, config),
     ]
     return _report(checks)

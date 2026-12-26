@@ -45,6 +45,7 @@ import { SIM_PERIOD } from "./mockSky";
 import { Moves, PULSE, TRAVEL, merge, type Move, type Sky } from "./sky";
 import { stillLayer } from "./stillLayer";
 import { drawTails, placeDots, resyncDots } from "./transit";
+import { openHealth, type Watch } from "../api/health";
 import { openStream, type BoardView } from "../api/pageStream";
 import { sizes } from "./grow";
 import {
@@ -214,6 +215,21 @@ export function renderer(
   let reads: BoardView = "star-map";
   /** What the stream says it is doing; the clock time of the last data drawn, a note's "as of"; whether a newer page build is waiting for the page to be idle; and the wait's cancel. */
   const linked: Linked = { link: "live", lastAt: null, updating: false };
+  let mapDrawn = () => {};
+  const firstDraw = new Promise<void>((resolve) => (mapDrawn = resolve));
+  let watched = false;
+  /**
+   * The health stream only keeps the page current, so the first connection's opens behind the first draw. A later connection
+   * follows one that failed or was replaced, and opens it at once: the page must say what the server says while no map draws.
+   */
+  const watchOnceDrawn: Watch = (on) => {
+    if (watched) return openHealth(on);
+    watched = true;
+    let health: ReturnType<Watch> | undefined,
+      closed = false;
+    void firstDraw.then(() => void (closed || (health = openHealth(on))));
+    return { close: () => ((closed = true), health?.close()) };
+  };
 
   // The frame's drawing: the primitives read the zoom, clock, type scale and hover as they run.
   const dc: DrawCtx = {
@@ -494,8 +510,10 @@ export function renderer(
         if (!stopped) publish();
       });
     publish();
-    // the first snapshot draws in the next frame, never after the pace a running DAG alone or motion off sets
-    if (!away) loop.wake(first);
+    // the first snapshot draws at once: no frame's wait, and none of the pace a running DAG alone or motion off sets
+    if (away) return;
+    if (first) loop.now();
+    else loop.wake();
   }
   /** What the HUD shows, written once per snapshot in tasks after the event's own, the build in one and the write that redraws the page in the next. */
   function publish() {
@@ -989,21 +1007,22 @@ export function renderer(
       cv.style.setProperty("--sky", `${Math.max(W, H) * 0.75}px`);
       wash = { w: W, h: H };
     }
-    cx.clearRect(0, 0, W, H);
-    // the twinkle steps through STAR_LEVELS alphas, so the sky is that many fills and not one per star
-    const lit = STARS.map((s) => Math.round((0.5 + 0.5 * Math.sin(clock * 0.6 + s.p)) * STAR_LEVELS));
-    for (let l = 0; l <= STAR_LEVELS; l++) {
-      cx.fillStyle = rgba(token("ink"), 0.08 + (0.12 * l) / STAR_LEVELS);
-      cx.beginPath();
-      STARS.forEach((s, i) => {
-        if (lit[i] !== l) return;
-        const y = (((s.y * H + view.y * 0.06 * s.r) % H) + H) % H;
-        cx.moveTo(s.x * W + s.r, y);
-        cx.arc(s.x * W, y, s.r, 0, TAU);
-      });
-      cx.fill();
-    }
+    // nothing is painted until there is a map: painting the stars alone is work the first map would wait behind
     if (scene) {
+      cx.clearRect(0, 0, W, H);
+      // the twinkle steps through STAR_LEVELS alphas, so the sky is that many fills and not one per star
+      const lit = STARS.map((s) => Math.round((0.5 + 0.5 * Math.sin(clock * 0.6 + s.p)) * STAR_LEVELS));
+      for (let l = 0; l <= STAR_LEVELS; l++) {
+        cx.fillStyle = rgba(token("ink"), 0.08 + (0.12 * l) / STAR_LEVELS);
+        cx.beginPath();
+        STARS.forEach((s, i) => {
+          if (lit[i] !== l) return;
+          const y = (((s.y * H + view.y * 0.06 * s.r) % H) + H) % H;
+          cx.moveTo(s.x * W + s.r, y);
+          cx.arc(s.x * W, y, s.r, 0, TAU);
+        });
+        cx.fill();
+      }
       if (!trans) drawScene(view.k, view.x, view.y);
       else {
         // in: the old level blows up through the clicked point and fades; the new one grows out of it. out: the reverse.
@@ -1024,6 +1043,7 @@ export function renderer(
     if (!anim && !trans) moved.end();
     if (scene && !trans && shown < 2 && ++shown === 1 && onDrawn) {
       onDrawn(path.length > 1);
+      mapDrawn();
       const afterPaint = () => {
         void loadHudViews().then(() => {
           if (!stopped) publish();
@@ -1167,7 +1187,8 @@ export function renderer(
       // the first layout measures label widths and the first frame draws them: both wait for the page's fonts, which index.html preloads
       void loadFonts().then(() => {
         if (stopped) return;
-        stream = openStream(connection, undefined, undefined, reads);
+        // a renderer whose draw no one waits for opens its health stream at once
+        stream = openStream(connection, undefined, onDrawn && watchOnceDrawn, reads);
         // the jobs the phase machines tie to stay followed once this renderer is built, whichever view's document it reads
         stream.wantJobs();
         if (progressAsked) stream.wantProgress();

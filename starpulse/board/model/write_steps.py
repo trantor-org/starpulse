@@ -2,7 +2,7 @@
 
 A write route times its write with `timed`; the board code it runs marks the end of each step with `step`, a no-op
 outside a timed write. A write that took `SLOW_WRITE_S` or more logs one `slow_write` line with the seconds of each
-step, from its arrival: `queue` (waiting for a worker thread), then each step marked, then `answer` (encoding it).
+step, from its arrival: `queue` (reading a short body, then waiting for a worker thread), then each step marked, then `answer` (encoding it).
 `timed` hands its caller the steps, so the web layer observes every write in a metric.
 """
 

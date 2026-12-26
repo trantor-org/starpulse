@@ -14,6 +14,14 @@ if TYPE_CHECKING:  # annotation only: an edit to the identity port reaches no im
 
 #: What a harness may be able to do with a session. An action needing an ability its harness lacks fails.
 Ability = Literal["launch", "stop", "freeze", "watch", "push"]
+#: The ability each policy action on a session needs of its harness; an action not listed needs none.
+ACTION_ABILITIES: Mapping[str, Ability] = {
+    "launch": "launch",
+    "send_message": "push",
+    "freeze": "freeze",
+    "thaw": "freeze",
+    "stop": "stop",
+}
 
 
 @dataclass(frozen=True)

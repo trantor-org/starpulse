@@ -19,6 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.board.model import lane_writes
 from starpulse.board.model.acceptance import evidence_of, proof_of
 from starpulse.board.model.cells import keyed
+from starpulse.board.model.task_fields import RECORD_FIELDS as _OWN
 from starpulse.board.model.writes import (
     OPERATOR,
     TASK_ACTOR,
@@ -49,32 +50,8 @@ if TYPE_CHECKING:
 WRITER = "native-board"
 KIND = "task"
 
-#: The record's keys that are the fold's own Task fields, by the fold's name.
-_OWN = {
-    "title": "title",
-    "type": "type",
-    "status": "state",
-    "priority": "priority",
-    "milestone": "milestone",
-    "description": "description",
-    "plan": "plan",
-    "notes": "notes",
-    "finalSummary": "final_summary",
-    "labels": "labels",
-    "dependencies": "dependencies",
-    "references": "references",
-    "documentation": "documentation",
-    "modifiedFiles": "modified_files",
-    "startCriteria": "start_criteria",
-    "ask": "ask",
-    "stuck": "stuck",
-    **{field: field for field in SHAPE},
-}
 #: The creation answers a task's History holds as fields.
 ANSWERS = ("adrNeeded", "duplicateSearch", "duplicateResolution")
-_OWN |= IDENTITY
-#: A task row's field by the name a writer writes it under.
-FIELD_NAMES = {name: key for key, name in _OWN.items()}
 _LISTS = (
     "labels",
     "dependencies",
