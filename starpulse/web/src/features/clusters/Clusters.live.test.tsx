@@ -12,7 +12,8 @@ import type { ClusterTask } from "./foldClusters";
 
 const LIST = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
 const STREAM = (from: number) => `/api/v1/tasks?from=${from}&filter=ended%3Dfalse`;
-const MILESTONES = "/api/v1/milestones?pageSize=250";
+const MILESTONES = "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse";
+const BY_NAME = "/api/v1/milestones?pageSize=250&filter=id";
 const roles = (s: string) =>
   ({ ready: "ready", working: "working", waiting: "waiting", review: "review", attention: "attention" })[s];
 const closed = ["done"];
@@ -36,17 +37,17 @@ const change = (position: number, id: string, over: Card, event: object | null =
 function server(pages: Record<string, object> = {}) {
   const calls: string[] = [];
   let send: ((change: unknown) => void) | undefined, close: (() => void) | undefined;
-  const state = { page: tasksPage(), gone: false, fail: false, unlisted: false };
+  const state = { page: tasksPage(), gone: false, fail: false, unlisted: false, named: null as string[] | null };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
       // the milestone list every read makes beside its tasks is left out of `calls`
       if (url === MILESTONES)
         return state.unlisted ? new Response("{}", { status: 503 }) : Response.json(v1Milestones(["m-500"]));
-      // a milestone asked by name is refused
-      if (url.startsWith(`${MILESTONES}&filter=`)) {
+      // a milestone asked by name is refused unless the test names it
+      if (url.startsWith(BY_NAME)) {
         calls.push(url);
-        return new Response("{}", { status: 503 });
+        return state.named ? Response.json(v1Milestones(state.named)) : new Response("{}", { status: 503 });
       }
       calls.push(url);
       if (url.startsWith(LIST))
@@ -177,13 +178,25 @@ describe("the Clusters view reads the task list", () => {
   it("asks again for a refused milestone key when the same change comes again", async () => {
     await start();
     const named = change(2, "TASK-30", { milestone: "m-601", dependencies: waitsOn("TASK-10") });
-    const asked = () => api.calls.filter((u) => u.startsWith(`${MILESTONES}&filter=`));
+    const asked = () => api.calls.filter((u) => u.startsWith(BY_NAME));
 
     await api.push(named);
     await drawn("7 linked");
     await api.push(named);
 
     await vi.waitFor(() => expect(asked()).toHaveLength(2));
+  });
+
+  it("names the closed milestone of a finished task, which the list of those not closed leaves out", async () => {
+    api = server();
+    frame = clock();
+    api.state.named = ["m-7"];
+    api.state.page = tasksPage(boardTasks().map((t) => (t.id === "TASK-40" ? { ...t, milestone: "m-7" } : t)));
+    await mount([]); // no state closes a task here, so the finished one is drawn
+    settle();
+    await act(async () => void star("TASK-40")!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
+
+    expect(q("#cl-tip .tip-g")!.textContent).toContain("milestonem-7");
   });
 
   it("draws nothing until it knows which states close a task, then draws", async () => {

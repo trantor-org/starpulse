@@ -79,7 +79,7 @@ describe("the Clusters view at rest", () => {
     expect(urls.filter((u) => u === LIST)).toHaveLength(1); // the list once
     // then the Tasks stream from its position; a slow run may see its retry after
     expect(urls.slice(0, 3)).toEqual([
-      "/api/v1/milestones?pageSize=250",
+      "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
       LIST,
       "/api/v1/tasks?from=1&filter=ended%3Dfalse",
     ]);

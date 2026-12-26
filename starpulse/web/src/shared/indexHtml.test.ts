@@ -50,7 +50,7 @@ describe("index.html's first paint", () => {
 const OPEN = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
 const LISTS = (since: string) => [
   "/api/v1/board",
-  "/api/v1/milestones?pageSize=250",
+  "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
   OPEN,
   `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
   "/api/v1/machines?view=FULL&pageSize=25",
@@ -155,7 +155,7 @@ describe("index.html's early reads", () => {
 
     expect(win.__earlyRead!.name).toBe("kanban");
     expect(asked.map((a) => a.url).sort()).toEqual(LISTS(win.__earlyRead!.since!).sort());
-    expect(Object.keys(win.__earlyList!)).toEqual([OPEN, "/api/v1/milestones?pageSize=250"]);
+    expect(Object.keys(win.__earlyList!)).toEqual([OPEN, "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse"]);
   });
 
   it("asks for the Clusters view's first page of tasks while the bundle loads, parsed as it ends, on a desktop alone", async () => {
@@ -191,7 +191,11 @@ describe("index.html's early reads", () => {
     await win.__earlyList![first];
     await Promise.resolve();
 
-    expect(Object.keys(win.__earlyList!)).toEqual([first, "/api/v1/milestones?pageSize=250", second]);
+    expect(Object.keys(win.__earlyList!)).toEqual([
+      first,
+      "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
+      second,
+    ]);
     expect(asked.filter((url) => url === second)).toEqual([second]);
     expect(win.__earlyRead!.urls[second]).toBe(win.__earlyList![second]); // the Kanban's stream asks it by the same URL
   });

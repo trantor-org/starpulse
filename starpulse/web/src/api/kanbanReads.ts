@@ -231,7 +231,7 @@ export function kanbanReads(ask: Ask) {
     const ids = [...new Set([...cards].flatMap((c) => (c.state !== done && c.milestone ? [c.milestone] : [])))].sort();
     if (!ids.length) return [];
     let found: MilestoneV1[] | undefined = held.filter((m) => ids.includes(m.key));
-    // the list leaves out an archived milestone, which a read by key names
+    // the list leaves out a closed or archived milestone, which a read by key names
     if (found.length < ids.length)
       found = (await listed<MilestoneV1>(ask, milestonesUrl(ids), "milestones").catch(() => undefined))?.items;
     return found?.map((m) => ({ milestone: m.key, done: m.done ?? 0, total: m.total ?? 0 }));

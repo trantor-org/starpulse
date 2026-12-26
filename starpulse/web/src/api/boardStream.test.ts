@@ -600,7 +600,7 @@ describe("openStream", () => {
     expect([asked, s.seen.filter((q) => q === "read"), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([
       [
         "/api/v1/board",
-        "/api/v1/milestones?pageSize=250",
+        "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
         "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse",
         `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${(win.__earlyRead as { since: string }).since}"`)}`,
         "/api/v1/machines?view=FULL&pageSize=25",
@@ -629,7 +629,9 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(s.seen.filter((url) => url.includes("/milestones"))).toEqual(["/api/v1/milestones?pageSize=250"]);
+    expect(s.seen.filter((url) => url.includes("/milestones"))).toEqual([
+      "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
+    ]);
     expect(skies.at(-1)!.milestones).toMatchObject([{ milestone: "m-7" }]);
     stream.close();
   });

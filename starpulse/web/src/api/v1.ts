@@ -62,11 +62,14 @@ export async function listedRows(ask: Ask, path: string, filter: string) {
 /** `path` with its `{id}` or `{name}` as `key`. */
 export const one = (path: string, key: string) => path.replace(/\{\w+\}/, encodeURIComponent(key));
 
-export const MILESTONES_URL = `/api/v1/milestones?pageSize=${PAGE_SIZE}`;
+const EVERY_MILESTONE = `/api/v1/milestones?pageSize=${PAGE_SIZE}`;
 
-/** The milestones `names` names by UUID or key, an archived one's too. */
+/** The milestones that are not closed. `index.html` spells the filter encoded. */
+export const MILESTONES_URL = `${EVERY_MILESTONE}&filter=${encodeURIComponent("closed=false")}`;
+
+/** The milestones `names` names by UUID or key, a closed or archived one's too. */
 export const milestonesUrl = (names: string[]) =>
-  `${MILESTONES_URL}&filter=${encodeURIComponent(names.map((name) => `id = "${name}"`).join(" OR "))}`;
+  `${EVERY_MILESTONE}&filter=${encodeURIComponent(names.map((name) => `id = "${name}"`).join(" OR "))}`;
 
 /** Each milestone's key by its UUID, which never changes; empty for one no read answered. */
 const keys = new Map<string, string>();
@@ -86,7 +89,7 @@ export function readMilestoneKeys(ask: Ask, ids: (string | null | undefined)[]):
   });
 }
 
-/** Every milestone, read beside the task lists; an unheard refusal fails only a read that names a milestone. */
+/** The milestones not closed, read beside the task lists; an unheard refusal fails only a read that names a milestone. */
 export function milestoneList(ask: Ask) {
   const read = listed<MilestoneV1>(ask, MILESTONES_URL, "milestones");
   read.catch(() => {});

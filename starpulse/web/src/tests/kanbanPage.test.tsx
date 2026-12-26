@@ -195,7 +195,10 @@ function v1Read(url: string, reads: Record<string, unknown>) {
     return v1Tasks(7, filter === "ended=false" ? all.filter((t) => t.state !== "done") : all);
   }
   if (path === "/api/v1/milestones") {
-    const milestones = held("/api/v1/milestones?ids=m-1&limit=250").map((m) => ({ ...m, id: m.key }));
+    const filter = new URLSearchParams(query).get("filter")!;
+    const every = held("/api/v1/milestones?ids=m-1&limit=250") as { key: string; closedOn?: string }[];
+    const kept = every.filter((m) => (filter === "closed=false" ? !m.closedOn : filter.includes(`"${m.key}"`)));
+    const milestones = kept.map((m) => ({ ...m, id: m.key }));
     return { milestones, nextPageToken: "", totalSize: milestones.length };
   }
   return undefined;
@@ -326,8 +329,13 @@ describe("the Kanban page", () => {
     host.querySelector(`#cols .col[data-lane="${lane}"] .card[data-id="${id}"]`);
 
   it("draws the cards, their status lines, the header counts and the outline from list and detail reads alone", async () => {
-    const finished = summary("done", "pass", AT - 10, "PROJ-9");
-    const { tasks, health, asked } = server(served([summary("ready", "pending", 200), finished], [finished]));
+    // its milestone is closed and not archived, so the list of those not closed leaves it out
+    const finished = { ...summary("done", "pass", AT - 10, "PROJ-9"), milestone: "m-2" };
+    const reads = served([summary("ready", "pending", 200), finished], [finished]);
+    const { items } = reads["/api/v1/milestones?ids=m-1&limit=250"] as { items: object[] };
+    items.push({ id: "01a3", key: "m-2", done: 4, total: 4, closedOn: "2026-01-01T00:00:00Z" });
+    const { tasks, health, asked } = server(reads);
+    history.replaceState(null, "", "/?view=kanban&task=PROJ-9"); // the finished task's view, which names its milestone
     start();
     health.send(HEALTH);
     await vi.waitFor(() => expect(card("ready")?.querySelector(".pr.pending")).toBeTruthy());
@@ -335,6 +343,9 @@ describe("the Kanban page", () => {
     expect(card("ready")?.querySelector(".p.mapped")?.getAttribute("title")).toContain("mapped from GitHub");
     await vi.waitFor(() => expect(host.querySelector("header .count")?.textContent).toBe("1 open · 1 done"));
     await vi.waitFor(() => expect(host.querySelector(".ms")?.textContent).toBe("m-13/5"));
+    expect(host.querySelectorAll(".ms")).toHaveLength(1);
+    expect(asked).toContain("/api/v1/milestones?pageSize=250&filter=closed%3Dfalse");
+    await vi.waitFor(() => expect(document.querySelector("#kbm")?.textContent).toContain("milestonem-2"));
     // a card in Ready has no phase track, so its rows are not read
     expect(asked.filter((url) => url === "/api/v1/tasks/PROJ-1/rows")).toEqual([]);
     tasks.send({ position: 8, id: "PROJ-1", event: null, card: summary("in_progress", "pending", 300) });
