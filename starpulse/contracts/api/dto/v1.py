@@ -330,14 +330,14 @@ class StarMapTaskV1(_Api):
 
 
 class StarMapArchivedTaskV1(_Api):
-    """What the Star Map's first draw shows of a task archived in the last 24 hours."""
+    """What the Star Map's first draw shows of a task off the board that ended in the last 24 hours."""
 
     key: str
     state: str
     model: str | None
     createdOn: AwareDatetime
     completedOn: AwareDatetime | None
-    archivedOn: AwareDatetime
+    archivedOn: AwareDatetime | None
 
 
 class StarMapRowV1(_Api):

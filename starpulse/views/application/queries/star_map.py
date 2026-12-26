@@ -7,13 +7,13 @@ from pydantic_core import to_json
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.summaries import STAR_MAP_ARCHIVED, STAR_MAP_OPEN
-from starpulse.contracts.stamps import iso
+from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.views.application.queries.task_filter import filtered
 from starpulse.views.model.board_layout import shapes_drawn
 from starpulse.views.model.machine_shape import BOARD
 
-#: How far back an archived task is still on the map.
-_ARCHIVED_FOR_S = 86_400.0
+#: How far back an ended task off the board is still on the map.
+_ENDED_FOR_S = 86_400.0
 
 
 def drawn_machines(records: Mapping[str, Mapping[str, Any]], canvas: float) -> frozenset[float]:
@@ -52,7 +52,7 @@ def star_map(
                 to_json(task_prefix),
                 to_json(feed.roles.wire()),
                 feed.map_tasks(filtered("", feed), STAR_MAP_OPEN),
-                feed.map_tasks(filtered(f'archivedOn >= "{iso(now - _ARCHIVED_FOR_S)}"', feed), STAR_MAP_ARCHIVED),
+                feed.map_tasks(Selection(ended_since=now - _ENDED_FOR_S, by_archival=True), STAR_MAP_ARCHIVED),
                 feed.open_map_rows(drawn),
                 machines(),
             )

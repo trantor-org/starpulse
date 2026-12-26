@@ -472,7 +472,7 @@ class ReadModel:
             return db.execute(queries.archived_since(since)).scalar_one()
 
     def settled_done(self, done: str, since: float, only: str | None = None) -> list[dict[str, Any]]:
-        """The archived Done Tasks archived at or after `since`, in id order; `only` limits them to one."""
+        """The Done Tasks completed or archived at or after `since`, in id order; `only` limits them to one."""
         found = queries.settled_done(done, since, only).subquery()
         values = {column.name: column for column in found.c} | {
             "labels": func.json(found.c.labels),

@@ -24,6 +24,7 @@ from sqlalchemy import (
     or_,
     select,
     type_coerce,
+    union_all,
 )
 
 from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, task_waits, tasks, wait_criteria
@@ -433,8 +434,8 @@ def archived_since(since: float) -> Select[Any]:
 
 
 def settled_done(done: str, since: float, only: str | None = None) -> Select[Any]:
-    """The Done Tasks archived at or after `since`, unordered, with the columns a `settled` entry draws: one range of the
-    archive-time index, which an `ORDER BY id` would trade for a walk of every id; `only` limits them to one."""
+    """The Done Tasks completed or archived at or after `since`, unordered, with the columns a `settled` entry draws;
+    `only` limits them to one."""
     entry = (ID, _key_of(tasks.c.state_id, "state"), tasks.c.updated_on, tasks.c.title, MILESTONE, tasks.c.labels)
     return _settled(done, since, only, *entry, tasks.c.kind, tasks.c.size, tasks.c.model, tasks.c.effort)
 
@@ -445,7 +446,16 @@ def settled_ids(done: str, since: float) -> Select[Any]:
 
 
 def _settled(done: str, since: float, only: str | None, *columns: Any) -> Select[Any]:
-    query = select(*columns).where(tasks.c.archived_on >= since, _in_done(done))
+    # one range of an index each: a Task last changed no earlier than it was completed, so `ix_tasks_live_set` serves
+    # the unarchived side, and an `ORDER BY id` would trade either for a walk of every id
+    live = select(tasks.c.id).where(
+        tasks.c.archived_on.is_(None),
+        _in_done(done),
+        tasks.c.updated_on >= since,
+        tasks.c.completed_on >= since,
+    )
+    shelved = select(tasks.c.id).where(tasks.c.archived_on >= since, _in_done(done))
+    query = select(*columns).where(tasks.c.id.in_(union_all(live, shelved)))
     return query if only is None else query.where(tasks.c.id == only)
 
 

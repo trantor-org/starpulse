@@ -530,6 +530,9 @@ class Selection:
     archived: bool | None = None
     completed: float | None = None
     shelved: float | None = None
+    #: The earliest a Task may have ended, by its completion or its archive time: the ended Tasks the live list leaves
+    #: out, so a read of both lists draws each Task once.
+    ended_since: float | None = None
     #: Comparisons that must all hold, each group by any one of its terms (`_term`).
     terms: Sequence[Sequence[Term]] = ()
     #: With no `archived`, archived Tasks are kept too, as `ids` keeps them.
@@ -541,8 +544,8 @@ class Selection:
 
     @property
     def newest_first(self) -> bool:
-        """The archived Tasks alone are listed newest first; every other list is in id order."""
-        return self.archived is True
+        """The archived or the ended Tasks alone are listed newest archived first; every other list is in id order."""
+        return self.archived is True or self.ended_since is not None
 
 
 def _lowered(value: str, q: str) -> str:
@@ -573,9 +576,21 @@ def _timed_sides(selection: Selection) -> list[str]:
     return {True: [gone], False: [live], None: [live, gone]}[selection.archived]
 
 
+def _ended_sides() -> list[str]:
+    """The conditions on the Tasks that ended at or after `:ended` and `_LIVE` leaves out, each one range of an index."""
+    archived, changed = _column("archived_on"), _column("updated_on")
+    return [
+        f"{archived} IS NOT NULL AND {archived} >= :ended",
+        f"{archived} IS NULL AND {_column('state_id')} = {_DONE} AND {changed} >= :ended AND {changed} < :since "
+        f"AND {_column('completed_on')} >= :ended",
+    ]
+
+
 def _scope(selection: Selection) -> str:
     if selection.every:
         return "1"
+    if selection.ended_since is not None:
+        return _union(_ended_sides())
     if _timed(selection):
         return _union(_timed_sides(selection))
     archived = f"{_column('archived_on')} IS NOT NULL"
@@ -600,6 +615,8 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
         params["completed"] = stored(selection.completed)
     if selection.shelved is not None:
         params["shelved"] = stored(selection.shelved)
+    if selection.ended_since is not None:
+        params["ended"] = stored(selection.ended_since)
     if selection.label is not None:
         where.append(_HELD_IN["labels"].format("(:label)"))
         params["label"] = selection.label

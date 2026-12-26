@@ -229,7 +229,7 @@ def done_dot(task: dict) -> dict:
 
 
 def settled_entry(summary: Mapping[str, Any], defaults: Mapping[str, Mapping[str, Mapping[str, str]]] = {}) -> dict:
-    """An archived Done task as the snapshot's `settled` carries it, from the columns `settled_done` reads: the read model
+    """A finished Done task as the snapshot's `settled` carries it, from the columns `settled_done` reads: the read model
     keeps only when it last changed, so that is when it settled, and it has no creation date. Its model is `summary_agent`'s."""
     model, effort = assigned(summary, defaults)
     return {
@@ -396,7 +396,8 @@ class ViewMethods:
         return self._read_model.cold_done(self._roles.resting_end, self.done_since())
 
     def settled(self, only: str | None = None) -> dict[str, dict]:
-        """The Done Tasks archived in the last day as `settled` entries by id; `only` limits them to one Task."""
+        """The Done Tasks completed or archived in the last day as `settled` entries by id; `only` limits them to one
+        Task."""
         rows = self._read_model.settled_done(self._roles.resting_end, self._clock() - SETTLED_WINDOW, only)
         return {row["id"]: settled_entry(row, self._default_profiles) for row in rows}
 
@@ -409,7 +410,7 @@ class ViewMethods:
         return self._read_model.archived_ids(self._clock() - SETTLED_WINDOW)
 
     def milestone_counts(self) -> dict[str, int]:
-        """How many Done Tasks off the board and not settled each milestone holds."""
+        """How many unarchived Done Tasks off the board each milestone holds."""
         return self._read_model.milestone_done(self._roles.resting_end, self.done_since())
 
     def archived_today(self) -> int:
@@ -417,7 +418,7 @@ class ViewMethods:
         return self._read_model.archived_since(self.day_start(self._clock()))
 
     def done_fields(self) -> dict[str, Any]:
-        """The snapshot's account of Done Tasks off the board."""
+        """The snapshot's account of Done Tasks: those that ended in the last day, and each milestone's off the board."""
         counts, archived = self.milestone_counts(), self.archived_today()
         return {"settled": self.settled(), "cold_done": [], "milestone_done": counts, "archived_today": archived}
 
