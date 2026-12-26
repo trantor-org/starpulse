@@ -66,6 +66,9 @@ class ClaudeCodeSessions:
     def transcript_written(self, session: str) -> float | None:
         return self._written(session)
 
+    def user_stopped(self, session: str) -> bool:
+        return claude_sessions.user_stopped(self.transcripts, session)
+
     def entrypoint(self, session: str) -> str:
         return self._entrypoint(session)
 

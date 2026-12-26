@@ -504,7 +504,9 @@ def start_delivery(
             launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get),
             session_start=_policy_session(config, harness, base or Path.cwd(), HarnessSetting(log).get, log),
             ask_start=resume,
-            restarts=HarnessRestarts(harness, config.bridge.resume) if config.start_sessions else None,
+            restarts=HarnessRestarts(harness, config.bridge.resume, prompts=bool(config.session_start_url))
+            if config.start_sessions
+            else None,
             policy=policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd()),
             archive_milestone=board.archive_milestone,
             alert_prefix=config.alert_owner_prefix,

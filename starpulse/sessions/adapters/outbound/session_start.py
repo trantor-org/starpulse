@@ -44,6 +44,8 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
         effort: str | None = None,
         text: str | None = None,
         quiet: str | None = None,
+        answer: str | None = None,
+        reopen: str | None = None,
     ) -> str:
         params: dict[str, str] = {"harness": harness, "mode": mode}
         if quiet:  # a Resume that reopens the conversation and gives the session nothing to read
@@ -52,15 +54,17 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
             params["by"] = by
         if verb != "Start":  # the service assumes `Start`
             params["verb"] = verb
-        params |= {name: value for name, value in (("model", model), ("effort", effort)) if value}
+        # `answer` resumes the conversation `reopen` with it as its user's own prompt
+        named = (("model", model), ("effort", effort), ("answer", answer), ("reopen", reopen))
+        params |= {name: value for name, value in named if value}
         if text:  # a Resume's first message: what the holder must do next
             params["text"] = text
         query = f"?{urllib.parse.urlencode(params)}"
         try:
             response = httpx2.request("POST", f"{base}/start/{task}{query}", timeout=_TIMEOUT_S, follow_redirects=True)
             if response.is_success:
-                answer = response.json()
-                session = answer.get("url")
+                replied = response.json()
+                session = replied.get("url")
         except (httpx2.HTTPError, ValueError) as exc:
             refused = isinstance(exc, httpx2.ConnectError)  # nothing took the start
             raise StartFailedError(
@@ -74,9 +78,9 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
                 board_fault=board_fault,
             )
         if not isinstance(session, str) or not session:
-            if answer.get("deferred"):  # this or another start still runs: transient, so sent again, nothing parked
+            if replied.get("deferred"):  # this or another start still runs: transient, so sent again, nothing parked
                 raise StartFailedError(f"{task}'s session is still starting")
             raise StartFailedError(f"the session-start service at {base} named no session for {task}")
-        return DeferredSession(session) if answer.get("deferred") else session
+        return DeferredSession(session) if replied.get("deferred") else session
 
     return start

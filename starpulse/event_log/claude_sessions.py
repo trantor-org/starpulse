@@ -38,6 +38,7 @@ __all__ = [
     "sessions_dir",
     "terminal_halt",
     "transcript_written",
+    "user_stopped",
 ]
 
 DEFAULT_TRANSCRIPTS = "~/.claude/projects"
@@ -231,6 +232,32 @@ def transcript_written(root: Path) -> Callable[[str], float | None]:
             return None
 
     return written
+
+
+def user_stopped(root: Path, session: str) -> bool:
+    """Whether the last thing the user did in `session` was to stop it: an interrupt with no message of theirs after
+    it. A program's line reaches a session through its inbox, so its turn is a peer's, never the user's."""
+    if (path := transcript_path(root, session)) is None:
+        return False
+    try:
+        lines = path.read_text(errors="replace").splitlines()
+    except OSError:
+        return False
+    for line in reversed(lines):
+        if '"user"' not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if entry.get("type") != "user" or any(entry.get(k) for k in ("isMeta", "isSidechain", "isCompactSummary")):
+            continue
+        text = _text(entry)
+        if text.startswith(INTERRUPT):
+            return True
+        if text.strip() and (entry.get("origin") or {}).get("kind", "human") == "human":
+            return False
+    return False
 
 
 def last_report(root: Path, session: str, *, size: int = TAIL_BYTES) -> dict[str, str]:

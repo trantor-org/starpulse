@@ -68,6 +68,9 @@ class CursorAgentSessions:
     def transcript_written(self, session: str) -> float | None:
         return self._written(session)
 
+    def user_stopped(self, session: str) -> bool:
+        return False  # no Cursor session is stopped or resumed on a prompt here
+
     def entrypoint(self, session: str) -> str:
         return "cli" if self.identity().live(session) else ""
 

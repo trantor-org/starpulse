@@ -568,7 +568,10 @@ class ConfigFile(_Table):
         default=None,
         description=(
             "The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: "
-            "the task actor and the scheduler use the built-in starter, and the Start route answers 404."
+            "the task actor and the scheduler use the built-in starter, and the Start route answers 404. A Resume "
+            "carrying `answer` and `reopen` must reopen the Claude Code session `reopen` with `answer` as its user's "
+            "own prompt (an argument of `claude --resume`), or refuse the start; a service that ignores them drops "
+            "the prompt."
         ),
     )
     terminal: Literal["tmux", "plain", "herdr"] = Field(

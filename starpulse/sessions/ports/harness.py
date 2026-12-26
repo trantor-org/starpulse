@@ -32,6 +32,11 @@ class SessionRestarts(Protocol):
         the id a branch or resume gave it; None when neither runs."""
         ...
 
+    def stopped(self, holder: str, continuation: str) -> str:
+        """The id of the conversation a task's holder names when its user's last action was to stop it, so a message
+        from a program leaves it stopped; empty otherwise, or where no prompt of the user's can be submitted to it."""
+        ...
+
     def stop(self, session: RunningSession) -> None:
         """End `session`'s process; `SessionRefused` when it stays."""
         ...
@@ -75,6 +80,10 @@ class SessionHarness(Protocol):
 
     def transcript_written(self, session: str) -> float | None:
         """When the session's transcript was last written; None for no session or no transcript."""
+        ...
+
+    def user_stopped(self, session: str) -> bool:
+        """Whether the user's last action in the session was to stop it; False where the harness records no stop."""
         ...
 
     def entrypoint(self, session: str) -> str:
