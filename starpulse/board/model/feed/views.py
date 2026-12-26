@@ -312,7 +312,7 @@ class ViewMethods:
             }
         )
         if _VERBATIM.issuperset(reads):
-            rows = self._read_model.listed(self._roles.done, since, columns, only=only)
+            rows = self._read_model.listed(self._roles.resting_end, since, columns, only=only)
             return [
                 {key: value for key, value in row.items() if key not in ("state_key", "previous_key") or key in reads}
                 | {"state": row["state_key"] or row["state"]}
@@ -322,7 +322,7 @@ class ViewMethods:
         summaries = [
             _UNREAD | summary
             for summary in self._read_model.listed(
-                self._roles.done,
+                self._roles.resting_end,
                 since,
                 columns,
                 workable="workable" in reads,
@@ -374,7 +374,7 @@ class ViewMethods:
         readable: bool = True,
         detailed: bool = True,
     ) -> dict:
-        detail = read_model_detail(summary, self._roles.attention, links) if detailed else _UNDETAILED
+        detail = read_model_detail(summary, self._roles.meant("attention"), links) if detailed else _UNDETAILED
         task = (
             summary_agent(summary, ready, self._read_model_moves(summary), self._default_profiles)
             | detail
@@ -384,14 +384,14 @@ class ViewMethods:
 
     def _active(self, task: dict) -> dict:
         """A copy of a held working task with its holder's `session_activity`; any other task awaits nothing."""
-        if task["state"] != self._roles.working or not task.get("assignee"):
+        if task["state"] != self._roles.meant("working") or not task.get("assignee"):
             return {**task, "awaiting": None} if task.get("awaiting") else task
         return {**task, "session_activity": self._activity(task["assignee"], self.continuation(task["id"]))}
 
     def drawn_task(self, task_id: str) -> tuple[dict | None, str | None]:
         """The task a whole build draws on the board flow for the Task (a Done one as its dot), None when the Task is
         not live; and the milestone the build counts it in off the board, None when it counts in none."""
-        done, since = self._roles.done, self.done_since()
+        done, since = self._roles.resting_end, self.done_since()
         found = self._read_model.snapshot(done, since, task_id)
         if not found:
             return None, self._read_model.cold_done(done, since, task_id).get(task_id)
@@ -401,16 +401,16 @@ class ViewMethods:
 
     def cold_done(self) -> dict[str, str]:
         """The milestone of each Done Task the board flow leaves out and `milestone_done` counts, by id."""
-        return self._read_model.cold_done(self._roles.done, self.done_since())
+        return self._read_model.cold_done(self._roles.resting_end, self.done_since())
 
     def settled(self, only: str | None = None) -> dict[str, dict]:
         """The Done Tasks archived in the last day as `settled` entries by id; `only` limits them to one Task."""
-        rows = self._read_model.settled_done(self._roles.done, self._clock() - SETTLED_WINDOW, only)
+        rows = self._read_model.settled_done(self._roles.resting_end, self._clock() - SETTLED_WINDOW, only)
         return {row["id"]: settled_entry(row, self._default_profiles) for row in rows}
 
     def settled_ids(self) -> list[str]:
         """The ids `settled` names, without building their entries."""
-        return self._read_model.settled_ids(self._roles.done, self._clock() - SETTLED_WINDOW)
+        return self._read_model.settled_ids(self._roles.resting_end, self._clock() - SETTLED_WINDOW)
 
     def archived_today_ids(self) -> set[str]:
         """The ids of the Tasks archived in the last day, whatever lane each left from."""
@@ -418,7 +418,7 @@ class ViewMethods:
 
     def milestone_counts(self) -> dict[str, int]:
         """How many Done Tasks off the board and not settled each milestone holds."""
-        return self._read_model.milestone_done(self._roles.done, self.done_since())
+        return self._read_model.milestone_done(self._roles.resting_end, self.done_since())
 
     def archived_today(self) -> int:
         """How many Tasks of the Archived lane were archived since the board's midnight."""
@@ -432,7 +432,7 @@ class ViewMethods:
     def _machine_lanes(self, now: float, machine: str | None = None, task: str | None = None) -> dict[str, list[Any]]:
         """The tasks of each drawn machine but the board, as the page draws them."""
         since = self.done_since(now)
-        return self._read_model.machine_lanes(since, self._roles.done, since, machine, task)
+        return self._read_model.machine_lanes(since, self._roles.resting_end, since, machine, task)
 
     def machine_agents(self, only: str | None = None, task: str | None = None) -> list[tuple[str, Any]]:
         """Every task of a machine but the board (`only`: that machine's alone; `task`: that Task's alone) as the snapshot draws
@@ -445,7 +445,7 @@ class ViewMethods:
     ) -> tuple[str, int]:
         """`machine_agents` as the JSON array a list of `shape` sends, and its length. `task` keeps that task's rows
         alone, every one it has; `open_only` the rows of the open Tasks alone."""
-        done = self._roles.done
+        done = self._roles.resting_end
         if open_only:
             arrays = self._read_model.machine_arrays(shape, machine=only, open_outside=done)
         elif task is not None:
@@ -463,7 +463,7 @@ class ViewMethods:
             {
                 "name": "board",
                 "machine": self._drawn["board"],
-                "agents": [done_dot(a) if a.get("state") == self._roles.done else a for a in self.listed()],
+                "agents": [done_dot(a) if a.get("state") == self._roles.resting_end else a for a in self.listed()],
             },
             *(
                 {

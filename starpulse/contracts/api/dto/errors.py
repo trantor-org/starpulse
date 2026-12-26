@@ -977,6 +977,27 @@ class BindingRuleUnloadable(Unprocessable):
         return f"binding {self.binding}: {self.reason}"
 
 
+class PolicyMeaningTaken(Unprocessable):
+    """A policy's `roles` naming a meaning another policy names."""
+
+    code: Literal["policy_meaning_taken"] = "policy_meaning_taken"
+    meaning: str
+    policy: str
+
+    def _message(self) -> str:
+        return f"the policy {self.policy} already names the meaning {self.meaning}"
+
+
+class PolicyUnknownRole(Unprocessable):
+    """A policy's `roles` naming a role the owner's list does not hold."""
+
+    code: Literal["policy_unknown_role"] = "policy_unknown_role"
+    role: str
+
+    def _message(self) -> str:
+        return f"the role list holds no role {self.role}"
+
+
 class BindingTwice(Unprocessable):
     """A policy listing one binding twice."""
 
@@ -1591,6 +1612,8 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         BindingFilesOnTask,
         BindingRuleUnloadable,
         BindingTwice,
+        PolicyMeaningTaken,
+        PolicyUnknownRole,
         PolicyNameMismatch,
         PolicyUnknownAdapter,
         BadPull,

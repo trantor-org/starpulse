@@ -399,7 +399,9 @@ function holderActivity(rows: SessionV1[], assignee: string): KanbanTask["sessio
     rows.find((s) => s.session === assignee) ??
     (assignee.startsWith("http") ? rows.filter((s) => s.state !== "ended").at(-1) : undefined);
   if (row?.state === "working") return { state: "working" };
-  if (row?.state === "idle")
+  // a `settled` session is what the card calls idle, and what a server without stored states answers as `idle`
+  const state: string | undefined = row?.state;
+  if (row && (state === "settled" || state === "idle"))
     return { state: "idle", last_turn_at: row.lastTurnOn == null ? null : instant(row.lastTurnOn) };
   return { state: "unknown" };
 }

@@ -58,10 +58,10 @@ def _review_held(
 def done_ids(snapshot: dict[str, Any]) -> set[str]:
     """The tasks a dependency no longer waits on: those in the done lane, those past their hot day (`cold_done`, held
     by a feed's own snapshot, never the stored one) and those settled in the done state."""
-    roles = roles_of(snapshot)
-    done = {task["id"] for task in board_flow(snapshot)["agents"] if _at(task["state"], roles.done)}
+    points = roles_of(snapshot)
+    done = {task["id"] for task in board_flow(snapshot)["agents"] if _at(task["state"], points.done)}
     done |= set(snapshot.get("cold_done", ()))
-    return done | {task_id for task_id, entry in snapshot["settled"].items() if _at(entry["state"], roles.done)}
+    return done | {task_id for task_id, entry in snapshot["settled"].items() if _at(entry["state"], points.done)}
 
 
 def skill_of(substate: str | None, flow: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -122,8 +122,8 @@ def task_view(task: dict[str, Any], snapshot: dict[str, Any], done: set[str] | N
     if done is None:
         done = done_ids(snapshot)
     phase, substate, skill = None, None, None
-    roles = roles_of(snapshot)
-    if _at(task["state"], roles.working):
+    points = roles_of(snapshot)
+    if _at(task["state"], points.working):
         if "phase" in task:  # a one-task read carries the board's own answer, and its snapshot no machine rows
             phase, substate, skill = task["phase"], task["substate"], task["skill"]
         else:
@@ -133,7 +133,7 @@ def task_view(task: dict[str, Any], snapshot: dict[str, Any], done: set[str] | N
     dependencies = task.get("dependencies", [])
     phases = (linked_phases(snapshot) or {}).get("machine")
     lane = read_lane(
-        task["state"], phase, working=roles.working, waiting=roles.waiting, final=roles.final, phases=phases
+        task["state"], phase, working=points.working, waiting=points.waiting, final=points.final, phases=phases
     )
     return {
         "id": task["id"],
@@ -143,7 +143,7 @@ def task_view(task: dict[str, Any], snapshot: dict[str, Any], done: set[str] | N
         "substate": substate,
         "skill": skill,
         "done_at": datetime.fromtimestamp(entered, UTC).isoformat()
-        if _at(task["state"], roles.done) and entered
+        if _at(task["state"], points.done) and entered
         else None,
         "assignee": task.get("assignee", ""),
         "milestone": task["milestone"],

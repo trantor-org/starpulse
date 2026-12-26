@@ -237,17 +237,17 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
 
     def open_map_rows(self, drawn: Collection[str]) -> bytes:
         """`ReadModel.open_map_rows` of the machines `drawn`."""
-        return self._read_model.open_map_rows(drawn, self._roles.done or "")
+        return self._read_model.open_map_rows(drawn, self._roles.resting_end or "")
 
     def rows_page(
         self, drawn: Sequence[str], only: str | None, after: tuple[str, str], size: int, *, open_only: bool
     ) -> tuple[bytes, int, tuple[str, str] | None]:
         """`ReadModel.rows_page` of the machines `drawn` (`only`: that one, their one, when a single machine is read), of
         the open Tasks alone or of what `machine_array` keeps."""
-        done = self._roles.done or ""  # a Board with no done State keeps every unarchived Task open
+        done = self._roles.resting_end or ""  # a Board with no done State keeps every unarchived Task open
         since = None if open_only else self.done_since()
         return self._read_model.rows_page(drawn, done, only, after, size, since)
 
     def row_counts(self, drawn: Sequence[str]) -> list[tuple[str, str, int, int]]:
         """`ReadModel.row_counts` of the machines `drawn`, over the rows `machine_array` keeps."""
-        return self._read_model.row_counts(drawn, self._roles.done or "", self.done_since())
+        return self._read_model.row_counts(drawn, self._roles.resting_end or "", self.done_since())

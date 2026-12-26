@@ -161,9 +161,9 @@ class ReadMethods:
         ready = bool(self._read_model.ready(row["state_key"], task_id))
         moves = self._read_model_moves(row)
         task = summary_agent(row, ready, moves if lean else self._guarded(task_id, moves), self._default_profiles)
-        if task["state"] != self._roles.working or not task["assignee"]:
+        if task["state"] != self._roles.meant("working") or not task["assignee"]:
             task["awaiting"] = None  # only a held working task awaits, whatever its memory still holds
-        detail = read_model_detail(row, self._roles.attention, self._pull_links([row]).get(task_id, ()))
+        detail = read_model_detail(row, self._roles.meant("attention"), self._pull_links([row]).get(task_id, ()))
         task = task | detail | {"final_summary": row["final_summary"], "references": list(row["references"])}
         return task if lean else task | self._read_model_readable(row)
 
@@ -196,7 +196,7 @@ class ReadMethods:
             else:
                 self._gone.discard(task_id)
             task = None if summary["archived_on"] is not None else self._read_model_agent(task_id)
-            if task and task["state"] == self._roles.done:
+            if task and task["state"] == self._roles.resting_end:
                 task = done_dot(task)
             elif task:
                 task = self._active(task)
@@ -275,12 +275,12 @@ class ReadMethods:
     def done_with_source(self, source: str) -> list[str]:
         """The ids of the Done tasks filed under `source`, archived or not, in id order: where a failure's owner, done,
         is found once the board lists no Done task."""
-        return self._read_model.done_with_source(source, self._roles.done)
+        return self._read_model.done_with_source(source, self._roles.resting_end)
 
     def closed_referrers(self, source_prefix: str, refs: Collection[str]) -> list[tuple[list[str], list[str]]]:
         """The labels and references of the closed Tasks, Done or archived, filed under a source opening with
         `source_prefix` that reference one of `refs`, oldest first."""
-        return self._read_model.closed_referrers(source_prefix, refs, self._roles.done)
+        return self._read_model.closed_referrers(source_prefix, refs, self._roles.resting_end)
 
     def citing(self, ref: str, any_case: bool = False) -> list[str]:
         """The ids of unarchived tasks with a `delivers` or `cites` link to the change `ref`, in id order."""
@@ -337,7 +337,7 @@ class ReadMethods:
 
     def redrawn(self, task_id: str) -> None:
         """Tell the feed something the task's card draws moved without a task row write: the page gets the task again."""
-        if (task := self.held(task_id)) is not None and task["state"] != self._roles.done:
+        if (task := self.held(task_id)) is not None and task["state"] != self._roles.resting_end:
             self._publish("task", {"id": task["id"], "agent": task, "settled": None, "archived_today": None})
 
     def relinked(self, task_id: str) -> None:
@@ -373,7 +373,7 @@ class ReadMethods:
             {**card, "incident": scope}
             for card in self.scheduled_tasks()
             if INCIDENT_LABEL in card["labels"]
-            and card["state"] != self._roles.done
+            and card["state"] != self._roles.resting_end
             and (scope := ((self._row(card["id"]) or {}).get("actor_memory") or {}).get(INCIDENT_LABEL))
         ]
 
@@ -434,7 +434,7 @@ class ReadMethods:
 
     def open_keys(self) -> set[str]:
         """The keys of the open Tasks: unarchived and outside the done lane."""
-        return self._read_model.open_keys(self._roles.done)
+        return self._read_model.open_keys(self._roles.resting_end)
 
     def task_events(
         self, task: str, machine: str | None = None

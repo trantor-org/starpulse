@@ -24,7 +24,7 @@ def listed(request: Request) -> AlertOwnerTaskListV1:
     pairs = alert_owner_tasks(
         feed.scheduled_tasks(),
         api.services.alert_owner_prefix,
-        feed.roles.done,
+        feed.roles.resting_end,
         feed.roles.final,
         feed.closed_referrers,
     )

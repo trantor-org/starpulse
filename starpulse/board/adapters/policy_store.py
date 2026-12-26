@@ -7,6 +7,7 @@ reads them again once a policy was written.
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from sqlalchemy import inspect
@@ -68,5 +69,9 @@ def current[T](log: EventLog, started: T, load: Callable[[Policy | None], T]) ->
 
 
 def _bound(registry: PolicyRegistry) -> Policy | None:
-    found = policy_of([binding for each in registry.running_policies() for binding in each.document["bindings"]])
+    running = [each.document for each in registry.running_policies()]
+    found = policy_of([binding for document in running for binding in document["bindings"]])
+    found = replace(
+        found, roles={meaning: key for document in running for meaning, key in (document.get("roles") or {}).items()}
+    )
     return found if found != Policy() else None

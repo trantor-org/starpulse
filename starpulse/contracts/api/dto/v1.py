@@ -267,7 +267,9 @@ class SessionV1(_Api):
     session: str
     harness: str
     taskId: UUID | None = None
-    state: str
+    state: Literal["working", "settled", "stopped", "ended"] = Field(
+        description="`stopped` is a session that ended while its task kept it."
+    )
     lastTurnOn: AwareDatetime | None = None
     settledOn: AwareDatetime | None = None
     endedOn: AwareDatetime | None = None

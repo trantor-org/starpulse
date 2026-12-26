@@ -20,8 +20,10 @@ from starpulse.contracts.api.dto.errors import (
     Conflict,
     NoPolicyStore,
     NotHere,
+    PolicyMeaningTaken,
     PolicyNameMismatch,
     PolicyUnknownAdapter,
+    PolicyUnknownRole,
     StaleEdit,
 )
 from starpulse.contracts.api.dto.policy_definition import (
@@ -194,6 +196,18 @@ def bound(
     return _resolved(request.bindings, accepted_machines(known, forge_machines), machines)
 
 
+def _meant_once(request: PolicyDocument, machines: MachineStore | None, registry: PolicyRegistry) -> None:
+    """422 for a `roles` naming a role the owner's list does not hold, or a meaning another policy names."""
+    named = request.roles.model_dump(exclude_none=True) if request.roles else {}
+    if named and machines is not None:
+        listed = {role["key"] for role in machines.roles()[0] if not role["retired"]}
+        if unknown := next((key for key in named.values() if key not in listed), None):
+            raise PolicyUnknownRole(role=unknown).refused()
+    for other in registry.governing():
+        if other.document["name"] != request.name and (taken := named.keys() & (other.document.get("roles") or {})):
+            raise PolicyMeaningTaken(meaning=min(taken), policy=other.document["name"]).refused()
+
+
 def put_policy(
     request: PolicyDocument,
     name: str,
@@ -211,13 +225,16 @@ def put_policy(
     if unknown := next((each for each in request.requires or [] if each not in CATALOG), None):
         raise PolicyUnknownAdapter(adapter=unknown).refused()
     stored = _stored(request)
+    _meant_once(request, machines, registry)
     _listed_kinds(request.bindings, registry)
     drawn = {machine for binding in request.bindings for machine, _, _ in _named(binding)}
     states = bound(request, known_machines(documents, machines, drawn), forge_machines, machines, stored)
     found = registry.put(stored, states)
     # the body was validated as a PolicyDocument, so the answer is built from it, not validated again from the dump
     fields = {
-        key: getattr(request, key) for key in ("name", "on", "requires", "bindings") if key in request.model_fields_set
+        key: getattr(request, key)
+        for key in ("name", "on", "requires", "bindings", "roles")
+        if key in request.model_fields_set
     }
     missing = {"missing": registry.missing(stored)} if "requires" in stored else {}
     return Policy.model_construct(**fields, **missing, id=found.id, version=found.version)

@@ -18,6 +18,7 @@ from starpulse.contracts.api.dto.policy_definition import (
     ClosePullRequestsAction,
     Condition,
     CreateTaskAction,
+    EngineRoles,
     Expression,
     FactHook,
     MergePullRequestsAction,
@@ -184,6 +185,7 @@ class PolicyV1(_Api):
     requires: list[str] | None = None
     missing: list[str] | None = None
     bindings: list[BindingV1]
+    roles: EngineRoles | None = None
     version: str
     etag: str = Field(description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
 
@@ -201,6 +203,7 @@ class PolicyCreateV1(_Request):
     on: StrictBool
     requires: list[Text] | None = None
     bindings: list[BindingWriteV1]
+    roles: EngineRoles | None = None
 
 
 #: A field an answer holds and a PATCH ignores, so a record read can be sent back.
@@ -216,6 +219,7 @@ class PolicyPatchV1(_Request):
     on: StrictBool | SkipJsonSchema[None] = None
     requires: list[Text] | None = None
     bindings: list[BindingWriteV1] | SkipJsonSchema[None] = None
+    roles: EngineRoles | None = None
     id: _Ignored = None
     version: _Ignored = None
     missing: _Ignored = None

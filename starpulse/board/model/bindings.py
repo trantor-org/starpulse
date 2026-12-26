@@ -1,15 +1,17 @@
 """The board's rules and watches as the bindings of named policies, and the form the board reads them in.
 
-A rule is a binding on a write hook point that refuses; a watch is a binding on a fact hook point that posts an event. `policy_of`
+A rule is a binding on a write hook point that refuses; a watch is a binding on a fact hook point that posts an event, of
+the harness machine for a fact about the task's session, which moves no task, else of the board. `policy_of`
 reads the bindings of the governing policies into the `Policy` a board is handed, and `guards_of` and `waits_of` give the tables
 `judge.compiled_guards` and the task actor's scan read.
 """
 
 from collections.abc import Callable, ItemsView, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 __all__ = [
+    "SESSION_FACTS",
     "RULES",
     "documents",
     "WATCHES",
@@ -27,6 +29,8 @@ __all__ = [
 #: The named policies the board's rules and watches are bindings of.
 RULES = "board-rules"
 WATCHES = "board-watches"
+#: The facts whose watch looks after the task's session and moves no task.
+SESSION_FACTS = frozenset({"session_ended", "session_pinned", "session_open", "session_lost", "settled_idle"})
 
 
 @dataclass(frozen=True)
@@ -53,10 +57,12 @@ class PolicyRule:
 
 @dataclass(frozen=True)
 class Policy:
-    """The rules and watches the governing policies bind, in binding order."""
+    """The rules and watches the governing policies bind, in binding order, and the role key each meaning the engine
+    acts on names in their `roles` sections."""
 
     watches: tuple[Watch, ...] = ()
     rules: tuple[PolicyRule, ...] = ()
+    roles: Mapping[str, str] = field(default_factory=dict)
 
 
 def rule(
@@ -77,11 +83,11 @@ def rule(
 
 
 def watch(lane: str, fact: str, event: str) -> dict[str, Any]:
-    """The binding that posts the board's `event` when `fact` becomes true in `lane`."""
+    """The binding that posts `event` when `fact` becomes true in `lane`."""
     return {
         "name": f"{lane}-{fact}",
         "hook": {"point": "fact", "lane": lane, "fact": fact},
-        "action": {"kind": "post_event", "machine": "board", "event": event},
+        "action": {"kind": "post_event", "machine": "harness" if fact in SESSION_FACTS else "board", "event": event},
     }
 
 
@@ -104,14 +110,16 @@ def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
                     list(refuse.get("unless_actor", [])),
                 )
             )
-        elif hook["point"] == "fact" and _posts_to_board(action := each.get("action", {})):
+        elif hook["point"] == "fact" and _watches(hook["fact"], action := each.get("action", {})):
             watches.append(Watch(hook["lane"], hook["fact"], action["event"], len(watches)))
     return Policy(tuple(watches), tuple(rules))
 
 
-def _posts_to_board(action: Mapping[str, Any]) -> bool:
-    """Whether `action` posts a board event: one to another machine, or any other action, is no board watch."""
-    return action.get("kind") == "post_event" and action.get("machine") == "board"
+def _watches(fact: str, action: Mapping[str, Any]) -> bool:
+    """Whether `action` is a watch on `fact`: it posts a board event, or for a session fact a harness one. A stored
+    policy may still post a session fact's event to the board."""
+    machines = ("board", "harness") if fact in SESSION_FACTS else ("board",)
+    return action.get("kind") == "post_event" and action.get("machine") in machines
 
 
 def _required(refused_when: Mapping[str, Any]) -> Mapping[str, Any]:

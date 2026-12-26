@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from starpulse.actor.adapters.inbound.task_actor_shared import _LEASE, _REAP, _STARTED, _unpinned_why, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
+from starpulse.event_log import session_tasks
 from starpulse.event_log.kept import keep_entry, load_map
 
 if TYPE_CHECKING:  # annotation only
@@ -193,6 +194,7 @@ class EndingsMixin:
             )
         if written.ok:
             self._hold(name, None)
+            session_tasks.released(self._feed.engine, name)
         else:
             logger.warning("task actor: the lease of %s on %s was not ended: %s", session, name, written.output)
 

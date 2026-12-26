@@ -376,13 +376,16 @@ def project_board(
     config = read_config(root, statuses)
     require_project(root, config)
     board_file = base / str(settings["machine"]) if "machine" in settings else None
+    rows = settings.get("policy_rows")
     if board_file:
-        compiled, drawn, cues = _machine(
-            board_file, config, Watches(waits_of(rows) if (rows := settings.get("policy_rows")) is not None else {})
-        )
+        compiled, drawn, cues = _machine(board_file, config, Watches(waits_of(rows) if rows is not None else {}))
     else:
         compiled, drawn, cues = None, board_machine(config.statuses), []
-    roles = StateRoles.of_machine(compiled) if compiled else StateRoles.of_statuses(config.statuses)
+    roles = (
+        StateRoles.of_machine(compiled, rows.roles if rows is not None else None)
+        if compiled
+        else StateRoles.of_statuses(config.statuses)
+    )
     lane_ids = [key for status in config.statuses if (key := roles.key_of(status))]
 
     states = {state["id"] for state in drawn["states"]}

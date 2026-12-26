@@ -25,7 +25,7 @@ from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.tables import SESSION_LINKED, from_stored, session_tasks
 from starpulse.event_log.writer.client import send
-from starpulse.event_log.writer.writes import BindSession
+from starpulse.event_log.writer.writes import BindSession, MarkSession
 
 __all__ = [
     "bind",
@@ -37,6 +37,8 @@ __all__ = [
     "listed",
     "models",
     "newest_dispatch",
+    "nudged",
+    "released",
     "started",
     "waking",
     "waking_session",
@@ -53,8 +55,6 @@ _LINKS_OF = (
     ' WHERE "task_id" IN (SELECT value FROM json_each(:tasks)) ORDER BY "at", "id"'
 )
 _WAKING = "waking"
-#: Seconds a kept reason stands: a start the board drove binds its session within them.
-WAKING_S = 300.0
 
 
 def waking(state: Bucket, task: str, reason: str | None) -> None:
@@ -80,8 +80,9 @@ def waking_session(engine: Engine, state: Bucket, harness: str, session: str, re
         waking(state, task, reason)
 
 
-def woken(state: Bucket, task: str) -> str | None:
-    """Take the reason kept for `task`'s start: None when none was kept within `WAKING_S`, or it cannot be read."""
+def woken(state: Bucket, task: str, within: float) -> str | None:
+    """Take the reason kept for `task`'s start: None when none was kept in the last `within` seconds, the time a started
+    session has to report, or it cannot be read."""
     try:
         row = kept.load(state, kept.key(_WAKING, task))
         if row is None:
@@ -90,7 +91,7 @@ def woken(state: Bucket, task: str) -> str | None:
     except Unavailable:
         logger.warning("why %s's session started cannot be read", task, exc_info=True)
         return None
-    return row["reason"] if time.time() - row["at"] < WAKING_S else None
+    return row["reason"] if time.time() - row["at"] < within else None
 
 
 def bind(
@@ -136,6 +137,23 @@ def bind(
         return
     with engine.begin() as db:
         _starpulse_sessions.bind(db, change.model_dump_json())
+
+
+def nudged(engine: Engine, task: str, at: float) -> None:
+    """Note that `task`'s live session was nudged at `at`."""
+    _mark(engine, MarkSession(task=task, nudged=at))
+
+
+def released(engine: Engine, task: str) -> None:
+    """End the row of the holder `task` let go of, whose session had stopped."""
+    _mark(engine, MarkSession(task=task, nudged=None))
+
+
+def _mark(engine: Engine, change: MarkSession) -> None:
+    if send(engine.url.database, change) is not None:
+        return
+    with engine.begin() as db:
+        _starpulse_sessions.mark(db, change.model_dump_json())
 
 
 _ROW = select(task_uuid.key_of(session_tasks.c.task_id).label("task"), session_tasks.c.at).where(
@@ -272,8 +290,9 @@ def links_of(engine: Engine, tasks: Collection[str]) -> dict[str, list[dict[str,
 
 
 def listed(engine: Engine, task: str | None) -> Sequence[Any]:
-    """The `harness`, `session`, the id the harness now `runs` it under, task (`uuid`, `key`), `settled_on`, `ended_on`, `account` and `terminal` of each session
-    bound to `task`, or with none to any task not archived, oldest binding first."""
+    """The `harness`, `session`, the id the harness now `runs` it under, task (`uuid`, `key`), `state`, `settled_on`,
+    `ended_on`, `account` and `terminal` of each session bound to `task`, or with none to any task not archived, oldest
+    binding first."""
     c = session_tasks.c
     bound_to = _of(task) if task is not None else c.task_id.in_(task_uuid.open_tasks())
     found = select(
@@ -282,6 +301,7 @@ def listed(engine: Engine, task: str | None) -> Sequence[Any]:
         func.coalesce(func.json_extract(c.harness_ids, "$[#-1]"), c.session).label("runs"),
         c.task_id.label("uuid"),
         task_uuid.key_of(c.task_id).label("key"),
+        c.state,
         c.settled_on,
         c.ended_on,
         c.account,

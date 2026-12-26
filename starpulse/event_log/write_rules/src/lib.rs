@@ -127,7 +127,7 @@ pub fn place(
         return Ok(());
     };
     if entry.machine == BUCKET_KEPT {
-        return Ok(());
+        return session_row(store, &entry, at);
     }
     let Some(drawn) = caller.drawn(&entry.machine)? else {
         return Ok(());
@@ -152,6 +152,42 @@ pub fn place(
     };
     save(store, &entry.machine, task, at, &agent)?;
     restate_phase(store, caller, task)
+}
+
+/// Set the row of the session a harness event names to the state the event says. An end leaves it `stopped` while its
+/// task is open, `ended` once the task is closed or another session replaced it. A settled or stopped row returns to
+/// `working` by a start or skill use no older than its settle or end, as one exported late wakes nothing. Only rows not
+/// `ended` change, so each statement reads the live rows' index.
+fn session_row(store: &dyn Store, entry: &Entry, at: f64) -> Result<(), Stop> {
+    let named = entry.data.as_ref().and_then(|data| data.get("session"));
+    let Some(session) = named.and_then(Value::as_str) else {
+        return Ok(());
+    };
+    let (set, when) = match entry.event.as_str() {
+        "SESSION_STARTED" | "SKILL_USED" => (
+            "state = 'working', ended_on = NULL",
+            "state IN ('settled', 'stopped') AND ?2 >= max(coalesce(settled_on, ''), coalesce(ended_on, ''))",
+        ),
+        "SESSION_SETTLED" => (
+            "state = 'settled', settled_on = ?2",
+            "?2 >= coalesce(ended_on, '')",
+        ),
+        "SESSION_ENDED" => (
+            "state = CASE WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id = session_tasks.task_id \
+             AND coalesce(t.completed_on, t.archived_on) IS NOT NULL) THEN 'ended' ELSE 'stopped' END, ended_on = ?2",
+            "1",
+        ),
+        "SESSION_REPLACED" => ("state = 'ended', ended_on = ?2", "1"),
+        _ => return Ok(()),
+    };
+    store.execute(
+        &format!(
+            "UPDATE session_tasks SET {set} WHERE state <> 'ended' AND {when} AND (session = ?1 OR (harness_ids \
+             IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(harness_ids) WHERE value = ?1)))"
+        ),
+        bound![session, time::stored(store, at)?],
+    )?;
+    Ok(())
 }
 
 /// The row `event` leaves a task whose row is `before`, or None when it takes no step: its step is placed already, or

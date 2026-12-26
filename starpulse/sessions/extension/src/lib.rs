@@ -95,9 +95,19 @@ fn add(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<()> {
     )?)
 }
 
+/// `starpulse_sessions::mark`.
+#[pyfunction]
+fn mark(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<()> {
+    Ok(starpulse_sessions::mark(
+        &Caller(connection),
+        &parsed(record)?,
+    )?)
+}
+
 /// The module's name is the interface's, `_starpulse_sessions.pyi`.
 #[pymodule(name = "_starpulse_sessions")]
 fn sessions_extension(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(bind, module)?)?;
+    module.add_function(wrap_pyfunction!(mark, module)?)?;
     module.add_function(wrap_pyfunction!(add, module)?)
 }

@@ -271,7 +271,7 @@ def write_history_with_events(configured: Path | None) -> None:
         board, machines, *_ = declared(config, base)
         history = history_store(config, base, machines)
         record = history.write_machine
-        placer = MachinePlacer(machines, board.keys)
+        placer = MachinePlacer(machines, board.keys, board.roles)
         place = placer.write
 
         def write(db: Connection, event_id: str, fields: dict) -> None:

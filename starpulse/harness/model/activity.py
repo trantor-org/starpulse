@@ -20,7 +20,7 @@ import re
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-__all__ = ["SHELLS", "activities", "elide_heredocs", "paths", "subcommands"]
+__all__ = ["SHELLS", "activities", "elide_heredocs", "paths", "run_names"]
 
 #: The tools that run a shell command, whose input is a command line.
 SHELLS = frozenset({"Bash", "Shell", "exec_command", "shell", "local_shell"})
@@ -83,7 +83,7 @@ _VALUE_FLAGS = {
     "git": frozenset({"-C", "-c"}),
     "gh": frozenset({"-R", "--repo"}),
     "make": frozenset({"-C", "-f"}),
-    "ssh": frozenset(set("-p -i -l -o -F -J -L -R -D -b -c -E -e -I -m -O -S -W -w -B -Q".split())),
+    "ssh": frozenset(f"-{flag}" for flag in "piloFJLRDbcEeImOSWwBQ"),
 }
 
 
@@ -106,11 +106,16 @@ def elide_heredocs(command: str) -> str:
     return _HEREDOC.sub(mark, command)
 
 
-def subcommands(command: str, runner: str) -> Iterator[str]:
-    """The first operand of each statement of `command` that runs `runner`, in order."""
+def run_names(command: str, runner: str) -> Iterator[str]:
+    """What each statement of `command` runs, in order: its program, or for `runner` its first operand."""
     for argv in map(_unwrap, _statements(command)):
-        if argv and argv[0].rpartition("/")[2] == runner:
+        if not argv:
+            continue
+        program = argv[0].rpartition("/")[2]
+        if program == runner:
             yield from [arg for arg in argv[1:] if not arg.startswith("-")][:1]
+        else:
+            yield program
 
 
 def _shell(command: str) -> Iterator[str]:

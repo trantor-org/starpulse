@@ -63,7 +63,7 @@ def lanes_of(machine: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     """Each lane's surface as the JSON `/api/machines` serves, by lane name. `worked` is false where no session works a
     task: where it starts, where its work is done and where it is settled."""
     roles = StateRoles.of_drawn(machine)
-    unworked = {roles.initial, roles.final, roles.done}
+    unworked = {roles.initial, roles.final, roles.resting_end}
     return {
         lane: {**asdict(surface(machine, lane)), "worked": lane not in unworked}
         for lane in (state["id"] for state in machine["states"])

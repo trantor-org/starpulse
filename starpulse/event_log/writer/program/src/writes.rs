@@ -54,6 +54,7 @@ pub(crate) enum Write {
     SavePulls(SavePulls),
     StoreCardPulls(StoreCardPulls),
     BindSession(starpulse_sessions::Binding),
+    MarkSession(starpulse_sessions::Mark),
     AddSpend(starpulse_sessions::Spend),
     PutTaskLink(links::Put),
     RemoveTaskLink(links::Remove),
@@ -154,6 +155,7 @@ impl Write {
             "save_pulls" => typed(record).map(Self::SavePulls),
             "store_card_pulls" => typed(record).map(Self::StoreCardPulls),
             "bind_session" => typed(record).map(Self::BindSession),
+            "mark_session" => typed(record).map(Self::MarkSession),
             "add_spend" => typed(record).map(Self::AddSpend),
             "put_task_link" => typed(record).map(Self::PutTaskLink),
             "remove_task_link" => typed(record).map(Self::RemoveTaskLink),
@@ -287,6 +289,7 @@ impl Write {
             Self::SavePulls(record) => return pulls::save(transaction, &record.pulls),
             Self::StoreCardPulls(record) => pulls::store_cards(transaction, &record.prs),
             Self::BindSession(record) => starpulse_sessions::bind(transaction, record),
+            Self::MarkSession(record) => starpulse_sessions::mark(transaction, record),
             Self::AddSpend(record) => {
                 return starpulse_sessions::spend(transaction, record).map(Value::Bool);
             }

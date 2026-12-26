@@ -698,6 +698,7 @@ session_tasks = Table(
     Column("reason", String),
     Column("state", String, nullable=False, server_default="ended"),
     Column("settled_on", UtcDateTime),
+    Column("nudged_on", UtcDateTime),
     Column("ended_on", UtcDateTime),  # NULL too for a row ended by the backfill with no recorded end
     Column("account", String),
     Column("terminal", String),  # the terminal adapter and its handle; NULL in a harness's own app

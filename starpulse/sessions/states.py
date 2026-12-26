@@ -1,4 +1,4 @@
-"""Every harness's sessions bound to a task, each with the state its adapter reads, and the changes of that state."""
+"""Every harness's sessions bound to a task, each with the state its row holds, and the changes of that state."""
 
 import threading
 import time
@@ -20,14 +20,10 @@ from starpulse.sessions.ports.harness import SessionHarness
 
 __all__ = ["SessionChanges", "SessionStates"]
 
-#: The events that say the state of the session they name, which its transcript and process may still lag: a turn's
-#: record is written after its hook, and a process outlives its `SessionEnd`.
-_SAID = {"SESSION_STARTED": "working", "SESSION_SETTLED": "idle", "SESSION_ENDED": "ended"}
-
 
 class SessionStates:
-    """`rows`: `{session, harness, task, state, lastTurnAt}` of each session, `state` one of `working`, `idle`, `ended`
-    (its process runs no more) and `unknown` (its adapter reports none)."""
+    """`rows`: `{session, harness, task, state, lastTurnAt}` of each session, `state` its row's: `working`, `settled`,
+    `stopped` (ended, and its task kept it) or `ended`."""
 
     def __init__(self, engine: Engine, harnesses: Mapping[str, SessionHarness]) -> None:
         self._engine, self._harnesses = engine, harnesses
@@ -43,17 +39,14 @@ class SessionStates:
         return [self._row(bound, now) for bound in session_tasks.listed(self._engine, task)]
 
     def _row(self, bound: Any, now: float) -> dict[str, Any]:
-        harness, state, at = self._harnesses[bound.harness], "unknown", None
-        if found := harness.last_activity(bound.runs, now):
-            state = found["state"] if harness.entrypoint(bound.runs) else "ended"
-            at = found["last_turn_at"]
+        found = self._harnesses[bound.harness].last_activity(bound.runs, now)
         return {
             "session": bound.session,
             "runs": bound.runs,
             "harness": bound.harness,
             "task": {"uuid": bound.uuid, "key": bound.key},
-            "state": state,
-            "lastTurnAt": at,
+            "state": bound.state,
+            "lastTurnAt": found and found["last_turn_at"],
             "settledOn": bound.settled_on and iso(bound.settled_on),
             "endedOn": bound.ended_on and iso(bound.ended_on),
             "account": bound.account,
@@ -94,8 +87,6 @@ class SessionChanges:
         if not (task := event.task or (named and self._states.task_of(named))):
             return
         for row in self._states.rows(task):
-            if named in (row["session"], row["runs"]):
-                row["state"] = _SAID.get(event.event, row["state"])
             key = (row["harness"], row["session"])
             if self._sent.get(key) != row["state"]:
                 self._sent[key] = row["state"]

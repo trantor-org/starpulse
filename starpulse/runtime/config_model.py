@@ -431,8 +431,8 @@ class SessionFile(_Table):
         default=SessionLimits().attach_s,
         gt=0,
         description=(
-            "Seconds a launched or resumed session has to report its start; the task actor also waits this long before "
-            "it tries a start it could not send again."
+            "Seconds a launched or resumed session has to report its start and still record why it was started; the task "
+            "actor also waits this long before it tries a start it could not send again."
         ),
     )
     phase_s: float = Field(
