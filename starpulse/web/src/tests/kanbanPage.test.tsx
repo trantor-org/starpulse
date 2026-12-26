@@ -405,7 +405,7 @@ describe("the Kanban page", () => {
     await vi.waitFor(() => expect(document.querySelectorAll("#kbm .pull")).toHaveLength(4));
     expect([...document.querySelectorAll("#kbm .pull")].map((row) => row.textContent)).toEqual([
       "o/r#5 ↗checks pass",
-      "o/r#6 ↗checks failing2 unread reviews",
+      "o/r#6 ↗conflicting2 unread reviews",
       "o/r#7 ↗merged",
       "o/r#8 ↗closed",
     ]);

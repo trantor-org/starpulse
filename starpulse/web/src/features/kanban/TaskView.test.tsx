@@ -797,8 +797,8 @@ describe("the task view's Pull requests section carries each pull request's CI h
     ["failing", "pass", "passing"],
     ["failing", "pending", "running"],
     ["failing", "failing", "failing"],
-    ["conflicting", "pass", "conflicting"],
-    ["conflicting", "failing", "conflicting"],
+    ["conflicting", "pass", "passing"],
+    ["conflicting", "failing", "failing"],
   ] as const)("draws a history ending %s with checks %s as %s, its counts unchanged", (ends, checks, drawn) => {
     const last = ends === "failing" ? trail.slice(9) : [...trail.slice(9), step("CONFLICTED", "conflicting", 13)];
     const row = rowOf(
@@ -809,6 +809,39 @@ describe("the task view's Pull requests section carries each pull request's CI h
 
     expect(row).toContain(`<i></i>${drawn}</span>`);
     expect(row).toMatch(new RegExp(`1 run<[\\s\\S]*0 re-runs[\\s\\S]*0 rebases[\\s\\S]*${conflicts}<`));
+  });
+
+  const conflicted = "<i></i>conflicting</span>";
+
+  it.each([
+    ["passing", "pass"],
+    ["failing", "failing"],
+    ["running", "pending"],
+  ] as const)("draws a conflicted pull request whose history ends %s as conflicting", (state, checks) => {
+    const machines = [{ ...ci()[0], state, trail: [step("PR_OPENED", state, 1, 15)] }];
+    const row = rowOf(
+      draw({ task: { ...task, prs: [{ ...pull(15), checks, conflicting: true }], machines } }),
+      "o/r#15",
+    );
+
+    expect(row).toMatch(/class="chk fail"[^>]*><i><\/i>conflicting<\/span>/);
+  });
+
+  it("draws a conflicted pull request with no CI history as conflicting", () => {
+    const row = rowOf(draw({ task: { ...task, prs: [{ ...pull(15), conflicting: true }] } }), "o/r#15");
+
+    expect(row).toContain('class="chk fail"><i></i>conflicting</span>');
+  });
+
+  it.each([
+    ["merged", { merged: true }, 'class="chk merged"><i></i>merged<'],
+    ["closed", { closed: true }, 'class="chk closed"><i></i>closed<'],
+    ["unread", { stale: true }, "not read yet"],
+  ] as const)("draws a %s pull request marked conflicted as it did", (_, marks, drawn) => {
+    const row = rowOf(draw({ task: { ...task, prs: [{ ...pull(15), ...marks, conflicting: true }] } }), "o/r#15");
+
+    expect(row).toContain(drawn);
+    expect(row).not.toContain(conflicted);
   });
 
   it("totals the task's counts at the top of the section, only when there are two pull requests to total", () => {
@@ -863,7 +896,6 @@ describe("the task view's Pull requests section carries each pull request's CI h
 
     expect(at("merged")).toContain('class="chk merged"');
     expect(at("failing", "failing")).toContain('class="chk fail"');
-    expect(at("conflicting")).toContain('class="chk fail"');
     expect(at("passing")).toContain('class="chk pass"');
     expect(at("running", "pending")).toContain('class="chk phase"');
     expect(at("opened")).toContain('class="chk phase"');
