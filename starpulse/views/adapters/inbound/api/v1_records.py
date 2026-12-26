@@ -189,13 +189,15 @@ def machine_row_counts(request: Request) -> MachineRowCountsV1:
 
 @answers("v1_policies")
 def policy_list(request: Request) -> PoliciesV1:
-    return records.list_policies(_listed(request), seams(request).services.policy_registry)
+    api = seams(request)
+    return records.list_policies(_listed(request), api.services.policy_registry, api.feed)
 
 
 @answers("v1_policy")
 def policy_read(request: Request) -> PolicyV1:
     _view(request)  # both views hold the same
-    return records.one_policy(request.path_params["name"], seams(request).services.policy_registry)
+    api = seams(request)
+    return records.one_policy(request.path_params["name"], api.services.policy_registry, api.feed)
 
 
 @answers("v1_roles")
@@ -365,7 +367,7 @@ def _policy_writes(api: Api) -> list[ApiRoute]:
     reads = (services.documents, services.machines, registry, services.forge_machines, services.report_overlaps)
 
     def written(name: str) -> PolicyV1:
-        return records.one_policy(name, registry)
+        return records.one_policy(name, registry, api.feed)
 
     def created(request: Request) -> str:
         return create_policy(model_body(request, PolicyCreateV1), *reads)

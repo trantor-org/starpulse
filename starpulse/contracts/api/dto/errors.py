@@ -277,12 +277,12 @@ class NoSessionStart(NotFound):
 
 
 class NoTaskActor(NotFound):
-    """A link ask on a deployment whose task actor does not run."""
+    """A link ask or a take on a deployment whose task actor does not run."""
 
     code: Literal["no_task_actor"] = "no_task_actor"
 
     def _message(self) -> str:
-        return "this server links no pull request: no task actor runs"
+        return "this server links no pull request and gives no session a task: no task actor runs"
 
 
 class NotHere(NotFound):
@@ -506,6 +506,16 @@ class TaskFrozen(Conflict):
     def _message(self) -> str:
         why = f"{self.task} is frozen by {self.by}: {self.reason}"
         return f"{why}; it takes no dispatch until they or the operator lift the freeze"
+
+
+class TakeRefused(Conflict):
+    """A take the task actor refused, in its words."""
+
+    code: Literal["take_refused"] = "take_refused"
+    why: str
+
+    def _message(self) -> str:
+        return self.why
 
 
 class NotDispatchable(Conflict):
@@ -1446,6 +1456,16 @@ class StoreMigrating(Unavailable):
         return f"the database is locked: {self.holds}"
 
 
+class TakeUnconfirmed(Unavailable):
+    """A take the task actor did not answer in time: the task may still be held, and asking again is safe."""
+
+    code: Literal["take_unconfirmed"] = "take_unconfirmed"
+    task: str
+
+    def _message(self) -> str:
+        return f"the task actor has not answered for {self.task}: ask again"
+
+
 class LinkUnconfirmed(Unavailable):
     """A link ask the task actor did not answer in time: the link may still be written, and asking again is safe."""
 
@@ -1552,6 +1572,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         SessionHolds,
         TaskFrozen,
         NotDispatchable,
+        TakeRefused,
         AlreadyHeld,
         StartHeld,
         NotStartable,
@@ -1638,6 +1659,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         SessionsUnavailable,
         WriteOutcomeUnknown,
         LinkUnconfirmed,
+        TakeUnconfirmed,
     ),
 }
 

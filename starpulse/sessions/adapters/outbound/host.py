@@ -21,9 +21,14 @@ class HarnessHost:
         notifier: Notifier,
         *,
         others: Mapping[str, Callable[[str], str]] | None = None,
+        can_watch: Callable[[str], bool] = lambda session: True,
     ) -> None:
         self._harness, self._registry, self._notifier = harness, registry, notifier
         self._others = others or {}
+        self._can_watch = can_watch
+
+    def can_watch(self, session: str) -> bool:
+        return self._can_watch(session)
 
     def running(self, session: str) -> bool:
         """Whether the session has a running process, or the harness confirms it live where it keeps none (Cursor)."""

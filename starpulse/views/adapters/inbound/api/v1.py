@@ -9,6 +9,8 @@
 - `GET /api/v1/tasks/{id}/comments` (`pageSize`, `pageToken`, `filter`): a page of its comments, oldest first.
 - `POST /api/v1/tasks` creates a task and `PATCH /api/v1/tasks/{id}` edits one, over the `etag` read; each answers the
   task's `BASIC` view, 202 while the task actor still has to act, and lands once per `requestId`.
+- `POST /api/v1/tasks:judge` answers what the board's rules say of a proposed create, edit or move, reading the task
+  states and facts the request holds in place of the stored ones, and writes nothing.
 - `POST /api/v1/tasks:batchCreate` and `:batchUpdate` create or edit up to 25 tasks, all of them or none, 202 while the
   task actor still has to act on any of them.
 - `POST /api/v1/tasks/{id}:link` and `:unlink` hand the pull request link ask to the task actor, wait for it and answer
@@ -16,6 +18,8 @@
 - `POST /api/v1/tasks/{id}:finishPhase` ends the task's phase and answers 202 with the `BASIC` view.
 - `POST /api/v1/tasks/{id}:start` and `:restart` hand the request to the task actor and answer 202 with the `BASIC`
   view.
+- `POST /api/v1/tasks/{id}:take` asks the task actor to hold the task for the session that sends it, waits and answers
+  that session's row, else 409.
 - `DELETE /api/v1/tasks/{id}` (`reason`) archives a task and `POST :undelete` restores it, by whom the
   `X-StarPulse-Writer` header names; an agent's DELETE of one not Done asks the task actor and answers 202.
 - `GET /api/v1/tasks/{id}/record`: the `FULL` view, rows, moves, spend, milestone and linked docs at once, as a task's
@@ -70,9 +74,11 @@ from starpulse.contracts.api.dto.v1 import (
     SchedulerReadV1,
     SessionListRequestV1,
     SessionsV1,
+    SessionV1,
     StarMapRequestV1,
 )
 from starpulse.contracts.api.dto.v1_action_runs import ActionRunListRequestV1, ActionRunListV1
+from starpulse.contracts.api.dto.v1_judge import TaskJudgeRequestV1, TaskVerdictV1
 from starpulse.contracts.api.dto.v1_records import AlertOwnerTaskListRequestV1
 from starpulse.contracts.api.dto.v1_sessions import SessionReportV1
 from starpulse.contracts.api.dto.v1_tasks import (
@@ -94,6 +100,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskSpendListV1,
     TaskSpendV1,
     TaskStreamRequestV1,
+    TaskTakeRequestV1,
 )
 from starpulse.contracts.api.dto.v1_workspace import WorkspaceV1
 from starpulse.contracts.filters import Term, holds, parse_filter
@@ -140,11 +147,13 @@ from starpulse.views.adapters.inbound.api.writing import (
 )
 from starpulse.views.adapters.inbound.compression import Encoded, accepts_gzip
 from starpulse.views.application.commands.guard import checked_query
+from starpulse.views.application.commands.judging import judge_write
 from starpulse.views.application.commands.links import ask_link_v1
 from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.phases import finish_phase
 from starpulse.views.application.commands.restarts import ask_restart
 from starpulse.views.application.commands.settings import put_harnesses
+from starpulse.views.application.commands.starts import take_task
 from starpulse.views.application.commands.tasks import Into, located
 from starpulse.views.application.commands.tasks_v1 import (
     Answer,
@@ -543,6 +552,9 @@ def routes(api: Api) -> list[ApiRoute]:
     def create(request: Request) -> Answer:
         return create_task_v1(client(request), whole(request), into, view)
 
+    def judge(request: Request) -> TaskVerdictV1:
+        return judge_write(client(request), whole(request), api.board)
+
     def batch_create(request: Request) -> Answer:
         return batch_create_v1(client(request), whole(request), into, view)
 
@@ -557,6 +569,11 @@ def routes(api: Api) -> list[ApiRoute]:
     def link(event: str, request: Request) -> TaskLinkAnswerV1:
         token = request.path_params["id"]  # the actor resolves it, and answers an unknown one with a refusal
         return ask_link_v1(client(request), whole(request), token, services.ask_link, event)
+
+    def take(request: Request) -> SessionV1:
+        task = feed.locate(request.path_params["id"])[0]
+        row = take_task(client(request), whole(request), task, services.ask_take, services.sessions)
+        return SessionV1.model_validate(_named(row))
 
     def start(request: Request) -> _Wrote:
         task = feed.locate(request.path_params["id"])[0]
@@ -616,6 +633,16 @@ def routes(api: Api) -> list[ApiRoute]:
                 "Remove a pull request's link from a task, and answer whether the task actor removed it",
                 BODIES["v1_task_link"],
                 TaskLinkRequestV1,
+            ),
+        ),
+        WriteRoute(
+            "/v1/tasks/{id:path}:take",
+            ("POST",),
+            returned("v1_task_take", take),
+            op=Op(
+                "Give the task to a session a person opened, on its own report: refused while the task has a session",
+                BODIES["v1_task_take"],
+                TaskTakeRequestV1,
             ),
         ),
         WriteRoute(
@@ -698,6 +725,16 @@ def routes(api: Api) -> list[ApiRoute]:
             ("POST",),
             encoded(create, keyed=False),
             op=Op("Create a task", BODIES["v1_task_written"], CreateRequestV1, status=("201", "202")),
+        ),
+        WriteRoute(
+            "/v1/tasks:judge",
+            ("POST",),
+            returned("v1_task_verdict", judge, keyed=False),
+            op=Op(
+                "Judge a proposed create, edit or move by the board's rules over the states given, writing nothing",
+                BODIES["v1_task_verdict"],
+                TaskJudgeRequestV1,
+            ),
         ),
         WriteRoute(
             "/v1/tasks:batchCreate",

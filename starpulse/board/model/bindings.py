@@ -30,7 +30,9 @@ __all__ = [
 RULES = "board-rules"
 WATCHES = "board-watches"
 #: The facts whose watch looks after the task's session and moves no task.
-SESSION_FACTS = frozenset({"session_ended", "session_pinned", "session_open", "session_lost", "settled_idle"})
+SESSION_FACTS = frozenset(
+    {"session_ended", "session_pinned", "session_open", "session_lost", "session_silent", "settled_idle"}
+)
 
 
 @dataclass(frozen=True)

@@ -78,7 +78,7 @@ from starpulse.actor.adapters.inbound.task_actor_write import WriteMixin
 from starpulse.actor.adapters.inbound.task_facts import ActorFacts
 from starpulse.actor.adapters.inbound.timed_lock import TimedLock
 from starpulse.actor.model.derivation import ATTENTION_QUESTION, StartFailure
-from starpulse.actor.model.lane_order import watched
+from starpulse.actor.model.lane_order import moves_of, watched
 from starpulse.actor.model.limits import DEFAULT_LIMITS, SessionLimits
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.bindings import Watches
@@ -131,15 +131,6 @@ def _written_here(name: str, drawn: Mapping[str, Any], link: Mapping[str, Any]) 
         return True
     writers = drawn.get("writers", {})
     return all(ACTOR in (writer["actor"] for writer in writers.get(event, ())) for event in link["exits"].values())
-
-
-def moves_of(machine: Mapping[str, Any]) -> dict[tuple[str, str], str]:
-    """`{(lane, event): target lane}` for the transitions of a drawn machine (`snapshot.describe`), and the same moves
-    under `(lane, "<event>:<target>")`, which tells an event that leads to several lanes which one a request names."""
-    moves = {(move["source"], move["event"]): move["target"] for move in machine["transitions"]}
-    return moves | {
-        (move["source"], f"{move['event']}:{move['target']}"): move["target"] for move in machine["transitions"]
-    }
 
 
 def guards_of(machine: Mapping[str, Any]) -> dict[tuple[str, str], Mapping[str, Any]]:
@@ -249,9 +240,12 @@ class TaskActor(
         guards: Mapping[tuple[str, str], Mapping[str, Any]] = MappingProxyType({}),
         alert_prefix: str | None = None,
         limits: SessionLimits = DEFAULT_LIMITS,
+        replaceable: Callable[[str], bool] = lambda session: True,
     ) -> None:
         #: The times and counts a session is held to (`[session]`).
         self._limits = limits
+        #: Whether a session holding a task can be watched; one that cannot is never replaced.
+        self._replaceable = replaceable
         #: Carries out the actions of the policy bindings a moment matches; None carries out none.
         self._policy = policy
         self._read = read_in_pass(read, lambda: self._memory.landed)

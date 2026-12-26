@@ -298,6 +298,16 @@ def _parser() -> argparse.ArgumentParser:
         ("messages",),
         (0, 1, 2, 3),
     )
+    take = leaf(
+        call_verbs,
+        "take",
+        "hold the task as this session: refused while the task has a session",
+        lambda args, environ: session.take(args, environ),
+        ("session", "taskId"),
+        (0, 1, 2, 3),
+    )
+    take.add_argument("task", help="the task's key")
+    take.add_argument("--session", help="the session's id, else $STARPULSE_SESSION, else the harness's own")
     for sub in (report, collect):
         sub.add_argument("--session", help="the session's id, else $STARPULSE_SESSION")
     skills = verbs.add_parser("skills", description="the skills StarPulse bundles", help="the skills StarPulse bundles")

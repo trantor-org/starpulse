@@ -120,9 +120,10 @@ starpulse serve                                 # open http://localhost:8766, th
 
 `init` writes a board machine with its roles declared, a `[board.actor]` table, a `[scheduler]` table and
 Claude Code telemetry export settings (`--harness`, `--dir` to change them). It also creates the store and applies
-`policies/session-steps.json` there: a policy that names the board's roles and, once a task has ended and its sessions
-have settled, stops them and removes its workspace. The policy, and the store's role, kind and type lists, are then
-yours to change through the API. It never overwrites an existing file.
+`policies/session-steps.json` there: a policy that names the board's roles, nudges a settled or silent session, resumes
+a lost one and, once a task has ended and its sessions have settled, stops them and removes its workspace. The policy,
+and the store's role, kind and type lists, are then yours to change through the API. It never overwrites an existing
+file.
 `starpulse doctor` checks the config, the server and each adapter.
 
 ## Using StarPulse with agents

@@ -27,15 +27,37 @@ A session with no hook, inbox or telemetry takes part through these two alone. `
 `active` says the session is still at work, as while a job it started outlives its turn. `--session` defaults to
 `$STARPULSE_SESSION`, and `report` takes `--at`, when it happened: one sent again with the same `--at` counts once.
 
-`starpulse session-hook` is the hook StarPulse ships for Claude Code. On a turn's end (`Stop`) it reads the hook's input on stdin and
-reports `active` while a background task still runs, else `settled`, again for 30 seconds while the server does not
-answer. It exits 0 whatever happens and names a report it could not make on stderr as
+`starpulse session-hook` is the hook StarPulse ships for Claude Code and Cursor. It reads the hook's input on stdin.
+At a `Stop` it reports `active` while a background task still runs, else `settled`, again for 30 seconds while the
+server does not answer. It exits 0 whatever happens and names a report it could not make on stderr as
 `session <id> at <epoch> settle lost: <error>`. The `contexts` child logs each report it applies as
 `session report: session=<id> at=<epoch> event=<event>`, so a lost line with a receipt of the same session and time was
-taken after the hook gave up:
+taken after the hook gave up.
+
+## Taking a task
+
+A session a person opened asks to hold a task in either of two ways, and a task that has a session refuses it:
+
+```sh
+starpulse session take <task>                    # in the session's own shell
+```
+
+`--session` defaults to `$STARPULSE_SESSION`, else the id the harness gives its shell (`CLAUDE_CODE_SESSION_ID`,
+`CURSOR_CONVERSATION_ID`). The `board_take` tool is the other way. No harness tells a tool server which session calls
+it, so `session-hook` writes the calling session into the tool's input before it runs; an agent is never asked for its
+id. A session the board launched holds its task already and needs neither. Register both hooks in Claude Code's
+settings:
 
 ```json
-{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "starpulse session-hook", "timeout": 45}]}]}}
+{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "starpulse session-hook", "timeout": 45}]}],
+           "PreToolUse": [{"matcher": "mcp__starpulse__board_take",
+                           "hooks": [{"type": "command", "command": "starpulse session-hook"}]}]}}
+```
+
+In Cursor's `hooks.json`:
+
+```json
+{"version": 1, "hooks": {"preToolUse": [{"matcher": "MCP:board_take", "command": "starpulse session-hook"}]}}
 ```
 
 The built-in starter puts `session-hook "Start <task>"` on a launch's own `SessionStart` hook, which needs no

@@ -27,6 +27,15 @@ refusal names the one item that was refused.
 
 Done when you can name the task and why nothing it depends on is open.
 
+## Take a task
+
+A session the board launched holds its task already. One a person opened asks for it with `board_take` of the task's
+`id`, leaving `session` out: StarPulse's hook names it. When the tool answers that it cannot tell which session this
+is, run `starpulse session take PROJ-45` in the session's shell. Never type a session id. A refusal names who holds the
+task or what else stops it: report it and do not take another.
+
+Done when the call answers this session's row.
+
 ## Explain why a task cannot move
 
 1. Read `GET /api/v1/tasks/PROJ-45/moves` on the StarPulse server (`STARPULSE_URL`); `board_task` does not carry moves.

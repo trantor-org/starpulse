@@ -12,7 +12,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from starpulse.board.adapters import item_uuid, native_docs
 from starpulse.board.adapters.native_record import (
@@ -63,6 +63,9 @@ from starpulse.event_log.readmodel.queries import CARD_COLUMNS
 from starpulse.event_log.store import StaleVersion
 from starpulse.machine_engine.model.board_lanes import status_key
 from starpulse.machine_engine.model.state_roles import READY, WAITING, WORKING, StateRoles
+
+if TYPE_CHECKING:
+    from starpulse.event_log.writer.writes import EditTask
 
 #: The judge of a write no rules of a board bind.
 _NO_RULES = Judge()
@@ -155,7 +158,7 @@ def _held_record(shelf: _Shelf, row: Row) -> dict[str, Any]:
     return record | {"comments": [item["text"] for item in record["comments"]]}
 
 
-def _held_state(shelf: _Shelf, row: Row) -> dict[str, Any]:
+def _held_state(row: Row) -> dict[str, Any]:
     """What the Board crate's edit reads of `row` beyond its record."""
     lane = row["state_key"] or ""
     return {
@@ -174,6 +177,15 @@ def _held_state(shelf: _Shelf, row: Row) -> dict[str, Any]:
     }
 
 
+def _checked(write: EditTask, draw: Callable[[], dict[str, Any]]) -> dict[str, Any] | None:
+    """The edit `write` draws, its start criteria validated; None, undrawn, for a write that sets nothing they read."""
+    if write.answer is None and not write.changes.keys() & {"startCriteria", "ask", "stuck"}:
+        return None
+    made = draw()
+    _validate_start_criteria(write.changes.get("startCriteria"), made)
+    return made
+
+
 def _made(
     shelf: _Shelf,
     history: TaskHistory,
@@ -189,30 +201,16 @@ def _made(
     write = history.edit_write(task, row, edit, enters)
 
     def draw() -> dict[str, Any]:
-        return made_edit(write.model_dump_json(), _held_record(shelf, row), _held_state(shelf, row))
+        return made_edit(write.model_dump_json(), _held_record(shelf, row), _held_state(row))
 
-    made = None
-    if write.answer is not None or write.changes.keys() & {"startCriteria", "ask", "stuck"}:
-        made = draw()
-        _validate_start_criteria(write.changes.get("startCriteria"), made)
+    made = _checked(write, draw)
     if not audit and (written := history.edit_by_writer(write)) is not None:
         write_steps.step("land")
         return written
     made = made or draw()
-    archived, ruleless = edit.get("archived"), edit.get("ruleless", False)
+    archived = edit.get("archived")
     warnings: tuple[str, ...] = ()
-    if made["judged"]:
-        with _scanned():
-            judged = guard.verdict(
-                (made["earlier"]["front"], made["earlier"]["body"]),
-                made["after"]["front"],
-                made["after"]["body"],
-                actor,
-                audit=audit or bool(archived),
-                leaving=bool(archived),
-                ruleless=ruleless,
-                typed=made["typed"],
-            )
+    if (judged := _ruled(guard, made, edit, audit)) is not None:
         write_steps.step("guard")
         if not judged.ok:
             return judged
@@ -227,6 +225,24 @@ def _made(
         )
         write_steps.step("land")
     return Written(True, f"Updated task {task}", warnings=warnings)
+
+
+def _ruled(guard: Judge, made: Mapping[str, Any], edit: Mapping[str, Any], audit: bool) -> Written | None:
+    """What `guard` says of the edit `made` draws from `edit`, None for one no rule judges."""
+    if not made["judged"]:
+        return None
+    archived = bool(edit.get("archived"))
+    with _scanned():
+        return guard.verdict(
+            (made["earlier"]["front"], made["earlier"]["body"]),
+            made["after"]["front"],
+            made["after"]["body"],
+            edit["actor"],
+            audit=audit or archived,
+            leaving=archived,
+            ruleless=edit.get("ruleless", False),
+            typed=made["typed"],
+        )
 
 
 def _edited(
@@ -343,18 +359,45 @@ def _editor(
     leaves the archive.
     """
     spelled = shelf.spelled
-    key_of = spelled.key_of
+    drawer = _drawer(spelled, guard, link, unstarted, review, shelf)
 
     def edit(
         task: str, changes: Mapping[str, Any], comment: str | Sequence[str], /, actor: str = OPERATOR, over: str = ""
     ) -> Written:
+        try:
+            edit_of = drawer(task, changes, comment, actor)
+            written = _edited(shelf, history, task, edit_of, guard, audit=audit, over=over)
+        except ValueError as refusal:  # raised before anything is written
+            return Written(False, f"{task}: {refusal}")
+        if audit:
+            return written
+        status = str(changes.get("status") or "")
+        return _moved(written, spelled.get(spelled.key_of(status) or "", status)) if status else written
+
+    return edit
+
+
+def _drawer(
+    spelled: _Spelled,
+    guard: Judge,
+    link: _Linker,
+    unstarted: frozenset[str],
+    review: str | None,
+    shelf: _Shelf | None = None,
+) -> Callable[[str, Mapping[str, Any], str | Sequence[str], str], Callable[[Row], dict[str, Any]]]:
+    """An edit of a task, as `_editor` takes it, made into what draws its `EditTask` fields from the task's row. Only
+    adding a criterion reads the `shelf`, which a proposed write has none of."""
+
+    def draw(
+        task: str, changes: Mapping[str, Any], comment: str | Sequence[str], actor: str
+    ) -> Callable[[Row], dict[str, Any]]:
         texts = [comment] if isinstance(comment, str) else comment
         status = str(changes.get("status") or "")
         reason = "\n".join(text.strip() for text in texts if text.strip())
         if (
             (attention := guard.attention)
             and reason
-            and key_of(status) == attention
+            and spelled.key_of(status) == attention
             and not {"ask", "stuck"} & changes.keys()
         ):
             changes = {**changes, "ask": _unasked(reason)}
@@ -385,6 +428,7 @@ def _editor(
             if added is not None and not (added := _text("appendNotes", added)):
                 raise ValueError("appendNotes cannot be empty")
             if ADD_CRITERION in fields:
+                assert shelf is not None
                 fields = dict(_adding(shelf.front(row), shelf.drawn(row)[1], fields))
             if "incidentParks" in fields:
                 marked = {"dependency_kinds": dict(row["dependency_kinds"])}
@@ -408,15 +452,9 @@ def _editor(
                 "ruleless": ruleless,
             }
 
-        try:
-            written = _edited(shelf, history, task, edit_of, guard, audit=audit, over=over)
-        except ValueError as refusal:  # raised before anything is written
-            return Written(False, f"{task}: {refusal}")
-        if audit:
-            return written
-        return _moved(written, spelled.get(key_of(status) or "", status)) if status else written
+        return edit_of
 
-    return edit
+    return draw
 
 
 def _stored_comment(text: str, actor: str) -> list[str]:

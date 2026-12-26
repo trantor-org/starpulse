@@ -1329,6 +1329,12 @@ each through the board's task editor as actor `starpulse/task-actor`. Every othe
 links, changes no task. With a `GITHUB_TOKEN` or `GH_TOKEN`, a delivery the pull request's current labels contradict, as
 a redelivered addition after a removal does, changes nothing. Unset, no label is mirrored.
 
+A session step happens only where a rule binds its fact: a condition hook on a lane, with a `post_event` action on
+`harness`. `settled_idle` (`NUDGE`, which also has the end of a turn refused), `session_silent` (`NUDGE`, a session
+silent past the silence setting) and `session_lost` (`SESSION_RESUMED`) are the three; with no such rule the actor
+takes none of them, and no park for no progress follows one never taken. Each step taken is an action run naming its
+rule. Neither a lost session nor a policy's `launch` replaces a holder whose harness has no `watch` ability.
+
 The actor picks a task's lane by one fixed order, the same in every lane: the first line that holds wins, and it moves
 only along a move the Board machine draws from the task's lane.
 
@@ -1670,6 +1676,7 @@ a `[board.actor]` table, a `[scheduler]` table and a `[[producers]]` entry readi
 token, and writes nothing, naming the file on stderr and exiting 1, when any of the files or the store exists.
 
 It also creates the store and applies the policy it writes to `policies/session-steps.json`, as
-`POST /api/v1/policies` would: its `roles` names the board's ready, working and review roles and it binds no action, so
-it runs no session step. It is then the owner's: `PATCH` and `DELETE /api/v1/policies/session-steps` change or remove
-it. The store's migrations seed the role, kind and type lists, which are the owner's to apply through the API too.
+`POST /api/v1/policies` would: its `roles` names the board's ready, working and review roles, and its rules nudge a
+settled or silent session, resume a lost one and, once a task has ended and its sessions have settled, stop them and
+remove its workspace. It starts no task. It is then the owner's: `PATCH` and `DELETE /api/v1/policies/session-steps`
+change or remove it. The store's migrations seed the role, kind and type lists, which are the owner's to apply through the API too.

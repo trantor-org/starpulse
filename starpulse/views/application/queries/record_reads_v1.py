@@ -8,7 +8,9 @@ from typing import Any
 
 from pydantic.alias_generators import to_camel
 
+from starpulse.actor.model.lane_order import unread
 from starpulse.board.adapters.native import NativeBoard
+from starpulse.board.model.bindings import policy_of, waits_of
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.errors import NotHere
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
@@ -175,18 +177,28 @@ def machines_listed(
     return machines, page, token, len(kept)
 
 
-def _policies(found: Collection[PolicyVersion], registry: PolicyRegistry) -> list[PolicyV1]:
+def _unread_watches(document: Mapping[str, Any], feed: BoardFeed) -> dict[str, Any]:
+    """`unreadWatches` of the policy `document`, left out when the task actor reads every watch row it declares."""
+    if (drawn := feed.machines.get("board")) is None:
+        return {}
+    rows = unread(waits_of(policy_of(document["bindings"])), feed.roles, drawn)
+    return {"unreadWatches": [{"lane": lane, "fact": fact} for lane, fact in rows]} if rows else {}
+
+
+def _policies(found: Collection[PolicyVersion], registry: PolicyRegistry, feed: BoardFeed) -> list[PolicyV1]:
     enabled = registry.enabled_adapters() if found else set()
     # a version hashes what a caller can edit, so it is the etag
     return [
         PolicyV1.model_validate(
-            registry.shown(each, enabled) | {"etag": each.version, "archiveReason": each.archive_reason}
+            registry.shown(each, enabled)
+            | {"etag": each.version, "archiveReason": each.archive_reason}
+            | _unread_watches(each.document, feed)
         )
         for each in found
     ]
 
 
-def list_policies(asked: RecordsRequestV1, registry: PolicyRegistry | None) -> PoliciesV1:
+def list_policies(asked: RecordsRequestV1, registry: PolicyRegistry | None, feed: BoardFeed) -> PoliciesV1:
     groups = list_filter("policies", asked.filter)
     flagged = [(found, False) for found in registry.governing()] if registry else []
     if registry and _archived_asked(groups):
@@ -198,12 +210,12 @@ def list_policies(asked: RecordsRequestV1, registry: PolicyRegistry | None) -> P
     )
     size = size_of(MAX_SIZE["policies"][asked.view], asked.pageSize)
     page, token = following_of(kept, size, asked.pageToken, asked.filter, NAMED)
-    policies = _policies(page, registry) if registry else []
+    policies = _policies(page, registry, feed) if registry else []
     return PoliciesV1(policies=policies, nextPageToken=token, totalSize=len(kept))
 
 
-def one_policy(ref: str, registry: PolicyRegistry | None) -> PolicyV1:
+def one_policy(ref: str, registry: PolicyRegistry | None, feed: BoardFeed) -> PolicyV1:
     """The policy `ref` names by name or id, its last version where it is archived; a 404 for none."""
     if registry and (found := registry.find(ref)):
-        return _policies([found[0]], registry)[0]
+        return _policies([found[0]], registry, feed)[0]
     raise NotHere(noun="policy", ref=ref).refused()

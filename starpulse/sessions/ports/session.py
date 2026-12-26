@@ -16,6 +16,10 @@ class SessionHost(Protocol):
         """Whether `session`, a holder as the task names it, has a running process."""
         ...
 
+    def can_watch(self, session: str) -> bool:
+        """Whether `session`'s harness can watch it, without which it is never replaced."""
+        ...
+
     def message(self, session: str, text: str) -> None:
         """Post `text` to the live session's inbox."""
         ...

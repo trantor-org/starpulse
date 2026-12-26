@@ -18,7 +18,7 @@ from pydantic import (
 
 from starpulse.contracts.classification import Effort, Model, Priority, Size
 from starpulse.contracts.doc_links import PATTERN, doc_link
-from starpulse.contracts.operator_ask import Approval, OperatorAnswer, OperatorAsk
+from starpulse.contracts.operator_ask import Approval, Lift, OperatorAnswer, OperatorAsk
 from starpulse.contracts.routing import Level, cause
 from starpulse.contracts.store_values import Proof
 from starpulse.contracts.task_events import FrozenRequest, StartCriteria
@@ -129,13 +129,7 @@ class _Fields(TypedDict, total=False):
     actorMemory: dict[str, JsonValue]
 
 
-class Changes(_Fields, total=False):
-    """An edit's fields by name, each as the board's writer takes it. `documentation` entries are links; `appendNotes`
-    adds to the notes as they are when the write lands, `planReason` is why the plan changes and `answer` is the
-    operator's answer to the stored ask: none needs an etag."""
-
-    __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]
-    title: Title
+class _Described(_Fields, total=False):
     documentation: list[DocLink] | None
     type: str
     #: A priority, impact, urgency or tier is one of its set, or blank to clear it.
@@ -145,6 +139,15 @@ class Changes(_Fields, total=False):
     tier: Override | Literal[""]
     #: The task or pull request that caused the task, or blank to clear it.
     causedBy: Annotated[str, AfterValidator(cause)] | Literal[""]
+
+
+class Changes(_Described, total=False):
+    """An edit's fields by name, each as the board's writer takes it. `documentation` entries are links; `appendNotes`
+    adds to the notes as they are when the write lands, `planReason` is why the plan changes and `answer` is the
+    operator's answer to the stored ask: none needs an etag."""
+
+    __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]
+    title: Title
     appendNotes: str
     #: Where the work stands and the next step, left as a comment marked as the task's park note.
     parkNote: Checkpoint
@@ -175,3 +178,49 @@ class TaskChanges(TaskEditsV1, total=False):
             "false unarchives."
         ),
     ]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class FrozenState(TypedDict):
+    """A task's freeze: who froze it, when and why."""
+
+    by: str
+    at: NotRequired[str]
+    reason: str
+
+
+@with_config(ConfigDict(extra="forbid"))
+class ProposedStuck(TypedDict):
+    """The task actor's stall mark as a caller supplies it: what the operator reads and what lifts it."""
+
+    ask: OperatorAsk
+    lifted_by: Annotated[list[Lift], Field(alias="liftedBy")]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class TaskState(_Described, total=False):
+    """A task as a proposed write is judged over it: the fields an edit names, and those only the board sets, such as
+    the task actor's stall mark (`stuck`). A field left out is empty."""
+
+    id: str
+    uuid: str
+    title: str
+    comments: list[str]
+    stuck: ProposedStuck | None
+    frozen: FrozenState | None
+    dependencyKinds: dict[str, JsonValue]
+    createdBy: str
+    aliases: list[str]
+    #: Whether the task is archived; only a task a rule reads beside the written one says so.
+    archived: bool
+
+
+@with_config(ConfigDict(extra="forbid"))
+class ProposedChanges(_Described, total=False):
+    """What a proposed edit or move changes, `stuck` being the mark the task actor sets."""
+
+    title: Title
+    appendNotes: str
+    planReason: str
+    answer: OperatorAnswer
+    stuck: ProposedStuck | None

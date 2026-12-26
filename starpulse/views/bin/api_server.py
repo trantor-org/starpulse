@@ -31,7 +31,15 @@ from typing import Any
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
 from starpulse.board.adapters.holder_idle import dispatcher, teller
 from starpulse.board.model import declared_views
-from starpulse.event_log import child_cpu, incident_requests, latest, link_events, served_tools, start_requests
+from starpulse.event_log import (
+    child_cpu,
+    incident_requests,
+    latest,
+    link_events,
+    served_tools,
+    start_intents,
+    start_requests,
+)
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.readmodel.adopt_latest import adopt_stored
@@ -279,6 +287,7 @@ def serve_page(
         collect_messages=host.collector(config, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))),
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
         ask_link=partial(link_events.ask, log) if config.task_actor else None,
+        ask_take=partial(start_intents.ask, log) if config.task_actor else None,
         record_phase=lambda machine, event, task: machine_events.publish(
             machine, event, actor="agent", task=task, log=log
         ),

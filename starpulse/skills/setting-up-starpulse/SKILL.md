@@ -37,6 +37,24 @@ on `PATH`; `plain` gives no automatic starts, though a `[bridge]` command still 
 
 A policy's `make_workspace` and `remove_workspace` actions run them.
 
+## Let a session the owner opens take a task
+
+Register `starpulse session-hook` to run before the `board_take` tool, or the tool cannot tell which session calls it.
+Claude Code, in its settings:
+
+```json
+{"hooks": {"PreToolUse": [{"matcher": "mcp__starpulse__board_take",
+                           "hooks": [{"type": "command", "command": "starpulse session-hook"}]}]}}
+```
+
+Cursor, in its `hooks.json`:
+
+```json
+{"version": 1, "hooks": {"preToolUse": [{"matcher": "MCP:board_take", "command": "starpulse session-hook"}]}}
+```
+
+Done when `board_take` from a session opened by hand answers that session's row.
+
 ## Show Claude Code sessions
 
 1. Run the receiver beside the server: `uvx --from starpulse python -m starpulse.runtime.claude_code`.
