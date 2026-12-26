@@ -62,7 +62,7 @@ from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import CARD_COLUMNS
 from starpulse.event_log.store import StaleVersion
 from starpulse.machine_engine.model.board_lanes import status_key
-from starpulse.machine_engine.model.state_roles import StateRoles
+from starpulse.machine_engine.model.state_roles import READY, WAITING, WORKING, StateRoles
 
 #: The judge of a write no rules of a board bind.
 _NO_RULES = Judge()
@@ -170,7 +170,6 @@ def _held_state(shelf: _Shelf, row: Row) -> dict[str, Any]:
             for item in row["criteria"]
         ],
         "archived": row["archived_on"] is not None,
-        "role": "done" if lane == shelf.done else "final" if lane == shelf.final else None,
         "previous": [row["previous_key"], row["previous"]] if row["previous_key"] and row["previous"] else None,
     }
 
@@ -317,7 +316,7 @@ def _doc_linker() -> _Linker:
 
 def _unstarted(roles: StateRoles) -> frozenset[str]:
     """The lanes where work has not begun: where a task starts, is ready or waits on dependencies."""
-    return frozenset(lane for lane in (roles.initial, roles.ready, roles.waiting) if lane)
+    return frozenset(lane for lane in (roles.initial, roles.meant(READY), roles.meant(WAITING)) if lane)
 
 
 def _editor(
@@ -325,7 +324,6 @@ def _editor(
     history: TaskHistory,
     guard: Judge = _NO_RULES,
     link: _Linker = _unlinked,
-    attention: str | None = None,
     unstarted: frozenset[str] = frozenset(),
     audit: bool = False,
     review: str | None = None,
@@ -353,7 +351,12 @@ def _editor(
         texts = [comment] if isinstance(comment, str) else comment
         status = str(changes.get("status") or "")
         reason = "\n".join(text.strip() for text in texts if text.strip())
-        if attention and reason and key_of(status) == attention and not {"ask", "stuck"} & changes.keys():
+        if (
+            (attention := guard.attention)
+            and reason
+            and key_of(status) == attention
+            and not {"ask", "stuck"} & changes.keys()
+        ):
             changes = {**changes, "ask": _unasked(reason)}
 
         plan_reason = str(changes.get("planReason") or "").strip()
@@ -403,7 +406,6 @@ def _editor(
                 "clear_stops": clears_stops,
                 "drop_waits": list(drops),
                 "ruleless": ruleless,
-                "attention": attention,
             }
 
         try:
@@ -577,8 +579,8 @@ def _reopener(
     """A board writer that returns a Done task to the working State, or to Ready when `ready`, in one write, `reason`
     as the comment the Board machine's REOPEN requires, and a completed task off the archive; a task that is not
     Done is refused untouched."""
-    working = shelf.spelled.get(roles.working or "", "")
-    ready_lane = shelf.spelled.get(roles.ready or "", "")
+    working = shelf.spelled.get(roles.meant(WORKING) or "", "")
+    ready_lane = shelf.spelled.get(roles.meant(READY) or "", "")
 
     def reopen(task: str, reason: str, /, actor: str = TASK_ACTOR, ready: bool = False) -> Written:
         landing = ready_lane if ready else working

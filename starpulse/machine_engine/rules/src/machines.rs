@@ -63,14 +63,14 @@ impl Drawn {
         initial.map_or("", |state| state.id.as_str())
     }
 
-    /// The first state that holds the `working` role.
+    /// The first state that holds `role`, the role the Board names working, and rests in none.
     #[must_use]
-    pub fn working(&self) -> Option<&str> {
+    pub fn working(&self, role: &str) -> Option<&str> {
         self.machine
             .states
             .iter()
             .find(|state| {
-                state.role.as_deref() == Some("working") && !self.machine.rests.contains(&state.id)
+                state.role.as_deref() == Some(role) && !self.machine.rests.contains(&state.id)
             })
             .map(|state| state.id.as_str())
     }

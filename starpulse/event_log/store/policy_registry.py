@@ -46,7 +46,7 @@ class PolicyVersion(NamedTuple):
     document: Mapping[str, Any]
 
 
-_GOVERNING = select(policies.c.id, policies.c.name, policies.c.hash, policy_versions.c.document).join(
+GOVERNING = select(policies.c.id, policies.c.name, policies.c.hash, policy_versions.c.document).join(
     policy_versions, (policy_versions.c.policy_id == policies.c.id) & (policy_versions.c.hash == policies.c.hash)
 )
 
@@ -87,13 +87,13 @@ class PolicyRegistry:
             REVISION,
             lambda: any(
                 document.get("on")
-                for (document,) in db.execute(_GOVERNING.with_only_columns(policy_versions.c.document))
+                for (document,) in db.execute(GOVERNING.with_only_columns(policy_versions.c.document))
             ),
         )
 
     def governing(self, name: str | None = None) -> list[PolicyVersion]:
         """The governing version of every policy not archived, by name; only `name`'s when one is given."""
-        query = _GOVERNING.order_by(policies.c.name)
+        query = GOVERNING.order_by(policies.c.name)
         if name is not None:
             query = query.where(policies.c.name == name)
         with self._engine.connect() as db:

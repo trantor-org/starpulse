@@ -36,7 +36,7 @@ __all__ = ["MachineStore", "MissingMachine", "RefusedRetire", "RoleInUse"]
 
 
 class RoleInUse(ValueError):
-    """A role list that drops a role a live state or an open task names."""
+    """A role list that drops a role a live state, an open task or a policy names."""
 
 
 #: The error each refusal code of the rules is raised as.
@@ -84,8 +84,8 @@ class MachineStore:
         return items, max((row.version for row in rows), default=0)
 
     def put_roles(self, items: list[dict[str, str]]) -> None:
-        """Make `items`, each a `key` and a `label`, the role list. Raises `RoleInUse` when it drops a role a live state or
-        an open task names."""
+        """Make `items`, each a `key` and a `label`, the role list. Raises `RoleInUse` when it drops a role a live state, an
+        open task or a policy names."""
         from starpulse.event_log.writer.writes import PutRoles  # noqa: PLC0415 -- loading a board loads no pydantic
 
         self._saved(PutRoles(items=items), _starpulse_board.put_roles)

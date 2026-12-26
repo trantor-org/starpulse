@@ -22,6 +22,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     CreateRequestV1,
     TaskPatchRequestV1,
 )
+from starpulse.machine_engine.model.state_roles import WAITING
 from starpulse.views.application.commands.guard import (
     checked,
     current_etag,
@@ -119,7 +120,7 @@ def _edit_one(request: TaskPatchRequestV1, task: str, onto: Onto) -> tuple[bool,
         _unstale(request, task, onto)
         made = apply_edit(request, task, onto)
     # a park on a Waiting task is the wait itself; the task actor moves every other parked one
-    parked = isinstance(made, Parked) and before not in (None, onto.feed.roles.waiting)
+    parked = isinstance(made, Parked) and before not in (None, onto.feed.roles.meant(WAITING))
     return bool(asked) or parked, getattr(made, "warnings", None) or []
 
 

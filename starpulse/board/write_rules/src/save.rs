@@ -64,32 +64,32 @@ pub(crate) fn milestone_id(db: &Connection, key: &str) -> rusqlite::Result<Optio
         .optional()
 }
 
-/// What a move sets on the row, the role of the lane entered, and whether the move declared that lane's state.
+/// What a move sets on the row, and whether it declared the state of the lane entered.
 pub(crate) struct Entering {
     pub columns: Vec<(&'static str, Sql)>,
     pub state_id: Option<String>,
-    pub role: Option<String>,
     pub declared: bool,
 }
 
-/// The move of the task `uuid` into `lane`, spelled `status`, at `at`.
+/// The move of the task `uuid` into `lane`, spelled `status`, at `at`; `left_done` says it leaves Done or the final lane.
 pub(crate) fn entering(
     db: &Connection,
     uuid: &str,
     (lane, status): (&str, &str),
+    left_done: bool,
     at: &str,
 ) -> Result<Entering, Stop> {
     let text = |value: Option<String>| value.map_or(Sql::Null, Sql::Text);
     let (state, declared) = state_of(db, lane, status)?;
     let role = state_role(db, state.as_deref())?;
     // a move into an end keeps the time the task first ended; an archive sets none, and only one from Done keeps it
-    let (completed, left): (Option<String>, Option<String>) = db.query_row(
-        "SELECT completed_on, (SELECT role FROM machine_states s WHERE s.id = t.state_id) FROM tasks t WHERE id = ?1",
+    let completed: Option<String> = db.query_row(
+        "SELECT completed_on FROM tasks WHERE id = ?1",
         [uuid],
-        |found| Ok((found.get(0)?, found.get(1)?)),
+        |found| found.get(0),
     )?;
     let completed = match role.as_deref() {
-        Some("final") => completed.filter(|_| matches!(left.as_deref(), Some("done" | "final"))),
+        Some("final") => completed.filter(|_| left_done),
         _ if ends(db, state.as_deref())? => completed.or_else(|| Some(at.to_owned())),
         _ => None,
     };
@@ -101,13 +101,12 @@ pub(crate) fn entering(
     Ok(Entering {
         columns,
         state_id: state,
-        role,
         declared,
     })
 }
 
 /// The role the board state of `id` plays, none for a state with none.
-pub(crate) fn state_role(db: &Connection, id: Option<&str>) -> rusqlite::Result<Option<String>> {
+fn state_role(db: &Connection, id: Option<&str>) -> rusqlite::Result<Option<String>> {
     Ok(db
         .query_row(
             "SELECT role FROM machine_states WHERE id = ?1",

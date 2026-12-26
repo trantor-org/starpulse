@@ -299,9 +299,8 @@ class EditTask(Write):
     clear_stops: bool = False
     drop_waits: list[str] = []
     ruleless: bool = False
-    #: The machine event a move is made by, and the lane an edit may leave the waiting lane for and keep its ask.
+    #: The machine event a move is made by.
     event: str = ""
-    attention: str | None = None
     #: Whether the edit is the reopen verb's, whose reason the comment cap does not bind. Sent only when set.
     reopens: bool = Field(default=False, exclude_if=lambda off: not off)
     #: Whether the edit is the move verb's: its move is from the lane the History holds, and it drops no ask.
@@ -585,7 +584,7 @@ class RetirePolicy(Write):
 
 
 class PutRoles(Write):
-    """Make `items` the role list, unless a live state or an open task names a role it drops; the answer is the list's new
+    """Make `items` the role list, unless a live state, an open task or a policy names a role it drops; the answer is the list's new
     version. Never sent again, as each send counts one."""
 
     name: ClassVar[str] = "put_roles"

@@ -314,10 +314,11 @@ fn refused(code: &str, mut detail: Value) -> Refusal {
 pub(crate) struct Held {
     key: String,
     lane: Option<String>,
-    role: Option<String>,
     archived_on: bool,
     archived: bool,
     dependencies: Vec<String>,
+    /// Its state is a resting end.
+    rests: bool,
 }
 
 pub(crate) fn held(db: &dyn Store, name: &str) -> rusqlite::Result<Option<Held>> {
@@ -325,20 +326,21 @@ pub(crate) fn held(db: &dyn Store, name: &str) -> rusqlite::Result<Option<Held>>
         return Ok(None);
     };
     let query = format!(
-        "SELECT t.\"key\", s.key, s.role, t.archived_on IS NOT NULL, {}, {} FROM tasks t \
-         LEFT JOIN machine_states s ON s.id = t.state_id WHERE t.id = ?1",
+        "SELECT t.\"key\", s.key, t.archived_on IS NOT NULL, {}, {}, coalesce(t.state_id IN ({}), 0) \
+         FROM tasks t LEFT JOIN machine_states s ON s.id = t.state_id WHERE t.id = ?1",
         board::ARCHIVED,
-        board::DEPENDENCIES
+        board::DEPENDENCIES,
+        board::RESTING_STATE_IDS
     );
     db.query_row(&query, bound![id], |row| {
-        let waits: String = row.get(5)?;
+        let waits: String = row.get(4)?;
         Ok(Held {
             key: row.get(0)?,
             lane: row.get(1)?,
-            role: row.get(2)?,
-            archived_on: row.get(3)?,
-            archived: row.get(4)?,
+            archived_on: row.get(2)?,
+            archived: row.get(3)?,
             dependencies: serde_json::from_str(&waits).unwrap_or_default(),
+            rests: row.get(5)?,
         })
     })
     .optional()
@@ -348,7 +350,7 @@ pub(crate) fn held(db: &dyn Store, name: &str) -> rusqlite::Result<Option<Held>>
 pub(crate) fn open(task: Option<Held>) -> Result<Held, &'static str> {
     match task {
         None => Err("not_on_board"),
-        Some(task) if task.role.as_deref() == Some("done") => Err("already_done"),
+        Some(task) if task.rests => Err("already_done"),
         Some(task) if task.archived && task.archived_on => Err("archived"),
         Some(task) if task.archived => Err("not_on_board"),
         Some(task) => Ok(task),
@@ -394,11 +396,6 @@ pub(crate) fn route(
         }
     }
     Ok(None)
-}
-
-/// The SQL that holds of a row `t` in a state of the role `role`.
-fn in_role(role: &str) -> String {
-    format!("EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id AND s.role = '{role}')")
 }
 
 struct Filing<'a, D: Store, L: FilingLog<D> + ?Sized> {
@@ -577,9 +574,9 @@ impl<D: Store, L: FilingLog<D> + ?Sized> Filing<'_, D, L> {
         let db = self.db();
         let query = format!(
             "SELECT t.\"key\", coalesce((SELECT s.label FROM machine_states s WHERE s.id = t.state_id), '') \
-             FROM tasks t WHERE t.archived_on IS NULL AND t.title = ?1 AND t.description = ?2 AND NOT {} \
-             AND NOT {} ORDER BY t.id LIMIT 1",
-            in_role("done"),
+             FROM tasks t WHERE t.archived_on IS NULL AND t.title = ?1 AND t.description = ?2 \
+             AND NOT coalesce(t.state_id IN ({}), 0) AND NOT {} ORDER BY t.id LIMIT 1",
+            board::RESTING_STATE_IDS,
             board::ARCHIVED
         );
         let twin: Option<(String, String)> = db
@@ -817,7 +814,7 @@ fn insert(
 ) -> Result<(), Stop> {
     let at = stored(db, now)?;
     let done: bool = db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM machine_states WHERE id = ?1 AND role = 'done')",
+        &format!("SELECT coalesce(?1 IN ({}), 0)", board::RESTING_STATE_IDS),
         bound![state.map(str::to_owned)],
         |found| found.get(0),
     )?;

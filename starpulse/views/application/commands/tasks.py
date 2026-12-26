@@ -69,7 +69,7 @@ from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.task_events import FrozenRequest
 from starpulse.contracts.tool_arguments import note_text
 from starpulse.contracts.writer import writer
-from starpulse.machine_engine.model.state_roles import StateRoles
+from starpulse.machine_engine.model.state_roles import ATTENTION, READY, WAITING, WORKING, StateRoles
 from starpulse.views.application.commands.create_filing import NEW_TASK, Filed, file_on_board
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
@@ -148,7 +148,7 @@ def task_record(
         "record": {key: value for key, value in record.items() if key != "dependencyKinds"},  # on each dependency item
         "archived": archived,
         "entered": entered,
-        "done": feed.roles.done,
+        "done": feed.roles.resting_end,
     }
 
 
@@ -190,8 +190,8 @@ def _resumes(
     started: Callable[[str], bool],
 ) -> bool:
     return (
-        lane == feed.roles.working
-        and agent["state"] == feed.roles.waiting
+        lane == feed.roles.meant(WORKING)
+        and agent["state"] == feed.roles.meant(WAITING)
         and is_remote_control(who.session, entrypoint)
         and started(task)
     )
@@ -204,22 +204,24 @@ _SESSIONS = (AGENT, ANONYMOUS)
 def _asked_move(roles: StateRoles, source: str, target: str) -> bool:
     """Whether a session asks the task actor for this move: a placeholder's cut, a resume or a reopen where the lane
     waits on the request, or a Waiting task's return to Ready."""
-    if (source, target) == (roles.waiting, roles.ready):
+    if (source, target) == (roles.meant(WAITING), roles.meant(READY)):
         return True
     if "move_requested" not in roles.waits.get(source, {}):
         return False
-    if source == roles.done:
+    if source == roles.resting_end:
         return target in roles.lanes
     if source in roles.hidden:
-        return target in (roles.ready, roles.waiting)
-    return (source, target) == (roles.attention, roles.working)
+        return target in (roles.meant(READY), roles.meant(WAITING))
+    return (source, target) == (roles.meant(ATTENTION), roles.meant(WORKING))
 
 
 def _request_for(roles: StateRoles, source: str, target: str) -> str:
     """The request a session sends in place of its status edit from `source` to `target`; empty where it has none."""
-    if target == roles.waiting and source in roles.lanes:
+    if target == roles.meant(WAITING) and source in roles.lanes:
         return "send `dependencies` as the only change, with no `etag`, or park it on an event with `board_park`"
-    if (source, target) == (roles.working, roles.attention) and "ask_requested" in roles.waits.get(source, {}):
+    if (source, target) == (roles.meant(WORKING), roles.meant(ATTENTION)) and "ask_requested" in roles.waits.get(
+        source, {}
+    ):
         return "ask the operator with `board_ask`"
     if _asked_move(roles, source, target):
         return f"send `moveTo` {target} with a `comment` and no `status`"
@@ -251,7 +253,7 @@ def _move_refused(
     resume: bool,
 ) -> Refusal | None:
     if reasoned:  # a reasoned close: skips the writers, never the holder's, recorded like a freeze
-        if lane != feed.roles.done:
+        if lane != feed.roles.resting_end:
             return ReasonWithoutDone().refused()
         # a close sent again to a task already Done holds, like any move to its own lane
         return close_refusal(feed, agent, task, who) if agent["state"] != lane else None
@@ -268,7 +270,7 @@ def _move_refused(
     )
     if refused is None:
         return None
-    closes = lane == feed.roles.done and close_refusal(feed, agent, task, who) is None
+    closes = lane == feed.roles.resting_end and close_refusal(feed, agent, task, who) is None
     return done_hint(refused, task) if closes else refused
 
 
@@ -476,11 +478,11 @@ def _edited(
     )
     reasoned = request.reason is not None
     # the relay of the operator's answer, Waiting to Ready, is judged by the task actor alone
-    relayed = (agent["state"], request_to) == (feed.roles.waiting, feed.roles.ready)
+    relayed = (agent["state"], request_to) == (feed.roles.meant(WAITING), feed.roles.meant(READY))
     session_asks = request_to is not None and who.actor != OPERATOR and not relayed
     if session_asks and (refused := _request_refused(feed, agent, task, request_to, who, started)):
         raise refused
-    if session_asks and agent["state"] == feed.roles.done and "Reopened from Done: " not in comment:
+    if session_asks and agent["state"] == feed.roles.resting_end and "Reopened from Done: " not in comment:
         comment = f"Reopened from Done: {comment.strip()}"  # the board's reopen rule reads the move's comment
     if refused := _move_refused(feed, agent, task, lane, who, started=started, reasoned=reasoned, resume=resume):
         raise refused
@@ -568,7 +570,7 @@ def _archive_one(
         if feed.is_archived(task):
             return Archived(task=task, requested=False)  # a retry of a write that applied
         raise not_held(feed, task)
-    requested = who.actor == AGENT and state != feed.roles.done
+    requested = who.actor == AGENT and state != feed.roles.resting_end
     if requested:
         # the comment opens as an archive's does, so the board's archive rule asks the same reason of the request
         asked = LaneRequest("archive", who.created_by, reason.strip())
@@ -688,7 +690,9 @@ def _claim_barred(spec: CreateRequest, session: str, into: Into) -> Refusal | No
     if into.dispatch is None:
         return NoDispatchEvents(claim=True).refused()
     roles, status = into.feed.roles, spec.status
-    if roles.ready is None or (status and roles.key_of(status) not in (roles.ready, roles.attention, roles.working)):
+    if roles.meant(READY) is None or (
+        status and roles.key_of(status) not in (roles.meant(READY), roles.meant(ATTENTION), roles.meant(WORKING))
+    ):
         return UnclaimableLane().refused()
     return claimer_refusal(NEW_TASK, session, False, into.entrypoint, into.live)
 
@@ -857,7 +861,7 @@ def _reopens(request: TaskPatchRequest, feed: BoardFeed) -> bool:
     """Whether the patch reopens: a `status` back to work with its `reason`, which otherwise goes only with Done. The
     board refuses a task that is not Done."""
     status = request.changes.get("status")
-    back = (feed.roles.working, feed.roles.ready)
+    back = (feed.roles.meant(WORKING), feed.roles.meant(READY))
     return request.reason is not None and status is not None and feed.roles.key_of(status) in back
 
 
@@ -911,7 +915,7 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
             return _archive_one(feed, board.archive, board.edit, task, request.reason or "", who)
     if _reopens(request, feed):
         lane = str(feed.roles.key_of(changes["status"]))
-        if who.actor in _SESSIONS and (ask := _request_for(feed.roles, str(feed.roles.done), lane)):
+        if who.actor in _SESSIONS and (ask := _request_for(feed.roles, str(feed.roles.resting_end), lane)):
             unarchive = "unarchive it with `changes: {archived: false}`, then " if "archived" in changes else ""
             raise _not_an_edit(task, unarchive + ask)
         if comment or changes.keys() - {"status", "archived"}:
@@ -919,7 +923,9 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
         return _reopened(task, str(request.reason), who, feed, board.reopen, onto.landed, onto.opened)
     if "archived" in changes:
         if "status" in changes:
-            raise OnlyDoneReopens(task=task, lanes=[str(feed.roles.working), str(feed.roles.ready)]).refused()
+            raise OnlyDoneReopens(
+                task=task, lanes=[str(feed.roles.meant(WORKING)), str(feed.roles.meant(READY))]
+            ).refused()
         return _restored(task, who, feed, board.restore)
     if (added := _commented(request, task, onto)) is not None:
         return added
@@ -954,7 +960,7 @@ def _tell_parked(agent: dict, task: str, names: list[str], who: Who, onto: Onto)
     moves it to Waiting, and no move of its reaches the session. A holder that added the wait knows of it, and a wake
     would resume one that no longer runs."""
     holder = agent.get("assignee") or ""
-    if onto.tell is None or onto.live is None or agent["state"] != onto.feed.roles.working:
+    if onto.tell is None or onto.live is None or agent["state"] != onto.feed.roles.meant(WORKING):
         return
     if not holder or is_holder(agent, who) or not onto.live(holder):
         return

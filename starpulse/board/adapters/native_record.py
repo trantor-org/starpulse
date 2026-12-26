@@ -66,8 +66,8 @@ class _Spelled(dict[str, str]):
             (
                 alias
                 for alias, key in roles.aliases.items()
-                if roles.done is not None
-                and key == roles.done
+                if roles.resting_end is not None
+                and key == roles.resting_end
                 and any(status.casefold() == alias.casefold() for status in listed)
             ),
             None,

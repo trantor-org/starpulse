@@ -20,6 +20,7 @@ from starpulse.event_log.machine_store import MachineStore, MissingMachine, Refu
 from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks, active_documents, active_versions
 from starpulse.event_log.store.state_rows import keyed_ids, rows_of_machines, with_ids
 from starpulse.machine_engine.model.compiled import MachineDefinitionError
+from starpulse.machine_engine.model.state_roles import REVIEW, WORKING
 from starpulse.views.application.commands.guard import checked
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.machine_shape import BOARD, Documents, document, record
@@ -101,7 +102,7 @@ def _levels(name: str, feed: BoardFeed | None) -> dict[str, object]:
     if feed is None:
         return {}
     if name == BOARD:
-        review = review_level(feed.machines[BOARD], feed.roles.review, feed.roles.working)
+        review = review_level(feed.machines[BOARD], feed.roles.meant(REVIEW), feed.roles.meant(WORKING))
         return {"levels": board_layout(feed.machines, feed.roles.wire().get("lanes")), "review": review}
     if name == feed.phase_machine:
         return {"levels": progress_layout(feed.machines, feed.roles.wire(), name)}
@@ -182,8 +183,8 @@ def read_roles(store: MachineStore | None) -> KeyedListV1:
 
 
 def apply_roles(request: KeyedListWriteV1, store: MachineStore | None) -> KeyedListV1:
-    """Make the list `request` holds the role list and answer it; 409 when it drops a role a live state or an open task
-    names."""
+    """Make the list `request` holds the role list and answer it; 409 when it drops a role a live state, an open task or a
+    policy names."""
     try:
         _held(store).put_roles([item.model_dump() for item in request.items])
     except RoleInUse as error:

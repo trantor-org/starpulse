@@ -36,6 +36,7 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.results import Parked
 from starpulse.contracts.operator_ask import OperatorAsk, render
 from starpulse.contracts.task_events import StartCriterion
+from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, WORKING
 from starpulse.views.application.commands.guard import (
     Who,
     held_fields,
@@ -119,12 +120,12 @@ def _past_milestone(feed: BoardFeed, task: str, current: Mapping[str, Any], stat
     drops = {start_criteria.DROP_WAITS: [start_criteria.MILESTONE]}
     if milestone is None:
         return drops
-    if state == roles.waiting:
+    if state == roles.meant(WAITING):
         return {}
-    unfinished = state == roles.attention and any(
+    unfinished = state == roles.meant(ATTENTION) and any(
         other["milestone"].casefold() == milestone.casefold()
         and other["id"].casefold() != task.casefold()
-        and other["state"] not in (roles.done, roles.final)
+        and other["state"] not in (roles.resting_end, roles.final)
         for other in feed.open_tasks(("milestone",))
     )
     return {} if unfinished else drops
@@ -294,7 +295,7 @@ def _withdraw_ask(
         return {"ask": None, start_criteria.WITHDRAW_ASK: True}
 
     said = f"Session {who.session} withdrew its ask: {comment.strip() or 'the question is moot'}"
-    if (working := feed.roles.working) is None:
+    if (working := feed.roles.meant(WORKING)) is None:
         raise NoParkLane(task=task, reason="operator").refused()
     request = LaneRequest("move", who.created_by, said, working)
     return _lifecycle_edit(feed, task, working, who, said, read, edit, plan, request=request, afresh=afresh)
@@ -306,14 +307,14 @@ def _nonblank(value: Any) -> bool:
 
 def _park_lane(feed: BoardFeed, reason: str) -> str | None:
     """The lane a park for `reason` asks for: where a task waits on a fact, or on the operator."""
-    return feed.roles.attention if reason == "operator" else feed.roles.waiting
+    return feed.roles.meant(ATTENTION) if reason == "operator" else feed.roles.meant(WAITING)
 
 
 def _not_parkable(feed: BoardFeed, task: str, state: str) -> Refusal:
     """The refusal for a park that does not reach a task in `state`, with the way on for the lane it is in."""
     way = {
-        feed.roles.ready: f"; start it first (`board_start` of {task}), then park it",
-        feed.roles.attention: "; the operator's answer returns it to work",
+        feed.roles.meant(READY): f"; start it first (`board_start` of {task}), then park it",
+        feed.roles.meant(ATTENTION): "; the operator's answer returns it to work",
     }
     return NotParkable(task=task, state=state, way=way.get(state, "")).refused()
 
@@ -353,22 +354,25 @@ def park_task(
     if (refused := holder_refusal(feed, agent, task, who)) is not None:
         raise refused
     roles, state = feed.roles, agent["state"]
-    if reason == "operator" and value is None and state == roles.attention:
+    if reason == "operator" and value is None and state == roles.meant(ATTENTION):
         return _withdraw_ask(feed, task, agent, comment, who, read, edit, afresh)
-    settles = (roles.ready, roles.review, roles.waiting)
+    settles = (roles.meant(READY), roles.meant(REVIEW), roles.meant(WAITING))
     parkable = {
-        "untilTask": (roles.working, roles.attention, *settles),
-        "until": (roles.working, roles.attention, roles.review, roles.waiting),
-        "operator": (roles.working, *((roles.attention,) if is_holder(agent, who) else ())),
+        "untilTask": (roles.meant(WORKING), roles.meant(ATTENTION), *settles),
+        "until": (roles.meant(WORKING), roles.meant(ATTENTION), roles.meant(REVIEW), roles.meant(WAITING)),
+        "operator": (roles.meant(WORKING), *((roles.meant(ATTENTION),) if is_holder(agent, who) else ())),
     }[reason]
     if state not in parkable:
         raise _not_parkable(feed, task, state)
-    if reason == "untilTask" and state != roles.working and (crit := [n for n in value if "#" in str(n)]):
+    if reason == "untilTask" and state != roles.meant(WORKING) and (crit := [n for n in value if "#" in str(n)]):
         raise CriterionWaitLane(criterion=str(crit[0])).refused()
     column = _park_lane(feed, reason)
     if column is None:
         raise NoParkLane(task=task, reason=reason).refused()
-    requested, parked = state in (roles.working, roles.attention, roles.review), state == roles.attention
+    requested, parked = (
+        state in (roles.meant(WORKING), roles.meant(ATTENTION), roles.meant(REVIEW)),
+        state == roles.meant(ATTENTION),
+    )
     if reason == "operator":
         asked = _wait_on_operator(value)
     else:
@@ -382,9 +386,9 @@ def park_task(
             LaneRequest("ask", who.created_by, asked),
             f"Asked to put this in front of the operator.\n\n{asked}",
         )
-    elif requested and (reason == "until" or (reason == "untilTask" and state != roles.working)):
+    elif requested and (reason == "until" or (reason == "untilTask" and state != roles.meant(WORKING))):
         request, asked = LaneRequest("wait", who.created_by, asked), f"Asked to wait: {asked}"
-    elif reason == "untilTask" and state == roles.working:
+    elif reason == "untilTask" and state == roles.meant(WORKING):
         # the dependency parks it, so no request moves the task; this one only keeps who asked, for the actor's end
         request = LaneRequest("park", who.created_by, asked)
     plans = {
@@ -392,8 +396,8 @@ def park_task(
             _wait_on_tasks(feed, task, current, value, state)
             | _waiting_on_task(
                 current,
-                blocked=state == roles.waiting,
-                keeps_ask=state == roles.attention and _outlives_wait(feed, current, value),
+                blocked=state == roles.meant(WAITING),
+                keeps_ask=state == roles.meant(ATTENTION) and _outlives_wait(feed, current, value),
             )
         ),
         "until": lambda current: (

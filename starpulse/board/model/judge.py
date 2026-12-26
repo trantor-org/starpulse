@@ -101,8 +101,9 @@ class Judge:
     trail_of: Callable[[str, str], Sequence[Mapping[str, Any]]] = lambda _machine, _task: ()
     #: The names a task's `type` may take; empty accepts any.
     types: tuple[str, ...] = ()
-    #: The Waiting, Done and final lane ids and the Ready status.
+    #: The Waiting, attention, Done and final lane ids and the Ready status.
     waiting: str | None = None
+    attention: str | None = None
     done: str | None = None
     final_lane: str | None = None
     ready: str = ""
@@ -127,6 +128,7 @@ class Judge:
             "statuses": dict(self.statuses),
             "done": self.done,
             "final_lane": self.final_lane,
+            "attention": self.attention,
             "types": [] if audit else list(self.types),
             "waiting": self.waiting,
             "ready": self.ready,

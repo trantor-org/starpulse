@@ -19,7 +19,7 @@ from starpulse.contracts.classification import split_profile
 from starpulse.contracts.task_keys import DEFAULT_PREFIX, native_keys
 from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
-from starpulse.machine_engine.model.state_roles import StateRoles
+from starpulse.machine_engine.model.state_roles import ATTENTION, StateRoles
 from starpulse.yaml_load import load_yaml
 lazy from starpulse.contracts.adapters import BoardTask
 lazy from starpulse.contracts.operator_ask import pause_reason, pending
@@ -288,7 +288,7 @@ class NativeScan:
             settled=settled,
             created_at=_when(frontmatter.get("created_date")),
             settled_at=_when(frontmatter.get("updated_date")) if settled else None,
-            observed_at=_when(frontmatter.get("updated_date")) if lane == self._roles.done else None,
+            observed_at=_when(frontmatter.get("updated_date")) if lane == self._roles.resting_end else None,
             **{field: str(value or "") for field, value in assigned_fields(frontmatter).items()},
             assignee=assignee_of(frontmatter) or _marked(body),
             labels=_strings(frontmatter.get("labels")),
@@ -305,7 +305,7 @@ class NativeScan:
             description=_description(body),
             acceptance_criteria=tuple(text for _, text in criteria),
             acceptance_checked=tuple(checked for checked, _ in criteria),
-            pause_reason=_pause_reason(frontmatter, lane, self._roles.attention),
+            pause_reason=_pause_reason(frontmatter, lane, self._roles.meant(ATTENTION)),
             notes=_notes(body),
             comments=_comments(body),
             moves={} if settled else self._offered(lane, frontmatter, body),

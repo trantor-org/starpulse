@@ -47,6 +47,7 @@ from starpulse.contracts.api.dto.requests import (
     _Writer,
 )
 from starpulse.contracts.writer import name_writer, writer_name
+from starpulse.machine_engine.model.state_roles import WORKING
 from starpulse.views.model.writers import DEFAULT_WRITERS
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
@@ -102,7 +103,7 @@ def held_fields(feed: BoardFeed, task: str) -> dict | None:
     if (held := feed.held_fields(task)) is None and feed.wait_replayed(REPLAY_WAIT_S):
         feed.repin()
         held = feed.held_fields(task)
-    return None if held is None or (held["archived"] and held["state"] != feed.roles.done) else held
+    return None if held is None or (held["archived"] and held["state"] != feed.roles.resting_end) else held
 
 
 def checked[M: BaseModel](model: type[M], validate: Callable[[], M]) -> M:
@@ -335,7 +336,7 @@ def holder_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> Refusal
     resting in another lane, where a handoff is the usual write.
     """
     holder = agent.get("assignee") or ""
-    if who.actor != AGENT or not who.session or not holder or agent["state"] != feed.roles.working:
+    if who.actor != AGENT or not who.session or not holder or agent["state"] != feed.roles.meant(WORKING):
         return None
     if holder == who.session:
         return None

@@ -48,6 +48,7 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
+from starpulse.machine_engine.model.state_roles import ATTENTION, REVIEW, WORKING
 from starpulse.machine_engine.model.transitions import Table, tables
 
 logger = logging.getLogger(__name__)
@@ -424,36 +425,38 @@ def start(
         if quiet is not None:
             for start, end in aggregates.background().get(task, []):  # a job with no end still runs
                 quiet = session_activity.without(quiet, start, math.inf if end is None else end)
-        return phase_time(task, at, feed.phase_machine, feed.roles.working, feed.roles.done, quiet)
+        return phase_time(task, at, feed.phase_machine, feed.roles.meant(WORKING), feed.roles.resting_end, quiet)
 
     def finished(task: str, at: float) -> tuple[str | None, object, float] | None:
         if finish_time is None:
             return None
-        return finish_time(task, at, feed.roles.working, (feed.roles.review, feed.roles.done))
+        return finish_time(task, at, feed.roles.meant(WORKING), (feed.roles.meant(REVIEW), feed.roles.resting_end))
 
     def progressed(task: str, at: float) -> tuple[str | None, set[tuple[str, str]]]:
         if delivery_progress is None:
             return None, set()
         roles = feed.roles
-        return delivery_progress(task, at, DELIVERY_MACHINES, roles.working, roles.review, roles.done)
+        return delivery_progress(
+            task, at, DELIVERY_MACHINES, roles.meant(WORKING), roles.meant(REVIEW), roles.resting_end
+        )
 
     jobs = kept.load_map(state, BACKGROUND)
     aggregates = FlowAggregates(
         feed.machines,
-        feed.roles.working,
-        feed.roles.done,
+        feed.roles.meant(WORKING),
+        feed.roles.resting_end,
         work=work,
         sessions=sessions,
         running=lambda task: "busy" in ((board.read(task) or {}).get("actorMemory") or {}),
         open_tasks=lambda: feed.open_tasks(()),
         moved=moved,
         phase_time=timed,
-        review=feed.roles.review,
+        review=feed.roles.meant(REVIEW),
         final=feed.roles.final,
         background=jobs,
         finished=finished,
         time_budget=feed.time_budget,
-        attention=feed.roles.attention,
+        attention=feed.roles.meant(ATTENTION),
         delivery_progress=progressed,
         models=session_tasks.models(log.engine, time.time() - _SEEDED_S) if feed.phase_machine else (),
     )
