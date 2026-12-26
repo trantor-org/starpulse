@@ -191,7 +191,7 @@ def compile_document(document: dict[str, Any], path: Path) -> Compiled:
     machine.pulls = {name: state["pulls"] for name, state in document["states"].items() if "pulls" in state}
     for name in machine.pulls:
         outcome = machine.outcomes.get(name)
-        if not any(move["from"] == name for move in document["events"].get(outcome, ())):
+        if not any(name in sources_of(move) for move in document["events"].get(outcome, ())):
             raise MachineDefinitionError(
                 f"{tables['name']}: {name} has `pulls`, and its outcome is no event leaving it"
             )

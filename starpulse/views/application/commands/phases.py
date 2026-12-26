@@ -25,8 +25,24 @@ def finish_phase(
     it on the path of the task's kind, else on the configured sequence."""
     if record is None:
         raise Unimplemented().refused()
+    # one end of a task's phase at a time: the check below holds until its events are appended
+    with feed.recording_of(_held(feed, task)["id"]):
+        _end_phase(request, _held(feed, task), feed, kinds, record)
+
+
+def _held(feed: BoardFeed, task: str) -> dict:
     if (row := held_task(feed, task, lean=True)) is None:
         raise not_held(feed, task)
+    return row
+
+
+def _end_phase(
+    request: TaskFinishPhaseRequest,
+    row: dict,
+    feed: BoardFeed,
+    kinds: Callable[[], Sequence[Mapping[str, Any]]],
+    record: Callable[[str, str, str], object],
+) -> None:
     name = feed.phase_machine or ""
     machine = feed.machines.get(name) or {"states": (), "transitions": ()}
     states = {state["id"]: state for state in machine["states"]}

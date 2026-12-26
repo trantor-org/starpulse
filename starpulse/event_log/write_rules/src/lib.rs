@@ -424,7 +424,11 @@ fn phase_of(
             phase: phase.to_owned(),
             substate: Some(state),
             skill: Some(machine.to_owned()),
-            active,
+            // a phase entered again is newer than its step machine's row from the earlier stay
+            active: row
+                .as_ref()
+                .filter(|(at, _)| at == phase)
+                .map_or(active.clone(), |(_, when)| when.clone().max(active)),
         }),
         None => row.map(|(state, active)| Card {
             phase: state,
