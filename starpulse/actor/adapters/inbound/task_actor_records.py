@@ -77,7 +77,9 @@ class RecordsMixin:
             if left == roles.waiting:  # a task filed into the milestone from now on is not one it waits on
                 kept[LINKED] = None
             # a restart wanted in one stay In Progress is not the next's, nor is what held the task in the lane it left
-            self._memory.keep(name, restart=None, refused=None, hold=None, sent_back=None, **kept)
+            self._memory.keep(
+                name, restart=None, refused=None, dispatch_refused=None, hold=None, sent_back=None, **kept
+            )
         self._watch(name, agent)
         for url in agent.get("prs", ()):
             self._open.by_pr.setdefault(url, set()).add(name)

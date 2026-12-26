@@ -134,7 +134,7 @@ impl Drawn for Table {
 }
 
 /// The role key `working` is named by, as `StateRoles.meant`: the word itself while no policy that is on holds `roles`.
-const WORKING_ROLE: &str = "SELECT CASE WHEN count(*) = 0 THEN 'working' \
+const WORKING_ROLE: &str = "SELECT CASE WHEN count(r.key) = 0 THEN 'working' \
     ELSE max(CASE WHEN r.key = 'working' THEN r.value END) END FROM policies p JOIN policy_versions v \
     ON v.policy_id = p.id AND v.hash = p.hash, json_each(v.document, '$.roles') r \
     WHERE json_extract(v.document, '$.on')";

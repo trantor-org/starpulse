@@ -148,7 +148,7 @@ class ActorFacts:
     def refused(self, name: str, session: str) -> None:
         """End the row a refused dispatch of `session` made live, once, unless the record names its conversation."""
         feed = self._actor._feed
-        if self._actor._newly(name, "refused", session) and not holds(
+        if self._actor._newly(name, "dispatch_refused", session) and not holds(
             self.recorded(name), session, feed.continuation(name)
         ):
             session_tasks.released(feed.engine, name, session)
