@@ -3,7 +3,8 @@
 GitHub sends no delivery when a base push makes an open pull request conflict, so the push's pull reads judge each
 one it may have moved (`pull_reads.refresh`) and hand the answer here. An answer both the record and its verdict
 already hold for its head is no news, so only a change posts; the event id names the head and the base tip it was judged
-at, so a retried push collapses on it.
+at, so a retried push collapses on it. While the verdict is unknown the id also names when it became so: the same head
+can return at the same tip, and its answer must not collapse on the one given before the reset.
 """
 
 from collections.abc import Mapping
@@ -38,8 +39,12 @@ class Conflicts:
         task = self._links.task_for(record["repo"], record["number"])
         if task is None:
             return
-        status = self._ingest.post(
-            cloudevent(Fact(EVENTS[answer], record["repo"], record["number"], f"{head}@{tip}"), task)
-        )
+        key = f"{head}@{tip}"
+        if verdict is not None and verdict["conflict"] == "unknown":
+            held = (record["detail"] or {}).get("verdictAt")
+            # a record kept with one time for all fields holds a number, as `verdict_said` reads it
+            if reset_at := held.get("conflict") if isinstance(held, Mapping) else held:
+                key = f"{key}@{reset_at}"
+        status = self._ingest.post(cloudevent(Fact(EVENTS[answer], record["repo"], record["number"], key), task))
         if status != 201:
             raise OSError(f"{record['repo']}#{record['number']}: the ingest answered {status} to {EVENTS[answer]}")

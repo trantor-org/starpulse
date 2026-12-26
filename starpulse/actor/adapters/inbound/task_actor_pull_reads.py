@@ -1,6 +1,6 @@
 """The pull requests behind a task: their reads, links and merges, and the work and awaits they answer."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import BOARD, HOLDER_RESUME, _run_left, logger
@@ -77,19 +77,21 @@ class PullReadsMixin:
 
     def _derive_main_readers(self: TaskActor) -> None:
         """Re-derive every open task whose checks read main's health (`_reads_main`), on the caller's thread. A failure is
-        logged, never raised to the consumer."""
+        logged, never raised to the consumer. Which tasks those are is read before the lock, a record per task and
+        dependency, so no merge webhook waits on it; a task indexed meanwhile derives on the new health by itself."""
         observed = self._clock()
         try:
+            readers = [name for name, view in tuple(self._open.seen.items()) if self._reads_main(name, view[1])]
             with self._pressing(), self._lock:
-                names = [name for name in self._open.seen if self._reads_main(name)]
+                names = [name for name in readers if name in self._open.seen]
                 self._unsettle(names)  # main's health is no fact a digest holds
                 self.touch(self._webhooks(names, "main checks run"), observed)
         except Exception:
             logger.exception("task actor: cannot derive the tasks that read main's health")
 
-    def _reads_main(self: TaskActor, name: str) -> bool:
+    def _reads_main(self: TaskActor, name: str, dependencies: Iterable[str]) -> bool:
         """Whether the task owns a failure or waits on a task that does: the two checks that read main's health."""
-        return self._owns_failure(name) or any(map(self._owns_failure, self._open.seen[name][1]))
+        return self._owns_failure(name) or any(map(self._owns_failure, dependencies))
 
     def _pulls_unread(self: TaskActor) -> bool:
         return any(self._open.pull_states.get(url) != self._pull_state(url) for url in tuple(self._open.by_pr))
