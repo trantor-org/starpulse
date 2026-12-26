@@ -1,6 +1,6 @@
 import { collecting, hiddenSinceLoad, report, startTelemetry } from "./timings";
 
-/** The User Timing mark for the first frame that shows the Board; `bench/page_latency.py` reads it as the page's first paint. */
+/** The User Timing mark for the first frame that shows the Board. */
 export const BOARD_DRAWN = "starpulse:board-drawn";
 
 /** How long a page that has received no board waits before it stops holding back what the Board does not need. */
