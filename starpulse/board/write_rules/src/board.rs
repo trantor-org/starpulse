@@ -315,11 +315,19 @@ impl Board for Stored<'_> {
     }
 
     fn holders(&self, field: &str, value: &str) -> Vec<String> {
-        let column = match field {
-            "labels" | "kind" | "size" | "source" | "type" | "title" | "follows" | "assignee"
-            | "references" | "documentation" | "priority" | "impact" | "urgency" | "tier"
-            | "model" | "effort" => format!("t.\"{field}\""),
-            "dependencies" => DEPENDENCIES.to_owned(),
+        let holds = match field {
+            // found from the waited task: a cycle walk asks this at each step, under the write lock, so it must not
+            // build every open task's list
+            "dependencies" => "t.id IN (SELECT d.task_id FROM task_waits d \
+                 JOIN tasks target ON target.id = d.depends_on_task_id WHERE target.\"key\" = ?2)"
+                .to_owned(),
+            "labels" | "references" | "documentation" => {
+                format!("EXISTS (SELECT 1 FROM json_each(t.\"{field}\") WHERE trim(value) = ?2)")
+            }
+            "kind" | "size" | "source" | "type" | "title" | "follows" | "assignee" | "priority"
+            | "impact" | "urgency" | "tier" | "model" | "effort" => {
+                format!("trim(CAST(t.\"{field}\" AS TEXT)) = ?2")
+            }
             _ => {
                 return self.read(|_| {
                     Err(rusqlite::Error::InvalidColumnName(format!(
@@ -328,20 +336,11 @@ impl Board for Stored<'_> {
                 });
             }
         };
-        let listed = matches!(
-            field,
-            "labels" | "references" | "documentation" | "dependencies"
-        );
-        let each = if listed {
-            format!("SELECT 1 FROM json_each({column}) WHERE trim(value) = ?2")
-        } else {
-            format!("SELECT 1 WHERE trim(CAST({column} AS TEXT)) = ?2")
-        };
         // the open tasks: unarchived and outside the done state
         let query = format!(
             "SELECT t.\"key\", '' FROM tasks t WHERE t.archived_on IS NULL AND t.state_id IS NOT \
              (SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
-             WHERE m.name = 'board' AND s.key = ?1) AND EXISTS ({each}) ORDER BY t.\"key\""
+             WHERE m.name = 'board' AND s.key = ?1) AND {holds} ORDER BY t.\"key\""
         );
         let done = self.config.done.as_deref().unwrap_or_default();
         let held = self.read(|db| texts(db, &query, bound![done, value]));
