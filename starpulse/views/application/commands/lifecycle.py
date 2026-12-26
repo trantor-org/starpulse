@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any
 
+from starpulse.actor.model.derivation import no_progress_ask
 from starpulse.board.model import start_criteria
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.judge import ask_refusal
@@ -203,19 +204,23 @@ def _wait_on_events(feed: BoardFeed, found: list[StartCriterion]) -> dict[str, A
 
 def _waiting_on_task(current: dict[str, Any], *, blocked: bool, keeps_ask: bool = False) -> dict[str, Any]:
     """The edit a task makes when it parks on a task: its question is moot, unless `keeps_ask`, which leaves it for the
-    task actor to ask again once the task finishes, and the event waits it is past clear. A `blocked` task, one in
-    Waiting, is past none: they stay beside the new wait."""
+    task actor to judge, and the event waits it is past clear. A `blocked` task, one in Waiting, is past none: they stay
+    beside the new wait."""
     return ({"startCriteria": []} if current.get("startCriteria") and not blocked else {}) | (
         {} if keeps_ask else _without_reason(current)
     )
 
 
-def _awaits_board_fix(feed: BoardFeed, current: dict[str, Any], value: list[str]) -> bool:
-    """Whether `current` holds an unanswered question that only the `blocker` tasks `value` names stand in the way of:
-    each one fixes a board fault, so the question outlives the wait."""
+def _outlives_wait(feed: BoardFeed, current: dict[str, Any], value: list[str]) -> bool:
+    """Whether the unanswered question of the Needs attention task `current` stays stored through a wait on the tasks
+    `value` names. A session's or the operator's does, and so does the actor's own on a holder that made no progress,
+    whose mark tells the actor it may drop it. Another of the actor's does only when every task named is a `blocker`,
+    which fixes a board fault."""
     stored = current.get("ask")
     if not stored or start_criteria.answer_of(current.get("startCriteria") or [], stored):
         return False
+    if not current.get("stuck") or no_progress_ask(current):
+        return True
     return all("blocker" in (feed.task(name, lean=True) or {}).get("labels", ()) for name in value)
 
 
@@ -388,7 +393,7 @@ def park_task(
             | _waiting_on_task(
                 current,
                 blocked=state == roles.waiting,
-                keeps_ask=state == roles.attention and _awaits_board_fix(feed, current, value),
+                keeps_ask=state == roles.attention and _outlives_wait(feed, current, value),
             )
         ),
         "until": lambda current: (

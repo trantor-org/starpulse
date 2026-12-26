@@ -120,20 +120,17 @@ def _call(attributes: dict[str, Any]) -> dict[str, Any]:
 
 
 def _ran(attributes: dict[str, Any], reading: Analytics) -> str:
-    """What a tool call's seconds are labelled by: the declared tool it was a call of, else the first of the instance's
-    `commands` it ran (a shell call's program or `command_runner` subcommand, or the name a `command_run` call gave),
-    else its tool, an MCP tool by its server alone, so the labels stay few."""
+    """What a tool call's seconds are labelled by: the first of the instance's `commands` it ran (a shell call's program
+    or `command_runner` subcommand, or the name a `command_run` call gave), else its tool, an MCP tool by its server
+    alone, so the labels stay few."""
     tool = str(attributes.get("tool_name") or "")
     tool_input = _input(attributes)[0]
     names: Iterable[Any] = ()
     # the export names a configured server's tool `mcp_tool`, and the tool and server only in its parameters
     server, _, name = tool.rpartition("__")
     called = _parameter(attributes, "mcp_tool_name") or (name if server else "")
-    server = _parameter(attributes, "mcp_server_name") or server
     if tool in SHELLS:
         names = run_names(_command(tool_input), reading.command_runner)
-    elif called in reading.tools and server.endswith("starpulse"):
-        return called
     elif called == "command_run":
         names = (tool_input.get("name"),)
     if command := next((name for name in names if isinstance(name, str) and name in reading.commands), ""):

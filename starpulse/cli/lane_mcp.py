@@ -1,5 +1,5 @@
-"""The MCP server the StarPulse service serves its agent sessions: the board tools, for a session holding a task the exit
-tools of its lane, and the tools its worktree's `starpulse.toml` declares.
+"""The MCP server the StarPulse service serves its agent sessions: the board tools and, for a session holding a task, the
+exit tools of its lane.
 
 A lane's `tools` scope the harness's own tools (`lane_scope`); its exit tools are served here, generated from the lane's
 exits in the policy `/api/v1/machines` serves. A call to any other tool is refused before anything runs, and an exit that
@@ -51,7 +51,7 @@ lazy from starpulse.cli import agent_commands, agent_wire, board_tools
 lazy from starpulse.cli.agent_tasks import start_criteria
 lazy from starpulse.cli.lane_api import ApiTool, api_tools, missed, send, writer_of
 lazy from starpulse.cli.lane_scope import scope
-lazy from starpulse.cli.project import Project, reserved
+lazy from starpulse.cli.project import Project
 lazy from starpulse.contracts.stopping import STOPPING
 lazy from starpulse.contracts.task_keys import native_keys
 lazy from starpulse.event_log.served_tools import fingerprint
@@ -124,22 +124,16 @@ class LaneTools:
         send: Callable[[ApiTool, dict[str, Any]], tuple[int, Any]] = lambda tool, arguments: (501, "no server"),
         local: Mapping[str, LocalTool] | None = None,
         unread: bool = False,
-        declared: Callable[[], Mapping[str, agent_commands.ServedTool]] = dict,
         project: Callable[[], Project] = lambda: Project(),
         api_names: Callable[[], Iterable[str]] = tuple,
         etag: Callable[[str], str] = lambda lane: "",
-        announce: Callable[[], None] = lambda: None,
     ) -> None:
         self.unread = unread  # the board could not be read, so these tools are a stopgap no caller keeps
         self._task, self._lanes, self._lane_of, self._write = task, lanes, lane_of, write
         self._scoped, self._api, self._send, self._local = scoped, api, send, local or {}
-        self._declared = (
-            declared  # read on each request, so an edit of the worktree's config is served as `command_run` reads it
-        )
-        self._project = project
+        self._project = project  # read on each request, so an edit of the worktree's config is heard
         self._api_names = api_names  # every API tool's name, whatever the lane and the caller
         self._etag = etag  # the held task's `etag` now, refused once it left the lane named
-        self._announce = announce  # tells the listening sessions to list their tools again
         self._scoping = threading.Lock()  # calls run in threads, and a scope is a read, change and write of one file
         self._keying = threading.Lock()  # a call's key is read, set and cleared by overlapping calls
         self._unanswered: dict[str, str] = {}  # the `requestId` of each write sent and not answered, by its call
@@ -158,22 +152,11 @@ class LaneTools:
     def listed(self) -> list[tuple[str, str, Mapping[str, Any]]]:
         """The name, description and input schema of each tool the held lane serves."""
         lane = self._lane_of()
-        declared, fault = self._declarations()
-        if fault:
-            logging.getLogger(__name__).warning("the declared tools are not served: %s", fault)
         return [
             *((t["name"], f"Fire {t['event']}: the task moves to {t['to']}.", t["schema"]) for t in self._exits(lane)),
             *((t.name, t.description, t.schema) for t in self._api(lane)),
             *((name, t.description, t.schema) for name, t in self._local.items()),
-            *((name, t.description, t.schema) for name, t in declared.items()),
         ]
-
-    def _declarations(self) -> tuple[Mapping[str, agent_commands.ServedTool], str]:
-        """The declared tools, or none and why they cannot be served: a faulty config takes no other tool away."""
-        try:
-            return self._declared(), ""
-        except agent_wire.CliError as exc:
-            return {}, str(exc)
 
     def read_only(self) -> frozenset[str]:
         """The tools listed as changing nothing."""
@@ -181,14 +164,15 @@ class LaneTools:
 
     def always_loaded(self) -> frozenset[str]:
         """The tools the project's config names to load up front. One name no session in any lane is served refuses the
-        whole list, with a warning; a config that cannot be read names none, and its declared tools' reading warns.
+        whole list, with a warning, as does a config that cannot be read.
         Lanes that cannot be read leave the list unchecked, so a passing fault of the board defers no tool."""
         try:
             project = self._project()
-        except agent_wire.CliError:
+        except agent_wire.CliError as exc:
+            logging.getLogger(__name__).warning("no tool is loaded up front: %s", exc)
             return frozenset()
         named = frozenset(project.always_load)
-        unknown = named - project.tools.keys() - self._local.keys()
+        unknown = named - self._local.keys()
         if unknown:
             unknown -= set(self._api_names())
             try:  # the lanes are read only for a name nothing else serves, which is an exit tool's or nobody's
@@ -203,11 +187,6 @@ class LaneTools:
                 )
                 return frozenset()
         return named
-
-    def runs_step(self, name: str) -> bool:
-        """Whether a call of `name` may run a step as a process of its own, which a reload's exit of the server leaves
-        running: a name that is neither a local tool's nor one StarPulse's take is a declared tool's, or answers at once."""
-        return name in _STEPS or (name not in self._local and not reserved(name))
 
     def _scope(self) -> str | None:
         """Scope the harness's tools to the task's lane and return it; a lane that cannot be read leaves the scope as it was."""
@@ -233,7 +212,7 @@ class LaneTools:
         tool = next((tool for tool in api if tool.name == name), None)
         if tool is None:
             served = [t["name"] for t in self._exits(lane)] + [t.name for t in api]
-            held = ", ".join([*served, *self._local, *self._declarations()[0]]) or "none"
+            held = ", ".join([*served, *self._local]) or "none"
             holder = f"of the lane {self._task} holds" if self._task else "served to a session on no task"
             gone = f"{name} is not a tool {holder}; its tools: {held}"
             if self.unread:
@@ -325,24 +304,6 @@ class LaneTools:
             "check what it changed before calling it again."
         )
 
-    def _call_declared(
-        self, name: str, tool: agent_commands.ServedTool, arguments: object
-    ) -> tuple[str | InvalidArguments, bool, bool]:
-        """`call` of a declared tool. Its step may move the task, as `start` does, even one that then fails."""
-        before = self._lane_of()
-        try:
-            if faults := agent_commands.faults(name, tool, arguments):
-                return InvalidArguments(tool=name, detail=faults), True, False
-            document = tool.call(arguments)
-            text, error = json.dumps(document), not document["ok"]
-        except agent_wire.CliError as exc:
-            text, error = json.dumps({"error": str(exc), "code": exc.code}), True
-        if not (before and self._moved_from(before)):
-            return text, error, False
-        # a client that listens for a changed list is told on its stream, which a notice sent in this request is not on
-        self._announce()
-        return text, error, True
-
     def call(self, name: str, arguments: object) -> tuple[str | InvalidArguments, bool, bool]:
         """The reply to one tool call, its text or the refusal of its arguments, whether it is an error, and whether the
         call moved the task into a lane."""
@@ -352,12 +313,6 @@ class LaneTools:
                 return read, True, False
             document, error = local.call(read)
             return json.dumps(document), error, False
-        if not reserved(name):  # no StarPulse tool's name, so a declared one or none
-            declared, fault = self._declarations()
-            if tool := declared.get(name):
-                return self._call_declared(name, tool, arguments)
-            if fault:
-                return f"{name}: {fault}", True, False
         lane = self._lane_of()  # read for each call: the task actor moves a task between two of them
         tool = next((tool for tool in self._exits(lane) if tool["name"] == name), None)
         if tool is None:
@@ -392,7 +347,7 @@ class _LaneTool(Tool):
 
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
         # off the event loop: a command step can run for minutes while the session calls other tools
-        if self.lane.runs_step(self.name) and (stopping := _stopping()):
+        if self.name in _STEPS and (stopping := _stopping()):
             call, unanswered = self.lane.call, self.lane.unanswered
             text, error, entered = await _unless(
                 stopping, partial(call, self.name, arguments), partial(unanswered, self.name, arguments)
@@ -804,7 +759,7 @@ def session_tools(
     service: Mapping[str, str] = os.environ,
     served: Callable[[str], None] = lambda fingerprint: None,
     reads: Reads | None = None,
-    retell: Callable[[str, str], None] = lambda fingerprint, session: None,
+    retell: Callable[[str], None] = lambda fingerprint: None,
     *,
     document: Callable[[], Mapping[str, Any]],
     search_url: str | None = None,
@@ -813,10 +768,9 @@ def session_tools(
     exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
     `served` is told the fingerprint of every tool the service can serve (any caller's, whatever its lane) once the board's
     API document is read, so a change to it is a change a session started before must restart to see. `retell` is told
-    that fingerprint and a session to list its tools again: every listening session (none named) at the first read of a
-    board after a caller was served the stopgap, and the caller's own after a declared tool moved its task to another
-    lane (every one for a caller that names no session). `reads` holds what the server's other sessions already read, the task prefix, that document and the tools built
-    from it; the lane and the checkout are the caller's own, read for it alone."""
+    that fingerprint, for every listening session to list its tools again, at the first read of a board after a caller was
+    served the stopgap. `reads` holds what the server's other sessions already read, the task prefix, that document and
+    the tools built from it; the lane and the checkout are the caller's own, read for it alone."""
     reads = reads or Reads()
     if caller.worktree and not _is_checkout(caller.worktree):
         caller = caller._replace(worktree=None)
@@ -841,11 +795,8 @@ def session_tools(
         served(served_fingerprint(api, board))
         return api
 
-    def list_again(session: str = "") -> None:
-        retell(served_fingerprint(reads.once("document", read_document), board), session)
-
     if reads.cut_off.is_set():
-        list_again()
+        retell(served_fingerprint(reads.once("document", read_document), board))
         reads.cut_off.clear()  # only once told: a failed read leaves the next caller to tell
 
     def lanes() -> dict[str, Any]:
@@ -876,18 +827,16 @@ def session_tools(
         lane_api,
         lambda tool, arguments: send(server, tool, arguments, environ),
         local,
-        declared=partial(agent_commands.declared_tools, root, environ) if root else dict,
         project=partial(agent_commands.load_project, root) if root else Project,
         api_names=lambda: (tool.name for tool in built(True, False)),
         etag=etag_in,
-        announce=partial(list_again, caller.session),
     )
 
 
 def mcp_app(
     document: Callable[[], Mapping[str, Any]],
     served: Callable[[str], None] = lambda fingerprint: None,
-    retell: Callable[[str, str], None] = lambda fingerprint, session: None,
+    retell: Callable[[str], None] = lambda fingerprint: None,
     activation: Callable[[], Hashable] | None = None,
     search_url: str | None = None,
 ) -> StarletteWithLifespan:

@@ -224,8 +224,8 @@ class ReadMethods:
 
     def held_fields(self, task_id: str) -> dict | None:
         """The `state`, `assignee`, `dependencies` and `archived` of the task's row, None where the Board holds none, read
-        from the row alone: a caller that needs no more skips the readiness and pull-link reads of the card."""
-        _, row = self._found(task_id)
+        from its stub: a walk over other tasks reads no criteria or comments of theirs."""
+        _, row = self._found(task_id, self._lean)
         if row is None:
             return None
         return {
@@ -392,12 +392,12 @@ class ReadMethods:
 
     def is_done(self, task_id: str) -> bool:
         """Whether the task is done: completed, or in the done lane; a task the Board does not hold is not."""
-        row = self._found(task_id)[1]
+        row = self._found(task_id, self._lean)[1]
         return row is not None and self._roles.has("done", row["state_key"])
 
     def is_archived(self, task_id: str) -> bool:
         """Whether the Board holds the task as archived, a Done one included: it left the lanes by archive."""
-        row = self._found(task_id)[1]
+        row = self._found(task_id, self._lean)[1]
         return row is not None and row["archived_on"] is not None
 
     def locate(self, token: str) -> tuple[str, bool, bool, float | None]:

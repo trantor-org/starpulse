@@ -48,6 +48,7 @@ TIME_FIELDS = frozenset(
         "at",
         "boundAt",
         "boundOn",
+        "closedOn",
         "completeTime",
         "completedOn",
         "created",

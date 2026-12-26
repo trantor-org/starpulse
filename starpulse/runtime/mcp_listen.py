@@ -1,5 +1,5 @@
 """The `mcp-listen` child of `serve`: it holds the agent sessions' `subscriptions/listen` streams and tells each when the
-served MCP tools change, or one session alone when its own tools did.
+served MCP tools change.
 
 A Claude Code session reopens no listen stream it lost, so its stream must not end with the API a deploy
 replaces. The proxy in front of StarPulse sends `subscriptions/listen` to this child and every other request to `serve`,
@@ -15,8 +15,7 @@ import hashlib
 import json
 import logging
 from collections import Counter
-from collections.abc import Callable, Sequence
-from contextvars import ContextVar
+from collections.abc import Sequence
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -24,7 +23,7 @@ from typing import Any
 lazy from fastmcp import FastMCP
 lazy from hypercorn.asyncio import serve
 lazy from hypercorn.config import Config
-lazy from mcp.server.subscriptions import InMemorySubscriptionBus, ListenHandler, ServerEvent, ToolsListChanged
+lazy from mcp.server.subscriptions import InMemorySubscriptionBus, ListenHandler, ToolsListChanged
 lazy from mcp_types import SubscriptionsListenRequestParams
 lazy from starlette.requests import Request
 lazy from starlette.responses import PlainTextResponse, Response
@@ -36,24 +35,6 @@ from starpulse.runtime.hold import watch_supervisor
 CHILD = "mcp-listen"
 #: The packages whose version change replaces a running child.
 _PACKAGES = ("fastmcp", "mcp", "hypercorn", "starlette")
-#: The session of the listen request being served, which its stream is filed under.
-_SESSION: ContextVar[str] = ContextVar("session", default="")
-
-
-class _SessionBuses:
-    """The listen streams' `SubscriptionBus`, one in-memory bus per session, so one session alone can be told."""
-
-    def __init__(self) -> None:
-        self._buses: dict[str, InMemorySubscriptionBus] = {}
-
-    def subscribe(self, listener: Callable[[ServerEvent], None]) -> Callable[[], None]:
-        return self._buses.setdefault(_SESSION.get(), InMemorySubscriptionBus()).subscribe(listener)
-
-    async def publish(self, event: ServerEvent, session: str = "") -> None:
-        """Deliver `event` to `session`'s streams, or with none to every stream."""
-        for name in [session] if session else list(self._buses):
-            if bus := self._buses.get(name):
-                await bus.publish(event)
 
 
 def command(port: int) -> list[str]:
@@ -71,7 +52,7 @@ def runs_on(child: Sequence[str]) -> str:
 def app() -> Any:
     """The child's ASGI app: a FastMCP server with no tool, whose listen streams are counted by their session."""
     server = FastMCP("starpulse-listen", version="1")
-    bus = _SessionBuses()
+    bus = InMemorySubscriptionBus()
     server._mcp_server.add_request_handler("subscriptions/listen", SubscriptionsListenRequestParams, ListenHandler(bus))
     streams: Counter[str] = Counter()
     told = ""
@@ -79,12 +60,10 @@ def app() -> Any:
     @server.custom_route("/tools", methods=["POST"])
     async def tools(request: Request) -> Response:
         nonlocal told
-        body = await request.json()
-        if not (session := body.get("session", "")):
-            if body["fingerprint"] == told:
-                return Response(status_code=204)
-            told = body["fingerprint"]
-        await bus.publish(ToolsListChanged(), session)
+        fingerprint = (await request.json())["fingerprint"]
+        if fingerprint != told:
+            told = fingerprint
+            await bus.publish(ToolsListChanged())
         return Response(status_code=204)
 
     @server.custom_route("/listening/{session}", methods=["GET"])
@@ -108,7 +87,6 @@ def app() -> Any:
             return
         session = headers.get(b"x-starpulse-session", b"").decode("latin-1")
         streams[session] += 1
-        _SESSION.set(session)
         try:
             await served(scope, receive, send)
         finally:

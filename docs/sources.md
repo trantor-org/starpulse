@@ -153,8 +153,7 @@ event log still holds the `members` an older Event wrote, which the fold skips.
 Each tool call's seconds are also the series `starpulse_command_seconds_{count,sum}{harness,command}`, so a test or lint run
 is told apart from other tool time. `command` is the first name of `[analytics] commands` the call ran: a program a shell
 command runs (`run-tests`, past wrappers such as `uv run`), for `command_runner` its first operand (`acme lint`, past
-flags), or the `name` a `command_run` call gave. A call of a tool `[project.tools]` declares on the StarPulse MCP server is named by the tool,
-listed or not. Any other call is labelled by its tool, an MCP tool by its server alone, which keeps the labels few. A
+flags), or the `name` a `command_run` call gave. Any other call is labelled by its tool, an MCP tool by its server alone, which keeps the labels few. A
 shell call that ran several is counted once, under the first. A `command_run` call and an MCP server are named only with
 `OTEL_LOG_TOOL_DETAILS` on.
 

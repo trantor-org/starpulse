@@ -1,5 +1,4 @@
-"""A project's `[project.commands]` steps and declared `[project.tools]`, run with no shell: the `command_run` and
-`command_show` tools and verbs, and each declared tool."""
+"""A project's `[project.commands]` steps, run with no shell: the `command_run` and `command_show` tools and verbs."""
 
 import json
 import os
@@ -10,12 +9,9 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
-from functools import lru_cache, partial
+from functools import lru_cache
 from pathlib import Path
-from typing import IO, Any, NamedTuple
-
-lazy from jsonschema import SchemaError
-lazy from jsonschema.validators import validator_for
+from typing import IO, Any
 
 from starpulse.cli.agent_wire import CliError
 from starpulse.cli.project import Project, parse_project
@@ -34,8 +30,8 @@ PR_TEMPLATES = (
 _FILLED = {"task", "worktree", "args"}
 #: How much of a step's output a reply keeps, from its end: a verdict is printed last.
 _OUTPUT_TAIL = 20_000
-# A config's parse and a schema's check are kept by the file's text, so an edit is read again. The lock makes sessions
-# that list together wait for the first one's work rather than each repeat it.
+# A config's parse is kept by the file's text, so an edit is read again. The lock makes sessions that list together
+# wait for the first one's work rather than each repeat it.
 _CACHE_LOCK = threading.Lock()
 
 
@@ -134,8 +130,8 @@ def _ran(
     argv: list[str],
     directory: Path,
     env: Mapping[str, str] | None,
-    pending: int | None = None,
-    answer_within: float | None = None,
+    pending: int | None,
+    answer_within: float | None,
 ) -> dict[str, Any]:
     """Run `argv` in `directory` as `name` and report its exit, with the end of what it wrote. A step with a `pending`
     exit that is still running after `answer_within` seconds is reported pending with no exit, and left running."""
@@ -198,35 +194,6 @@ def run(
     return _ran(name, argv, directory, env, project.pending.get(name), answer_within)
 
 
-class ServedTool(NamedTuple):
-    """A declared tool as a session is served it: `call` runs it with arguments `schema` allows."""
-
-    description: str
-    schema: dict[str, Any]
-    call: Callable[[object], dict[str, Any]]
-
-
-@lru_cache(maxsize=256)
-def _check_schema(text: str) -> None:
-    schema = json.loads(text)
-    validator_for(schema).check_schema(schema)
-
-
-def _schema(path: Path, key: str) -> dict[str, Any]:
-    try:
-        text = path.read_text()
-        schema = json.loads(text)
-        # a harness drops every tool of a list that holds a schema of any other type
-        if not isinstance(schema, dict) or schema.get("type") != "object":
-            raise CliError("refused", f'config: {key}: {path} is no JSON Schema of `"type": "object"`')
-        with _CACHE_LOCK:
-            _check_schema(text)
-    except (OSError, ValueError, SchemaError) as exc:
-        reason = exc.message if isinstance(exc, SchemaError) else exc
-        raise CliError("refused", f"config: {key}: {path}: {reason}") from exc
-    return schema
-
-
 def load_project(directory: Path) -> Project:
     """The `[project]` table of `directory`'s `starpulse.toml`, the empty one when it has none."""
     path = (directory / "starpulse.toml").resolve()
@@ -234,37 +201,6 @@ def load_project(directory: Path) -> Project:
         return _load_project(path if path.is_file() else None)
     except (OSError, ValueError) as exc:
         raise CliError("refused", f"config: {exc}") from exc
-
-
-def declared_tools(directory: Path, env: Mapping[str, str]) -> dict[str, ServedTool]:
-    """Each tool the `starpulse.toml` of `directory` declares, its schema read from the file it names beside the
-    config. A call runs the argv there with no shell, behind the project's `prefix`, in `env` with `directory` as its
-    `WORKSPACE`, and its `{input}` takes the arguments as JSON."""
-    path = (directory / "starpulse.toml").resolve()
-    project = load_project(directory)
-
-    def call(name: str, argv: tuple[str, ...], arguments: object) -> dict[str, Any]:
-        given = json.dumps(arguments)
-        filled = [*project.prefix, *(element.format(input=given) for element in argv)]
-        return _ran(name, filled, directory, {**env, "WORKSPACE": str(directory)})
-
-    return {
-        name: ServedTool(
-            tool.description,
-            _schema(path.parent / tool.schema, f"project.tools.{name}.schema"),
-            partial(call, name, tool.argv),
-        )
-        for name, tool in project.tools.items()
-    }
-
-
-def faults(name: str, tool: ServedTool, arguments: object) -> list[dict[str, Any]]:
-    """Every way `arguments` break the schema of the declared tool `name`, each located at the field it is about."""
-    try:
-        errors = list(validator_for(tool.schema)(tool.schema).iter_errors(arguments))
-    except Exception as exc:  # noqa: BLE001 - an unresolvable `$ref` shows only here, as a private error of jsonschema's
-        raise CliError("refused", f"config: project.tools.{name}.schema: {exc}") from exc
-    return [{"loc": list(e.absolute_path), "msg": e.message, "type": str(e.validator)} for e in errors]
 
 
 def may_call_again(directory: Path, name: str) -> bool:
