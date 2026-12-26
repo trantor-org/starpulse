@@ -8,7 +8,7 @@ from starpulse.machine_engine.model.state_roles import StateRoles
 
 __all__ = [
     "CLOSE_MILESTONE", "COMMENT", "DROP_DEPENDENCIES", "KNOWN", "PIN_ASSIGNEE", "RELEASE_HOLDER", "REQUEST_START",
-    "TELL_HOLDER", "effects_of",
+    "TELL_HOLDER", "effects_of", "refusal_is_told",
 ]  # fmt: skip
 
 COMMENT = "comment"
@@ -44,3 +44,9 @@ def effects_of(roles: StateRoles, source: str, fact: str, target: str) -> tuple[
     if roles.has("done", target):
         effects.add(CLOSE_MILESTONE)
     return tuple(sorted(effects, key=KNOWN.index))
+
+
+def refusal_is_told(roles: StateRoles, source: str, target: str) -> bool:
+    """Whether a rule's refusal of the move from lane `source` to lane `target` is told to the live holder, who keeps
+    the task, in place of being a fault."""
+    return (source, target) == (roles.working, roles.review)
