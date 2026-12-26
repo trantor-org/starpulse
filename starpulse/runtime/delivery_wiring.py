@@ -508,6 +508,7 @@ def start_delivery(
             policy=policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd()),
             archive_milestone=board.archive_milestone,
             alert_prefix=config.alert_owner_prefix,
+            limits=config.session,
         )
         # its consumer holds what was recorded while the actor was down, handed over once the gates are indexed
         follow_until_events(

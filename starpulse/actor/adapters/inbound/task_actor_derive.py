@@ -6,7 +6,6 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import (
     _FREEZE_ZONE,
     _STARTED,
@@ -505,7 +504,7 @@ class DeriveMixin:
         changes = self._row_changes(agent, row)
         dispatch = evidence if fact == "session_dispatched" else None  # (session, answered, at)
         if dispatch:
-            self._deadlines.arm(_STARTED + name, self._wall() + shared._START_BOUND_S)
+            self._deadlines.arm(_STARTED + name, self._wall() + self._limits.attach_s)
         merge = derivation.latest_merge(self._port, agent) if fact in _MERGE_FACTS else None
         merged, record = merge or (None, None)
         effects = effects_of(self._feed.roles, agent["state"], fact, target)

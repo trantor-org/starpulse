@@ -26,7 +26,7 @@ from starpulse.event_log import events as machine_events
 from starpulse.event_log import session_activity, session_tasks, start_requests, usage_limits
 from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.incident_scope import finders as finders_of
-from starpulse.history.model.liveness import SILENCE_S, Waits, held
+from starpulse.history.model.liveness import Waits, held
 from starpulse.machine_engine.model.phase import phase_machine
 from starpulse.pulls.adapters.inbound.task_memory import digest
 from starpulse.sessions.checkpoint import refusal_of
@@ -174,7 +174,7 @@ class HolderIdleMixin:
         return True
 
     def _hear_silence(self: TaskActor, name: str) -> None:
-        """A working task's silence check fell due. Its session, silent for `SILENCE_S` since it was last heard or the task
+        """A working task's silence check fell due. Its session, silent for `silence_s` since it was last heard or the task
         entered the lane, with no wait holding the nudge off (`liveness.held`) and no delivery or lens running, is nudged
         once at the task's progress, on the settle's count. One whose Review move stands refused and is still silent at that
         progress a threshold after the nudge is parked. The check is armed again one threshold after the session was last
@@ -186,8 +186,9 @@ class HolderIdleMixin:
             heard = session_activity.entry(self._state, name)
             nudged = self._memory.of(name).get("nudged") or 0.0
             quiet, now = max(heard["at"], derivation.entered(agent), nudged), self._wall()
-            silent = now - quiet > SILENCE_S
-            self._deadlines.arm(_SILENT + name, (now if silent else quiet) + SILENCE_S)
+            silence = self._limits.silence_s
+            silent = now - quiet > silence
+            self._deadlines.arm(_SILENT + name, (now if silent else quiet) + silence)
             if not silent or agent.get("frozen") or self._awaits(agent):
                 return
             key = self._nudge_key(agent)
@@ -199,7 +200,7 @@ class HolderIdleMixin:
             pipeline = checks.get("active") if checks.get("state") == _PENDING else None
             call = heard["since"] if heard["calls"] else None
         if held(
-            Waits(call, self._background_at(name), pipeline), now, SILENCE_S
+            Waits(call, self._background_at(name), pipeline), now, silence
         ):  # off the lock: it reads the transcript
             return
         if spent:

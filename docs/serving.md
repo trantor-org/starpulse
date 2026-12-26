@@ -958,6 +958,7 @@ names stop matching.
 - `awaits` (list of text): The lifecycle machines whose unfinished placement of a task ends in an event, so a session that settles meanwhile is not resumed: a link's lens in the phase it runs, or a machine with no link until it ends.
 - `account_room_alert` (text): The name of the alert that fires while no account has room to start a session. The scheduler starts nothing while that alert's latest event is `firing` and wakes on `resolved`; the task actor keeps a resume or restart waiting the same way; `fullAccounts` lifts both; unset, nothing waits for room.
 - `board_fault_deploy` (text): The deploy component whose `applied` event releases a task whose session start failed on a board fault (the session-start service refused the board's request with 400, or answered 5xx): the task actor parks it in Waiting on `starpulse.<board>.deploy.<component>.applied`; unset, it asks the operator in Needs attention.
+- `session` (`[session]` table): The times and counts the task actor holds a session to (see Task actor).
 - `bridge` (`[bridge]` table): The NATS server `serve` supervises, which it requires (see The NATS server).
 
 #### IncidentTopicFile
@@ -1026,6 +1027,13 @@ names stop matching.
 - `domains` (table of list of text or table of list of text): How the page groups this instance's workflows: each domain is a list of workflow names, or a table of process name to workflow list.
 - `start_url` (text): Where this instance's runner starts a run; the jobs page's Run in <runner> link opens it.
 - `commit` (`[runs.commit]` table): The run parameters that carry what a run applies. Each key names a parameter; a key left out is a parameter this instance has none of.
+
+#### [session]
+
+- `silence_s` (number, above 0, default `600.0`): Seconds a working task's session may send no OTel record before the task actor nudges it, unless a known wait holds the nudge off.
+- `attach_s` (number, above 0, default `300.0`): Seconds a launched or resumed session has to report its start; the task actor also waits this long before it tries a start it could not send again.
+- `phase_s` (number, above 0, default `21600.0`): Seconds a working task may stay in one phase with no phase-final event before it is parked in Needs attention, whatever its holder does.
+- `phase_resumes` (whole number, 1 or more, default `3`): How often a holder is resumed in one phase with no phase-final event before its task is parked.
 
 #### [worker_memory.<context>]
 
@@ -1552,9 +1560,9 @@ the board's guards, so the comment lands) and the actor retries when the lint re
 
 A move from Waiting to Ready, Review or the working lane makes the task actor wake the task itself: a Review or working-lane task gets
 its session from the session-start service, which reuses the live one or starts one on the task's profile. For the working lane, a start's return does not prove a session
-started: when 300 s pass with no `SESSION_STARTED` and no session at work, the actor resumes the task again, whatever work is left (a start that fails because the board did
+started: when `[session] attach_s` (300 s, the start bound) passes with no `SESSION_STARTED` and no session at work, the actor resumes the task again, whatever work is left (a start that fails because the board did
 not answer, timed out, is still starting or did not record the claim is answered the same way; any other failure parks the task instead). A session ending its turn asks `POST /v1/hooks/turn-end`: when its task In Progress has no park, operator ask, delivery or
-background work of that session, the stop is refused once at the task's progress (a phase or submachine event, a new pull request head, or a criterion resolved), and a second such stop moves the task to Needs attention with its session kept. A stop whose settle will close the task (every criterion checked, a final summary, no delivery ever started, no operator ask) is not refused. The actor sends no reminder at a turn's end; its silence check still nudges a holder it has not heard from for 600 seconds, for a turn that died without stopping.
+background work of that session, the stop is refused once at the task's progress (a phase or submachine event, a new pull request head, or a criterion resolved), and a second such stop moves the task to Needs attention with its session kept. A stop whose settle will close the task (every criterion checked, a final summary, no delivery ever started, no operator ask) is not refused. The actor sends no reminder at a turn's end; its silence check still nudges a holder it has not heard from for `[session] silence_s` (600 seconds), for a turn that died without stopping.
 A settle (the harness machine's `SESSION_SETTLED`, from the session's Stop hook, which carries the turn's `background_tasks`) is judged by the actor: a settle that lists a running background task,
 whose holder's transcript shows a command moved to the background and not yet exited (a settle's list may be lost, or
 never sent), or that leaves a delivery or lens running is a wait, and the next settle decides. An idle holder is woken in place only when the event it awaited has ended, or an answer or a move brought its task back: the wake carries the time and its next step (the recorded Review refusal, else its open phase
@@ -1564,8 +1572,8 @@ session-start service refuses moves the task to Needs attention at once. A Needs
 session-start service reopens its conversation and gives the session nothing to read, and the lane and question stay. It is resumed this way once until a turn settles in it; a holder that ends before that stays ended, the task says so in a comment, and a host boot gives the resume back. The built-in starter refuses `quiet`. A holder that settled while the task actor was down is treated as settling when the actor has indexed its tasks,
 unless a later harness event for the task shows it started again.
 On a board that declares a `phase_machine`, two parks bound a phase whatever its holder does. A task still In Progress, unfrozen and with no park of its holder's own in flight, whose phase machine
-has had no phase-final event (a move to another state; a wake's self-loop is none) for 6 hours since that move or the start of its working visit moves to Needs attention naming the phase and
-when it began. A holder resumed 3 times in one phase with no phase-final event moves the task to Needs attention on its next loss, however much submachine progress each session made; a
+has had no phase-final event (a move to another state; a wake's self-loop is none) for `[session] phase_s` (6 hours) since that move or the start of its working visit moves to Needs attention naming the phase and
+when it began. A holder resumed `phase_resumes` times (3) in one phase with no phase-final event moves the task to Needs attention on its next loss, however much submachine progress each session made; a
 resume after a host boot does not count.
 Before a move into Review the actor has the board judge it, by the rules the policy holds. While a rule does not pass,
 no move is attempted and the task keeps its lane: the live holder of an In Progress task is told what is missing, once per

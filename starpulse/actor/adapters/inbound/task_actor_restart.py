@@ -231,7 +231,7 @@ class RestartMixin:
         task parks nothing; False then. Any other failure parks a task still In Progress (`_fail_start`) naming why
         after `before`; False then. The session it starts names `cause` as why."""
         # armed before the call, which can outlast a settle: a start on its way is not one that never came
-        self._deadlines.arm(_STARTED + name, self._wall() + shared._START_BOUND_S)
+        self._deadlines.arm(_STARTED + name, self._wall() + self._limits.attach_s)
         try:
             with self._caused(name, cause):
                 self._idle(name, "resume")
@@ -311,7 +311,7 @@ class RestartMixin:
         """Keep the restart of `session`: it has its one resume anew, and one not started within the start bound is
         lost."""
         self._memory.keep(name, resumes=None, resumed=True, restarting=session)
-        self._deadlines.arm(_RESTARTED + name, self._wall() + shared._START_BOUND_S)
+        self._deadlines.arm(_RESTARTED + name, self._wall() + self._limits.attach_s)
         self._withdraw_restart_checkpoint(name)
 
     def _restart_unstarted(self: TaskActor, name: str) -> None:

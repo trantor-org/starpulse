@@ -35,7 +35,6 @@ from typing import Any, NamedTuple
 __all__ = [
     "CALL_BOUND_S",
     "HARNESS",
-    "SILENCE_S",
     "Waits",
     "WorkingStay",
     "held",
@@ -55,9 +54,6 @@ _HOUR_S = 3600.0
 #: one host over 7 days to 2026-12-15 (`starpulse_step_seconds{kind="tool"}`): 346,401 calls, p95 42 s, p99 224 s, and 99.5 %
 #: finished inside 300 s, the histogram's last bucket.
 CALL_BOUND_S = 300.0
-#: How long a working task's session may send no OTel record before the task actor nudges it, unless a wait holds the
-#: nudge off: twice `CALL_BOUND_S`, so a call at its bound still leaves the session as long again to be heard.
-SILENCE_S = 600.0
 
 
 class Waits(NamedTuple):

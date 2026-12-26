@@ -29,6 +29,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from starpulse.actor.model.limits import SessionLimits
 from starpulse.board.model.adapter_types import module_name
 from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.bridge.subscriptions import parse_rules
@@ -251,6 +252,8 @@ class Config:
     github: GitHub | None = None
     """The GitHub adapter the `pulls` child runs on the intake receiver, from the enabled `github` adapter row; none
     enabled: none runs."""
+    session: SessionLimits = field(default_factory=SessionLimits)
+    """The times and counts the task actor holds a session to (`[session]`)."""
     bridge: Bridge = field(default_factory=Bridge)
     """The NATS server `serve` supervises as its `nats` child (`[bridge]`), which it requires; a rehearsal starts its own on a scratch port and store."""
 
@@ -641,6 +644,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         account_room_alert=file.account_room_alert,
         board_fault_deploy=file.board_fault_deploy,
         project=project,
+        session=SessionLimits(**file.session.model_dump()),
         claude_code=_claude_code(rows.get("claude_code")),
         github=_github(rows.get("github")),
         producer_intakes=tuple(name for name in ("job", "deploy") if name in rows),

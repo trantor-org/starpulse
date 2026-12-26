@@ -92,7 +92,7 @@ class StartMixin:
         """No event says CPU or memory freed, so a start refused for either is tried again once the start bound passes."""
         if dimension in HEADROOM and not self._room_armed:
             self._room_armed = True
-            self._deadlines.arm(_ROOM, self._wall() + shared._START_BOUND_S)
+            self._deadlines.arm(_ROOM, self._wall() + self._limits.attach_s)
 
     def _unreserve(self: TaskActor, name: str) -> None:
         self._memory.keep(name, admitted=None)
@@ -450,4 +450,4 @@ class StartMixin:
         """Run `again` once the start bound has passed, unless a session starts first."""
         with self._lock:
             self._retries.owed[name] = again
-        self._deadlines.arm(_RETRY + name, self._wall() + shared._START_BOUND_S)
+        self._deadlines.arm(_RETRY + name, self._wall() + self._limits.attach_s)

@@ -23,6 +23,7 @@ from pydantic import (
     model_validator,
 )
 
+from starpulse.actor.model.limits import SessionLimits
 from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
 from starpulse.bridge.subjects import token
 from starpulse.bridge.subscriptions import parse_rules
@@ -413,6 +414,42 @@ class ReleaseFile(_Table):
         return self
 
 
+class SessionFile(_Table):
+    """The `[session]` table."""
+
+    model_config = ConfigDict(title="[session]")
+
+    silence_s: float = Field(
+        default=SessionLimits().silence_s,
+        gt=0,
+        description=(
+            "Seconds a working task's session may send no OTel record before the task actor nudges it, unless a known "
+            "wait holds the nudge off."
+        ),
+    )
+    attach_s: float = Field(
+        default=SessionLimits().attach_s,
+        gt=0,
+        description=(
+            "Seconds a launched or resumed session has to report its start; the task actor also waits this long before "
+            "it tries a start it could not send again."
+        ),
+    )
+    phase_s: float = Field(
+        default=SessionLimits().phase_s,
+        gt=0,
+        description=(
+            "Seconds a working task may stay in one phase with no phase-final event before it is parked in Needs "
+            "attention, whatever its holder does."
+        ),
+    )
+    phase_resumes: int = Field(
+        default=SessionLimits().phase_resumes,
+        ge=1,
+        description="How often a holder is resumed in one phase with no phase-final event before its task is parked.",
+    )
+
+
 class CiFile(_Table):
     """The `[ci]` table."""
 
@@ -687,6 +724,10 @@ class ConfigFile(_Table):
             "(the session-start service refused the board's request with 400, or answered 5xx): the task actor parks it in "
             "Waiting on `starpulse.<board>.deploy.<component>.applied`; unset, it asks the operator in Needs attention."
         ),
+    )
+    session: SessionFile = Field(
+        default_factory=SessionFile,
+        description="The times and counts the task actor holds a session to (see Task actor).",
     )
     bridge: BridgeFile = Field(
         default_factory=BridgeFile,
