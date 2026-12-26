@@ -1,5 +1,8 @@
+// @vitest-environment jsdom
+import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mountAsync } from "../../tests/mount";
 import { NewTaskAction, NewTaskForm, type NewTaskFormProps } from "./NewTask";
 import { EMPTY_DRAFT } from "./newTaskModel";
 
@@ -19,6 +22,44 @@ const draw = (over: Partial<NewTaskFormProps> = {}) =>
   );
 
 describe("the New task form", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("says it could not read the kinds, and Retry reads them again without leaving the dialog", async () => {
+    const answers = [
+      async () => new Response("", { status: 500 }),
+      async () => Promise.reject(new TypeError("offline")),
+      async () => Response.json({ items: [{ key: "weld", label: "Weld", retired: false }], version: 1 }),
+    ];
+    vi.stubGlobal("fetch", () => answers.shift()!());
+    const { host } = await mountAsync(
+      <NewTaskForm
+        draft={EMPTY_DRAFT}
+        busy={false}
+        refused={null}
+        lane="To Do"
+        milestones={[]}
+        change={() => {}}
+        cancel={() => {}}
+        submit={() => {}}
+      />,
+    );
+    const note = () => host.querySelector('select[aria-label="Kind"] ~ [role="alert"]');
+    const retry = async () => {
+      const button = note()!.querySelector("button")!;
+      button.focus();
+      await act(async () => button.click());
+    };
+    await vi.waitFor(() => expect(note()?.textContent).toBe("Could not read the kinds Retry"));
+
+    await retry();
+    await vi.waitFor(() => expect(note()).not.toBeNull());
+    await retry();
+
+    await vi.waitFor(() => expect(host.querySelector('option[value="weld"]')).not.toBeNull());
+    expect(note()).toBeNull();
+    expect(host.querySelector('[role="dialog"]')!.contains(document.activeElement)).toBe(true);
+  });
+
   it("is a dialog like the task view, with every field a new task takes, landing in the starting lane", () => {
     const html = draw();
 

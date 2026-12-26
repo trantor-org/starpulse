@@ -7,7 +7,7 @@ from pydantic import AwareDatetime, Field
 from starpulse.contracts.adapters import Move
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.machine import HeldNext
-from starpulse.contracts.classification import Kind, Size
+from starpulse.contracts.classification import Size
 from starpulse.contracts.operator_ask import OperatorAsk, StuckMark
 from starpulse.contracts.store_values import Proof
 from starpulse.contracts.task_events import StartCriteria
@@ -193,7 +193,7 @@ class RawTask(_Api):
         default=None,
         description="A Board task's tier (regression, bug, standard or decide), derived from its type and kind unless it stores the regression override; absent on a row an adapter does not tier.",
     )
-    kind: Kind | None = Field(default=None, description="The kind of work a Board task is; absent until set.")
+    kind: str | None = Field(default=None, description="The kind of work a Board task is; absent until set.")
     size: Size | None = Field(default=None, description="A Board task's size in points; absent until set.")
     start_criteria: StartCriteria | None = Field(
         default=None,

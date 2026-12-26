@@ -180,6 +180,8 @@ class SessionRowsMixin:
             if agent is None or agent["state"] not in (roles.working, roles.attention, roles.review):
                 return
             holder = self._holder(name)
+            if holder == session:  # its row is live before any pin: only the record says it was pinned
+                holder = self._feed.recorded_assignee(name)
             if holder == session or self._session_gone(session) or holder and self._port.alive(name) is not False:
                 return
             if holds(holder, session, self._feed.continuation(name)):

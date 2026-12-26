@@ -40,6 +40,13 @@ class TaskLists:
             del item["id"]
         return items, version
 
+    def keys(self, field: str) -> list[str]:
+        """The keys the list of the task field `field` (`kind` or `type`) takes, in its order: none it dropped."""
+        table = task_kinds if field == "kind" else task_types
+        query = select(table.c.key).where(~table.c.retired).order_by(table.c.position, table.c.key)
+        with self._engine.connect() as db:
+            return list(db.execute(query).scalars())
+
     def put_kinds(self, items: Sequence[dict[str, Any]]) -> None:
         """Make `items` the kind list; `NameInUse` when an open task names a kind it drops."""
         from starpulse.event_log.writer.writes import PutTaskKinds  # noqa: PLC0415 -- loading a board loads no pydantic

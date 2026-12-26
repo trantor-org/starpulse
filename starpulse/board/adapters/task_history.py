@@ -31,7 +31,7 @@ from starpulse.board.model.writes import (
     wait_refusal,
 )
 from starpulse.contracts import routing
-from starpulse.contracts.classification import ALLOWED, settled
+from starpulse.contracts.classification import SHAPE, settled
 from starpulse.contracts.writer import writer
 from starpulse.event_log import held as held_reads
 from starpulse.event_log.pinned import writing
@@ -68,7 +68,7 @@ _OWN = {
     "startCriteria": "start_criteria",
     "ask": "ask",
     "stuck": "stuck",
-    **{field: field for field in ALLOWED},
+    **{field: field for field in SHAPE},
 }
 #: The creation answers a task's History holds as fields.
 ANSWERS = ("adrNeeded", "duplicateSearch", "duplicateResolution")
@@ -149,8 +149,8 @@ def _column(record: Record, key: str) -> Any:
     if key in ("ask", "stuck"):
         return dict(value) if value else None
     if key in ("type", "priority"):
-        return settled(key, value)  # a type or priority outside its enum is written as the member it reads as
-    return value if key in ALLOWED else value or ""
+        return settled(key, value)  # a blank type and an unknown priority are written as what they read as
+    return value if key in SHAPE else value or ""
 
 
 def _request_events() -> list[Event]:

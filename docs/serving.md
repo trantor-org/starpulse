@@ -660,7 +660,8 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # machine = "board.yaml"     # a machine file for the Board: its transitions and `writers` decide which moves are offered, and to whom; every other file in `.starpulse/machines/` is drawn as a flow. Every lane must be one of its states; a state that is not a lane must be `initial` or `final`, is drawn, and is never offered as a move (a creation or archive state), else `serve` refuses to start
 # transcripts = "~/.claude/projects"  # where Claude Code writes each session's transcript; the harness telemetry reads a session's last turn there, and a terminal halt (a synthetic error reply opening `Autocompact is thrashing`) ends the session with a `SESSION_ENDED` event; only the transcript's last 64 KiB is read
 # Default profiles: the model and effort a task of a kind and size draws on entering a lane (see Entry effects). Each kind is a table
-# of size to a `{ model, effort }` cell, checked at load: the kind and size must be ones the board allows, and the model and effort in their sets.
+# of size to a `{ model, effort }` cell: the size, model and effort are checked at load and must be in their sets. A kind here or under
+# time_budgets that the kind list (GET /api/v1/taskKinds) lacks refuses the board's start, naming it.
 # [board.default_profiles.execute]
 # 2 = { model = "standard", effort = "medium" }
 # Time budgets: the minutes a task of a kind and size is meant to take in the working lane. The Kanban card's time there

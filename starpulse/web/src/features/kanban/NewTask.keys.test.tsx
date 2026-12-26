@@ -2,7 +2,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { stubWrites } from "../../tests/taskViewFixtures";
 import { NewTaskAction } from "./NewTask";
 
 describe("the New task form's keys", () => {
@@ -16,14 +15,20 @@ describe("the New task form's keys", () => {
   const dialog = () => host.querySelector('[role="dialog"]');
   const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent!.startsWith(text))!;
 
-  it("closes on Escape after a refused create that had dropped the focus out of the form", async () => {
-    stubWrites(
-      vi.fn<typeof fetch>(
-        async () => new Response(JSON.stringify({ error: "the board is read-only" }), { status: 409 }),
-      ),
+  it("offers the owner's listed kinds, and closes on Escape after a refused create that had dropped the focus out of the form", async () => {
+    const kinds = [
+      { key: "weld", label: "Weld", retired: false },
+      { key: "paint", label: "Paint", retired: true },
+    ];
+    vi.stubGlobal("fetch", async (url: string) =>
+      url === "/api/v1/taskKinds"
+        ? Response.json({ items: kinds, version: 2 })
+        : new Response(JSON.stringify({ error: "the board is read-only" }), { status: 409 }),
     );
     act(() => root.render(<NewTaskAction lane="To Do" milestones={[]} created={() => {}} />));
     act(() => button("+ New task").click());
+    const offered = () => [...host.querySelectorAll('select[aria-label="Kind"] option')].map((o) => o.textContent);
+    await vi.waitFor(() => expect(offered()).toEqual(["—", "Weld"]));
     const type = (label: string, value: string) => {
       const input = host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
       act(() => {
@@ -34,7 +39,7 @@ describe("the New task form's keys", () => {
     type("Title", "Write the docs");
     type("Acceptance criterion #1", "Names every lane");
     for (const [label, value] of [
-      ["Kind", "execute"],
+      ["Kind", "weld"],
       ["Size", "2"],
     ]) {
       const select = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;

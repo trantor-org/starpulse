@@ -16,10 +16,35 @@ from sqlalchemy.engine import make_url
 from starpulse.board.model.bindings import Policy, policy_of
 from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.store.policy_registry import PolicyRegistry, kept
+from starpulse.event_log.store.task_lists import TaskLists
 
-__all__ = ["current", "held"]
+__all__ = ["current", "held", "listed_kinds"]
 
 logger = logging.getLogger(__name__)
+
+
+def listed_kinds(url: str) -> list[str]:
+    """The keys of the owner's kind list in the store at `url`; none while the store or its table does not exist yet.
+    It only reads: a store that is not there is not created."""
+    if _absent(url):
+        return []
+    engine = store_engine(url)
+    try:
+        with engine.connect() as db:
+            if not inspect(db).has_table("task_kinds"):
+                return []
+        return TaskLists(engine).keys("kind")
+    finally:
+        engine.dispose()
+
+
+def _absent(url: str) -> bool:
+    target = make_url(url)
+    return (
+        target.get_backend_name() == "sqlite"
+        and target.database not in (None, ":memory:")
+        and not Path(target.database).exists()
+    )
 
 
 def held(url: str) -> Policy | None:
@@ -28,12 +53,7 @@ def held(url: str) -> Policy | None:
 
     A SQLite file that does not exist is not created; any other database error propagates, so a board never starts unguarded
     on a fault."""
-    target = make_url(url)
-    if (
-        target.get_backend_name() == "sqlite"
-        and target.database not in (None, ":memory:")
-        and not Path(target.database).exists()
-    ):
+    if _absent(url):
         return None
     engine = store_engine(url)
     try:

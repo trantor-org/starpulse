@@ -26,7 +26,7 @@ from starpulse.board.model.acceptance import ADD_CRITERION, appended, evidence_o
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.writes import OPERATOR
 from starpulse.contracts import routing
-from starpulse.contracts.classification import ALLOWED, RETIRED_TYPES, settled
+from starpulse.contracts.classification import ALLOWED, SHAPE, settled
 from starpulse.contracts.doc_links import upcast
 from starpulse.contracts.stamps import Stamp
 from starpulse.contracts.tiers import OVERRIDE, derived_tier
@@ -201,7 +201,7 @@ def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
         "impact": str(frontmatter.get("impact") or ""),
         "urgency": str(frontmatter.get("urgency") or ""),
         "tier": derived_tier(frontmatter.get("tier"), str(frontmatter.get("type") or ""), frontmatter.get("kind")),
-        **{field: frontmatter.get(field) for field in ALLOWED},
+        **{field: frontmatter.get(field) for field in SHAPE},
         **assigned,
         "labels": list(_strings(frontmatter.get("labels"))),
         "milestone": str(frontmatter.get("milestone") or ""),
@@ -446,10 +446,10 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
         frontmatter[key] = text
         if not text:
             del frontmatter[key]
-    elif field in ALLOWED:
+    elif field in SHAPE:
         if value in (None, ""):
             frontmatter.pop(field, None)
-        elif value in ALLOWED[field]:
+        elif field not in ALLOWED or value in ALLOWED[field]:  # the board's rules hold a kind to the owner's list
             frontmatter[field] = value
         else:
             raise ValueError(f"{field} must be one of {', '.join(map(str, ALLOWED[field]))}, not {value!r}")
@@ -529,15 +529,12 @@ def _column_values(changes: Mapping[str, Any], spelled: Mapping[str, str]) -> di
             _set_front(front, field, value, spelled)
             text = front.get(_SCALARS[field], "")
             if field in ("type", "priority"):
-                value = settled(field, text)
-                named = text.strip().lower()
-                unknown = field == "type" and named and value != named and named not in RETIRED_TYPES
-                values[field] = text if unknown else value  # an unknown type stays, for the board's rules to refuse
+                values[field] = settled(field, text)
             elif field in routing.ROUTED:
                 values[field] = routing.held({field: text})[routing.ROUTED[field]]
             else:
                 values[field] = text
-        elif field in ALLOWED or field == "frozen":
+        elif field in SHAPE or field == "frozen":
             _set_front(front, field, value, spelled)
             values[field] = front.get(field)
         elif field in _LISTS:
@@ -640,7 +637,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "impact": row["impact"] or "",
         "urgency": row["urgency"] or "",
         "tier": derived_tier(row["tier"], row["type"], row.get("kind")),
-        **{field: row.get(field) for field in ALLOWED},
+        **{field: row.get(field) for field in SHAPE},
         "labels": list(row["labels"]),
         "milestone": row["milestone"],
         "source": row["source"] or "",
@@ -668,8 +665,8 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "ask": row["ask"],
         "stuck": row["stuck"],
         "comments": comments,
-        "assignee": row["assignee"],
-        "session": row["assignee"] or _session(row["notes"], comments),
+        "assignee": row["holder"],
+        "session": row["holder"] or _session(row["notes"], comments),
         "createdBy": row["created_by"] or "",
         "aliases": list(row["aliases"]),
         "uuid": row["uuid"],
@@ -706,7 +703,7 @@ def _front_of(record: Mapping[str, Any]) -> dict:
     if record.get("uuid"):
         frontmatter["uuid"] = record["uuid"]
     spelled = _Spelled.verbatim(record["status"])
-    for field in (*_SCALARS, *ALLOWED, "status", *_MARKS, "frozen", "startCriteria", "ask", "stuck", *_LISTS):
+    for field in (*_SCALARS, *SHAPE, "status", *_MARKS, "frozen", "startCriteria", "ask", "stuck", *_LISTS):
         if record.get(field) and (
             field != "tier" or record[field] == OVERRIDE
         ):  # any other tier is derived, not stored

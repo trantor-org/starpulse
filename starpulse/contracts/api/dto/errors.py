@@ -879,6 +879,17 @@ class BindingUnknownKind(Unprocessable):
         return f"binding {self.binding}: the kind list has no {self.kind}"
 
 
+class BindingUnknownType(Unprocessable):
+    """A policy binding naming a type the owner's list lacks."""
+
+    code: Literal["binding_unknown_type"] = "binding_unknown_type"
+    binding: str
+    type: str
+
+    def _message(self) -> str:
+        return f"binding {self.binding}: the type list has no {self.type}"
+
+
 class UndeclaredPhase(Unprocessable):
     """A kind's path naming a phase no phase machine declares."""
 
@@ -1517,6 +1528,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         ProofRefused,
         BindingUnknownState,
         BindingUnknownKind,
+        BindingUnknownType,
         UndeclaredPhase,
         BindingNeedsCondition,
         BindingNeedsTask,

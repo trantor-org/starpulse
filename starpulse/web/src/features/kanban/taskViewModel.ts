@@ -461,11 +461,10 @@ export const TIERS: [string, string][] = [
   ["regression", "regression"],
 ];
 
-/** The values the Details selects offer for the kind and size fields (doc-3051 D4). */
-export const FIELD_VALUES: { [F in "kind" | "size" | "model" | "effort"]: NonNullable<TaskRecord[F]>[] } = {
+/** The values the Details selects offer for the size, model and effort fields (doc-3051 D4); the kind's are the owner's list. */
+export const FIELD_VALUES: { [F in "size" | "model" | "effort"]: NonNullable<TaskRecord[F]>[] } = {
   model: ["standard", "deep"],
   effort: ["low", "medium", "high", "xhigh", "max"],
-  kind: ["mechanical", "execute", "diagnose", "decide", "spike", "one-off", "docs", "retro"],
   size: [1, 2, 3, 5, 8],
 };
 /** The label that asks for a Review task's merge once its pull request is ready. */

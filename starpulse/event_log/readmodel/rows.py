@@ -17,7 +17,13 @@ from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import criterion_rows, task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
-from starpulse.event_log.readmodel.queries import dependency_keys, dependency_marks, dependency_needs, start_criteria
+from starpulse.event_log.readmodel.queries import (
+    dependency_keys,
+    dependency_marks,
+    dependency_needs,
+    holder_sql,
+    start_criteria,
+)
 from starpulse.event_log.readmodel.tables import PLAIN_KIND, comments, criteria, task_waits, tasks
 from starpulse.event_log.readmodel.upsert import upsert_changed
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
@@ -40,6 +46,7 @@ _RAISE = (
     "ON CONFLICT (prefix) DO UPDATE SET last_number = max(last_number, excluded.last_number)"
 )
 _ID = f'"{tasks.name}"."id"'
+_TABLE = f'"{tasks.name}"'
 _CRITERIA_COLUMN = f'"{tasks.name}"."start_criteria"'
 _CREATION = select(tasks.c.created_on, tasks.c.created_by).where(tasks.c.id == bindparam("task"))
 #: The Start Criteria kinds that are waits, each entry of one stored in `task_waits` and not in `tasks.start_criteria`.
@@ -67,7 +74,9 @@ _COLUMNS = (
         f' coalesce((SELECT "label" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."{column}_id"), \'\') AS "{column}"'
         for column in ("state", "previous")
     )
-    + f', {ARCHIVED_SQL} AS "archived"'
+    + f', {ARCHIVED_SQL} AS "archived", '
+    # beside `assignee`, the stored holder text a write compares against: every read of the holder takes this one
+    + f'{holder_sql(_TABLE)} AS "holder"'
 )
 
 
@@ -133,6 +142,8 @@ _BY_ALIAS = (
 )
 _MILESTONES = select(milestones.c.key, milestones.c.id).where(milestones.c.key.in_(bindparam("keys", expanding=True)))
 _HEAD = f'SELECT "id", "version" FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
+#: `_HEAD`'s version beside the holder, which a session row's write changes without moving the version.
+_STANDS = f'SELECT "version", {holder_sql(_TABLE)} AS "holder" FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
 _SWAP = f'UPDATE "{tasks.name}" SET "version" = :version WHERE "id" = :uuid AND "version" = :expected'
 #: Where a task stands: what a write's reopen check reads, without its criteria, comments or other columns.
 _PLACE = (
@@ -183,6 +194,12 @@ def load(db: Connection, task_id: str) -> Row | None:
 def head(db: Connection, task_id: str) -> tuple[str, int] | None:
     """The UUID and version of the row `task_id` names, as its key or its UUID, or None when no row is stored."""
     found = db.exec_driver_sql(_HEAD, {"id": task_id}).first()
+    return None if found is None else (found[0], found[1])
+
+
+def stands(db: Connection, task_id: str) -> tuple[int, str] | None:
+    """The version and holder of the row `task_id` names, or None when no row is stored."""
+    found = db.exec_driver_sql(_STANDS, {"id": task_id}).first()
     return None if found is None else (found[0], found[1])
 
 
@@ -344,6 +361,7 @@ def save_all(
                 "state_key",
                 "previous_key",
                 "archived",
+                "holder",
             )
         }
         | {"seq": seq, "uuid": uuid, "milestone_id": named.get(row["milestone"])}

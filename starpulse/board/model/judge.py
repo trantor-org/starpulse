@@ -73,6 +73,9 @@ class _Reads:
     def holders(self, name: str, value: str) -> list[str]:
         return list(self._judge.holders(name, value))
 
+    def listed(self, field: str) -> list[str]:
+        return self._judge.listed(field)
+
     def dependencies_of(self, ids: list[str]) -> dict[str, list[str]]:
         return {task: list(held) for task, held in self._judge.dependencies_of(ids).items()}
 
@@ -99,8 +102,8 @@ class Judge:
     pull_of: Callable[[str, int], Mapping[str, Any] | None] = lambda _repo, _number: None
     #: Every step a machine recorded for a task, none when it recorded none.
     trail_of: Callable[[str, str], Sequence[Mapping[str, Any]]] = lambda _machine, _task: ()
-    #: The names a task's `type` may take; empty accepts any.
-    types: tuple[str, ...] = ()
+    #: The keys of the owner's list a task's `kind` or `type` takes; none accepts any.
+    listed: Callable[[str], list[str]] = lambda _field: []
     #: The Waiting, attention, Done and final lane ids and the Ready status.
     waiting: str | None = None
     attention: str | None = None
@@ -129,7 +132,6 @@ class Judge:
             "done": self.done,
             "final_lane": self.final_lane,
             "attention": self.attention,
-            "types": [] if audit else list(self.types),
             "waiting": self.waiting,
             "ready": self.ready,
             "entry": [effect._asdict() for effect in self.effects],

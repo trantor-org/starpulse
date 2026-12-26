@@ -12,8 +12,6 @@ from typing import Literal, get_args
 from starpulse.contracts.routing import LEVELS
 from starpulse.contracts.tiers import OVERRIDE
 
-Kind = Literal["mechanical", "execute", "diagnose", "decide", "spike", "one-off", "docs", "retro"]
-TaskType = Literal["spike", "story", "bug", "chore", "incident", "check", "retro"]
 Priority = Literal["urgent", "high", "medium", "low"]
 Size = Literal[1, 2, 3, 5, 8]
 #: The phases a task's In Progress time is timed in.
@@ -23,50 +21,44 @@ Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 #: The fields a label named by its prefix before they were fields; `model` and `effort` never were labels.
 LABELLED = ("kind", "size")
-#: Each field's allowed values, in the order a refusal names them.
+#: Each closed field's allowed values, in the order a refusal names them.
 ALLOWED: dict[str, tuple[str | int, ...]] = {
-    "kind": get_args(Kind),
     "size": get_args(Size),
     "model": get_args(Model),
     "effort": get_args(Effort),
 }
+#: The fields that shape a task: its kind, which the owner lists, and each of `ALLOWED`.
+SHAPE = ("kind", *ALLOWED)
 
 #: The columns a task's row holds to a closed set that is no label prefix, each by its allowed values: `impact` and `urgency`
 #: are the routing levels, `tier` the one override a task stores.
 CHECKED: dict[str, tuple[str, ...]] = {
-    "type": get_args(TaskType),
     "priority": get_args(Priority),
     "impact": LEVELS,
     "urgency": LEVELS,
     "tier": (OVERRIDE,),
 }
-#: Each type a task once took that the enum retired, with the one it reads as now; any other value outside the enum reads as `chore`.
-RETIRED_TYPES = {
-    **dict.fromkeys(("feature", "enhancement"), "story"),
-    **dict.fromkeys(("task", "docs", "refactor", "perf", "execute"), "chore"),
-    "fix": "bug",
-    "validation": "check",
-}
 
 
 def settled(field: str, value: object) -> str | None:
-    """`value` as a `CHECKED` field holds it: its allowed spelling, a retired type as its replacement, else a type `chore`
-    and any other field none (a task that names no priority, or a level or tier the board lacks, has none)."""
-    named = str(value or "").strip().lower()
-    if named in CHECKED[field]:
-        return named
-    return RETIRED_TYPES.get(named, "chore") if field == "type" else None
+    """`value` as a `type` or `CHECKED` field holds it: a type as written, `chore` when the task names none, and any other
+    field its allowed spelling or none (a task that names no priority, or a level or tier the board lacks, has none)."""
+    named = str(value or "").strip()
+    if field == "type":
+        return named or "chore"
+    return named.lower() if named.lower() in CHECKED[field] else None
 
 
 def from_labels(labels: list[str]) -> dict[str, str | int]:
-    """The fields `labels` name, each only when one label names an allowed value of it."""
+    """The fields `labels` name, each only when one label names a value of it: any kind, or an allowed size."""
     fields: dict[str, str | int] = {}
     for field in LABELLED:
-        allowed = ALLOWED[field]
         prefix = f"{field}-"
-        named = {parsed(label.removeprefix(prefix)) for label in labels if label.startswith(prefix)} & set(allowed)
+        named = {parsed(label.removeprefix(prefix)) for label in labels if label.startswith(prefix)} - {""}
+        if field in ALLOWED:
+            named &= set(ALLOWED[field])
         if len(named) == 1:
-            fields[field] = named.pop()
+            fields[field] = named.pop() if field in ALLOWED else str(named.pop())
     return fields
 
 

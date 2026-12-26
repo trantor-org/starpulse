@@ -9,7 +9,7 @@ from pydantic import AfterValidator, Field, JsonValue, StrictBool, StringConstra
 from starpulse.contracts.adapters import ADAPTER_MODELS
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.api.dto.requests import NewCriterion
-from starpulse.contracts.classification import Kind, Size, TaskType
+from starpulse.contracts.classification import Size
 from starpulse.contracts.task_events import StartCriteria
 
 Text = Annotated[str, Field(min_length=1)]
@@ -208,8 +208,8 @@ class CreateTaskAction(_Request):
 
     kind: Literal["create_task"]
     title: Text
-    type: TaskType | None = None
-    task_kind: Kind
+    type: str | None = None
+    task_kind: str
     size: Size
     labels: list[Text] = Field(default_factory=list)
     description: str = ""

@@ -28,7 +28,7 @@ from starpulse.pulls.model.actor_faults import ACTOR_MACHINES
 from starpulse.pulls.model.actor_faults import DOCUMENT as ACTOR_DOCUMENT
 from starpulse.pulls.model.ci import CiError, attach, attach_document
 from starpulse.runtime import row_follow
-from starpulse.runtime.config import Config, ConfigError, discover, load, runs_adapter
+from starpulse.runtime.config import Config, ConfigError, discover, load, refuse_unlisted_kinds, runs_adapter
 from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
 
 if TYPE_CHECKING:
@@ -121,7 +121,9 @@ def declared(
     """The board the config's `[board]` adapter builds, the machines it and the harness adapters draw, the config's
     domains and the stored policy: all a reader of the declarations, with no feed, needs. Raises ValueError as
     `assemble` does."""
-    rows = policy_store.held(database_url(config.database_url, base))
+    url = database_url(config.database_url, base)
+    refuse_unlisted_kinds(config.board, policy_store.listed_kinds(url))
+    rows = policy_store.held(url)
     board = native.NativeBoard({**config.board, "policy_rows": rows}, base)
     domains = domains_of(config)
     qualify = qualifier(domains)

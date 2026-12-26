@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import Any
 
 from starpulse.contracts import routing
-from starpulse.contracts.classification import ALLOWED, CHECKED, settled, split_profile
+from starpulse.contracts.classification import CHECKED, SHAPE, settled, split_profile
 from starpulse.contracts.stamps import utc
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.store.event_store import UUID
@@ -22,7 +22,7 @@ TEXT_FIELDS = ("title", "type", "state", "milestone", "description", "plan", "no
 LIST_FIELDS = ("labels", "dependencies", "references", "documentation", "modified_files")
 #: The fields held as the value they name, or None while unset: the classification and the routing data, `frozen` among
 #: them (`starpulse.contracts.classification`, `starpulse.contracts.routing`).
-VALUE_FIELDS = (*ALLOWED, "priority", *routing.FIELDS)
+VALUE_FIELDS = (*SHAPE, "priority", *routing.FIELDS)
 OWN_FIELDS = TEXT_FIELDS + LIST_FIELDS
 #: The identity and actor fields, each by the record key it is read under.
 IDENTITY_KEYS = {
@@ -105,7 +105,7 @@ def _set(row: Row, values: dict[str, Any]) -> None:
             raise UnheldField(f"{row['id']}: {name!r} is not a Task field")
         if name == "archived":  # an older import named the flag; the archive time stands for it
             row["archived_on"] = (row["archived_on"] or row["updated_on"]) if value else None
-        elif name in CHECKED:
+        elif name == "type" or name in CHECKED:
             row[name] = settled(name, value)
         elif name in OWN_FIELDS:
             row[name] = list(value) if name in LIST_FIELDS else str(value)

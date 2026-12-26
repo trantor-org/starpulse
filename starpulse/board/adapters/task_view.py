@@ -107,8 +107,8 @@ class TaskView:
             return None
         with self._lock:
             held = self._rows.get(key)
-        with connected(engine) as db:  # the row's version, and the row itself only when another write moved it
-            if held is not None and (found := rows.head(db, key)) is not None and found[1] == held["version"]:
+        with connected(engine) as db:  # the row's version and holder, and the row itself only when a write moved it
+            if held is not None and rows.stands(db, key) == (held["version"], held["holder"]):
                 return held
             stored = rows.load_at(db, key)[0]
         return None if stored is None else self._remembered(key, stored)

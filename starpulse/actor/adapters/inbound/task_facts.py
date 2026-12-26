@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound.task_actor_shared import _STARTED, note_unsettled
 from starpulse.actor.model.derivation import SessionEvent, StartFailure
 from starpulse.board.model.writes import HELD, LaneRequest
+from starpulse.event_log import session_tasks
 from starpulse.machine_engine.adapters.machine_files import DEFAULT_SLE
 from starpulse.pulls.adapters.outbound.pull_requests import landed
 from starpulse.sessions.checkpoint import refusal_of
@@ -140,6 +141,17 @@ class ActorFacts:
 
     def holder(self, name: str) -> str:
         return self._actor._holder(name)
+
+    def recorded(self, name: str) -> str:
+        return self._actor._feed.recorded_assignee(name)
+
+    def refused(self, name: str, session: str) -> None:
+        """End the row a refused dispatch of `session` made live, once, unless the record names its conversation."""
+        feed = self._actor._feed
+        if self._actor._newly(name, "refused", session) and not holds(
+            self.recorded(name), session, feed.continuation(name)
+        ):
+            session_tasks.released(feed.engine, name, session)
 
     def restarting(self, agent: dict[str, Any]) -> bool:
         """Whether a client is restarting the task's holder, whose loss is then dropped. A kept checkpoint with no stop

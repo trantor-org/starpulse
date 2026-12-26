@@ -158,6 +158,7 @@ class ReadMethods:
             row["archived_on"] is not None and not (settled_done and self._roles.has("done", row["state_key"]))
         ):
             return None
+        row = {**row, "assignee": row["holder"]}
         ready = bool(self._read_model.ready(row["state_key"], task_id))
         moves = self._read_model_moves(row)
         task = summary_agent(row, ready, moves if lean else self._guarded(task_id, moves), self._default_profiles)
@@ -222,6 +223,11 @@ class ReadMethods:
         task = None if row is None else self._read_model_agent(key, lean, row, settled_done=True)
         return task if task is None or lean else self._active(task)
 
+    def recorded_assignee(self, task_id: str) -> str:
+        """The Assignee the task actor last wrote on the task, empty with none: what its next write compares against."""
+        _, row = self._found(task_id)
+        return "" if row is None else row["assignee"]
+
     def held_fields(self, task_id: str) -> dict | None:
         """The `state`, `assignee`, `dependencies` and `archived` of the task's row, None where the Board holds none, read
         from its stub: a walk over other tasks reads no criteria or comments of theirs."""
@@ -230,7 +236,7 @@ class ReadMethods:
             return None
         return {
             "state": row["state_key"],
-            "assignee": row["assignee"],
+            "assignee": row["holder"],
             "dependencies": list(row["dependencies"]),
             "archived": row["archived_on"] is not None,
         }
@@ -324,10 +330,10 @@ class ReadMethods:
             row is None
             or row["archived_on"] is not None
             or not self._roles.has("working", row["state_key"])
-            or not row["assignee"]
+            or not row["holder"]
         ):
             return
-        activity = self._activity(row["assignee"], self.continuation(str(row["id"])))
+        activity = self._activity(row["holder"], self.continuation(str(row["id"])))
         if self._turned.get(str(row["id"])) == activity.get("state"):
             return
         if (task := self.task(task_id)) is not None:

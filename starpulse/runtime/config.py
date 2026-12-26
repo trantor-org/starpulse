@@ -433,14 +433,12 @@ _RETIRED_POLICY = {"guards": "[[board.guards]]", "rules": "[[board.rules]]"}
 
 
 def _cells(board: dict[str, Any], table: str, holds: str) -> Iterator[tuple[str, object]]:
-    """Each `(kind.size, value)` of the `[board]` table `table`, refusing a kind or size no task takes and a non-table."""
-    kinds, sizes = (set(map(str, ALLOWED[field])) for field in ("kind", "size"))
+    """Each `(kind.size, value)` of the `[board]` table `table`, refusing a size no task takes and a non-table."""
+    sizes = set(map(str, ALLOWED["size"]))
     by_kind = board.get(table, {})
     if not isinstance(by_kind, dict):
         raise ConfigError(f"board: {table} must be a table of kind to sizes")
     for kind, cells in by_kind.items():
-        if kind not in kinds:
-            raise ConfigError(f"board: {table} names kind {kind!r}: use one of {', '.join(sorted(kinds))}")
         if not isinstance(cells, dict):
             raise ConfigError(f"board: {table}.{kind} must be a table of size to {holds}")
         for size, value in cells.items():
@@ -449,15 +447,23 @@ def _cells(board: dict[str, Any], table: str, holds: str) -> Iterator[tuple[str,
             yield f"{kind}.{size}", value
 
 
+def refuse_unlisted_kinds(board: Mapping[str, Any], kinds: Sequence[str]) -> None:
+    """Refuse a `[board]` table of per-kind rows naming a kind `kinds` lacks; with no list to hold them to, none."""
+    for table in ("default_profiles", "time_budgets"):
+        if kinds and (unlisted := next((kind for kind in board.get(table, {}) if kind not in kinds), None)):
+            listed = ", ".join(kinds)
+            raise ConfigError(f"board: {table} names kind {unlisted!r}, which the kind list lacks: use one of {listed}")
+
+
 def _time_budgets(board: dict[str, Any]) -> None:
-    """Refuse a `[board.time_budgets]` cell whose kind or size no task takes, or that is not a positive number of minutes."""
+    """Refuse a `[board.time_budgets]` cell whose size no task takes, or that is not a positive number of minutes."""
     for cell, minutes in _cells(board, "time_budgets", "minutes"):
         if isinstance(minutes, bool) or not isinstance(minutes, int | float) or not 0 < minutes < math.inf:
             raise ConfigError(f"board: time_budgets.{cell} is {minutes!r}: use a positive number of minutes")
 
 
 def _default_profiles(board: dict[str, Any], harnesses: Harnesses | None) -> None:
-    """Refuse a `[board.default_profiles]` cell whose kind or size no task takes, whose model or effort is outside its set,
+    """Refuse a `[board.default_profiles]` cell whose size no task takes, whose model or effort is outside its set,
     or which no harness offers."""
     offered = harnesses.offered() if harnesses else None
     for where, cell in _cells(board, "default_profiles", "cell"):

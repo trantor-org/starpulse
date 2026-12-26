@@ -33,6 +33,8 @@ pub trait Board {
     fn linked(&self, uuid: &str) -> Vec<(String, String, i64)>;
     fn pull_of(&self, repo: &str, number: i64) -> Option<Value>;
     fn trail_of(&self, machine: &str, task: &str) -> Vec<Value>;
+    /// The keys of the owner's list the task field `field` (`kind` or `type`) takes, none where no list is applied.
+    fn listed(&self, field: &str) -> Vec<String>;
 }
 
 /// Whether the record satisfies it, or why that could not be judged.
@@ -67,23 +69,8 @@ const KINDS: [&str; 24] = [
     "pulls_changed",
 ];
 const WAITS: [&str; 2] = ["event", "milestone"];
-/// The fields a label names by its prefix, each with its allowed values.
-const LABELLED: [(&str, &[&str]); 2] = [
-    (
-        "kind",
-        &[
-            "mechanical",
-            "execute",
-            "diagnose",
-            "decide",
-            "spike",
-            "one-off",
-            "docs",
-            "retro",
-        ],
-    ),
-    ("size", &["1", "2", "3", "5", "8"]),
-];
+/// The sizes a `size-` label names; a `kind-` label names any kind, the owner's list being the board's.
+const SIZES: [&str; 5] = ["1", "2", "3", "5", "8"];
 const RENDER_APPROVAL: &str = "operator approved the render:";
 
 pub(crate) fn primitive(spec: &Value, place: &str) -> Result<Primitive, String> {
@@ -820,15 +807,13 @@ fn no_added_dependency(spec: &Spec) -> Result<Primitive, String> {
         );
     };
     // a label that names a field, as `kind-decide` does, is held by that field
-    let (name, value) = LABELLED
-        .iter()
-        .find_map(|(field, allowed)| {
-            let value = label.strip_prefix(field)?.strip_prefix('-')?;
-            allowed
-                .contains(&value)
-                .then(|| ((*field).to_owned(), value.to_owned()))
-        })
-        .unwrap_or_else(|| ("labels".to_owned(), label.clone()));
+    let (name, value) = label
+        .split_once('-')
+        .filter(|(field, value)| *field == "kind" || (*field == "size" && SIZES.contains(value)))
+        .map_or_else(
+            || ("labels".to_owned(), label.clone()),
+            |(field, value)| (field.to_owned(), value.to_owned()),
+        );
     Ok(Box::new(move |record, board| {
         let added = added(record, &nodes(&record.values("dependencies")));
         Ok(added.is_empty()

@@ -14,7 +14,7 @@ from contextlib import AbstractContextManager
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol, get_args
+from typing import TYPE_CHECKING, Any, Protocol
 
 import yaml
 from sqlalchemy import select
@@ -67,9 +67,9 @@ from starpulse.board.model.writes import (
     TASK_ACTOR,
     Written,
 )
-from starpulse.contracts.classification import TaskType
 from starpulse.contracts.filters import Term
 from starpulse.contracts.task_keys import TaskKeys, native_keys
+from starpulse.event_log.store.task_lists import TaskLists
 from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, StateRoles
 lazy from starpulse.board.adapters import (
@@ -108,7 +108,7 @@ _SETTINGS = {
     "claim_ttl",  # retired: a config that still sets it loads, the setting does nothing
     "verifying",  # retired: a config that still sets it loads, the setting does nothing
     "task_file_name",  # retired: a config that still sets it loads, the setting does nothing
-    "types",  # retired: a task's type is the `TaskType` enum, the setting does nothing
+    "types",  # retired: a task's type is a key of the owner's type list, the setting does nothing
     "default_profiles",
     "time_budgets",
     "alert_rules",  # read by the park, not the board: `[board] alert_rules`
@@ -175,6 +175,16 @@ def _settled_conflict(reads: PullReads | None, repo: str, number: int) -> str | 
     except OSError:
         return None
     return found.conflict if found.state == "open" and found.conflict != "unknown" else None
+
+
+def _listed(store: _Store) -> Callable[[str], list[str]]:
+    """A lookup of the keys of the owner's `kind` or `type` list; a board that has not started has no store, and lists
+    none."""
+
+    def read(field: str) -> list[str]:
+        return [] if store.engine is None else TaskLists(store.engine).keys(field)
+
+    return read
 
 
 def _pull_of(store: _Store) -> Callable[[str, int], dict[str, Any] | None]:
@@ -344,7 +354,7 @@ class NativeBoard:
             pull_of=_pull_of(store),
             trail_of=_trail_of(store),
             linked=_linked(store),
-            types=get_args(TaskType),
+            listed=_listed(store),
             effects=cells.load(settings["entry"]) if "entry" in settings else (),
             warn_actors=_warn_actors(settings),
             dependencies_of=view.dependencies_of,

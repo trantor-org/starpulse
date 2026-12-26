@@ -162,8 +162,8 @@ fn uuid_of<S: Store>(store: &S, key: &str) -> Result<String, S::Error> {
 
 /// Bind the session to its task unless it is bound already; a dispatch is also the session's newest, which a session
 /// bound to the same task takes in place of its last. A session keeps the first reason given. A task has one live
-/// session: a dispatch moves it, ending the others unless one is newer, and a binding with no dispatch is live only when
-/// no other is. A binding `under` an issued id only lists the session on that row, and a later binding of a listed id is
+/// session: a rebind, or a dispatch that replaces its session, moves it unless it is newer; any other binding is live
+/// only when no other is, so a dispatch the task actor refuses takes nothing from the holder. A binding `under` an issued id only lists the session on that row, and a later binding of a listed id is
 /// that row's.
 ///
 /// # Errors
@@ -200,29 +200,38 @@ pub fn bind<S: Store>(store: &S, binding: &Binding) -> Result<(), S::Error> {
         None => None,
     };
     let since = Value::Text(dispatched.clone().unwrap_or_else(|| at.clone()));
-    let others = [
-        Value::Text(task.clone()),
-        harness.clone(),
-        session.clone(),
-        since.clone(),
-    ];
-    let outranked = store.text(
-        if dispatch.is_some() {
+    let others = [Value::Text(task.clone()), harness.clone(), session.clone()];
+    let outranked = match dispatch {
+        Some(dispatch) => {
+            let moving = [
+                &others[..],
+                &[
+                    since.clone(),
+                    dispatch.rebind.into(),
+                    dispatch.replaces.clone().into(),
+                ],
+            ]
+            .concat();
+            store.text(
+                "SELECT id FROM session_tasks WHERE task_id = ?1 AND state <> 'ended' \
+                 AND NOT (harness = ?2 AND session = ?3) \
+                 AND (coalesce(dispatched_on, at, '') > ?4 OR NOT (?5 OR session IS ?6))",
+                &moving,
+            )?
+        }
+        None => store.text(
             "SELECT id FROM session_tasks WHERE task_id = ?1 AND state <> 'ended' \
-             AND NOT (harness = ?2 AND session = ?3) AND coalesce(dispatched_on, at, '') > ?4"
-        } else {
-            "SELECT id FROM session_tasks WHERE task_id = ?1 AND state <> 'ended' \
-             AND NOT (harness = ?2 AND session = ?3)"
-        },
-        &others[..if dispatch.is_some() { 4 } else { 3 }],
-    )?;
+             AND NOT (harness = ?2 AND session = ?3)",
+            &others,
+        )?,
+    };
     let (state, ended) = if outranked.is_some() {
         ("ended", since)
     } else {
         store.run(
             "UPDATE session_tasks SET state = 'ended', ended_on = ?4 \
              WHERE task_id = ?1 AND state <> 'ended' AND NOT (harness = ?2 AND session = ?3)",
-            &others,
+            &[&others[..], &[since]].concat(),
         )?;
         ("working", Value::Null)
     };
@@ -254,31 +263,58 @@ pub fn bind<S: Store>(store: &S, binding: &Binding) -> Result<(), S::Error> {
     Ok(())
 }
 
-/// What the task actor alone knows of a task's live session: it was nudged at `nudged`, or with none, the task let go of
-/// the holder whose session ended.
+/// What the task actor alone knows of a task's sessions: the live one was nudged at `nudged`, the task let go of the
+/// holder `released`, or accepted `taken` as its holder. With none, it let go of the holder whose session had stopped.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Mark {
     task: String,
     nudged: Option<f64>,
+    #[serde(default)]
+    released: Option<String>,
+    #[serde(default)]
+    taken: Option<String>,
 }
 
-/// Note a nudge on the task's live row, or end the `stopped` row of a released holder.
+/// Note a nudge on the task's live row, end the rows of a released holder, or make an accepted one's row the live one.
 ///
 /// # Errors
 /// When the caller's store cannot run a statement.
 pub fn mark<S: Store>(store: &S, mark: &Mark) -> Result<(), S::Error> {
     let task = Value::Text(uuid_of(store, &mark.task)?);
-    match mark.nudged {
-        Some(at) => store.run(
+    if let Some(at) = mark.nudged {
+        store.run(
             "UPDATE session_tasks SET nudged_on = ?2 WHERE task_id = ?1 AND state <> 'ended'",
             &[task, Value::Text(stored(store, at)?)],
-        )?,
-        None => store.run(
+        )?;
+    } else if let Some(session) = &mark.taken {
+        let taken = [task, text(session)];
+        // the others end first: a task has at most one live row. A session with no row leaves them as they are
+        store.run(
+            "UPDATE session_tasks SET state = 'ended', ended_on = strftime('%Y-%m-%d %H:%M:%f', 'now') || '000' \
+             WHERE task_id = ?1 AND state <> 'ended' AND session <> ?2 \
+             AND EXISTS (SELECT 1 FROM session_tasks WHERE task_id = ?1 AND session = ?2)",
+            &taken,
+        )?;
+        store.run(
+            "UPDATE session_tasks SET state = 'working', ended_on = NULL \
+             WHERE task_id = ?1 AND session = ?2 AND state = 'ended'",
+            &taken,
+        )?;
+    } else if let Some(session) = &mark.released {
+        store.run(
+            "UPDATE session_tasks SET state = 'ended', \
+             ended_on = coalesce(ended_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
+             WHERE task_id = ?1 AND state <> 'ended' AND (session = ?2 OR (harness_ids IS NOT NULL \
+             AND EXISTS (SELECT 1 FROM json_each(harness_ids) WHERE value = ?2)))",
+            &[task, text(session)],
+        )?;
+    } else {
+        store.run(
             "UPDATE session_tasks SET state = 'ended' WHERE task_id = ?1 AND state = 'stopped'",
             &[task],
-        )?,
-    };
+        )?;
+    }
     Ok(())
 }
 

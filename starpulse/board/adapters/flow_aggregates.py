@@ -32,7 +32,7 @@ import logging
 import math
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import product
 from typing import Any, get_args
@@ -42,10 +42,11 @@ from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.alert_owner_metrics import escape_label
 from starpulse.board.adapters.holder_idle import waiting
-from starpulse.contracts.classification import TIMED_PHASES, Kind, Size, TaskType
+from starpulse.contracts.classification import TIMED_PHASES, Size
 from starpulse.event_log import events, kept, lane_events, readers, series, session_activity, session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
+from starpulse.event_log.store.task_lists import TaskLists
 from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.state_roles import ATTENTION, REVIEW, WORKING
@@ -137,8 +138,8 @@ _NO_STEP = "(none)"
 OTHER_TYPE = "other"
 _HARNESS = "harness"
 _UNKNOWN = "unknown"
-#: The `kind` and `size` label values of the budget counter; a task's value outside them counts as unknown.
-_KINDS = (*get_args(Kind), _UNKNOWN)
+#: The `size` label values of the budget counter; a task's size outside them counts as unknown, as does a kind the owner's
+#: list lacks.
 _SIZES = (*map(str, get_args(Size)), _UNKNOWN)
 #: The harness events at which a session's background jobs are over, unless a settle lists one still running.
 _JOBS_OVER = frozenset({"SESSION_SETTLED", "SESSION_ENDED", "SESSION_DISPATCHED"})
@@ -159,6 +160,11 @@ class _Stay:
         self.at, self.event = at, event
 
 
+def _valued(listed: Sequence[str], value: str, other: str) -> str:
+    """`value` as a metric label: `other` when the owner's list lacks it."""
+    return value if not listed or value in listed else other
+
+
 class FlowAggregates:
     """Counts the lane and machine entries it is handed; `machines` are the ones that give counters, `sessions` the
     harness machines whose states only the no-event gauge reads. `moved` answers, for a task first seen, the lane it left
@@ -169,7 +175,8 @@ class FlowAggregates:
     and `time_budget` the seconds a kind and size are budgeted. `background` holds the job intervals kept before; a task's are
     dropped at `done` or `final`. `delivery_progress` answers, for a task's move into `attention` or `done` at a time, its
     delivery step and the delivery states it reached (`HistoryStore.delivery_progress`). The phase seconds of `models`
-    are made at 0, per phase, declared size and `_SEEDED_EFFORTS`."""
+    are made at 0, per phase, declared size and `_SEEDED_EFFORTS`. `listed` answers the keys of the owner's `kind` or
+    `type` list; with none, every value counts as itself."""
 
     def __init__(
         self,
@@ -193,8 +200,9 @@ class FlowAggregates:
             set(),
         ),
         models: Collection[str] = (),
+        listed: Callable[[str], Sequence[str]] = lambda _field: (),
     ) -> None:
-        self._working, self._done, self._types, self._work = working, done, set(get_args(TaskType)), set(work)
+        self._working, self._done, self._listed, self._work = working, done, listed, set(work)
         self._attention, self._progress = attention, delivery_progress
         self._running, self._open_tasks, self._moved = running, open_tasks, moved
         self._phase_time, self._review, self._over = phase_time, review, {done, final}
@@ -238,7 +246,7 @@ class FlowAggregates:
         self._stay_seconds = Counter(STAY_METRIC, STAY_HELP, registry=self.registry)
         self._finished, self._time_budget = finished, time_budget
         self._budgets = Counter(BUDGET_METRIC, BUDGET_HELP, ["kind", "size", "budget"], registry=self.registry)
-        for kind in _KINDS:  # each series made at 0, so an increase over it sees the first task
+        for kind in (*listed("kind"), _UNKNOWN):  # each series made at 0, so an increase over it sees the first task
             for size in _SIZES:
                 for verdict in ("within", "over") if time_budget(kind, size) else ("none",):
                     self._budgets.labels(kind, size, verdict)
@@ -259,7 +267,9 @@ class FlowAggregates:
             self._attentions.labels(step)  # each series made at 0, as the transitions are
         for state in delivery:
             self._reached.labels(*state)
-        self._done_types = {kind: done_types.labels(kind) for kind in (*sorted(self._types), "", OTHER_TYPE)}
+        self._done_types = done_types
+        for kind in (*sorted(listed("type")), "", OTHER_TYPE):
+            done_types.labels(kind)
         self._lane_hist = {state["id"]: lane_hist.labels(state["id"]) for state in board["states"]}
         self._job_hist = {name: job_hist.labels(name) for name in self._names if self._tables[name].finals}
         self._lanes: dict[str, str] = {}
@@ -281,6 +291,8 @@ class FlowAggregates:
         timed = self._phase_time(task, at) if lane == self._done else None
         finished = self._finished(task, at) if lane in (self._review, self._done) else None
         step, reached = self._progress(task, at) if lane in (self._attention, self._done) else (None, set())
+        kinds = self._listed("kind") if finished else ()
+        types = self._listed("type") if lane == self._done else ()
         with self._lock:
             source, since = self._lanes.get(task), self._lane_since.get(task)
             if source is None:
@@ -303,7 +315,7 @@ class FlowAggregates:
             if (BOARD, source, lane) in self._transitions:
                 self._transitions[BOARD, source, lane].inc()
             if finished:
-                self._count_budget(*finished)
+                self._count_budget(kinds, *finished)
             if lane == self._attention:
                 left = "review" if source == self._review else step if source == self._working else None
                 self._attentions.labels(left or _NO_STEP).inc()
@@ -311,7 +323,7 @@ class FlowAggregates:
                 for state in reached:
                     self._reached.labels(*state).inc()
                 kind = entry.fields.get("type") or ""
-                self._done_types["" if not kind else kind if kind in self._types else OTHER_TYPE].inc()
+                self._done_types.labels(_valued(types, kind, OTHER_TYPE) if kind else "").inc()
                 labels, seconds, silent, stepped, lenses = timed or ({}, {}, None, {}, {})
                 for phase, spent in seconds.items():
                     self._phase_hist.labels(phase, *(labels[name] for name in _PHASE_LABELS)).observe(spent)
@@ -325,8 +337,8 @@ class FlowAggregates:
             if lane in self._over:
                 self._background.pop(task, None)
 
-    def _count_budget(self, kind: str | None, size: object, worked: float) -> None:
-        kind = str(kind) if str(kind) in _KINDS else _UNKNOWN
+    def _count_budget(self, kinds: Sequence[str], kind: str | None, size: object, worked: float) -> None:
+        kind = _valued(kinds, str(kind), _UNKNOWN) if kind else _UNKNOWN
         size = str(size) if str(size) in _SIZES else _UNKNOWN
         budget = self._time_budget(kind, size)
         verdict = "none" if budget is None else "within" if worked <= budget else "over"
@@ -459,6 +471,7 @@ def start(
         attention=feed.roles.meant(ATTENTION),
         delivery_progress=progressed,
         models=session_tasks.models(log.engine, time.time() - _SEEDED_S) if feed.phase_machine else (),
+        listed=TaskLists(log.engine).keys,
     )
     written: dict[str, float] | None = None
     guard = threading.Lock()  # a thread reads each stream

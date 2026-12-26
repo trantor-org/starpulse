@@ -17,7 +17,7 @@ from starpulse.board.model.feed.shared import (
     LINKED,
     SETTLED_WINDOW,
 )
-from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.classification import SHAPE
 from starpulse.contracts.operator_ask import pause_reason, pending
 from starpulse.contracts.pull_urls import link_url
 from starpulse.contracts.tiers import derived_tier
@@ -45,7 +45,7 @@ _UNREAD: dict[str, Any] = {
     "previous": "",
     "archived": False,
     "labels": [],
-    **dict.fromkeys(ALLOWED),
+    **dict.fromkeys(SHAPE),
     "start_criteria": [],
     "ask": None,
     "stuck": None,
@@ -167,7 +167,7 @@ def summary_agent(
         "impact": summary.get("impact") or "",
         "urgency": summary.get("urgency") or "",
         "tier": derived_tier(summary.get("tier"), summary.get("type") or "", summary.get("kind")),
-        **{field: summary[field] for field in ALLOWED if summary.get(field) is not None},
+        **{field: summary[field] for field in SHAPE if summary.get(field) is not None},
         "model": model or "",
         "effort": effort or "",
         "start_criteria": list(summary.get("start_criteria") or []),

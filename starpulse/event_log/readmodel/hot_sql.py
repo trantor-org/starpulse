@@ -20,6 +20,7 @@ from starpulse.event_log.readmodel.queries import (
     dependency_keys,
     dependency_marks,
     dependency_needs,
+    holder_sql,
     start_criteria,
 )
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
@@ -440,7 +441,7 @@ _PLAIN: dict[str, str] = {
     "source": _text("source"),
     "tier": f"CASE WHEN {_column('tier')} = {_q(OVERRIDE)} THEN {_q(OVERRIDE)} WHEN {_column('type')} = 'bug' THEN 'bug' "
     f"WHEN {_column('kind')} = 'decide' THEN 'decide' ELSE {_q(DEFAULT_TIER)} END",
-    "assignee": _column("assignee"),
+    "assignee": holder_sql(_T),
     "labels": f"json({_column('labels')})",
     "type": _column("type"),
     "kind": _column("kind"),
@@ -500,7 +501,7 @@ def _card_row(shape: Shape) -> tuple[str, list[str]]:
         f"CASE WHEN {live} THEN coalesce({_key_of(_column('state_id'))}, '') END",  # null: archived
         # `|| ''` keeps a JSON value the text it is, here and below: json_array would else embed it
         f"CASE WHEN ({attention}) THEN nullif(coalesce(({_column('stuck')} -> '$.ask') || '', {_column('ask')}), '{{}}') END",
-        _column("assignee"),
+        holder_sql(_T),
         _column("kind"),
         _column("size"),
         _column("model"),
@@ -652,7 +653,7 @@ _HELD_IN = {
     # A session holds the Tasks it is the stored holder of, and each Task another id holds whose newest session link is its
     # own: the id a resume or model switch gave it, linked before the holder is re-pinned.
     "assignee": (
-        f"({_column('assignee')} <> '' AND ({_column('assignee')} IN {{0}} OR {_column('uuid')} IN "
+        f"({holder_sql(_T)} <> '' AND ({holder_sql(_T)} IN {{0}} OR {_column('uuid')} IN "
         f'(SELECT s."task_id" FROM "{session_tasks.name}" AS s WHERE s."harness" IN '
         f"({', '.join(_q(harness.value) for harness in Harness)}) "
         'AND (s."session" IN {0} OR EXISTS (SELECT 1 FROM json_each(s."harness_ids") WHERE value IN {0})) '

@@ -138,12 +138,12 @@ export const props = (over: Partial<Parameters<typeof TaskView>[0]> = {}): Param
   ...over,
 });
 
-/** Install `writer` as fetch, except that the dialog's board spend read and a read of the task itself are answered "not found", its comments with none, and never reach it, so it sees only the writes. The spend read is cached for a minute, so a loaded run lands it in whichever case runs when the cache expires. */
+/** Install `writer` as fetch, except that the dialog's board spend and kind list reads and a read of the task itself are answered "not found", its comments with none, and never reach it, so it sees only the writes. The spend read is cached for a minute, so a loaded run lands it in whichever case runs when the cache expires. */
 export const stubWrites = (writer: typeof fetch) =>
   vi.stubGlobal("fetch", (url: string | URL | Request, init?: RequestInit) =>
     !init?.method && String(url).includes("/comments?")
       ? Promise.resolve(Response.json({ comments: [], nextPageToken: "" }))
-      : /^\/(api\/analytics\/spend$)/.test(String(url)) ||
+      : /^\/api\/(analytics\/spend|v1\/taskKinds)$/.test(String(url)) ||
           (!init?.method && /^\/api\/v1\/tasks\/[^/]+$/.test(String(url)))
         ? Promise.resolve(new Response("{}", { status: 404 }))
         : writer(url, init),
