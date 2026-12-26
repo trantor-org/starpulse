@@ -1014,6 +1014,17 @@ class PolicyUnknownRole(Unprocessable):
         return f"the role list holds no role {self.role}"
 
 
+class BindingsOverlap(Unprocessable):
+    """Rules that could move one task at once, each pair named in `pairs`; one `possibly overlaps` where its tests cannot
+    be compared."""
+
+    code: Literal["bindings_overlap"] = "bindings_overlap"
+    pairs: list[str]
+
+    def _message(self) -> str:
+        return f"rules that could move one task at once: {'; '.join(self.pairs)}"
+
+
 class BindingTwice(Unprocessable):
     """A policy listing one binding twice."""
 
@@ -1606,6 +1617,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         BindingNeedsTask,
         BindingFilesOnTask,
         BindingRuleUnloadable,
+        BindingsOverlap,
         BindingTwice,
         PolicyMeaningTaken,
         PolicyUnknownRole,

@@ -233,11 +233,11 @@ def _citations(events: Mapping[str, Any]) -> dict[tuple[str, str, str], Mapping[
         for event, transitions in events.items()
         for transition in transitions
         if "cite" in transition
-        for source in _sources(transition)
+        for source in sources_of(transition)
     }
 
 
-def _sources(transition: Mapping[str, Any]) -> list[str]:
+def sources_of(transition: Mapping[str, Any]) -> list[str]:
     return [transition["from"]] if isinstance(transition["from"], str) else transition["from"]
 
 

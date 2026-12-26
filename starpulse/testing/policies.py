@@ -34,10 +34,11 @@ def written(base: Path, host: Path, policies: Iterable[Mapping[str, Any]], name:
     config = fresh_config(base, host, name)
     machine_files.import_definitions(config, host)
     engine = EventLog(str(config.database_url)).engine
+    report = config.overlapping_rules == "report"
     count = 0
     for policy in policies:
         request = PolicyDocument.model_validate(dict(policy))
         files = partial(documents, config, host)
-        put_policy(request, request.name, files, MachineStore(engine), PolicyRegistry(engine), GITHUB_MACHINES)
+        put_policy(request, request.name, files, MachineStore(engine), PolicyRegistry(engine), GITHUB_MACHINES, report)
         count += 1
     return count

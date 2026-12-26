@@ -112,6 +112,10 @@ SUBJECTS = (
 )
 
 
+#: The subjects a moment holds at most one record of, so every test of one of their fields reads one value.
+ONE_RECORD_SUBJECTS = ("task", "session", "workspace", "milestone")
+
+
 class Clause(_Request):
     """One test of a stored field. `all_match` holds when the field is a non-empty list whose every item the regular
     expression `value` finds."""

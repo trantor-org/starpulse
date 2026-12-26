@@ -93,6 +93,8 @@ class Services:
     forge_machines: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     #: The named policies the policy routes read and write; None refuses them.
     policy_registry: PolicyRegistry | None = None
+    #: Whether a save logs two rules that could move one task at once, rather than refusing them.
+    report_overlaps: bool = False
     #: The adapters the Admin API configures; None refuses the adapter routes.
     adapters: Adapters | None = None
     #: The label prefix naming the alert a task answers; None lists no alert owner task.

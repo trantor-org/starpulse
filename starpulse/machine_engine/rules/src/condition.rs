@@ -12,14 +12,14 @@ use crate::runner::equal;
 pub type Field = (String, String);
 
 /// One block: a group of blocks, or a test of one field.
-enum Block {
+pub(crate) enum Block {
     All(Vec<Block>),
     Any(Vec<Block>),
     No(Vec<Block>),
     Test(Field, Test),
 }
 
-enum Test {
+pub(crate) enum Test {
     Is(Value),
     IsNot(Value),
     In(Value),
@@ -31,7 +31,7 @@ enum Test {
 
 impl Test {
     /// Whether the value `held` passes; a field its record lacks is held as null.
-    fn passes(&self, held: &Value) -> Result<bool, fancy_regex::Error> {
+    pub(crate) fn passes(&self, held: &Value) -> Result<bool, fancy_regex::Error> {
         let among = |list: &Value, wanted: &Value| {
             list.as_array()
                 .is_some_and(|items| items.iter().any(|item| equal(item, wanted)))
@@ -67,7 +67,7 @@ impl Test {
 }
 
 impl Block {
-    fn compile(document: &Value, reads: &mut BTreeSet<Field>) -> Result<Self, String> {
+    pub(crate) fn compile(document: &Value, reads: &mut BTreeSet<Field>) -> Result<Self, String> {
         let Some(table) = document.as_object() else {
             return Err(format!("a block is an object, not {document}"));
         };
