@@ -1,7 +1,7 @@
 """The board's rules and watches as the bindings of named policies, and the form the board reads them in.
 
-A rule is a binding on a write hook point that refuses; a watch is a binding on a fact hook point that posts an event, of
-the harness machine for a fact about the task's session, which moves no task, else of the board. `policy_of`
+A rule is a binding on a write hook point that refuses; a watch is a binding on a condition hook point that posts an event, of
+the harness machine for a condition about the task's session, which moves no task, else of the board. `policy_of`
 reads the bindings of the governing policies into the `Policy` a board is handed, and `guards_of` and `waits_of` give the tables
 `judge.compiled_guards` and the task actor's scan read.
 """
@@ -86,7 +86,7 @@ def watch(lane: str, fact: str, event: str) -> dict[str, Any]:
     """The binding that posts `event` when `fact` becomes true in `lane`."""
     return {
         "name": f"{lane}-{fact}",
-        "hook": {"point": "fact", "lane": lane, "fact": fact},
+        "hook": {"point": "condition", "lane": lane, "fact": fact},
         "action": {"kind": "post_event", "machine": "harness" if fact in SESSION_FACTS else "board", "event": event},
     }
 
@@ -110,7 +110,7 @@ def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
                     list(refuse.get("unless_actor", [])),
                 )
             )
-        elif hook["point"] == "fact" and _watches(hook["fact"], action := each.get("action", {})):
+        elif hook["point"] == "condition" and _watches(hook["fact"], action := each.get("action", {})):
             watches.append(Watch(hook["lane"], hook["fact"], action["event"], len(watches)))
     return Policy(tuple(watches), tuple(rules))
 

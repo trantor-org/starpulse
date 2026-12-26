@@ -33,10 +33,10 @@ class TaskChangeHook(_Request):
     value: JsonValue = None
 
 
-class FactHook(_Request):
-    """A fact the task actor derives from stored data, becoming true while the task is in `lane` (a lane key)."""
+class ConditionHook(_Request):
+    """A condition the task actor derives from stored data, becoming true while the task is in `lane` (a lane key)."""
 
-    point: Literal["fact"]
+    point: Literal["condition"]
     lane: Text
     fact: Text
 
@@ -251,12 +251,16 @@ class Refusal(_Request):
     unless_actor: list[Text] = Field(default_factory=list)
 
 
+#: The hook points a write takes.
+Hook = Annotated[TransitionHook | TaskChangeHook | ConditionHook | WriteHook, Field(discriminator="point")]
+
+
 class Binding(_Request):
     """A hook point, a condition and one outcome: an `action` the engine runs, or a `refuse` that stops the write before it lands.
     A refusal's condition is when it refuses; an action's is when it acts."""
 
     name: Text
-    hook: Annotated[TransitionHook | TaskChangeHook | FactHook | WriteHook, Field(discriminator="point")]
+    hook: Hook
     condition: Condition | Expression | None = None
     action: Action | None = None
     refuse: Refusal | None = None

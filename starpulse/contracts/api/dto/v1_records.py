@@ -1,7 +1,7 @@
 """Docs, milestones, machines, policies, jobs and machine rows as `/api/v1` answers them: camelCase names, a time ending
 in `On`, and each list's records under the resource's name."""
 
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from pydantic import AliasChoices, AwareDatetime, ConfigDict, Field, JsonValue, StrictBool, model_validator
@@ -17,10 +17,11 @@ from starpulse.contracts.api.dto.policy_definition import (
     AddCriterionAction,
     ClosePullRequestsAction,
     Condition,
+    ConditionHook,
     CreateTaskAction,
     EngineRoles,
     Expression,
-    FactHook,
+    Hook,
     MergePullRequestsAction,
     OpenIncidentAction,
     PauseSessionAction,
@@ -148,11 +149,17 @@ class RefusalV1(Refusal):
     unless_actor: list[Text] = Field(default_factory=list, alias="unlessActor")
 
 
-class BindingV1(_Api):
-    """A `Binding`, its action's and refusal's fields in camelCase."""
+class StoredFactHook(_Request):
+    """A `ConditionHook` as a version stored before the rename holds it: read as history, never written."""
 
+    point: Literal["fact"]
+    lane: Text
+    fact: Text
+
+
+class _BindingFieldsV1[Point](_Api):
     name: Text
-    hook: Annotated[TransitionHook | TaskChangeHook | FactHook | WriteHook, Field(discriminator="point")]
+    hook: Point
     condition: Condition | Expression | None = None
     action: (
         Annotated[
@@ -177,6 +184,16 @@ class BindingV1(_Api):
     refuse: RefusalV1 | None = None
 
 
+class BindingV1(
+    _BindingFieldsV1[
+        Annotated[
+            TransitionHook | TaskChangeHook | ConditionHook | WriteHook | StoredFactHook, Field(discriminator="point")
+        ]
+    ]
+):
+    """A `Binding`, its action's and refusal's fields in camelCase."""
+
+
 class PolicyV1(_Api):
     """A policy as the version that governs holds it; `BASIC` and `FULL` hold the same."""
 
@@ -191,7 +208,7 @@ class PolicyV1(_Api):
     etag: str = Field(description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
 
 
-class BindingWriteV1(BindingV1):
+class BindingWriteV1(_BindingFieldsV1[Hook]):
     """A `BindingV1` as a request sends it: a misspelt field is refused."""
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)

@@ -1,6 +1,6 @@
 """The board's rules and watches as the governing named policies hold them.
 
-A rule is a binding of a policy on a write hook point that refuses, a watch one on a fact hook point that posts an event
+A rule is a binding of a policy on a write hook point that refuses, a watch one on a condition hook point that posts an event
 (`starpulse.board.model.bindings`); `held` reads the bindings of every policy that is on, which a board starts with, and `current`
 reads them again once a policy was written.
 """
@@ -90,6 +90,12 @@ def current[T](log: EventLog, started: T, load: Callable[[Policy | None], T]) ->
 
 def _bound(registry: PolicyRegistry) -> Policy | None:
     running = [each.document for each in registry.running_policies()]
+    for document in running:
+        if any(binding["hook"]["point"] == "fact" for binding in document["bindings"]):
+            logger.warning(
+                "policy %s: the `fact` hook point is named `condition`; its old watches are not loaded",
+                document["name"],
+            )
     found = policy_of([binding for document in running for binding in document["bindings"]])
     found = replace(
         found, roles={meaning: key for document in running for meaning, key in (document.get("roles") or {}).items()}
