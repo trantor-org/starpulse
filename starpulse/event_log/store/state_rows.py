@@ -46,11 +46,12 @@ MACHINES = (
 
 #: The ids of the Board states that end a Task: each one the active version marks final or names in `rests`, whatever
 #: its role. A state no active version declares ends none. The Board crate's `END_STATE_IDS` is the same statement.
+#: `CROSS JOIN` keeps the document scan outside the state lookup: the planner else parses the document once per state.
 _ACTIVE_BOARD = (
     f'FROM "{machines.name}" AS m JOIN "{machine_active.name}" AS a ON a."machine_id" = m."id"'
     f' JOIN "{machine_versions.name}" AS v ON v."id" = a."machine_version_id",'
 )
-_STATE_OF_BOARD = f'JOIN "{machine_states.name}" AS s ON s."machine_id" = m."id" AND s."key"'
+_STATE_OF_BOARD = f'CROSS JOIN "{machine_states.name}" AS s ON s."machine_id" = m."id" AND s."key"'
 END_STATE_IDS = (
     f'SELECT s."id" {_ACTIVE_BOARD} json_each(v."document", \'$.rests\') AS r {_STATE_OF_BOARD} = r."value"'
     f" WHERE m.\"name\" = '{TASK_MACHINE}'"

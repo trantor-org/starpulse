@@ -24,15 +24,16 @@ static BOARD_DOC: LazyLock<Pattern> = LazyLock::new(|| {
 });
 
 /// The Board states that end a task, each with its role and its place: each one the active version names in `rests`,
-/// in that order, then each it marks final.
+/// in that order, then each it marks final. `CROSS JOIN` keeps the document scan outside the state lookup: the planner
+/// else parses the document once per state.
 macro_rules! ending {
     () => {
         "(SELECT s.id, s.role, 0 AS later, r.\"key\" AS n FROM machines m JOIN machine_active a ON a.machine_id = m.id \
         JOIN machine_versions v ON v.id = a.machine_version_id, json_each(v.document, '$.rests') AS r \
-        JOIN machine_states s ON s.machine_id = m.id AND s.\"key\" = r.value WHERE m.name = 'board' \
+        CROSS JOIN machine_states s ON s.machine_id = m.id AND s.\"key\" = r.value WHERE m.name = 'board' \
         UNION ALL SELECT s.id, s.role, 1, 0 FROM machines m JOIN machine_active a ON a.machine_id = m.id \
         JOIN machine_versions v ON v.id = a.machine_version_id, json_each(v.document, '$.states') AS j \
-        JOIN machine_states s ON s.machine_id = m.id AND s.\"key\" = j.key \
+        CROSS JOIN machine_states s ON s.machine_id = m.id AND s.\"key\" = j.key \
         WHERE m.name = 'board' AND json_extract(j.value, '$.final'))"
     };
 }
