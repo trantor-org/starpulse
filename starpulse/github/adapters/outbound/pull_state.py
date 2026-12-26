@@ -31,8 +31,8 @@ class GitHubState:
         return kept[0] if kept else {}
 
     def head_pushed_at(self, record: Record, time_of: Callable[[str], float | None]) -> float:
-        """The time of the head's `PUSHED`. A head none reports (GitHub's opening of a pull request no task links yet, a
-        bot's push, one a read found) takes the later of `headAt` and the pull request's `createdAt` in `pulls`."""
+        """The time of the head's `PUSHED`. A head none reports (GitHub's opening of or push to a pull request no task
+        links yet, one a read found) takes the later of `headAt` and the pull request's `createdAt` in `pulls`."""
         repo, number = record["repo"], record["number"]
         if at := time_of(event_id(Fact("PUSHED", repo, number, record["verdict"]["head"]))):
             return at

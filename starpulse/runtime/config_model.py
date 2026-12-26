@@ -360,18 +360,6 @@ class BridgeFile(_Table):
         description="The lane ids a task's entry runs `end` for, such as `done` or `archived`. Empty runs none.",
     )
 
-    pause: list[str] = Field(
-        default_factory=list,
-        description=(
-            "The command a policy's `freeze` runs to freeze a task's session without ending it; `{task}` in an "
-            "element is replaced by the task id. Empty means the host cannot pause: the action is recorded as failed "
-            "and the session is left running."
-        ),
-    )
-    unpause: list[str] = Field(
-        default_factory=list,
-        description="The command a policy's `thaw` runs to thaw a paused session; `{task}` as in `pause`. Empty fails the action.",
-    )
     restart: list[str] = Field(
         default_factory=list,
         description=(

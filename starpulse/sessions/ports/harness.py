@@ -141,6 +141,14 @@ class SessionHarness(Protocol):
         """End `running`'s process and wait for it to exit; `SessionRefused` when it stays."""
         ...
 
+    def freeze(self, task: str, running: RunningSession) -> None:
+        """Halt `running` and the commands it runs in place, held for `task`; `OSError` where it cannot."""
+        ...
+
+    def thaw(self, task: str) -> None:
+        """Let go of every process `freeze` halted for `task`."""
+        ...
+
     def socket(self, session: str) -> str | None:
         """The inbox socket of the session's running process, None when none runs."""
         ...

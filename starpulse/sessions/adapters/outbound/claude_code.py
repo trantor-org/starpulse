@@ -14,6 +14,7 @@ from starpulse.contracts.harness import Harness
 from starpulse.event_log import claude_sessions
 from starpulse.harness.adapters.outbound.claude import ClaudeHarness
 from starpulse.sessions.adapters.outbound import claude_code_notify
+from starpulse.sessions.adapters.outbound.cgroup_freeze import CgroupFreezer
 from starpulse.sessions.adapters.outbound.claude_code_identity import ClaudeCodeIdentity
 from starpulse.sessions.ports.harness import Ability, Account, RunningSession
 from starpulse.sessions.ports.notify import Line, Registration
@@ -32,7 +33,12 @@ class ClaudeCodeSessions:
     skills_dir = ClaudeHarness.skills_dir
     abilities: tuple[Ability, ...] = ("launch", "stop", "freeze", "watch", "push")
 
-    def __init__(self, environ: Mapping[str, str], transcripts: str | None = None) -> None:
+    def __init__(
+        self, environ: Mapping[str, str], transcripts: str | None = None, freezer: CgroupFreezer | None = None
+    ) -> None:
+        self._freezer = freezer or CgroupFreezer()
+        if not self._freezer.supported():
+            self.abilities = tuple(ability for ability in self.abilities if ability != "freeze")
         self._sessions = claude_sessions.sessions_dir(environ)
         self.transcripts = Path(transcripts or claude_sessions.DEFAULT_TRANSCRIPTS).expanduser()
         self._launch = ClaudeHarness().launch
@@ -113,6 +119,13 @@ class ClaudeCodeSessions:
             return
         except psutil.TimeoutExpired as exc:
             raise SessionRefused(f"pid {running.pid} still runs {_STOP_TIMEOUT_S:.0f} s after SIGTERM") from exc
+
+    def freeze(self, task: str, running: RunningSession) -> None:
+        records = {int(record.stem) for record in self._sessions.glob("*.json") if record.stem.isdigit()}
+        self._freezer.freeze(task, running.pid, records)
+
+    def thaw(self, task: str) -> None:
+        self._freezer.thaw(task)
 
     def socket(self, session: str) -> str | None:
         return self._socket(session)

@@ -98,10 +98,6 @@ class Bridge:
     """The command run with a task's id when it moves to a lane that ends its session; empty runs none."""
     end_lanes: frozenset[str] = frozenset()
     """The lanes a task's move into runs `end`: `[bridge] end_lanes`."""
-    pause: tuple[str, ...] = ()
-    """The command a policy's `freeze` runs with a task's id; empty means the host cannot pause."""
-    unpause: tuple[str, ...] = ()
-    """The command a policy's `thaw` runs with a task's id."""
     restart: tuple[str, ...] = ()
     """The command run with a task's id to restart its live session when the MCP tools it listed at its start are no
     longer the ones the service serves; empty restarts none."""

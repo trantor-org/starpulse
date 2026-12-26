@@ -344,15 +344,14 @@ def _policy_session(
 
 
 def _host(config: Config, harness: SessionHarness, base: Path) -> HarnessHost:
-    """The host a policy's session actions run on: the harness's inbox and the `[bridge]` commands."""
+    """The host a policy's session actions run on: the harness's inbox, its freeze and the `[bridge] end` command."""
     bridge = config.bridge
     return HarnessHost(
         harness,
         Registry(directory(base, bridge.sessions_dir)),
         harness.notifier(bridge.resume if config.start_sessions else (), lambda session, lines: None),
-        pause=harness.end_with(bridge.pause),
-        unpause=harness.end_with(bridge.unpause),
         end=harness.end_with(bridge.end),
+        others=_other_ids(config, harness),
     )
 
 

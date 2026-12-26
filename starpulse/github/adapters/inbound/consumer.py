@@ -57,8 +57,8 @@ def one(
         ]
     extra = planned.events if planned else []
     bots = bool(facts) and all(fact.bot for fact in facts)
-    if bots:
-        facts = []
+    if bots:  # of a bot's facts only a push is posted (its checks rollup is in `extra`): the verdict follows the head
+        facts = [fact for fact in facts if fact.event == "PUSHED"]
     if not facts and not extra:
         queue.skip(delivery_id, "no-task" if bots else "no-fact")
         return
