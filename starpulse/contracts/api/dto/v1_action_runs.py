@@ -16,7 +16,7 @@ class ActionRunV1(_Api):
         description="The task it ran for; null for a run of no task, such as a milestone's.",
         json_schema_extra={"format": "uuid"},
     )
-    kind: str = Field(description="The action, such as `start_session`.")
+    kind: str = Field(description="The action, such as `launch`.")
     policy: str
     policyVersion: int = Field(description="Which write of the policy it ran under, counting from 1.")
     rule: str = Field(description="The policy's binding.")

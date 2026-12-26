@@ -21,22 +21,26 @@ from starpulse.contracts.api.dto.policy_definition import (
     CreateTaskAction,
     EngineRoles,
     Expression,
+    FreezeAction,
     Hook,
+    LaunchAction,
+    MakeWorkspaceAction,
     MergePullRequestsAction,
     OpenIncidentAction,
-    PauseSessionAction,
     PostEventAction,
     PostPullRequestStatusAction,
     Refusal,
-    ResumeSessionAction,
+    RemoveWorkspaceAction,
     RunCommandAction,
     SendMessageAction,
     SetTaskFieldAction,
-    StartSessionAction,
-    StopSessionAction,
+    SleepAction,
+    StopAction,
     TaskChangeHook,
     Text,
+    ThawAction,
     TransitionHook,
+    WakeAction,
     WriteHook,
 )
 from starpulse.contracts.api.dto.requests import DocDetails, DocEdits, MilestoneCreateRequest, MilestoneEdits, no_null
@@ -165,14 +169,18 @@ class _BindingFieldsV1[Point](_Api):
     condition: Condition | Expression | None = None
     action: (
         Annotated[
-            SendMessageAction
-            | StartSessionAction
+            MakeWorkspaceAction
+            | LaunchAction
+            | SendMessageAction
+            | SleepAction
+            | WakeAction
+            | FreezeAction
+            | ThawAction
+            | StopAction
+            | RemoveWorkspaceAction
             | PostEventActionV1
             | SetTaskFieldAction
             | OpenIncidentAction
-            | PauseSessionAction
-            | ResumeSessionAction
-            | StopSessionAction
             | PostPullRequestStatusAction
             | ClosePullRequestsActionV1
             | MergePullRequestsAction

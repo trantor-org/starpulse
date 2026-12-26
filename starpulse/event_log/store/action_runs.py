@@ -23,7 +23,7 @@ _FIELDS = {
 }
 _COMPARED = {"=": eq, "<": lt, ">": gt, "<=": le, ">=": ge}
 #: The kind whose run stays `waiting` after its action returned, until the start it asked for is made or fails.
-_START = "start_session"
+_START = "launch"
 
 
 def _matches(term: Term) -> ColumnElement[bool]:
