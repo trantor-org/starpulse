@@ -14,6 +14,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
     logger,
     note_unsettled,
 )
+from starpulse.actor.model.effects import refusal_is_told
 from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.writes import AGENT, COMMENT_CAP, HELD, Raced, Written, locked, moved_by
@@ -156,9 +157,11 @@ class WriteMixin:
         there has nowhere further to go. Say whether the task moved."""
         if target == self._moves.get((source, self._fault_event(source))):
             return False
-        roles = self._feed.roles
-        to_review = (source, target) == (roles.working, roles.review)
-        if to_review and written.lint and self._tell_refusal(name, written.output):
+        if (
+            written.lint
+            and refusal_is_told(self._feed.roles, source, target)
+            and self._tell_refusal(name, written.output)
+        ):
             return False
         agent = self._feed.task(name, lean=True)
         return agent is not None and self._fault_refused(agent, target, written)
