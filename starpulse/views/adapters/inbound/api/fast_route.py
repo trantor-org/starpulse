@@ -27,7 +27,9 @@ from starpulse.contracts.api.declared import (
 )
 from starpulse.contracts.api.dto.errors import ApiError
 from starpulse.contracts.api.dto.v1 import ErrorResponse
+from starpulse.intake import routes as intake_routes
 from starpulse.views.adapters.inbound.api.answering import versioned
+from starpulse.views.adapters.inbound.api.openapi import SECURITY_SCHEMES, intake_paths
 from starpulse.views.adapters.inbound.api.table import Endpoint
 from starpulse.views.adapters.inbound.compression import Encoded
 
@@ -129,7 +131,9 @@ class DocumentedApp(FastAPI):
     def openapi(self) -> dict[str, Any]:
         document = super().openapi()
         declared = [route.declared[1] for route in self.routes if isinstance(route, FastRoute) and route.declared]
-        document["components"] = {"schemas": components(declared)}
+        declared += [Op(route.summary, request=route.body) for route in intake_routes.ROUTES]
+        document["components"] = {"schemas": components(declared), "securitySchemes": SECURITY_SCHEMES}
+        document["paths"] |= intake_paths()
         return document
 
 

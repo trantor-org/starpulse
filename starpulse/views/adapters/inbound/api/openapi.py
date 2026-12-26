@@ -1,8 +1,14 @@
-"""`GET /api/openapi`: the OpenAPI document of every route, which the running app builds on first use and keeps (`DocumentedApp.rendered`); `GET /swagger` draws it as a Swagger page."""
+"""`GET /api/openapi`: the OpenAPI document of every route, which the running app builds on first use and keeps (`DocumentedApp.rendered`); `GET /swagger` draws it as a Swagger page. The intake receiver's routes, which this app
+does not serve, are described here from the receiver's table."""
+
+from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response
 
+from starpulse.contracts.api.declared import REF
+from starpulse.contracts.github_config import GitHub
+from starpulse.intake import routes as intake_routes
 from starpulse.views.adapters.inbound.api.answering import answer, reading
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 
@@ -24,6 +30,49 @@ PAGE = f"""<!doctype html>
 </body>
 </html>
 """
+
+
+_TOKEN = "producerToken"
+SECURITY_SCHEMES = {_TOKEN: {"type": "http", "scheme": "bearer"}}
+
+#: The receiver listens on a host and port of its own, so its routes name their own server.
+_RECEIVER = {
+    "url": "{intake}",
+    "description": "The intake receiver, which listens on the `host` and `port` of the `github` adapter's stored "
+    "settings, or on port 4318 without that adapter.",
+    "variables": {"intake": {"default": f"http://127.0.0.1:{GitHub.port}"}},
+}
+
+
+def _ingest(route: intake_routes.IntakeRoute) -> dict[str, Any]:
+    schema: dict[str, Any] = {"$ref": REF.format(model=route.body.__name__)}
+    if route.types:
+        machine = {"const": route.machine} if route.machine else {"type": "null"}
+        fixed: dict[str, Any] = {"properties": {"type": {"enum": list(route.types)}, "machine": machine}}
+        if route.machine:
+            fixed["required"] = ["machine"]
+        schema = {"allOf": [schema, fixed]}
+    operation: dict[str, Any] = {
+        "tags": ["intake"],
+        "operationId": f"post_ingest_{route.adapter}",
+        "summary": route.summary,
+        "description": route.description,
+        "requestBody": {"required": True, "content": {route.media: {"schema": schema}}},
+        "responses": {str(status): {"description": meaning} for status, meaning in sorted(route.answers.items())},
+    }
+    if route.headers:
+        operation["parameters"] = [
+            {"name": name, "in": "header", "required": True, "description": meaning, "schema": {"type": "string"}}
+            for name, meaning in route.headers.items()
+        ]
+    if route.types:  # a producer's CloudEvent
+        operation["security"] = [{_TOKEN: []}]
+    return operation
+
+
+def intake_paths() -> dict[str, Any]:
+    """The document's path item of each route of the intake receiver."""
+    return {route.path: {"servers": [_RECEIVER], "post": _ingest(route)} for route in intake_routes.ROUTES}
 
 
 @reading

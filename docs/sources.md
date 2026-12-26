@@ -199,6 +199,9 @@ App's webhook, in the `pulls` child beside the task actor. Without it none runs.
 The stream keeps a message until every consumer of its subject acked it, for at most 3 days; it holds the only copy of the raw payload.
 If the variable `secret_env` names is unset or empty, or the address is taken, the `pulls` child fails to start, and `serve` restarts it with the usual backoff; no request is answered meanwhile.
 
+The API's document (`GET /api/openapi`, drawn at `/swagger`) describes what `/ingest/github`, `/ingest/job` and
+`/ingest/deploy` take and answer, under the receiver's own server entry.
+
 A receiver's `GET /metrics` serves what its process counted: `starpulse_intake_requests{adapter,verdict}`,
 `starpulse_intake_applied{adapter,consumer,outcome}` and `starpulse_sieve_events_total{adapter,rule,stage}` (the events
 each sieve stage dropped, kept or projected). The `contexts` child serves its own on `[bridge] contexts_metrics_port`.
