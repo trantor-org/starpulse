@@ -357,7 +357,8 @@ export function kanbanReads(ask: Ask) {
     return {
       read: {
         tasks: {
-          position: open.position,
+          // the stream starts from the earliest read, so a change between two of them is sent again
+          position: Math.min(open.position, finished.position, earlier?.position ?? open.position),
           items: cards,
           milestoneDone: [],
           archivedToday: 0,
