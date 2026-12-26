@@ -225,16 +225,16 @@ def _initial(task: str, state: str, since: float) -> dict[str, object]:
     return {"title": task, "model": "", "state": state, "steps": 0, "active": since}
 
 
-def _row(machine: str, task: str, agent: dict) -> dict[str, object]:
+def _row(machine: str, task: str, task_row: dict) -> dict[str, object]:
     return {
         "machine": machine,
         "id": task,
-        "title": agent["title"],
-        "model": agent["model"],
+        "title": task_row["title"],
+        "model": task_row["model"],
         "task": task,
-        "state": agent["state"],
-        "steps": agent["steps"],
-        "active": iso(agent["active"]),
+        "state": task_row["state"],
+        "steps": task_row["steps"],
+        "active": iso(task_row["active"]),
     }
 
 

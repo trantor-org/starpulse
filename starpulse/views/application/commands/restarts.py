@@ -31,11 +31,11 @@ def _restarting(task: str, holder: str) -> Generator[None]:
 
 def _held(task: str, feed: BoardFeed) -> tuple[Mapping[str, Any], str]:
     """The open task `task` and the session holding it; raises its refusal."""
-    if (agent := held_task(feed, task)) is None:
+    if (task_row := held_task(feed, task)) is None:
         raise not_held(feed, task)
-    if not (holder := str(agent.get("assignee") or "")):
+    if not (holder := str(task_row.get("assignee") or "")):
         raise NoHolder(task=task).refused()
-    return agent, holder
+    return task_row, holder
 
 
 @with_request(TaskRestartRequest, "Restarting a task's session")

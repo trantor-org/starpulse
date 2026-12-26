@@ -182,7 +182,7 @@ def _spelled(field: str, value: Any, roles: StateRoles) -> Any:
 # a project thread hands a started Waiting task back as a move request: the task actor resumes its session, never this one
 def _resumes(
     feed: BoardFeed,
-    agent: dict[str, Any],
+    task_row: dict[str, Any],
     task: str,
     lane: str,
     who: Who,
@@ -191,7 +191,7 @@ def _resumes(
 ) -> bool:
     return (
         lane == feed.roles.meant(WORKING)
-        and agent["state"] == feed.roles.meant(WAITING)
+        and task_row["state"] == feed.roles.meant(WAITING)
         and is_remote_control(who.session, entrypoint)
         and started(task)
     )
@@ -233,17 +233,17 @@ def _not_an_edit(task: str, request: str) -> Refusal:
 
 
 def _request_refused(
-    feed: BoardFeed, agent: dict[str, Any], task: str, lane: str, who: Who, started: Callable[[str], bool]
+    feed: BoardFeed, task_row: dict[str, Any], task: str, lane: str, who: Who, started: Callable[[str], bool]
 ) -> Refusal | None:
     """Why a session may not ask the task actor to move `task` to `lane`, else None."""
-    if not _asked_move(feed.roles, agent["state"], lane):
+    if not _asked_move(feed.roles, task_row["state"], lane):
         return MoveRequestRefused().refused()
-    return started_refusal(feed, task, lane, started) or asked_refusal(feed, agent, task, lane, who)
+    return started_refusal(feed, task, lane, started) or asked_refusal(feed, task_row, task, lane, who)
 
 
 def _move_refused(
     feed: BoardFeed,
-    agent: dict[str, Any],
+    task_row: dict[str, Any],
     task: str,
     lane: str,
     who: Who,
@@ -256,21 +256,21 @@ def _move_refused(
         if lane != feed.roles.resting_end:
             return ReasonWithoutDone().refused()
         # a close sent again to a task already Done holds, like any move to its own lane
-        return close_refusal(feed, agent, task, who) if agent["state"] != lane else None
-    if lane == agent["state"] or resume:
+        return close_refusal(feed, task_row, task, who) if task_row["state"] != lane else None
+    if lane == task_row["state"] or resume:
         return None
-    request = _request_for(feed.roles, agent["state"], lane) if who.actor in _SESSIONS else ""
+    request = _request_for(feed.roles, task_row["state"], lane) if who.actor in _SESSIONS else ""
     # a status written beside other fields is a move: the machine offers it to `who` or it is refused
     refused = (
         started_refusal(feed, task, lane, started)
-        or asked_refusal(feed, agent, task, lane, who)
+        or asked_refusal(feed, task_row, task, lane, who)
         or (_not_an_edit(task, request) if request else None)
-        or move_refusal(agent, task, lane, who)
-        or holder_refusal(feed, agent, task, who)
+        or move_refusal(task_row, task, lane, who)
+        or holder_refusal(feed, task_row, task, who)
     )
     if refused is None:
         return None
-    closes = lane == feed.roles.resting_end and close_refusal(feed, agent, task, who) is None
+    closes = lane == feed.roles.resting_end and close_refusal(feed, task_row, task, who) is None
     return done_hint(refused, task) if closes else refused
 
 
@@ -343,11 +343,15 @@ def _unaccepted(
 
 
 def _summary_refusal(
-    feed: BoardFeed, agent: Mapping[str, Any], task: str, todo: Mapping[str, Any], current: Mapping[str, Any]
+    feed: BoardFeed, task_row: Mapping[str, Any], task: str, todo: Mapping[str, Any], current: Mapping[str, Any]
 ) -> Refusal | None:
     """The refusal of the check that resolves the last open criterion of a task that ships no pull request, which the
     task actor then closes Done, while it holds no final summary."""
-    if "acceptanceCriteria" not in todo or not feed.ships_no_pr(agent) or (current.get("finalSummary") or "").strip():
+    if (
+        "acceptanceCriteria" not in todo
+        or not feed.ships_no_pr(task_row)
+        or (current.get("finalSummary") or "").strip()
+    ):
         return None
     now, before = todo["acceptanceCriteria"], current["acceptanceCriteria"]
     if all(map(resolved, now)) and not all(map(resolved, before)):
@@ -462,35 +466,35 @@ def _edited(
     # only a move or a criterion's resolution judges the task's card, whose reads any other edit skips; lean, since
     # judging the task's moves costs more than the rest of a write and only a change of lane reads them
     needs_card = changes.keys() & {"status", "acceptanceCriteria"} or request.move_to or request.reason is not None
-    agent = held_task(feed, task, lean=True) if needs_card else held_fields(feed, task)
-    if agent is None:
+    task_row = held_task(feed, task, lean=True) if needs_card else held_fields(feed, task)
+    if task_row is None:
         raise not_held(feed, task)
     lane = (
         (feed.roles.key_of(changes["status"]) or str(changes["status"]).strip().casefold())
         if "status" in changes
-        else agent["state"]
+        else task_row["state"]
     )
-    if lane != agent["state"]:
-        agent["moves"] = feed.moves_of(task)
-    resume = _resumes(feed, agent, task, lane, who, entrypoint, started)
+    if lane != task_row["state"]:
+        task_row["moves"] = feed.moves_of(task)
+    resume = _resumes(feed, task_row, task, lane, who, entrypoint, started)
     request_to = (
         None if request.move_to is None else (feed.roles.key_of(request.move_to) or request.move_to.strip().casefold())
     )
     reasoned = request.reason is not None
     # the relay of the operator's answer, Waiting to Ready, is judged by the task actor alone
-    relayed = (agent["state"], request_to) == (feed.roles.meant(WAITING), feed.roles.meant(READY))
+    relayed = (task_row["state"], request_to) == (feed.roles.meant(WAITING), feed.roles.meant(READY))
     session_asks = request_to is not None and who.actor != OPERATOR and not relayed
-    if session_asks and (refused := _request_refused(feed, agent, task, request_to, who, started)):
+    if session_asks and (refused := _request_refused(feed, task_row, task, request_to, who, started)):
         raise refused
-    if session_asks and agent["state"] == feed.roles.resting_end and "Reopened from Done: " not in comment:
+    if session_asks and task_row["state"] == feed.roles.resting_end and "Reopened from Done: " not in comment:
         comment = f"Reopened from Done: {comment.strip()}"  # the board's reopen rule reads the move's comment
-    if refused := _move_refused(feed, agent, task, lane, who, started=started, reasoned=reasoned, resume=resume):
+    if refused := _move_refused(feed, task_row, task, lane, who, started=started, reasoned=reasoned, resume=resume):
         raise refused
-    closing_now = reasoned and agent["state"] != lane
+    closing_now = reasoned and task_row["state"] != lane
     if closing_now:
         closing = close_comment(request.reason or "", who.created_by)
         comment = "\n".join(filter(None, (closing, comment.strip())))
-    if holder_refusal(feed, agent, task, who) is not None and not comment.strip():
+    if holder_refusal(feed, task_row, task, who) is not None and not comment.strip():
         comment = f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes)) or 'parkNote'}"
     write_steps.step("check")
     # read afresh under the task's lock: what the checks read is what the edit writes over
@@ -521,7 +525,7 @@ def _edited(
             todo.get("acceptanceCriteria", []), current.get("acceptanceCriteria") or [], accepted
         ) or _proof_refusal(task, who.actor, todo, current):
             raise refused
-        if refused := _summary_refusal(feed, agent, task, todo, current):
+        if refused := _summary_refusal(feed, task_row, task, todo, current):
             raise refused
         if isinstance(met := _approval(task, who, changes, current), Refusal):
             raise met
@@ -534,7 +538,7 @@ def _edited(
             taken(board.judge(task, todo, comment, actor=who.actor))
             comment, asked = _request_close(todo, comment, request.reason or "", who)
         else:
-            comment, asked = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
+            comment, asked = _request_move(todo, comment, lane, who, moved=lane != task_row["state"], resume=resume)
         if asked is None and request_to is not None:
             asked = LaneRequest("move", who.created_by, comment.strip(), request_to)
             # the task actor writes the move, so a session hears now what the board's rules say of it
@@ -609,11 +613,11 @@ def _freeze_requested(
 ) -> FreezeRequested:
     """Record a request that the task actor freeze `task`, or lift its freeze (`freeze` None): the actor alone writes
     `frozen`."""
-    if (agent := held_task(feed, task)) is None:
+    if (task_row := held_task(feed, task)) is None:
         raise not_held(feed, task)
     freezing = freeze is not None
     by = OPERATOR if who.actor == OPERATOR else who.created_by
-    frozen = agent.get("frozen")
+    frozen = task_row.get("frozen")
     if (
         not freezing
         and frozen
@@ -955,16 +959,16 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     return written
 
 
-def _tell_parked(agent: dict, task: str, names: list[str], who: Who, onto: Onto) -> None:
-    """Tell the running holder of the In Progress `agent` to stop when another writer made its task wait: the task actor
+def _tell_parked(task_row: dict, task: str, names: list[str], who: Who, onto: Onto) -> None:
+    """Tell the running holder of the In Progress `task_row` to stop when another writer made its task wait: the task actor
     moves it to Waiting, and no move of its reaches the session. A holder that added the wait knows of it, and a wake
     would resume one that no longer runs."""
-    holder = agent.get("assignee") or ""
-    if onto.tell is None or onto.live is None or agent["state"] != onto.feed.roles.meant(WORKING):
+    holder = task_row.get("assignee") or ""
+    if onto.tell is None or onto.live is None or task_row["state"] != onto.feed.roles.meant(WORKING):
         return
-    if not holder or is_holder(agent, who) or not onto.live(holder):
+    if not holder or is_holder(task_row, who) or not onto.live(holder):
         return
-    before = {name.partition("#")[0].casefold() for name in agent["dependencies"]}
+    before = {name.partition("#")[0].casefold() for name in task_row["dependencies"]}
     added = [
         name
         for name in dict.fromkeys(each.partition("#")[0] for each in names)
