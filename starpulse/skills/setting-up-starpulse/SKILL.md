@@ -7,6 +7,18 @@ description: Gets StarPulse running and checks the install. Use when asked to se
 
 StarPulse needs `uv`. Run it from the project whose work it should draw.
 
+## Set up a new project
+
+1. Install a StarPulse release with `uv tool install`, as its README shows, so the harness hooks find `starpulse` on
+   `PATH`.
+2. Ask which workspace fits (see `[workspace]` below), then run `starpulse init --workspace <kind>` in the project. It
+   picks the harness and terminal it finds (`--harness` to choose) and adds StarPulse's tool server and hooks to the
+   harness's settings.
+3. Relay the diff it printed and each missing program it named. On a conflict it wrote nothing: show the owner both
+   values and let them change one.
+
+Skip these when the project has a `starpulse.toml`.
+
 ## Start and verify
 
 1. Run `uvx starpulse serve`. The page is at `http://localhost:8766`; `--port` changes the port.
@@ -39,8 +51,8 @@ A policy's `make_workspace` and `remove_workspace` actions run them.
 
 ## Let a session the owner opens take a task
 
-Register `starpulse session-hook` to run before the `board_take` tool, or the tool cannot tell which session calls it.
-Claude Code, in its settings:
+`init` registers this; a project set up by hand registers `starpulse session-hook` to run before the `board_take` tool,
+or the tool cannot tell which session calls it. Claude Code, in its settings:
 
 ```json
 {"hooks": {"PreToolUse": [{"matcher": "mcp__starpulse__board_take",

@@ -1,26 +1,28 @@
 """`starpulse init`: scaffold a first install in a directory, then `starpulse serve` runs it.
 
-    starpulse init                        # Claude Code, in the current directory
-    starpulse init --dir demo --harness claude-code
+    starpulse init                        # the harness and terminal found on PATH, in the current directory
+    starpulse init --dir demo --harness cursor --workspace commands
     starpulse init --adapter github --github-organisation acme   # also writes the GitHub adapter's configuration row
 
-Writes `starpulse.toml` (a native `[board]` and `[board.actor]`, which pins a dispatched session to its Task, a `[scheduler]` table and a `[[producers]]`
-entry whose token is read from `STARPULSE_TOKEN`), `board.yaml` (a five-State machine whose States declare their roles; a created Task waits in Backlog, which a session is dispatched from), `.starpulse/board/config.yml` (the board's lanes, the
-machine's States), an empty `tasks/`, `policies/session-steps.json` (a policy that names the board's roles and whose rules nudge a settled or silent session,
-resume a lost one, stop a waiting task's session and wake it, and end an ended task's sessions and workspace; it starts no task) and the harness's telemetry export settings (`.claude/settings.json` for Claude Code, so its sessions reach the OTLP receiver
-and link to the Tasks they claim). It creates the store beside `starpulse.toml` and stores the policy there as `POST /api/v1/policies` would. Each
-`--adapter` chosen is enabled there too, the row the Admin API reads and changes afterwards (`PATCH /api/v1/admin/adapters/<name>`). It writes nothing when
-any of them exists or an adapter's settings cannot run, says which on stderr and exits 1; it never writes a token, and a secret is named by its
-environment variable.
+Writes `starpulse.toml` (the harness, the terminal, the `[workspace]` kind, a native `[board]`, a `[scheduler]` table and
+a `[[producers]]` entry whose token is read from `STARPULSE_TOKEN`), `board.yaml`, `.starpulse/board/` and
+`policies/session-steps.json`, whose rules nudge and resume sessions, stop a waiting task's session and wake it, and end
+an ended task's; it starts no task. `--workspace commands` also writes the script its argvs run. It creates the store
+beside `starpulse.toml`, stores the policy there and enables each `--adapter`.
+
+The harness's own settings files get StarPulse's hooks, tool server and telemetry export. One that exists is added to by
+key, after the diff is printed. It writes nothing when another of its files exists, a setting conflicts with an addition
+or an adapter's settings cannot run: it says which on stderr and exits 1. It never writes a token.
 """
 
 import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import starpulse.event_log.migrate as migrations
+from starpulse.cli import harness_setup
 from starpulse.contracts.github_config import GitHub
 from starpulse.event_log.event_log import store_engine
 from starpulse.event_log.location import DEFAULT_FILE, database_url
@@ -28,8 +30,12 @@ from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.harness.model.claude_code_config import OTLP_PORT
 from starpulse.intake.catalog import CATALOG
 from starpulse.intake.configured import Adapters
+from starpulse.sessions.workspace import WorkspaceKind
 
 CONFIG = """\
+harness = "HARNESS"
+terminal = "TERMINAL"
+
 [board]
 path = ".starpulse/board"
 machine = "board.yaml"
@@ -39,6 +45,10 @@ machine = "board.yaml"
 [scheduler]
 lane = "backlog"
 
+# The folder a task's sessions work in: "none", "harness" or "commands".
+[workspace]
+kind = "KIND"
+COMMANDS
 # The producer that posts machine events and runs; set STARPULSE_TOKEN in the server's environment.
 [[producers]]
 name = "HARNESS"
@@ -71,28 +81,29 @@ task_prefix: task
 #: The scaffolded policy, in the body `POST /api/v1/policies` takes.
 POLICY = Path("policies") / "session-steps.json"
 
-CLAUDE_CODE_TELEMETRY = {
-    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
-    "OTEL_LOGS_EXPORTER": "otlp",
-    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
-    "OTEL_LOG_TOOL_DETAILS": "1",
-}
-
-#: Each harness's telemetry settings file, relative to the install, and the `env` it sets.
-TELEMETRY = {"claude-code": (Path(".claude") / "settings.json", CLAUDE_CODE_TELEMETRY)}
+SCAFFOLD = Path(__file__).parent / "scaffold"
+#: The script `--workspace commands` writes, and the argvs that run it.
+WORKSPACE_SCRIPT = Path(".starpulse") / "workspace.sh"
+WORKSPACE_COMMANDS = f"""\
+make = ["sh", "{WORKSPACE_SCRIPT.as_posix()}", "make", "{{id}}"]
+remove = ["sh", "{WORKSPACE_SCRIPT.as_posix()}", "remove", "{{folder}}"]
+"""
 
 
-def _files(harness: str, receiver_port: int) -> dict[Path, str]:
-    settings, env = TELEMETRY[harness]
-    env = {**env, "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{receiver_port}"}
-    return {
-        Path("starpulse.toml"): CONFIG.replace("HARNESS", harness),
+def _files(harness: str, terminal: str, workspace: str) -> dict[Path, str]:
+    """The files that are StarPulse's alone, so `init` replaces none of them."""
+    commands = WORKSPACE_COMMANDS if workspace == "commands" else ""
+    config = CONFIG.replace("HARNESS", harness).replace("TERMINAL", terminal)
+    files = {
+        Path("starpulse.toml"): config.replace("KIND", workspace).replace("COMMANDS", commands),
         Path("board.yaml"): MACHINE,
         Path(".starpulse") / "board" / "config.yml": BOARD_CONFIG,
         Path(".starpulse") / "board" / "tasks" / ".gitkeep": "",
-        POLICY: (Path(__file__).parent / "scaffold" / POLICY).read_text(),
-        settings: json.dumps({"env": env}, indent=2) + "\n",
+        POLICY: (SCAFFOLD / POLICY).read_text(),
     }
+    if commands:
+        files[WORKSPACE_SCRIPT] = (SCAFFOLD / WORKSPACE_SCRIPT.name).read_text()
+    return files
 
 
 def _adapter_settings(args: argparse.Namespace) -> dict[str, dict[str, Any]]:
@@ -120,7 +131,13 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="starpulse init", description="scaffold a first StarPulse install")
     parser.add_argument("--dir", type=Path, default=Path(), help="the directory to scaffold (default .)")
     parser.add_argument(
-        "--harness", choices=sorted(TELEMETRY), default="claude-code", help="the harness to export telemetry from"
+        "--harness", choices=sorted(harness_setup.HARNESSES), help="the harness to set up (default: the one found)"
+    )
+    parser.add_argument(
+        "--workspace",
+        choices=get_args(WorkspaceKind),
+        default="none",
+        help="the folder a task's sessions work in: the harness's own, git worktree commands to edit, or none",
     )
     parser.add_argument(
         "--adapter", action="append", default=[], choices=sorted(CATALOG), help="an adapter to enable; repeat for more"
@@ -145,17 +162,29 @@ def main(argv: list[str]) -> int:
             return 1
     # the shared receiver takes the exports only with both adapters; else the standalone `starpulse.runtime.claude_code`
     port = GitHub.port if {"github", "claude_code"} <= chosen.keys() else OTLP_PORT
-    files = {args.dir / name: text for name, text in _files(args.harness, port).items()}
+    harness = args.harness or harness_setup.found(harness_setup.HARNESSES) or "claude-code"
+    terminal = harness_setup.found(harness_setup.TERMINALS) or "plain"
+    files = {args.dir / name: text for name, text in _files(harness, terminal, args.workspace).items()}
     store = args.dir / DEFAULT_FILE
     existing = [str(path) for path in [*files, store] if path.exists()]
     if existing:
         print(f"starpulse init: {', '.join(existing)} already exists; nothing written", file=sys.stderr)
         return 1
-    for path, text in files.items():
+    settings, diff, conflicts = harness_setup.merge(args.dir, harness_setup.additions(harness, port))
+    if conflicts:
+        for conflict in conflicts:
+            print(f"starpulse init: {conflict}; nothing written", file=sys.stderr)
+        return 1
+    if diff:
+        print(diff)
+    for path, text in (files | settings).items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     _write_store(args.dir, files[args.dir / POLICY], chosen)
-    written = [*files, store]
+    written = [*files, *settings, store]
     secrets = ["STARPULSE_TOKEN", *([args.github_secret_env] if "github" in chosen else [])]
+    print(f"{harness} in {terminal} (`harness` and `terminal` in starpulse.toml change them)")
+    for lack in harness_setup.missing(harness, terminal, args.workspace, args.dir):
+        print(f"starpulse init: {lack}", file=sys.stderr)
     print(f"wrote {', '.join(str(path) for path in written)}; set {' and '.join(secrets)}, then run `starpulse serve`")
     return 0

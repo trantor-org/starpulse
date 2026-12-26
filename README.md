@@ -118,12 +118,20 @@ export STARPULSE_TOKEN=$(openssl rand -hex 16)  # producer token read by the sca
 starpulse serve                                 # open http://localhost:8766, then add a task on the page
 ```
 
-`init` writes a board machine with its roles declared, a `[board.actor]` table, a `[scheduler]` table and
-Claude Code telemetry export settings (`--harness`, `--dir` to change them). It also creates the store and applies
-`policies/session-steps.json` there: a policy that names the board's roles, nudges a settled or silent session, resumes
-a lost one and, once a task has ended and its sessions have settled, stops them and removes its workspace. The policy,
-and the store's role, kind and type lists, are then yours to change through the API. It never overwrites an existing
-file.
+`init` writes a board machine with its roles declared, a `[board.actor]` table and a `[scheduler]` table. It sets up the
+harness it finds (`claude`, else `cursor-agent`; `--harness` to choose) in the terminal it finds (`tmux`, else herdr's
+`hc`, else `plain`), and says what is missing. It also creates the store and applies `policies/session-steps.json`
+there: a policy that names the board's roles, nudges a settled or silent session, resumes a lost one and, once a task
+has ended and its sessions have settled, stops them and removes its workspace. The policy, and the store's role, kind
+and type lists, are then yours to change through the API.
+
+It adds StarPulse's tool server and hooks to the harness's settings (`.claude/settings.json` and `.mcp.json`, or
+`.cursor/hooks.json` and `.cursor/mcp.json`), and for Claude Code its telemetry export. A settings file that exists
+keeps what it holds, and `init` prints the diff before writing it. A setting that conflicts with an addition is shown
+with both values and nothing is written, as when any other file `init` would write exists.
+
+`--workspace` chooses the folder a task's sessions work in: `none` (default), `harness`, or `commands`, which writes
+`.starpulse/workspace.sh`, a git worktree script to change as you like.
 `starpulse doctor` checks the config, the server and each adapter.
 
 ## Using StarPulse with agents
@@ -143,7 +151,7 @@ This project tracks work on a StarPulse board. Read and write the board through
 the `starpulse` MCP tools (`board_task`, `board_create`, `board_edit`); `starpulse help --agent` lists the process verbs.
 ```
 
-Neither `starpulse init` nor `starpulse skills install` registers the MCP server. A project opts in by naming it under
+`starpulse init` registers the MCP server; `starpulse skills install` does not. A project set up by hand names it under
 `mcpServers` in `.mcp.json` and in `enabledMcpjsonServers` (see `docs/cli.md`); without that, an agent reads the board
 through `starpulse help --agent`'s process verbs.
 
