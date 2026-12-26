@@ -7,8 +7,10 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use starpulse_engine::time::stored;
 
+use crate::board::END_STATE_IDS;
 use crate::event_log::EventLog;
 use crate::refusal::Invalid;
+use crate::task_write::now;
 use starpulse_engine::{Stop, Store, bound, to_text};
 
 #[derive(Deserialize)]
@@ -195,9 +197,10 @@ impl UpdateMilestone {
 
     fn closable(&self, db: &dyn Store) -> Result<(), Stop> {
         let open = db.query_map(
-            "SELECT t.\"key\" FROM tasks t LEFT JOIN machine_states s ON s.id = t.state_id \
-             WHERE t.milestone_id = ?1 AND t.archived_on IS NULL AND s.role IS NOT 'done' \
-             ORDER BY length(t.\"key\"), t.\"key\"",
+            &format!(
+                "SELECT t.\"key\" FROM tasks t WHERE t.milestone_id = ?1 AND t.archived_on IS NULL \
+                 AND NOT coalesce(t.state_id IN ({END_STATE_IDS}), 0) ORDER BY length(t.\"key\"), t.\"key\""
+            ),
             bound![self.uuid],
             |row| row.get::<String>(0),
         )?;
@@ -215,4 +218,28 @@ impl UpdateMilestone {
         );
         Err(Invalid::new("milestone_holds_tasks", error).into())
     }
+}
+
+/// Close each milestone whose every task has now ended and open each closed one that holds an open task: an activation
+/// changes which states end a task and moves no task row, so no trigger on `tasks` follows it.
+pub(crate) fn restate_closed(db: &dyn Store) -> Result<(), Stop> {
+    let ended = format!(
+        "(held.archived_on IS NOT NULL OR coalesce(held.state_id IN ({END_STATE_IDS}), 0))"
+    );
+    let open = format!(
+        "EXISTS (SELECT 1 FROM tasks held WHERE held.milestone_id = milestones.id AND NOT {ended})"
+    );
+    let at = stored(db, now())?;
+    db.execute(
+        &format!(
+            "UPDATE milestones SET closed_on = ?1 WHERE closed_on IS NULL AND NOT {open} \
+             AND EXISTS (SELECT 1 FROM tasks WHERE milestone_id = milestones.id)"
+        ),
+        bound![at],
+    )?;
+    db.execute(
+        &format!("UPDATE milestones SET closed_on = NULL WHERE closed_on IS NOT NULL AND {open}"),
+        bound![],
+    )?;
+    Ok(())
 }

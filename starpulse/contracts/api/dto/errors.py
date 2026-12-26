@@ -740,7 +740,7 @@ class MachineRefused(Conflict):
 
 
 class RoleInUse(Conflict):
-    """A role list that drops a role a live state or an open task names, worded by the store."""
+    """A role list that drops a role a live state, an open task or a policy names, worded by the store."""
 
     code: Literal["role_in_use"] = "role_in_use"
 

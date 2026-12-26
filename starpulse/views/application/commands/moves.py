@@ -39,6 +39,7 @@ from starpulse.contracts.api.dto.results import Dispatched, Started
 from starpulse.contracts.harness import Harness
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.machine_engine.model.runner import field_matches
+from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, WORKING
 from starpulse.views.application.commands.guard import (
     Who,
     held_task,
@@ -58,7 +59,7 @@ _START_MODES = frozenset({"interactive", "headless"})
 
 def started_refusal(feed: BoardFeed, task: str, column: str, started: Callable[[str], bool]) -> Refusal | None:
     """The 409 for a move into Ready, which holds only new work, of a task a session was dispatched to, else None."""
-    if column == feed.roles.ready and started(task):
+    if column == feed.roles.meant(READY) and started(task):
         return StartedNotReady(task=task).refused()
     return None
 
@@ -76,7 +77,9 @@ def move_refusal(agent: dict, task: str, column: str, who: Who) -> Refusal | Non
 def asked_refusal(feed: BoardFeed, agent: dict, task: str, column: str, who: Who) -> Refusal | None:
     """The 409 for a move out of the attention lane that every edge `who` writes to `column` refuses with its
     `ask_unanswered` guard, while the parked question's `operator_answer` criterion is unmet, else None."""
-    if agent["state"] != feed.roles.attention or not start_criteria.unanswered(agent.get("start_criteria") or []):
+    if agent["state"] != feed.roles.meant(ATTENTION) or not start_criteria.unanswered(
+        agent.get("start_criteria") or []
+    ):
         return None
     machine = feed.machines["board"]
     facts = {"ask_unanswered": True}
@@ -105,8 +108,8 @@ def close_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> Refusal 
     The board's machine `policy.close_with_reason` names the roles that close so (`operator`, `actor`, `holder`,
     `non_holder`, `anyone`); a machine that names none lets no one.
     """
-    if feed.roles.done not in agent.get("moves", {}):
-        return move_refusal(agent, task, feed.roles.done, who)
+    if feed.roles.resting_end not in agent.get("moves", {}):
+        return move_refusal(agent, task, feed.roles.resting_end, who)
     allowed = set(feed.roles.policy.get("close_with_reason", ()))
     role = _closing_role(agent, who)
     if "anyone" in allowed or role in allowed:
@@ -175,7 +178,7 @@ def holding_refusal(feed: BoardFeed, task: str, session: str) -> Refusal | None:
     others = [
         a["id"]
         for a in feed.open_tasks({"assignee"})  # alone: a whole card also judges each task's `readable` rules
-        if a["state"] == feed.roles.working and a.get("assignee") == session and a["id"] != task
+        if a["state"] == feed.roles.meant(WORKING) and a.get("assignee") == session and a["id"] != task
     ]
     if not others:
         return None
@@ -211,7 +214,12 @@ def dispatch_task(
     roles, holder = feed.roles, str(agent.get("assignee") or "")
     if frozen := agent.get("frozen"):
         raise TaskFrozen(task=task, by=frozen["by"], reason=frozen["reason"]).refused()
-    if agent["state"] not in (roles.ready, roles.attention, roles.working, *([roles.review] if rebind else [])):
+    if agent["state"] not in (
+        roles.meant(READY),
+        roles.meant(ATTENTION),
+        roles.meant(WORKING),
+        *([roles.meant(REVIEW)] if rebind else []),
+    ):
         raise NotDispatchable(task=task, state=agent["state"]).refused()
     if holder and holder != replaces and not holds(holder, session, feed.continuation(task)):
         raise AlreadyHeld(task=task, holder=holder).refused()
@@ -228,24 +236,24 @@ def _start_refusal(feed: BoardFeed, task: str, agent: dict[str, Any], live: Live
     or a Ready task whose dependencies are unresolved, which the task actor returns to Waiting, where the reaper ends
     the session."""
     startable = feed.roles.startable
-    if agent["state"] == feed.roles.working:
+    if agent["state"] == feed.roles.meant(WORKING):
         holder = str(agent.get("assignee") or "")
         if holder and (live is None or any(map(live, conversation(holder, feed.continuation(task))))):
             return StartHeld(task=task, holder=str(holder)).refused()
         return None
-    if agent["state"] == feed.roles.review:
+    if agent["state"] == feed.roles.meant(REVIEW):
         return None  # a closed Review session reopens through a Resume start, which leaves the task in Review
     if agent["state"] not in startable:
         listed = [state for state in feed.roles.roles if state in startable]
         return NotStartable(task=task, state=agent["state"], startable=listed).refused()
-    if agent["state"] not in (feed.roles.ready, feed.roles.waiting):
+    if agent["state"] not in (feed.roles.meant(READY), feed.roles.meant(WAITING)):
         return None
-    waiting = agent["state"] == feed.roles.waiting
+    waiting = agent["state"] == feed.roles.meant(WAITING)
     dependencies = agent.get("dependencies", ())
     finished = set(feed.finished(dependencies))
     open_dependencies = [dependency for dependency in dependencies if dependency not in finished]
     if open_dependencies:
-        returns_to = None if waiting else feed.roles.waiting
+        returns_to = None if waiting else feed.roles.meant(WAITING)
         return StartBlocked(task=task, state=agent["state"], open=open_dependencies, returns_to=returns_to).refused()
     waits = start_criteria.subjects(agent.get("start_criteria") or []) if waiting else ()
     if not waits:
@@ -301,6 +309,6 @@ def start_task(
     at = clock()
     if (model, effort or "") != (agent["model"], agent["effort"]):
         taken(assign(task, model, effort, **named))
-    verb = "Resume" if agent["state"] == feed.roles.review else "Start"
+    verb = "Resume" if agent["state"] == feed.roles.meant(REVIEW) else "Start"
     launch(task, harness=harness, mode=mode, model=model, effort=effort, verb=verb)
     return Started(task=task, at=at)

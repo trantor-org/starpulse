@@ -14,7 +14,15 @@ from sqlalchemy import Connection, delete, insert, select, update
 from starpulse.event_log.held import forget
 from starpulse.event_log.held import held as held_read
 from starpulse.event_log.machine_refs import declare, machine_id
-from starpulse.event_log.store.tables import TASK_MACHINE, machine_active, machine_states, machine_versions, machines
+from starpulse.event_log.store.policy_registry import GOVERNING
+from starpulse.event_log.store.tables import (
+    TASK_MACHINE,
+    machine_active,
+    machine_states,
+    machine_versions,
+    machines,
+    policies,
+)
 from starpulse.machine_engine.model.state_roles import spoken
 lazy from starpulse.contracts.store_rows import MachineStateRow
 lazy from starpulse.machine_engine.model.compiled import MachineDefinitionError, declared_role
@@ -31,7 +39,8 @@ MACHINES = (
     f'SELECT (SELECT group_concat("machine_id" || "machine_version_id") FROM'
     f' (SELECT "machine_id", "machine_version_id" FROM "{machine_active.name}" ORDER BY "machine_id")),'
     f' (SELECT group_concat("id" || "key" || "label" || coalesce("role", \'\')) FROM'
-    f' (SELECT "id", "key", "label", "role" FROM "{machine_states.name}" ORDER BY "id"))'
+    f' (SELECT "id", "key", "label", "role" FROM "{machine_states.name}" ORDER BY "id")),'
+    f' (SELECT group_concat("hash") FROM (SELECT "hash" FROM "{policies.name}" ORDER BY "id"))'
 )
 
 
@@ -183,7 +192,8 @@ def spelled_names(states: Mapping[str, Any]) -> dict[str, str]:
 
 class StateTable(NamedTuple):
     """One machine's states as the fold reads them: the id of each key, the role of each id, the key each name (a label,
-    an alias or a key, in any case) names, and the ids of the states marked as an end."""
+    an alias or a key, in any case) names, the ids of the states marked as an end and of the Done one, and the role key
+    each meaning is named by."""
 
     ids: Mapping[str, str]
     roles: Mapping[str, str | None]
@@ -191,6 +201,8 @@ class StateTable(NamedTuple):
     keys: Mapping[str, str]
     labels: Mapping[str, str] = {}
     ends: frozenset[str] = frozenset()
+    done: str | None = None
+    meanings: Mapping[str, str] = {}
 
 
 class StateIndex:
@@ -244,6 +256,19 @@ class StateIndex:
         """Whether the machine marks the state of `state_id` as an end, final or resting."""
         return state_id in self._held().ends
 
+    def done(self, state_id: str | None) -> bool:
+        """Whether `state_id` is where the work is done, the first of the machine's `rests`, else of its final states, that declares no `final` role."""
+        return state_id is not None and state_id == self._held().done
+
+    def means(self, state_id: str | None, meaning: str) -> bool:
+        """Whether the state of `state_id` declares the role the engine's `meaning` is named by, as `StateRoles.meant`.
+        With no `meanings`, a state keyed `waiting` is that one whatever it declares."""
+        meanings = self._held().meanings
+        if not meanings and meaning == "waiting" and self.key_of_id(state_id) == meaning:  # lane-rule: no role declared
+            return True
+        role = meanings.get(meaning) if meanings else meaning
+        return role is not None and self.role_of(state_id) == role
+
     def final_label(self) -> str | None:
         """The label of the machine's final state, which an archived Task holds; None when it declares none."""
         table = self._held()
@@ -272,7 +297,15 @@ def _table(db: Connection, machine: str) -> StateTable:
     ends = frozenset(  # `END_STATE_IDS` off the document already loaded, so a fold adds no statement
         ids[key] for key, body in declared.items() if key in ids and (key in rests or (body or {}).get("final"))
     )
-    return StateTable(ids, {row.id: row.role for row in rows}, names, {row.id: row.key for row in rows}, labels, ends)
+    roles = {row.id: row.role for row in rows}
+    finals = [key for key, body in declared.items() if (body or {}).get("final")]
+    done = next((ids[key] for key in (*rests, *finals) if key in ids and roles[ids[key]] != "final"), None)
+    written = [row.document for row in db.execute(GOVERNING.order_by(policies.c.name))]
+    meanings = {
+        meaning: key for each in written if each.get("on") for meaning, key in (each.get("roles") or {}).items()
+    }
+    keys = {row.id: row.key for row in rows}
+    return StateTable(ids, roles, names, keys, labels, ends, done, meanings)
 
 
 def state_index(db: Connection, machine: str) -> StateIndex:

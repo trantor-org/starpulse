@@ -22,6 +22,10 @@ def spoken(key: str) -> str:
 _MET = "criteria_met"
 
 
+#: The meanings `StateRoles.meant` answers a State for.
+READY, WAITING, WORKING, REVIEW, ATTENTION = "ready", "waiting", "working", "review", "attention"
+
+
 @dataclass(frozen=True)
 class StateRoles:
     """The States of one machine by role, in the order the machine lists them.

@@ -26,6 +26,7 @@ pub struct Config {
     pub(crate) final_lane: Option<String>,
     types: Vec<String>,
     pub(crate) waiting: Option<String>,
+    pub(crate) attention: Option<String>,
     ready: String,
     entry: Vec<Effect>,
     pub matrix: Value,

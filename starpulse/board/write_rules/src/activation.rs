@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::create::{mark_done, raise, touched};
+use crate::milestones::restate_closed;
 use crate::task_write::now;
 use starpulse_engine::refusal::{Invalid, repr};
 use starpulse_engine::time::stored;
@@ -109,6 +110,7 @@ impl ActivateMachine {
         self.announce(db, &digest)?;
         if name == BOARD {
             resolve_held(db, &states)?;
+            restate_closed(db)?;
         }
         Ok(json!(digest))
     }
@@ -199,7 +201,7 @@ impl ActivateMachine {
             "UPDATE tasks SET state_id = (SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
              WHERE m.name = ?2 AND s.\"key\" = ?3), \
              completed_on = CASE WHEN ?4 IS 'final' THEN completed_on WHEN ?6 THEN coalesce(completed_on, ?5) END, \
-             seed = iif(?4 IS 'done', 'null', seed) WHERE id = ?1",
+             seed = iif(?6 AND ?4 IS NOT 'final', 'null', seed) WHERE id = ?1",
             bound![
                 task.uuid.as_str(),
                 BOARD,

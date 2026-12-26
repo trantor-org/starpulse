@@ -285,13 +285,15 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
 def _archive_state(row: Row, event: StoredEvent, states: StateIndex) -> bool:
     """A Task's state alone says it is archived: an archived Task outside Done enters the final state, keeping its lane as
     `previous`, and a `Rehydrated` Task there returns to that lane. A Done Task that was archived keeps its state."""
-    role = states.role_of(states.resolve(None, row["state"]))
+    state = states.resolve(None, row["state"])
+    role = states.role_of(state)
     if event.type == "Rehydrated" and role == "final" and row["previous"]:
         row.update(state=row["previous"], previous=row["state"], entered_on=utc(event.at))
     elif (
         event.type != "Rehydrated"
         and row["archived_on"] is not None
-        and role not in ("done", "final")
+        and role != "final"
+        and not states.done(state)
         and (final := states.final_label())
     ):
         row.update(previous=row["state"], state=final, entered_on=utc(event.at))
@@ -332,24 +334,23 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
         if left and row["state_id"] != held and event.type != "Remapped":  # a remap renames a lane, so none is left
             _close_stay(row, left, (utc(event.at) - entered).total_seconds())
         role = states.role_of(row["state_id"])
-        if role == "done":  # lane-rule: a role name; the reopen is over, so a later one is no seed's
+        if states.done(row["state_id"]):  # the reopen is over, so a later one is no seed's
             row["seed"] = None
         if role != "final":
             ended = states.ends(row["state_id"])
             row["completed_on"] = (row["completed_on"] or utc(event.at)) if ended else None
-        elif states.role_of(held) not in ("done", "final"):  # lane-rule: only an archive from Done stays complete
+        elif states.role_of(held) != "final" and not states.done(held):  # only an archive from Done stays complete
             row["completed_on"] = None
         if row["previous"] != was:
             row["previous_id"], row["previous_key"] = held, states.key_of_id(held)
-            parked = role == "waiting" or row["state_key"] == "waiting"  # lane-rule: the key too, for no declared role
-            if states.role_of(held) == "attention" and not parked:
+            if states.means(held, "attention") and not states.means(row["state_id"], "waiting"):
                 # its question is answered or moot; the description and comments keep the record. A park on a board fix
                 # keeps it in Waiting (the park edit already cleared any other), for the task actor to ask again
                 row["ask"] = row["stuck"] = None
     if states is not None:  # derived like the keys, never stored: the state says a Task is archived
         role = states.role_of(row["state_id"])
         row["archived"] = role == "final" or (  # a Board with no final state leaves an archived Task in its lane
-            role != "done" and row["archived_on"] is not None and states.final_label() is None
+            not states.done(row["state_id"]) and row["archived_on"] is not None and states.final_label() is None
         )
     row["version"] = event.version
     row["updated_on"] = utc(event.at)

@@ -71,7 +71,7 @@ from starpulse.contracts.classification import TaskType
 from starpulse.contracts.filters import Term
 from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.event_log.tables import pull_requests, task_links
-from starpulse.machine_engine.model.state_roles import StateRoles
+from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, StateRoles
 lazy from starpulse.board.adapters import (
     native_together,  # it imports the writer's client, and with it pydantic
     policy_store,  # it imports the event log, and with it pydantic
@@ -355,13 +355,14 @@ class NativeBoard:
         config, roles = project.config, project.roles
         spelled = _Spelled(roles, config.statuses)
         history = TaskHistory(roles.key_of)
-        shelf = _Shelf(root, view, spelled, roles.done, roles.final, history.writing)
+        shelf = _Shelf(root, view, spelled, roles.resting_end, roles.final, history.writing)
         gate = replace(
             guard,
-            waiting=roles.waiting,
-            done=roles.done,
+            waiting=roles.meant(WAITING),
+            attention=roles.meant(ATTENTION),
+            done=roles.resting_end,
             final_lane=roles.final,
-            ready=spelled.get(roles.ready or "", ""),
+            ready=spelled.get(roles.meant(READY) or "", ""),
             holders=shelf.holders,
             names=roles.names(),
             statuses=dict(spelled),
@@ -423,7 +424,14 @@ class NativeBoard:
         edit_recorded = reopening_edit(
             completing_edit(
                 history.recorded(
-                    _editor(shelf, history, gate, link, roles.attention, _unstarted(roles), review=roles.review)
+                    _editor(
+                        shelf,
+                        history,
+                        gate,
+                        link,
+                        _unstarted(roles),
+                        review=roles.meant(REVIEW),
+                    )
                 )
             )
         )
@@ -451,8 +459,8 @@ class NativeBoard:
         self._governing, self._started, self._guard, self._complete = governing, started, guard, complete
         self._machines, self._cues = project.machines, project.cues
         self._standing = _standing(replace(guard, names=roles.names()), view)
-        self._read = _served(view, docs_index, spelled, roles.done, archived=False, waiting=roles.waiting)
-        self._read_archived = _served(view, docs_index, spelled, roles.done, archived=True)
+        self._read = _served(view, docs_index, spelled, roles.resting_end, archived=False, waiting=roles.meant(WAITING))
+        self._read_archived = _served(view, docs_index, spelled, roles.resting_end, archived=True)
         self._read_many = _served_many(view, docs_index, spelled)
         self._writer = reopening(completing(history.recorded(_writer(shelf, history, roles, gate))))
         self._assign = history.recorded(assign)
@@ -460,27 +468,29 @@ class NativeBoard:
         self._filing = Filing(history, view, config, spelled, link, gate, roles, cohort)
         history.judged_by(self._filing.board)
         self._edit = edit_recorded
-        self._judge = _editor(shelf, history, gate, link, roles.attention, _unstarted(roles), True, roles.review)
+        self._judge = _editor(shelf, history, gate, link, _unstarted(roles), True, roles.meant(REVIEW))
         self._comment = _commenter(shelf, history)
         self._remember = remember
         self._archive = history.recorded(_archiver(shelf, history, gate))
         self._restore = history.recorded(_restorer(shelf, history, migrations, gate))
         self._reopen = reopening(history.recorded(_reopener(shelf, history, roles, gate)))
         self._retire = history.recorded(_retirer(shelf, history, roles))
-        self._milestones = stored_milestones.lister(stored, roles.done)
-        self._read_milestones = stored_milestones.reader(stored, roles.done)
+        self._milestones = stored_milestones.lister(stored, roles.resting_end)
+        self._read_milestones = stored_milestones.reader(stored, roles.resting_end)
         self._read_milestone = lambda milestone: self._read_milestones([milestone])[0]
         self._create_milestone = stored_milestones.creator(stored)
         self._milestone_log: EventLog | None = None  # the log a created milestone's open move is published on
         self._reads_of: Callable[[EventLog], PullReads] | None = None
         self._edit_milestone = stored_milestones.editor(stored)
-        self._archive_milestone = stored_milestones.archiver(stored, lambda names: view.holding(roles.done, names))
+        self._archive_milestone = stored_milestones.archiver(
+            stored, lambda names: view.holding(roles.resting_end, names)
+        )
         self._restore_milestone = stored_milestones.restorer(stored, restore_doc)
         self._read_docs = native_docs.reader(root, docs_index)
         self._read_doc = lambda doc: self._read_docs([doc])[0]
         self._docs = native_docs.lister(root, docs_index)
         self.docs_page = native_docs.pager(root, docs_index)
-        self.milestones_page = stored_milestones.pager(stored, roles.done)
+        self.milestones_page = stored_milestones.pager(stored, roles.resting_end)
         self._create_doc = native_docs.creator(root, docs_index)
         self._edit_doc = native_docs.editor(root, docs_index)
         self._archive_doc = native_docs.archiver(root, docs_index)
@@ -515,7 +525,7 @@ class NativeBoard:
             )
         self._view.attach(log.engine)
         if self._settings.get("complete_done"):
-            for done_task in self._view.finished(self.roles.done):
+            for done_task in self._view.finished(self.roles.resting_end):
                 self._complete(done_task)  # a Done task left on the board before a move completed it on landing
 
     def read_pulls_with(self, reads_of: Callable[[EventLog], PullReads]) -> None:

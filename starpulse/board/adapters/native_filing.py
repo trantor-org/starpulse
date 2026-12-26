@@ -22,7 +22,7 @@ from starpulse.event_log import held as held_reads
 from starpulse.event_log.pinned import writing
 from starpulse.event_log.readmodel.fold import apply
 from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StoredEvent
-from starpulse.machine_engine.model.state_roles import StateRoles
+from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, WORKING, StateRoles
 
 if TYPE_CHECKING:
     from starpulse.board.model.feed.shared import LaneRecorder
@@ -146,13 +146,19 @@ class Filing:
         assert engine is not None
         roles = self._roles
         board = self.board()
-        blockable = (roles.ready, roles.waiting, roles.working, roles.review, roles.attention)
+        blockable = (
+            roles.meant(READY),
+            roles.meant(WAITING),
+            roles.meant(WORKING),
+            roles.meant(REVIEW),
+            roles.meant(ATTENTION),
+        )
         write = CreateTasks(
             board=board,
             prefix=self._config.prefix,
             cohort_milestone=self._cohort,
             since=since,
-            working=roles.working,
+            working=roles.meant(WORKING),
             blockable=[lane for lane in blockable if lane],
             tasks=tasks,
             all_or_none=all_or_none,

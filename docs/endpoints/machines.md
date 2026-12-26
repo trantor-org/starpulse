@@ -38,7 +38,7 @@ PATCH /api/v1/roles
                    `{items}`, each `{key, label}`: apply the whole list and answer it, `version` one higher. A key never
                    changes; its label can, and listing a dropped key again restores it, so a list read back is sent
                    without its `retired` entries, and without the `retired` and `version` fields. 409 (`ROLE_IN_USE`), with
-                   nothing written, for a list that drops a role a state of an active machine names, or one the state of a
-                   task neither archived nor done names. 422 for a key named twice, or `initial` or `final`, which a state's
-                   flags give it
+                   nothing written, for a list that drops a role a state of an active machine names, one the state of a
+                   task neither archived nor ended names, or one a policy's `roles` names. 422 for a key named twice, or
+                   `initial` or `final`, which a state's flags give it
 ```

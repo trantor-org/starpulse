@@ -20,7 +20,7 @@ use crate::guard::{Config, Task};
 use crate::loaded::Cache;
 use crate::refusal::{Invalid, truthy};
 use crate::rules::strip;
-use crate::save::{entering, judged, milestone_id, stale, state_role, update_row};
+use crate::save::{entering, judged, milestone_id, stale, update_row};
 use crate::task_write::{body_of, front_of, now, typed};
 use crate::waits::Waits;
 
@@ -129,9 +129,6 @@ pub struct EditTask {
     /// The machine event a move is made by.
     #[serde(default)]
     event: String,
-    /// The lane an edit may leave the waiting lane for and keep its ask.
-    #[serde(default)]
-    attention: Option<String>,
     /// Whether the edit is the reopen verb's, whose reason the comment cap does not bind.
     #[serde(default)]
     reopens: bool,
@@ -168,8 +165,6 @@ struct Held {
     entered: f64,
     state_times: Map<String, Value>,
     archived: bool,
-    /// The role of the lane held.
-    role: Option<String>,
     /// The key and label of the lane left last.
     previous: Option<(String, String)>,
 }
@@ -496,7 +491,7 @@ impl EditTask {
         }
         made.columns.insert("archived_on".to_owned(), Value::Null);
         made.events.insert(0, ("Rehydrated".to_owned(), json!({})));
-        if self.archived.is_some() && held.role.as_deref() == Some("final") {
+        if self.archived.is_some() && self.board.final_lane.as_ref() == Some(&held.state) {
             made.returned.clone_from(&held.previous);
         }
     }
@@ -514,7 +509,8 @@ impl EditTask {
         }
         made.events.push(("Archived".to_owned(), json!({})));
         if let Some(status) = &self.final_status
-            && !matches!(held.role.as_deref(), Some("done" | "final"))
+            && self.board.done.as_ref() != Some(&held.state)
+            && self.board.final_lane.as_ref() != Some(&held.state)
         {
             made.moved = Some((self.board.key_of(status), status.clone()));
         }
@@ -656,7 +652,7 @@ impl EditTask {
             && !self.changes.contains_key("ask")
             && target
                 .as_ref()
-                .is_some_and(|lane| leaves(lane) && Some(lane) != self.attention.as_ref())
+                .is_some_and(|lane| leaves(lane) && Some(lane) != self.board.attention.as_ref())
         {
             for field in ["ask", "stuck"] {
                 made.record.insert(field.to_owned(), Value::Null);
@@ -698,7 +694,7 @@ impl EditTask {
     /// Whether the edit takes the task out of Done into an open lane.
     fn reopened(&self, held: &Held) -> bool {
         let lane = self.target();
-        held.role.as_deref() == Some("done")
+        self.board.done.as_ref() == Some(&held.state)
             && lane.is_some()
             && lane != self.board.done
             && lane != self.board.final_lane
@@ -984,8 +980,14 @@ impl EditTask {
         let mut stands = held.clone();
         let mut declared = false;
         for (lane, status) in made.returned.iter().chain(&made.moved) {
-            declared |=
-                Self::leave_lane(db, &mut stands, (lane, status), (time, &at), &mut columns)?;
+            declared |= Self::leave_lane(
+                &self.board,
+                db,
+                &mut stands,
+                (lane, status),
+                (time, &at),
+                &mut columns,
+            )?;
         }
         Self::pinned(db, held, made, time, version, &mut columns)?;
         update_row(db, &held.uuid, columns)?;
@@ -1026,13 +1028,16 @@ impl EditTask {
 
     /// The columns leaving `held`'s lane for `lane` sets, over the ones the edit itself set; `held` then stands there.
     fn leave_lane(
+        board: &Config,
         db: &Connection,
         held: &mut Held,
         (lane, status): (&str, &str),
         (time, at): (f64, &str),
         columns: &mut Vec<(&str, Sql)>,
     ) -> Result<bool, Stop> {
-        let entered = entering(db, &held.uuid, (lane, status), at)?;
+        let was = Some(&held.state);
+        let left_done = was == board.done.as_ref() || was == board.final_lane.as_ref();
+        let entered = entering(db, &held.uuid, (lane, status), left_done, at)?;
         columns.extend(entered.columns);
         let previous = held.state_id.clone().map_or(Sql::Null, Sql::Text);
         columns.push(("previous_id", previous));
@@ -1053,13 +1058,12 @@ impl EditTask {
             let times = Value::from(held.state_times.clone());
             columns.push(("state_times", Sql::Text(to_text(&times))));
         }
-        if entered.role.as_deref() == Some("done") {
+        if board.done.as_deref() == Some(lane) {
             columns.push(("seed", Sql::Text(to_text(&Value::Null))));
         }
         // its question is answered or moot; a park on a board fix keeps it in Waiting, to be asked again
-        let previous_role = state_role(db, held.state_id.as_deref())?;
-        let parked = lane == "waiting" || entered.role.as_deref() == Some("waiting");
-        if previous_role.as_deref() == Some("attention") && !parked {
+        let parked = board.waiting.as_deref() == Some(lane);
+        if board.attention.as_ref() == Some(&held.state) && !parked {
             columns.push(("ask", Sql::Text(to_text(&Value::Null))));
             columns.push(("stuck", Sql::Text(to_text(&Value::Null))));
         }
@@ -1192,7 +1196,6 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
         "SELECT (SELECT s.key FROM machine_states s WHERE s.id = t.state_id), t.assignee, t.plan_revisions, t.state_id, \
          unixepoch(substr(t.entered_on, 1, 19)) + CAST(substr(t.entered_on, 20) AS REAL), t.state_times, \
          t.archived_on IS NOT NULL, (SELECT s.label FROM machine_states s WHERE s.id = t.state_id), \
-         (SELECT s.role FROM machine_states s WHERE s.id = t.state_id), \
          (SELECT s.key FROM machine_states s WHERE s.id = t.previous_id), \
          (SELECT s.label FROM machine_states s WHERE s.id = t.previous_id) FROM tasks t WHERE t.id = ?1",
         [&uuid],
@@ -1211,10 +1214,9 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
                     .unwrap_or_default(),
                 archived: row.get(6)?,
                 label: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
-                role: row.get(8)?,
                 previous: row
-                    .get::<_, Option<String>>(9)?
-                    .zip(row.get::<_, Option<String>>(10)?),
+                    .get::<_, Option<String>>(8)?
+                    .zip(row.get::<_, Option<String>>(9)?),
             })
         },
     )?;
