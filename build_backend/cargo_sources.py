@@ -80,16 +80,25 @@ def _date(package: Path, *, reuse: bool) -> dict[str, str]:
     return hashes
 
 
+def _forget(record: Path, hashes: dict[str, str]) -> None:
+    """Drop each recorded input that `hashes` gives another content: the target may hold artifacts of either."""
+    if record.is_file():
+        _write(record, {name: digest for name, digest in _recorded(record).items() if hashes.get(name) == digest})
+
+
 @contextmanager
 def recording(package: Path) -> Generator[None]:
     """Wrap one build of `package`: date its inputs, and record them only if they held through a successful build."""
     hashes = _date(package, reuse=False)
     record = _record(package)
-    if record.is_file():
-        # a failed build leaves some artifacts of the changed sources, so no record of those holds
-        _write(record, {name: digest for name, digest in _recorded(record).items() if hashes.get(name) == digest})
-    yield
-    if record.parent.is_dir() and _hashes(package) == hashes:
+    # a failed build leaves some artifacts of the changed sources, so no record of those holds
+    _forget(record, hashes)
+    try:
+        yield
+    finally:
+        after = _hashes(package)
+        _forget(record, after)
+    if after == hashes and record.parent.is_dir():
         _write(record, hashes)
 
 
