@@ -208,6 +208,8 @@ class ReadMethods:
         links = None if held is None else held.links.get(task_id)
         if links is None:
             links = self._pull_links([row]).get(task_id, [])
+            if held is not None:
+                held.links[task_id] = links
         moves = self._read_model_moves(row)
         task = summary_task(row, ready, moves if lean else self._guarded(task_id, moves), self._default_profiles)
         if task["state"] != self._roles.meant("working") or not task["assignee"]:
