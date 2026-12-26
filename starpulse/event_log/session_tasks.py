@@ -188,6 +188,12 @@ def task_of(engine: Engine, session: str) -> str | None:
         return next(filter(None, (bound(db, harness.value, session)[0] for harness in Harness)), None)
 
 
+def harness_bound(engine: Engine, session: str) -> str | None:
+    """The harness of `session`'s row, under any of its ids; None for one with no row."""
+    with engine.connect() as db:
+        return next((harness.value for harness in Harness if _row(db, harness.value, session)), None)
+
+
 def bound(db: Connection, harness: str, session: str) -> tuple[str | None, float | None]:
     """The task `session` of `harness` is bound to and when it was bound: no task when the board never dispatched
     it, and no time when its binding kept none."""

@@ -153,7 +153,7 @@ class TaskChangesV1:
                 return None
             return _change(position, uuid, to_json({"taskId": uuid} | self._moved(data)), b"null")
         card = self._card(one)
-        if not card and self._narrowed and not (data["agent"] is None and self._left(one)):
+        if not card and self._narrowed and not self._left(one):
             return None
         return _change(position, uuid, b"null", card or b"null")
 
