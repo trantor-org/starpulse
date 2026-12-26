@@ -140,8 +140,7 @@ class HolderIdleMixin:
         if self._stopped(name):
             with self._lock:
                 self._memory.keep(name, answer_due=True)
-            if not blocked:
-                self._submit_answer(name)
+            self._submit_answer(name)
             return
         if self._wakes_answered(name):
             self._wake_answered(name)
@@ -168,18 +167,23 @@ class HolderIdleMixin:
     def _submit_answer(self: TaskActor, name: str) -> None:
         """Start the resume that submits the answer owed to `name`'s stopped session: a running one is ended first, as
         a session takes a prompt of its user's only as it launches, and an ended one is resumed once there is room. One
-        busy, or that does not end, is tried again; one its user wrote to meanwhile takes the answer in its inbox."""
+        busy, or that does not end, is tried again; one its user wrote to meanwhile takes the answer in its inbox. An
+        open `global` incident holds the answer, still owed, for the task's next session start."""
         sessions, holder = self._session_restarts, self._holder(name)
         if sessions is None or not self._memory.of(name).get("answer_due"):
             return
         running = sessions.running(holder, self._feed.continuation(name))
+        with self._lock:
+            blocked = bool(self._covering_blockers(name))
         if not self._stopped(name):
             with self._lock:
                 self._memory.keep(name, answer_due=None)
-            if running is None:
-                self._revive_answered(name)
-            else:
+            if running is not None:
                 self._wake_answered(name)
+            elif not blocked:
+                self._revive_answered(name)
+            return
+        if blocked:
             return
         if running is None:
             self._revive_answered(name)
@@ -209,7 +213,8 @@ class HolderIdleMixin:
 
     def _send_answer(self: TaskActor, name: str, start: Callable[..., None]) -> bool:
         """Have `start` submit the answer owed to `name`'s stopped session, its words as the user's prompt, led by the
-        task so none reads as a command. False when none is owed, or its user has written to it since."""
+        task so none reads as a command. False when none is owed, or its user has written to it since, when the answer
+        goes to its inbox after that start."""
         if not self._memory.of(name).get("answer_due"):
             return False
         with self._lock:
@@ -220,6 +225,8 @@ class HolderIdleMixin:
         with self._lock:
             self._memory.keep(name, answer_due=None)
         if not (session and answer):
+            if answer:  # its user wrote to the session: the answer goes to its inbox
+                self.queued(name, partial(self._wake_answered, name))
             return False
         self._count_answer(name)
         self._send_held(name)
