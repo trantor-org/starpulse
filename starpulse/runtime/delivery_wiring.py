@@ -18,7 +18,7 @@ from starpulse.bridge.subjects import headers_for, payload, subject_for
 from starpulse.contracts.adapters import StartFailedError
 from starpulse.contracts.harness import session_ref
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import link_events, session_end_requests, session_tasks, start_intents
+from starpulse.event_log import link_events, session_end_requests, session_tasks, start_intents, usage_limits
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
@@ -51,11 +51,12 @@ from starpulse.runtime.capacity import follow_room, session_capacity
 from starpulse.runtime.config import Config
 from starpulse.runtime.incident_owner import owner_creator
 from starpulse.runtime.session_delivery import session_gone
+from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.sessions.adapters.outbound.builtin_start import builtin_starter, scheduler_starter
 from starpulse.sessions.adapters.outbound.host import HarnessHost
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
-from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
+from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts, account_env
 from starpulse.sessions.adapters.outbound.session_start import DeferredSession, starter
 from starpulse.sessions.adapters.outbound.terminal_herdr import HerdrTerminal
 from starpulse.sessions.adapters.outbound.terminal_plain import PlainTerminal
@@ -257,7 +258,14 @@ def _scheduler_start(config: Config, harness: SessionHarness, base: Path, log: E
         config.accounts,
         log.engine,
         _woken(config),
+        _held(config),
+        FullAccountsSetting(log).get,
     )
+
+
+def _held(config: Config) -> Callable[[str], set[str]]:
+    """The accounts of a harness that a usage-limit stop still holds as full."""
+    return lambda harness: usage_limits.held(buckets.state(config), harness)
 
 
 def _launcher(
@@ -289,6 +297,8 @@ def _resumer(
         accounts=config.accounts,
         engine=log.engine,
         woken=_woken(config),
+        held=_held(config),
+        allow_full=FullAccountsSetting(log).get,
     )
     if not config.start_sessions:
         start = _no_session
@@ -343,13 +353,17 @@ def _policy_session(
     return session_start
 
 
-def _host(config: Config, harness: SessionHarness, base: Path) -> HarnessHost:
+def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) -> HarnessHost:
     """The host a policy's session actions run on: the harness's inbox, its freeze and the `[bridge] end` command."""
     bridge = config.bridge
     return HarnessHost(
         harness,
         Registry(directory(base, bridge.sessions_dir)),
-        harness.notifier(bridge.resume if config.start_sessions else (), lambda session, lines: None),
+        harness.notifier(
+            bridge.resume if config.start_sessions else (),
+            lambda session, lines: None,
+            env_of=account_env(log.engine, harness.name, config.accounts),
+        ),
         end=harness.end_with(bridge.end),
         others=_other_ids(config, harness),
     )
@@ -379,7 +393,7 @@ def policy_actions(
         state=GitHubState(pulls),
         cwd=base,
         forge=_forge(),
-        sessions=_host(config, harness, base),
+        sessions=_host(config, harness, base, log),
         create=board.create,
         milestone=board.read_milestone,
     )
@@ -525,7 +539,12 @@ def start_delivery(
             launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get, log),
             session_start=_policy_session(config, harness, base or Path.cwd(), HarnessSetting(log).get, log),
             ask_start=resume,
-            restarts=HarnessRestarts(harness, config.bridge.resume, prompts=bool(config.session_start_url))
+            restarts=HarnessRestarts(
+                harness,
+                config.bridge.resume,
+                prompts=bool(config.session_start_url),
+                env_of=account_env(log.engine, harness.name, config.accounts),
+            )
             if config.start_sessions
             else None,
             policy=policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd()),

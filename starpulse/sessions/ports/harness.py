@@ -26,11 +26,13 @@ ACTION_ABILITIES: Mapping[str, Ability] = {
 
 @dataclass(frozen=True)
 class Account:
-    """One of a harness's accounts: `env` is what a session's process takes to run on it."""
+    """One of a harness's accounts: `env` is what a session's process takes to run on it, `usage_file` where the
+    harness's status line writes the account's usage."""
 
     harness: str
     name: str
     env: Mapping[str, str]
+    usage_file: str = ""
 
 
 @dataclass(frozen=True)
@@ -76,8 +78,9 @@ class SessionHarness(Protocol):
     skills_dir: str
     """Where the harness discovers skills, relative to a project or the home directory."""
 
-    def full_accounts(self, accounts: Sequence[Account]) -> Collection[str]:
-        """The names of those of `accounts` with no room for a session; none where the harness reports no room."""
+    def accounts_with_room(self, accounts: Sequence[Account]) -> Sequence[Account]:
+        """Those of `accounts` with room for a session, the one to take first; `accounts` as listed where the harness
+        reports no room."""
         ...
 
     def identity(self) -> SessionIdentity:
@@ -162,9 +165,12 @@ class SessionHarness(Protocol):
         resume: Sequence[str],
         delivered: Callable[[str, Sequence[Line]], None],
         refresh: Callable[[Registration], bool] | None = None,
+        *,
+        env_of: Callable[[str], Mapping[str, str]],
     ) -> Notifier:
-        """The notifier that posts to a live session's inbox, else runs `resume` to wake it; `delivered` hears each
-        delivery. `refresh` runs before a post to a live session and says whether it replaced the session's process."""
+        """The notifier that posts to a live session's inbox, else runs `resume` to wake it, in the environment `env_of`
+        adds for that session; `delivered` hears each delivery. `refresh` runs before a post to a live session and says
+        whether it replaced the session's process."""
         ...
 
     def refresh_with(

@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from starpulse.pulls.model.pins import Repo
     from starpulse.runs.model.config import Producer
     from starpulse.scheduler.model.config import Scheduler
-    from starpulse.sessions.ports.harness import SessionHarness
+    from starpulse.sessions.ports.harness import Account, SessionHarness
 
 
 class BridgeAddress(Protocol):
@@ -47,6 +47,7 @@ class ApiConfig(Protocol):
     session_start_url: str | None
     start_sessions: bool
     harness: str
+    accounts: tuple[Account, ...]
     task_actor: bool
     webhook_producer: str | None
     webhook_token_env: str | None

@@ -190,6 +190,14 @@ class AccountFile(_Table):
             "configuration directory; never a secret, as they show in the process list."
         ),
     )
+    usage_file: str = Field(
+        default="",
+        description=(
+            "The file the account's status line writes with the JSON Claude Code hands it, whose `rate_limits` say each "
+            "window's use and reset; a relative path is from beside this file. An account at 99% of a window takes no "
+            "session until it resets; unset or missing, the account counts as one with room. Cursor reads none."
+        ),
+    )
 
     @field_validator("harness")
     @classmethod
@@ -692,9 +700,10 @@ class ConfigFile(_Table):
     accounts: Annotated[list[AccountFile], AfterValidator(_named_once)] = Field(
         default=[],
         description=(
-            "Each harness's accounts. The built-in starter runs a session on the first of its harness's that the "
-            "harness adapter does not report full, and the session records it; a harness with none listed launches "
-            "as it is. Each account's session records and transcripts must be in the directories StarPulse reads."
+            "Each harness's accounts. The built-in starter skips one that its usage file or a usage-limit stop says is "
+            "full, takes one under 95% of every window before one over it, then the one whose week resets soonest, else "
+            "the first listed, and the session records it. A harness with none listed launches as it is. Each account's "
+            "session records and transcripts must be in the directories StarPulse reads."
         ),
     )
     repos: list[RepoFile] = Field(

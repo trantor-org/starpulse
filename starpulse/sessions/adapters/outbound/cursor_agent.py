@@ -33,8 +33,8 @@ class CursorAgentSessions:
         self._written = cursor_sessions.transcript_written(self.transcripts)
         self._created: dict[str, float] = {}  # when this process made each chat: running before its first transcript
 
-    def full_accounts(self, accounts: Sequence[Account]) -> Collection[str]:
-        return ()  # reports no room
+    def accounts_with_room(self, accounts: Sequence[Account]) -> Sequence[Account]:
+        return accounts  # reports no room
 
     def identity(self) -> CursorAgentIdentity:
         return CursorAgentIdentity(self.transcripts)
@@ -117,9 +117,11 @@ class CursorAgentSessions:
         resume: Sequence[str],
         delivered: Callable[[str, Sequence[Line]], None],
         refresh: Callable[[Registration], bool] | None = None,
+        *,
+        env_of: Callable[[str], Mapping[str, str]],
     ) -> cursor_agent_notify.CursorAgentNotifier:
         return cursor_agent_notify.CursorAgentNotifier(
-            resume=cursor_agent_notify.resume_with(resume),
+            resume=cursor_agent_notify.resume_with(resume, env_of),
             now=time.monotonic,
             delivered=delivered,
         )

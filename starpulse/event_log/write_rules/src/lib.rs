@@ -382,11 +382,13 @@ fn row_of(
         .optional()
 }
 
-/// A working task's phase, substate and skill flow, as they are read from the rows it holds.
+/// A working task's phase, substate and skill flow, as they are read from the rows it holds, and when the row that
+/// names the phase was last active.
 struct Card {
     phase: String,
     substate: Option<String>,
     skill: Option<String>,
+    active: String,
 }
 
 fn phase_of(
@@ -394,6 +396,7 @@ fn phase_of(
     inner: &str,
     drawn: &dyn Drawn,
     uuid: &str,
+    entered: &str,
 ) -> rusqlite::Result<Option<Card>> {
     let row = row_of(store, inner, uuid)?;
     let mut held = Vec::new();
@@ -411,16 +414,23 @@ fn phase_of(
         .into_iter()
         .filter(|(state, ..)| !linked || here(state))
         .reduce(|best, next| if next.2.1 > best.2.1 { next } else { best });
-    Ok(match newest {
-        Some((phase, machine, (state, _))) => Some(Card {
+    // The phase machine's row is the position: once it moved on in this stay, past every step machine, they say nothing
+    let moved_on = !linked
+        && row.as_ref().is_some_and(|(_, at)| {
+            at.as_str() >= entered && newest.as_ref().is_none_or(|held| at > &held.2.1)
+        });
+    Ok(match newest.filter(|_| !moved_on) {
+        Some((phase, machine, (state, active))) => Some(Card {
             phase: phase.to_owned(),
             substate: Some(state),
             skill: Some(machine.to_owned()),
+            active,
         }),
-        None => row.map(|(state, _)| Card {
+        None => row.map(|(state, active)| Card {
             phase: state,
             substate: None,
             skill: None,
+            active,
         }),
     })
 }
@@ -430,15 +440,15 @@ fn phase_of(
 /// # Errors
 /// When the store refuses a statement or the caller cannot answer.
 pub fn restate_phase(store: &dyn Store, caller: &mut dyn Caller, key: &str) -> Result<(), Stop> {
-    let held: Option<(String, Option<String>)> = store
+    let held: Option<(String, Option<String>, String)> = store
         .query_row(
-            "SELECT t.id, s.key FROM tasks t LEFT JOIN machine_states s ON s.id = t.state_id \
+            "SELECT t.id, s.key, t.entered_on FROM tasks t LEFT JOIN machine_states s ON s.id = t.state_id \
              WHERE t.\"key\" = ?1",
             bound![key],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let Some((uuid, state)) = held else {
+    let Some((uuid, state, entered)) = held else {
         return Ok(());
     };
     let Some(board) = caller.drawn("board")? else {
@@ -451,13 +461,18 @@ pub fn restate_phase(store: &dyn Store, caller: &mut dyn Caller, key: &str) -> R
     };
     let phase = match drawn {
         Some((name, drawn)) if state == caller.working()? => {
-            phase_of(store, name, drawn.as_ref(), &uuid)?
+            phase_of(store, name, drawn.as_ref(), &uuid, &entered)?
         }
         _ => None,
     };
-    let (phase, substate, skill) = match phase {
-        Some(found) => (Some(found.phase), found.substate, found.skill),
-        None => (None, None, None),
+    let (phase, substate, skill, active) = match phase {
+        Some(found) => (
+            Some(found.phase),
+            found.substate,
+            found.skill,
+            Some(found.active),
+        ),
+        None => (None, None, None, None),
     };
     let state_id = |machine: &str, state: &str| {
         format!(
@@ -467,12 +482,13 @@ pub fn restate_phase(store: &dyn Store, caller: &mut dyn Caller, key: &str) -> R
     };
     store.execute(
         &format!(
-            "UPDATE tasks SET phase_id = {}, substate_id = {}, \
-             skill_id = (SELECT id FROM machines WHERE name = ?4) WHERE \"key\" = ?1",
-            state_id("?2", "?3"),
-            state_id("?4", "?5"),
+            "UPDATE tasks SET phase_id = {phase}, substate_id = {substate}, \
+             skill_id = (SELECT id FROM machines WHERE name = ?4), \
+             phase_entered_on = CASE WHEN phase_id IS {phase} THEN phase_entered_on ELSE ?6 END WHERE \"key\" = ?1",
+            phase = state_id("?2", "?3"),
+            substate = state_id("?4", "?5"),
         ),
-        bound![key, inner.map(str::to_owned), phase, skill, substate],
+        bound![key, inner.map(str::to_owned), phase, skill, substate, active],
     )?;
     Ok(())
 }

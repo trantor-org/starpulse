@@ -352,6 +352,17 @@ class Conflict(ApiError):
     code: Literal["conflict"] = "conflict"
 
 
+class PhaseNotCurrent(Conflict):
+    """A phase ended on a task that is not in it, or that no call ends."""
+
+    code: Literal["phase_not_current"] = "phase_not_current"
+    task: str
+    phase: str
+
+    def _message(self) -> str:
+        return f"{self.task} is in no phase {self.phase} a call can end"
+
+
 class SkillConflict(SkillRefusal, Conflict):
     """A 409 a skill satisfies."""
 
@@ -923,6 +934,20 @@ class UndeclaredPhase(Unprocessable):
         return f"the path of {self.kind} names {self.phase}, which no phase machine declares"
 
 
+class UndeclaredOutcome(Unprocessable):
+    """A phase ended with an outcome it does not declare."""
+
+    code: Literal["undeclared_outcome"] = "undeclared_outcome"
+    phase: str
+    outcome: str
+    declared: str
+
+    def _message(self) -> str:
+        if not self.declared:
+            return f"{self.phase} declares no outcome"
+        return f"{self.phase} ends on {self.declared}, not {self.outcome}"
+
+
 class BindingNeedsTask(Unprocessable):
     """A policy binding on a machine whose moves name no task, with an action or a condition that reads one."""
 
@@ -1076,6 +1101,17 @@ class BadGateway(ApiError):
 
     status: ClassVar[int] = 502
     code: Literal["bad_gateway"] = "bad_gateway"
+
+
+class PhaseNotAppended(BadGateway):
+    """A phase's end the event log did not append."""
+
+    code: Literal["phase_not_appended"] = "phase_not_appended"
+    task: str
+    event: str
+
+    def _message(self) -> str:
+        return f"the event log refused {self.event} of {self.task}: send it again"
 
 
 class DispatchNotAppended(BadGateway):
@@ -1541,6 +1577,8 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NoHolder,
         HolderNotRunning,
         HolderRestarting,
+        PhaseNotCurrent,
+        PhaseNotAppended,
         MachineRefused,
         ListNameInUse,
     ),
@@ -1563,6 +1601,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         BindingUnknownKind,
         BindingUnknownType,
         UndeclaredPhase,
+        UndeclaredOutcome,
         BindingNeedsCondition,
         BindingNeedsTask,
         BindingFilesOnTask,
@@ -1574,7 +1613,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         PolicyUnknownAdapter,
     ),
     501: (Unimplemented, NoDispatchEvents, NoIncidentOpen),
-    502: (BadGateway, DispatchNotAppended),
+    502: (BadGateway, DispatchNotAppended, PhaseNotAppended),
     503: (
         Unavailable,
         DatabaseLocked,

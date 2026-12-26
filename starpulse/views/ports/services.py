@@ -48,6 +48,8 @@ class Services:
     ask_start: Callable[..., None] | None = None
     """Hands the task actor a task's session start in the harness the page picked; the actor launches it."""
     ask_link: Callable[[Mapping[str, Any], str], tuple[str, dict[str, Any]] | None] | None = None
+    #: Appends the (machine, event, task) a `finishPhase` call ends a phase with; None: the server takes none.
+    record_phase: Callable[[str, str, str], object] | None = None
     """Hands the task actor a pull request link ask `(data, type)` and returns its answer, None when none comes in time;
     None with no task actor."""
     dispatch: Callable[[str, str, str, bool], bool] | None = None

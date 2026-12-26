@@ -187,6 +187,14 @@ def compile_document(document: dict[str, Any], path: Path) -> Compiled:
     machine.source = tables["source"]
     roles = {state["id"]: state["role"] for state in tables["states"]}
     machine.roles = roles
+    machine.outcomes = {name: state["outcome"] for name, state in document["states"].items() if "outcome" in state}
+    machine.pulls = {name: state["pulls"] for name, state in document["states"].items() if "pulls" in state}
+    for name in machine.pulls:
+        outcome = machine.outcomes.get(name)
+        if not any(move["from"] == name for move in document["events"].get(outcome, ())):
+            raise MachineDefinitionError(
+                f"{tables['name']}: {name} has `pulls`, and its outcome is no event leaving it"
+            )
     machine.hidden = frozenset(tables["hidden"])
     machine.priorities = tables["priorities"]
     return Compiled(

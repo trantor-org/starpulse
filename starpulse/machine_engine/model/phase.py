@@ -23,6 +23,14 @@ def waits(machine: Mapping[str, Any] | None, phase: str | None) -> bool:
     return any(state["id"] == phase and state.get("role") == "waiting" for state in states)  # lane-rule: a role
 
 
+def standing(states: Mapping[str, Mapping[str, Any]], placed: Mapping[str, Any] | None, entered: float) -> str | None:
+    """The state of `states` that `placed` still holds its task in; None for a task placed nowhere, or finished with
+    before it `entered` the working lane."""
+    if not placed or (states.get(placed["state"], {}).get("final") and placed["active"] < entered):
+        return None
+    return placed["state"]
+
+
 def linked_phases(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     """The snapshot's entry for the machine the Board machine links first, whose states are a working task's phases."""
     board = next(f for f in snapshot["flows"] if f["name"] == "board")
@@ -55,10 +63,16 @@ def phase_of(agent: dict[str, Any], snapshot: dict[str, Any]) -> tuple[str | Non
         return None, None, None
     row = _newest(snapshot, machine["name"], agent["id"])
     links = [link for link in machine["machine"].get("submachines", []) if link["machine"] != machine["name"]]
-    held = _holding(
-        snapshot, [link for link in links if row and link["state"] == row["state"]], agent["id"]
-    ) or _holding(snapshot, links, agent["id"])
-    if held is None:
+    linked = _holding(snapshot, [link for link in links if row and link["state"] == row["state"]], agent["id"])
+    held = linked or _holding(snapshot, links, agent["id"])
+    # the phase machine's row is the position: once it moved on in this stay, past every step machine, they say nothing
+    moved_on = (
+        row is not None
+        and not linked
+        and (row.get("active") or 0) >= (agent.get("entered") or 0)
+        and (held is None or (row.get("active") or 0) > (held[1].get("active") or 0))
+    )
+    if held is None or moved_on:
         return (row["state"], None, None) if row else (None, None, None)
     link, held_row = held
     return link["state"], held_row["state"], next(f for f in snapshot["flows"] if f["name"] == link["machine"])

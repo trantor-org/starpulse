@@ -12,7 +12,7 @@ from starpulse.machine_engine.model.state_roles import StateRoles
 lazy from starpulse.event_log.readmodel.machine_fold import Machines  # it imports pydantic
 
 #: The `tasks` columns a fold neither reads nor writes: derived.
-STORED = ("phase_id", "substate_id", "skill_id", "prs")
+STORED = ("phase_id", "phase_entered_on", "substate_id", "skill_id", "prs")
 
 
 def restate_phase(

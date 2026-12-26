@@ -113,6 +113,14 @@ class TaskRestartRequest(_Request):
     requestId: RequestId = None
 
 
+class TaskFinishPhaseRequest(_Request):
+    """`POST /api/v1/tasks/{id}:finishPhase`: end the phase the task is in with the outcome the phase declares."""
+
+    phase: NonBlank
+    outcome: NonBlank
+    requestId: RequestId = None
+
+
 class TaskPatchRequest(_Writer):
     """What a task edit changes; `TaskPatchRequestV1` is what a route takes.
 

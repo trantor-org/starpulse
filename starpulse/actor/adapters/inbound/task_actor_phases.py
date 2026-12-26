@@ -1,6 +1,6 @@
 """Phase advances: a skill machine reaching an exit state moves its task's phase."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import takewhile
 from typing import TYPE_CHECKING, Any
 
@@ -9,6 +9,7 @@ from starpulse.actor.model import derivation
 from starpulse.actor.model.effects import effects_of
 from starpulse.board.model.board_feed import sequence_of
 from starpulse.event_log.wake import StopEvent
+from starpulse.machine_engine.model.phase import standing
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -102,7 +103,13 @@ class PhasesMixin:
     ) -> tuple[dict[str, Any], str, list[Any]] | None:
         """The phase `task` is in under `parent`, its exit event and the marker that exit leaves, when it is not sent yet."""
         phase = self._phase(parent, task, agent)
-        event = (self._delivery_event(parent, phase, task) or self._exit_event(links, phase, task)) if phase else None
+        event = None
+        if phase:
+            event = (
+                self._delivery_event(parent, phase, task)
+                or self._exit_event(links, phase, task)
+                or self._pull_event(parent, phase, task, agent)
+            )
         if phase and event:
             sent = [phase["state"], phase["steps"], event]
             if exited.get(parent) != sent and (parent != BOARD or self._exit_refused.get(task) != sent):
@@ -130,7 +137,7 @@ class PhasesMixin:
             return None
         states = {state["id"]: state for state in self._feed.machines[parent]["states"]}
         entered = derivation.entered(agent)
-        if placed and not (states.get(placed["state"], {}).get("final") and placed["active"] < entered):
+        if standing(states, placed, entered):
             return None
         initial = next(name for name, state in states.items() if state["initial"])
         return {"state": initial, "steps": entered, "since": entered}
@@ -152,6 +159,36 @@ class PhasesMixin:
             ),
             None,
         )
+
+    def _end_on_pulls(self: TaskActor, names: Iterable[str]) -> None:
+        """Send the exit a change of pull requests leaves each of `names` due; none without a phase machine to move."""
+        if self._feed.phase_machine not in self._links:
+            return
+        for name in names:
+            try:
+                self._exit_phase(name)
+            except Exception:  # one task's failure leaves the others their exit and their derivation
+                logger.exception("task actor: cannot send the phase exit of %s on its pull requests", name)
+
+    def _pull_event(
+        self: TaskActor, parent: str, phase: Mapping[str, Any], task: str, agent: dict[str, Any] | None
+    ) -> str | None:
+        """The outcome of a phase the task's pull requests report (`pulls`): once they are ready, and for `resolved`
+        once none open holds an unresolved thread."""
+        if parent != self._feed.phase_machine:
+            return None
+        state = next((each for each in self._feed.machines[parent]["states"] if each["id"] == phase["state"]), {})
+        if not (pulls := state.get("pulls")):
+            return None
+        agent = agent or self._feed.task(task, lean=True)
+        lanes = (self._feed.roles.working, self._feed.roles.review)
+        if not agent or agent["state"] not in lanes or not derivation.pr_ready(self._port, agent):
+            return None
+        unresolved = pulls == "resolved" and any(
+            (record := self._record(url)) and record["state"] == "OPEN" and record["verdict"]["unresolved"]
+            for url in self._own_prs(agent)
+        )
+        return None if unresolved else state["outcome"]
 
     def _phase_entry(self: TaskActor, agent: dict[str, Any]) -> tuple[str, float]:
         """The phase a working `agent` is in and when its last phase-final event moved it there, or its work visit began:

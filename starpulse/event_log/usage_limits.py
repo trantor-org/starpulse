@@ -16,6 +16,8 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.event_log.wake import StopEvent
 
 STOPPED = "usage-limits.stopped"
+#: The accounts a stop left full, outliving the stop's own entry, which the actor takes back once it answers.
+_HELD = "usage-limits.held"
 
 
 def report(state: Bucket, task: str, session: str, until: float, at: float | None = None) -> None:
@@ -34,6 +36,21 @@ def settle(state: Bucket, task: str, heard_by: float) -> None:
     kept.swap_entry(
         state, STOPPED, task, lambda row: None if isinstance(row, dict) and row.get("at", 0) <= heard_by else row
     )
+
+
+def hold(state: Bucket, harness: str, account: str, until: float) -> None:
+    """Keep `harness`'s account `account` as full until the epoch `until`, or a later one it is already held to."""
+    kept.swap_entry(state, _HELD, f"{harness}/{account}", lambda held_to: max(until, held_to or 0))
+
+
+def held(state: Bucket, harness: str) -> set[str]:
+    """The names of `harness`'s accounts a usage-limit stop still holds as full."""
+    now, prefix = time.time(), f"{harness}/"
+    return {
+        entry.removeprefix(prefix)
+        for entry, until in kept.load_map(state, _HELD).items()
+        if entry.startswith(prefix) and until > now
+    }
 
 
 def follow(heard: Callable[[], None], state: Bucket, stop: StopEvent) -> None:

@@ -548,6 +548,20 @@ def _distinct_listeners(config: Config) -> None:
             raise ConfigError(f"{first} and {table} both listen on {host}:{port}; give one another port")
 
 
+def _accounts(file: ConfigFile, path: Path | None) -> tuple[Account, ...]:
+    """The `[[accounts]]`, a relative `usage_file` taken from beside the config file."""
+    base = path.resolve().parent if path else Path.cwd()
+    return tuple(
+        Account(
+            table.harness,
+            table.name,
+            table.env,
+            str(base / Path(table.usage_file).expanduser()) if table.usage_file else "",
+        )
+        for table in file.accounts
+    )
+
+
 def load(path: Path | None, *, adapters: bool = True) -> Config:
     """The config in `path`, or the defaults when there is none.
 
@@ -594,7 +608,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         start_stored_adapters=file.start_stored_adapters,
         alert_owner_prefix=file.alert_owner_prefix,
         repos=_repos(file.repos),
-        accounts=tuple(Account(table.harness, table.name, table.env) for table in file.accounts),
+        accounts=_accounts(file, path),
         ci=tuple(file.ci.states) if file.ci is not None else (),
         scheduler=_scheduler(file.scheduler),
         analytics=_analytics(file.analytics),

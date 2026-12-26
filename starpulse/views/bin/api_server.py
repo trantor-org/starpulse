@@ -32,6 +32,7 @@ from starpulse.board.adapters.display_settings import DisplaySettings, board_kee
 from starpulse.board.adapters.holder_idle import dispatcher, teller
 from starpulse.board.model import declared_views
 from starpulse.event_log import child_cpu, incident_requests, latest, link_events, served_tools, start_requests
+from starpulse.event_log import events as machine_events
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.readmodel.adopt_latest import adopt_stored
 from starpulse.event_log.store.policy_registry import PolicyRegistry
@@ -71,7 +72,7 @@ lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.store.machine_registry import BOARD_ACTIVATIONS
 lazy from starpulse.pulls.adapters.outbound.pulls import PullStore
-lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
+lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts, account_env
 
 logger = logging.getLogger(__name__)
 
@@ -277,6 +278,9 @@ def serve_page(
         collect_messages=host.collector(config, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))),
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
         ask_link=partial(link_events.ask, log) if config.task_actor else None,
+        record_phase=lambda machine, event, task: machine_events.publish(
+            machine, event, actor="agent", task=task, log=log
+        ),
         dispatch=dispatcher(
             log, config.session_harness().local_id, partial(identity.harness_of, default=config.harness)
         ),
@@ -285,7 +289,13 @@ def serve_page(
         incident_requires=config.bridge.incident_requires,
         entrypoint=config.session_harness().entrypoint,
         live=identity.current().live,
-        restarts=HarnessRestarts(config.session_harness(), config.bridge.resume) if config.start_sessions else None,
+        restarts=HarnessRestarts(
+            config.session_harness(),
+            config.bridge.resume,
+            env_of=account_env(log.engine, config.harness, config.accounts),
+        )
+        if config.start_sessions
+        else None,
         ask_restart=partial(start_requests.ask_restart, state) if config.start_sessions and config.task_actor else None,
         restart_asked=partial(start_requests.restart_asked, state) if config.task_actor else None,
         events=cloudevents,

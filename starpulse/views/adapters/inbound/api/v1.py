@@ -13,6 +13,7 @@
   task actor still has to act on any of them.
 - `POST /api/v1/tasks/{id}:link` and `:unlink` hand the pull request link ask to the task actor, wait for it and answer
   whether it wrote.
+- `POST /api/v1/tasks/{id}:finishPhase` ends the task's phase and answers 202 with the `BASIC` view.
 - `POST /api/v1/tasks/{id}:start` and `:restart` hand the request to the task actor and answer 202 with the `BASIC`
   view.
 - `DELETE /api/v1/tasks/{id}` (`reason`) archives a task and `POST :undelete` restores it, by whom the
@@ -53,6 +54,7 @@ from starpulse.contracts.api.dto.errors import NoScheduler, Unimplemented
 from starpulse.contracts.api.dto.report import ReadyReport
 from starpulse.contracts.api.dto.requests import (
     StreamRequest,
+    TaskFinishPhaseRequest,
     TaskRestartRequest,
     TaskStartRequest,
 )
@@ -137,6 +139,7 @@ from starpulse.views.adapters.inbound.compression import Encoded, accepts_gzip
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.links import ask_link_v1
 from starpulse.views.application.commands.moves import start_task
+from starpulse.views.application.commands.phases import finish_phase
 from starpulse.views.application.commands.restarts import ask_restart
 from starpulse.views.application.commands.settings import put_harnesses
 from starpulse.views.application.commands.tasks import Into, located
@@ -555,6 +558,13 @@ def routes(api: Api) -> list[ApiRoute]:
         )
         return _Wrote(202, task)
 
+    def finish(request: Request) -> _Wrote:
+        task = feed.locate(request.path_params["id"])[0]
+        registry = services.policy_registry
+        kinds = (lambda: registry.lists.kinds()[0]) if registry else tuple
+        finish_phase(client(request), whole(request), task, feed, kinds, services.record_phase)
+        return _Wrote(202, task)
+
     def archive(request: Request) -> _Wrote:
         task, writer = feed.locate(request.path_params["id"])[0], request.headers.get(WRITER_HEADER, "").strip()
         reason = query(request).get("reason", [None])[-1]
@@ -614,6 +624,17 @@ def routes(api: Api) -> list[ApiRoute]:
                 "Stop a task's idle session and resume it under its own id",
                 BODIES["v1_task_restart"],
                 TaskRestartRequest,
+                status=("202",),
+            ),
+        ),
+        WriteRoute(
+            "/v1/tasks/{id:path}:finishPhase",
+            ("POST",),
+            encoded(finish, read=viewed_task),
+            op=Op(
+                "End a Task's phase with its one outcome",
+                BODIES["v1_task_finish_phase"],
+                TaskFinishPhaseRequest,
                 status=("202",),
             ),
         ),

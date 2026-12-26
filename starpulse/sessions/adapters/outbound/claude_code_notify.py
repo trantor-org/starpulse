@@ -12,9 +12,10 @@ A session resumed a moment ago and not yet visible in the sessions directory is 
 
 import json
 import logging
+import os
 import socket
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from starpulse.sessions.ports.notify import Line, Registration
@@ -49,11 +50,14 @@ def post_inbox(sock: str, token: str, text: str) -> None:
             pass
 
 
-def resume_with(command: Sequence[str], why: str = "event") -> Callable[[Registration, str], bool]:
+def resume_with(
+    command: Sequence[str], why: str = "event", env_of: Callable[[str], Mapping[str, str]] = lambda session: {}
+) -> Callable[[Registration, str], bool]:
     """Resume by running `command` with the session id and the prompt appended, in the session's directory.
 
     `{session}` and `{cwd}` in an element of `command` are replaced by the session's id and directory, and `{why}` by
-    `why`; a session whose directory is gone is not resumed.
+    `why`; a session whose directory is gone is not resumed. The command takes what `env_of` names for the session on
+    top of this process's environment.
     """
 
     def resume(registration: Registration, prompt: str) -> bool:
@@ -65,6 +69,7 @@ def resume_with(command: Sequence[str], why: str = "event") -> Callable[[Registr
             done = subprocess.run(  # fixed argv, no shell
                 [*argv, registration.session, prompt],
                 cwd=registration.cwd,
+                env={**os.environ, **env_of(session)},
                 capture_output=True,
                 timeout=_RESUME_TIMEOUT_S,
                 check=False,
