@@ -27,7 +27,6 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from starpulse.board.adapters import project_machines
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
 from starpulse.board.adapters.holder_idle import dispatcher, teller
 from starpulse.board.model import declared_views
@@ -184,6 +183,7 @@ def serve_page(
         # the page is drawn from the Task read model each write saves, so no task file is read here
         model = ReadModel(log.engine)
         board, feed = host.assemble(config, base, board_keeps(DisplaySettings(log)), model)
+        machine_documents = host.documents(config, base)  # held, so no request reads a machine file
         check_views(feed.machines)
     except (StoreNotMigrated, ValueError) as exc:
         parser.exit(os.EX_CONFIG, f"{exc}\n")  # `serve` stops on this status at the child's first run
@@ -289,11 +289,7 @@ def serve_page(
         webhook=notice_webhook(cloudevents, config.webhook_producer, os.environ[config.webhook_token_env or ""])
         if config.webhook_producer and cloudevents
         else None,
-        documents=project_machines.Watched(
-            lambda: host.documents(config, base),
-            base,
-            base / str(config.board["machine"]) if "machine" in config.board else None,
-        ),
+        documents=lambda: machine_documents,
         scrape_cache_s=SCRAPE_CACHE_S,
     )
     changes = BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board)

@@ -2,8 +2,8 @@
 ctypes) and a kqueue adapter (macOS and the BSDs), both standard library. A watch is a descriptor that turns readable
 when the store's database or `-wal` file changes; whether the change was a commit is the reader's to find out.
 
-A `DirectoryWatch` is the same port for directories: it names the paths whose file was written, moved in or out,
-created or deleted, so a reader re-reads only those (the board's task folders)."""
+A `DirectoryWatch` is the same port for directories: it turns readable when a file in one is written, moved in or out,
+created or deleted."""
 
 import ctypes
 import os
@@ -146,8 +146,8 @@ class DirectoryWatch(Protocol):
     def fileno(self) -> int:
         """A descriptor that is readable while a change has not been drained."""
 
-    def drain(self) -> set[str] | None:
-        """Consume the pending changes and name the paths that changed; None when some were lost (every path may have)."""
+    def drain(self) -> None:
+        """Consume the pending changes."""
 
     def sync(self) -> bool:
         """Watch a directory that has come to exist since the last call; whether one did, so the reader looks again."""
@@ -192,35 +192,26 @@ class _InotifyDirectories:
     def fileno(self) -> int:
         return self._fd
 
-    def drain(self) -> set[str] | None:
-        changed: set[str] = set()
-        lost = False
+    def drain(self) -> None:
         while True:
             try:
                 data = os.read(self._fd, 65536)
             except BlockingIOError:
-                return None if lost else changed
+                return
             offset = 0
             while offset < len(data):
                 wd, mask, _, length = _INOTIFY_HEADER.unpack_from(data, offset)
-                start = offset + _INOTIFY_HEADER.size
-                name = data[start : start + length].rstrip(b"\0")
-                offset = start + length
-                if mask & _IN_Q_OVERFLOW:
-                    lost = True
-                elif mask & _IN_IGNORED:  # the watched directory is gone: `sync` watches whatever replaced it
+                offset += _INOTIFY_HEADER.size + length
+                if mask & _IN_IGNORED:  # the watched directory is gone: `sync` watches whatever replaced it
                     self._watched.pop(wd, None)
-                    lost = True
-                elif wd in self._watched and name:
-                    changed.add(os.fspath(self._watched[wd] / os.fsdecode(name)))
 
     def close(self) -> None:
         os.close(self._fd)
 
 
 class _KqueueDirectories:
-    """A kqueue over the nearest existing directory of each wanted one. A directory's write event names no file, so a
-    change is reported as the directory itself, and a file rewritten in place (no entry made or removed) is not seen."""
+    """A kqueue over the nearest existing directory of each wanted one. A file rewritten in place (no entry made or
+    removed) is not seen."""
 
     def __init__(self, wanted: tuple[Path, ...]) -> None:
         self._wanted = wanted
@@ -248,15 +239,11 @@ class _KqueueDirectories:
     def fileno(self) -> int:
         return self._queue.fileno()
 
-    def drain(self) -> set[str] | None:
+    def drain(self) -> None:
         changes = self._queue.control(None, _KQUEUE_EVENTS_PER_READ, 0)
-        gone = _gone(changes) & self._open.keys()
-        for fd in gone:  # `sync` watches whatever replaced the directory
+        for fd in _gone(changes) & self._open.keys():  # `sync` watches whatever replaced the directory
             os.close(fd)
             del self._open[fd]
-        if gone:
-            return None
-        return {os.fspath(self._open[change.ident]) for change in changes if change.ident in self._open}
 
     def close(self) -> None:
         for fd in self._open:
