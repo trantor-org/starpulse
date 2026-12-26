@@ -13,14 +13,14 @@ _ARCHIVED = {"archived": _EQUALS}
 #: The operators each field of each list takes.
 TAKES: Mapping[str, Mapping[str, tuple[str, ...]]] = {
     "docs": {"id": _EQUALS, "type": _EQUALS, **_ARCHIVED},
-    "milestones": {"id": _EQUALS, **_ARCHIVED},
+    "milestones": {"id": _EQUALS, "closed": _EQUALS, **_ARCHIVED},
     "machines": {"name": _EQUALS, **_ARCHIVED},
     "policies": {"name": _EQUALS, "on": _EQUALS, **_ARCHIVED},
     "jobs": {},
     "rows": {"taskId": ("=",), "machine": ("=",), "open": _EQUALS},
     "comments": {"actor": _EQUALS},
 }
-_FLAGS = ("archived", "on", "open")
+_FLAGS = ("archived", "closed", "on", "open")
 
 
 def list_filter(resource: str, text: str) -> list[list[Term]]:

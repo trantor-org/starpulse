@@ -469,6 +469,9 @@ milestone; the other resources are under `/api` only. It follows
   adds the archived ones; a task done long ago and not archived is read by name. `ended` only narrows: `ended=true`
   alone keeps the recently done tasks, and reaches the archived ones with `archived=true`.
 - No task read says whether the task has ended. `ended` is a filter only.
+- The `filter` of `GET /api/v1/milestones` compares `id`, `archived` and `closed` with `=` and `!=`; with no filter it
+  answers every milestone not archived, closed or not. A milestone's `closedOn` is when its last open task ended, null
+  while a task in it has not ended or it never had one, and `closed=true` keeps those that have it.
 - `assignee`, here and in `/api/tasks`, is a session id: it keeps the tasks that session is the stored holder of, and each
   task another id holds whose newest session link is its own. No session file is read.
 - `tasks` with `Accept: text/event-stream` and `from` takes the same `filter` and sends each change as

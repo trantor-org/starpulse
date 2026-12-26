@@ -66,7 +66,7 @@ def doc_view(record: Mapping[str, Any], view: str) -> DocSummaryV1:
 
 def milestone_view(record: Mapping[str, Any]) -> MilestoneV1:
     """`record` as the board reads a milestone, which both views hold."""
-    stamps = _camel_cased(record, "created_on", "updated_on", "archived_on", "created_by", "updated_by")
+    stamps = _camel_cased(record, "created_on", "updated_on", "archived_on", "closed_on", "created_by", "updated_by")
     return MilestoneV1.model_validate(served(record) | stamps | {"etag": milestone_etag(record)})
 
 
