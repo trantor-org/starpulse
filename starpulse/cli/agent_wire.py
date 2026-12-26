@@ -13,8 +13,8 @@ from typing import Any, NamedTuple
 
 lazy import httpx2
 
-from starpulse.contracts.stamps import epochs
 from starpulse.contracts.writer import HEADER, writer_name
+from starpulse.event_log.stamps import epochs
 from starpulse.sessions.ports.harness import SessionHarness
 lazy from starpulse.runtime.config import ConfigError, discover, load
 

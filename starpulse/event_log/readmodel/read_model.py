@@ -25,13 +25,13 @@ from sqlalchemy import (
     union_all,
 )
 
-from starpulse.contracts.stamps import iso
 from starpulse.event_log import fixed_sql, latest, machine_refs
 from starpulse.event_log.pinned import connected, pin
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine_fold import agent_of
 from starpulse.event_log.readmodel.tables import comments, machine_tasks, tasks
+from starpulse.event_log.stamps import iso
 from starpulse.event_log.store.board_tables import TASK_MACHINE
 from starpulse.event_log.tables import epoch, epoch_sql, from_stored, machine_events, stored
 from starpulse.event_log.writer.client import send

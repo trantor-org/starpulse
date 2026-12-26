@@ -3,7 +3,7 @@ through here (`ForgeState`)."""
 
 from collections.abc import Callable
 
-from starpulse.contracts.stamps import epoch_of
+from starpulse.event_log.stamps import epoch_of
 from starpulse.github.model.events import Fact, event_id
 from starpulse.github.model.records import new_head
 from starpulse.github.model.verdict import as_read, current, opened, told

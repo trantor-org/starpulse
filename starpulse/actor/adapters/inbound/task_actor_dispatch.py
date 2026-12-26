@@ -31,7 +31,7 @@ class DispatchMixin:
         self._publish_answer(ask, self._answer_link, link_events.MACHINE)
 
     def start_requested(self: TaskActor, ask: Mapping[str, Any]) -> None:
-        """A hand-started session's `agent-cmd start` sent a start intent (a `start-requested` entry's fields): adopt the
+        """A hand-started session's start command sent a start intent (a `start-requested` entry's fields): adopt the
         session as the task's holder by the dispatch it publishes, once the harness confirms it live, and publish
         `start-adopted`, or `start-refused` with its reason and no holder, on the task's topic, naming the ask's `request`.
         A task a live session holds refuses it; the holder's session end frees it for the intent sent again."""

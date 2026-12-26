@@ -28,8 +28,8 @@ from starpulse.board.model.writes import OPERATOR
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED, SHAPE, settled
 from starpulse.contracts.doc_links import upcast
-from starpulse.contracts.stamps import Stamp
 from starpulse.contracts.tiers import OVERRIDE, derived_tier
+from starpulse.event_log.stamps import Stamp
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 #: The stamps' format, read as UTC.

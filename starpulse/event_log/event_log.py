@@ -55,11 +55,11 @@ from sqlalchemy.pool import NullPool
 
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.contracts.harness import Harness
-from starpulse.contracts.settings import HarnessConfig, SchedulerSettings, UiPreferences
 from starpulse.event_log import held as held_reads
 from starpulse.event_log.follower_wakes import WAKES
 from starpulse.event_log.lock_holders import log_holders_on_lock
 from starpulse.event_log.migrate import require_migrated
+from starpulse.event_log.settings import HarnessConfig, SchedulerSettings, UiPreferences
 from starpulse.event_log.signals import Signals, read_value
 from starpulse.event_log.stream import Stream
 from starpulse.event_log.tables import (

@@ -17,13 +17,13 @@ from typing import Any
 from sqlalchemy import Engine, Table
 
 from starpulse.bridge.intake import Intake, subject
-from starpulse.contracts.analytics import Analytics
 from starpulse.contracts.signals import CLAUDE_CODE
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.stream import Rejected, Unavailable
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness.adapters.inbound.telemetry import TelemetryLog, redactor, signals
 from starpulse.harness.adapters.outbound import step_seconds
+from starpulse.harness.model.analytics import Analytics
 from starpulse.harness.model.claude_code_config import ClaudeCode
 from starpulse.history.adapters.outbound.session_ledger import SessionLedger
 from starpulse.intake import envelope

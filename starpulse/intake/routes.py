@@ -11,7 +11,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from starpulse.contracts.adapters import CloudEvent
 from starpulse.runs.model import run_events
 
-__all__ = ["DEPLOY", "GITHUB", "JOB", "ROUTES", "IntakeRoute"]
+__all__ = ["DEFAULT_PORT", "DEPLOY", "GITHUB", "JOB", "ROUTES", "IntakeRoute"]
+
+#: The port the receiver listens on when the `github` adapter's settings name none.
+DEFAULT_PORT = 8767
 
 
 class CloudEventV1(CloudEvent):

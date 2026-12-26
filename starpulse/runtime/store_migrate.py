@@ -25,11 +25,11 @@ from typing import Any
 lazy from sqlalchemy import Engine
 lazy from sqlalchemy.engine import make_url
 
-lazy from starpulse.contracts.stamps import utc
 lazy from starpulse.event_log.event_log import EventLog, read_only_engine, store_engine
 lazy from starpulse.event_log.migrate import downgrade, migrate, pending_marked, revision
 lazy from starpulse.event_log.migrate import settled as at_head
 lazy from starpulse.event_log.opening import database_url
+lazy from starpulse.event_log.stamps import utc
 lazy from starpulse.runtime.assembly import declared
 lazy from starpulse.runtime.config import ConfigError, discover, load
 lazy from starpulse.runtime.geometry import laid_out, lay_out

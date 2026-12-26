@@ -9,8 +9,7 @@ from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringCo
 from starpulse.contracts.classification import Effort, Model, Size
 from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk, StuckMark
 from starpulse.contracts.routing import Level
-from starpulse.contracts.store_values import Proof
-from starpulse.contracts.task_rows import CriterionKind
+from starpulse.contracts.store_values import CriterionKind, Proof
 
 __all__ = [
     "PAYLOADS",

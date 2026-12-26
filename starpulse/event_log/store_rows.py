@@ -1,7 +1,7 @@
 """The one model of each machine, policy and event outbox row: every column a store table holds, typed once.
 
 A table's columns, their nullability and each closed set of values are checked against its model by
-`tests/unit/contracts/test_store_row_models.py`, and a closed set (`PolicyEnd`) is the `<column> IN (<values>)` CHECK
+`tests/unit/event_log/test_store_row_models.py`, and a closed set (`PolicyEnd`) is the `<column> IN (<values>)` CHECK
 its table declares, built from the model's own values.
 """
 

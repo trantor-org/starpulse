@@ -48,7 +48,7 @@ from starpulse.contracts.api.dto.policy_definition import (
     TransitionHook,
 )
 from starpulse.contracts.api.dto.v1_records import PolicyCreateV1, PolicyPatchV1
-from starpulse.contracts.store_rows import PolicyEnd
+from starpulse.contracts.store_values import PolicyEnd
 from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, StateRef
 from starpulse.event_log.store.state_rows import rows_of

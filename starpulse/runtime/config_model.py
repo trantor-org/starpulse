@@ -374,8 +374,9 @@ class BridgeFile(_Table):
         description=(
             "The command the bridge runs, before it posts an event to a live task session, when that session's process "
             "started before the MCP tool set the service serves last changed: a running client keeps the tools it listed "
-            "at its start. `{task}` in an element is replaced by the task id. The command restarts the session in place "
-            "and exits nonzero while it is mid-turn, so the next event asks again. Empty restarts none."
+            "at its start. `{task}` in an element is replaced by the task id. The command asks for a restart in place and "
+            "exits 0 once it is accepted. A busy session's restart waits until it settles idle, and its events keep "
+            "reaching it until then; they are held only while the restart stops and resumes it. Empty restarts none."
         ),
     )
     mcp_listen_port: int | None = Field(

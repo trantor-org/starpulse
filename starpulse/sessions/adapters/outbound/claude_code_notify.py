@@ -109,11 +109,10 @@ def refresh_with(
     restart: Callable[[str, str], bool],
     listening: Callable[[str], bool],
 ) -> Callable[[Registration], bool]:
-    """Ask `restart` to restart the task's session (it exits nonzero while the session is mid-turn, which then keeps its
-    process; true means accepted) when that process started before the tool set the service serves last changed
-    (`since`, epoch seconds; `started` is the process's start): a running Claude Code client keeps the tools it listed
-    at its start. One `listening` names holds an open listen stream that was told of the change, so it has listed the
-    tools again."""
+    """Ask `restart` to restart the task's session (true means accepted; a busy session keeps its process until it
+    settles idle) when that process started before the tool set the service serves last changed (`since`, epoch seconds;
+    `started` is the process's start): a running Claude Code client keeps the tools it listed at its start. One
+    `listening` names holds an open listen stream that was told of the change, so it has listed the tools again."""
 
     def refresh(registration: Registration) -> bool:
         changed, began = since(), started(registration.session)

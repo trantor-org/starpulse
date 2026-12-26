@@ -22,9 +22,8 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import and_, bindparam, case, func, literal_column, select
 
-from starpulse.contracts.bucket import Changes
 from starpulse.event_log import kept, machine_refs, session_tasks
-from starpulse.event_log.bucket import Bucket
+from starpulse.event_log.bucket import Bucket, Changes
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import BOARD_MACHINE, epoch, machine_events

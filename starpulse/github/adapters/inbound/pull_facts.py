@@ -10,7 +10,7 @@ lacks writes nothing: the reconcile brings that record in whole.
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from starpulse.contracts.stamps import iso_utc
+from starpulse.event_log.stamps import iso_utc
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.required import rollup_state, with_missing
 from starpulse.github.model.verdict import bare_detail, told

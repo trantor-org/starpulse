@@ -25,7 +25,7 @@ commit.
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from starpulse.contracts.stamps import iso_utc
+from starpulse.event_log.stamps import iso_utc
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.pulls.model.verdict import verdict_said
 from starpulse.pulls.ports.forge import ForgeFields, Patch, Record

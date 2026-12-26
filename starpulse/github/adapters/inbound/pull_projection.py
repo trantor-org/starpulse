@@ -12,7 +12,7 @@ board reads a pull request as checks passed only when the rollup of its current 
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from starpulse.contracts.stamps import iso_utc
+from starpulse.event_log.stamps import iso_utc
 from starpulse.github.model.records import REPORT_RESULTS, unjudged
 from starpulse.github.model.verdict import bare_detail, judgeable, opened
 from starpulse.pulls.ports.forge import Patch, Record

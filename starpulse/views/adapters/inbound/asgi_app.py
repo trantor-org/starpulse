@@ -36,7 +36,7 @@ from starlette.responses import Response as Reply
 from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
-from starpulse.contracts import forwarded
+from starpulse.cli.stopping import STOPPING
 from starpulse.contracts.api.declared import TAGS
 from starpulse.contracts.api.dto.errors import (
     DeadlineExceeded,
@@ -46,7 +46,6 @@ from starpulse.contracts.api.dto.errors import (
     WriteOutcomeUnknown,
 )
 from starpulse.contracts.api.dto.v1 import MethodNotAllowed
-from starpulse.contracts.stopping import STOPPING
 from starpulse.event_log.writer import client as writer_client
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.views.adapters.inbound.api import intake, metrics
@@ -74,6 +73,7 @@ from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
 from starpulse.views.application.commands.guard import write_refusal
 from starpulse.views.application.commands.settings import display_choices
+from starpulse.views.model import forwarded
 from starpulse.views.ports.services import Services
 
 if TYPE_CHECKING:

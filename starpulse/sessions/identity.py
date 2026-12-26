@@ -7,10 +7,10 @@ from typing import Any
 
 from starpulse.event_log import session_tasks
 from starpulse.sessions.harness import ADAPTERS, configured
-from starpulse.sessions.ports.harness import SessionHarness
+from starpulse.sessions.ports.harness import RunningSession, SessionHarness
 from starpulse.sessions.ports.identity import SessionIdentity
 
-__all__ = ["conversation", "held_tasks", "holds", "running_id"]
+__all__ = ["conversation", "held_tasks", "holds", "running_id", "running_session"]
 
 _identity: SessionIdentity | None = None
 
@@ -54,6 +54,11 @@ def conversation(holder: str | None, continuation: str) -> tuple[str, ...]:
     """The ids the conversation holding a task goes by, so it is live while one runs and gone once none does: the stored
     `holder` and the `continuation` a branch or resume gave it. None without a holder."""
     return tuple(each for each in (holder, continuation) if each) if holder else ()
+
+
+def running_session(harness: SessionHarness, holder: str | None, continuation: str) -> RunningSession | None:
+    """The running process of the conversation holding a task, the stored `holder`'s first; None when none runs."""
+    return next(filter(None, map(harness.running_session, conversation(holder, continuation))), None)
 
 
 def running_id(harness: SessionHarness, holder: str | None, continuation: str) -> str | None:

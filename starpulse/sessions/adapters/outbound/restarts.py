@@ -7,7 +7,7 @@ from sqlalchemy import Engine
 
 from starpulse.event_log import session_tasks
 from starpulse.sessions.adapters.outbound.claude_code_notify import resume_with
-from starpulse.sessions.identity import conversation
+from starpulse.sessions.identity import running_session
 from starpulse.sessions.ports.harness import Account, RunningSession, SessionHarness
 from starpulse.sessions.ports.notify import Registration
 
@@ -31,7 +31,7 @@ class HarnessRestarts:
     env_of: Callable[[str], Mapping[str, str]] = field(kw_only=True)
 
     def running(self, holder: str, continuation: str) -> RunningSession | None:
-        return next(filter(None, map(self.harness.running_session, conversation(holder, continuation))), None)
+        return running_session(self.harness, holder, continuation)
 
     def stopped(self, holder: str, continuation: str) -> str:
         running = self.running(holder, continuation)

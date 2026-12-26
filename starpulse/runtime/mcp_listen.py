@@ -28,9 +28,9 @@ lazy from mcp_types import SubscriptionsListenRequestParams
 lazy from starlette.requests import Request
 lazy from starlette.responses import PlainTextResponse, Response
 
-from starpulse.contracts import forwarded
 from starpulse.runtime import launch
 from starpulse.runtime.hold import watch_supervisor
+from starpulse.views.model import forwarded
 
 CHILD = "mcp-listen"
 #: The packages whose version change replaces a running child.
