@@ -22,6 +22,7 @@ When a consumer needs a field the contract lacks, the field is added to the cont
 | `runs:events` | `run-events` (`RunEvent`) | a workflow run, or one of its steps, starting or ending; written through the CloudEvents ingest (docs/sources.md) |
 | `runs:pipelines` | `pipeline-events` (`PipelineEvent`) | a CI pipeline's status or a workflow's state changing, as the Woodpecker runs adapter reads it (docs/sources.md) |
 | `task:verdicts` | `verdict-events` (`VerdictEvent`) | a qa lens's `PASS` or `CHANGES` on a task in a round; written through the CloudEvents ingest (docs/sources.md) |
+| `task:pruned` | `pruned-tasks` (`PrunedTasks`) | the ids of one batch of tasks the retention prune (docs/cli.md) deleted, committed with the deletion; a run writes one entry for each batch of up to 200, and none when it deletes no task |
 
 A package test fails when a producer declares a stream that `EVENT_STREAMS` lacks, and when an entry a producer writes
 does not validate against its stream's schema. An entry's `fields` are the record: `event_id` is the entry's

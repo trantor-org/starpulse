@@ -1,0 +1,20 @@
+{
+  "additionalProperties": false,
+  "description": "One batch of tasks the retention prune deleted; the `task:pruned` entry's fields. A run can write several.",
+  "properties": {
+    "tasks": {
+      "description": "The ids of the deleted tasks.",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Tasks",
+      "type": "array"
+    }
+  },
+  "required": [
+    "tasks"
+  ],
+  "title": "PrunedTasks",
+  "type": "object"
+}

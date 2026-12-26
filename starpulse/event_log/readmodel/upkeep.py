@@ -6,7 +6,7 @@ from typing import Any, ClassVar
 from pydantic import field_serializer
 from sqlalchemy import Connection, case, delete, exists, func, or_, select
 
-from starpulse.event_log import machine_refs
+from starpulse.event_log import changes, machine_refs
 from starpulse.event_log.readmodel.queries import state_named
 from starpulse.event_log.readmodel.rows import raise_counters
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
@@ -16,6 +16,8 @@ from starpulse.event_log.writer.writes import Write
 
 __all__ = ["PRUNE_BATCH", "DropMachineRows", "Prune"]
 
+#: `{tasks: [id, ...]}`: the retention prune deleted these tasks.
+STREAM = "task:pruned"
 #: The tasks one write deletes, so a writer waits on the prune only that long.
 PRUNE_BATCH = 200
 
@@ -55,6 +57,8 @@ class Prune(Write):
         uuids = db.execute(chosen).scalars().all()
         paths = db.execute(select(documents.c.path).where(documents.c.task_id.in_(uuids))).scalars().all()
         db.execute(delete(tasks).where(tasks.c.uuid.in_(uuids)))
+        if uuids:
+            changes.raise_change(db, STREAM, {"tasks": list(uuids)})
         pulls, keys, specs = 0, [], []
         if len(uuids) < PRUNE_BATCH:
             linked = exists().where(task_links.c.pull_request_id == pull_requests.c.id)

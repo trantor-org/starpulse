@@ -117,6 +117,10 @@ impl Prune {
             "DELETE FROM tasks WHERE id IN (SELECT value FROM json_each(?1))",
             [&uuids],
         )?;
+        if !chosen.is_empty() {
+            let id = format!("task:pruned:{}", Uuid::now_v7().simple());
+            events::queue(transaction, "task:pruned", &id, &json!({"tasks": chosen}))?;
+        }
         let mut pulls = 0;
         let mut milestones = Vec::new();
         if chosen.len() < PRUNE_BATCH as usize {
