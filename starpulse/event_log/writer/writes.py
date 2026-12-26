@@ -27,6 +27,7 @@ __all__ = [
     "CreateTasks",
     "EditTask",
     "JudgeTaskWrite",
+    "MarkSession",
     "PatchHarnessConfig",
     "PatchUiPreferences",
     "PutAdapterConfig",
@@ -445,6 +446,16 @@ class BindSession(Write):
     reason: str | None
     dispatch: dict[str, Any] | None
     under: str | None = None
+
+
+class MarkSession(Write):
+    """Note that `task`'s live session was nudged at `nudged`, or with None end the `stopped` row of the holder the task
+    released."""
+
+    name: ClassVar[str] = "mark_session"
+    repeatable: ClassVar[bool] = True
+    task: str
+    nudged: float | None
 
 
 class AddSpend(Write):

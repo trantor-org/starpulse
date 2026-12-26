@@ -1034,7 +1034,7 @@ names stop matching.
 #### [session]
 
 - `silence_s` (number, above 0, default `600.0`): Seconds a working task's session may send no OTel record before the task actor nudges it, unless a known wait holds the nudge off.
-- `attach_s` (number, above 0, default `300.0`): Seconds a launched or resumed session has to report its start; the task actor also waits this long before it tries a start it could not send again.
+- `attach_s` (number, above 0, default `300.0`): Seconds a launched or resumed session has to report its start and still record why it was started; the task actor also waits this long before it tries a start it could not send again.
 - `phase_s` (number, above 0, default `21600.0`): Seconds a working task may stay in one phase with no phase-final event before it is parked in Needs attention, whatever its holder does.
 - `phase_resumes` (whole number, 1 or more, default `3`): How often a holder is resumed in one phase with no phase-final event before its task is parked.
 

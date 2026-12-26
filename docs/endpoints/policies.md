@@ -6,7 +6,13 @@ GET /api/policies  {items, total}: a page of the policies by name, each `{id, na
 GET /api/policies/{name}
                    One policy; 404 for a name no policy has, a deleted one included
 PUT /api/policies/{name}
-                   Write a policy whole, `{name, on, bindings}`, creating or replacing it; `on` false switches it off.
+                   Write a policy whole, `{name, on, bindings, roles?}`, creating or replacing it; `on` false switches
+                   it off. `roles` names the role key of each meaning the engine acts on (`ready`, `waiting`, `working`,
+                   `review`, `attention`); unlike its rules and watches, a running board reads it when it next
+                   starts. While no running policy holds one, each meaning is the role of the same word,
+                   and `waiting` the state that waits for its criteria; once one does, a meaning no policy names
+                   acts on no state. 422, nothing stored, for a role the role list lacks or a meaning another policy
+                   names.
                    It governs at once, with no `base` and no guard: every running board and task actor judges by its rules
                    and checks its watches with no reload. Every version is kept by its hash.
                    A binding is `{name, hook, condition?, action}`, whose hook points, condition operators

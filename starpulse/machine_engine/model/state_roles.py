@@ -26,10 +26,11 @@ _MET = "criteria_met"
 class StateRoles:
     """The States of one machine by role, in the order the machine lists them.
 
-    The engine roles (`ready`, `working`, `review`, `attention`, `done`, and `waiting`, which only types a State) are the `role` a machine declares on a
-    State, and a role no State declares answers none. The points beyond them are found by what a State waits on and
-    its place in the machine: `waits` names the facts a State waits on, `rests` the States where a lifecycle ends
-    without being final.
+    The engine acts on five meanings (`ready`, `waiting`, `working`, `review`, `attention`), each answering the State
+    whose declared `role` is the key `meanings` names for it, and a role no State declares answers none. While
+    `meanings` is empty each meaning is the role of the same word, and `waiting` the State that waits for criteria.
+    The other points are found by what a State waits on and its place in the machine: `waits` names the facts a State
+    waits on, `rests` the States where a lifecycle ends without being final.
     """
 
     roles: Mapping[str, str | None]
@@ -42,10 +43,11 @@ class StateRoles:
     labels: Mapping[str, str] = field(default_factory=dict)
     aliases: Mapping[str, str] = field(default_factory=dict)
     sles: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
+    meanings: Mapping[str, str] = field(default_factory=dict)
 
     @classmethod
-    def of_machine(cls, compiled: Compiled) -> StateRoles:
-        """The roles `compiled` declares."""
+    def of_machine(cls, compiled: Compiled, meanings: Mapping[str, str] | None = None) -> StateRoles:
+        """The roles `compiled` declares, read by the role keys `meanings` names."""
         return cls(
             compiled.roles,
             compiled.waits,
@@ -56,6 +58,7 @@ class StateRoles:
             labels=compiled.labels,
             aliases=compiled.aliases,
             sles=compiled.sles,
+            meanings={} if meanings is None else meanings,
         )
 
     @cached_property
@@ -133,6 +136,16 @@ class StateRoles:
     def _waiting_on(self, fact: str) -> str | None:
         return next((state for state, facts in self.waits.items() if fact in facts), None)
 
+    def _key(self, meaning: str) -> str | None:
+        return self.meanings.get(meaning) if self.meanings else meaning
+
+    def meant(self, meaning: str) -> str | None:
+        """The State the engine's `meaning` names: the first of its role key, else none. With no `meanings`, `waiting`
+        is the State that waits for its Start Criteria or dependencies to be met."""
+        if meaning == "waiting" and not self.meanings:
+            return self._waiting_on(_MET)
+        return self._first(key) if (key := self._key(meaning)) else None
+
     @property
     def lanes(self) -> tuple[str, ...]:
         """The open lanes a view draws, in the order the machine lists them: every State but the done, the final, the `rests`, the hidden and, on a machine, the initial.
@@ -158,43 +171,50 @@ class StateRoles:
 
     @property
     def done(self) -> str | None:
-        """Where the work is done."""
-        return self._first("done")
+        """Where the work is done, as `resting_end`."""
+        return self.resting_end
+
+    @property
+    def resting_end(self) -> str | None:
+        """Where the work is done: the first State where the lifecycle rests, else, on a board that declares none, the
+        one of the role `done`."""
+        return next((state for state in self.rests if state not in self.hidden), None) or self._first("done")
 
     @property
     def working(self) -> str | None:
         """Where a session works a task."""
-        return self._first("working")
+        return self.meant("working")
 
     @property
     def verifying(self) -> str | None:
         """Where a merged task rests while its post-merge QA runs: the working State after the first that `rests` omits."""
+        key = self._key("working")
         working = [
             state
             for state, role in self.roles.items()
-            if role == "working" and state not in self.rests and state not in self.hidden
+            if key and role == key and state not in self.rests and state not in self.hidden
         ]
         return working[1] if len(working) > 1 else None
 
     @property
     def ready(self) -> str | None:
         """Where a task waits to be picked up."""
-        return self._first("ready")
+        return self.meant("ready")
 
     @property
     def waiting(self) -> str | None:
-        """Where a task waits on its Start Criteria or dependencies: the State that waits for them to be met."""
-        return self._waiting_on(_MET)
+        """Where a task waits on its Start Criteria or dependencies."""
+        return self.meant("waiting")
 
     @property
     def review(self) -> str | None:
         """Where a task waits on its pull request."""
-        return self._first("review")
+        return self.meant("review")
 
     @property
     def attention(self) -> str | None:
         """Where a task waits on a person."""
-        return self._first("attention")
+        return self.meant("attention")
 
     @property
     def startable(self) -> frozenset[str]:

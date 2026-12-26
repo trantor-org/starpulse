@@ -61,8 +61,8 @@ def _moves(path: Iterable[Mapping[str, Any]], roles: Any, since: float) -> tuple
             continue
         before, after = roles.key_of(step["from"]), roles.key_of(step["to"])
         backward += before in order and after in order and order[after] < order[before]
-        rework += (before == roles.review and after in (roles.working, roles.ready)) or (
-            before == roles.done and after not in (roles.done, roles.final)
+        rework += (before == roles.meant("review") and after in (roles.meant("working"), roles.meant("ready"))) or (
+            before == roles.resting_end and after not in (roles.resting_end, roles.final)
         )
     return backward, rework
 
@@ -83,7 +83,7 @@ def exposition(
 ) -> str:
     """The gauges of the open `cards` at `now`; `paths` are their lane paths and `sessions` the sessions pinned to each, and
     `dead` says whether a dependency outside `cards` never reaches Done."""
-    open_cards = [card for card in cards if card["state"] not in (roles.done, roles.final)]
+    open_cards = [card for card in cards if card["state"] not in (roles.resting_end, roles.final)]
     ids = {card["id"] for card in open_cards}
     states = {card["id"]: card["state"] for card in open_cards}
     dependents: dict[str, list[str]] = {task: [] for task in ids}
@@ -93,16 +93,17 @@ def exposition(
                 dependents[dep].append(card["id"])
     points = {card["id"]: card.get("size") or _UNSIZED_POINTS for card in open_cards}
     points_below, chain_below = _below(dependents, points.__getitem__), _below(dependents, lambda _: 1)
-    depths = waiting_depths(open_cards, roles.waiting)
+    waiting = roles.meant("waiting")
+    depths = waiting_depths(open_cards, waiting)
     since = now - WINDOW_S
     families: dict[str, list[tuple[Mapping[str, Any], float]]] = {name: [] for name in _HELP}
     for card in open_cards:
         task, lane, deps = card["id"], card["state"], card["dependencies"]
-        gated = lane == roles.waiting and bool(deps)
+        gated = lane == waiting and bool(deps)
         path = paths.get(task, [])
-        started = next((step["at"] for step in path if roles.key_of(step["to"]) == roles.working), None)
+        started = next((step["at"] for step in path if roles.key_of(step["to"]) == roles.meant("working")), None)
         backward, rework = _moves(path, roles, since)
-        reach = {found for found in _reach(dependents, task) if states[found] == roles.waiting}
+        reach = {found for found in _reach(dependents, task) if states[found] == waiting}
         holds = bool(reach) and not any(dep in ids for dep in deps)
         measured = {
             "wait_seconds": int(now - card["entered"]),
@@ -110,7 +111,7 @@ def exposition(
             "waiting_depth": depths.get(task),
             "open_dependencies": sum(dep in ids for dep in deps) if gated else None,
             "dead_dependencies": sum(dep not in ids and dead(dep) for dep in deps) if gated else None,
-            "downstream_points": points_below(task) if lane == roles.attention else None,
+            "downstream_points": points_below(task) if lane == roles.meant("attention") else None,
             "waiting_behind": len(reach) if holds else None,
             "deepest_chain": chain_below(task) if holds else None,
             "backward_moves": backward,
@@ -162,18 +163,18 @@ def _park_source(step: Mapping[str, Any], roles: Any) -> str:
     Waiting is the retired release refusal, a `waiting-overdue` writer the SLE, the task actor out of working the QA round
     limit and anyone else out of working an operator's park."""
     left, by = roles.key_of(step["from"]), step.get("by") or ""
-    if left == roles.waiting:
+    if left == roles.meant("waiting"):
         if by == "starpulse/task-actor":
             return "release_refused"
         return "waiting_sle" if by.endswith("/waiting-overdue") else "other"
-    if left == roles.working:
+    if left == roles.meant("working"):
         return "qa_round_limit" if by == "starpulse/task-actor" else "park_operator"
     return "other"
 
 
 def open_asks(cards: Collection[Mapping[str, Any]], roles: Any) -> str:
     """`starpulse_board_open_asks`: the open tasks whose stored operator ask is set, 0 when none."""
-    held = sum(bool(card.get("ask")) for card in cards if card["state"] not in (roles.done, roles.final))
+    held = sum(bool(card.get("ask")) for card in cards if card["state"] not in (roles.resting_end, roles.final))
     return (
         "# HELP starpulse_board_open_asks Open tasks holding an operator ask.\n"
         "# TYPE starpulse_board_open_asks gauge\n"
@@ -188,9 +189,9 @@ def park_sources(
     from the latest move of each one's lane path into it; every source answers, 0 when none."""
     counts = dict.fromkeys(_PARK_SOURCES, 0)
     for card in cards:
-        if card["state"] != roles.attention:
+        if card["state"] != roles.meant("attention"):
             continue
-        parked = [step for step in paths.get(card["id"], []) if roles.key_of(step["to"]) == roles.attention]
+        parked = [step for step in paths.get(card["id"], []) if roles.key_of(step["to"]) == roles.meant("attention")]
         counts[_park_source(parked[-1], roles) if parked else "other"] += 1
     return "\n".join(
         [

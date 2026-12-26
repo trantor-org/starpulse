@@ -254,6 +254,34 @@ pub fn bind<S: Store>(store: &S, binding: &Binding) -> Result<(), S::Error> {
     Ok(())
 }
 
+/// What the task actor alone knows of a task's live session: it was nudged at `nudged`, or with none, the task let go of
+/// the holder whose session ended.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mark {
+    task: String,
+    nudged: Option<f64>,
+}
+
+/// Note a nudge on the task's live row, or end the `stopped` row of a released holder.
+///
+/// # Errors
+/// When the caller's store cannot run a statement.
+pub fn mark<S: Store>(store: &S, mark: &Mark) -> Result<(), S::Error> {
+    let task = Value::Text(uuid_of(store, &mark.task)?);
+    match mark.nudged {
+        Some(at) => store.run(
+            "UPDATE session_tasks SET nudged_on = ?2 WHERE task_id = ?1 AND state <> 'ended'",
+            &[task, Value::Text(stored(store, at)?)],
+        )?,
+        None => store.run(
+            "UPDATE session_tasks SET state = 'ended' WHERE task_id = ?1 AND state = 'stopped'",
+            &[task],
+        )?,
+    };
+    Ok(())
+}
+
 /// `add`, once for each `id`: answers whether the write counted, false for one whose `id` the store holds, which adds
 /// nothing. The caller's connection is inside a transaction, so the id is kept only with what it added.
 ///

@@ -24,6 +24,7 @@ from starpulse.actor.model.effects import REQUEST_START, effects_of
 from starpulse.actor.model.lane_order import Pick, kept, pick_lane
 from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import open_criteria
+from starpulse.board.model.bindings import SESSION_FACTS
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.writes import FLAGGED, OPERATOR, Written, settling
 from starpulse.event_log import start_requests
@@ -65,8 +66,6 @@ _FREEZES = ("freeze_requested", "unfreeze_requested")
 _REQUEST_ROWS = ("archive_requested", "close_requested", *_FREEZES, "move_requested")
 #: The waits whose one event leads to In Progress for a task a session was dispatched to, else to Ready.
 _RESUMES = frozenset({"deps_done", "criteria_met"})
-#: The session facts whose row keeps the task's lane and carries out an effect.
-_SESSION_STAYS = frozenset({"session_ended", "session_pinned", "session_open", "session_lost", "settled_idle"})
 #: The facts that park a task whose start failed.
 _START_FACTS = frozenset({"start_failed", "start_failed_board"})
 #: The facts whose move into In Progress releases nothing: the operator's own word, the task's session resuming a phase,
@@ -252,7 +251,7 @@ class DeriveMixin:
         # `session_open` cleans up one visit to a lane, which a move ends, and withdraws the start that a release waiting
         # for room is waiting on
         done = {"session_ended"} | ({"session_open"} if choice in (_Choice.MOVED, _Choice.ROOM) else set())
-        faulted = self._care_for_session(agent, [fact for fact in waits if fact in _SESSION_STAYS - done])
+        faulted = self._care_for_session(agent, [fact for fact in waits if fact in SESSION_FACTS - done])
         if choice is None and agent["state"] == self._feed.roles.working:
             self._log_unready(agent)
         return choice is _Choice.MOVED or faulted

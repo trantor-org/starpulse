@@ -100,6 +100,7 @@ class SessionTaskRow(_Row):
     reason: str | None
     state: Literal["working", "settled", "stopped", "ended"]
     settled_on: AwareDatetime | None
+    nudged_on: AwareDatetime | None
     ended_on: AwareDatetime | None
     account: str | None
     terminal: str | None

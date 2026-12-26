@@ -28,8 +28,8 @@ tasks or skills:
 - `completion_skill` and `completion_call`: a task is complete in a session that loaded the skill and ran a shell
   command matching the call.
 - `command_runner` and `commands`: what a tool call's seconds are labelled by (`starpulse_command_seconds`).
-  `command_runner` is the instance's command-line tool, whose first operand in a shell command names the call; a
-  `command_run` call is named by its `name`. A call of a tool `[project.tools]` declares is labelled by the tool's
+  A shell command is named by the program it runs, or for `command_runner`, the instance's command-line tool, by its
+  first operand; a `command_run` call is named by its `name`. A call of a tool `[project.tools]` declares is labelled by the tool's
   name; any other call that ran no name in `commands` is labelled by its tool.
 
 More keys name the instance's vocabulary for reading its sessions and scoring its tasks:

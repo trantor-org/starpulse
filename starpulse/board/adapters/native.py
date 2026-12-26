@@ -504,7 +504,7 @@ class NativeBoard:
         self._store.reads = cache(lambda: reads_of(log)) if reads_of else None
         self._milestone_log = log
         self._doc_index.engine = log.engine
-        self._history.attach(log.engine, drawn=drawn)
+        self._history.attach(log.engine, drawn=drawn, roles=self.roles)
         self._governing.held = policy_store.current(
             log, self._started, compiled
         )  # a policy write governs with no reload

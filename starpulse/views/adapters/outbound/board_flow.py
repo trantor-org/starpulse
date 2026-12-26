@@ -63,7 +63,9 @@ class BoardFlow:
             ["lane"],
             registry=self.registry,
         )
-        for lane in filter(None, (roles.working, roles.ready)):  # a board may declare no state for a role
+        for lane in filter(
+            None, (roles.meant("working"), roles.meant("ready"))
+        ):  # a board may declare no state for a role
             self._sendbacks.labels(lane)
         self._spans = {
             name: Histogram(
@@ -95,28 +97,29 @@ class BoardFlow:
             return
         move, before = path[index], path[:index]
         roles = self._roles
-        if lane == roles.working and not any(step["to"] == roles.working for step in before):
+        working, ready = roles.meant("working"), roles.meant("ready")
+        if lane == working and not any(step["to"] == working for step in before):
             self._counters["started"].inc()
         if move["from"] is None:
             self._counters["created"].inc()
             if FOLLOW_UP in (self._titled({task}).get(task, {}).get("labels") or ()):
                 self._counters["followups"].inc()
-        elif move["from"] == roles.done and lane not in (roles.done, roles.final):
+        elif move["from"] == roles.resting_end and lane not in (roles.resting_end, roles.final):
             self._counters["reopens"].inc()
-        elif move["from"] == roles.review and lane in (roles.working, roles.ready):
+        elif move["from"] == roles.meant("review") and lane in (working, ready):
             self._sendbacks.labels(lane).inc()
-        if lane == roles.done:
+        if lane == roles.resting_end:
             self._counters["completed"].inc()
             self._observe(at, path[0]["at"], before)
 
     def _observe(self, done: float, first: float, before: list[dict]) -> None:
         roles = self._roles
-        started = [step["at"] for step in before if step["to"] == roles.working]
-        reviewed = [step["at"] for step in before if step["to"] == roles.review]
+        started = [step["at"] for step in before if step["to"] == roles.meant("working")]
+        reviewed = [step["at"] for step in before if step["to"] == roles.meant("review")]
         stays = [
             (step["at"], after["at"] if after else done)
             for step, after in zip_longest(before, before[1:])
-            if step["to"] == roles.working
+            if step["to"] == roles.meant("working")
         ]
         spans = {
             "cycle": done - started[0] if started else None,
@@ -166,15 +169,16 @@ def open_tasks_exposition(cards: Collection[Mapping[str, Any]], roles: Any, dead
     """The open board as exposition text: `cards` (the scheduler's open tasks) counted per lane by whether someone holds
     them and whether they wait on dependencies; the Waiting ones by depth, and those with a dependency outside `cards`
     that `dead` says never reaches Done."""
-    open_cards = [card for card in cards if card["state"] not in (roles.done, roles.final)]
+    open_cards = [card for card in cards if card["state"] not in (roles.resting_end, roles.final)]
     open_ids = {card["id"] for card in open_cards}
     held: dict[tuple[str, bool, bool], int] = {}
     for card in open_cards:
         key = (card["state"], bool(card.get("assignee")), bool(card["dependencies"]))
         held[key] = held.get(key, 0) + 1
-    depths = list(waiting_depths(open_cards, roles.waiting).values())
+    waiting = roles.meant("waiting")
+    depths = list(waiting_depths(open_cards, waiting).values())
     stale = sum(
-        card["state"] == roles.waiting and any(dep not in open_ids and dead(dep) for dep in card["dependencies"])
+        card["state"] == waiting and any(dep not in open_ids and dead(dep) for dep in card["dependencies"])
         for card in open_cards
     )
     lines = [

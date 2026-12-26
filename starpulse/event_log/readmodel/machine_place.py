@@ -49,9 +49,9 @@ class MachinePlacer:
     def write(self, db: Connection, event_id: str, fields: Mapping[str, Any]) -> None:
         """Place the entry `event_id` just appended with `fields`, in `db`'s transaction, and mark its outbox row, so a
         replay of it places nothing. A resend that appends nothing never reaches it, so a trail step lands once."""
-        if fields.get("machine") not in latest.MACHINES:
-            _starpulse_events.place(db, self._placer.machines, event_id, to_json(dict(fields)).decode())
-        elif (event := self._bucketed(fields)) is not None and db.execute(_MARK, {"of_event": event_id}).rowcount:
+        # a `latest.MACHINES` entry sets only its session's row here
+        _starpulse_events.place(db, self._placer.machines, event_id, to_json(dict(fields)).decode())
+        if (event := self._bucketed(fields)) is not None and db.execute(_MARK, {"of_event": event_id}).rowcount:
             self._place_latest(db.engine, event)  # its row is the bucket's, which no SQLite write follows
 
     def place_latest(self, engine: Engine, fields: Mapping[str, Any]) -> None:

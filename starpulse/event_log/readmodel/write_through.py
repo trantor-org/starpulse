@@ -21,9 +21,9 @@ class RowWriter:
     """Folds the Events a command appended onto its Task's row and saves the row, its criteria, comments and card fields
     in the caller's transaction. The row remembers the position it folded to, so a second fold skips them."""
 
-    def __init__(self, drawn: Mapping[str, dict] | None = None) -> None:
+    def __init__(self, drawn: Mapping[str, dict] | None = None, roles: StateRoles | None = None) -> None:
         self._drawn = drawn
-        self._roles = StateRoles.of_drawn(drawn["board"]) if drawn and "board" in drawn else None
+        self._roles = roles
 
     def write(self, db: Connection, appended: Sequence[StoredEvent], row: Row | None, seq: int) -> None:
         """Fold `appended`, a Task's new Events, onto `row` (None for its first Event) folded to `seq`, and save it. A row
@@ -48,7 +48,7 @@ class RowWriter:
     def restates(self, before: Row | None, after: Row) -> bool:
         """Whether a Task folded from `before` (None: new) to `after` has a phase to set or clear: it is in the working
         lane, or was."""
-        working = self._roles and self._roles.working
+        working = self._roles and self._roles.meant("working")
         return after["state_key"] == working or (before is not None and before["state_key"] == working)
 
     @staticmethod

@@ -26,3 +26,13 @@ events:
     - {from: [idle, active, stopped, ended], to: ended}
   SESSION_SETTLED:
     - {from: [idle, active, stopped, ended], to: stopped}
+  # What the task actor does for a task's session, as a policy's fact binding names it: no adapter publishes these, and
+  # each leaves the session where it is.
+  SESSION_OPEN: &kept
+    - {from: idle, to: idle}
+    - {from: active, to: active}
+    - {from: stopped, to: stopped}
+    - {from: ended, to: ended}
+  SESSION_PINNED: *kept
+  SESSION_RESUMED: *kept
+  NUDGE: *kept

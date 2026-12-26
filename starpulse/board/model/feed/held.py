@@ -239,7 +239,7 @@ class HeldSnapshot:
         the date the whole build's done query keeps it by."""
         now = self._clock()
         board, since = self._lanes["board"], self._feed.done_since(now)
-        done = self._feed.roles.done
+        done = self._feed.roles.resting_end
         for key, task in list(board.items()):
             if task["state"] == done and task["updated_at"] < since:
                 del board[key]

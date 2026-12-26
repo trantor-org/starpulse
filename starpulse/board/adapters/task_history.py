@@ -43,6 +43,7 @@ from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, Stal
 
 if TYPE_CHECKING:
     from starpulse.event_log.writer.writes import EditTask
+    from starpulse.machine_engine.model.state_roles import StateRoles
 
 
 WRITER = "native-board"
@@ -197,10 +198,12 @@ class TaskHistory:
         """Give the lanes, statuses and rules (`board`) a store's writer judges a stored task's write under."""
         self._board = board
 
-    def attach(self, engine: Engine, *, drawn: Mapping[str, dict] | None = None) -> None:
+    def attach(
+        self, engine: Engine, *, drawn: Mapping[str, dict] | None = None, roles: StateRoles | None = None
+    ) -> None:
         """Append to `engine`'s History. Given the `drawn` machines, a write also saves the card
-        fields of the row it writes, with its Events."""
-        self._store, self._engine, self._writer = EventStore(engine), engine, RowWriter(drawn)
+        fields of the row it writes, with its Events, finding the Board's lanes by `roles`."""
+        self._store, self._engine, self._writer = EventStore(engine), engine, RowWriter(drawn, roles)
 
     def restate_phase(self, db: Connection, key: str) -> None:
         """Set the card fields of the task `key` from the machine rows it holds, in `db`'s transaction."""

@@ -94,7 +94,7 @@ class Machines:
         return held
 
     def working(self) -> str | None:
-        return None if self._roles is None else self._roles.working
+        return None if self._roles is None else self._roles.meant("working")
 
     def is_key(self, task: str) -> bool:
         return self._keys is None or self._keys.matches(task)

@@ -46,7 +46,7 @@ def routes(api: Api) -> list[ApiRoute]:
         if missing := [kind for kind in topics[incident.type] if kind not in cited]:
             raise IncidentCitesNothing(incident=incident.type, kind=missing[0]).refused()
         owner = feed.task(feed.locate(incident.owner)[0], lean=True) if incident.owner else None
-        if incident.owner and (owner is None or owner["state"] == feed.roles.done):
+        if incident.owner and (owner is None or owner["state"] == feed.roles.resting_end):
             raise IncidentOwnerNotOpen(owner=incident.owner).refused()
         row = {
             "type": incident.type,

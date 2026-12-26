@@ -298,7 +298,7 @@ def _other_ids(config: Config, harness: SessionHarness) -> dict[str, Callable[[s
 
 def _woken(config: Config) -> Callable[[str], str | None]:
     """Takes the reason the actor or the bridge kept for a task's start, for the dispatch to bind the session with."""
-    return lambda task: session_tasks.woken(buckets.state(config), task)
+    return lambda task: session_tasks.woken(buckets.state(config), task, config.session.attach_s)
 
 
 def _policy_session(

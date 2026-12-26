@@ -366,7 +366,7 @@ class HolderIdleMixin:
             yield
         finally:
             if self._state is not None:
-                session_tasks.woken(self._state, name)
+                session_tasks.woken(self._state, name, self._limits.attach_s)
 
     def _wake_released(self: TaskActor, name: str, lane: str | None) -> None:
         """A task out of Waiting into Review or In Progress gets its session; a Ready one is the scheduler's."""
@@ -426,6 +426,7 @@ class HolderIdleMixin:
             return
         with self._lock:
             count()
+            session_tasks.nudged(self._feed.engine, name, self._wall())
 
     def _nudge_failed(self: TaskActor, name: str, error: Exception) -> None:
         """A holder no session can reach is resumed once, as the `session_lost` row resumes one, which parks the task only when no

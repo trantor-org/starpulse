@@ -257,6 +257,16 @@ class Binding(_Request):
         return self
 
 
+class EngineRoles(_Request):
+    """A policy's `roles` section: the role key each meaning the engine acts on names."""
+
+    ready: Text | None = None
+    waiting: Text | None = None
+    working: Text | None = None
+    review: Text | None = None
+    attention: Text | None = None
+
+
 class PolicyDocument(_Request):
     """What `PUT /api/policies/{name}` takes: the whole policy. Off, none of its bindings act; with a `requires` adapter not
     enabled, they do not either."""
@@ -265,6 +275,7 @@ class PolicyDocument(_Request):
     on: StrictBool
     requires: list[Text] | None = None
     bindings: list[Binding]
+    roles: EngineRoles | None = Field(default=None, description="The role key each meaning the engine acts on names.")
 
 
 class Policy(_Api):
@@ -277,6 +288,7 @@ class Policy(_Api):
     requires: list[str] | None = None
     missing: list[str] | None = None
     bindings: list[Binding]
+    roles: EngineRoles | None = None
     version: str
 
 

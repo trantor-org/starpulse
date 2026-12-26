@@ -190,11 +190,16 @@ def limit_reporter(state: Bucket) -> Callable[[dict[str, Any]], None]:
 
 
 def _bound_task(
-    log: EventLog, sessions: Path, session: str, issued: str = "", *, state: Bucket | None = None
+    log: EventLog,
+    sessions: Path,
+    session: str,
+    issued: str = "",
+    *,
+    woken: Callable[[str], str | None] | None = None,
 ) -> str | None:
     """The task `session` is bound to, fail-open: a store that cannot be read names none, and the next event asks again.
     An unbound session is listed under `issued`, the id the board issued its launch; with none, as the board did not
-    launch it, it binds, with the reason `state` kept for that start, to the task its running record is named for."""
+    launch it, it binds, with the reason `woken` takes for that start, to the task its running record is named for."""
     # A holder stored before the board issued ids is a bridge URL, which no link names: it counts as no issued id.
     issued = "" if "://" in issued else issued
     try:
@@ -210,7 +215,7 @@ def _bound_task(
         name = str(record.get("name", "")) if record else ""
         task = TASKS.canonical(name) if TASKS.matches(name) else None
         if task:
-            reason = None if state is None else session_tasks.woken(state, task)
+            reason = None if woken is None else woken(task)
             session_tasks.bind(log.engine, CLAUDE_CODE, session, task, reason=reason)
         return task
     except SQLAlchemyError:
@@ -232,7 +237,7 @@ def configured(
     transcripts = Path(config.board.get("transcripts", claude_sessions.DEFAULT_TRANSCRIPTS)).expanduser()
     sessions = claude_sessions.sessions_dir(os.environ)
     adapter = ClaudeCodeAdapter(
-        partial(_bound_task, log, sessions, state=state),
+        partial(_bound_task, log, sessions, woken=partial(session_tasks.woken, state, within=config.session.attach_s)),
         halted=claude_sessions.terminal_halt(partial(claude_sessions.last_turn, transcripts)),
     )
     publish = publisher(log)
