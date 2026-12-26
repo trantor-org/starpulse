@@ -285,7 +285,7 @@ class EngineRoles(_Request):
 
 
 class PolicyDocument(_Request):
-    """What `PUT /api/policies/{name}` takes: the whole policy. Off, none of its bindings act; with a `requires` adapter not
+    """What `PUT /api/v1/policies/{name}` takes: the whole policy. Off, none of its bindings act; with a `requires` adapter not
     enabled, they do not either."""
 
     name: Text
@@ -307,13 +307,6 @@ class Policy(_Api):
     bindings: list[Binding]
     roles: EngineRoles | None = None
     version: str
-
-
-class PolicyPage(_Api):
-    """`GET /api/policies`: one page of the policies by name, and how many the filters keep."""
-
-    items: list[Policy]
-    total: int
 
 
 class PolicyRetired(_Api):

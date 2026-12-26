@@ -1,4 +1,4 @@
-"""The `serve` events a deploy waits on after it restarts StarPulse, instead of polling `GET /api/health`.
+"""The `serve` events a deploy waits on after it restarts StarPulse, instead of polling `GET /api/v1/health`.
 
 Each start of `serve`, and each `starpulse reload` of it, notes its wall-clock time in `RESTARTED_ENV`, which the children
 it starts inherit; a re-exec that adopts the reload's children keeps it. The Page API child publishes

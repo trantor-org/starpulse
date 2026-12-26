@@ -28,7 +28,7 @@ class Services:
 
     harnesses: Harnesses | None = None
     harness_settings: HarnessSettings | None = None
-    """The harness config `PUT /api/harnesses` keeps over `harnesses`; None refuses the PUT."""
+    """The harness config `PATCH /api/v1/harnesses` keeps over `harnesses`; None refuses the PATCH."""
     harness: str = DEFAULT_HARNESS
     """The board's one harness (doc-2511 D9), named on each session a task answers: a pin records no harness of its own."""
     sessions: Callable[[str | None], list[dict[str, Any]]] | None = None
@@ -44,23 +44,20 @@ class Services:
     """Wakes the session holding a task with a reason: `(task, reason)`; None tells nobody."""
     open_incident: Callable[[str, dict[str, Any]], None] | None = None
     """Asks the task actor to open the incident a source names, with its `type`, `key`, `owner`, `finder` and
-    `failingPull`; None refuses `PUT /api/incidents`."""
+    `failingPull`; None refuses `POST /api/v1/incidents`."""
     incident_requires: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    """The ref kinds an open of each incident type must cite; `PUT /api/incidents` refuses one citing none of a kind."""
+    """The ref kinds an open of each incident type must cite; `POST /api/v1/incidents` refuses one citing none of a kind."""
     entrypoint: Callable[[str], str] | None = None
     """The `claude_code.entrypoint` of a session's running process, empty when none runs: a project thread's is `sdk-cli`."""
     live: Callable[[str], bool] | None = None
     """Whether the harness confirms the session an id names is running: a dispatch of any other id is refused."""
     events: CloudEventsIngest | None = None
     restarts: SessionRestarts | None = None
-    """Stops and resumes a held session for `POST /api/tasks/{id}/restart`, and says whether one is idle for the v1 route;
-    None starts and resumes none."""
+    """Says whether a held session is running, for `POST /api/v1/tasks/{id}:restart`; None restarts none."""
     ask_restart: Callable[[str, str], bool] | None = None
     """Hands the task actor the restart of `(holder, task)`; False when one of that session is already asked."""
     restart_asked: Callable[[str], str | None] | None = None
     """The task the unended restart of a holder was asked on, None for none."""
-    restart_checkpoint: Callable[[str, str | None], None] | None = None
-    """Keeps `(task, checkpoint)` as the restart under way on the task, or with None withdraws it, for the task actor."""
     webhook: Callable[[str | None, bytes], tuple[int, dict]] | None = None
     """Answers one `POST /intake/grafana`: `(authorization, body)` to `(status, JSON body)`."""
     scheduler: Runtime | Remote | None = None
@@ -92,5 +89,5 @@ class Services:
     prerenders_document: bool = True
 
     def harness_config(self) -> Harnesses | None:
-        """The harness config `GET /api/harnesses` answers and `/start` checks: the kept one, else the declared one."""
+        """The harness config `GET /api/v1/harnesses` answers and `:start` checks: the kept one, else the declared one."""
         return self.harness_settings.read() if self.harness_settings else self.harnesses

@@ -1,8 +1,7 @@
 # A subclass narrows a field to its v1 model or renames it on the wire.
 # ty: ignore[incompatible-attribute-override, incompatible-mutable-override]
-"""The bodies `/api/v1` sends and takes where they differ from the unversioned routes': camelCase names, times ending in
-`On`, a reference as `<table>Id`, a page named after its resource, and AIP-193's refusal. A body that does not differ is
-the shared model."""
+"""The `/api/v1` bodies that word a shared model their own way: camelCase names, times ending in `On`, a reference as
+`<table>Id`, a page named after its resource, and AIP-193's refusal. A body that needs none of these is the shared model."""
 
 from typing import Any, ClassVar, Literal, get_args
 from uuid import UUID

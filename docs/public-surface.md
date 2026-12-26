@@ -17,9 +17,9 @@ internal and can change in any release.
   exports and hooks.
 - `starpulse reload`, which signals `serve`; the config key `reload_port` and the `claude_code` setting `port` load with a
   deprecation warning until release 0.7.0.
-- The `spend` field of `GET /api/tasks/{id}` (`SpendPhase` in the OpenAPI document): the task's tokens by phase with the weighted total and
+- The `spend` field of `GET /api/v1/tasks/{id}` (`SpendPhase` in the OpenAPI document): the task's tokens by phase with the weighted total and
   norm flag (see [Connect sources](sources.md#report-each-tasks-spend-by-phase)).
-- Task search by meaning is not a StarPulse surface: the `board_search` tool reads the task search at `task_search_url`, and is not listed without one. The task list's `completeTime` filter keeps the tasks completed at or after an instant; the `doneWithinDays` filter is removed, as are `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`, `criteria` and `sessionActivity` from a listed task, each still on `GET /api/tasks/{id}`.
+- Task search by meaning is not a StarPulse surface: the `board_search` tool reads the task search at `task_search_url`, and is not listed without one. The task list's `completedOn >=` filter keeps the tasks completed at or after an instant; the `doneWithinDays` filter is removed, as are `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`, `criteria` and `sessionActivity` from a listed task, each still on `GET /api/v1/tasks/{id}`.
 - The board machine's `mainLine` and `tiers` in the `Machine` record of the OpenAPI document: `tiers` is a list of
   tiers, each a list of state ids, that the Star Map draws left to right, one grid cell per tier with a tier's states
   stacked in its cell. A tier of one state beside another such tier sits high or low by its state id, so the state
@@ -135,7 +135,9 @@ Release 0.y deleted the top-level facade modules and the `_internal` package; a 
 | `starpulse.claude_code` | `starpulse.runtime.claude_code` |
 | `starpulse._internal.*` | not public; use the context packages above |
 
-Release note: `POST /graphql`, its schema `starpulse/schemas/tasks.graphql` and `starpulse.cli.agent_wire.graphql` are removed. A client reads the REST resources that `GET /api/openapi` lists (`/api/tasks`, `/api/tasks/{id}`, `/api/board`, `/api/jobs`, `/api/scheduler`, `/api/health`) and follows changes by asking the same read with `Accept: text/event-stream`.
+Release note: the routes outside `/api/v1` are removed, but `GET /api/openapi` and the two intake routes under `/intake`. A client reads and writes `/api/v1`, a refusal is AIP-193's alone, `WriteInstance.edit` takes the `etag` read in place of a `base`, and a Board file's `views` name `/api/v1` reads and filter them by `filter` fields. `starpulse.cli.agent_wire.put` is removed and `put_keyed` is `send_keyed`, which sends with `post` unless told otherwise.
+
+Release note: `POST /graphql`, its schema `starpulse/schemas/tasks.graphql` and `starpulse.cli.agent_wire.graphql` are removed. A client reads the REST resources that `GET /api/openapi` lists (`/api/v1/tasks`, `/api/v1/tasks/{id}`, `/api/v1/board`, `/api/v1/jobs`, `/api/v1/scheduler`, `/api/v1/health`) and follows changes by asking the same read with `Accept: text/event-stream`.
 
 Release note: `board_search` has no built-in search address and no longer reads `MEMORY_SEARCH_URL`: set `task_search_url` in the config, or the tool is not listed.
 
@@ -156,7 +158,7 @@ all-or-nothing requests; a refusal prints its cause and message. A session holdi
 A task carries an optional `type`, a free string the board gives no meaning: `starpulse` ships no built-in names.
 `[board] types` in the config file (the native board's `types` setting) is an optional list of the names it may take.
 With the list declared, a write that sets a type outside it is refused with the list in the reason, whichever writer
-makes it: `board_create` and `board_edit`, the page, `POST /api/tasks`, `POST /api/tasks/batch` and `PATCH /api/tasks/{id}`; a task whose type is
+makes it: `board_create` and `board_edit`, the page, `POST /api/v1/tasks`, `POST /api/v1/tasks:batchUpdate` and `PATCH /api/v1/tasks/{id}`; a task whose type is
 unchanged is not refused, so narrowing the list never blocks an edit to a task already of another type. With no list,
 any non-empty string lands. A task query filtered by `type` keeps only the tasks of that type, and each task the board
 reports carries its `type` (empty when it has none).
@@ -169,7 +171,7 @@ They are enforced where the native board lands a task write, so a move from a to
 meet the same rule and are refused with the same `reason` and `skill`, and nothing is written. The `warn_actors` setting
 (a list of actors, empty by default) is the one exception: a move by an actor it lists that breaks a lane rule (`on` with
 `to` or `from`) lands, and the answer carries `"ok": true` and `warnings`, the `reason` of each rule it broke. A `write`
-or `create` rule still refuses that actor. `GET /api/tasks/{id}/moves` carries the board's guarded verdict on every lane for one task, that
+or `create` rule still refuses that actor. `GET /api/v1/tasks/{id}/moves` carries the board's guarded verdict on every lane for one task, that
 actor's with the same rules as `warnings` (`reason`, `skill` each); the stream's snapshot leaves its `moves` unguarded
 (judging every card each cycle costs seconds), and the task's Detail carries none. The kanban calls the route when a
 card is dragged, dropped or opened, and lists the warnings in a confirm box before it posts the move; Cancel writes
@@ -182,7 +184,7 @@ naming `guards[N]`.
 
 Release note: guards were `[[board.rules]]`. A config that still has that table is refused at startup with an error naming
 `[[board.guards]]`; rename the table, nothing else changes. Every entry path is judged by the same enforcement point: the
-config file's table, the task write verbs, the page, and `POST /api/tasks`, `POST /api/tasks/batch` and `PATCH /api/tasks/{id}`.
+config file's table, the task write verbs, the page, and `POST /api/v1/tasks`, `POST /api/v1/tasks:batchUpdate` and `PATCH /api/v1/tasks/{id}`.
 
 A rule is a table of:
 
@@ -232,24 +234,25 @@ score passes. Each board task also carries the rules' standing verdict as `reada
 `task show` record: empty when its description reads well (or the task is settled), else the first broken rule with
 its line, so a page can badge a description written before the rules without refusing it until its next edit.
 
-A task has three write paths: `POST /api/tasks` creates it, `PATCH /api/tasks/{id}` changes or archives it (`changes.archived`) and `POST /api/tasks/batch` carries `{creates, patches, request_key}`, at most 25 of each and at least one in
-all (every create names its `kind` and `size`, else 422), answering 200 with `{creates, patches}`, one result per item in order. The creates are filed first, in one write
-transaction under one write lock with a savepoint each, so a refused one leaves the others filed; a create's
-`dependsOnNew` lists the positions of earlier creates it waits on, each below its own, and is refused naming a position
-whose create was refused. Each `blocks` and `claim` runs after that commit. The patches then run as
-`PATCH /api/tasks/{id}` does, in a second write transaction under one write lock with a savepoint each, so a refused
-one leaves the others written and a later one reads what an earlier one wrote; a park's holder is told after it commits. A single `POST /api/tasks` is filed the same way, as a list of one. A create sent again is known by what was
-stored, so a restart between the two sends files nothing: a task the same `session` filed under the same title in the last
-hour that already waits on every task its `dependsOnNew` names answers it, then its `blocks` and `claim` run, and a doc create (`POST /api/docs`) answers the doc of the same title
-and owner filed in the last hour, whoever filed it. One archived since is not answered (a Done task is), two creates of
-one batch are never matched to each other. Any other task create, with a `session` or none, alone or in a batch, whose `title` and `description` equal those of a task neither Done nor archived answers 409 `open_twin`, naming that task. A `PATCH` sends only the changed fields, each with the value read in `base`, and what it does follows from the field:
-`dependencies`, `ask` or `startCriteria` alone with no `base` parks; `status` of the working or ready lane with `reason`
+A task is written by `POST /api/v1/tasks`, `PATCH` and `DELETE /api/v1/tasks/{id}`, and at most 25 at once by
+`POST /api/v1/tasks:batchCreate` and `:batchUpdate`, which land whole or not at all ([Tasks endpoints](endpoints/tasks.md)).
+The creates of a batch are filed in one write transaction; a create's `dependsOnNew` lists the positions of earlier
+creates it waits on, each below its own. Each `blocks` and `claim` runs after that commit, and a park's holder is told
+after the batch commits. A create sent again is known by what was stored, so a restart between the two sends files
+nothing: a task the same `session` filed under the same title in the last hour that already waits on every task its
+`dependsOnNew` names answers it, then its `blocks` and `claim` run, and a doc create (`POST /api/v1/docs`) answers the doc
+of the same title and owner filed in the last hour, whoever filed it. One archived since is not answered (a Done task
+is), and two creates of one batch are never matched to each other. Any other task create, with a `session` or none, alone
+or in a batch, whose `title` and `description` equal those of a task neither Done nor archived answers 409 (`OPEN_TWIN`),
+naming that task. A `PATCH` sends only the changed fields, with the `etag` read, and what it does follows from the field:
+`dependencies`, `ask` or `startCriteria` alone with no `etag` parks; `status` of the working or ready lane with `reason`
 reopens a Done task (into the ready lane when a pull request of it is open, else the working lane, whichever the patch
 names); `frozen` (`{reason}` or `null`) freezes or unfreezes; `archived: false` restores; `completed: true`
-completes; `retired: true` retires; `assignee` is refused, since `POST /api/tasks/{id}/start` pins the session it starts. A change the board's rules refuse answers 409 with the
-reason, the task actor moves the lane after the answer, and `PUT` on a task answers 405.
+completes; `retired: true` retires; `assignee` is refused, since `POST /api/v1/tasks/{id}:start` pins the session it
+starts. A change the board's rules refuse answers 409 with the reason, the task actor moves the lane after the answer,
+and `PUT` on a task answers 405.
 
-A write names its actor, which `unless_actor` matches. `POST /api/tasks`, `POST /api/tasks/batch` and `PATCH /api/tasks/{id}`
+A write names its actor, which `unless_actor` matches. `POST /api/v1/tasks`, `POST /api/v1/tasks:batchUpdate` and `PATCH /api/v1/tasks/{id}`
 take an optional `actor`, `session` and `harness`, each non-empty text (anything else is a 400). Every write parses its body through the request model of its route, so a body that is not a JSON object, names a key the route does not take or holds a field of the wrong type is a 400 `invalid request: <field>: <reason>` for its first fault, a key the route does not take before any other. The page names
 `operator`; `starpulse` verbs name `agent`, their session and their harness. A write naming no actor is `agent` when it
 names a session and `anonymous` when it names none, never `operator`, so an unnamed write is not judged as the
@@ -261,23 +264,20 @@ workflow's actor name, or `anonymous`. A task write names its writer in its body
 is recorded `anonymous`. A write no request makes (an import, a scan, the task actor's own) leaves `updated_by` empty, and
 `created_by` empty unless it passes one, as a policy's filed task does. A row older than these columns holds neither.
 
-`POST /api/tasks/{id}/start` takes an optional `actor` and calls a board writer's
+`POST /api/v1/tasks/{id}:start` takes an optional `actor` and calls a board writer's
 `assign` with it only when named. It answers `{task, at}` before the session launches: the task actor launches it outside the request and pins it as the task's holder, so no second write claims the task, and the session's link reaches callers as that dispatch. A launch that fails parks the task with the reason.
 
-The `assignee` filter of the task list, in `GET /api/tasks`, keeps the tasks a session holds under
-any id the harness knows it by (its session id, bridge id or Remote Control URL). `POST /api/tasks/{id}/restart` takes an
-empty object and restarts the session holding the task: it comments a `Restart checkpoint` as the holder, ends the session's
-process and runs `[bridge] resume` under the same session id, with `{why}` reading `restart`. It answers
-`{task, session, checkpoint, cwd}`; 409 before anything is written when no running session holds the task, the session is
-mid-turn or running a background shell, or `start_sessions` is false. It checks the session again after the checkpoint: one that
-ended or turned busy since is left alone, with a 409 and a `Not restarted:` comment. 502 when the process does not stop or resume. Only
-Claude Code sessions are restarted: Cursor Agent keeps no process registry.
+The `assignee` filter of `GET /api/v1/tasks` keeps the tasks a session holds under any id the harness knows it by (its
+session id, bridge id or Remote Control URL). `POST /api/v1/tasks/{id}:restart` hands the restart of the session holding
+the task to the task actor, which comments a `Restart checkpoint` as the holder, ends the session's process and runs
+`[bridge] resume` under the same session id, with `{why}` reading `restart`; a busy session is restarted at its next
+settle. Only Claude Code sessions are restarted: Cursor Agent keeps no process registry.
 
-A task, doc and milestone answer with `id` (its UUID, never changed by a rename), `key` (the handle it is filed under) and `aliases` (its retired keys). Every `{id}` path (`/api/task/{id}`, `/api/tasks/{id}`, `/api/docs/{id}`,
-`/api/milestones/{id}`) takes the UUID, the key or an alias. A Task read is the exception: its `id` stays the key, the name every board page draws, so a tab on an older bundle never shows a UUID on a card; its UUID is `uuid`.
-`GET /api/docs/{id}` and `GET /api/milestones/{id}` answer the item itself, with no `doc` or `milestone` wrapper; a doc write (`POST` create, `PATCH`, `DELETE`) or milestone write (`POST` create, `PATCH`, `DELETE`) answers `{accepted, id, key}`, and the OpenAPI document declares both.
+A task, doc and milestone answer with `id` (its UUID, never changed by a rename) and `key` (the handle it is filed
+under). Every `{id}` path (`/api/v1/tasks/{id}`, `/api/v1/docs/{id}`, `/api/v1/milestones/{id}`) takes the UUID, the key
+or an alias. A doc or milestone read answers the item itself, with no `doc` or `milestone` wrapper.
 
-The OpenAPI document is generated from the routes and not tracked, and lists every JSON route. `/api/openapi`, `/metrics` and `/swagger` are served but are no JSON API route, so the document does not name them. `GET` and `PUT /api/admin` and `/api/harnesses`, `GET /api/doctor`, `GET /api/health`, `GET /api/board`, `GET /api/scheduler` and `GET /api/sessions` answer the models the document declares for them.
+The OpenAPI document is generated from the routes and not tracked, and lists every JSON route. `/api/openapi`, `/metrics` and `/swagger` are served but are no JSON API route, so the document does not name them. `GET` and `PATCH /api/v1/admin` and `/api/v1/harnesses`, `GET /api/v1/doctor`, `GET /api/v1/health`, `GET /api/v1/board`, `GET /api/v1/scheduler` and `GET /api/v1/sessions` answer the models the document declares for them.
 
 A task's pull request link is keyed by the task's UUID (`task_links`, events `link-written` and `link-removed` on the
 `task-link` stream), so a renamed task keeps its links. No HTTP route writes or removes one. A session publishes a

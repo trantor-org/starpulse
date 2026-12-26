@@ -16,13 +16,15 @@ const MACHINE = {
 };
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: 1000 };
 /** The 422 of a release newer than the page, which no longer takes a field the page's stream query sends. */
-const REFUSAL = {
-  code: "unknown_field",
-  field: "view",
-  accepts: ["from", "sessions"],
-  client_stale: { client: "", served: "f00dfeed" },
-  error: "invalid request: view",
-};
+const refusal = (clientStale: { client: string; served: string } | null) => ({
+  error: {
+    code: 422,
+    status: "INVALID_ARGUMENT",
+    message: "invalid request: view",
+    details: [{ reason: "UNKNOWN_FIELD", metadata: { field: "view", accepts: ["from", "sessions"], clientStale } }],
+  },
+});
+const REFUSAL = refusal({ client: "", served: "f00dfeed" });
 
 /** A server whose reads answer and whose stream connect is refused with `refusal`. */
 function server(refusal: object) {
@@ -72,7 +74,7 @@ describe("openStream on a page older than the served release", () => {
   afterEach(() => void vi.useRealTimers());
 
   it("keeps reconnecting after a 422 that does not call the client stale", async () => {
-    const s = open({ ...REFUSAL, client_stale: null });
+    const s = open(refusal(null));
     await vi.advanceTimersByTimeAsync(10);
 
     expect(s.streams()).toBeGreaterThan(1);
@@ -81,7 +83,7 @@ describe("openStream on a page older than the served release", () => {
   });
 
   it("spaces reconnects by a growing delay up to RETRY_CAP_MS while its reads succeed and its stream is refused", async () => {
-    const s = open({ ...REFUSAL, client_stale: null });
+    const s = open(refusal(null));
     await vi.advanceTimersByTimeAsync(5 * RETRY_CAP_MS);
 
     // the first gap is the immediate reconnect of a single drop

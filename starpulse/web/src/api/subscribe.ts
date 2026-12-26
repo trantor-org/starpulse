@@ -9,14 +9,11 @@ export type Post = (url: string, init?: RequestInit) => Promise<Response>;
 export type Ended = "closed" | "reread" | "outdated";
 
 interface Stale {
-  client_stale?: { served: string } | null;
-  error?: { details?: { metadata?: { clientStale?: { served: string } } }[] } | string;
+  error?: { details?: { metadata?: { clientStale?: { served: string } | null } }[] };
 }
 
-/** The release a 422 says is served when it calls this page stale: AIP-193's on `/api/v1`, flat on an unversioned route. */
-const servedOf = (body: Stale | null): string | undefined =>
-  body?.client_stale?.served ??
-  (typeof body?.error === "object" ? body.error.details?.[0]?.metadata?.clientStale?.served : undefined);
+/** The release a 422 says is served when it calls this page stale. */
+const servedOf = (body: Stale | null): string | undefined => body?.error?.details?.[0]?.metadata?.clientStale?.served;
 
 /** Follow the event stream `url` answers (`GET`, `Accept: text/event-stream`): each `next` event's data goes to `change`, and `end` says why it stopped, unless `close` stopped it. */
 export function followEvents<T>(

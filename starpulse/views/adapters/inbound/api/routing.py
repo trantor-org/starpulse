@@ -1,6 +1,6 @@
 """What every `/api` module is handed, and the modules in the order their routes match.
 
-`api_routes` is the routes under `/api`, those of `/api/v1` among them; `metrics.routes` and `intake.routes` are the ones that are not.
+`api_routes` is the routes under `/api`; `metrics.routes` and `intake.routes` are the ones that are not.
 """
 
 import time
@@ -9,23 +9,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
-from starpulse.views.adapters.inbound.api import (
-    admin,
-    board,
-    docs,
-    incidents,
-    jobs,
-    machines,
-    milestones,
-    openapi,
-    page_stream,
-    policies,
-    scheduler,
-    sessions,
-    tasks,
-    v1,
-    v1_records,
-)
+from starpulse.views.adapters.inbound.api import admin, incidents, openapi, v1, v1_records
 from starpulse.views.adapters.inbound.api.streams import Streams
 from starpulse.views.adapters.inbound.api.table import ApiRoute
 from starpulse.views.adapters.inbound.compression import Encoded
@@ -76,24 +60,10 @@ class Api:
 
 def api_routes(api: Api) -> list[ApiRoute]:
     """Every route under `/api`, a resource at a time. Within a resource a more specific path comes before the one
-    that also matches it. A route outside `/api/v1` is deprecated, except the OpenAPI document, which no v1 route
-    replaces."""
-    resources = [
-        *board.routes(api),
-        *scheduler.routes(api),
-        *tasks.routes(api),
-        *machines.routes(api),
-        *policies.routes(api),
-        *milestones.routes(api),
-        *docs.routes(api),
-        *jobs.routes,
+    that also matches it."""
+    return [
         *admin.routes(api),
         *incidents.routes(api),
-        *sessions.routes(api),
-        *page_stream.routes(api),
-    ]
-    return [
-        *(route._replace(deprecated=not route.path.startswith("/v1/")) for route in resources),
         *openapi.routes,
         *v1.routes(api),
         *v1_records.routes(api),

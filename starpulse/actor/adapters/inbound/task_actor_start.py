@@ -409,7 +409,7 @@ class StartMixin:
             self._stop_waiting(name)
 
     def _send_ask(self: TaskActor, name: str) -> None:
-        """Launch the session `POST /api/tasks/{id}/start` handed over, with the harness, mode, model, effort and verb it
+        """Launch the session `POST /api/v1/tasks/{id}:start` handed over, with the harness, mode, model, effort and verb it
         named. It waits on no room, as the request did not, and the request already judged the task startable."""
         if (ask_start := self._ask_start) is None or self._state is None:
             return

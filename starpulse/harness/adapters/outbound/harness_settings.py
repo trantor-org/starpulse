@@ -1,4 +1,4 @@
-"""The harness config `PUT /api/harnesses` keeps in `harness_config`, over the one the config file declares."""
+"""The harness config `PATCH /api/v1/harnesses` keeps in `harness_config`, over the one the config file declares."""
 
 import logging
 from collections.abc import Callable

@@ -14,22 +14,20 @@ The `starpulse.board.NativeBoard` the server holds says:
 - a `writer(task, status, actor)` for moves made on the page or by an agent (each task's `moves` may list the
   `writers` the machine declares per event), an `assign` for assignee changes, a `read`, `edit` and `archive` for the
   full task record and guarded edits and archives, a `restore(task)` that returns an archived or retired task to
-  the board (`PATCH /api/tasks/{id}` with `archived: false`), a `retire(task)` that keeps a finished
-  task in the history store instead (`PATCH /api/tasks/{id}` with `retired: true`), a `complete(task)` that takes a
+  the board (`PATCH /api/v1/tasks/{id}` with `archived: false`), a `retire(task)` that keeps a finished
+  task in the history store instead (`PATCH /api/v1/tasks/{id}` with `retired: true`), a `complete(task)` that takes a
   Done task out of the lanes (archived, where `read` and `edit` still find it), and a `create(title, details)`
   that makes a task whole, in one write, in the board's starting lane or the lane a `status` detail names, with the
   details the page filled (description, priority, impact, urgency, labels, milestone, dependencies,
   acceptance criteria, type, references, documentation, Definition of Done) and answers with its id
-  (`POST /api/tasks` for one, `POST /api/tasks/batch` for many),
+  (`POST /api/v1/tasks` for one, `POST /api/v1/tasks:batchCreate` for many),
 - milestone records: `milestones()`, `read_milestone(id)`, `create_milestone(title, details)` (answering with the new
   id), `edit_milestone(id, changes)`, `archive_milestone(id)`, which refuses a milestone holding an open task, and
-  `restore_milestone(id)`, which a task leaving Done runs on its archived milestone (`GET /api/milestones` answers the open ones as `{items, total}`, paged by `offset` and `limit`, and `?ids=m-1,m-2` keeps only those, archived included;
-  `GET /api/milestones/<id>` reads; `POST /api/milestones` creates and answers 201; `PATCH /api/milestones/<id>` writes `{base, fields}`, only the fields that change, each with its last-read value in `base`, a stale one answering 409,
-  and `archived: false` restoring, which an open milestone refuses; `DELETE /api/milestones/<id>` archives; `POST /api/milestones/batch` applies `create`, `patch` and `archive` ops in order; the writes answer only the `writers` networks),
+  `restore_milestone(id)`, which a task leaving Done runs on its archived milestone (served by
+  [`/api/v1/milestones`](endpoints/tasks.md)),
 - and doc records the same way: `docs(type)` (every doc of a type, without bodies), `read_doc(id)`, `create_doc(title, details)`,
-  `edit_doc(id, changes)`, `archive_doc(id)` and `restore_doc(id, folder)` (`GET /api/docs?ids=doc-1,doc-2` or `?type=guide` answers `{items, total}`, paged by `offset` and `limit`;
-  `GET /api/docs/<id>` reads; `POST /api/docs` creates and answers 201; `PATCH /api/docs/<id>` writes `{base, fields}`, only the fields that change, each with its last-read value in `base`, a stale one answering 409
-  and `archived: false` restoring; `DELETE /api/docs/<id>` archives; `POST /api/docs/batch` applies `create`, `patch` and `archive` ops in order).
+  `edit_doc(id, changes)`, `archive_doc(id)` and `restore_doc(id, folder)` (served by
+  [`/api/v1/docs`](endpoints/tasks.md)).
 
 `serve` records every machine event (task- and run-keyed) and each Board lane change it
   places into StarPulse's own store (`machine_events`, the `board` machine for a lane change), and the page reads that
@@ -60,7 +58,7 @@ reuses one, and the feed holds one card for the task.
 The `[board]` section accepts no hook key: a config that sets `holds`, `holds_labels`, `unfinished`, `unpublished`, `closed`,
 `archived`, `frozen`, `halted`, `faulted`, `idle`, `released`, `alive`, `owned`, `returned`, `enqueued`, `parked`,
 `entered`, `entered_labels`, `milestone_closed`, `validate` or `python_path` is refused at load, naming the key. A policy
-(`PUT /api/policies/<name>`) binds the behavior a hook command used to perform.
+(`PATCH /api/v1/policies/<name>`) binds the behavior a hook command used to perform.
 With `[[board.guards]]` set, the board judges each task write against those rules first, as the actor that makes it, and
 a rule broken refuses the write with its `reason` and `skill` (see Board guards in
 [public-surface.md](public-surface.md)); the `edit`, `archive`, `create` and `assign` writers take that actor as a

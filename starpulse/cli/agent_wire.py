@@ -26,9 +26,9 @@ __all__ = [
     "get_pages",
     "patch",
     "post",
-    "put_keyed",
     "refusal_of",
     "said",
+    "send_keyed",
     "server_url",
 ]
 
@@ -38,7 +38,7 @@ DEFAULT_SERVER = "http://localhost:8766"
 #: each wait capped at `BUSY_PAUSE_MAX_S` seconds: a refusal is a saturated pool, over within moments.
 BUSY_SENDS = 4
 BUSY_PAUSE_MAX_S = 8
-#: A create the server did not answer is sent again under its `request_key`, at most this many sends in all, pausing
+#: A create the server did not answer is sent again under its `requestId`, at most this many sends in all, pausing
 #: the server's `retry_after` (`KEYED_PAUSE_S` seconds when it names none, at most `BUSY_PAUSE_MAX_S`) between: the server answers a repeated key with
 #: the first send's answer and files nothing.
 KEYED_SENDS = 4
@@ -72,7 +72,7 @@ class Refused(NamedTuple):
 
 
 def refusal_of(reply: object) -> Refused:
-    """The refusal `reply` holds: AIP-193's `error` of `/api/v1`, else the flat one of an unversioned route."""
+    """The refusal `reply` holds: AIP-193's `error`, else a flat `error` string."""
     document: Mapping[str, Any] = reply if isinstance(reply, Mapping) else {}
     error = document.get("error")
     if not isinstance(error, Mapping):
@@ -262,10 +262,6 @@ def post(
     return _send("POST", base, path, body, timeout, link=link)
 
 
-def put(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    return _send("PUT", base, path, body)
-
-
 def patch(base: str, path: str, body: dict[str, Any], timeout: float = 10.0) -> tuple[int, dict[str, Any]]:
     return _send("PATCH", base, path, body, timeout)
 
@@ -369,28 +365,26 @@ def _migrating(base: str) -> str:
     return f" ({named})" if named else ""
 
 
-def put_keyed(
+def send_keyed(
     base: str,
     path: str,
     body: dict[str, Any],
     key: str | None = None,
     send_once: Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
-    *,
-    field: str = "request_key",
 ) -> tuple[int, dict[str, Any]]:
-    """`send_once` (`put` by default, `patch` for a task edit or archive, `post` for a create or a batch) of `body` under `key`, else a fresh `request_key`, sent
-    again with it while the server is unavailable. `field` is the name the body holds the key under.
+    """`send_once` (`post` by default, `patch` for a task edit or archive) of `body` under `key`, else a fresh
+    `requestId`, sent again with it while the server is unavailable.
 
     A send that timed out may have applied, so only a repeat under its key is safe: the server answers it with the
     first send's answer. The last send's `CliError` is raised after `KEYED_SENDS` sends. It carries `outcome: unknown`
     when any send failed without showing the write never arrived (a busy refusal and a refused connection do), because
     that send's write may have landed.
     """
-    keyed = {**body, field: key or uuid.uuid4().hex}
+    keyed = {**body, "requestId": key or uuid.uuid4().hex}
     landed_maybe = False
     for send in range(1, KEYED_SENDS + 1):
         try:
-            return (send_once or put)(base, path, keyed)
+            return (send_once or post)(base, path, keyed)
         except CliError as unavailable:
             if unavailable.code != "unavailable":
                 raise

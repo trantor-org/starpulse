@@ -52,7 +52,7 @@ describe("each Template's fetch list", () => {
 
   it("is refused a path the document lacks and no list at all", () => {
     const folder = "/src/templates/own";
-    const fed = { [`${folder}/reads.ts`]: { READS: ["/api/tasks", "/api/cards"] } };
+    const fed = { [`${folder}/reads.ts`]: { READS: ["/api/v1/tasks", "/api/cards"] } };
 
     expect(offenders([folder, "/src/templates/bare"], fed)).toEqual([
       `${folder} fetches /api/cards`,

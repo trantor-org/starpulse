@@ -3,59 +3,28 @@
 import re
 import types
 import typing
-from collections.abc import Iterable, Sequence
-from typing import Annotated, Any, NamedTuple, Union
+from collections.abc import Iterable
+from typing import Any, NamedTuple
 
-from pydantic import BaseModel, Field, RootModel
+from pydantic import BaseModel
 from pydantic.json_schema import GenerateJsonSchema, models_json_schema
 
-from starpulse.contracts.api.dto.adapters import AdapterConfig, AdapterConfigs
-from starpulse.contracts.api.dto.admin import Admin
-from starpulse.contracts.api.dto.dag import JobBody, Jobs
-from starpulse.contracts.api.dto.errors import REFUSED, ApiError, StaleEdit
-from starpulse.contracts.api.dto.harnesses import Harnesses, HarnessSession, HarnessSessions
+from starpulse.contracts.api.dto.errors import ApiError
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
-from starpulse.contracts.api.dto.milestones import DocRecord, Docs, MilestoneRecord, Milestones
 from starpulse.contracts.api.dto.pages import (
-    MachinePage,
     MachineRow,
-    MachineRowPage,
-    MachineTaskPage,
     TaskMoves,
-    TaskSpend,
 )
-from starpulse.contracts.api.dto.policy_definition import Policy, PolicyPage, PolicyRetired
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.results import (
     Accepted,
-    Archived,
-    Completed,
-    Created,
-    Dispatched,
-    DocsBatched,
-    Edited,
-    FreezeRequested,
-    MachineAccepted,
-    MachineRetired,
-    MachinesBatched,
-    MilestonesBatched,
-    Parked,
-    Reopened,
-    Restarted,
-    Restored,
-    Retired,
-    Started,
-    TasksBatched,
 )
-from starpulse.contracts.api.dto.snapshot import BoardRead, Snapshot
-from starpulse.contracts.api.dto.task_detail import TaskDetail
+from starpulse.contracts.api.dto.snapshot import Snapshot
 from starpulse.contracts.api.dto.task_graph import (
     Health,
     SchedulerChange,
-    SchedulerRead,
 )
-from starpulse.contracts.api.dto.task_list import TaskCount, TaskSummaryPage
-from starpulse.contracts.api.dto.task_record import TaskRecordRead, TaskRecordV1
+from starpulse.contracts.api.dto.task_record import TaskRecordV1
 from starpulse.contracts.api.dto.transitions import Spend
 from starpulse.contracts.api.dto.v1 import (
     AdapterConfigsV1,
@@ -104,47 +73,16 @@ from starpulse.contracts.api.dto.v1_tasks import (
 )
 from starpulse.contracts.writer import HEADER
 
-
-def _one_of(name: str, models: Sequence[type[ApiError]]) -> type[BaseModel]:
-    """The body that is one of `models`, told apart by `code`: a component of its own, which every route names instead of
-    listing its causes again."""
-    if len(models) == 1:
-        return models[0]
-    union = Union[*models]  # ty: ignore[invalid-type-form]
-    return type(name, (RootModel[Annotated[union, Field(discriminator="code")]],), {})
-
-
-#: The body of each refusal status, and of a read's `4XX`, which any 4xx cause may answer.
-CAUSES = {status: _one_of(f"{models[0].__name__}Causes", models) for status, models in REFUSED.items()}
-READ_CAUSES = _one_of("ReadCauses", [model for status, models in REFUSED.items() if status < 500 for model in models])
-
 #: Where a document keeps the schema of the model named.
 REF = "#/components/schemas/{model}"
 
 #: Every body a route may send, by route: what `encode` validates a body against.
 BODIES: dict[str, Any] = {
     "error": ApiError,
-    "machines": MachinePage | ApiError,
     "machine": MachineRecord | ApiError,
-    "machine_rows": MachineRowPage | ApiError,
-    "machine_create": MachineAccepted | ApiError,
-    "machine_put": MachineAccepted | ApiError,
-    "machine_retire": MachineRetired | ApiError,
-    "machine_batch": MachinesBatched | ApiError,
-    "policies": PolicyPage | ApiError,
-    "policy": Policy | ApiError,
-    "policy_put": Policy | ApiError,
-    "policy_retire": PolicyRetired | ApiError,
     "spend": Spend | ApiError,
-    "harnesses": Harnesses | ApiError,
-    "sessions": HarnessSessions | ApiError,
-    "session_change": HarnessSession,
-    "admin": Admin | ApiError,
-    "adapters": AdapterConfigs | ApiError,
-    "adapter": AdapterConfig | ApiError,
     "doctor": ContractReport,
     "ready": ReadyReport,
-    "board_read": BoardRead,
     "v1_board": BoardReadV1,
     "v1_star_map": StarMapV1,
     "v1_admin": AdminV1,
@@ -189,44 +127,8 @@ BODIES: dict[str, Any] = {
     "v1_jobs": JobsV1,
     "v1_job": JobBodyV1 | JobItemV1,
     "v1_jobs_change": JobsChangeV1,
-    "scheduler": SchedulerRead | ApiError,
-    "scheduler_change": SchedulerChange,
     "health_change": Health,
-    "jobs": Jobs | ApiError,
-    "job": JobBody | ApiError,
-    "tasks": TaskSummaryPage | TaskCount | ApiError,
-    "task_detail": TaskDetail | ApiError,
-    "task_record": TaskRecordRead | ApiError,
-    "task_rows": MachineTaskPage | ApiError,
     "task_moves": TaskMoves | ApiError,
-    "task_spend": TaskSpend | ApiError,
-    "start": Started | ApiError,
-    "restart": Restarted | ApiError,
-    "create": Created | ApiError,
-    "task_batch": TasksBatched | ApiError,
-    "task_patch": Edited
-    | StaleEdit
-    | Archived
-    | Restored
-    | Retired
-    | Reopened
-    | Completed
-    | Parked
-    | FreezeRequested
-    | Dispatched
-    | ApiError,
-    "milestones": Milestones | ApiError,
-    "milestone": MilestoneRecord | ApiError,
-    "milestone_create": Accepted | ApiError,
-    "milestone_patch": Accepted | ApiError,
-    "milestone_archive": Accepted | ApiError,
-    "milestone_batch": MilestonesBatched | ApiError,
-    "docs": Docs | ApiError,
-    "doc": DocRecord | ApiError,
-    "doc_create": Accepted | ApiError,
-    "doc_patch": Accepted | ApiError,
-    "doc_archive": Accepted | ApiError,
-    "doc_batch": DocsBatched | ApiError,
     "ingest": Accepted | ApiError,
 }
 
@@ -276,7 +178,7 @@ def models_of(annotation: Any) -> list[type[BaseModel]]:
     return []
 
 
-#: The REST resources, each its own tag: a route's first path segment after `/api` or `/api/v1`, and what the tag groups.
+#: The REST resources, each its own tag: a route's first path segment after `/api/v1`, and what the tag groups.
 TAGS = {
     "tasks": "One task and every write that moves or edits tasks",
     "incidents": "Incident tasks, opened through the task actor",
@@ -306,7 +208,7 @@ TAGS = {
 
 
 def tag(path: str) -> str:
-    return path.removeprefix("/api").removeprefix("/v1").split("/")[1].split(":")[0]  # `tasks:batchCreate` is tasks
+    return path.removeprefix("/api/v1").split("/")[1].split(":")[0]  # `tasks:batchCreate` is tasks
 
 
 _TASK_PARAM = "The task's key, an alias it carries or its UUID."
@@ -322,9 +224,9 @@ _WRITER_PARAMETER: dict[str, Any] = {
 
 def path_parameter(name: str, path: str) -> dict[str, Any]:
     parameter: dict[str, Any] = {"name": name, "in": "path", "required": True, "schema": {"type": "string"}}
-    if path.startswith(("/api/tasks/", "/api/v1/tasks/")):
+    if path.startswith("/api/v1/tasks/"):
         parameter["description"] = _TASK_PARAM
-    elif path == "/api/machines/{name}/rows":
+    elif path == "/api/v1/machines/{name}/rows":
         parameter["description"] = "A machine's name, or `-` for every machine but the Board's (AIP-159)."
     return parameter
 
@@ -366,7 +268,7 @@ def components(operations: Iterable[Op]) -> dict[str, Any]:
     """The component schemas of a document of `operations`, and of the stream
     bodies: a model a request takes as validation reads it, one only answered as it serializes."""
     requests: set[type[BaseModel]] = set()
-    answered: set[type[BaseModel]] = {*_STREAMED, *CAUSES.values(), READ_CAUSES, ErrorResponse}
+    answered: set[type[BaseModel]] = {*_STREAMED, ErrorResponse}
     for op in operations:
         requests.update(() if isinstance(op.request, str) else models_of(op.request))
         answered.update(models_of(op.body), (m for e in op.extra for m in e[3:]))

@@ -14,23 +14,15 @@ from starpulse.contracts.api.dto.errors import (
 )
 from starpulse.contracts.api.dto.errors import RoleInUse as RoleInUseRefusal
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
-from starpulse.contracts.api.dto.pages import MachinePage
-from starpulse.contracts.api.dto.requests import (
-    ArchiveMachineOp,
-    CreateMachineOp,
-    MachineBatchRequest,
-    MachineListRequest,
-    PutMachineOp,
-)
-from starpulse.contracts.api.dto.results import MachineAccepted, MachineRetired, MachinesBatched
+from starpulse.contracts.api.dto.results import MachineAccepted, MachineRetired
 from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedListV1, KeyedListWriteV1, MachinePatchV1
 from starpulse.event_log.machine_store import MachineStore, MissingMachine, RefusedRetire, RoleInUse
 from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks, active_documents, active_versions
 from starpulse.event_log.store.state_rows import keyed_ids, rows_of_machines, with_ids
 from starpulse.machine_engine.model.compiled import MachineDefinitionError
-from starpulse.views.application.commands.guard import batched, checked, checked_query
+from starpulse.views.application.commands.guard import checked
 from starpulse.views.model.board_layout import board_layout
-from starpulse.views.model.machine_shape import BOARD, Documents, document, held_machines, machine_row, record
+from starpulse.views.model.machine_shape import BOARD, Documents, document, record
 from starpulse.views.model.phase_layout import progress_layout
 from starpulse.views.model.review_layout import review_level
 from starpulse.views.model.sun_layout import skill_levels, steps_level
@@ -46,24 +38,6 @@ def known_machines(
 
 def _stored(store: MachineStore | None) -> Documents:
     return dict(store.active_definitions()) if store else {}
-
-
-def machines_list(
-    query: Mapping[str, list[str]],
-    store: MachineStore | None,
-    served: Collection[str] = (),
-    documents: Callable[[], Documents] | None = None,
-) -> MachinePage:
-    """The page of the machines the `query` asks for, by name: the store's active ones and the `served` ones it holds none
-    of (`ci`, the session table), read from `documents`. Each has its `type` and parent links, beside how many its `name`
-    keeps; 422 for a query the list does not take."""
-    asked = checked_query(MachineListRequest, query)
-    held = held_machines(_stored(store), served, documents)
-    kept = sorted(name for name in held if asked.name in (None, name))
-    return MachinePage(
-        items=[machine_row(name, held[name]) for name in kept[asked.offset : asked.offset + asked.limit]],
-        total=len(kept),
-    )
 
 
 def record_inputs(store: MachineStore | None) -> object:
@@ -247,22 +221,3 @@ def restore_machine(name: str, store: MachineStore | None) -> None:
         store.create(found[1])
     except (MachineDefinitionError, ValueError) as error:
         raise _refusal(error) from error
-
-
-def batch_machines(
-    request: MachineBatchRequest, documents: Callable[[], Documents] | None, store: MachineStore | None
-) -> MachinesBatched:
-    """Apply each op as its single route would, in order, each in its own transaction: a refused op answers its refusal
-    and leaves the others applied. 503 for the whole batch where the server keeps no store."""
-    store = _held(store)
-
-    def applied(op: CreateMachineOp | PutMachineOp | ArchiveMachineOp) -> MachineAccepted | MachineRetired:
-        match op:
-            case CreateMachineOp():
-                return create_machine(op.body, documents, store)
-            case PutMachineOp():
-                return put_machine(op.body, op.name, documents, store)
-            case ArchiveMachineOp():
-                return delete_machine(op.name, store)
-
-    return MachinesBatched(results=batched(request.ops, applied))

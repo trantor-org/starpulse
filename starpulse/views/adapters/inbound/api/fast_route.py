@@ -13,11 +13,9 @@ from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import Response
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from starlette.types import Receive, Scope, Send
 
 from starpulse.contracts.api.declared import (
-    CAUSES,
-    READ_CAUSES,
     REF,
     Op,
     components,
@@ -28,7 +26,6 @@ from starpulse.contracts.api.declared import (
 from starpulse.contracts.api.dto.errors import ApiError
 from starpulse.contracts.api.dto.v1 import ErrorResponse
 from starpulse.intake import routes as intake_routes
-from starpulse.views.adapters.inbound.api.answering import versioned
 from starpulse.views.adapters.inbound.api.openapi import SECURITY_SCHEMES, intake_paths
 from starpulse.views.adapters.inbound.api.table import Endpoint
 from starpulse.views.adapters.inbound.compression import Encoded
@@ -61,14 +58,8 @@ def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
             declared["model"] = model[0] if model else answer
         else:
             declared.setdefault("content", {})[media] = {"schema": {"type": "string"}}
-    if versioned(path):
-        for group, meaning in (("4XX", "A refusal"), ("5XX", "The server cannot answer")):
-            responses[group] = {"description": meaning, "model": ErrorResponse}
-    elif method != "GET":  # one model of each status, so no schema stands under two
-        for status, causes in CAUSES.items():
-            responses.setdefault(status, {"description": "A refusal"}).setdefault("model", causes)
-    elif failed:
-        responses["4XX"] = {"description": "A refusal", "model": READ_CAUSES}
+    for group, meaning in (("4XX", "A refusal"), ("5XX", "The server cannot answer")):
+        responses[group] = {"description": meaning, "model": ErrorResponse}
 
     extra: dict[str, Any] = {}
     if listed := parameters(path, op):
@@ -94,22 +85,6 @@ def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
         "responses": responses,
         "openapi_extra": extra,
     }
-
-
-#: What a deprecated route's answers say: since when (RFC 9745) and when it goes (RFC 8594), 30 days after that.
-_RETIRING = ((b"deprecation", b"@1798156800"), (b"sunset", b"Sun, 24 Jan 2027 00:00:00 GMT"))
-
-
-def _announced(app: ASGIApp) -> ASGIApp:
-    async def announced(scope: Scope, receive: Receive, send: Send) -> None:
-        async def marked(message: Message) -> None:
-            if message["type"] == "http.response.start":
-                message = {**message, "headers": [*message.get("headers", ()), *_RETIRING]}
-            await send(message)
-
-        await app(scope, receive, marked)
-
-    return announced
 
 
 class DocumentedApp(FastAPI):
@@ -145,17 +120,12 @@ class FastRoute(APIRoute):
         *,
         op: Op | None = None,
         middleware: Sequence[Middleware] = (),
-        deprecated: bool = False,
         **options: Any,
     ) -> None:
         method = next(iter(options["methods"]))
         self.declared = None if op is None else (method, op)
         documented: dict[str, Any] = {"response_model": None} if op is None else _documented(method, path, op)
-        if deprecated:
-            documented["deprecated"] = True
         super().__init__(path, _shim(handler), **documented, **options)
-        if deprecated:  # not an `op.deprecated` one: `_RETIRING`'s dates are the unversioned routes' alone
-            self.app = _announced(self.app)
         for layer, args, kwargs in reversed(middleware):
             self.app = layer(self.app, *args, **kwargs)
 

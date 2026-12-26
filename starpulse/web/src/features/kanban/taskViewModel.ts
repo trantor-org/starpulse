@@ -1,5 +1,5 @@
 // The task view's model: the task's record drawn from its Detail, its own reads of moves, spend and rows, and the Move to menu's keyboard.
-import type { CreateRequest, NumberedCriterion, TaskDetailV1, TaskSummaryV1 } from "../../api/types.gen";
+import type { CreateRequestV1, NumberedCriterion, TaskDetailV1, TaskSummaryV1 } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import { dependencyOf, waitedKey } from "../../api/pageStream";
@@ -50,8 +50,8 @@ export interface StartCriterion {
 export interface TaskRecord {
   title: string;
   /** The class of model and the effort the task's sessions run on; null when it names none. */
-  model?: CreateRequest["model"];
-  effort?: CreateRequest["effort"];
+  model?: CreateRequestV1["model"];
+  effort?: CreateRequestV1["effort"];
   priority: string;
   /** The board's tier (`regression`, `bug`, `standard` or `decide`), derived from the type and kind unless the task stores `regression`; empty on a task the board has not read. */
   tier?: string;

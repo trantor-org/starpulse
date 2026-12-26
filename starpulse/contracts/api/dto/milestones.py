@@ -29,7 +29,7 @@ class MilestoneRecord(_Api):
 
 
 class Milestones(_Api):
-    """`GET /api/milestones`: one page of the milestones the query keeps (the open ones by ascending number) and how many it keeps."""
+    """`GET /api/v1/milestones`: one page of the milestones the query keeps (the open ones by ascending number) and how many it keeps."""
 
     items: list[MilestoneRecord]
     total: int
@@ -57,14 +57,8 @@ class DocSummary(_Api):
     )
 
 
-class DocRecord(DocSummary):
-    """A doc as the board's reader gives it: the summary and the text after its front matter."""
-
-    body: str
-
-
 class Docs(_Api):
-    """`GET /api/docs`: one page of the docs the query keeps, without bodies, and how many it keeps."""
+    """`GET /api/v1/docs`: one page of the docs the query keeps, without bodies, and how many it keeps."""
 
     items: list[DocSummary]
     total: int

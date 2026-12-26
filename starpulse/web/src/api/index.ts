@@ -3,10 +3,10 @@ import type {
   FlowSnapshot as WireFlow,
   RawTask as WireAgent,
   Snapshot as WireSnapshot,
+  StateTime,
   Step,
-  Worked,
 } from "./types.gen";
-import type { JobBodyV1, SessionV1, TiedJobV1 as TiedJob } from "./types.gen";
+import type { IncidentV1, JobBodyV1, SessionV1, SpendPhaseV1, TiedJobV1 as TiedJob } from "./types.gen";
 import type { BoardLevel, ProgressModel, ReviewLevel, JobsModel, KanbanModel, OutlineRow, Suns } from "./pageModels";
 
 export * from "./types.gen";
@@ -23,6 +23,16 @@ export type {
 
 /** The Kanban's derived values, which the page works out from the tasks it holds (`features/kanban/kanbanDerived`). */
 export type KanbanDerived = Pick<KanbanModel, "stacks" | "holds" | "holders" | "outline" | "options" | "cross">;
+/** The incident a task owns, as its view holds it: `parked` names each task it parked by key. */
+export type Incident = Pick<IncidentV1, "source" | "finders" | "topic" | "failingPull" | "fixPulls"> & {
+  openedAt?: IncidentV1["openedOn"];
+  parked: { key: string }[];
+};
+type Snake<S extends string> = S extends `${infer H}${infer R}`
+  ? `${H extends Lowercase<H> ? H : `_${Lowercase<H>}`}${Snake<R>}`
+  : S;
+/** One phase of a task's spend, under the page's snake-case names. */
+export type SpendPhase = { [K in keyof SpendPhaseV1 & string as Snake<K>]: SpendPhaseV1[K] };
 /** The closed set of statuses a run or a step reports. */
 export type RunStatus = Step["status"];
 export type DagStep = Step;
@@ -53,7 +63,7 @@ export interface IncidentPark {
 export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & {
   today?: boolean;
   incident_parks?: IncidentPark[];
-  worked?: Worked;
+  worked?: StateTime;
   timeBudget?: number | null;
   phaseOnly?: boolean;
 };

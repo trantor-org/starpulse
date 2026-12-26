@@ -530,6 +530,7 @@ ignored_imports = [
 # `tests/e2e/` runs only when asked for, `uv run pytest -m e2e`, and nightly tests only in the nightly suite,
 # `-m "not e2e"`: a later `-m` replaces this one.
 # `-p gh_guard` (ci/): a test reaches live GitHub only with `@pytest.mark.live_github`.
+# Case: no stock plugin keeps `gh` and the GitHub API from a test, which would spend a shared request budget.
 addopts = ["--import-mode=importlib", "-p", "gh_guard", "-m", "not e2e and not nightly"]
 markers = [
     "e2e: an operator's entry point end to end; deselected unless `-m e2e` asks for it",

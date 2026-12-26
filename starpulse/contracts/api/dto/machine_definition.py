@@ -219,7 +219,7 @@ class MachineGeometry(TypedDict, total=False):
 
 
 class MachineRecord(_Request):
-    """A machine in the structured shape `GET /api/machines/{name}` reads and the machine writes take: each state with
+    """A machine in the structured shape `GET /api/v1/machines/{name}` reads and the machine writes take: each state with
     its `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the
     Board's `layout`. `skill`, `starMap`, `hash` and `geometry` are read only, `base` is written only."""
 

@@ -49,13 +49,13 @@ class WriteInstance:
             self.placed.fold()
 
     def create(self, title: str, **fields: Any) -> tuple[int, dict[str, Any]]:
-        """Create a task as an agent (`POST /api/tasks`): the status, and the reply naming the `task` or the `error`."""
-        return self._write(agent_wire.post, "/api/tasks", {"title": title, **fields})
+        """Create a task as an agent (`POST /api/v1/tasks`): the status, and the reply naming the `task` or the `error`."""
+        return self._write(agent_wire.post, "/api/v1/tasks", {"title": title, **fields})
 
-    def edit(self, task: str, changes: Mapping[str, Any], base: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
-        """Change `task`'s fields as an agent (`PATCH /api/tasks/{id}`), each over the value `base` says was read:
-        the status and the reply."""
-        return self._write(agent_wire.patch, f"/api/tasks/{task}", {"changes": dict(changes), "base": dict(base)})
+    def edit(self, task: str, changes: Mapping[str, Any], etag: str) -> tuple[int, dict[str, Any]]:
+        """Change `task`'s fields as an agent (`PATCH /api/v1/tasks/{id}`) over the `etag` it was read at: the status and
+        the reply."""
+        return self._write(agent_wire.patch, f"/api/v1/tasks/{task}", {"changes": dict(changes), "etag": etag})
 
     def read(self, task: str) -> dict[str, Any] | None:
         """The task as the Board holds it, or None when it holds none; `settle` first to see a write just made."""
@@ -64,7 +64,7 @@ class WriteInstance:
             return None
         return {
             "id": found["key"],  # the name a caller writes the task by; the read's own `id` is its uuid
-            **{field: found[field] for field in ("key", "title", "state", "labels", "description")},
+            **{field: found[field] for field in ("key", "title", "state", "labels", "description", "etag")},
             "criteria": [{"text": item["text"], "checked": item["checked"]} for item in found["criteria"]],
         }
 
@@ -72,9 +72,9 @@ class WriteInstance:
         self, send: Callable[..., tuple[int, dict[str, Any]]], path: str, fields: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
         body = {**fields, "actor": AGENT, **writer_of(os.environ)}
-        status, reply = agent_wire.put_keyed(self.url, path, body, send_once=send)
+        status, reply = agent_wire.send_keyed(self.url, path, body, send_once=send)
         self._fold()  # the write is History the feed reads once folded
-        return status, reply
+        return status, {**reply, "task": reply["key"]} if status < 300 else {"error": agent_wire.said(reply)}
 
 
 @contextmanager

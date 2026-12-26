@@ -54,7 +54,6 @@ from starpulse.history.adapters.outbound import machine_moves, trajectory_rows
 from starpulse.history.adapters.outbound.completed_spend import Place, completed_spend, finished_spend
 from starpulse.history.adapters.outbound.stays import (
     keep_state_times,
-    totals_in,
 )
 from starpulse.history.adapters.outbound.stays import of_tasks as task_stays
 from starpulse.history.model.spend import delivery_progress, time_in_phases, worked_at_finish
@@ -424,10 +423,6 @@ class HistoryStore:
     def finished_spend(self, groups: Sequence[Sequence[Term]]) -> list[dict]:
         """The completed tasks that hold spend (`completed_spend.finished_spend`)."""
         return finished_spend(self.engine, groups)
-
-    def worked(self, tasks: Iterable[str], state: str | None) -> dict[str, dict]:
-        """Each task's closed Stays in the Board lane `state`, as their total `seconds` and count."""
-        return totals_in(self.engine, tasks, BOARD_MACHINE, state)
 
     def phase_time(
         self,

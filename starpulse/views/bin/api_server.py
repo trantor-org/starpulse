@@ -79,7 +79,7 @@ logger = logging.getLogger(__name__)
 class Host:
     """What the page needs from `starpulse.runtime`, the composition root that builds it: no context imports `runtime`,
     so `runtime` passes these in. `probes` is the live health probes, `contract` the doctor's reading of them, `readiness`
-    the reader of `/api/health` over the log, the feed and the config, `documents` each declared machine document by
+    the reader of `/api/v1/health` over the log, the feed and the config, `documents` each declared machine document by
     name."""
 
     config: Callable[..., ApiConfig]
@@ -253,7 +253,7 @@ def serve_page(
         if kept_harnesses
         else Remote(log, state)
     )
-    scheduler.follow(stop)  # `GET /api/admin` and the scheduler reads answer from the status this keeps
+    scheduler.follow(stop)  # `GET /api/v1/admin` and the scheduler reads answer from the status this keeps
     services = Services(
         machines=MachineStore(log.engine),
         forge_machines=host.forge_machines,
@@ -277,7 +277,6 @@ def serve_page(
         restarts=HarnessRestarts(config.session_harness(), config.bridge.resume) if config.start_sessions else None,
         ask_restart=partial(start_requests.ask_restart, state) if config.start_sessions and config.task_actor else None,
         restart_asked=partial(start_requests.restart_asked, state) if config.task_actor else None,
-        restart_checkpoint=partial(start_requests.keep_checkpoint, state) if config.task_actor else None,
         events=cloudevents,
         scheduler=scheduler,
         display=DisplaySettings(log),
@@ -333,7 +332,7 @@ def serve_page(
 
     def serving() -> None:
         host.announce_ready(os.environ)
-        fresh = host.readiness(log, feed, config, restarted=True)  # `/api/health` stays ready through a reload
+        fresh = host.readiness(log, feed, config, restarted=True)  # `/api/v1/health` stays ready through a reload
         host.serve_ready(fresh, config.bridge.port, config.bridge.board, stop)
 
     rows_held.join()  # so the Star Map's first rows read waits for no load

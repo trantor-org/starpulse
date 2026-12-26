@@ -17,7 +17,8 @@ from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.bindings import policy_of, waits_of
 from starpulse.bridge.last_event import last_event_is
 from starpulse.contracts.api.dto.errors import Refusal
-from starpulse.contracts.api.dto.requests import MilestoneCreateRequest
+from starpulse.contracts.api.dto.requests import CreateRequest, MilestoneCreateRequest, TaskPatchRequest
+from starpulse.contracts.api.dto.results import Created
 from starpulse.event_log import latest
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
@@ -30,8 +31,9 @@ from starpulse.runtime.placed import Placed
 from starpulse.testing import HANG_GUARD_S
 from starpulse.testing.bucket import FakeBucket
 from starpulse.testing.policies import fresh_config, written
+from starpulse.views.application.commands.guard import with_request
 from starpulse.views.application.commands.milestones import create_milestone
-from starpulse.views.application.commands.tasks import Onto, create_task, patch_task
+from starpulse.views.application.commands.tasks import Into, Onto, apply_edit, create_one
 
 __all__ = ["DeclaredBoard", "declared_board", "unread_watches"]
 
@@ -63,6 +65,18 @@ def _answered(call: Callable[[], Any], ok: int) -> tuple[int, dict[str, Any]]:
     except Refusal as refused:
         status, body = refused.status, refused.model
     return status, body.model_dump(by_alias=True, exclude_unset=True) if isinstance(body, BaseModel) else body
+
+
+@with_request(CreateRequest, "Creating a task", context=lambda into: {"keys": into.board.keys})
+def _create(request: CreateRequest, into: Into) -> Created:
+    return create_one(request, into)
+
+
+@with_request(
+    TaskPatchRequest, "Writing a task", context=lambda task, onto: {"keys": getattr(onto.board, "keys", None)}
+)
+def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
+    return apply_edit(request, task, onto)
 
 
 class DeclaredBoard(NamedTuple):
@@ -119,16 +133,16 @@ def declared_board(base: Path, host: Path, bindings: Sequence[Mapping[str, Any]]
     moved: list[str] = []
 
     def create(body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
-        status, reply = _answered(lambda: create_task(_LOCAL, json.dumps(body).encode(), feed, built), 201)
+        status, reply = _answered(
+            lambda: _create(_LOCAL, json.dumps(body).encode(), Into(feed, built, None, None, None)), 201
+        )
         if status == 201:
             made.append(reply["task"])
         return status, reply
 
     def patch(path: str, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
         onto = Onto(feed, built, lambda _: False, lambda _: False, lambda _: False, None, None, None)
-        status, reply = _answered(
-            lambda: patch_task(_LOCAL, json.dumps(body).encode(), path.rsplit("/", 1)[-1], onto), 200
-        )
+        status, reply = _answered(lambda: _patch(_LOCAL, json.dumps(body).encode(), path.rsplit("/", 1)[-1], onto), 200)
         if status == 200 and "to" in reply:
             moved.append(reply["to"])
         return status, reply

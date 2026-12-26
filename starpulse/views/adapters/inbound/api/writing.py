@@ -8,7 +8,6 @@ import re
 import sys
 import time
 from collections.abc import Awaitable, Callable
-from contextlib import suppress
 
 from anyio import from_thread
 from opentelemetry import trace
@@ -22,7 +21,6 @@ from starpulse.contracts.api.dto.errors import (
     ApiError,
     BodyTooLarge,
     InvalidBody,
-    MovedMethod,
     Refusal,
     SkillRefusal,
     StoreMigrating,
@@ -49,25 +47,23 @@ from starpulse.views.application.commands.guard import (
 )
 from starpulse.views.model.encoding import encode
 
-TaskWrite = Callable[[str, bytes], object]
 Pushed = Callable[[str | None, bytes], tuple[int, dict]]
 
 _BODY = "starpulse.body"  # in a write's scope: its `_Body`
-_BOARD_WRITE = re.compile(r"/api/(?:v1/)?(task|doc|milestone|incident)s(?=$|[/:])")
+_BOARD_WRITE = re.compile(r"/api/v1/(task|doc|milestone|incident)s(?=$|[/:])")
 
 
-def _count_refused(request: Request, refused: ApiError, verb: str = "") -> None:
+def _count_refused(request: Request, refused: ApiError) -> None:
     """Write the `board_refusal` line of a refused board write to stderr, bare so a log query parses it as JSON: its
     gate, the broken rule's key, else the refusal's code, and the task; never the refusal's text, which can quote a
-    title. Nothing for a read, a write of no board item or a 5xx, which is no judgement of the write. `verb` is what a
-    batch's item was to do."""
+    title. Nothing for a read, a write of no board item or a 5xx, which is no judgement of the write."""
     path = request.url.path
     if request.method == "GET" or refused.status >= 500 or not (board := _BOARD_WRITE.match(path)):
         return
     gate = board[1]
     if gate == "task":
         last = re.split("[/:]", path)[-1]
-        gate = verb or {"tasks": "create", "start": "start", "restart": "restart", "batch": "batch"}.get(last, "edit")
+        gate = {"tasks": "create", "start": "start", "restart": "restart"}.get(last, "edit")
     line = {
         "event": "board_refusal",
         "gate": gate,
@@ -160,19 +156,6 @@ def model_body[M: BaseModel](request: Request, model: type[M]) -> M:
     return checked(model, lambda: model.model_validate_json(raw, strict=True))
 
 
-def create_body[M: BaseModel](request: Request, model: type[M], listing: Callable[[object], bool], moved: str) -> M:
-    """The create the body names, strictly; raises its 422. A body `listing` reads as the old list shape raises a 405
-    saying `moved`: its caller is told the method moved, not that its fields are bad."""
-    raw, sent = whole(request), None
-    with suppress(ValueError):
-        sent = json.loads(raw)
-    if listing(sent):
-        elsewhere = MovedMethod(moved=moved).refused()
-        elsewhere.headers["Allow"] = "GET, HEAD, POST"
-        raise elsewhere
-    return checked(model, lambda: model.model_validate_json(raw, strict=True))
-
-
 def returned(
     kind: str, work: Callable[[Request], object], status: int = 200
 ) -> Callable[[Request], Awaitable[Response]]:
@@ -182,11 +165,6 @@ def returned(
     def handle(request: Request) -> Response | None:
         made = work(request)
         write_steps.step("work")
-        # a batch answers each refused item in its body, so no handler sees it
-        for field, verb in (("creates", "create"), ("patches", "edit"), ("results", "")):
-            for item in getattr(made, field, ()):
-                if isinstance(item, ApiError):
-                    _count_refused(request, item, verb)
         return None if made is None else answer(request, encode(kind, made), status)
 
     return writing(handle)
@@ -201,11 +179,6 @@ def encoded(work: Callable[[Request], tuple[int, bytes]]) -> Callable[[Request],
         return answer(request, body, status)
 
     return writing(handle)
-
-
-def whole_body(handler: TaskWrite) -> Callable[[Request], object]:
-    """`handler` over the client's address and the request's whole body."""
-    return lambda request: handler(client(request), whole(request))
 
 
 def pushed(request: Request, ingest: Pushed, limit: int) -> dict:
@@ -239,7 +212,7 @@ async def refuse(request: Request, refusal: Refusal) -> Response:
     refused board write is logged."""
     trace.get_current_span().set_attribute("starpulse.refusal", refusal.model.code)
     _count_refused(request, refusal.model)
-    body = refusal_body(request.url.path, refusal.status, refusal.model)
+    body = refusal_body(refusal.status, refusal.model)
     response = answer(
         request, body, refusal.status, retry_after=RETRY_AFTER_S if refusal.status == 503 else None, close=refusal.close
     )

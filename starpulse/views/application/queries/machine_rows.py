@@ -1,5 +1,5 @@
-"""Machine rows as list resources: `GET /api/tasks/{id}/rows` (every row of one task, the Board's lanes first, each with
-its whole trail) and `GET /api/machines/{name}/rows` (the rows one machine, or with `-` every one but the Board's, holds, none with a trail)."""
+"""Machine rows as list resources: `GET /api/v1/tasks/{id}/rows` (every row of one task, the Board's lanes first, each with
+its whole trail) and `GET /api/v1/machines/{name}/rows` (the rows one machine, or with `-` every one but the Board's, holds, none with a trail)."""
 
 from collections.abc import Callable, Sequence
 from datetime import datetime
@@ -21,14 +21,6 @@ EVERY = "-"
 #: A machine row's fields as the page reads them, its trail steps beside them.
 _FIELDS = tuple((name, name, None) for name in ("machine", "id", "title", "model", "task", "state", "steps", "active"))
 ROW = (*_FIELDS, ("trail", "trail", tuple((name, name, None) for name in ("state", "event", "at", "id"))))
-
-
-def rows_of_task(
-    task: str, feed: BoardFeed, position: Callable[[], int], creation: Callable[[str], dict | None]
-) -> bytes:
-    """`task_rows` of `task` as a page at the stream position."""
-    at = position()  # before the rows: a change after it is replayed, none is missed
-    return _page(at, to_json(task_rows(task, feed, creation)))
 
 
 def task_rows(

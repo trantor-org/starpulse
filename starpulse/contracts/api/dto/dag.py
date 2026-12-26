@@ -44,18 +44,6 @@ class DagBody(_Dag):
     )
 
 
-class JobRun(_Api):
-    """One run in a job's Runs list. A live run has no `endedAt`: it has run since `startedAt`."""
-
-    key: str
-    status: RunStatus
-    line: str
-    url: str
-    live: bool
-    startedAt: float | None
-    endedAt: float | None
-
-
 JobPhase = Literal["running", "queued", "failed", "idle", "ok"]
 
 
@@ -77,15 +65,6 @@ class JobItem(_Dag):
     runCount: int = Field(description="How many runs began in the last 24 hours.")
     failureShare: float | None = Field(
         description="Of the runs that began in the last 24 hours and are over, the share that failed; null when none is."
-    )
-
-
-class JobBody(JobItem, DagBody):
-    """One job with its runs."""
-
-    runs: list[JobRun] = Field(description="The runs in flight first, then the closed ones, newest first.")
-    p95Seconds: float | None = Field(
-        description="The 95th percentile duration of the runs that began in the last 24 hours and ended; null when none did."
     )
 
 
@@ -117,7 +96,7 @@ class TiedJob(_Api):
 
 
 class Jobs(_Api):
-    """`GET /api/jobs`: one page of the jobs that are active or ran in the last 24 hours and how many there are, with the
+    """`GET /api/v1/jobs`: one page of the jobs that are active or ran in the last 24 hours and how many there are, with the
     name of every workflow, the domains, cues, pools and the error a runs instance reported, and the stream position the
     list was read at: the jobs stream from it carries every change after."""
 
@@ -143,33 +122,3 @@ class JobFacts(_Api):
     runCount: int
     failureShare: float | None
     rerun: Rerun | None
-
-
-class JobRow(_Api):
-    """One job as its row draws it. `phase` is `running` for a job with a run in flight, `queued`, `failed`,
-    `idle` before any run and `ok`; `note` the line its row carries in place of its schedule; `steps` each step's
-    status in the run the row shows; `startedAt` and `finishedAt` epoch seconds, 0 for a job that has not run; `group`
-    the adapter instance that lists the job, the caption its pane opens its group with."""
-
-    name: str
-    domain: str
-    process: str | None
-    phase: JobPhase
-    group: str
-    note: str
-    steps: dict[str, RunStatus]
-    startedAt: float
-    finishedAt: float
-    step: str
-    facts: JobFacts
-    job: JobItem
-
-
-class JobsChange(_Api):
-    """One change of the jobs: the rows of the jobs it changed, whole, the pools and the scheduler's error as they now are,
-    and the stream position it is at. A page folds these into the jobs it holds."""
-
-    position: int
-    rows: list[JobRow]
-    pools: list[Pool]
-    error: str | None

@@ -4,9 +4,8 @@ import logging
 from collections.abc import Collection
 from typing import TYPE_CHECKING, Any
 
-from starpulse.contracts.pull_urls import Changes, pull_at, pull_url
+from starpulse.contracts.pull_urls import Changes, pull_at
 from starpulse.history.model.spend import PEER_HOURS, task_spend
-from starpulse.pulls.model.verdict import full
 from starpulse.views.model.encoding import encode
 
 logger = logging.getLogger(__name__)
@@ -29,22 +28,6 @@ def cited_pulls(changes: Changes, pulls: PullStore | None, links: list[str]) -> 
     keys = _cited(changes, links)
     stored = pulls.cited(keys)
     return [stored[key] for key in keys if key in stored]
-
-
-def task_pulls(
-    changes: Changes, pulls: PullStore | None, links: list[str], delivered: list[str] | None = None
-) -> list[dict[str, Any]]:
-    """The stored pull requests `links` name, each in full as a Task's Detail serves it, and marked when its page is in
-    `delivered`; with no `delivered` the read names no task and the mark stays null."""
-    if not pulls:
-        return []
-    shipped = None if delivered is None else set(_cited(changes, delivered))
-    return [
-        full(record, pull_url(changes, repo, number))
-        | {"delivered": None if shipped is None else (repo, number) in shipped}
-        for repo, number in _cited(changes, links)
-        for record in pulls.find(repo, number)
-    ]
 
 
 def spend_reports(

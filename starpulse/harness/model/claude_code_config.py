@@ -1,6 +1,6 @@
 """The `claude_code` adapter's settings: the Claude Code adapter `starpulse serve` runs.
 
-They are the `settings` of its `adapter_config` row (`PUT /api/admin/adapters/claude_code`). With the row enabled, the
+They are the `settings` of its `adapter_config` row (`PATCH /api/v1/admin/adapters/claude_code`). With the row enabled, the
 shared intake receiver takes Claude Code's OpenTelemetry log export and hooks and appends the events they map to the event
 log; without one no adapter runs. Every key is optional.
 

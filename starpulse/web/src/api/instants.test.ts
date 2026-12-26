@@ -60,7 +60,7 @@ describe("instants", () => {
                 id: "PROJ-1",
                 created: "2026-09-21T14:13:20Z",
                 entered: "2026-09-21T14:15:50.500000Z",
-                updatedAt: "2026-09-21T14:16:00Z",
+                updatedOn: "2026-09-21T14:16:00Z",
               },
             ],
           },
@@ -71,7 +71,7 @@ describe("instants", () => {
       const answer = await (await apiFetch("/graphql", { method: "POST" })).json();
 
       expect(answer.data.tasks.items).toEqual([
-        { id: "PROJ-1", created: 1790000000, entered: 1790000150.5, updatedAt: 1790000160 },
+        { id: "PROJ-1", created: 1790000000, entered: 1790000150.5, updatedOn: 1790000160 },
       ]);
     });
   });

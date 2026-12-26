@@ -32,20 +32,18 @@ from starpulse.contracts.api.dto.policy_definition import (
     CreateTaskAction,
     Policy,
     PolicyDocument,
-    PolicyPage,
     PolicyRetired,
     PostEventAction,
     RunCommandAction,
     TransitionHook,
 )
-from starpulse.contracts.api.dto.requests import PolicyListRequest
 from starpulse.contracts.api.dto.v1_records import PolicyCreateV1, PolicyPatchV1
 from starpulse.contracts.store_rows import PolicyEnd
 from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, StateRef
 from starpulse.event_log.store.state_rows import rows_of
 from starpulse.intake.catalog import CATALOG
-from starpulse.views.application.commands.guard import PATCH_LOCK, checked, checked_query
+from starpulse.views.application.commands.guard import PATCH_LOCK, checked
 from starpulse.views.application.commands.machines import known_machines
 from starpulse.views.application.commands.task_lists import named
 from starpulse.views.model.machine_shape import Documents
@@ -76,25 +74,6 @@ def _stored(request: PolicyDocument) -> dict[str, Any]:
 
 def _policy(found: PolicyVersion, registry: PolicyRegistry) -> Policy:
     return Policy.model_validate(registry.shown(found))
-
-
-def policies_list(query: Mapping[str, list[str]], registry: PolicyRegistry | None) -> PolicyPage:
-    """The page of the policies the `query` asks for, by name, and how many its `name` and `on` keep; none on a server
-    keeping no policy store, and 422 for a query the list does not take."""
-    asked = checked_query(PolicyListRequest, query)
-    if registry is None:
-        return PolicyPage(items=[], total=0)
-    kept = [found for found in registry.governing(asked.name) if asked.on in (None, found.document["on"])]
-    return PolicyPage(
-        items=[_policy(found, registry) for found in kept[asked.offset : asked.offset + asked.limit]], total=len(kept)
-    )
-
-
-def policy_record(name: str, registry: PolicyRegistry | None) -> Policy:
-    """The governing version of the policy `name`; 404 for a name with none."""
-    if registry is None or not (found := registry.governing(name)):
-        raise NotHere(noun="policy", ref=name).refused()
-    return _policy(found[0], registry)
 
 
 def _listed_kinds(bindings: list[Binding], registry: PolicyRegistry) -> None:

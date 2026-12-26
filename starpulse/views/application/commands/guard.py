@@ -14,7 +14,7 @@ import logging
 import os
 import sys
 import threading
-from collections.abc import Callable, Generator, Iterable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -113,17 +113,6 @@ def checked[M: BaseModel](model: type[M], validate: Callable[[], M]) -> M:
         raise invalid(error, model) from error
 
 
-def batched[Op](ops: Iterable[Op], applied: Callable[[Op], BaseModel]) -> list[Any]:
-    """What `applied` answers each of `ops` with, in order: an op refused answers its refusal and the rest still apply."""
-    results: list[Any] = []  # `refused.model` is typed `ApiError`; the batch's response model validates each item
-    for op in ops:
-        try:
-            results.append(applied(op))
-        except Refusal as refused:
-            results.append(refused.model)
-    return results
-
-
 @contextmanager
 def naming(at: int) -> Generator[None]:
     """A refusal the block raises names the item of a batch's `requests` it refuses, at `at`."""
@@ -144,12 +133,6 @@ def taken(written: Written) -> None:
     """Raise the 409 for a write the board refused."""
     if not written.ok:
         raise SkillConflict(error=written.output, skill=written.skill, rule=written.rule).refused()
-
-
-def current_base(ident: str, base: Mapping[str, Any], held: Mapping[str, Any], fields: Iterable[str]) -> None:
-    """Raise the 409 naming each of the patched `fields` whose `base` is no longer what `ident` has in `held`."""
-    if stale := [name for name in fields if base[name] != held.get(name)]:
-        raise StaleEdit(ident=ident, stale=stale, current={name: held.get(name) for name in stale}).refused()
 
 
 def current_etag(ident: str, sent: str, held: str | None) -> None:

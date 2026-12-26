@@ -48,11 +48,9 @@ def versioned(path: str) -> bool:
     return f"{path}/".startswith("/api/v1/")
 
 
-def refusal_body(path: str, status: int, refusal: ApiError) -> bytes:
-    """`refusal` as the request for `path` under `status` is sent it: AIP-193's shape under `/api/v1`, else the flat one."""
-    if versioned(path):
-        return error_response(status, refusal).model_dump_json(exclude_none=True).encode()
-    return refusal.__pydantic_serializer__.to_json(refusal, by_alias=True, exclude_unset=True)
+def refusal_body(status: int, refusal: ApiError) -> bytes:
+    """`refusal` as a request answered `status` is sent it: AIP-193's shape."""
+    return error_response(status, refusal).model_dump_json(exclude_none=True).encode()
 
 
 def seams(request: Request) -> Api:
@@ -111,9 +109,7 @@ def _built[T](request: Request, work: Callable[[], T]) -> T | Response:
         return work()
     except ValidationError:
         logger.exception("StarPulse: %s %s built a body its model refuses", request.method, request.url.path)
-        if versioned(request.url.path):
-            return answer(request, refusal_body(request.url.path, 500, Internal()), 500)
-        return answer(request, encode("error", {"error": "the server built a body its contract refuses"}), 500)
+        return answer(request, refusal_body(500, Internal()), 500)
 
 
 #: The threads requests are on: each is kept while it runs, though its request may have ended.

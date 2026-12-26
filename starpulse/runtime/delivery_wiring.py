@@ -260,7 +260,7 @@ def _resumer(
 ) -> Callable[..., None]:
     """The task actor's `Resume` of a task's session: the session-start service reuses the live session, else starts one
     on the task's model, which the actor pins in place of a holder that is not running (a task in the operator's lanes
-    stays there). No `by` marker: the board resumes it, no scheduler pick. The start `POST /api/tasks/{id}/start`
+    stays there). No `by` marker: the board resumes it, no scheduler pick. The start `POST /api/v1/tasks/{id}:start`
     handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and `verb`."""
     start = starter(config.session_start_url) or builtin_starter(
         base, harness, config.harnesses, terminal=_TERMINALS[config.terminal]()
@@ -393,7 +393,7 @@ def start_delivery(
     if config.task_actor:
         edit, judge = archiving(board, feed.roles)
         harness = config.session_harness()
-        # the board's resume, and the start `POST /api/tasks/{id}/start` hands over, which names its own harness and verb
+        # the board's resume, and the start `POST /api/v1/tasks/{id}:start` hands over, which names its own harness and verb
         resume = _resumer(
             config,
             harness,

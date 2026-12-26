@@ -4,9 +4,9 @@
 its `code` and typed fields, and renders `error` from them; nothing parses `error`. The base and the body a request
 model refuses are `contracts.refusals`, which every tier reads."""
 
-from typing import Annotated, Any, ClassVar, Literal, Union
+from typing import Any, ClassVar, Literal
 
-from pydantic import Field, TypeAdapter
+from pydantic import Field
 from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Api
@@ -96,16 +96,6 @@ class NotEditable(BadRequest):
         return f"{self.field} is not an editable field of {self.task}"
 
 
-class NoBase(BadRequest):
-    """An edit that does not name the value it changes from."""
-
-    code: Literal["no_base"] = "no_base"
-    field: str
-
-    def _message(self) -> str:
-        return f"the edit has no base for {self.field}"
-
-
 class NoEtag(BadRequest):
     """A `/api/v1` edit of a field that does not send back the `etag` it read."""
 
@@ -141,15 +131,6 @@ class TitleMissing(BadRequest):
 
     def _message(self) -> str:
         return 'an add needs {"title": "<text>"}'
-
-
-class NoDocSelector(BadRequest):
-    """A docs read naming neither ids nor a type, or both."""
-
-    code: Literal["no_doc_selector"] = "no_doc_selector"
-
-    def _message(self) -> str:
-        return "name the docs or their type: ?ids=doc-1,doc-2 or ?type=guide"
 
 
 class NoIncidentSession(BadRequest):
@@ -741,18 +722,6 @@ class HolderNotRunning(Conflict):
         return f"{self.task}: session {self.session} is not running; start {self.task} resumes it"
 
 
-class HolderBusy(Conflict):
-    """A restart of a task whose holding `session` is not idle, with what it is `busy` with."""
-
-    code: Literal["holder_busy"] = "holder_busy"
-    task: str
-    session: str
-    busy: str
-
-    def _message(self) -> str:
-        return f"{self.task}: session {self.session} is not idle: {self.busy}"
-
-
 class HolderRestarting(Conflict):
     """A restart of a task whose holding `session` another restart is already stopping or resuming."""
 
@@ -787,17 +756,6 @@ class Gone(ApiError):
 
     status: ClassVar[int] = 410
     code: Literal["REREAD"]
-
-
-class MovedMethod(ApiError):
-    """A 405: a method the route moved, with where its caller goes instead."""
-
-    status: ClassVar[int] = 405
-    code: Literal["moved_method"] = "moved_method"
-    moved: str
-
-    def _message(self) -> str:
-        return self.moved
 
 
 class TooLarge(ApiError):
@@ -1029,26 +987,6 @@ class PolicyUnknownAdapter(Unprocessable):
         return f"requires {self.adapter}, which is no adapter here"
 
 
-class BadPull(Unprocessable):
-    """A pull filter that is no `owner/name#N`."""
-
-    code: Literal["bad_pull"] = "bad_pull"
-    pull: str
-
-    def _message(self) -> str:
-        return f"pull takes `owner/name#N`, not {self.pull!r}"
-
-
-class BadCursor(Unprocessable):
-    """A cursor that is no page's `next`."""
-
-    code: Literal["bad_cursor"] = "bad_cursor"
-    cursor: str
-
-    def _message(self) -> str:
-        return f"cursor takes a page's `next`, not {self.cursor!r}"
-
-
 class StaleClient(_Api):
     """The commit a client older than the served release sent, "" when it sent none, and the release's."""
 
@@ -1116,29 +1054,6 @@ class DispatchNotAppended(BadGateway):
 
     def _message(self) -> str:
         return f"the event log refused the dispatch of {self.session} to {self.task}: dispatch again"
-
-
-class SessionNotStopped(BadGateway):
-    """A restart whose session did not stop, with its `reason`."""
-
-    code: Literal["session_not_stopped"] = "session_not_stopped"
-    task: str
-    session: str
-    reason: str
-
-    def _message(self) -> str:
-        return f"{self.task}: session {self.session} did not stop: {self.reason}"
-
-
-class SessionNotResumed(BadGateway):
-    """A restart whose session stopped but did not resume."""
-
-    code: Literal["session_not_resumed"] = "session_not_resumed"
-    task: str
-    session: str
-
-    def _message(self) -> str:
-        return f"{self.task}: session {self.session} stopped but did not resume"
 
 
 class Unavailable(ApiError):
@@ -1502,7 +1417,6 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         UnknownStartMode,
         ReasonWithoutDone,
         NotEditable,
-        NoBase,
         NoEtag,
         EmptyPatch,
         ReopenWithOthers,
@@ -1510,7 +1424,6 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NeedsEventSubjects,
         InvalidAsk,
         TitleMissing,
-        NoDocSelector,
         NoIncidentSession,
         IncidentCitesNothing,
         IncidentTopicUndeclared,
@@ -1536,7 +1449,6 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NotOnBoard,
         IncidentOwnerNotOpen,
     ),
-    405: (MovedMethod,),
     409: (
         Conflict,
         SkillConflict,
@@ -1586,7 +1498,6 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NoSessionService,
         NoHolder,
         HolderNotRunning,
-        HolderBusy,
         HolderRestarting,
         MachineRefused,
         ListNameInUse,
@@ -1616,11 +1527,9 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         PolicyUnknownRole,
         PolicyNameMismatch,
         PolicyUnknownAdapter,
-        BadPull,
-        BadCursor,
     ),
     501: (Unimplemented, NoDispatchEvents, NoIncidentOpen),
-    502: (BadGateway, DispatchNotAppended, SessionNotStopped, SessionNotResumed),
+    502: (BadGateway, DispatchNotAppended),
     503: (
         Unavailable,
         DatabaseLocked,
@@ -1634,15 +1543,6 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         LinkUnconfirmed,
     ),
 }
-
-
-def reraised(status: int, body: dict[str, Any]) -> Refusal:
-    """The `Refusal` of `status` whose `body` an earlier read dumped: its cause told apart by `code`."""
-    causes = REFUSED[status]
-    if len(causes) == 1:
-        return Refusal(status, causes[0].model_validate(body))
-    union = Annotated[Union[*causes], Field(discriminator="code")]  # ty: ignore[invalid-type-form]
-    return Refusal(status, TypeAdapter(union).validate_python(body))  # ty: ignore[invalid-argument-type]
 
 
 def relayed(status: int, error: str, close: bool = False) -> Refusal:

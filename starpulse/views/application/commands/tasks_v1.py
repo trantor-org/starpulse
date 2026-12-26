@@ -1,5 +1,4 @@
-"""The `/api/v1` task writes: the writes of the unversioned routes, each answering the Task's `BASIC` view and its status,
-once per `requestId`. The status is 202 while the task actor still has to act, on any task of a batch. A batch lands
+"""The `/api/v1` task writes, each answering the Task's `BASIC` view and its status, once per `requestId`. The status is 202 while the task actor still has to act, on any task of a batch. A batch lands
 whole or not at all.
 
 DELETE and `:undelete` archive and restore as an edit of `archived` does; having no body, they take their writer from

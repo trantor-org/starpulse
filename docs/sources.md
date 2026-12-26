@@ -90,10 +90,10 @@ it was and whether to count it, and a third holds a command:
 
 ## Report each task's spend by phase
 
-The `spend` field of `GET /api/tasks/{id}` (168 hours) is one row per phase of that task, drawn from the running
+The `spend` field of `GET /api/v1/tasks/{id}` (168 hours) is one row per phase of that task, drawn from the running
 token totals each of the task's Stays holds (a subagent's steps counted to its task, a session billed to a task from its
 first request, an uncaptured session left out); it is empty for a task with no spend in the window, and null on an instance
-that receives no telemetry, where `GET /api/tasks/{id}/spend` answers 501. Its columns:
+that receives no telemetry, where `GET /api/v1/tasks/{id}/spend` answers 501. Its columns:
 
 - `task`, `kind`, `size`: the task and its board labels `kind-<kind>` and `size-<n>`, null when it has none.
 - `phase`: `setup`, `discovery`, `implement`, `qa`, `deliver` or `review_fix`. `setup` is what was spent before the
@@ -534,7 +534,7 @@ url = "http://ci.internal:8004/acme/app"
 - **Graph.** Each event's workflow draws the steps of its oldest running pipeline, else of its newest closed one. The
   mapping is below. A detail or config the adapter cannot read or draw leaves the workflow with no graph, and the page
   lists its pipelines as before.
-- **Reading.** The adapter holds the server's event stream (`/api/stream/events`), opening it again 5 s after it ends,
+- **Reading.** The adapter holds the server's event stream (Woodpecker's `/stream/events` under its REST root), opening it again 5 s after it ends,
   fails or stays silent for 120 s. Each instance holds its own stream and logs every repository's changes, so a second
   instance on one server logs each change twice. It lists the repository at start and again for each resync signal
   naming the instance, which the stream asks for on a change of that repository: one listing, and one detail read for each

@@ -23,7 +23,7 @@ FAILED = "starts.failed"
 #: The restarts `POST /api/v1/tasks/{id}:restart` handed the task actor that have not ended: by the session each
 #: restarts, the task it was asked on, so one session has one restart under way.
 RESTARTS = "restarts.asked"
-#: The restarts either route is doing: by task, the checkpoint kept before its session is stopped and withdrawn once
+#: The restarts under way: by task, the checkpoint kept before its session is stopped and withdrawn once
 #: the task actor hears that stop. The checkpoint comment is for display only.
 CHECKPOINTS = "restarts.checkpoint"
 #: The events the bridge handed the task actor in place of resuming an ended session: by task, the `session` they were
@@ -47,7 +47,7 @@ def waiting(state: Bucket) -> dict[str, dict[str, Any]]:
     """Each task whose start waits for room: its `verb` (`resume`, `revive` for the resume of a task sent back with no
     session, `restart`, `launch` for a task the operator moved to In Progress unheld, `policy` for a session a policy's
     `start_session` asked for, `pick` for a task the scheduler picked, `limit` for the resume of a session that
-    stopped on its account's usage limit, or `ask` for a start `POST /api/tasks/{id}/start` asked for), the `at` it was first refused,
+    stopped on its account's usage limit, or `ask` for a start `POST /api/v1/tasks/{id}:start` asked for), the `at` it was first refused,
     whether it needs a `slot`, and the `dimension` that was full."""
     return {task: row for task, row in kept.load_map(state, WAITING).items() if isinstance(row, dict)}
 
@@ -72,7 +72,7 @@ def pick(state: Bucket, task: str, at: float) -> None:
 
 
 def ask(state: Bucket, task: str, **start: str) -> None:
-    """Hand the task actor the start `POST /api/tasks/{id}/start` asked for, so the request answers before the session
+    """Hand the task actor the start `POST /api/v1/tasks/{id}:start` asked for, so the request answers before the session
     launches: an `ask` start waiting from now, whose `start` (`harness`, `mode`, `model`, `effort`, `verb`) the
     actor sends the session-start service at once, room or none, as the request did."""
     wait(state, task, {"verb": "ask", "at": time.time(), "slot": True, "dimension": "", "start": start})

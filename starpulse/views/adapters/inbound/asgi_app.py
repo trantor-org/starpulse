@@ -323,7 +323,7 @@ class _Admitted:
             pool = self._reserve
         if not pool.available_tokens:
             self._inflight.refused(scope)
-            busy = refusal_body(scope["path"], 503, Unavailable(error="too many requests in flight; retry shortly"))
+            busy = refusal_body(503, Unavailable(error="too many requests in flight; retry shortly"))
             headers = {"content-type": "application/json", "cache-control": "no-store"}
             await Reply(busy, 503, {**headers, "retry-after": str(_BUSY_RETRY_S)})(scope, receive, send)
             return
@@ -344,7 +344,7 @@ class _Admitted:
 def _past_limit(scope: Scope) -> Reply:
     # what runs for the request on a thread runs on, so a write is never said to have failed
     refusal = DeadlineExceeded() if scope["method"] in ("GET", "HEAD") else WriteOutcomeUnknown()
-    body = refusal_body(scope["path"], refusal.status, refusal)
+    body = refusal_body(refusal.status, refusal)
     return Reply(body, refusal.status, {"content-type": "application/json", "cache-control": "no-store"})
 
 
@@ -736,7 +736,6 @@ class PageApp:
                     methods=["GET"],
                     middleware=[observed, traced],
                     include_in_schema=listed,
-                    deprecated=route.deprecated,
                 )
             case WriteRoute(_, methods, handler, op):
                 guard = [Depends(write_guard)] if prefix else []  # `prefix` is `/api`: the intake answers to its own
@@ -747,7 +746,6 @@ class PageApp:
                     methods=list(methods),
                     dependencies=guard,
                     middleware=[traced],
-                    deprecated=route.deprecated,
                 )
 
     async def _page(self, request: Incoming) -> Reply:
@@ -789,7 +787,7 @@ async def _plain_refusal(request: Incoming, refusal: Exception) -> Reply:
     path = request.url.path
     if versioned(path) and refusal.status_code in (404, 405):  # the router's own two
         cause = MethodNotAllowed() if refusal.status_code == 405 else NotFound(error="Not Found")
-        reply = answer(request, refusal_body(path, refusal.status_code, cause), refusal.status_code)
+        reply = answer(request, refusal_body(refusal.status_code, cause), refusal.status_code)
         reply.headers.update(refusal.headers or {})
         return reply
     return PlainTextResponse(refusal.detail, refusal.status_code, refusal.headers)

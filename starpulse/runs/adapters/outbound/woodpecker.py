@@ -339,6 +339,7 @@ class Stream:
         now: Callable[[], float] = time.time,
     ) -> None:
         self.server, self.repo = _split(url)
+        self.woodpecker = f"{self.server}/api"  # Woodpecker's own REST root, not this server's
         self.log, self.resync, self.fetch, self.now = log, resync, fetch, now
         self.states: OrderedDict[tuple[str, int], object] = OrderedDict()
 
@@ -368,8 +369,8 @@ class Stream:
     def catch_up(self) -> None:
         """Handle every repository's newest pipelines that are live or ended in the last `CATCH_UP_SECONDS`."""
         since = self.now() - CATCH_UP_SECONDS
-        for repository in self.fetch(f"{self.server}/api/user/repos"):
-            base = f"{self.server}/api/repos/{repository['id']}/pipelines"
+        for repository in self.fetch(f"{self.woodpecker}/user/repos"):
+            base = f"{self.woodpecker}/repos/{repository['id']}/pipelines"
             try:
                 for pipe in self.fetch(f"{base}?perPage=50"):
                     if pipe["status"] in _LIVE or (pipe.get("finished") or 0) >= since:
@@ -394,7 +395,7 @@ class Stream:
             try:
                 with httpx2.stream(
                     "GET",
-                    f"{self.server}/api/stream/events",
+                    f"{self.woodpecker}/stream/events",
                     headers=headers(),
                     timeout=STREAM_TIMEOUT,
                     follow_redirects=True,

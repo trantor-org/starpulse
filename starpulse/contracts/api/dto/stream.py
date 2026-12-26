@@ -1,4 +1,4 @@
-"""`GET /api/stream` and `/api/v1/stream`: what one of their events holds."""
+"""`GET /api/v1/stream`: what one of their events holds."""
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.harnesses import HarnessSession

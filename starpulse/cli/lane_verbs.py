@@ -89,7 +89,7 @@ class _Freeze(_Verb):
         None, description="lift the freeze, naming no reason"
     )
 
-    @model_validator(mode="after")
+    @model_validator(mode="after")  # noqa: V105 -- pydantic runs it
     def _one_of(self) -> Self:
         if (self.reason is None) == (self.lift is None):
             raise PydanticCustomError("freeze_one_of", "name `reason` to freeze or `lift` to lift it, one of the two")

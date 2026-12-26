@@ -6,39 +6,27 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from functools import partial
 
-from starpulse.contracts.api.dto.requests import TaskListRequest
-from starpulse.contracts.stamps import utc
+from starpulse.contracts.api.dto.v1_tasks import TaskListRequestV1
+from starpulse.contracts.stamps import iso
 from starpulse.views.adapters.inbound.api.machines import held_records
 from starpulse.views.adapters.inbound.api.routing import Api
 from starpulse.views.application.queries.machine_rows import EVERY, rows_of_machine
 from starpulse.views.application.queries.record_reads_v1 import Machines
-from starpulse.views.application.queries.task_list import task_list
+from starpulse.views.application.queries.task_list_v1 import TaskViews
 
 
 def prime(api: Api) -> None:
     """Answer the reads the page opens with (`web/index.html`) and keep only what a request would: the machine records,
     the store's connections, its compiled SQL and what the sessions read keeps of the transcripts. The first viewer would
     otherwise wait for each of them."""
-    day = utc(time.time() - 86_400)
+    day = iso(time.time() - 86_400)
     reads: list[Callable[[], object]] = [partial(rows_of_machine, EVERY, (), api.feed, lambda: 0, open_only=True)]
     if api.services.sessions:  # its first read lists every transcript directory
         reads.append(partial(api.services.sessions, None))
-    for asked in (
-        TaskListRequest(limit=250),
-        TaskListRequest(limit=250, completeTime=day),
-        TaskListRequest(limit=250, archiveTime=day),
-    ):
-        reads.append(
-            partial(
-                task_list,
-                asked,
-                api.feed,
-                time.time(),
-                position=lambda: 0,
-                rows=lambda _: None,
-                phase=nullcontext,
-            )
-        )
+    views = TaskViews(api.feed, api.board.read_many, api.history.engine)
+    for kept in ("", f'completedOn >= "{day}"', f'archivedOn >= "{day}"'):
+        asked = TaskListRequestV1(pageSize=250, filter=kept)
+        reads.append(partial(views.page, asked, lambda: 0, lambda _: None, nullcontext))
     # at once, as the page sends them: each opens a connection
     with ThreadPoolExecutor(len(reads), "prime") as together:
         answered = [together.submit(read) for read in reads]

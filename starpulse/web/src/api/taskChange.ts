@@ -1,6 +1,6 @@
 // One change of the Tasks stream applied to what a page holds.
 
-import type { TaskEvent } from ".";
+import type { TaskEventV1 } from ".";
 import { recount, settledOf, upsertCard, type GqlTask, type Held } from "./pageStream";
 import { taskWrites } from "./taskWrites";
 
@@ -10,7 +10,7 @@ export const TRAIL = 5;
 /** One change of a Tasks stream as the page folds it: `id` the Task's key, `card` null when it left the list. */
 export interface PageChange {
   id: string;
-  event: Pick<TaskEvent, "machine" | "event" | "to" | "at" | "id"> | null;
+  event: Pick<TaskEventV1, "machine" | "event" | "to" | "at" | "id"> | null;
   card: GqlTask | null;
 }
 

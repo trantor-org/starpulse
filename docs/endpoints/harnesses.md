@@ -1,8 +1,19 @@
 # Harnesses endpoints
 
 ```text
-GET /api/harnesses  {tiers, harnesses} as the last PUT set them, else from the config's `harnesses_file`; both empty with no file
-PUT /api/harnesses  {tiers} and/or {harnesses: [each harness that changes, whole, as GET answers it]}, kept in the history
-                   store, which `POST /api/tasks/{id}/start` checks too; 400 for a body that leaves a harness without every tier,
-                   404 with no `harnesses_file`. A client that reads `harnesses_file` itself sees no PUT
+GET /api/v1/harnesses
+                   {tiers, harnesses} as the last PATCH set them, else from the config's `harnesses_file`, both empty with
+                   no file; each harness names its `runEfforts`, and `etag` covers the tiers and harnesses
+PATCH /api/v1/harnesses
+                   {tiers}, {selected} and/or {harnesses: [each harness that changes, whole, as GET answers it]}, kept in
+                   the history store, which `POST /api/v1/tasks/{id}:start` checks too; 400 for a body that leaves a harness
+                   without every tier, 404 with no `harnesses_file`. A client that reads `harnesses_file` itself sees no
+                   change
+
+GET /api/v1/admin, PATCH /api/v1/admin
+                   Every setting the Admin view governs; `PATCH` names only the fields that change and answers the whole
+                   record, with an `etag` over every setting but `pauses`
+GET /api/v1/admin/adapters, GET /api/v1/admin/adapters/{name}, PATCH /api/v1/admin/adapters/{name}
+                   Every adapter the server knows, enabled or not, with its settings, and a change of one: `enabled`, and
+                   `settings` when they change, with an `etag` over the two
 ```

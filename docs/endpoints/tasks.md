@@ -1,46 +1,119 @@
 # Tasks endpoints
 
 ```text
-GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary shape (identity, state, Card fields and `rel.pull_requests`; no
-                   record, history or other context's data), in id order, and with `archived=true` newest first. The query names what every row must
-                   hold: `ids` and `state` (comma-separated), `label`, `milestone`, `assignee`, `source`, `q` (id, title or label,
-                   case aside), `pull` (`owner/name#N`), and `archived`; `completeTime` and `archiveTime` (ISO 8601 with an offset), the Tasks completed or
-                   archived at or after it, however long ago the Board stopped drawing them; `limit` (50 by default, at most
-                   250) and `cursor`, a page's `next`, walk it. Each row carries `stateTime` (`{seconds, stays}`, the closed stays
-                   in its lane), `completeTime`, `archiveTime` and, on each dependency, `done`. `limit=0` answers only `{total}`. Any other parameter is 422. With no `archived` the list, and so its
-                   total, holds the open Tasks and the Done ones changed in the last 24 hours, plus archived ones that
-                   `ids` or `completeTime` names: an older Done Task is otherwise left out. `position` is the stream position
-                   the page was read at; 503 when the Board's changes are unavailable. With `Accept: text/event-stream` and
-                   `from=<position>`: a `next` event holding `{position, id, event, card}` for each later change to a Task the
-                   filters keep. `event` is the machine event that moved it (`{task, machine, event, from, to, at}`), and then
-                   `card` is null; else `card` is the Task's Summary as it stands, a Board lane move included, and null when the
-                   Task left the list (archived). `from` a change's `position` resumes after it. `limit` and `cursor` are not
-                   read. A Task an edit takes out of a filter is sent nothing, so a filtered reader keeps its old card until it
-                   reads again; an archived one is sent to every stream whose filters other than `state` and `pull` held it. 422 for no usable
-                   `from`; 410 `{error, code: "REREAD"}` when the position is no longer held
-GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: its Summary row (without `criteria`, numbered below) plus
-                   `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`,
-                   `sessionActivity`, the fields the
-                   Task owns (`description`, `notes`, `plan`, `finalSummary`, `comments` as `{n, at, actor, text}`, `references`,
-                   `documentation`, `modifiedFiles`, `adrNeeded`, `duplicateSearch`, `duplicateResolution`, `causedBy`, `dependencyNeeds`, `seed` (the red run that reopened it, read only; null for none), `criteria` and `definitionOfDone` numbered), `model` and `effort` as the Task itself names
-                   them (null for none, where a list row draws the board's default profile, so an edit diffs against the Detail),
-                   `planRevisions`, `stateTimes` (by lane), `rel.incident`
-                   (the scope of the incident it owns, else null), `rel.pull_requests` in full (each Summary card plus `headSha`, `headBranch`, `mergeCommit` and `mergedAt`) and `rel.sessions`, the
-                   harness sessions bound to it, oldest first, each `{session, harness, boundAt, replaces, model, effort, reason}`, `reason` being why
-                   it started (`claim` for a dispatch nothing woke; the events that resumed its ended session, as `task.holder_resume` or
-                   `incident.ci.<key>`; or the board's cause, `released`, `holder_lost`, `host_boot`, `operator_answer`, `restart`,
-                   `usage_limit` or `policy`; null for a session the board drove no start of), `model` and `effort` being the pair that did most of its main-thread work (null before its telemetry named one), `replaces` being a UUID or
-                   a claude.ai session link, else null. No `record` (each stored field is served once, an edit's `base` names it as the Detail does), no moves, spend, lane path or machine rows (their own routes), no Event history or machine path; 404 for a task the board does not
-                   hold. No read answers Details in bulk
-GET /api/tasks/{id}/rows   {position, items}: the Task's row on the Board (machine `board`, a step per lane change, the first
-                   `by` the Task's creator) and on each machine, each with its whole `trail` (steps name `by`, the actor, where
-                   one was kept) and `finishedRounds`
-GET /api/tasks/{id}/moves  {items}: the verdict on each column the Task may move to, judged now. Rules that ask about a
-                   pull request, another task, a link or the model and effort matrix are not checked, so `allowed: true` does not
-                   promise the write passes
-GET /api/tasks/{id}/spend  {items}: the Task's tokens by phase with peer norms; 501 on a server with no harness telemetry
-GET /api/tasks/{id}/record {task, rows, moves, spend, milestone, docs}: what a Task's open draws, read at once: the Detail, the
-                   rows' `items` without the Board row, the moves' `items`, the spend's `items` (null where that read would
-                   refuse), `milestone` as `{title, description, specs}` (null for none) and `docs` as `{key, title, type}` for
-                   each board doc the Task or its milestone's specs name ([] for none); 404 for a task the board does not hold
+GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks in key order, `archived=true` ones newest
+                   archived first. The query is `view` (`BASIC`, the default, or `FULL`), `pageSize` (default 50; at most
+                   250, or 25 in `FULL`), `pageToken` (of the same `filter`) and `filter`; any other parameter is 400.
+                   `filter` compares `state`, `assignee`, `source` and `milestoneId` (UUID or key) with `=` and `!=`, `id`
+                   (UUID or key) with those or `:`, `labels` and `q` (text in a key, title or label) with `:`, `pull` with
+                   `=`, `archived` and `ended` with `=` or `!=` of `true` or `false`, and `completedOn` and `archivedOn` with
+                   `<`, `<=`, `>` or `>=`. `id`, `archived` and the two times reach past the open and recently done tasks, so
+                   each joins by `OR` only with itself. `id` adds the archived ones; a task done long ago and not archived is
+                   read by name. `ended` only narrows: `ended=true` alone keeps the recently done tasks, and reaches the
+                   archived ones with `archived=true`; no task read says whether the task has ended. `assignee` is a session id: it keeps the tasks that session is the
+                   stored holder of, and each task another id holds whose newest session link is its own; no session file is
+                   read. With no term that reaches further, the list holds the open Tasks and the Done ones changed in the
+                   last 24 hours. `position` is the stream position the page was read at; 503 when the Board's changes are
+                   unavailable. With `Accept: text/event-stream` and `from=<position>`: a `next` event holding
+                   `{position, id, event, card}` for each later change to a Task the same `filter` keeps. `id` is the task's
+                   UUID, `event` the machine event that moved it (`{taskId, machine, event, from, to, at}`), and then `card`
+                   is null; else `card` is its `BASIC` view as it stands, and null when the Task left the list (archived).
+                   `from` a change's `position` resumes after it. A Task an edit takes out of a filter is sent nothing, so a
+                   filtered reader keeps its old card until it reads again. 422 for no usable `from`, 410 (reason `REREAD`)
+                   when the position is no longer held
+GET /api/v1/tasks/{id}
+                   One Task by key, alias or UUID, an archived one too, and `view`: `FULL` (default) or `BASIC`. `BASIC` is
+                   the card; `FULL` adds the text, checklists, links, `stateTimes`, `planRevisions`, sessions and incident.
+                   A task's `id` is its UUID, beside its `key`; a link is that record's UUID (`milestoneId`, `followsId`, a
+                   dependency's `taskId`, an incident's `parkedIds`), a link to another task also carries its key
+                   (`followsKey`, `taskKey`, `parkedKeys`), a dependency its `taskTitle` and `taskState`, and times end in
+                   `On`. It carries `timeBudget` (the seconds its kind and size are meant to take in the working lane, null
+                   where the board sets none) and an
+                   `etag` over the fields a caller can edit, which a comment or a lane move leaves. `rel.pullRequests` is its
+                   pull requests and, in `FULL`, `rel.sessions` the harness sessions bound to it, oldest first, each
+                   `{session, harness, boundOn, replaces, model, effort, reason}`: `reason` is why it started (`claim` for a
+                   dispatch nothing woke; the events that resumed its ended session, as `task.holder_resume` or
+                   `incident.ci.<key>`; or the board's cause, `released`, `holder_lost`, `host_boot`, `operator_answer`,
+                   `restart`, `usage_limit` or `policy`; null for a session the board drove no start of), and `model` and
+                   `effort` the pair that did most of its main-thread work. It carries no comments (`/comments`), moves,
+                   spend or machine rows (their own routes); 404 for a task the board does not hold
+POST /api/v1/tasks, PATCH /api/v1/tasks/{id}
+                   Create and edit a Task, answered with its `BASIC` view: 201 for a create and 200 for an edit, or 202
+                   while the task actor still has to act, with the record not yet moved. An edit of a field sends the `etag`
+                   it read: without it the edit is a 400 (`NO_ETAG`), a stale one a 409 (`STALE_EDIT`). A wait named alone
+                   with no `etag` parks the task on it. An operator's move that breaks a lane rule adds `warnings`, and a
+                   create whose `blocks` or `claim` could not be done names it in `unblocked` or `unheld`. `requestId` is
+                   the retry key: a send repeated under it answers the first send's answer
+POST /api/v1/tasks:batchCreate, :batchUpdate
+                   `{requests, requestId}`, at most 25 requests, answering `{tasks}` (201 and 200, or 202 while the task
+                   actor still has to act on any of them), each task's `BASIC` view in order. A create request is the body
+                   of `POST /api/v1/tasks` with `dependsOnNew`; an update request is the body of the `PATCH` with `task`.
+                   The batch lands whole or not at all: the refusal is the refused request's, and its `metadata.request` is
+                   that request's position. Each request of `batchUpdate` is composed from what was committed before the
+                   batch, so two that write one task refuse it
+DELETE /api/v1/tasks/{id}, POST /api/v1/tasks/{id}:undelete
+                   Archive a Task, with an optional `reason` query parameter recorded as its comment, and restore it; both
+                   answer the `BASIC` view. Having no body, they name the writer in the `X-StarPulse-Writer` header
+                   (`operator` or `<harness>:<session>`), and like every write they say `Content-Type: application/json`.
+                   An agent's DELETE of a task that is not Done needs its `reason`, asks the task actor and answers 202; a
+                   DELETE with no header is anonymous and archives at once
+POST /api/v1/tasks/{id}:start, :restart
+                   Hand the task actor a session start or restart: 202 with the task's `BASIC` view and `etag` once it has
+                   the request. `:restart` takes a busy session: the actor keeps that restart, writing nothing, until the
+                   session's settle with no background task running, and refuses no turn end of that holder meanwhile. It
+                   then posts the checkpoint comment, stops the session and resumes it; a session that ended or did not stop
+                   is said on the task, and one that did not resume moves it to Needs attention, or is said on the task in a
+                   lane that parks no failed start
+POST /api/v1/tasks/{id}:link, :unlink
+                   Link a pull request to the task, or remove the link
+GET /api/v1/tasks/{id}/rows
+                   `{position, rows, nextPageToken, totalSize}`: the Task's row on the Board (machine `board`, a step per
+                   lane change, the first `by` the Task's creator) and on each machine, the board's first and then by
+                   machine, each with its whole `trail` (steps name `by`, the actor, where one was kept) and
+                   `finishedRounds`. It takes `pageSize` (default 50, at most 250), `pageToken` (of the same `filter`) and
+                   `filter`, which compares `machine`, `key`, `taskId` (the UUID alone), `state` or `activeOn`. A row names
+                   its subject by `key` (the task's key, or the run's own id where there is no task), its task by `taskId`,
+                   and its times by `activeOn` and, on each trail step, `occurredOn`; a step's `id` is its own subject's
+GET /api/v1/tasks/{id}/comments
+                   `{comments, nextPageToken, totalSize}`, oldest first, each `{n, at, actor, text}`. It takes `pageSize`
+                   (default 50, at most 250), `pageToken` (of the same task and `filter`) and `filter`, which compares
+                   `actor` with `=` or `!=`
+GET /api/v1/tasks/{id}/moves
+                   {items}: the verdict on each column the Task may move to, judged now. Rules that ask about a pull request,
+                   another task, a link or the model and effort matrix are not checked, so `allowed: true` does not promise
+                   the write passes
+GET /api/v1/tasks/{id}/spend
+                   {items}: the Task's tokens by phase with peer norms; 501 on a server with no harness telemetry
+GET /api/v1/tasks/{id}/record
+                   {task, rows, moves, spend, milestone, docs}: what a Task's open draws, read at once: the `FULL` view, the
+                   rows without the Board row, the moves' `items`, the spend's `items` (null where that read would refuse),
+                   `milestone` as `{title, description, specs}` (null for none) and `docs` as `{key, title, type}` for each
+                   board doc the Task or its milestone's specs name ([] for none); 404 for a task the board does not hold
+GET /api/v1/spend  What completed tasks spent: `{spend, nextPageToken, totalSize}`, one row `{taskId, kind, size,
+                   completedOn, model, effort, steps, wte, firstSpendOn, sessions}` per task, model and effort, oldest
+                   completion first; `sessions` counts those bound to the task by its completion. It takes `pageSize`
+                   (default 50, at most 5000), `pageToken` and a `filter` that compares `completedOn`
+GET /api/v1/alertOwnerTasks
+                   The open tasks that answer an alert, a row per alert and task
+```
+
+# Docs and milestones endpoints
+
+```text
+GET /api/v1/docs, /api/v1/milestones
+                   `{docs | milestones, nextPageToken, totalSize}`: `view` (`BASIC` by default; a single read's is `FULL`),
+                   `pageSize` (default 50; at most 250, or 100 `docs` in `FULL`), `pageToken` and `filter`, which compares a
+                   doc's `id` and `type` and a milestone's `id`, `archived` and `closed` with `=` or `!=`. The list keeps the
+                   open records, closed milestones included, and reaches archived ones by an `archived` term or by naming
+                   them by `id`. A milestone's `closedOn` is when its last open task ended, null while a task in it has
+                   not ended or it never had one, and `closed=true` keeps those that have it
+GET /api/v1/docs/{id}, /api/v1/milestones/{id}
+                   One record, archived or open; 404 for none
+POST, PATCH, DELETE, :undelete
+                   `POST` creates one and answers 201 with its `BASIC` view; a doc's retry key is `requestId`, and a
+                   milestone's create has none. `PATCH` takes `{etag, fields}` (a doc's `title`, `type`, `body` and
+                   `folder`; a milestone's `title`, `outcome`, `adrs` and `retro`) and answers 409 for a stale `etag` or an
+                   archived record. `DELETE` archives it, taking a `reason` it does not keep, and `:undelete` restores it: a
+                   doc to the folder it was archived from, a milestone with its specs. They name the writer in
+                   `X-StarPulse-Writer`, and a request with no body still says `Content-Type: application/json`
 ```

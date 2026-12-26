@@ -118,7 +118,7 @@ With `[bridge] mcp_listen_port` set, `serve` also supervises an `mcp-listen` chi
 
 `[worker_memory.writer]`, `[worker_memory.api]` and `[worker_memory.contexts]` override either key for a child (whole megabytes, 1 or more; `soft_mb` below `hard_mb`). An unknown child, an unknown key or a soft limit not below the hard one is refused at load by name, and so is a per-context key from before the contexts shared a process (`[worker_memory.pulls]`, `[worker_memory.scheduler]`, `[worker_memory.temporal]` and the rest): the message names `[worker_memory.contexts]` as the replacement. The `api` child holds the telemetry window and the read model, so its limit is set above the peak the deployment measures.
 
-`GET /api/health` is the api child's readiness: each context stamps its start in the `ready:<boot>` worker state of the
+`GET /api/v1/health` is the api child's readiness: each context stamps its start in the `ready:<boot>` worker state of the
 boot token `serve` handed it (`STARPULSE_BOOT`), so a stamp left by an earlier boot, or copied with a store, never counts,
 and a second `serve` on the same store never replaces the live boot's stamps.
 
@@ -127,7 +127,7 @@ wall-clock time of its start, or of the `starpulse reload` that replaced its chi
 re-exec that adopts the reload's children keeps. The api child publishes `starpulse.<board>.serve.ready`
 (`{restarted, ready}`) once its readiness report first reads ready, checking it every half second until then. That report
 counts only the contexts this restart started (each stamp holds `STARPULSE_RESTARTED`): a reload keeps the boot token, so
-`/api/health` stays ready on the replaced contexts' stamps while the event waits for the replacements. And
+`/api/v1/health` stays ready on the replaced contexts' stamps while the event waits for the replacements. And
 `serve` publishes `starpulse.<board>.serve.crashed` (`{restarted, at, worker, code}`) when a worker exits non-zero soon
 after it started. Both go straight to the bridge's NATS server, so the board stream keeps them without the bridge
 context, and a publish the NATS child is not yet up for is tried once a second for a minute. Each also carries `unit`, the systemd invocation `serve` runs under (`INVOCATION_ID`), so
@@ -222,7 +222,7 @@ alone writes a session's consumer; with no bridge running they exit unavailable.
 `board_incident` posts a shared fault to its topic through the task actor. A topic names a shared thing tasks use,
 declared as `[bridge.topics.<topic>]`; an open of an undeclared topic is refused (exit 1 from the verb, 400
 `incident_topic_undeclared` from the API) before any owner is filed.
-The tool asks the actor to open the incident (`PUT /api/incidents`, `type` the topic, kept in the event log's
+The tool asks the actor to open the incident (`POST /api/v1/incidents`, `type` the topic, kept in the event log's
 `incidents.requested` state until the actor makes it, so an open asked while the actor is down is made when it returns)
 and touches no task itself; the request carries the finder's `failure` (required, the operation and its error line), kept per finder.
 The actor holds the owner task: it joins the open one recorded for source
@@ -321,7 +321,7 @@ holder or hand it back, such as an operator's close or a red PR's return to the 
 A `pr.<n>.conflicted` event reaches a task's holder only while the task is in the working lane: otherwise it is acked
 with no line, unless the session subscribed to it with `board_subscribe`.
 
-A dependency edit that parks held work reaches its holder another way. When `PATCH /api/tasks/{id}` makes a working-lane
+A dependency edit that parks held work reaches its holder another way. When `PATCH /api/v1/tasks/{id}` makes a working-lane
 task wait on an unfinished task, and the writer is not the session holding it, the Page API publishes `FEEDBACK` on the
 task, telling a running holder to stop work and end its turn. The holder's own park or edit publishes nothing.
 
@@ -373,8 +373,8 @@ Each connect replaces the page's Board with a fresh snapshot.
 
 The page keeps nothing between loads. The Kanban reads `GET /api/v1/board`, the `GET /api/v1/tasks?filter=ended=false` list and the `completedOn` list of the last day (and, while a view keeps Done cards longer, one reaching as far back as it keeps them) and `GET /api/v1/machines/<name>`,
 then `GET /api/v1/milestones` and `GET /api/v1/machines/-/rows?filter=open = true`, plus the rows of the Done tasks among those finished that no one archived, which that read leaves out (a task that enters the working lane later has its own rows read from `GET /api/v1/tasks/<id>/rows`); the Star Map reads the Board, the milestones, the unfiltered task list and the `completedOn` and `archivedOn` lists of the last day, every machine's definition (`GET /api/v1/machines?view=FULL`, at most 25 a page) and the open tasks' rows; a machine's level that draws its own rows then reads them whole from `GET /api/v1/machines/-/rows?filter=machine = "<name>"`, 500 a page, and a search reads how many runs of no task each machine holds from `GET /api/v1/machineRowCounts`, again whenever a change places a row the page does not hold.
-A view that draws jobs also reads `GET /api/jobs` (`limit=500`, again with `limit` set to `total` when the server lists more) and builds the job rows and panes itself; that list holds the jobs active or run in the last 24 hours (the Star Map also draws the read's `tied` jobs), and opening one reads `GET /api/jobs/<name>`. Until its Board is read the page follows `GET /api/health`'s event stream ({components, build, restarting, at}), which drives the link dot, the
-build check and the clock. It then closes it and follows `GET /api/v1/stream`, which carries the health, each Task change from the list's `position` and, on the Kanban, each session, and follows the `GET /api/jobs` event stream from that read's position. A browser opens six HTTP/1.1 connections to an origin and a
+A view that draws jobs also reads `GET /api/v1/jobs` (`pageSize=250`, every page of it) and builds the job rows and panes itself; that list holds the jobs active or run in the last 24 hours (the Star Map also draws the read's `tied` jobs), and opening one reads `GET /api/v1/jobs/<name>`. Until its Board is read the page follows `GET /api/v1/health`'s event stream ({components, build, restarting, at}), which drives the link dot, the
+build check and the clock. It then closes it and follows `GET /api/v1/stream`, which carries the health, each Task change from the list's `position` and, on the Kanban, each session, and follows the `GET /api/v1/jobs` event stream from that read's position. A browser opens six HTTP/1.1 connections to an origin and a
 cleartext port speaks HTTP/1.1 to it, so a tab holds one of them, one more once it reads the jobs and one more on the Clusters view, which follows `GET /api/v1/tasks?filter=ended=false` itself; a port with `tls_cert` negotiates HTTP/2 and has no such limit. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
 still `reading` its board does not replace it. A position the server no longer holds answers `410` and is read again at once.
 
@@ -405,145 +405,32 @@ puts the task in the address (`?task=`), so the new build opens it again.
 Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. The OpenAPI 3.1 document of every JSON route, which FastAPI generates from the routes it serves and which holds their schemas, is not tracked: the server builds it on the first read and keeps it, serves it at
 `GET /api/openapi` and draws it at `GET /swagger` (Swagger UI from a pinned jsDelivr release, so the page needs internet); the implementation of a pull request row is `PullRequests._row`.
 
-### Version 1
+### Conventions
 
-`/api/v1` is served beside the unversioned routes and listed in the same document. Every unversioned `/api` route but
-`/api/openapi` is deprecated: the document marks it so and its answers carry `Deprecation` (RFC 9745) and `Sunset`
-(RFC 8594, 24 January 2027). Version 1 holds `GET /api/v1/board`, `/doctor`, `/health`,
-`/harnesses`, `/sessions`, `/scheduler`, `/spend`, `/stream`, `/tasks`, `/tasks/{id}` and its `/rows`, `/moves`, `/spend` and
-`/record`, `/docs`, `/milestones`, `/machines`, `/policies` and `/jobs`, one record of each of those last five by id or name,
-`GET /api/v1/machines/{name}/rows`, `/api/v1/machineRowCounts`, `POST /api/v1/tasks`, `PATCH /api/v1/tasks/{id}`, `POST /api/v1/tasks:batchCreate` and
-`:batchUpdate`, `/api/v1/harnesses`, `/api/v1/roles`, `/api/v1/admin`
-and `/api/v1/admin/adapters/{name}`, `DELETE /api/v1/tasks/{id}`, and `POST /api/v1/incidents` and
-`/api/v1/tasks/{id}:start`, `:restart` and `:undelete`, and the create, edit, archive and restore of a doc and a
-milestone; the other resources are under `/api` only. It follows
-[Google's AIPs](https://google.aip.dev/), with named exceptions. Where it differs from the unversioned route:
+The API is `/api/v1`, beside `GET /api/openapi`, and follows [Google's AIPs](https://google.aip.dev/), with named
+exceptions: resources are read and written by UUID or key, names are camelCase, times are ISO 8601 and end in `On`, a list
+answers `{<resource>, nextPageToken, totalSize}` and takes `pageSize`, `pageToken` and `filter`, an edit is a `PATCH` that
+may send the `etag` it read, and a write names its writer in the body or, with no body, in the `X-StarPulse-Writer`
+header.
 
-- `board` answers `{taskPrefix, roles, states, views}`, each view's paths under `/api/v1` and the values its list always
-  sends as one `filter` string, left out when it sends none. `states` lists every State of the Board machine in the order
-  the machine lists them, each `{id, label, ended}`: `id` as a Task's `state` holds it, `label` the name a person reads
-  and `ended` true for a State the machine marks as an end, `final` or named in `rests`.
-- `stream` takes `from` and `sessions` as `/api/stream` does; its `task` is what the `tasks` stream below sends and its
-  `session` is in the `sessions` shape below.
-- `tasks/{id}/record` answers `{task, rows, moves, spend, milestone, docs}` as the unversioned record does, `task` being
-  the `FULL` view.
-- `harnesses` names `runEfforts`, carries an `etag` over its tiers and harnesses, and is changed by `PATCH`.
-- `admin` and `admin/adapters/{name}` are changed by `PATCH`, which takes the body the unversioned `PUT` takes and answers the
-  whole record with an `etag`: over every setting but `pauses`, and over the adapter's `enabled` and `settings`.
-- `POST /api/v1/incidents` takes the body of `PUT /api/incidents` and answers as it does.
-- `sessions` answers `{sessions, nextPageToken, totalSize, position}`, each session `{session, harness, taskId, state, lastTurnOn}`.
-  It takes `pageSize` (default 50, at most 250), `pageToken` and `filter`, and no `task`. A `filter` compares `session`, `harness`,
-  `state` or `lastTurnOn` with `=`, `!=`, `<`, `>`, `<=`, `>=` or `:` (contains), and `taskId` (a task's UUID or key) with `=`,
-  `!=` or `:` (the same as `=`), joined by `AND` and `OR`, `OR` binding tighter. Sessions of an archived task are read only when the
-  filter names it. `stream=true` takes the same filter, and also sends the change that takes a session it sent out of the filter.
-- `spend` is what completed tasks spent: `{spend, nextPageToken, totalSize}`, one row
-  `{taskId, kind, size, completedOn, model, effort, steps, wte, firstSpendOn, sessions}` per task, model and effort,
-  oldest completion first. `sessions` counts those bound to the task by its completion. It takes `pageSize` (default 50,
-  at most 5000), `pageToken` and a `filter` that compares `completedOn`.
-- `scheduler` names `sampledOn`.
-- A task's `id` is its UUID, beside its `key`; a link is that record's UUID (`milestoneId`, `followsId`, a dependency's
-  `taskId`, an incident's `parkedIds`), and times end in `On` (`createdOn`, `updatedOn`, `completedOn`). A link to
-  another task also carries its key (`followsKey`, a dependency's `taskKey`, an incident's `parkedKeys`), and a
-  dependency its `taskTitle` and `taskState`.
-- A task carries `timeBudget`, the seconds its kind and size are meant to take in the working lane, null where the board
-  sets none.
-- `tasks/{id}` takes a UUID or key, an archived task's too, and `view`: `FULL` (default) or `BASIC`. `BASIC` is the card;
-  `FULL` adds the text, checklists, links, `stateTimes`, `planRevisions`, sessions and incident, and in the `tasks` list
-  the comments too; one task's own reply and its `record` carry none, so `tasks/{id}/comments` reads them. A `BASIC` task
-  in a list or on the change stream has no `etag`, and its `startCriteria` holds only the open event waits (`kind`
-  `event`, `gate` not `stop`, not met); read the task alone for the `etag` and every entry.
-- `tasks:batchCreate` and `tasks:batchUpdate` take `{requests, requestId}`, at most 25 requests, and answer `{tasks}`
-  (201 and 200, or 202 while the task actor still has to act on any of them), each task's `BASIC` view in order. A create request is the body of `POST /api/v1/tasks` with
-  `dependsOnNew`; an update request is the body of the `PATCH` with `task`. The batch lands whole or not at all: the
-  refusal is the refused request's, and its `metadata.request` is that request's position. Each request of
-  `batchUpdate` is composed from what was committed before the batch, so two that write one task refuse it.
-- `tasks` answers `{tasks, nextPageToken, totalSize, position}`. It takes `view` (default `BASIC`), `pageSize` (default
-  50; at most 250, or 25 in `FULL`), `pageToken` (of the same `filter`) and `filter`, and none of the unversioned
-  parameters. Tasks are in key order, `archived=true` ones newest archived first.
-- Its `filter` compares `state`, `assignee`, `source` and `milestoneId` (UUID or key) with `=` and `!=`, `id` (UUID or
-  key) with those or `:`, `labels` and `q` (text in a key, title or label) with `:`, `pull` with `=`, `archived` and
-  `ended` with `=` or `!=` of `true` or `false`, and `completedOn` and `archivedOn` with `<`, `<=`, `>` or `>=`. `id`,
-  `archived` and the two times reach past the open and recently done tasks, so each joins by `OR` only with itself. `id`
-  adds the archived ones; a task done long ago and not archived is read by name. `ended` only narrows: `ended=true`
-  alone keeps the recently done tasks, and reaches the archived ones with `archived=true`.
-- No task read says whether the task has ended. `ended` is a filter only.
-- The `filter` of `GET /api/v1/milestones` compares `id`, `archived` and `closed` with `=` and `!=`; with no filter it
-  answers every milestone not archived, closed or not. A milestone's `closedOn` is when its last open task ended, null
-  while a task in it has not ended or it never had one, and `closed=true` keeps those that have it.
-- `assignee`, here and in `/api/tasks`, is a session id: it keeps the tasks that session is the stored holder of, and each
-  task another id holds whose newest session link is its own. No session file is read.
-- `tasks` with `Accept: text/event-stream` and `from` takes the same `filter` and sends each change as
-  `{position, id, event, card}`: `id` the task's UUID, `card` its `BASIC` view as a list sends it.
-- `tasks/{id}/rows` answers `{position, rows, nextPageToken, totalSize}`, the board's row first, then by machine. It takes
-  `pageSize` (default 50, at most 250), `pageToken` (of the same `filter`) and `filter`, which compares `machine`, `key`,
-  `taskId` (the UUID alone), `state` or `activeOn` as the `sessions` filter does.
-- A machine row of `/api/v1` names its subject by `key` (the task's key, or the run's own id where there is no task), its
-  task by `taskId`, and its times by `activeOn` and, on each trail step, `occurredOn`; a step's `id` is its own
-  subject's.
-- `tasks/{id}/comments` answers `{comments, nextPageToken, totalSize}`, oldest first, each comment as the `FULL` list
-  gives it. It takes `pageSize` (default 50, at most 250), `pageToken` (of the same task and `filter`) and `filter`, which
-  compares `actor` with `=` or `!=`.
-- `tasks/{id}/moves` answers as the unversioned route does. `tasks/{id}/spend` answers `{items}` with each phase's names in
-  camelCase (`cacheRead`, `backgroundModels`, `taskWte`).
-- A task carries an `etag` over the fields a caller can edit, so a comment or a lane move leaves it. An edit of a field
-  sends it back in `etag` where `/api` takes `base`: without it the edit is a 400 (`NO_ETAG`), and a stale one a 409
-  (`STALE_EDIT`). A wait named alone with no `etag` parks the task on it.
-- A task write answers the task's `BASIC` view: 201 for a create and 200 for an edit, or 202 while the task actor still has
-  to act, with the record not yet moved. An operator's move that breaks a lane rule adds `warnings`, and a create whose
-  `blocks` or `claim` could not be done names it in `unblocked` or `unheld`. The retry key is `requestId`, `move_to` is
-  `moveTo`, and an edit takes no `archived`.
-- `docs`, `milestones`, `machines`, `policies` and `jobs` answer `{<resource>, nextPageToken, totalSize}` and take `view`
-  (default `BASIC`; a single read's is `FULL`), `pageSize` (default 50), `pageToken` and `filter`. The most a page holds is
-  250, or 100 `docs`, 25 `machines` and 25 `jobs` in `FULL`. A `filter` compares a doc's `id` and `type`, a milestone's `id`,
-  a machine's `name` and a policy's `name` and `on` with `=` or `!=`; `jobs` has no field. Each but `jobs` keeps the open
-  records, and reaches archived (retired) ones by an `archived` term or by naming them by `id`.
-- A doc, a job's run and a machine row link by UUID too (`taskId`, a doc's `milestoneId`), and dates read `createdOn` and
-  `updatedOn`.
-- `jobs` also answers `position`, `workflows`, `tied`, `error`, `domains`, `cues` and `pools`, and `name` is
-  `<instance>/<workflow>`. With `Accept: text/event-stream` and `from` it sends each change past that position as
-  `{position, rows, pools, error}`.
-- `machines/{name}/rows` answers `{position, rows, nextPageToken, totalSize}`, no row with a trail; `-` reads every machine's
-  but the Board's. It takes `pageSize` (default 50, at most 500), `pageToken` and `filter`: `taskId =` a task's UUID or
-  key, `machine =` a machine's name (each joined by `OR` with its own field alone) and `open = true`.
-- `machineRowCounts` answers `{position, counts, nextPageToken, totalSize}`, each count a `{machine, state, count, runs}` of the
-  rows `machines/-/rows` holds, `runs` those of no Task. It takes `pageSize` (at most 500) and `pageToken`.
-- A server that is not ready refuses `health` with reason `NOT_READY`, its `components` in the `metadata`.
-- `tasks/{id}:start` and `:restart` take the unversioned bodies and answer 202 with the task's `BASIC` view and `etag` once the
-  task actor has been handed the request. `:restart` refuses as `/restart` does, save that it takes a busy session: the actor
-  keeps that restart, writing nothing, until the session's settle with no background task running, and refuses no turn end of
-  that holder meanwhile. It then posts the checkpoint comment, stops the session and resumes it; a session that ended or did not stop is said on the task, and one that did not
-  resume moves it to Needs attention, or is said on the task in a lane that parks no failed start.
-- `DELETE tasks/{id}` archives a task, with an optional `reason` query parameter recorded as its comment, and
-  `tasks/{id}:undelete` restores it; both answer the `BASIC` view. Having no body, they name the writer in the
-  `X-StarPulse-Writer` header (`operator` or `<harness>:<session>`), and like every write they say
-  `Content-Type: application/json`. An agent's DELETE of a task that is not Done needs its `reason`, asks the task actor
-  and answers 202; a DELETE with no header is anonymous and archives at once.
-- `POST /api/v1/docs` and `/api/v1/milestones` create one and answer 201 with its `BASIC` view; a doc's retry key is
-  `requestId`, and a milestone's create has none. `PATCH` on one takes `{etag, fields}` (a doc's `title`, `type`, `body`
-  and `folder`; a milestone's `title`, `outcome`, `adrs` and `retro`) and answers 409 for a stale `etag` or an archived
-  record. `DELETE` archives it, taking a `reason` it does not keep, and `:undelete` restores it: a doc to the folder it
-  was archived from, a milestone with its specs. They name the writer in `X-StarPulse-Writer`, and a request with no body still
-  says `Content-Type: application/json`.
-
-A refusal under `/api/v1`, the router's 404 and 405 included, is AIP-193's:
-`{error: {code, status, message, details: [{reason, metadata}]}}`. `code` is the HTTP status, `status` its `google.rpc.Code` name,
-`reason` the cause (the unversioned `code` in upper case) and `metadata` the cause's other fields, camelCase. The document's
-`ErrorDetail.reason` lists every reason. A route under `/api` alone keeps the flat `{code, error}` body.
+A refusal, the router's 404 and 405 included, is AIP-193's:
+`{error: {code, status, message, details: [{reason, metadata}]}}`. `code` is the HTTP status, `status` its `google.rpc.Code`
+name, `reason` the cause and `metadata` the cause's other fields, camelCase. The document's `ErrorDetail.reason` lists
+every reason.
 
 ```text
-Every write (POST /api/..., PUT /api/admin, PATCH /api/tasks/{id}) must be `Content-Type: application/json` (else 415) and carry
-no `Origin` or this server's own (else 403), so a web page on another site cannot write through the operator's browser.
+Every write (POST, PATCH or DELETE) must be `Content-Type: application/json` (else 415) and carry no `Origin` or this
+server's own (else 403), so a web page on another site cannot write through the operator's browser.
 It listens on --host, 127.0.0.1 by default.
 Every handler returns a model, and a refusal is one typed class per cause in `contracts/api/dto/errors.py`, a subclass of
-its status's class. Its body is `{code, error}` plus the fields its cause names (`skill`, `noun` and `ref`, `stale` with
-`current`). Branch on `code`; `error` is the message for a reader, rendered from the fields. The document answers each
-status of more than one cause with a `oneOf` told apart by `code`, and lists each class under its own status, so no schema
-stands under two. A cause is raised as `Class(...).refused()`; `errors.refusal(status, body)` builds a site whose cause has
-no class yet, coded by its status. Until a site moves to its cause's class it answers
-that status code (`not_found`, `unprocessable`, ...), though the document already lists the cause, so a client handles both. A body its request model refuses answers 422 `invalid_body` with `{code, error, detail, model, schema}`, or `unknown_field` with `field`, `accepts` and `client_stale` too for a key the route does not take;
-`detail` naming each faulty field with Pydantic's `ctx` (a string for an integer field is one); a request model stays strict, and
-an operator ask outside its shape is the same 422; any other refusal a command makes after the parse, such as a `filter` combination or a link URL, stays 400. Each operation declares exactly one
-2xx status: 200, 201 for a create, and 202 only for `PUT /api/incidents`, `POST /api/v1/incidents` and `POST /intake/grafana`, which queue everything they accept.
+its status's class. Branch on `reason`; `message` is for a reader, rendered from the fields (`skill`, `noun` and `ref`,
+`stale` with `current`). A cause is raised as `Class(...).refused()`; `errors.refusal(status, body)` builds a site whose
+cause has no class yet, coded by its status. A body its request model refuses answers 422 `INVALID_BODY`, or
+`UNKNOWN_FIELD` for a key the route does not take, naming each faulty field (a string for an integer field is one); a
+request model stays strict, and an operator ask outside its shape is the same 422; any other refusal a command makes
+after the parse, such as a `filter` or a link URL, stays 400. A create answers 201, a write the task actor has yet to act
+on answers 202, as `POST /api/v1/incidents` and `POST /intake/grafana` do, which queue everything they accept, and any
+other write 200.
 ```
 
 Every route group has its own file under `endpoints/`, one `<group>.md` each: the page and its stream, jobs, board, tasks,
@@ -642,7 +529,7 @@ retired with none kept answers its newest version.
 - An archived Task neither blocks a change nor is moved.
 
 `serve` reads no machine file at start or on a reload: the store is the source, and a machine changes only through
-the `/api/machines` writes (a `PUT` over the `hash` that `GET /api/machines/{name}` reports). The files are an optional
+the `/api/v1/machines` writes (a `PATCH` over the `etag` that `GET /api/v1/machines/{name}` reports). The files are an optional
 copy. `starpulse machines import [PATH ...]` (`starpulse/runtime/machine_files.py`) activates the Board's `[board]
 machine` file and each file in `.starpulse/machines/` (or the `PATH`s named) as each machine's active version, the way a
 first install fills an empty store, and makes an imported file the active version over one the store holds. The store
@@ -694,7 +581,7 @@ Board and read only by id; `task`, `held` and `is_done` are single-row reads, `i
 `open_tasks` and the write guards go through the same reads. `follow_read_model()` publishes the Tasks changed since it last
 ran as page deltas, to run after each commit. Without a read model the in-memory path serves unchanged. `serve` wakes the `read-model-follow` thread on each commit to the store, which runs `follow_read_model` so the page never waits on the index, and draws the board from the rows
 so the board reader opens no task file. The read model is the only read path; a config that still sets the old `read_model` key is refused as unknown. In this mode entered and workable-since times are approximated, and the overlays for runs,
-pulls and acceptance criteria are empty on the board card; `GET /api/tasks/{id}` returns the task's fields once each and no `record`; an archived task's read reaches the stored file too, `entered` being when the read model last changed its row; the Detail carries the stored pull requests it cites as `rel.pull_requests`. The search index is its
+pulls and acceptance criteria are empty on the board card; `GET /api/v1/tasks/{id}` returns the task's fields once each and no `record`; an archived task's read reaches the stored file too, `entered` being when the read model last changed its row; the Detail carries the stored pull requests it cites as `rel.pull_requests`. The search index is its
 own tables of task text and piece vectors, queried by meaning and never by loading Tasks; `put` still feeds it, so the cutover feeds it from the read model.
 `ci/test_read_model_surfaces.py` (nightly) serves 20,000 Tasks with 18,000 archived, reads every surface and holds the board
 to its soft memory limit.
@@ -702,19 +589,19 @@ to its soft memory limit.
 ## Task History
 
 The native board appends every Task write to the Task's `task` stream (`board/task_history.py`) first; no task file is written. A verb reads its base from the History and appends with a compare-and-set at the head it read; one wrapper around the board's `writer`, `assign`, `edit`, `archive`, `restore`,
-`complete`, `retire` and `create` covers every entry path: the board tools, `POST /api/tasks`, `POST /api/tasks/batch`, `PATCH /api/tasks/{id}`, the page, the
+`complete`, `retire` and `create` covers every entry path: the board tools, `POST /api/v1/tasks`, `POST /api/v1/tasks:batchUpdate`, `PATCH /api/v1/tasks/{id}`, the page, the
 Scheduler and the task actor, which all call those verbs.
 
 - The Events are the intent the History's replay and the verb's result show: `TaskCreated`, `FieldsEdited` (own columns),
   `Transitioned` (both states), `CriterionAdded`, `CriterionChecked`, `CommentAdded`, `Claimed`/`Released`, `Archived` and
   `Rehydrated`. A refused write appends nothing.
 - A plan rewrite on a started task also appends `PlanRevised` (`ordinal`, `reason`, counted per task from 1), after the
-  `FieldsEdited` it accompanies. The `PATCH /api/tasks/{id}` change `planReason` carries the reason; the edit is refused without it.
+  `FieldsEdited` it accompanies. The `PATCH /api/v1/tasks/{id}` change `planReason` carries the reason; the edit is refused without it.
   The fold ignores the Event; a Task's `planRevisions` field reports the count.
 - A request the task actor carries out (`wait`, `ask`, `archive`, `move`, `freeze` or `unfreeze`) appends `LaneRequested` (`kind`,
   `by`, `reason` and a move's `lane`) last in the write that makes it, beside a plain comment; the actor answers a request that
   leaves the lane as it is with `LaneRequestSettled` (`request`, the version of the `LaneRequested`). A request is pending
-  until a `Transitioned` or a `LaneRequestSettled` follows it; the newest wins. `PATCH /api/tasks/{id}` takes a `move_to` lane
+  until a `Transitioned` or a `LaneRequestSettled` follows it; the newest wins. `PATCH /api/v1/tasks/{id}` takes a `move_to` lane
   with a `comment` to ask for a move. A session (an agent, or a caller naming no actor) writes no lane: it asks this way to
   cut a Planned task (to Ready or Waiting), resume a Needs attention one, reopen a Done one (the server leads the comment
   with `Reopened from Done:`) or hand a Waiting one back to Ready, and the board's rules answer at the request. A `status`
@@ -790,7 +677,7 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # and the page; nothing is written. A board with no rules accepts every write it accepted before. A move by an actor
 # the board's `warn_actors = ["operator"]` setting lists that breaks a lane rule (`to`, `from`) lands instead, and the
 # answer's `warnings` lists the rule's reason; a write rule (`write = true`, `create`) still refuses that actor. The
-# page reads the same rules beforehand from `GET /api/tasks/{id}/moves`, as `warnings` (`reason`, `skill`) on that actor's
+# page reads the same rules beforehand from `GET /api/v1/tasks/{id}/moves`, as `warnings` (`reason`, `skill`) on that actor's
 # verdict (the stream's snapshot leaves its moves unguarded), so the kanban asks the operator to confirm before it posts
 # the move.
 #   on       = { to = "Done" }                 a write that enters Done (`from = [...]` narrows it to those states)
@@ -869,9 +756,9 @@ rows replace the `[github]` and `[claude_code]` tables of `starpulse.toml`, whic
 (`[github] removed: adapters are configured through the Admin API`). The Admin API writes them:
 
 ```
-GET /api/admin/adapters          every adapter the server knows, enabled or not: {items: [{name, enabled, settings}], total}
-GET /api/admin/adapters/{name}   one adapter; a known adapter never configured is off with no settings, an unknown name is 404
-PUT /api/admin/adapters/{name}   {"enabled": true, "settings": {...}}: enable, disable or configure; omitted `settings` keep the stored ones
+GET /api/v1/admin/adapters          every adapter the server knows, enabled or not: {items: [{name, enabled, settings}], total}
+GET /api/v1/admin/adapters/{name}   one adapter; a known adapter never configured is off with no settings, an unknown name is 404
+PATCH /api/v1/admin/adapters/{name}   {"enabled": true, "settings": {...}}: enable, disable or configure; omitted `settings` keep the stored ones
 ```
 
 A write is checked before it is stored: 422 names the setting the adapter cannot run (a missing secret, an unknown key, a port out
@@ -981,7 +868,7 @@ names stop matching.
 - `subscriptions` (table of `SubscriptionRulesFile` table): The subjects a session subscribes to, by the `kind` field of the task it holds, `[bridge.subscriptions.<kind>]`. A task whose kind has no table, or that names no kind, takes the `default` table's, or nothing without one; a session leaving the task drops the task's subjects.
 - `topics` (table of `IncidentTopicFile` table): The topics `board_incident` posts an incident to, `incident.<topic>.<key>`, each naming a shared thing tasks use, `[bridge.topics.<topic>]`: an open of an undeclared topic is refused. The board parks only the finder's task on the owner; a subscribed session judges its own hold. `global` (the board itself) is the one whose finder publishes straight to NATS and the one that pauses admission.
 - `quiet_moves` (table of list of text): The lane moves a session's consumer acks without notifying the session, by destination lane: `review = ["starpulse/task-actor"]` quiets the task actor's moves into Review. Each value names writers as the move's `actor` records them, or `self` for a move the receiving session wrote itself: the task actor's In Progress move for a recorded answer is written under the answering session, so a holder's own answer matches it. A lane with no entry notifies every move, and the published subjects are unchanged.
-- `resume` (list of text): The command that resumes a session that has ended when an event on its subjects arrives, ending in the flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in an element are replaced by the session's id and working directory, and the command runs in that directory. `{why}` is replaced by `restart` for `POST /api/tasks/{id}/restart`, else `event`.
+- `resume` (list of text): The command that resumes a session that has ended when an event on its subjects arrives, ending in the flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in an element are replaced by the session's id and working directory, and the command runs in that directory. `{why}` is replaced by `restart` for `POST /api/v1/tasks/{id}:restart`, else `event`.
 - `end` (list of text): The command the task actor runs when a task enters a lane `end_lanes` names, and again each time the task's holder settles or ends while the task still sits in one; `{task}` in an element is replaced by the task id. It ends the task's idle session, so it should return at once rather than wait on the end. Up to four of these run at once, and one task's run in turn. Empty runs none.
 - `end_lanes` (list of text): The lane ids a task's entry runs `end` for, such as `done` or `archived`. Empty runs none.
 - `pause` (list of text): The command a policy's `pause_session` runs to freeze a task's session without ending it; `{task}` in an element is replaced by the task id. Empty means the host cannot pause: the action is recorded as failed and the session is left running.
@@ -1051,7 +938,7 @@ to be one span. Nothing is exported until the standard OpenTelemetry environment
 `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` and the other `OTEL_*` variables apply as the SDK reads them. The config
 file has no tracing setting.
 
-A span is named `<method> <route>` (`GET /api/docs/{id}`) and runs from the request's arrival to the last byte sent.
+A span is named `<method> <route>` (`GET /api/v1/docs/{id}`) and runs from the request's arrival to the last byte sent.
 Its attributes are `http.request.method`, `http.route`, `http.response.status_code`, `starpulse.stream`,
 `starpulse.workers_busy` and `starpulse.streams_open`. `starpulse.stream` is true for a request that answers as an event
 stream, and Tempo's span metrics carry it as a dimension, so the Latency dashboard and the p95 alert leave streams out of
@@ -1060,7 +947,7 @@ the streams open when it arrived.
 
 Its children are `queue` (the wait for a handler thread), `compute` (the answer built) and `write` (the answer sent),
 and a `sql` for each statement the request ran, with the statement's first 500
-characters as `db.statement`. A slow read is a TraceQL query, such as `{ span.http.route = "/api/tasks" && duration > 1s }`.
+characters as `db.statement`. A slow read is a TraceQL query, such as `{ span.http.route = "/api/v1/tasks" && duration > 1s }`.
 
 ## Scheduler
 
@@ -1072,7 +959,7 @@ time as the row's `updated_on` (a row the store already holds wins), then rename
 install that set `[scheduler] state_dir` moves that file from there to beside the config before `starpulse migrate`, or
 switches the scheduler on again in StarPulse Admin.
 
-`GET /api/admin` answers any address with every setting the Admin view governs, in the shape of the approved mock's Admin
+`GET /api/v1/admin` answers any address with every setting the Admin view governs, in the shape of the approved mock's Admin
 plus the settings the Autopilot card writes:
 
 ```json
@@ -1092,19 +979,19 @@ plus the settings the Autopilot card writes:
 ```
 
 `timezone` is `[board] timezone`, the zone the board's day starts at midnight in; like `pauses` it is read-only, and a
-`PUT` naming it is a 400. `autopilot` is the switch. `fullAccounts` (default `false`, kept in the history store so it survives a restart) lets a
+`PATCH` naming it is a 400. `autopilot` is the switch. `fullAccounts` (default `false`, kept in the history store so it survives a restart) lets a
 Claude session start on an account at its usage cap when no account is under it; a live rate-limit hold still marks an
 account full, and session-start reads it from this `GET` on each start. `sessionCap`, `cpuLimit` and `memoryLimit` are the Admin overrides, `null` when
-`starpulse.toml` sets the value. `pauses` maps each paused harness to when its pause ends; it is read-only, and a `PUT`
+`starpulse.toml` sets the value. `pauses` maps each paused harness to when its pause ends; it is read-only, and a `PATCH`
 naming it is a 400. `prefs` and `theme` are the choices every device draws the page in, held in the one row of the
 history store's `ui_preferences` table, so they survive a restart and a new browser starts on them. A row never written reads as the defaults above.
 `prefs` holds `scale` (font size in percent, 85 to 150 in steps of 5), `motion`, `opensOn` (what a bare address opens:
 `star-map` or `kanban`), `density` (`comfortable` or `compact`) and `clock` (`24` or `12`). `theme` holds `pack` and
 `background`, the ids of the chosen color pack and background (built in, or one in `imported`), and `imported`, the packs
-(`{id, pack}`) and backgrounds (`{id, name, n}`) an operator imported. A `PUT` with `{"prefs": {"clock": "12"}}` changes only
-the fields it names, and so does a `theme` in a `PUT`, with `imported` replaced whole. An unknown value is a 400 and changes nothing.
-The scheduler's status is `GET /api/scheduler`, `{position, status}`; the event stream of `GET /api/scheduler`
-follow it from `position`, one status for each the scheduler publishes, and every `PUT /api/admin` that changes a
+(`{id, pack}`) and backgrounds (`{id, name, n}`) an operator imported. A `PATCH` with `{"prefs": {"clock": "12"}}` changes only
+the fields it names, and so does a `theme` in a `PATCH`, with `imported` replaced whole. An unknown value is a 400 and changes nothing.
+The scheduler's status is `GET /api/v1/scheduler`, `{position, status}`; the event stream of `GET /api/v1/scheduler`
+follow it from `position`, one status for each the scheduler publishes, and every `PATCH /api/v1/admin` that changes a
 scheduler setting publishes one. `status` holds:
 
 ```json
@@ -1123,7 +1010,7 @@ scheduler setting publishes one. `status` holds:
 }
 ```
 
-`harness` is the harness the loop starts sessions on (default `claude`); `PUT /api/admin` with `{"harness": "<name>"}` selects another.
+`harness` is the harness the loop starts sessions on (default `claude`); `PATCH /api/v1/admin` with `{"harness": "<name>"}` selects another.
 `quietHours` is the daily window in which the loop admits nothing, or `null` for none (see Quiet hours below).
 `dimensions` lists `cpu`, `memory`, `sessions` and `review` in that order, each as its use against its limit; the
 `sessions` meter follows the selected harness's cap: an Admin override if one is saved (see Session cap below), else
@@ -1146,7 +1033,7 @@ Every time in it is ISO 8601 text with its offset. `dimensions` is empty with `s
 
 - `inFlight` lists every live session holding an In Progress task, oldest first, each with its task, title, agent
   model, start time (ISO 8601) and session address (`url`); it is `[]` when none runs. It includes the
-  sessions `POST /api/tasks/{id}/start` or the operator opened, which have no known address (`url` is `""`) and count against the
+  sessions `POST /api/v1/tasks/{id}:start` or the operator opened, which have no known address (`url` is `""`) and count against the
   default harness's cap; a session is live while its harness machine has an event in the last 30 minutes, active or stopped,
   because every mid-turn reply stops the machine until the next tool result. A task whose assignee session wrote a transcript under `[board] transcripts` in the last 30 minutes is listed too when no harness
   row is on the task (a session opened on another branch keys its events there); it has no `url`, and is not counted against a cap.
@@ -1170,7 +1057,7 @@ Every time in it is ISO 8601 text with its offset. `dimensions` is empty with `s
   last. A row is added when the blocking gates change, or five minutes after the last row; the log keeps 100.
   It is the loop's own record and needs no Prometheus.
 
-`PUT /api/admin` with `{"autopilot": true}` or `{"autopilot": false}` sets the switch, and with
+`PATCH /api/v1/admin` with `{"autopilot": true}` or `{"autopilot": false}` sets the switch, and with
 `{"quietHours": {"start": "HH:MM", "end": "HH:MM", "timezone": "<IANA zone>"}}` or `{"quietHours": null}` sets or clears
 the quiet hours; `{"fullAccounts": true}` or `{"fullAccounts": false}` sets that choice; `{"sessionCap": <whole number above zero>}` or `{"sessionCap": null}` sets or clears the selected
 harness's session cap; `{"cpuLimit": <percent above 0, up to 100>}` or `{"memoryLimit": <percent>}` sets, and `null` clears, that
@@ -1185,7 +1072,7 @@ StarPulse Admin's Scheduler card shows it: the switch with **On** or **Paused**,
 80% of its limit, red past it, dimmed while the switch is off), the next pick as text (its task, title and `starting`
 in green or `waits: <reason>` in yellow, or **Nothing eligible**), the count of sessions in flight (the selected
 harness's `sessionsByHarness` use, else the Sessions dimension's, else the length of `inFlight`), the session cap row, the CPU and memory limit rows, and the quiet hours row. A click on the switch sends the
-`PUT` with no dialog, and a refusal shows its reason under the switch. The card reads `next` from the same body when it
+`PATCH` with no dialog, and a refusal shows its reason under the switch. The card reads `next` from the same body when it
 carries it, and shows no pick without it. It reads once when Admin opens and follows the `scheduler`
 subscription after. A server with no scheduler (404) shows the card with its reason and no controls. The Kanban draws no
 scheduler control.
@@ -1193,18 +1080,18 @@ scheduler control.
 ### Session cap
 
 The Scheduler card's **Session cap** row sets the selected harness's cap from StarPulse Admin, over `starpulse.toml`.
-`PUT /api/admin {"sessionCap": 12}` keeps 12 for that harness in the history store (a
+`PATCH /api/v1/admin {"sessionCap": 12}` keeps 12 for that harness in the history store (a
 `session_cap_<harness>` column of `scheduler_settings`, one per harness); `{"sessionCap": null}` clears it, and the config's cap applies again.
 Anything but a whole number above zero is a 400 that changes the stored cap not at all. The admission loop reads the
 override on every pass and a save wakes it, so a new cap takes effect with no restart; sessions already running past a
 lowered cap continue and the admission loop starts nothing new until the count falls under it. The cap bounds only
-autopilot admissions: an ad hoc start (`POST /api/tasks/{id}/start`) goes through past it. The override survives a restart. The
+autopilot admissions: an ad hoc start (`POST /api/v1/tasks/{id}:start`) goes through past it. The override survives a restart. The
 sampler's full/free log lines still read the configured limit.
 
 ### Capacity limits
 
 The Scheduler card's **CPU limit** and **Memory limit** rows set the two host limits from StarPulse Admin, over
-`[scheduler.limits]` in `starpulse.toml`. `PUT /api/admin {"cpuLimit": 95, "memoryLimit": 70}` keeps both in the
+`[scheduler.limits]` in `starpulse.toml`. `PATCH /api/v1/admin {"cpuLimit": 95, "memoryLimit": 70}` keeps both in the
 history store (the `cpu_limit` and `memory_limit` columns of `scheduler_settings`, one percent per dimension); `null` clears one, and the config's limit
 applies again. Anything but a number above 0 and up to 100 is a 400 that changes neither stored limit. The sampler reads
 the limit on every call and a save wakes the loop, so the next admission pass judges cpu and memory against the new limit
@@ -1292,7 +1179,7 @@ every slot taken the next pick names the top Ready task, which `waits` with `rea
 `in_progress`; until the harness reports the session active the loop adds that demand to the sampler's readings itself.
 A start that fails (`StartFailedError`) is logged and its task skipped for a backoff of 30 seconds that doubles with
 each further failure, up to 30 minutes, unless the refusal names a usage or credit limit: admission for that harness then
-pauses until the reset clock the message names (or five hours when it names none), `GET /api/admin` lists it under
+pauses until the reset clock the message names (or five hours when it names none), `GET /api/v1/admin` lists it under
 `pauses`, the `scheduler` query's status lists it with its reason, and the next pick `waits` with `reason` `<harness> usage limit`. A refusal that names a missing binary
 (`the starpulse binary is missing: <path>`, `needs <binary> on PATH`) fails again until the host changes, so it halts
 admission for that harness for an hour after the first occurrence: one `ERROR` journal line names the refusal and path, `pauses`
@@ -1306,7 +1193,7 @@ drops that time too, so the task keeps its place for the next free slot. A start
 
 A session starts through `session_start_url` when the config sets it; the loop's request is
 `POST <url>/start/<task>?harness=<selected harness>&mode=interactive&by=scheduler`, so the service can brief an unattended session
-unlike one an operator opened (an operator's start has no `by`, and the page's `POST /api/tasks/{id}/start` body names `harness` with
+unlike one an operator opened (an operator's start has no `by`, and the page's `POST /api/v1/tasks/{id}:start` body names `harness` with
 `mode` defaulting to `interactive`). With none, the built-in starter opens the harness's launch command in the terminal the
 `terminal` key names, apart from the harness. `tmux` (the default) runs
 `tmux new-session -d -s starpulse-<task> -c <config directory> claude --session-id <uuid> --name <task> "Start <task>"` and
@@ -1703,11 +1590,11 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   `task` delta carries the new number;
 - `settled` keeps the tasks created or settled in the last 24 h, and `milestone_done` (`{milestone: count}`)
   counts every settled completed task by milestone;
-- the page reads `/api/jobs`, `/api/tasks` and the routes above, the CLI their `/api/v1` forms, and a verb that needs a
+- the page reads `/api/v1/jobs`, `/api/v1/tasks` and the routes above, the CLI their `/api/v1` forms, and a verb that needs a
   task's description or criteria reads the Detail.
 
-`GET /api/tasks?archived=true` pages the archived tasks
-newest first from one range of `ix_tasks_archived_on`, and `completeTime` keeps those completed at or after an instant. Task search by meaning is the service's at `task_search_url` (`POST /tasks/search`), not the task list's. A Done task is dated by its `entered` and `created`, never `updated_on`. A cold task has no
+`GET /api/v1/tasks?archived=true` pages the archived tasks
+newest first from one range of `ix_tasks_archived_on`, and a `completedOn >=` filter keeps those completed at or after an instant. Task search by meaning is the service's at `task_search_url` (`POST /tasks/search`), not the task list's. A Done task is dated by its `entered` and `created`, never `updated_on`. A cold task has no
 `moves`, so moving it is a 409; `task show` and the held stream read it whole through its record.
 
 ## Machine rows
@@ -1717,8 +1604,8 @@ as recent as the newest task of the machine and every machine nested below it, t
 task comes last. The snapshot's `flows` carries every machine and its ties, so the page draws every row from it and
 pages nothing. A machine's **ties** are declared (a `submachines` link on another machine's state) or a DAG launch; a
 machine is nested only where a file declares it. Each machine file declares its `type` and `parents`, and the loader
-refuses a file whose `parents` differ from the machines whose `submachines` name it. `GET /api/machines` and
-`GET /api/machines/{name}` show that config.
+refuses a file whose `parents` differ from the machines whose `submachines` name it. `GET /api/v1/machines` and
+`GET /api/v1/machines/{name}` show that config.
 
 The page scrolls the rows under the fixed top by the wheel, Page Up and Page Down, the arrow keys, Home and End and a
 draggable thumb, with `↑ back to newest` once scrolled; the rows are drawn only while in view. The 24 h strip under the rows draws a tick per
@@ -1731,5 +1618,5 @@ the machines it holds a session in (`N machines holding <task>`); closing its ca
 
 `starpulse init [--dir DIR] [--harness claude-code]` scaffolds a first install: `starpulse.toml` (a native `[board]` with
 one `[[board.guards]]` rule, a `[board.actor]` table, a `[scheduler]` table and a `[[producers]]` entry reading `STARPULSE_TOKEN`), `board.yaml`
-(five States, every role declared; a created Task waits in Backlog, which `POST /api/tasks/{id}/start` takes a session from, and the task actor pins it) and the harness's telemetry settings (`.claude/settings.json`). It never writes a
+(five States, every role declared; a created Task waits in Backlog, which `POST /api/v1/tasks/{id}:start` takes a session from, and the task actor pins it) and the harness's telemetry settings (`.claude/settings.json`). It never writes a
 token, and writes nothing, naming the file on stderr and exiting 1, when any of the files exists.

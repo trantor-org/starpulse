@@ -311,7 +311,7 @@ class NativeBoard:
     def __init__(self, settings: Mapping[str, Any], base: Path) -> None:
         if hooks := sorted(settings.keys() & _HOOK_KEYS):
             raise ValueError(
-                f"board: hook key(s) {', '.join(hooks)} run no command; bind the behavior in a policy (`PUT /api/policies/<name>`)"
+                f"board: hook key(s) {', '.join(hooks)} run no command; bind the behavior in a policy (`PUT /api/v1/policies/<name>`)"
             )
         if unknown := sorted(settings.keys() - _SETTINGS):
             raise ValueError(f"board: unknown key(s) {', '.join(unknown)}; known: {', '.join(sorted(_SETTINGS))}")
@@ -640,12 +640,6 @@ class NativeBoard:
     def filing(self) -> Filing | None:
         """The board's creates; None before the History is attached."""
         return None if self._filing is None or self._history.engine is None else self._filing
-
-    def one_write(self) -> AbstractContextManager[Any]:
-        """A block whose creates and edits on this thread land in one write transaction under one write lock, each in a
-        savepoint of it; inside another such block, a savepoint of that one, whose raise undoes its writes alone. A process
-        that sends its writes to the store's writer holds none: each write is the writer's one transaction."""
-        return self._history.writing()
 
     def together(self) -> AbstractContextManager[native_together.Together]:
         """A block whose task edits land as one or not at all, a writer's process included (`native_together`)."""

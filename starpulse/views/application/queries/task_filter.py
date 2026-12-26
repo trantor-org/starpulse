@@ -12,8 +12,8 @@ from datetime import datetime
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.v1 import InvalidFilter
 from starpulse.contracts.filters import Term, parse_filter
+from starpulse.contracts.pull_urls import cited_pull
 from starpulse.event_log.readmodel.hot_sql import Selection
-from starpulse.views.application.queries.task_list import pull_ref
 
 _EQUALS = ("=", "!=")
 _COMPARES = ("<", "<=", ">", ">=")
@@ -32,6 +32,8 @@ _TAKES = {
     "completedOn": _COMPARES,
     "archivedOn": _COMPARES,
 }
+#: The fields a filter of the Tasks takes.
+FIELDS = frozenset(_TAKES)
 _TIMES = ("completedOn", "archivedOn")
 _FIELDS = {field: datetime if field in _TIMES else str for field in _TAKES}
 #: The fields that reach Tasks the Board no longer draws.
@@ -90,6 +92,12 @@ def _flag(field: str, value: str) -> bool:
     if value.lower() not in ("true", "false"):
         raise ValueError(f"{field} takes true or false, not {value!r}")
     return value.lower() == "true"
+
+
+def pull_ref(feed: BoardFeed, named: str) -> str | None:
+    """The link reference of the pull request `named` names, None when it names none."""
+    found = cited_pull(feed.changes, named)
+    return f"change:github:{found.repo}:{found.number}" if found else None
 
 
 def _pull(feed: BoardFeed, value: str) -> str:

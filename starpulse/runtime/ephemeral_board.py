@@ -61,7 +61,7 @@ class TaskSeed:
     """One task to open: its title and, optionally, its description, criteria (one default) and labels.
 
     `description` is the Markdown a create takes (`DEFAULT_DESCRIPTION` when none). `fields` is any other field of the
-    `POST /api/tasks` body (`{"status": "ready"}`).
+    `POST /api/v1/tasks` body (`{"status": "ready"}`).
     """
 
     title: str

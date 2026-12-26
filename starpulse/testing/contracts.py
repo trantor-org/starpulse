@@ -1,24 +1,17 @@
 """The request bodies the server accepts, for a test that holds a client's body to what the server validates."""
 
-import urllib.parse
 from collections.abc import Mapping
 from typing import Any
 
 from starpulse.contracts.api.dto.policy_definition import PolicyDocument
-from starpulse.contracts.api.dto.requests import CreateRequest, TaskListRequest
+from starpulse.contracts.api.dto.v1_tasks import CreateRequestV1
 
-__all__ = ["created_size", "listed", "policy_names"]
+__all__ = ["created_size", "policy_names"]
 
 
 def created_size(body: Mapping[str, Any]) -> int | None:
-    """The `size` a `POST /api/tasks` accepts `body` with (a `ValueError` when the server would refuse it)."""
-    return CreateRequest.model_validate(dict(body)).size
-
-
-def listed(query: str) -> tuple[int, list[str]]:
-    """The `limit` and the `state` filter the task list takes from `query` (a `ValueError` when the server would refuse it)."""
-    asked = TaskListRequest.model_validate(dict(urllib.parse.parse_qsl(query, keep_blank_values=True)))
-    return asked.limit, str(asked.state or "").split(",")
+    """The `size` a `POST /api/v1/tasks` accepts `body` with (a `ValueError` when the server would refuse it)."""
+    return CreateRequestV1.model_validate(dict(body)).size
 
 
 def policy_names(document: Mapping[str, Any]) -> list[str]:

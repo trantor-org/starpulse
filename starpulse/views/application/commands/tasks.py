@@ -32,7 +32,6 @@ from starpulse.contracts.api.dto.errors import (
     EmptyPatch,
     FinalSummaryMissing,
     MoveRequestRefused,
-    NoBase,
     NoDispatchEvents,
     NoEtag,
     NoRecord,
@@ -52,10 +51,8 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.requests import (
     CREATE_LISTS,
     CREATE_TEXT,
-    BatchPatch,
     CreateRequest,
     CreateSpec,
-    TaskBatchRequest,
     TaskPatchRequest,
 )
 from starpulse.contracts.api.dto.results import (
@@ -67,9 +64,7 @@ from starpulse.contracts.api.dto.results import (
     Reopened,
     Restored,
     Retired,
-    TasksBatched,
 )
-from starpulse.contracts.api.dto.v1_tasks import TaskPatchRequestV1
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.task_events import FrozenRequest
 from starpulse.contracts.tool_arguments import note_text
@@ -80,7 +75,6 @@ from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
     REPLAY_WAIT_S,
     Who,
-    batched,
     held_fields,
     held_state,
     held_task,
@@ -91,7 +85,6 @@ from starpulse.views.application.commands.guard import (
     record_written,
     taken,
     who_of,
-    with_request,
     writer_wait_refusal,
 )
 from starpulse.views.application.commands.lifecycle import dependency_refusal, park_task
@@ -115,7 +108,7 @@ if TYPE_CHECKING:
     from starpulse.board import NativeBoard
     from starpulse.board.adapters.native_filing import Filing
 
-__all__ = ["WAITS", "Into", "Onto", "apply_edit", "batch_of", "create_all", "create_one", "create_task", "patch_task"]
+__all__ = ["WAITS", "Into", "Onto", "apply_edit", "batch_of", "create_all", "create_one"]
 
 logger = logging.getLogger(__name__)
 
@@ -140,9 +133,7 @@ def task_record(
 ) -> dict[str, Any]:
     """The full record of `task` from the board's reader.
 
-    The record is keyed by the task's editable fields, which the snapshot's small entry does not carry; the page
-    opens it with this and sends back the value of each field it changes as the `base` of an edit. Reading is not LAN-limited, like the snapshot. An
-    archived task is read through `read_archived`, its body `archived`, so a closed task stays readable. An alias
+    The record is keyed by the task's editable fields, which the snapshot's small entry does not carry. An archived task is read through `read_archived`, its body `archived`, so a closed task stays readable. An alias
     answers with the task that carries it, never an archived ghost bearing the alias as its id.
     """
     task, archived, entered = located(feed, task)
@@ -162,13 +153,9 @@ def task_record(
 
 
 #: One per route, for each keeps another type of answer: a key sent to one route never answers another's.
-_CREATES = Replays()
 _FILED = Replays()  # a batch's create: the task it filed
 _PATCHES = Replays()
-#: A batch's keys apart from its ops' keys: an op run under the key its own batch holds would wait on itself.
-_BATCHES = Replays()
-
-#: The change that, named alone with no base, adds a wait to the task, by the park reason it is.
+#: The change that, named alone with no etag, adds a wait to the task, by the park reason it is.
 WAITS = {"dependencies": "untilTask", "ask": "operator", "startCriteria": "until"}
 
 #: The edit change that adds a line to the task's notes rather than setting a record field.
@@ -285,23 +272,8 @@ def _move_refused(
     return done_hint(refused, task) if closes else refused
 
 
-def _field_refusal(
-    task: str, fields: Mapping[str, Any], current: Mapping[str, Any], base: Mapping[str, Any], roles: StateRoles
-) -> Refusal | None:
-    for field in fields:
-        if field not in current:
-            return NotEditable(task=task, field=field).refused()
-        if field not in base:
-            return NoBase(field=field).refused()
-    if stale := [
-        field for field in fields if _spelled(field, current[field], roles) != _spelled(field, base[field], roles)
-    ]:
-        return StaleEdit(opened=task, stale=stale, current={field: current[field] for field in stale}).refused()
-    return None
-
-
 def _etag_refusal(task: str, etag: str | None, fields: Mapping[str, Any], current: Mapping[str, Any]) -> Refusal | None:
-    """The refusal of a `/api/v1` edit of `fields`; `edit_task_v1` has already compared the etag it names."""
+    """The refusal of an edit of `fields`; `edit_task_v1` has already compared the etag it names."""
     for field in fields:
         if field not in current:
             return NotEditable(task=task, field=field).refused()
@@ -472,18 +444,16 @@ def _edited(
     entrypoint: Entrypoint | None = None,
     accepted: Callable[[], Documents] = dict,
 ) -> Edited:
-    """One edit, as `patch_task` runs it.
+    """One edit, as `apply_edit` runs it.
 
-    `base` holds the value each changed field had when the page read the task. The edit is refused 409 when any
-    changed field's current value differs, naming those fields with their current values, so another writer's
-    change is never overwritten; fields the edit does not touch may differ. The writer refuses a whole edit or
-    writes all of it, and its refusal carries the skill that satisfies it. `changes` may also hold `appendNotes`, text
-    added to the end of the notes as they are when the write lands: it needs no base and is reported as `notes`; and
-    `planReason`, why the plan changes, which a plan rewritten after work began needs and which has no base either. A
-    non-blank `comment` is written even when every change already holds, which reports no changed field: a client
-    that can only name a field to comment on sends the one it leaves as it is.
+    An edit of a field names the `etag` it was read at, which its caller has compared, so another writer's change is
+    never overwritten. The writer refuses a whole edit or writes all of it, and its refusal carries the skill that
+    satisfies it. `changes` may also hold `appendNotes`, text added to the end of the notes as they are when the write
+    lands, which needs no etag and is reported as `notes`; and `planReason`, why the plan changes, which a plan rewritten
+    after work began needs. A non-blank `comment` is written even when every change already holds, which reports no
+    changed field: a client that can only name a field to comment on sends the one it leaves as it is.
     """
-    base, changes, comment = dict(request.base), request.changes, request.comment or ""
+    changes, comment = request.changes, request.comment or ""
     if not changes and not comment.strip() and not noted(task):
         raise EmptyPatch().refused()
     who = who_of(request)
@@ -521,24 +491,20 @@ def _edited(
     if holder_refusal(feed, agent, task, who) is not None and not comment.strip():
         comment = f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes)) or 'parkNote'}"
     write_steps.step("check")
-    # read afresh under the task's lock: what the stale check compares is what the edit writes over
+    # read afresh under the task's lock: what the checks read is what the edit writes over
     with feed.recording_of(task), board.one_row(task):
         write_steps.step("edit_lock")
         if (current := board.read(task)) is None:
             raise NoRecord(task=task).refused()
         if refused := _answer_refusal(task, changes.get(_ANSWER), current):
             raise refused
-        # `appendNotes` is no record field: it adds to the notes as they are now, so it has no base to go stale
+        # `appendNotes` is no record field: it adds to the notes as they are now, so no etag guards it
         fields = {
             field: value
             for field, value in changes.items()
             if field not in (_APPEND_NOTES, _PLAN_REASON, _ANSWER, _APPROVE)
         }
-        if isinstance(request, TaskPatchRequestV1):
-            refused = _etag_refusal(task, request.etag, fields, current)
-        else:
-            refused = _field_refusal(task, fields, current, base, feed.roles)
-        if refused:
+        if refused := _etag_refusal(task, request.etag, fields, current):
             raise refused
         todo = _changed(
             fields,
@@ -573,7 +539,7 @@ def _edited(
             if session_asks:
                 taken(board.judge(task, {**todo, "status": request_to}, comment, actor=TASK_ACTOR))
         warned: tuple[str, ...] = ()
-        if isinstance(request, TaskPatchRequestV1) and asked and asked.kind == "move" and who.actor == OPERATOR:
+        if asked and asked.kind == "move" and who.actor == OPERATOR:
             # the task actor writes the move, so the operator hears now which lane rules it breaks
             warned = board.judge(task, {**todo, "status": asked.lane}, comment, actor=OPERATOR).warnings
         if not todo and not comment.strip() and not noted(task):
@@ -597,7 +563,7 @@ def _edited(
 def _archive_one(
     feed: BoardFeed, archive: Callable[..., Written], edit: Callable[..., Written], task: str, reason: str, who: Who
 ) -> Archived:
-    """Archive one `task` for `patch_task`."""
+    """Archive one `task` for `_patched`."""
     if (state := held_state(feed, task)) is None:
         if feed.is_archived(task):
             return Archived(task=task, requested=False)  # a retry of a write that applied
@@ -824,7 +790,7 @@ def _created(made: Created | Refusal) -> Created:
 
 
 def create_all(specs: Sequence[CreateRequest], into: Into) -> list[Created]:
-    """File the tasks `specs` name as one write, as `create_task` files each: all of them, or the first refusal raised,
+    """File the tasks `specs` name as one write, as `create_one` files each: all of them, or the first refusal raised,
     naming its item, which files none. A spec's `request_key` answers an earlier send's task."""
     return [_created(made) for made in _creates(specs, into, _FILED, all_or_none=True)] if specs else []
 
@@ -850,61 +816,23 @@ def batch_of(tasks: Sequence[str], onto: Onto) -> Generator[Onto]:
             onto.tell(task, why)
 
 
-def _edit_each(edits: Sequence[BatchPatch], onto: Onto) -> list[Any]:
-    """Run `edits` in one write transaction under one write lock, each in a savepoint of it, so a refused one leaves the
-    others written and a later one reads what an earlier one wrote: in order, the body of each or its refusal."""
-    if not edits:
-        return []
-    tasks = [onto.feed.locate(edit.task)[0] for edit in edits]
-    with batch_of(tasks, onto) as held, onto.board.one_write():
-
-        def one(at: int) -> BaseModel:
-            with onto.board.one_write():  # a refused edit undoes its writes alone
-                return apply_edit(edits[at], tasks[at], held)
-
-        return batched(range(len(edits)), one)
-
-
-def _batched(request: TaskBatchRequest, into: Into, onto: Onto) -> TasksBatched:
-    made = _creates(request.creates, into, _FILED) if request.creates else []  # no creates take no write lock
-    creates = [one.model if isinstance(one, Refusal) else one for one in made]
-    return TasksBatched(creates=creates, patches=_edit_each(request.patches, onto))
-
-
-@with_request(CreateRequest, "Creating a task", context=lambda feed, board, **_: {"keys": board.keys})
-def create_task(
-    request: CreateRequest,
-    feed: BoardFeed,
-    board: NativeBoard,
-    *,
-    dispatch: Dispatcher | None = None,
-    entrypoint: Entrypoint | None = None,
-    live: Live | None = None,
-    accepted: Callable[[], Documents] = dict,
-) -> Created:
-    """Create the task `request` names: its id, or the refusal raised, which files nothing.
+def create_one(request: CreateRequest, into: Into) -> Created:
+    """File the one task `request` names: its id, or the refusal raised, which files nothing.
 
     `blocks` names tasks that gain the new task as a dependency, a Ready one moving to Waiting; a blocked task Done,
     archived, absent or closing a cycle refuses the create, and one whose write fails is named in `unblocked` beside the
     new id.
 
     A `claim` files the task as held by `session`: a session that may take no task or holds another In Progress, and a
-    task no dispatch would take (no Ready lane, or a `status` outside the lanes one takes), refuse the create; otherwise the dispatch is published once the task is filed, for the task actor to pin, and one
-    that then fails is named in `unheld`.
+    task no dispatch would take (no Ready lane, or a `status` outside the lanes one takes), refuse the create; otherwise
+    the dispatch is published once the task is filed, for the task actor to pin, and one that then fails is named in
+    `unheld`.
 
-    A `request_key` that an earlier send of the create carried answers that send's answer and files nothing, so a
-    client that timed out sends the same key again without filing a second task. With no such key held, a task the same
-    `session` filed under this title within the last hour answers, and its `blocks` and `claim` are done as asked.
-    Otherwise a `title` and `description` an open task already holds refuse the create, naming that task.
+    A task the same `session` filed under this title within the last hour answers, and its `blocks` and `claim` are done
+    as asked. Otherwise a `title` and `description` an open task already holds refuse the create, naming that task.
 
     The card appears in its column when the board adapter next reports the task, not on this answer.
     """
-    into = Into(feed, board, dispatch, entrypoint, live, accepted)
-    return _CREATES.run(request.request_key, lambda: create_one(request, into))
-
-
-def create_one(request: CreateRequest, into: Into) -> Created:
-    """File the one task `request` names, as `create_task` does; raises its refusal."""
     return _created(_creates([request], into, None)[0])
 
 
@@ -999,8 +927,7 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     with _read_once(task, feed, board):
         # read before the write: the dependencies it adds are those the task did not wait on
         held = held_fields(feed, task) if "dependencies" in changes else None
-        unread = request.etag is None if isinstance(request, TaskPatchRequestV1) else field not in request.base
-        if not others and field in WAITS and unread and request.move_to is None:
+        if not others and field in WAITS and request.etag is None and request.move_to is None:
             wait = WAITS[field]
             written = park_task(
                 task,
@@ -1040,31 +967,3 @@ def _tell_parked(agent: dict, task: str, names: list[str], who: Who, onto: Onto)
     if added:
         # the instruction leads, as a wake line cuts a long value
         onto.tell(task, f"Stop work and end your turn: {task} is parked, now waiting on {', '.join(added)}")
-
-
-@with_request(
-    TaskBatchRequest,
-    "Writing tasks",
-    context=lambda onto: {"keys": onto.board.keys},
-)
-def write_tasks(request: TaskBatchRequest, onto: Onto) -> TasksBatched:
-    """File `request.creates` in one write, then run each of `request.patches` as `PATCH /api/tasks/{id}` does in a
-    second (`_edit_each`): per item, in order, its route's body or the `error` that refused it. One refusal leaves the
-    others written.
-
-    A board set to `cohort_milestone` refuses each create with no `milestone` in a batch of two or more; a create's
-    `dependsOnNew` positions name the earlier creates whose new tasks it waits on, and it is refused when one of those
-    was. A session claims one task of a batch.
-    """
-    into = Into(onto.feed, onto.board, onto.dispatch, onto.entrypoint, onto.live, onto.accepted)
-    return _BATCHES.run(request.request_key, lambda: _batched(request, into, onto))
-
-
-@with_request(
-    TaskPatchRequest,
-    "Writing a task",
-    context=lambda task, onto: {"keys": getattr(onto.board, "keys", None)},
-)
-def patch_task(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
-    """Change `task` as `PATCH /api/tasks/{id}` says: the body of what the changed fields do."""
-    return apply_edit(request, task, onto)
