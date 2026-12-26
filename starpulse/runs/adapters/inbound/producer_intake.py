@@ -12,6 +12,7 @@ from typing import Any, Protocol
 
 from sqlalchemy import Engine, Table
 
+from starpulse.intake import routes
 from starpulse.intake.declaration import Kept
 from starpulse.intake.port import Delivery, Event, PermanentError, Refusal, RetryPolicy
 from starpulse.intake.stored import FIELDS
@@ -19,10 +20,10 @@ from starpulse.runs.model import run_events
 
 __all__ = ["DEPLOY", "DEPLOY_DATA", "DEPLOY_TYPES", "JOB", "JOB_DATA", "JOB_TYPES", "ProducerIntake"]
 
-JOB = "job"
-DEPLOY = "deploy"
-JOB_TYPES = (*run_events.EVENTS, *run_events.WORKFLOW_EVENTS)
-DEPLOY_TYPES = ("APPLIED", "FAILED")
+JOB = routes.JOB.adapter
+DEPLOY = routes.DEPLOY.adapter
+JOB_TYPES = routes.JOB.types
+DEPLOY_TYPES = routes.DEPLOY.types
 _RUN = "a run's or workflow's entry in the run log (`CloudEventsIngest`)"
 #: The `data` fields a run's or workflow's event keeps: what the ingest reads of a Step or Workflow event.
 JOB_DATA: Kept = dict.fromkeys(
