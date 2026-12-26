@@ -38,15 +38,20 @@ def _machines(api: Api, canvas: float) -> bytes:
     return prepared[shapes]
 
 
-@answers("v1_star_map")
-def read(request: Request) -> Encoded:
-    api = seams(request)
-    asked = checked_query(StarMapRequestV1, query(request))
-    body = star_map(
+def answer(api: Api, canvas: float) -> bytes:
+    """The read's body for a canvas of shape `canvas`."""
+    return star_map(
         api.feed,
         partial(stream_position, api),
         api.clock(),
         board.task_prefix(api.feed),
-        partial(_machines, api, asked.shape),
+        partial(_machines, api, canvas),
     )
+
+
+@answers("v1_star_map")
+def read(request: Request) -> Encoded:
+    api = seams(request)
+    asked = checked_query(StarMapRequestV1, query(request))
+    body = answer(api, asked.shape)
     return Encoded.of(body) if accepts_gzip(request.headers.get("accept-encoding")) else Encoded(body, None)
