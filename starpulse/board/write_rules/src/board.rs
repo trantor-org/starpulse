@@ -359,9 +359,10 @@ impl Board for Stored<'_> {
                 });
             }
         };
-        // the open tasks: unarchived and outside the done state
+        // the open tasks outside the done state
         let query = format!(
-            "SELECT t.\"key\", '' FROM tasks t WHERE t.archived_on IS NULL AND t.state_id IS NOT \
+            "SELECT t.\"key\", '' FROM tasks t WHERE t.archived_on IS NULL \
+             AND NOT coalesce(t.state_id IN ({END_STATE_IDS}), 0) AND t.state_id IS NOT \
              (SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
              WHERE m.name = 'board' AND s.key = ?1) AND {holds} ORDER BY t.\"key\""
         );

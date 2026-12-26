@@ -247,7 +247,8 @@ def validate(paths: Sequence[Path], config: Path | None = None) -> dict[str, Any
         engine = read_only_engine(url)
         if not Path(str(engine.url.database).removeprefix("file:")).is_file():
             raise agent_wire.CliError("refused", f"no store to check against at {url}")
-        held = {key or state for _, state, key in ReadModel(engine).held_tasks()}
+        # finished Tasks too: an activation moves their State as it does an open one's
+        held = {key or state for _, state, key in ReadModel(engine).held_tasks(finished=True)}
         for machine in machines:
             if machine["ok"]:
                 file = Path(machine["path"])

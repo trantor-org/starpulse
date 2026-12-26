@@ -34,7 +34,7 @@ class SessionStates:
             return next(filter(None, (session_tasks.bound(db, name, session)[0] for name in self._harnesses)), None)
 
     def rows(self, task: str | None = None) -> list[dict[str, Any]]:
-        """The sessions bound to `task` (a key or a UUID), or to any task not archived, oldest binding first."""
+        """The sessions bound to `task` (a key or a UUID), or to any open task, oldest binding first."""
         now = time.time()
         return [self._row(bound, now) for bound in session_tasks.listed(self._engine, task)]
 

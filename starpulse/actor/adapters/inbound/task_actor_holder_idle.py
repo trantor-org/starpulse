@@ -39,6 +39,8 @@ if TYPE_CHECKING:  # annotation only
 lazy from starpulse.sessions.identity import held_tasks, holds
 
 _REFUSAL_CHARS = 300
+#: The sent row of an answer that kept its task in Needs attention.
+_HELD_ANSWER = "held_answer"
 
 
 def _refusal_step(refusal: str) -> str:
@@ -145,12 +147,20 @@ class HolderIdleMixin:
         if self._wakes_answered(name):
             self._wake_answered(name)
             return
-        if not blocked:
-            self._revive_answered(name)
+        if blocked:
+            self._unsend_held_answer(name)
+            return
+        self._revive_answered(name)
+
+    def _unsend_held_answer(self: TaskActor, name: str) -> None:
+        with self._lock:  # a held answer moved nothing: a later derivation of the task tells of it
+            self._unsend_row(name, _HELD_ANSWER)
 
     def _revive_answered(self: TaskActor, name: str) -> None:
         with self._lock:  # a `revive` waits for room across the record change telling of the move
-            self._memory.keep(name, resumed=None, resumes=None, revive=True, resume_held=True, unreachable=True)
+            self._memory.keep(
+                name, resumed=None, resumes=None, reopened=None, revive=True, resume_held=True, unreachable=True
+            )
         self._lose(name, unreachable=True)
 
     def _wakes_answered(self: TaskActor, name: str) -> bool:
@@ -180,10 +190,13 @@ class HolderIdleMixin:
                 self._memory.keep(name, answer_due=None)
             if running is not None:
                 self._wake_answered(name)
-            elif not blocked:
+            elif blocked:
+                self._unsend_held_answer(name)
+            else:
                 self._revive_answered(name)
             return
         if blocked:
+            self._unsend_held_answer(name)
             return
         if running is None:
             self._revive_answered(name)
@@ -231,6 +244,14 @@ class HolderIdleMixin:
         self._count_answer(name)
         self._send_held(name)
         return True
+
+    def _tell_held_answer(self: TaskActor, agent: dict[str, Any]) -> None:
+        """Follow, once, an answer that keeps its task in Needs attention (`held_answer`): no move tells of it."""
+        name = agent["id"]
+        if (answer := derivation.held_answer(agent)) and self._sent_row(
+            name, _HELD_ANSWER, (answer["evidence"], answer["ask"])
+        ):
+            self._queue(name, partial(self._follow_answer, name, answer["evidence"]))
 
     def _holder(self: TaskActor, name: str) -> str:
         return str((self._read(name) or {}).get("assignee") or "")
@@ -431,7 +452,11 @@ class HolderIdleMixin:
             raise ValueError("no session-start service is configured")
         with self._lock:
             agent = self._feed.task(name, lean=True)
-        if agent is not None and agent["state"] == self._feed.roles.attention:
+        if (
+            agent is not None
+            and agent["state"] == self._feed.roles.attention
+            and not derivation.held_answer(agent)  # an answered holder has its answer to act on
+        ):
             # reopened to be there for the operator's answer, not to work: it is given nothing to read
             self._resumer(name, quiet="1")
             return

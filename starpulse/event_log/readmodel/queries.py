@@ -1,7 +1,8 @@
 """The statements that read the Task tables: each is one index seek or one bounded index range, never a table scan.
 
 `ReadModel` runs them; the tests EXPLAIN them. Archived Tasks stay out of every live query by the `archived_on IS NULL`
-predicate the partial indexes carry, so the cost of a read follows the live board, not the whole History.
+predicate the partial indexes carry, so the cost of a read follows the live board, not the whole History. A read of open
+Tasks also leaves out each one whose state its machine marks as an end (`is_open`).
 """
 
 from collections.abc import Collection
@@ -10,6 +11,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     BindParameter,
+    Boolean,
     ColumnElement,
     Select,
     and_,
@@ -25,6 +27,7 @@ from sqlalchemy import (
 
 from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, task_waits, tasks, wait_criteria
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
+from starpulse.event_log.store.state_rows import END_STATE_IDS
 from starpulse.event_log.tables import milestones, task_links
 
 #: The Task model's `id` and `uuid` as a row read by name holds them: the table stores them as `key` and `id`.
@@ -210,9 +213,18 @@ def live(done: str, since: float | BindParameter[Any]) -> ColumnElement[bool]:
     )
 
 
+#: Whether the Task's state is one its machine marks as an end, final or resting.
+_AT_END = literal_column(f'coalesce("{tasks.name}"."state_id" IN ({END_STATE_IDS}), 0)', Boolean())
+
+
+def is_open() -> ColumnElement[bool]:
+    """Whether the Task is open: unarchived, and in no state that ends it."""
+    return and_(tasks.c.archived_on.is_(None), ~_AT_END)
+
+
 def open_task(done: str) -> ColumnElement[bool]:
-    """The open Tasks: unarchived and outside the done lane, whatever their age."""
-    return and_(tasks.c.archived_on.is_(None), tasks.c.state_id.is_not(state_named(done)))
+    """The open Tasks (`is_open`) outside the done lane, whatever their age."""
+    return and_(is_open(), tasks.c.state_id.is_not(state_named(done)))
 
 
 _FINISHED = tasks.c.state_id == state_named(bindparam("finished"))
@@ -228,9 +240,11 @@ MILESTONE_COUNTS = (
 )
 
 
-def held_tasks() -> Select[Any, Any, str]:
-    """The key and State of each unarchived Task, Done ones of any age included."""
-    return select(tasks.c.id.label("task"), STATE, STATE_KEY).where(tasks.c.archived_on.is_(None))
+def held_tasks(finished: bool = False) -> Select[Any, Any, str]:
+    """The key and State of each open Task (`is_open`); with `finished`, of each unarchived one, ended ones of any age
+    included, which is every Task a machine change must still find a State for."""
+    kept = tasks.c.archived_on.is_(None) if finished else is_open()
+    return select(tasks.c.id.label("task"), STATE, STATE_KEY).where(kept)
 
 
 def live_uuids(done: str, since: float | BindParameter[Any]) -> Select[Any]:
@@ -265,12 +279,12 @@ def closed_referrers(source_prefix: str, refs: Collection[str], done: str) -> Se
 
 
 def cited() -> Select[Any]:
-    """The unarchived Tasks with a `delivers` or `cites` link to any change, in id order."""
+    """The open Tasks with a `delivers` or `cites` link to any change, in id order."""
     return (
         select(tasks.c.id)
         .distinct()
         .join(task_links, task_links.c.task_id == tasks.c.uuid)
-        .where(tasks.c.archived_on.is_(None), task_links.c.role.in_(("delivers", "cites")))
+        .where(is_open(), task_links.c.role.in_(("delivers", "cites")))
         .order_by(tasks.c.id)
     )
 
@@ -289,7 +303,7 @@ def drawing_open_prs() -> Select[Any]:
 
 
 def citing(ref: str, any_case: bool = False) -> Select[Any]:
-    """The unarchived Tasks with a `delivers` or `cites` link to the change `ref`, in id order: a seek of the links' reference.
+    """The open Tasks with a `delivers` or `cites` link to the change `ref`, in id order: a seek of the links' reference.
 
     `any_case` matches a `ref` someone typed, in either case, by reading every link instead.
     """
@@ -330,11 +344,11 @@ def snapshot(done: str, since: float, only: str | None = None) -> Select[Any]:
     return query if only is None else query.where(tasks.c.id == only)
 
 
-def live_values(done: str, since: float, column: str) -> Select[Any, Any]:
-    """The live Tasks' ids, each with its `column` and nothing else, in id order."""
-    joined = {"dependencies": DEPENDENCIES, "start_criteria": START_CRITERIA}
+def open_values(done: str, column: str) -> Select[Any, Any]:
+    """The open Tasks' (`open_task`) ids, each with its `column` and nothing else, in id order."""
+    joined = {"dependencies": DEPENDENCIES, "start_criteria": START_CRITERIA, "milestone": MILESTONE}
     value = joined[column] if column in joined else tasks.c[column]
-    return select(tasks.c.id, value).where(live(done, since)).order_by(tasks.c.id)
+    return select(tasks.c.id, value).where(open_task(done)).order_by(tasks.c.id)
 
 
 def live_criteria(done: str, since: float, only: str | None = None) -> Select[Any]:

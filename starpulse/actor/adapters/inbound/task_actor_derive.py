@@ -248,6 +248,8 @@ class DeriveMixin:
         choice = self._carry_requests(agent, [fact for fact in requests if fact in waits], waits, observed, digest)
         if choice is None:
             choice = self._choose_lane(agent, waits, observed, digest)
+        if "answer_recorded" in waits and choice is not _Choice.MOVED and not frozen:
+            self._tell_held_answer(agent)
         # `session_open` cleans up one visit to a lane, which a move ends, and withdraws the start that a release waiting
         # for room is waiting on
         done = {"session_ended"} | ({"session_open"} if choice in (_Choice.MOVED, _Choice.ROOM) else set())

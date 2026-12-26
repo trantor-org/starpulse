@@ -6,7 +6,7 @@ __all__ = ["PullLinks"]
 
 
 class PullLinks:
-    """The task a pull request is linked to: the unarchived task with a `delivers` or `cites` link to it, read from
+    """The task a pull request is linked to: the open task with a `delivers` or `cites` link to it, read from
     `model` (the read model, or a board feed over it)."""
 
     def __init__(self, model: Any) -> None:

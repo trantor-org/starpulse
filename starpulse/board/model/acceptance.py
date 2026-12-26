@@ -13,6 +13,7 @@ __all__ = [
     "appended",
     "evidence_of",
     "open_criteria",
+    "open_sign_off",
     "proof_of",
     "proven",
     "resolved",
@@ -83,6 +84,11 @@ def signable(held: Iterable[Mapping[str, Any]], read: Mapping[str, Any]) -> Mapp
         if (item["n"], item["text"]) == (read["n"], read["text"]) and proof_of(item).get("proof") == _SIGN_OFF:
             return item
     return None
+
+
+def open_sign_off(held: Iterable[Mapping[str, Any]], number: int) -> bool:
+    """Whether criterion `number` of `held` is a sign-off neither checked nor struck through."""
+    return any(item["n"] == number and proof_of(item).get("proof") == _SIGN_OFF and not resolved(item) for item in held)
 
 
 def _strike_note(text: str) -> str | None:

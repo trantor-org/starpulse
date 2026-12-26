@@ -45,13 +45,15 @@ _Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), A
 
 class OperatorAsk(TypedDict):
     """What a park for the operator asks: what happened, the blocker that stops the work, the operator's two to five
-    options (the first is the recommendation) and the one question only the operator can answer."""
+    options (the first is the recommendation) and the one question only the operator can answer. `signOff` numbers an
+    open sign-off criterion: until it is approved or struck, an answer keeps the task in Needs attention."""
 
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # pydantic reads it off a TypedDict
     happened: _Line
     blocker: _Line
     options: Annotated[list[_Line], Field(min_length=2, max_length=5)]
     question: _Line
+    signOff: NotRequired[Annotated[int, Field(ge=1)]]
 
 
 #: The resume prompt of a restart opens with this; words that open with it are no operator answer.

@@ -84,6 +84,9 @@ def _column(field: str, table: str = _T) -> str:
 #: Whether the Task has ended: archived, or in a state its machine marks as an end. The `ended` filter, `finished`
 #: and the dependency test read this.
 _ENDED = f"({_column('archived_on')} IS NOT NULL OR coalesce({_column('state_id')} IN ({END_STATE_IDS}), 0))"
+#: Whether the Task is open, `_ENDED` turned over: `queries.is_open`. Its `archived_on IS NULL` term is what lets the
+#: partial indexes serve a read of open Tasks.
+_OPEN = f"{_column('archived_on')} IS NULL AND NOT coalesce({_column('state_id')} IN ({END_STATE_IDS}), 0)"
 
 
 def _named(field: str) -> str:
@@ -125,13 +128,13 @@ _UNBLOCKED = (
 #: index `ix_tasks_live_set` on `(state_id, updated_on)` serves it.
 _LIVE = f'{_T}."archived_on" IS NULL AND (({_T}."state_id" IS NOT {_DONE}) OR {_T}."updated_on" >= :since)'
 
-_READY = f'SELECT {_column("id")} FROM {_T} WHERE {_T}."archived_on" IS NULL AND {_T}."state_id" = {_state_id("state")} AND {_UNBLOCKED}'
+_READY = f'SELECT {_column("id")} FROM {_T} WHERE {_OPEN} AND {_T}."state_id" = {_state_id("state")} AND {_UNBLOCKED}'
 _READY_ONE = f"{_READY} AND {_column('id')} = :only ORDER BY {_column('id')}"
 _READY_ALL = f"{_READY} ORDER BY {_column('id')}"
 
 
 def ready(only: bool = False) -> str:
-    """The ids of unarchived Tasks in the bound `state` whose dependencies have all ended, in id order; with `only`, just
+    """The ids of open Tasks in the bound `state` whose dependencies have all ended, in id order; with `only`, just
     the bound `only` Task's id when it is one."""
     return _READY_ONE if only else _READY_ALL
 
@@ -214,9 +217,7 @@ _HELD = (
     "FROM json_each(:held) AS held"
 )
 #: Every open Task's rows (`queries.open_task`).
-_OPEN_PLACED = (
-    _OF_TASKS.format(kept=f"{_column('archived_on')} IS NULL AND {_column('state_id')} IS NOT {_DONE}") + _HELD
-)
+_OPEN_PLACED = _OF_TASKS.format(kept=f"{_OPEN} AND {_column('state_id')} IS NOT {_DONE}") + _HELD
 #: `_LIVE` for a Board that has a done State: one without (`:done` empty) has no live window.
 _WINDOWED = f"(:done <> '' AND {_LIVE})"
 #: Every live Task's rows, then those of the rest, runs that are no Task among them, placed at or after `:since`.
@@ -446,7 +447,7 @@ _PLAIN: dict[str, str] = {
     "size": _column("size"),
     "planRevisions": _column("plan_revisions"),
     "stateTimes": f"json({_column('state_times')})",
-    "workable": f"json(CASE WHEN {_column('archived_on')} IS NULL AND ({_UNBLOCKED}) THEN 'true' ELSE 'false' END)",
+    "workable": f"json(CASE WHEN {_OPEN} AND ({_UNBLOCKED}) THEN 'true' ELSE 'false' END)",
     "created": iso_sql(_column("created_on")),
     "entered": iso_sql(_column("entered_on")),
     "previousLane": _key_of(_column("previous_id")),
@@ -633,9 +634,9 @@ def _holds_text(q: str, name: str) -> str:
 
 def _links_to(name: str) -> str:
     """Whether the Task links to the pull request bound as `name`: typed, so it matches in either case; only
-    unarchived Tasks cite."""
+    open Tasks cite."""
     return (
-        f'({_column("archived_on")} IS NULL AND {_column("uuid")} IN (SELECT "task_id" FROM "{task_links.name}" '
+        f'({_OPEN} AND {_column("uuid")} IN (SELECT "task_id" FROM "{task_links.name}" '
         f"WHERE lower(\"ref\") = lower(:{name}) AND \"role\" IN ('delivers', 'cites')))"
     )
 
@@ -777,7 +778,7 @@ def listed(
     selected = [_named(str(column.key)) for column in chosen]
     fields = [f"{_q(str(column.key))}, {_json_value(column)}" for column in chosen]
     if workable:
-        selected.append(f"({_UNBLOCKED}) AS ready")
+        selected.append(f"({_OPEN} AND {_UNBLOCKED}) AS ready")
         fields.append("'ready', json(CASE WHEN anon_2.ready THEN 'true' ELSE 'false' END)")
     if with_criteria:
         selected.append(f"{_card_criteria(_CRITERION)} AS criteria")

@@ -232,7 +232,7 @@ A consumer that is down delays its work only: the stream holds its messages.
    session already sent that failure of the commit is not sent it again, nor, once sent any failure of the commit, one
    naming no check. After a
    new head, the pull reads answer whether it merges (`MERGEABLE` or `CONFLICTED`) from the head and the base tip. The
-   event id is a SHA-256 over repository, number, event type and the head or merge SHA, so a repeated fact collapses on the ingest. The subject is the unarchived task whose references hold
+   event id is a SHA-256 over repository, number, event type and the head or merge SHA, so a repeated fact collapses on the ingest. The subject is the open task whose references hold
    the pull request URL. A delivery about one pull request that no task links (`pull_request`, review comment or
    thread) is dropped before any consumer reads it, with no row, retry or log; a `check_suite` or `check_run` naming only
    unlinked pull requests, and a bot's pull request, are acked as `no-task` at once. Writing a link stores no record.
@@ -582,8 +582,8 @@ deliveries](#redeliver-failed-deliveries)).
   the closed `Verdict` type of `starpulse.pulls.model.verdict`) and nothing else of it. The GitHub adapter keeps its
   forge fields in `github_pulls` and publishes the record at each save; until a merge, the record's state and draft flag
   are those fields', since a delivery or a read can move them with no event.
-- **Keys.** Link the pull request's URL to the task as a reference. The consumer selects the unarchived task whose
-  references hold that URL and keys the event by it; a branch name alone is not enough. With no task linked it retries,
+- **Keys.** Link the pull request's URL to the task as a reference. The consumer selects the open task (unarchived, in no
+  end state) whose references hold that URL and keys the event by it; a branch name alone is not enough. With no task linked it retries,
   then skips the delivery as `no-task`.
 - **Deliveries** are verified with the App's webhook secret (`secret_env`). A redelivery appends nothing already in
   the log.

@@ -164,7 +164,7 @@ so after it pass `session` on `board_create`, `board_edit`, `board_start` and ea
 write, a lane's exit tools included, takes none and records the launch session until the server restarts.
 
 The task writes an agent makes most are six verb tools beside `board_edit`, whose schema carries every task field
-(`starpulse.cli.lane_verbs`): `board_comment(text)`, `board_check(n, evidence, checked)`, `board_ask(happened, blocker, options, question)`,
+(`starpulse.cli.lane_verbs`): `board_comment(text)`, `board_check(n, evidence, checked)`, `board_ask(happened, blocker, options, question, signOff)`,
 `board_withdraw_ask(reason)` (the holder of a Needs attention task drops its open ask, and the task actor moves the task back In Progress; a
 second `board_ask` there replaces the ask instead),
 `board_answer(citation, words, choice, approves)` and `board_freeze(reason)` or `board_freeze(lift: true)`; a park is the lane's `board_park` exit. They are served where the API writes are, each with a schema of only its own
@@ -174,7 +174,7 @@ writer, under a `requestId`: no route is added for a tool. A session that holds 
 the comment, so another writer's change since the read is a refusal, never a lost write. `board_answer` writes the typed `answer`
 (where the operator wrote as `citation`, a message id or turn that nothing checks, their own `words`, never an agent's, the `choice` they name,
 `archive`, `redeliver`, `wait` or `other`) and the line `Operator answer (<citation>): <words>` as the comment. Words that open with `AUTOMATED_NOTICE` (the resume prompt of an automated restart) are refused. `approves` (`n`, `text`) names a `sign-off` criterion their words approve, with the text the operator read: the criterion is met with the citation and words as its evidence, and one that reads differently now is refused.
-`board_ask` takes the ask's four fields (two to five `options`, the recommendation first) and sends them as the typed `ask` object the board stores; a call with one option is refused before it is sent.
+`board_ask` takes the ask's four fields (two to five `options`, the recommendation first) and sends them as the typed `ask` object the board stores; a call with one option is refused before it is sent. It may also take `signOff`, the number of an open `sign-off` criterion: until that criterion is approved or struck, an answer keeps the task in Needs attention, the task actor telling its holder or starting a session. A number that names no open sign-off criterion is refused.
 
 ## Migrating the store
 
