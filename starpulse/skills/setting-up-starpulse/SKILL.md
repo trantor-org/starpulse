@@ -44,8 +44,8 @@ on `PATH`; `plain` gives no automatic starts, though a `[bridge]` command still 
 
 - `kind = "none"` (the default): no workspace record, and no checkout is needed.
 - `kind = "harness"`: the harness's own feature makes and removes the folder.
-- `kind = "commands"`: the owner's `make` argv prints the folder it made for `{id}` (with `{title}`, to name it) as
-  its last line, and `remove` deletes `{folder}`.
+- `kind = "commands"`: the owner's `make` argv makes the folder for `{id}` (with `{title}`, to name it) and prints
+  its absolute path as its last non-empty line, and `remove` deletes `{folder}`.
 
 A policy's `make_workspace` and `remove_workspace` actions run them.
 

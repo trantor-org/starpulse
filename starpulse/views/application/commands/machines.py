@@ -25,7 +25,7 @@ from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.store.state_rows import keyed_ids, rows_of_machines, with_ids
 from starpulse.machine_engine.model.compiled import MachineDefinitionError
 from starpulse.machine_engine.model.state_roles import REVIEW, WORKING
-from starpulse.views.application.commands.guard import checked
+from starpulse.views.application.commands.guard import PATCH_LOCK, checked
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.machine_shape import BOARD, Documents, document, record
 from starpulse.views.model.overlaps import Pair, overlaps
@@ -177,8 +177,9 @@ def create_machine(
     try:
         known = known_machines(documents, store)
         doc = document(request, known)
-        _refuse_new_overlaps(doc, known, registry, report_overlaps)
-        revision = store.create(doc)
+        with PATCH_LOCK:
+            _refuse_new_overlaps(doc, known, registry, report_overlaps)
+            revision = store.create(doc)
     except (MachineDefinitionError, ValueError) as error:
         raise _refusal(error) from error
     return MachineAccepted(accepted=True, hash=revision)
@@ -200,8 +201,9 @@ def put_machine(
         known = known_machines(documents, store)
         doc = document(request, known, name)
         doc |= {"name": request.name}
-        _refuse_new_overlaps(doc, known, registry, report_overlaps)
-        revision = store.put(name, doc, request.base)
+        with PATCH_LOCK:
+            _refuse_new_overlaps(doc, known, registry, report_overlaps)
+            revision = store.put(name, doc, request.base)
     except (MachineDefinitionError, MissingMachine, ValueError) as error:
         raise _refusal(error) from error
     return MachineAccepted(accepted=True, hash=revision)

@@ -68,7 +68,8 @@ EDIT_LOCK = threading.RLock()
 
 
 #: Makes one step of a compare and the write that follows it: a doc or milestone patch against its base, and an
-#: `/api/v1` policy write against its `etag` or a free name, among the writes that hold it.
+#: `/api/v1` policy write against its `etag` or a free name, among the writes that hold it. A machine write holds it too,
+#: so it and a policy write cannot each pass the rule overlap check against what the other replaces.
 PATCH_LOCK = threading.Lock()
 
 

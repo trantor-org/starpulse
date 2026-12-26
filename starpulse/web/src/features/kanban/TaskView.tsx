@@ -528,7 +528,11 @@ function OffBoardDep({
     if (!unread) return;
     let current = true;
     void fetchOffBoard(key).then(
-      (found) => current && setRead(found),
+      (found) => {
+        if (!current) return;
+        setLookupFailed(false);
+        setRead(found);
+      },
       () => current && setLookupFailed(true),
     );
     return () => {

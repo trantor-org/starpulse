@@ -114,11 +114,19 @@ impl Prune {
             .collect::<rusqlite::Result<_>>()?;
         let uuids = to_text(&chosen);
         let mut paths = doc_paths(transaction, "task_id", &uuids)?;
+        let newest: Option<i64> =
+            transaction.query_row("SELECT max(seq) FROM tasks", [], |row| row.get(0))?;
         transaction.execute(
             "DELETE FROM tasks WHERE id IN (SELECT value FROM json_each(?1))",
             [&uuids],
         )?;
         if !chosen.is_empty() {
+            // A follower's cursor is the newest sequence, so a row keeps it and the next write lands above.
+            transaction.execute(
+                "UPDATE tasks SET seq = ?1 WHERE id = (SELECT id FROM tasks ORDER BY seq DESC LIMIT 1) \
+                 AND seq < ?1",
+                [newest],
+            )?;
             let id = format!("task:pruned:{}", Uuid::now_v7().simple());
             events::queue(transaction, "task:pruned", &id, &json!({"tasks": chosen}))?;
         }
