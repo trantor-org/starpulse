@@ -563,12 +563,13 @@ def closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] |
     records = [facts.record(url) for url in proved]
     if not records or any(not record or record["state"] != "CLOSED" for record in records):
         return None
-    replaced = _successors(facts, agent)
+    why = "nothing of the task's work has merged"
+    if replaced := _successors(facts, agent):
+        some = "it" if superseded(facts, agent) else "only some of them"
+        why = f"a later merged pull request replaced {some}: {', '.join(replaced)}"
     return _pull_proof(facts, agent, proved), attention_ask(
         f"Every pull request the task cites closed without merging: {', '.join(proved)}",
-        f"a later merged pull request replaced it: {', '.join(replaced)}"
-        if replaced
-        else "nothing of the task's work has merged",
+        why,
         ("redeliver it on a new pull request", "archive the task"),
         "Redeliver or archive?",
     )
@@ -576,17 +577,17 @@ def closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] |
 
 def superseded(facts: TaskFacts, agent: Agent) -> bool:
     """Whether each of the task's own pull requests has a successor (`_successors`)."""
-    return bool(_successors(facts, agent))
+    found = _successors(facts, agent)
+    return bool(found) and len(found) == len(facts.own_prs(agent))
 
 
 def _successors(facts: TaskFacts, agent: Agent) -> list[str]:
-    """The successor of each of the task's own pull requests: a later one in the same repository, on main, delivered
-    by a task this one depends on or one citing the closed one, whatever lane or archive it has reached. Empty when
-    any has none."""
+    """The successors of the task's own pull requests, at most one each: a later one in the same repository, on main,
+    delivered by a task this one depends on or one citing the closed one, whatever lane or archive it has reached."""
     found: list[str] = []
     for url in facts.own_prs(agent):
         if not (closed := facts.record(url)):
-            return []
+            continue
         linked = {*agent["dependencies"], *facts.citers(closed["repo"], closed["number"])} - {agent["id"]}
         successor = next(
             (
@@ -601,9 +602,8 @@ def _successors(facts: TaskFacts, agent: Agent) -> list[str]:
             ),
             None,
         )
-        if successor is None:
-            return []
-        found.append(successor)
+        if successor is not None:
+            found.append(successor)
     return found
 
 

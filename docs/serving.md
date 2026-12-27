@@ -964,10 +964,11 @@ names stop matching.
 Each setting that holds one value is also read from its variable, which wins over the file. Write a switch as `true` or
 `false`; an empty variable counts as unset. A relative `tls_cert`, `tls_key`, `harnesses_file` or `[board]` `path`,
 `machine` or `alert_rules` is read from the config file's folder, or with no file from the working directory. A variable
-adds its table when the file has none, so `STARPULSE_CONFIG_RELEASE_SETTLE` alone turns release on, and a
-`STARPULSE_CONFIG_BOARD_ACTOR_` variable turns the task actor on. A variable reaches only the process it is set for and
-that process's children. Lists, tables of rows such as `[board.default_profiles]`, and `[project]` are set in the file
-only. A `STARPULSE_CONFIG_` variable that names no setting is logged as the config loads and ignored.
+adds its table when the file has none, so a `STARPULSE_CONFIG_BOARD_ACTOR_` variable turns the task actor on. A table
+still needs its required settings: `STARPULSE_CONFIG_RELEASE_SETTLE` turns release on only beside `repo`, or for
+`pin-bump` a `[[repos]]` entry. A variable reaches only the process it is set for and that process's children. Lists,
+tables of rows such as `[board.default_profiles]`, and `[project]` are set in the file only. A `STARPULSE_CONFIG_`
+variable that names no setting is logged as the config loads and ignored.
 
 - `STARPULSE_CONFIG_DATABASE_URL`: `database_url`
 - `STARPULSE_CONFIG_WORKER_MEMORY_WRITER_SOFT_MB`: `soft_mb` under `[worker_memory.writer]`
