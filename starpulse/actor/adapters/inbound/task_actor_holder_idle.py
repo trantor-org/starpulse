@@ -17,7 +17,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
     note_unsettled,
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
-from starpulse.actor.model.derivation import DEFAULT_ASK, DEFAULT_OPTIONS, StartFailure
+from starpulse.actor.model.derivation import DEFAULT_ASK, DEFAULT_OPTIONS, START_FAULT, StartFailure
 from starpulse.board.adapters.holder_idle import HolderUnreachable, waiting
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.acceptance import open_criteria, resolved
@@ -64,7 +64,6 @@ _CRITERION_CHARS = 200
 _CHECKS, _PENDING = "pr-checks", "pending"
 #: How long a session silent since its nudge keeps its task in the working lane.
 _NUDGE_ANSWER_S = 1200.0
-START_ASK = ("Start a session on it?", ("start it by hand", "rescope the task"))
 
 
 class HolderIdleMixin:
@@ -649,18 +648,22 @@ class HolderIdleMixin:
         ask: str | None = None,
         options: Sequence[str] = DEFAULT_OPTIONS,
         board_fault: bool = False,
-        unstarted: bool = False,
+        fault: str = "",
         lifted_by: tuple[Lift, ...] | None = None,
     ) -> None:
-        """Record the start `name` needed and could not have, and touch it: the `start_failed` row of its lane parks it."""
+        """Record the start `name` needed and could not have. With `fault` it is kept as a failed run of that kind, which
+        a rule moves; else the task is touched and the `start_failed` row of its lane parks it."""
         agent = self._feed.task(name, lean=True)
         visit = None if agent is None else (agent["state"], derivation.entered(agent))
-        if lifted_by is None:  # a start that never came, a question of the park's own, else the default ask
-            lifted_by = ("work",) if unstarted else () if ask else ("pull_request",)
+        if lifted_by is None:  # a question of the park's own, else the default ask
+            lifted_by = () if ask else ("pull_request",)
         self._start_failures[name] = StartFailure(
-            why, what, ask or DEFAULT_ASK, tuple(options), board_fault, visit, unstarted, lifted_by
+            why, what, ask or DEFAULT_ASK, tuple(options), board_fault, visit, fault, lifted_by
         )
         self.touch([TaskTouched(name, Trigger.ON_IDLE, "start failed")])
+        roles = self._feed.roles
+        if fault and agent is not None and agent["state"] in (roles.ready, roles.working, roles.review):
+            self._keep_start_fault(agent)
 
     def _carries_on(self: TaskActor, name: str, why: str) -> bool:
         """Whether the holder of `name` is under restart, or live and at work: a failed start was then a competing one, and
@@ -672,19 +675,24 @@ class HolderIdleMixin:
         logger.info("task actor: %s is not parked for a failed start, its holder carries on: %s", name, why)
         return True
 
-    def _keep_start_ask(self: TaskActor, name: str, reason: str) -> None:
-        """Keep that a failed start parked `name`, with the paragraph the board shows for it: the holder at work lifts that
-        park's mark."""
-        self._memory.keep(name, start_ask=reason)
+    def _started_failed(self: TaskActor, name: str, reason: str, unstarted: bool) -> None:
+        """A rule moved `name` for a start that could not be had: take the failure back, and for an `unstarted` one keep
+        the paragraph the board shows, whose mark the holder at work lifts."""
+        if unstarted:
+            self._memory.keep(name, start_ask=reason)
+        self._start_failures.pop(name, None)
+        if self._state is not None:
+            start_requests.forgive(self._state, name)
 
     def touch_failed_starts(self: TaskActor) -> None:
-        """The follower's callback for the scheduler's failed starts: each is a start its task needed, so the task is touched
-        and its row parks it; a failure of a task out of the lanes that wait on it, or one whose task another session runs
-        or whose holder carries on, is taken back, as the move of a parked one is."""
+        """The follower's callback for the failed starts: each is a start its task needed, so the task is touched and the
+        failure kept as a run a rule reacts to, or for a board fault parked on the next deploy. A failure of a task out of
+        the lanes that wait on it, or one whose task another session runs or whose holder carries on, is taken back."""
         if self._state is None:
             return
         faults = start_requests.board_faults(self._state)
         failed = start_requests.failed(self._state)
+        unkept = start_requests.unkept(self._state)
         with self._lock:
             carried = set()
             for name, reason in failed.items():
@@ -692,12 +700,7 @@ class HolderIdleMixin:
                     carried.add(name)  # the task runs: nothing to park
                 else:
                     self._start_failures[name] = StartFailure(
-                        reason,
-                        "could not be started",
-                        *START_ASK,
-                        board_fault=name in faults,
-                        unstarted=True,
-                        lifted_by=("work",),
+                        reason, "could not be started", board_fault=name in faults, fault=START_FAULT
                     )
             self.touch([TaskTouched(name, Trigger.ON_IDLE, "start failed") for name in failed])
             for name in failed:
@@ -706,6 +709,18 @@ class HolderIdleMixin:
                 if name in carried or agent is None or agent["state"] not in (roles.ready, roles.working, roles.review):
                     self._start_failures.pop(name, None)
                     start_requests.forgive(self._state, name)
+                elif name in unkept:
+                    start_requests.mark_kept(self._state, name)  # before the run, whose rule may take the failure back
+                    self._keep_start_fault(agent)
+
+    def _keep_start_fault(self: TaskActor, agent: dict[str, Any]) -> None:
+        """Keep the start failure of `agent` as a failed run of its kind, unless a deploy that fixes the board's own
+        fault is what it waits on."""
+        name = agent["id"]
+        failure = self._start_failures.get(name)
+        if failure is None or (failure.board_fault and self._port.deploy_event()):
+            return
+        self._keep_failure(name, failure.fault, derivation.start_fault_reason(self._port, agent, failure))
 
     def _comments(self: TaskActor, agent: dict[str, Any]) -> list[str] | None:
         """The texts of the task's comments, oldest first, None when the read fails."""

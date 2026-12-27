@@ -33,7 +33,7 @@ pub struct CloseRuns {
     reason: Option<String>,
 }
 
-/// A failure no action of a policy made: kept already failed, of no policy, raising no moment.
+/// A failure no action of a policy made: kept already failed, of no policy, raising the same moment.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeepFailedRun {
@@ -46,25 +46,33 @@ pub struct KeepFailedRun {
 }
 
 impl KeepFailedRun {
-    /// Keep the run of `key`; a task no row holds gets a run of no task.
+    /// Keep the run of `key` and queue its task's moment; a task no row holds gets a run of no task.
     ///
     /// # Errors
     /// When the store refuses a statement.
     pub fn apply(&self, db: &dyn Store) -> Result<Value, Stop> {
         let at = stored(db, now())?;
-        db.execute(
-            "INSERT OR IGNORE INTO action_runs \
-             (id, key, task_id, kind, outcome, reason, depth, started_on, ended_on) \
-             VALUES (?1, ?2, (SELECT id FROM tasks WHERE key = ?3), ?4, 'failed', ?5, 0, ?6, ?6)",
-            bound![
-                Uuid::now_v7().to_string(),
-                self.key,
-                self.task,
-                self.kind,
-                self.reason,
-                at
-            ],
-        )?;
+        let id = Uuid::now_v7().to_string();
+        let kept: Option<Option<String>> = db
+            .query_row(
+                "INSERT OR IGNORE INTO action_runs \
+                 (id, key, task_id, kind, outcome, reason, depth, started_on, ended_on) \
+                 VALUES (?1, ?2, (SELECT id FROM tasks WHERE key = ?3), ?4, 'failed', ?5, 0, ?6, ?6) \
+                 RETURNING task_id",
+                bound![id, self.key, self.task, self.kind, self.reason, at],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(task_id) = kept {
+            let run = Closed {
+                task_id,
+                policy: None,
+                rule: None,
+                kind: self.kind.clone(),
+                depth: 0,
+            };
+            failed(db, &id, &run, Some(&self.reason))?;
+        }
         Ok(Value::Null)
     }
 }
@@ -72,8 +80,8 @@ impl KeepFailedRun {
 /// A run as closing it reads it back.
 struct Closed {
     task_id: Option<String>,
-    policy: String,
-    rule: String,
+    policy: Option<String>,
+    rule: Option<String>,
     kind: String,
     depth: u32,
 }
@@ -153,7 +161,7 @@ impl CloseRuns {
                 continue;
             };
             if self.outcome == "failed" {
-                failed(db, id, &run)?;
+                failed(db, id, &run, self.reason.as_deref())?;
             }
             closed.push(json!({ "policy": run.policy, "rule": run.rule, "kind": run.kind }));
         }
@@ -162,7 +170,7 @@ impl CloseRuns {
 }
 
 /// Queue the moment a failed run of a task raises; a run of no task has none to raise.
-fn failed(db: &dyn Store, id: &str, run: &Closed) -> Result<(), Stop> {
+fn failed(db: &dyn Store, id: &str, run: &Closed, reason: Option<&str>) -> Result<(), Stop> {
     let Some(task) = &run.task_id else {
         return Ok(());
     };
@@ -174,7 +182,13 @@ fn failed(db: &dyn Store, id: &str, run: &Closed) -> Result<(), Stop> {
     let fields = json!({
         "task": task,
         "type": "ActionFailed",
-        "payload": { "kind": run.kind, "policy": run.policy, "rule": run.rule, "run": id },
+        "payload": {
+            "kind": run.kind,
+            "policy": run.policy,
+            "rule": run.rule,
+            "run": id,
+            "reason": reason,
+        },
         "version": version,
         "depth": run.depth,
     });

@@ -19,6 +19,7 @@ from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.writes import AGENT, COMMENT_CAP, HELD, Raced, Written, locked, moved_by
 from starpulse.event_log import lane_events
+from starpulse.event_log.store.action_runs import ACTOR_FAULT
 from starpulse.machine_engine.model.runner import field_matches
 
 if TYPE_CHECKING:  # annotation only
@@ -75,7 +76,7 @@ class WriteMixin:
         answer_refused: Callable[[str], None] | None = None,
     ) -> bool:
         """Judge the move of `name` from `source` to `target`, apply it, then carry out the row's `effects` in order
-        (`_carry_out`). A move the board refuses is a fault, which goes to Needs attention (`_refuse`).
+        (`_carry_out`). A move the board refuses is a fault (`_refuse`).
         With `answer_refused` the move is a session's request: the rules, which never refuse the task actor, judge it as
         that session's first, and their refusal is answered rather than made."""
         # `lifts_ask`: the move lifts the ask of a failed start, which the task's holder at work made moot
@@ -147,35 +148,35 @@ class WriteMixin:
             return False
         self._memory.keep(name, move_refused=True)
         if parked:  # a start failure the board refuses to park: the failure is published, the task keeps its lane
-            self._unmoved(name, f"{parked}: not parked: {written.output}")
+            self._keep_failure(name, ACTOR_FAULT, f"{parked}: not parked: {written.output}")
             self._refused_by(written)
             return False
-        moved = self._refuse(name, source, target, written)
+        self._refuse(name, source, target, written)
         self._refused_by(written)
-        return moved
+        return False
 
-    def _refuse(self: TaskActor, name: str, source: str, target: str, written: Written) -> bool:
-        """A move the board refuses is a bug, as the rules for it are read first: the task goes to Needs attention with
-        the refusal, and no other lane is tried. A rule's refusal to move work in progress to Review is no bug where a
-        live holder is told it (`_tell_refusal`), whichever writer met it. The fault's own move is left: a refusal
-        there has nowhere further to go. Say whether the task moved."""
+    def _refuse(self: TaskActor, name: str, source: str, target: str, written: Written) -> None:
+        """A move the board refuses is a bug, as the rules for it are read first: it is kept as a fault, and no other
+        lane is tried. A rule's refusal to move work in progress to Review is no bug where a live holder is told it
+        (`_tell_refusal`), whichever writer met it. The fault's own move is left: a refusal there has nowhere further
+        to go."""
         if target == self._moves.get((source, self._fault_event(source))):
-            return False
+            return
         if (
             written.lint
             and refusal_is_told(self._feed.roles, source, target)
             and self._tell_refusal(name, written.output)
         ):
-            return False
-        agent = self._feed.task(name, lean=True)
-        return agent is not None and self._fault_refused(agent, target, written)
+            return
+        if (agent := self._feed.task(name, lean=True)) is not None:
+            self._fault_refused(agent, target, written)
 
-    def _fault_refused(self: TaskActor, agent: dict[str, Any], target: str | None, written: Written) -> bool:
+    def _fault_refused(self: TaskActor, agent: dict[str, Any], target: str | None, written: Written) -> None:
         opened = "; ".join(f"#{number} {text}" for number, text in open_criteria(agent.get("criteria", ())))
         named = (
             f" (open: {opened})" if opened and written.lint else ""
         )  # no session reads the refusal: name what is left
-        return self._fault(agent, f"move {agent['state']} to {target}", f"{written.output}{named}")
+        self._fault(agent, f"move {agent['state']} to {target}", f"{written.output}{named}")
 
     def _bars(self: TaskActor, name: str, source: str, target: str, event: str) -> bool:
         """Whether a guard of the Board machine on the edge refuses the move: its `ask_unanswered` fact holds while the

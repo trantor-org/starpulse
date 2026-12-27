@@ -98,12 +98,142 @@
       "name": "archive-a-review-task-on-request",
       "hook": { "point": "condition", "lane": "review", "fact": "archive_requested" },
       "action": { "kind": "post_event", "machine": "board", "event": "ARCHIVE" }
+    },
+    {
+      "name": "archive-a-needs-attention-task-on-request",
+      "hook": { "point": "condition", "lane": "needs_attention", "fact": "archive_requested" },
+      "action": { "kind": "post_event", "machine": "board", "event": "ARCHIVE" }
+    },
+    {
+      "name": "park-a-task-on-an-actor-fault",
+      "hook": {
+        "point": "task_change",
+        "field": "failed_action",
+        "value": "actor_fault"
+      },
+      "action": {
+        "kind": "post_event",
+        "machine": "board",
+        "event": "ACTOR_FAULT",
+        "reason": "Task actor fault: {reason}\nFix the cause, then move the task back to In Progress; the actor does not retry it."
+      }
+    },
+    {
+      "name": "park-a-task-on-a-failed-start",
+      "hook": {
+        "point": "task_change",
+        "field": "failed_action",
+        "value": "start_fault"
+      },
+      "action": {
+        "kind": "post_event",
+        "machine": "board",
+        "event": "START_FAILED",
+        "ask": {
+          "happened": "{task} could not be started",
+          "blocker": "{reason}",
+          "options": [
+            "start it by hand",
+            "rescope the task"
+          ],
+          "question": "Start a session on it?"
+        }
+      }
+    },
+    {
+      "name": "park-a-task-whose-release-started-no-session",
+      "hook": {
+        "point": "task_change",
+        "field": "failed_action",
+        "value": "release_fault"
+      },
+      "action": {
+        "kind": "post_event",
+        "machine": "board",
+        "event": "START_FAILED",
+        "ask": {
+          "happened": "{task} left Waiting but no session started",
+          "blocker": "{reason}",
+          "options": [
+            "start it by hand",
+            "rescope the task"
+          ],
+          "question": "Start a session on it?"
+        }
+      }
+    },
+    {
+      "name": "park-a-task-whose-session-could-not-be-resumed",
+      "hook": {
+        "point": "task_change",
+        "field": "failed_action",
+        "value": "resume_fault"
+      },
+      "action": {
+        "kind": "post_event",
+        "machine": "board",
+        "event": "START_FAILED",
+        "ask": {
+          "happened": "{task} could not be resumed",
+          "blocker": "{reason}",
+          "options": [
+            "start a session on it by hand",
+            "rescope the task"
+          ],
+          "question": "Start one by hand or rescope?"
+        }
+      }
+    },
+    {
+      "name": "park-a-task-whose-dispatch-never-started",
+      "hook": {
+        "point": "task_change",
+        "field": "failed_action",
+        "value": "dispatch_fault"
+      },
+      "action": {
+        "kind": "post_event",
+        "machine": "board",
+        "event": "START_FAILED",
+        "ask": {
+          "happened": "{task} dispatch never started",
+          "blocker": "{reason}",
+          "options": [
+            "start a session on it by hand",
+            "rescope the task"
+          ],
+          "question": "Start one by hand or rescope?"
+        }
+      }
+    },
+    {
+      "name": "park-a-task-whose-session-could-not-be-restarted",
+      "hook": {
+        "point": "task_change",
+        "field": "failed_action",
+        "value": "restart_fault"
+      },
+      "action": {
+        "kind": "post_event",
+        "machine": "board",
+        "event": "START_FAILED",
+        "ask": {
+          "happened": "{task} could not be restarted",
+          "blocker": "{reason}",
+          "options": [
+            "start a session on it by hand",
+            "rescope the task"
+          ],
+          "question": "Start one by hand or rescope?"
+        }
+      }
     }
   ],
   "roles": {
     "ready": "ready",
     "waiting": "waiting",
     "working": "working",
-    "review": "review"
+    "review": "review",
+    "attention": "attention"
   }
 }

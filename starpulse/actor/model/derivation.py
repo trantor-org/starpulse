@@ -32,6 +32,14 @@ ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
 #: The options and ask of every actor park that gives no question of its own: the no-progress escalation among them.
 DEFAULT_OPTIONS = ("resume it by hand", "rescope the task")
 DEFAULT_ASK = "Which?"
+#: The failed run kinds of a start a task needed and could not have. A policy's rule on a kind says what happened and
+#: asks the operator; the actor parks no task for one.
+START_FAULT = "start_fault"
+RELEASE_FAULT = "release_fault"
+RESUME_FAULT = "resume_fault"
+DISPATCH_FAULT = "dispatch_fault"
+RESTART_FAULT = "restart_fault"
+START_FAULTS = (START_FAULT, RELEASE_FAULT, RESUME_FAULT, DISPATCH_FAULT, RESTART_FAULT)
 #: The opening of the comment the actor writes as it pins a dispatched session.
 DISPATCHED_NOTE = "Dispatched:"
 #: The opening of the comment that answers an archive request whose pull request merged.
@@ -40,10 +48,6 @@ ARCHIVE_DROPPED = "Archive request dropped:"
 ANSWERED_NOTE = "Answered:"
 #: The opening of the reason a task is held from Done: its merge has not reached the default branch.
 DONE_HELD = "Held from Done:"
-#: The opening of the reason the task actor gives a task it parks on a failed step, a refused write or an illegal move.
-FAULT = "Task actor fault:"
-#: The line under that reason: how the operator leaves Needs attention once the cause is fixed.
-FAULT_NEXT = "Fix the cause, then move the task back to In Progress; the actor does not retry it."
 #: Why an open pull request is held from Review: the task has a criterion it still owes.
 OPEN_CRITERIA_HOLD = "has open criteria"
 #: The pull request states that end a pull request.
@@ -93,8 +97,8 @@ class StartFailure(NamedTuple):
     options: tuple[str, ...] = DEFAULT_OPTIONS
     board_fault: bool = False
     visit: tuple[str, float] | None = None
-    #: A session could not start: the park's ask is kept, and the holder at work lifts it.
-    unstarted: bool = False
+    #: The failed run kind of a start that could not be had, which a rule moves; empty when the actor parks the task.
+    fault: str = ""
     #: What lifts the park's stuck mark with no operator answer.
     lifted_by: tuple[Lift, ...] = ("pull_request",)
 
@@ -1241,12 +1245,7 @@ def session_pinned(facts: TaskFacts, agent: Agent) -> Held:
 
 def park_ask(facts: TaskFacts, agent: Agent, failure: StartFailure) -> OperatorAsk:
     """The ask of a task parked for `failure`, which names a conflicting pull request first."""
-    conflicting = pr_conflicting(facts, agent)
-    why = (
-        f"{failure.reason}. {conflicting[1]} Rebase it on {rebase_target(facts, agent)} first"
-        if conflicting
-        else failure.reason
-    )
+    why = start_fault_reason(facts, agent, failure)
     return attention_ask(f"{agent['id']} {failure.what}", why, failure.options, failure.ask)
 
 
@@ -1264,9 +1263,20 @@ def _failure(facts: TaskFacts, agent: Agent) -> StartFailure | None:
 
 
 def failed_start(facts: TaskFacts, agent: Agent) -> Held:
-    """A start the task needed could not be made: it is parked in Needs attention with the reason and the question."""
+    """A nudge or a resume's progress the task needed could not be had: it is parked in Needs attention with the reason
+    and the question. A start that could not be had is a failed run a policy's rule moves."""
     failure = _failure(facts, agent)
-    return None if failure is None else (failure.reason, stuck_on(facts, agent, failure))
+    if failure is None or failure.fault:
+        return None
+    return failure.reason, stuck_on(facts, agent, failure)
+
+
+def start_fault_reason(facts: TaskFacts, agent: Agent, failure: StartFailure) -> str:
+    """The reason kept for a start that never came, which names a conflicting pull request after it."""
+    conflicting = pr_conflicting(facts, agent)
+    if not conflicting:
+        return failure.reason
+    return f"{failure.reason}. {conflicting[1]} Rebase it on {rebase_target(facts, agent)} first"
 
 
 def failed_start_board(facts: TaskFacts, agent: Agent) -> Held:

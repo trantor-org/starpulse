@@ -60,6 +60,7 @@ states:
   new: {initial: true}
   backlog: {role: ready}
   in_progress: {role: working}
+  needs_attention: {role: attention}
   review: {role: review}
   done: {final: true, role: done}
   archived: {final: true}
@@ -69,13 +70,16 @@ events:
   REVIEW: [{from: in_progress, to: review}]
   REWORK: [{from: review, to: in_progress}]
   FINISH: [{from: review, to: done}]
-  ARCHIVE: [{from: [backlog, in_progress, review], to: archived}]
+  ACTOR_FAULT: [{from: [backlog, in_progress, review, needs_attention], to: needs_attention}]
+  START_FAILED: [{from: [backlog, in_progress, review], to: needs_attention}]
+  RESUME: [{from: needs_attention, to: in_progress}]
+  ARCHIVE: [{from: [backlog, in_progress, review, needs_attention], to: archived}]
 """
 
 #: The board's lanes, spelled as `MACHINE`'s States after `new`. `archived` is no lane: an archived task leaves the board.
 BOARD_CONFIG = """\
 project_name: demo
-statuses: [Backlog, In Progress, Review, Done]
+statuses: [Backlog, In Progress, Needs attention, Review, Done]
 task_prefix: task
 """
 

@@ -29,7 +29,7 @@ from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.acceptance import ADD_CRITERION
 from starpulse.board.model.bindings import policy_of
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.markdown import ARCHIVED_PREFIX
+from starpulse.board.model.markdown import ARCHIVED_PREFIX, attention_ask
 from starpulse.board.model.task_fields import FIELD_NAMES
 from starpulse.board.model.writes import TASK_ACTOR, Raced, Written, chain_depth, chained, locked
 from starpulse.contracts.events.adapter_records import StartFailedError
@@ -44,7 +44,7 @@ from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVers
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import LAUNCH
 from starpulse.pulls.adapters.outbound.pulls import PullStore
-from starpulse.pulls.model.hooks import BOARD, TEARDOWN, edges_of, matches, task_hooks, transition
+from starpulse.pulls.model.hooks import BOARD, TEARDOWN, Said, edges_of, matches, task_hooks, transition
 from starpulse.pulls.model.verdict import card
 from starpulse.pulls.ports.forge import Forge, ForgeState
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
@@ -56,7 +56,14 @@ from starpulse.sessions.workspace import (
     command_run,
 )
 
-__all__ = ["ACTIONS_METRIC", "EARLY_ENDS_METRIC", "MAX_CHAIN", "SKIPPED_METRIC", "Moment", "PolicyActions"]
+__all__ = [
+    "ACTIONS_METRIC",
+    "EARLY_ENDS_METRIC",
+    "MAX_CHAIN",
+    "SKIPPED_METRIC",
+    "Moment",
+    "PolicyActions",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +86,26 @@ Moment = tuple[dict[str, Any], list[dict[str, Any]], tuple[str, int] | None]
 
 #: The actions that write the board, whose failure naming a locked database is the store's: held up, not failed.
 _BOARD_WRITES = ("set_task_field", "add_criterion", "create_task")
+
+
+def _said(action: Mapping[str, Any], task: Mapping[str, Any]) -> Said:
+    """What `action` says of `task`, each `{task}` its key and each `{reason}` the failed action's reason."""
+
+    def filled(text: str) -> str:
+        return text.replace("{task}", task["id"]).replace("{reason}", task.get("failure_reason", ""))
+
+    ask = action.get("ask")
+    return Said(
+        filled(action.get("reason") or ""),
+        ask
+        and attention_ask(
+            filled(ask["happened"]),
+            filled(ask["blocker"]),
+            [filled(each) for each in ask["options"]],
+            filled(ask["question"]),
+        ),
+        task.get("failed_action", ""),
+    )
 
 
 class _Running(NamedTuple):
@@ -266,11 +293,11 @@ class PolicyActions:
         entry: Entry,
         moment: Moment,
         starts: Callable[[str, str, str], None],
-        moves: Callable[[str, str, str, str, bool], bool],
+        moves: Callable[[str, str, str, str, bool, Said], bool],
         wakes: Callable[[str], None],
     ) -> None:
         """Carry out the actions of the bindings the moment `entry`, resolved to `moment`, matches; `starts` is how a
-        start is handed on, `moves` how a board event moves a task: (task, from state, to state, event, wake), and
+        start is handed on, `moves` how a board event moves a task: (task, from state, to state, event, wake, said), and
         `wakes` how a task's kept session is woken."""
         running = self._policies_on()
         task, raised, pull = moment
@@ -308,7 +335,7 @@ class PolicyActions:
         task: Mapping[str, Any],
         running: _Running,
         starts: Callable[[str, str, str], None],
-        moves: Callable[[str, str, str, str, bool], bool],
+        moves: Callable[[str, str, str, str, bool, Said], bool],
     ) -> None:
         """Raise `TEARDOWN` for a moment's task that has ended with no session working, or count its end as early. The
         end and the settle each raise a moment, so the second one finds both; the run's key names the end, so each rule
@@ -352,6 +379,9 @@ class PolicyActions:
                 return None
             if archived:
                 row["archive_reason"] = _archive_reason(row["comments"])
+            if fields["type"] == "ActionFailed":
+                row["failed_action"] = fields["payload"]["kind"]
+                row["failure_reason"] = fields["payload"].get("reason") or ""
             board = self._feed.machines.get(BOARD, {})
             hooks = task_hooks(
                 fields["type"], fields["payload"], row, row, edges_of(board), self._feed.roles, FIELD_NAMES
@@ -388,7 +418,7 @@ class PolicyActions:
         running: _Running,
         pull: tuple[str, int] | None,
         starts: Callable[[str, str, str], None],
-        moves: Callable[[str, str, str, str, bool], bool],
+        moves: Callable[[str, str, str, str, bool, Said], bool],
         depth: int,
     ) -> None:
         conditions = running.conditions
@@ -556,7 +586,7 @@ class PolicyActions:
         meeting: Sequence[Mapping[str, Any]] | None,
         left: dict[str, str],
         starts: Callable[[str, str, str], None],
-        moves: Callable[[str, str, str, str, bool], bool],
+        moves: Callable[[str, str, str, str, bool, Said], bool],
         by: str,
     ) -> str | None:
         """Run `action` on `task`, `by` the policy and binding; why it failed, or None."""
@@ -713,7 +743,7 @@ class PolicyActions:
         task: Mapping[str, Any],
         event_id: str,
         left: dict[str, str],
-        moves: Callable[[str, str, str, str, bool], bool],
+        moves: Callable[[str, str, str, str, bool, Said], bool],
     ) -> str | None:
         """Post `action`'s event for `task`: the board moves the task along the edge, another machine takes it from its
         writer. A state with no edge for the event is left as it is."""
@@ -735,7 +765,7 @@ class PolicyActions:
         if target is None:
             return f"{machine} has no {event} edge from {state}"
         if machine == BOARD:
-            moved = moves(task["id"], state, target, event, action.get("wake_holder", True))
+            moved = moves(task["id"], state, target, event, action.get("wake_holder", True), _said(action, task))
             return None if moved else "the task actor did not write the move"
         posted = events.publish(
             machine,
