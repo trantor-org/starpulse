@@ -30,6 +30,9 @@ _BACKGROUND_HARNESS, _BACKGROUND_PROGRAM = "claude-code", "claude"
 _REFUSED = "remote port forwarding failed for listen port "
 #: Written to standard error for a way back the far machine bound on every interface.
 _WIDE = "starpulse-wide"
+#: How long a call that only starts, asks after or ends a session is given, as the herdr adapter gives its own; a command
+#: `run` is asked for takes as long as it takes.
+_ANSWER_S = 30.0
 
 
 def _literal(argument: str) -> str:
@@ -105,13 +108,17 @@ class SshMultiplexer:
     def start(self, name: str, command: Sequence[str], cwd: PurePosixPath) -> None:
         if self.running(name):
             raise MultiplexerError(f"{name} is already running")
-        program, *arguments = command
+        program = command[0]
         if not self._background:
             # tmux's server keeps its own environment, and hands a lone argument to a shell
             inner = [_literal(one) for one in ("env", *self._env, *command)]
-            started = self._far(["tmux", "new-session", "-d", "-s", name, "--", *inner], cwd, needs=program)
-        elif program == _BACKGROUND_PROGRAM:
-            started = self._far([program, "--bg", "-n", name, *arguments], cwd)
+            opening = ["tmux", "new-session", "-d", "-s", name, "--", *inner]
+            started = self._far(opening, cwd, needs=program, wait=_ANSWER_S)
+        elif _BACKGROUND_PROGRAM in command:
+            # a launch wraps it in what sets the session's environment, so the flags go after the program itself
+            at = command.index(_BACKGROUND_PROGRAM) + 1
+            held = [*command[:at], "--bg", "-n", name, *command[at:]]
+            started = self._far(held, cwd, needs=_BACKGROUND_PROGRAM, wait=_ANSWER_S)
         else:
             raise MultiplexerError(f"{name} is not started: {program} has no background mode")
         if started.exit_code:
@@ -120,14 +127,15 @@ class SshMultiplexer:
     def running(self, name: str) -> bool:
         if self._background:
             return bool(self._listed(name))
-        return self._far(["tmux", "has-session", "-t", f"={name}"]).exit_code == 0
+        return self._far(["tmux", "has-session", "-t", f"={name}"], wait=_ANSWER_S).exit_code == 0
 
     def close(self, name: str) -> None:
         if not self._background:
-            self._far(["tmux", "kill-session", "-t", f"={name}"])  # exits non-zero for a session already gone
+            # exits non-zero for a session already gone
+            self._far(["tmux", "kill-session", "-t", f"={name}"], wait=_ANSWER_S)
             return
         for held in self._listed(name):
-            stopped = self._far([_BACKGROUND_PROGRAM, "stop", held])
+            stopped = self._far([_BACKGROUND_PROGRAM, "stop", held], wait=_ANSWER_S)
             if stopped.exit_code:
                 raise MultiplexerError(f"{name} could not be closed: {stopped.output.strip()}")
 
@@ -140,7 +148,7 @@ class SshMultiplexer:
 
     def _listed(self, name: str) -> list[str]:
         """The ids of the harness's background sessions named `name` that have not been stopped."""
-        listed = self._far([_BACKGROUND_PROGRAM, "agents", "--json"], merged=False)
+        listed = self._far([_BACKGROUND_PROGRAM, "agents", "--json"], merged=False, wait=_ANSWER_S)
         try:
             rows = json.loads(listed.output)
             held = [row for row in rows if row.get("name") == name and row.get("kind") == "background"]
@@ -157,10 +165,12 @@ class SshMultiplexer:
         stdin: str | None = None,
         needs: str | None = None,
         merged: bool = True,
+        wait: float | None = None,
     ) -> Completed:
         """Run `command` on the far machine, once its folder, its program and `needs` are found there.
 
-        Unless `merged`, its standard error stays apart from its output, and a non-zero exit raises with it.
+        Unless `merged`, its standard error stays apart from its output, and a non-zero exit raises with it. With `wait`,
+        a command that has not ended in that many seconds raises.
         """
         script = [f"export {shlex.quote(one)}" for one in self._env]
         for far in self._far_ports:
@@ -174,23 +184,23 @@ class SshMultiplexer:
             script.append(f"command -v -- {shlex.quote(program)} >/dev/null || {{ echo {missing} >&2; exit 127; }}")
         script.append(f"{shlex.join(command)}{' 2>&1' if merged else ''}")
         if self._sockets:
-            self._connect(self._sockets)
+            self._connect(self._sockets, wait)
         try:
             # a folder or program not found ends the script early, as a refused key or a lost connection does
-            done = self._ssh.run("\n".join(script), stdin=(stdin or "").encode())
+            done = self._ssh.run("\n".join(script), stdin=(stdin or "").encode(), timeout=wait)
         except SshError as error:
             raise MultiplexerError(self._reason(str(error))) from error
         if not merged and done.returncode:
             raise MultiplexerError(f"{self._ssh.host}: {done.stderr.strip() or f'ssh exit {done.returncode}'}")
         return Completed(done.returncode, done.stdout)
 
-    def _connect(self, sockets: Path) -> None:
+    def _connect(self, sockets: Path, wait: float | None) -> None:
         # commands starting together on no connection would each ask for the same far ports, and all but one be refused
         with self._connecting:
             _own_folder(sockets)
             if self._ssh.control("check"):
                 with suppress(SshError):  # a failure is the command's own to report
-                    self._ssh.run("true")
+                    self._ssh.run("true", timeout=wait)
 
     def _reason(self, failed: str) -> str:
         """Why no command ran, a refused or too wide way back named by the server setting to change."""

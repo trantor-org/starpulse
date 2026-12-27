@@ -183,6 +183,8 @@ class Config:
     """The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); none: the built-in starter."""
     terminal: str = _DEFAULTS.terminal
     """Where the built-in starter opens a session: the terminal adapter's name."""
+    terminal_written: bool = False
+    """Whether the config file writes `terminal`, so an account that names no adapter still runs in it."""
     producers: tuple[Producer, ...] = ()
     """The systems that post machine events as CloudEvents, each with its token variable, machines and actors."""
     repos: tuple[Repo, ...] = ()
@@ -659,6 +661,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         database_url=file.database_url,
         session_start_url=file.session_start_url,
         terminal=file.terminal,
+        terminal_written="terminal" in file.model_fields_set,
         faro_url=file.faro_url,
         task_search_url=file.task_search_url,
         producers=senders,

@@ -193,7 +193,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
         return None
     if args.context == "scheduler":
         from starpulse.bridge.subjects.account_room import account_room
-        from starpulse.runtime import buckets
+        from starpulse.runtime import buckets, session_reopen
         from starpulse.scheduler.bin import scheduler_worker
 
         return scheduler_worker.main(
@@ -204,6 +204,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             hold=hold,
             delivered=own_pull_merged,
             rooms=account_room,
+            ends=session_reopen.gone_ender,
             state_bucket=buckets.state,
             attach=event_stream.attach,
         )

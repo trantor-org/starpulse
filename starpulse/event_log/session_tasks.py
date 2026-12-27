@@ -108,13 +108,14 @@ def bind(
     reason: str | None = None,
     under: str | None = None,
     account: str | None = None,
+    terminal: str | None = None,
 ) -> None:
     """Bind `session` of `harness` to `task`, dispatched at `at` (now when None), unless it is bound already; the task's newest binding is its one live session. A blank `session` binds nothing; a `harness` outside the enum or a `session` that is no UUID raises ValueError.
 
     A `dispatch` (`{session, replaces, rebind}` as the dispatch event carries it) is also the session's newest one: a
     session bound to the task already takes it in place of its last. `reason` is why the session started: a session
     keeps the first one given. With `under`, the issued id of a bound session, `session` is the harness's own id for it
-    and is only listed on that row."""
+    and is only listed on that row. `terminal` is the adapter and handle a launch opened it through."""
     if not session:
         return
     newest = (
@@ -138,6 +139,7 @@ def bind(
         dispatch=newest or None,
         under=under,
         account=account,
+        terminal=terminal,
     )
     if send(engine.url.database, change) is not None:
         return
@@ -188,7 +190,10 @@ def _mark(engine: Engine, change: MarkSession) -> None:
 
 
 _ROW = select(
-    task_uuid.key_of(session_tasks.c.task_id).label("task"), session_tasks.c.at, session_tasks.c.account
+    task_uuid.key_of(session_tasks.c.task_id).label("task"),
+    session_tasks.c.at,
+    session_tasks.c.account,
+    session_tasks.c.terminal,
 ).where(session_tasks.c.harness == bindparam("harness"))
 _BOUND = _ROW.where(session_tasks.c.session == bindparam("session"))
 #: The row that lists `session` as the harness's own id; only rows with a list are read, through their partial index.
@@ -234,6 +239,16 @@ def account_of(engine: Engine, harness: str, session: str) -> str:
     with connected(engine) as db:
         row = _row(db, harness, session)
     return (row and row.account) or ""
+
+
+def opened_by(engine: Engine, session: str) -> tuple[str, str, str] | None:
+    """The harness, account and terminal of `session`'s row, under any of its ids, when a launch opened it through a
+    terminal adapter; None for any other session."""
+    with engine.connect() as db:
+        for harness in Harness:
+            if (row := _row(db, harness.value, session)) and row.account and row.terminal:
+                return harness.value, row.account, row.terminal
+    return None
 
 
 def _of(task: str | ColumnElement) -> Any:

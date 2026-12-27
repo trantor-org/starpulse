@@ -14,7 +14,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from sqlalchemy import select
@@ -27,8 +27,10 @@ from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import HARNESS
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.sessions import hook_rules
+from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
 from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.sessions.ports.harness import Account, SessionHarness
+from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 from starpulse.sessions.ports.terminal import Terminal
 
 logger = logging.getLogger(__name__)
@@ -55,6 +57,7 @@ def scheduler_starter(
     rules: Callable[[str, Callable[[], str]], str] | None = None,
     running: Callable[[], Mapping[str, str]] = dict,
     server: str = SERVED,
+    routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
 ) -> Callable[..., str]:
     """A start no operator asked for by hand: the service `url` names, else the built-in starter."""
     return starter(url, by="scheduler") or builtin_starter(
@@ -70,6 +73,7 @@ def scheduler_starter(
         rules=rules,
         running=running,
         server=server,
+        routes=routes,
     )
 
 
@@ -78,9 +82,13 @@ def _next_account(
     accounts: Sequence[Account],
     held: Callable[[str], Collection[str]],
     allow_full: Callable[[], bool],
+    routes: AccountRoutes,
     sessions: Mapping[str, int],
 ) -> Account | None:
-    mine = [account for account in accounts if account.harness == adapter.name]
+    named = [account for account in accounts if account.harness == adapter.name]
+    mine = [account for account in named if routes.launches(account)]
+    if named and not mine:
+        raise StartFailedError(f"no {adapter.name} account names a multiplexer adapter, so none starts a session")
     if not mine:
         return None
     capped = {a.name: a.session_limit for a in mine if a.session_limit and sessions.get(a.name, 0) >= a.session_limit}
@@ -98,6 +106,17 @@ def _next_account(
             why.append("the rest are full" if capped else "each is full")
         raise StartFailedError(f"no {adapter.name} account has room: {'; '.join(why)}")
     return free
+
+
+def _run_through(route: Multiplexer, env: Mapping[str, str]) -> Callable[..., Any]:
+    """`subprocess.run`'s shape for a harness's own command, run on the agents' machine with the account's `env`."""
+
+    def run(argv: Sequence[str], *, cwd: Path, **_: object) -> subprocess.CompletedProcess[str]:
+        added = ["env", *(f"{name}={value}" for name, value in env.items())] if env else []
+        done = route.run([*added, *argv], PurePosixPath(cwd))
+        return subprocess.CompletedProcess(argv, done.exit_code, done.output, done.output)
+
+    return run
 
 
 def _claim_account(
@@ -130,10 +149,14 @@ def builtin_starter(
     which: Callable[[str], str | None] = shutil.which,
     running: Callable[[], Mapping[str, str]] = dict,
     server: str = SERVED,
+    routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
 ) -> Callable[..., str]:
     """Start a task's session in `terminal`, in the workspace a rule made for it else `cwd`, and answer the new session's
     id. The session's row in `log`'s store names its task from the start. A start this config can make is opened through
     `rules`, which records the launch's facts and opens it only as the policy's rules on them say.
+
+    An account `routes` maps to a multiplexer adapter is opened through it, and `terminal` and this machine's programs
+    are not asked; one `routes` does not launch is never picked.
 
     With `accounts` of the adapter's harness, the session runs on the best one the adapter reports room on that `held`
     does not name, and its row names it. With none, `allow_full` takes a full one `held` does not name,
@@ -158,6 +181,16 @@ def builtin_starter(
         made = WorkspaceRecords(log.engine).read(uuid)
         return Path(made["folder"]) if made and made["removedOn"] is None else cwd
 
+    def _check_terminal() -> None:
+        """Refuse a start this machine's terminal cannot make, before `new_session`, which may create a chat."""
+        if not terminal.automatic:
+            raise StartFailedError(
+                'a plain terminal gives no automatic starts; set terminal = "tmux" to start sessions'
+            )
+        for program in terminal.needs:
+            if which(program) is None:
+                raise StartFailedError(f"the built-in starter needs {program} on PATH")
+
     def start(
         task: str,
         *,
@@ -178,18 +211,13 @@ def builtin_starter(
             )
         if "launch" not in adapter.abilities:
             raise StartFailedError(f"{adapter.name} cannot start a session: it has no launch ability")
-        if not terminal.automatic:
-            raise StartFailedError(
-                'a plain terminal gives no automatic starts; set terminal = "tmux" to start sessions'
-            )
         known = harnesses.harnesses.get(adapter.name) if harnesses else None
-        for program in terminal.needs:  # before `new_session`, which may create the harness's chat
-            if which(program) is None:
-                raise StartFailedError(f"the built-in starter needs {program} on PATH")
         counted = running if any(a.session_limit for a in accounts) else dict
-        account = _claim_account(task, partial(_next_account, adapter, accounts, held, allow_full), counted)
+        account = _claim_account(task, partial(_next_account, adapter, accounts, held, allow_full, routes), counted)
         opened = partial(open_session, task, verb, known, model, effort, account)
         try:
+            if routes.of(account) is None:
+                _check_terminal()
             return opened() if rules is None else rules(task, opened)
         finally:
             _OPENING.pop(task, None)  # its row, written as it opened, names its account from here
@@ -204,20 +232,36 @@ def builtin_starter(
     ) -> str:
         env = account.env if account else {}
         opens_in = folder(task)
-        session = adapter.new_session(partial(run, env={**os.environ, **env}) if env else run, opens_in)
-        agent = known.agents().get((model or "", effort)) if known else None
-        reached = (account.starpulse_url if account else "") or server
-        launch = adapter.launch(task, verb, agent, session, reached.rstrip("/"))
-        if which(launch[0]) is None:
-            raise StartFailedError(f"the built-in starter needs {launch[0]} on PATH")
-        terminal.start(f"starpulse-{task}", hook_rules.issued(session, launch, env), opens_in)
+        route = routes.of(account)
+        name = f"starpulse-{task}"
+        here = partial(run, env={**os.environ, **env}) if env else run
+        try:
+            session = adapter.new_session(_run_through(route, env) if route else here, opens_in)
+            agent = known.agents().get((model or "", effort)) if known else None
+            reached = (account.starpulse_url if account else "") or server
+            launch = adapter.launch(task, verb, agent, session, reached.rstrip("/"))
+            if route:
+                route.start(name, hook_rules.issued(session, launch, env), PurePosixPath(opens_in))
+            elif which(launch[0]) is None:
+                raise StartFailedError(f"the built-in starter needs {launch[0]} on PATH")
+            else:
+                terminal.start(name, hook_rules.issued(session, launch, env), opens_in)
+        except MultiplexerError as error:
+            raise StartFailedError(f"the {account.adapter if account else ''} adapter: {error}") from error
         if log is not None:
             # the session holds its task from here: the row is made now, so its own report adds nothing to it and it
             # takes the start's reason and account
             try:
                 reason = (woken(task) if woken else None) or "claim"
-                named = account.name if account else None
-                session_tasks.bind(log.engine, adapter.name, session, task, reason=reason, account=named)
+                session_tasks.bind(
+                    log.engine,
+                    adapter.name,
+                    session,
+                    task,
+                    reason=reason,
+                    account=account.name if account else None,
+                    terminal=f"{account.adapter}:{name}" if account and route else None,
+                )
             except Exception:
                 # the session runs: a raise would report it unstarted and start another
                 logger.warning("cannot record that %s runs %s", session, task, exc_info=True)
