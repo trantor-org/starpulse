@@ -134,3 +134,15 @@ A change the adapter does not observe leaves no event, and the kit cannot see it
 - GitHub Actions: a run read while still open and replaced by a newer run of its workflow before it is read ended stays open in the history, since only the latest run of a workflow is read.
 - GitHub Actions and Woodpecker: a workflow first read after the import has no `start_url`, since the adapter is not given the instance's.
 - Woodpecker learns a pipeline's `failure` in the reading that shows it closed, so it has no later-reading gap.
+
+## Sessions on another machine
+
+The SSH multiplexer adapter starts, watches and closes a session on an account's machine and runs a command there,
+with the account's host, user, port and key (`ssh`'s own default for a user, port or key left unset), over one
+connection it keeps. A Claude Code session is held in Claude Code's own background mode (`claude --bg`); any other
+session is a detached tmux session. An account names it with `adapter = "ssh"` ([settings](serving.md)); nothing starts
+a session through it yet.
+
+That machine needs an SSH server, `tmux` or `claude` on the `PATH` of a non-interactive SSH command, and, for Claude
+Code, the session's folder already trusted. StarPulse offers only the account's key and refuses a host that the
+`known_hosts` of the user it runs as does not name.
