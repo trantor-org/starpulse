@@ -102,10 +102,13 @@ class SessionHarness(Protocol):
         """The id of a session to launch in `cwd`; `run` runs the harness's command where the harness mints it."""
         ...
 
-    def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str) -> list[str]:
+    def launch(
+        self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str, server: str
+    ) -> list[str]:
         """The command that starts `task`'s session under the id `session` that `new_session` answered, `agent` the
         harness's `(model, effort)`. It hands the session the one line `verb task`, through its inbox where the harness
-        has one."""
+        has one. `server` is StarPulse's address as the session's machine reaches it, for a harness that takes its hooks
+        and tool server on the command."""
         ...
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:

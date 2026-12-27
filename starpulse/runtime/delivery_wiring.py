@@ -268,6 +268,11 @@ def _no_session(task: str, **_: object) -> str:
     raise StartFailedError(f"this config starts no session (start_sessions = false), so {task} was not started")
 
 
+def _served(config: Config) -> str:
+    """StarPulse's address for a session on this machine: `STARPULSE_URL`, else the config's `port`."""
+    return os.environ.get("STARPULSE_URL") or f"http://127.0.0.1:{config.port}"
+
+
 def _scheduler_start(
     config: Config,
     harness: SessionHarness,
@@ -290,6 +295,7 @@ def _scheduler_start(
         log,
         rules,
         account_sessions(log, feed, harness.name),
+        _served(config),
     )
 
 
@@ -338,6 +344,7 @@ def _resumer(
         log=log,
         rules=rules,
         running=account_sessions(log, feed, harness.name),
+        server=_served(config),
     )
     if not config.start_sessions:
         start = _no_session

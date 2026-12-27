@@ -32,6 +32,9 @@ from starpulse.sessions.ports.terminal import Terminal
 
 logger = logging.getLogger(__name__)
 
+#: StarPulse's address where no account names one and the caller gives none: `serve`'s default.
+SERVED = "http://127.0.0.1:8766"
+
 # Names the id the board issued (`$0`) to the launched process and its telemetry, apart from the id its harness uses
 _ISSUE_ID = (
     'export STARPULSE_LAUNCH="$0" '
@@ -57,6 +60,7 @@ def scheduler_starter(
     log: EventLog | None = None,
     rules: Callable[[str, Callable[[], str]], str] | None = None,
     running: Callable[[], Mapping[str, str]] = dict,
+    server: str = SERVED,
 ) -> Callable[..., str]:
     """A start no operator asked for by hand: the service `url` names, else the built-in starter."""
     return starter(url, by="scheduler") or builtin_starter(
@@ -71,6 +75,7 @@ def scheduler_starter(
         log=log,
         rules=rules,
         running=running,
+        server=server,
     )
 
 
@@ -130,6 +135,7 @@ def builtin_starter(
     run: Callable[..., Any] = subprocess.run,
     which: Callable[[str], str | None] = shutil.which,
     running: Callable[[], Mapping[str, str]] = dict,
+    server: str = SERVED,
 ) -> Callable[..., str]:
     """Start a task's session in `terminal`, in the workspace a rule made for it else `cwd`, and answer the new session's
     id. The session's row in `log`'s store names its task from the start. A start this config can make is opened through
@@ -139,6 +145,7 @@ def builtin_starter(
     does not name, and its row names it. With none, `allow_full` takes a full one `held` does not name,
     else `StartFailedError`. An account with a `session_limit` takes no start while `running`, each task holding a
     session slot to its account, names it that many times, whatever `allow_full` says.
+    The session reaches StarPulse at its account's `starpulse_url`, else at `server`.
     A terminal that opens nothing by itself, a missing program the terminal or the adapter needs, a session the adapter
     cannot make, or a terminal that cannot start, raises
     `StartFailedError` naming the cause. It starts only the configured harness: another `harness` raises
@@ -204,7 +211,9 @@ def builtin_starter(
         env = account.env if account else {}
         opens_in = folder(task)
         session = adapter.new_session(partial(run, env={**os.environ, **env}) if env else run, opens_in)
-        launch = adapter.launch(task, verb, known.agents().get((model or "", effort)) if known else None, session)
+        agent = known.agents().get((model or "", effort)) if known else None
+        reached = (account.starpulse_url if account else "") or server
+        launch = adapter.launch(task, verb, agent, session, reached.rstrip("/"))
         if which(launch[0]) is None:
             raise StartFailedError(f"the built-in starter needs {launch[0]} on PATH")
         if env:

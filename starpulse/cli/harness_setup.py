@@ -10,18 +10,14 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from starpulse.sessions.hook_rules import TOOL_HEADERS, claude_code_tool_server
+
 #: The program each harness and terminal is found by on `PATH`, in the order `init` suggests them.
 HARNESSES = {"claude-code": "claude", "cursor": "cursor-agent"}
 TERMINALS = {"tmux": "tmux", "herdr": "hc"}
 
 _HOOK = {"type": "command", "command": "starpulse session-hook"}
 _SERVER = "http://127.0.0.1:8766"
-#: The tool server's request headers and the launch variables that fill them.
-_HEADERS = {
-    "X-Starpulse-Task": "STARPULSE_TASK",
-    "X-Starpulse-Worktree": "STARPULSE_WORKTREE",
-    "X-Starpulse-Session": "STARPULSE_LAUNCH",
-}
 _CLAUDE_CODE_TELEMETRY = {
     "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
     "OTEL_LOGS_EXPORTER": "otlp",
@@ -61,14 +57,13 @@ def additions(harness: str, receiver_port: int) -> dict[Path, dict[str, Any]]:
     """What `harness` needs in each of its settings files: StarPulse's hooks and tool server, and for Claude Code the
     telemetry export to `receiver_port`."""
     if harness == "cursor":
-        headers = {name: f"${{env:{variable}}}" for name, variable in _HEADERS.items()}
+        headers = {name: f"${{env:{variable}}}" for name, variable in TOOL_HEADERS.items()}
         hook = {"matcher": "MCP:board_take", "command": _HOOK["command"]}
         return {
             Path(".cursor") / "hooks.json": {"version": 1, "hooks": {"preToolUse": [hook]}},
             Path(".cursor") / "mcp.json": {"mcpServers": {"starpulse": {"url": f"{_SERVER}/mcp", "headers": headers}}},
         }
-    headers = {name: f"${{{variable}:-}}" for name, variable in _HEADERS.items()}
-    server = {"type": "http", "url": f"${{STARPULSE_URL:-{_SERVER}}}/mcp", "headers": headers}
+    server = claude_code_tool_server(f"${{STARPULSE_URL:-{_SERVER}}}/mcp")
     hooks = {
         "Stop": [{"hooks": [{**_HOOK, "timeout": 45}]}],
         "PreToolUse": [{"matcher": "mcp__starpulse__board_take", "hooks": [_HOOK]}],

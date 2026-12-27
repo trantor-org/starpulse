@@ -105,8 +105,8 @@ def take(args: argparse.Namespace, environ: Mapping[str, str]) -> Any:
 
 def hook(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
     """Name the calling session on a take about to run. Else report what the hook's input names, again until StarPulse
-    answers or `_RESEND_FOR_S` passed: a turn's end, or, for a session the built-in starter launched with its line as
-    `argv`, that it opened, once handed that line."""
+    answers or `_RESEND_FOR_S` passed: a turn's end, unless `STARPULSE_LAUNCH` names a launched session, or, for a
+    session the built-in starter launched with its line as `argv`, that it opened, once handed that line."""
     try:
         payload = json.loads(sys.stdin.read() or "{}")
     except ValueError:
@@ -122,7 +122,7 @@ def hook(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
         return 0
     session = str(payload["session_id"])
     match payload.get("hook_event_name"):
-        case "Stop":
+        case "Stop" if not environ.get("STARPULSE_LAUNCH"):  # a launch's own HTTP hook posts its turn ends
             event = hook_rules.turn_end(payload)
         case "SessionStart" if argv and payload.get("source") == "startup":
             event = "opened"

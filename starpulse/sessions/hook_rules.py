@@ -1,7 +1,24 @@
-"""What a harness's hook input says of its session, as `starpulse session-hook` and the hook route both read it."""
+"""What a harness's hook input says of its session, as `starpulse session-hook` and the hook route both read it, and
+the headers a session's hooks and tool calls name themselves with."""
 
 from collections.abc import Mapping
 from typing import Any
+
+#: The header naming the id a launch gave its session; empty in a session a person opened.
+SESSION_HEADER = "X-Starpulse-Session"
+#: The tool server's request headers and the launch variables that fill them.
+TOOL_HEADERS = {
+    "X-Starpulse-Task": "STARPULSE_TASK",
+    "X-Starpulse-Worktree": "STARPULSE_WORKTREE",
+    SESSION_HEADER: "STARPULSE_LAUNCH",
+}
+
+
+def claude_code_tool_server(url: str) -> dict[str, Any]:
+    """Claude Code's entry for the tool server at `url`, its headers filled from the launch variables."""
+    headers = {name: f"${{{variable}:-}}" for name, variable in TOOL_HEADERS.items()}
+    return {"type": "http", "url": url, "headers": headers}
+
 
 #: Each harness's event before a tool call, and the field of its input that names the session.
 BEFORE_TOOL = {"PreToolUse": ("session_id", "claude-code"), "preToolUse": ("conversation_id", "cursor")}

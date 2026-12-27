@@ -16,6 +16,7 @@ lazy import psutil
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.event_log import claude_sessions
 from starpulse.harness.adapters.outbound.claude import ClaudeHarness
+from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import claude_code_notify, claude_code_usage
 from starpulse.sessions.adapters.outbound.cgroup_freeze import CgroupFreezer
 from starpulse.sessions.adapters.outbound.claude_code_identity import ClaudeCodeIdentity
@@ -63,14 +64,33 @@ class ClaudeCodeSessions:
     def new_session(self, run: Callable[..., Any], cwd: Path) -> str:
         return str(uuid4())  # `claude --session-id` takes the id the caller mints
 
-    def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str) -> list[str]:
+    def launch(
+        self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str, server: str
+    ) -> list[str]:
         # The line comes through the inbox, from the session's own start hook: a prompt on the command reads as typed.
         *command, line = self._launch(task, verb, agent, session)
         say = shlex.join([sys.executable, "-I", "-m", "starpulse", "session-hook", line])
         hook = {"type": "command", "command": say, "timeout": 45}
-        # `startup` alone: a `/clear`, a compaction or a resume would hand it the line again
-        settings = {"hooks": {"SessionStart": [{"matcher": "startup", "hooks": [hook]}]}}
-        return [*command, "--settings", json.dumps(settings)]
+        launched = hook_rules.TOOL_HEADERS[hook_rules.SESSION_HEADER]
+        post = {
+            "type": "http",
+            "url": f"{server}/api/v1/sessions:hook?harness={self.name}",
+            "headers": {hook_rules.SESSION_HEADER: f"${launched}"},
+            "allowedEnvVars": [launched],
+            "timeout": 45,
+        }
+        settings = {
+            "hooks": {
+                # `startup` alone: a `/clear`, a compaction or a resume would hand it the line again
+                "SessionStart": [{"matcher": "startup", "hooks": [hook]}],
+                "UserPromptSubmit": [{"hooks": [post]}],
+                "Stop": [{"hooks": [post]}],
+                "PreToolUse": [{"matcher": "mcp__starpulse__board_take", "hooks": [post]}],
+            }
+        }
+        tools = {"mcpServers": {"starpulse": hook_rules.claude_code_tool_server(f"{server}/mcp")}}
+        # `--mcp-config` takes every argument up to the next option, so it goes before one
+        return [*command, "--mcp-config", json.dumps(tools), "--settings", json.dumps(settings)]
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
         return claude_sessions.session_activity_of(self.transcripts, self._sessions, assignee, now=now)

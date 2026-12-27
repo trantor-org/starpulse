@@ -32,7 +32,8 @@ In Progress task in Needs attention after more than five blocked settles in a ro
 `starpulse session-hook` is the hook StarPulse ships for Claude Code and Cursor. It reads the hook's input on stdin.
 At a `Stop` it reports `active` while a background task still runs, else `settled`, with `--blocked` when the input's
 `stop_hook_active` is true, again for 30 seconds while the server does not answer. It exits 0 whatever happens and names a report it could not make on stderr as
-`session <id> at <epoch> settle lost: <error>`. The `contexts` child logs each report it applies as
+`session <id> at <epoch> settle lost: <error>`. With `STARPULSE_LAUNCH` set it reports no `Stop`, since the
+built-in starter's Claude Code launch posts its own turn ends over HTTP. The `contexts` child logs each report it applies as
 `session report: session=<id> at=<epoch> event=<event>`, so a lost line with a receipt of the same session and time was
 taken after the hook gave up.
 
