@@ -586,6 +586,8 @@ def _distinct_listeners(config: Config) -> None:
     listeners["[bridge]"] = ("127.0.0.1", config.bridge.port)
     if config.bridge.mcp_listen_port:
         listeners["[bridge] mcp_listen_port"] = ("127.0.0.1", config.bridge.mcp_listen_port)
+    if config.bridge.remote_mcp_port:
+        listeners["[bridge] remote_mcp_port"] = ("127.0.0.1", config.bridge.remote_mcp_port)
     if config.github and config.bridge.github_listen_port:
         listeners["[bridge] github_listen_port"] = (config.github.host, config.bridge.github_listen_port)
     if config.contexts_metrics_address:
@@ -708,6 +710,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
             file.bridge.mcp_listen_port,
             file.bridge.github_listen_port,
             file.bridge.contexts_metrics_port,
+            file.bridge.remote_mcp_port,
         ),
         github_token_env=file.github_token_env,
         webhook_producer="grafana" if file.webhook_token_env and any(s.name == "grafana" for s in senders) else None,

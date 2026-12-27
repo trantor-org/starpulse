@@ -16,7 +16,7 @@ from _thread import interrupt_main
 from pathlib import Path
 
 from starpulse.event_log.location import database_url, sqlite_file, writer_socket_path
-from starpulse.runtime import github_listen, mcp_listen, serve_events, wiring
+from starpulse.runtime import github_listen, mcp_listen, remote_listen, serve_events, wiring
 from starpulse.runtime.config import Config, discover
 from starpulse.runtime.control import state_file
 from starpulse.runtime.hold import (
@@ -173,6 +173,16 @@ def main(argv: list[str] | None = None) -> None:
     if listen_port := config.bridge.mcp_listen_port:
         commands[mcp_listen.CHILD] = child = mcp_listen.command(listen_port)
         keeps[mcp_listen.CHILD] = mcp_listen.runs_on(child)
+    # replaced at each reload, so its tools are the new release's
+    if (remote_port := config.bridge.remote_mcp_port) and "api" in commands and listening:
+        if os.environ.get(remote_listen.TOKEN_ENV):
+            commands[remote_listen.CHILD] = remote_listen.command(
+                remote_port, listening.getsockname(), config.tls, config.task_search_url
+            )
+        else:
+            logging.getLogger(__name__).warning(
+                "serve: the remote MCP listener is not started: %s is unset", remote_listen.TOKEN_ENV
+            )
     if github and listen_on:
         commands[github_listen.CHILD] = child = github_listen.command(args.config)
         keeps[github_listen.CHILD] = github_listen.runs_on(child, listen_on, github, config.bridge.port)

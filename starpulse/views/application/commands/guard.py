@@ -298,12 +298,14 @@ class Who(NamedTuple):
 def who_of(request: _Writer) -> Who:
     """Who `request` names as its writer.
 
-    A write that names no actor is an agent's when it names a session and anonymous when it names none: never the
+    A write that names no actor is an agent's when it names a session or the cloud harness, else anonymous: never the
     operator, whom only the page names.
     """
     session = (request.session or "").strip()
-    who = Who((request.actor or (AGENT if session else ANONYMOUS)).strip(), session, (request.harness or "").strip())
-    name_writer(who.writer if request.actor or session else "")
+    harness = (request.harness or "").strip()
+    agent = writer_name(session, harness)  # "" but for a session, or the cloud harness, which has none
+    who = Who((request.actor or (AGENT if agent else ANONYMOUS)).strip(), session, harness)
+    name_writer(who.writer if request.actor or agent else "")
     return who
 
 

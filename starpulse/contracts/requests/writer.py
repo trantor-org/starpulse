@@ -3,18 +3,23 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Final
 
-__all__ = ["HEADER", "name_writer", "writer", "writer_name", "writing_as"]
+__all__ = ["CLOUD", "HEADER", "name_writer", "writer", "writer_name", "writing_as"]
 
 #: The request header a client names itself in: `operator`, or `<harness>:<session>`.
 HEADER = "X-StarPulse-Writer"
+#: The harness of a Claude cloud session, which names no session, so it alone is its writer.
+CLOUD: Final = "claude-cloud"
 _REQUEST: ContextVar[str] = ContextVar("request_writer", default="")
 _WRITER: ContextVar[str] = ContextVar("writer", default="")
 
 
 def writer_name(session: str, harness: str) -> str:
-    """`<harness>:<session>`, the session alone when no harness is named, and "" with no session."""
-    return f"{harness}:{session}" if session and harness else session
+    """`<harness>:<session>`, the session alone when no harness is named, and "" with no session, but for `CLOUD`."""
+    if not session:
+        return CLOUD if harness == CLOUD else ""
+    return f"{harness}:{session}" if harness else session
 
 
 @contextmanager

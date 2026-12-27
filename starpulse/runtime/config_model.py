@@ -456,6 +456,17 @@ class BridgeFile(_Table):
             "Unset starts none."
         ),
     )
+    remote_mcp_port: int | None = Field(
+        default=None,
+        ge=1,
+        le=65535,
+        description=(
+            "The loopback port of the `remote-mcp` child `serve` then supervises, the MCP endpoint cloud sessions reach: "
+            "every request carries the bearer token of `STARPULSE_REMOTE_MCP_TOKEN`, it serves the direction tools "
+            "alone and its writes name the `claude-cloud` harness. With the variable unset it is not started. Unset "
+            "starts none."
+        ),
+    )
     contexts_metrics_port: int | None = Field(
         default=None,
         ge=1,
