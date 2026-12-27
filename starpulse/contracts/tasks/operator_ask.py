@@ -11,6 +11,7 @@ __all__ = [
     "Approval",
     "ASK",
     "AUTOMATED_NOTICE",
+    "chat_line",
     "OperatorAnswer",
     "OperatorAsk",
     "Lift",
@@ -124,6 +125,17 @@ def render(ask: OperatorAsk) -> str:
     only: no code reads the fields back out of it."""
     lead = f"{ask['happened'].rstrip('. ')}. Blocker: {ask['blocker'].rstrip('. ')}."
     return f"{lead} Options: {'; '.join(ask['options'])}. {ask['question']}"
+
+
+def chat_line(task: str, ask: OperatorAsk) -> str:
+    """The line that has `task`'s session write the board's `ask` in its chat."""
+    options = "\n".join(f"{number}. {option}" for number, option in enumerate(ask["options"], 1))
+    return (
+        f"{AUTOMATED_NOTICE} The board moved {task} to Needs attention with a question for the operator. Write it in "
+        "the chat as your own message, then end your turn and wait.\n\n"
+        f"What happened: {ask['happened']}\nBlocker: {ask['blocker']}\nOptions:\n{options}\n"
+        f"Question: {ask['question']}"
+    )
 
 
 def pause_reason(ask: OperatorAsk | None) -> str:

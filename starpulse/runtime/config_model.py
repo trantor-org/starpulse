@@ -63,6 +63,32 @@ def memory_limit(context: str, table: MemoryFile) -> tuple[int, int]:
     return (soft if table.soft_mb is None else table.soft_mb, hard if table.hard_mb is None else table.hard_mb)
 
 
+#: The one-value keys of the tables another module parses, by the JSON Schema type each takes: what a variable can set
+#: in them. A key that holds a list or a table is not one.
+PARSED_VALUES: dict[tuple[str, ...], dict[str, str]] = {
+    ("board",): {
+        **dict.fromkeys(("path", "machine", "alert_rules", "timezone", "transcripts"), "string"),
+        **dict.fromkeys(("complete_done", "cohort_milestone"), "boolean"),
+        **dict.fromkeys(("complete_keep_labels", "phase_machine", "delivery_phase"), "string"),
+    },
+    ("board", "actor"): dict.fromkeys(("repo", "merge_label", "owner_source"), "string"),
+    ("scheduler",): dict.fromkeys(("lane", "review_lane"), "string"),
+    ("scheduler", "limits"): dict.fromkeys(("cpu", "memory", "sessions", "review"), "number"),
+    ("analytics",): dict.fromkeys(
+        (
+            "completion_skill",
+            "completion_call",
+            "command_runner",
+            "eval_attribute",
+            "default_repo",
+            "counted_once_since",
+        ),
+        "string",
+    ),
+    ("analytics", "labeller"): {**dict.fromkeys(("url", "model", "instructions"), "string"), "timeout": "number"},
+}
+
+
 class _Table(BaseModel):
     """A config table: a key it does not declare is refused, and a value of the wrong type is not coerced to it."""
 

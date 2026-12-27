@@ -309,8 +309,10 @@ def _row_meets(row: dict[str, Any], term: Term) -> bool:
 
 
 @answers("v1_task_spend")
-def task_spend(request: Request) -> TaskSpendV1:
-    return TaskSpendV1.model_validate({"items": held_spend(request)})
+def task_spend(request: Request) -> Encoded:
+    body = held_spend(request)
+    TaskSpendV1.model_validate_json(body)  # the database built it: it is checked, and sent as built
+    return Encoded(body, None)
 
 
 @answers("v1_spend")

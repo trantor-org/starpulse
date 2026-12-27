@@ -43,9 +43,7 @@ def register(
         settings = read_settings(config)
     except (OSError, ValueError) as exc:
         raise ValueError(f"config: {exc}") from exc
-    registry_of(config, settings.sessions_dir if config else None).put(
-        token(session), Registration(session, *given, str(Path.cwd()))
-    )
+    registry_of(config, settings.sessions_dir).put(token(session), Registration(session, *given, str(Path.cwd())))
     _wake_delivery(settings)
     return True
 

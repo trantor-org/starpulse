@@ -1,6 +1,7 @@
 """StarPulse's one config file: its board, its history database, and which runs adapters run.
 
 The history store is a `sqlite:///` file, the only database StarPulse supports.
+Each setting that holds one value is also read from its variable (`config_env`), which wins over the file.
 With no file the view runs as an individual-contributor view of its own
 Markdown board in `./.starpulse/board`, keeping its history in a SQLite file, with no runs adapter.
 
@@ -44,6 +45,7 @@ from starpulse.intake.declaration.catalog import parse_claude_code
 from starpulse.intake.declaration.rows import enabled as enabled_adapters
 from starpulse.pulls.model.pins import Repo
 from starpulse.runs.model.config import Producer, RunsInstance
+from starpulse.runtime.config_env import overlay
 from starpulse.runtime.config_file import discover
 from starpulse.runtime.config_model import (
     WORKER_MEMORY_MB,
@@ -388,18 +390,18 @@ def _release(file: ConfigFile) -> Release | None:
     return Release(file.release.settle, file.release.repo)
 
 
-def _beside(path: Path | None, name: str | None) -> Path | None:
-    """The file `name` names, from beside the config file; None when it names none."""
-    return path.resolve().parent / name if path and name else None
+def _folder(path: Path | None) -> Path:
+    """Where the config's relative paths are read from: beside the file, or with none the working directory."""
+    return path.resolve().parent if path else Path.cwd()
 
 
 def _tls(file: ConfigFile, path: Path | None) -> tuple[Path, Path] | None:
-    """The certificate and key `tls_cert` and `tls_key` name, from beside the config file; the model holds them to both or
+    """The certificate and key `tls_cert` and `tls_key` name, from the config's folder; the model holds them to both or
     neither. Whether they exist is `serve`'s to check: a client reads the same config and never opens them, and a release
     can name them before the host issues them."""
-    if path is None or file.tls_cert is None or file.tls_key is None:
+    if file.tls_cert is None or file.tls_key is None:
         return None
-    return path.resolve().parent / file.tls_cert, path.resolve().parent / file.tls_key
+    return _folder(path) / file.tls_cert, _folder(path) / file.tls_key
 
 
 def _refuse_left_behind(file: ConfigFile, path: Path | None) -> None:
@@ -451,15 +453,16 @@ def _refusal(exc: ValidationError) -> ConfigError:
 
 def _alert_rules(file: ConfigFile, path: Path | None) -> Path | None:
     """`[board] alert_rules`, refused when it names no file: else a moved file would fail every alert park."""
-    found = _beside(path, file.board.get("alert_rules"))
+    name = file.board.get("alert_rules")
+    found = _folder(path) / name if name else None
     if found and not found.is_file():
         raise ConfigError(f"board: alert_rules {found} does not exist")
     return found
 
 
 def _harnesses(file: ConfigFile, path: Path | None) -> Harnesses | None:
-    if path and file.harnesses_file:
-        if not (found := path.resolve().parent / file.harnesses_file).is_file():
+    if file.harnesses_file:
+        if not (found := _folder(path) / file.harnesses_file).is_file():
             raise ConfigError(f"harnesses_file {found} does not exist")
         return load_harnesses(found)
     return None
@@ -585,7 +588,7 @@ def _distinct_listeners(config: Config) -> None:
 
 def _accounts(file: ConfigFile, path: Path | None) -> tuple[Account, ...]:
     """The `[[accounts]]`, a relative path of theirs taken from beside the config file."""
-    base = path.resolve().parent if path else Path.cwd()
+    base = _folder(path)
 
     def beside(name: str) -> str:
         return str(base / Path(name).expanduser()) if name else ""
@@ -629,7 +632,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         if key.startswith("event_log_"):
             raise ConfigError(f"{key} removed: no events table is kept to prune or archive", [key])
     try:
-        file = ConfigFile.model_validate(_without_deprecated(raw))
+        file = ConfigFile.model_validate(overlay(_without_deprecated(raw), os.environ))
     except ValidationError as exc:
         raise _refusal(exc) from exc
     if file.harness not in ADAPTERS:

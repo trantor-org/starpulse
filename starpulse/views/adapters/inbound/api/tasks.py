@@ -25,7 +25,7 @@ from starpulse.views.application.commands.machines import known_machines
 from starpulse.views.application.commands.policies import accepted_machines
 from starpulse.views.application.commands.tasks import Onto, task_record
 from starpulse.views.application.queries.machine_rows import trail_rows
-from starpulse.views.application.queries.responses import cited_pulls, spend_response
+from starpulse.views.application.queries.responses import cited_pulls, spend_response, task_spend_body
 from starpulse.views.application.queries.task_detail import move_rows
 from starpulse.views.model.machine_shape import Documents
 
@@ -94,13 +94,16 @@ def moves(request: Request) -> TaskMoves:
         return TaskMoves.model_validate({"items": move_rows(api.feed.moves_of(key))})
 
 
-def held_spend(request: Request) -> list[dict[str, Any]]:
-    """The spend by phase of the task the request's path names; 404 for none, 501 with no harness telemetry."""
+def held_spend(request: Request) -> bytes:
+    """The spend reply's body for the task the request's path names; 404 for none, 501 with no harness telemetry."""
     with seams(request).feed.pinned_rows():  # the task's row is read once
         api, key = _held(request)
-        if (phases := _spend(api, key)) is None:
-            raise Unimplemented(error="this server collects no harness telemetry").refused()
-        return phases
+        body, status = task_spend_body(api.services.telemetry, key, api.clock(), api.feed.cell_fields(key))
+    if status == 501:  # this server receives no harness telemetry
+        raise Unimplemented(error="this server collects no harness telemetry").refused()
+    if status != 200:
+        raise relayed(status, from_json(body)["error"])  # the body's own code is the causeless one
+    return body
 
 
 def beside_task(api: Api, key: str, milestone: Mapping[str, Any] | None, documentation: list[str]) -> dict[str, Any]:
@@ -124,15 +127,6 @@ def _docs(api: Api, entries: list[str]) -> list[TaskRecordDoc]:
     if not (ids := list(dict.fromkeys(found.group() for found in named if found))):
         return []
     return [TaskRecordDoc(key=doc["id"], title=doc["title"], type=doc["type"]) for doc in api.board.doc_titles(ids)]
-
-
-def _spend(api: Api, task: str) -> list[dict[str, Any]] | None:
-    body, status = spend_response(api.services.telemetry, task, api.clock(), {task: api.feed.cell_fields(task)})
-    if status == 501:  # this server receives no harness telemetry
-        return None
-    if status != 200:
-        raise relayed(status, from_json(body)["error"])  # the body's own code is the causeless one
-    return from_json(body)["spend"]
 
 
 def accepted_of(services: Services) -> Callable[[], Documents]:

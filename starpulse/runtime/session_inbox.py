@@ -19,7 +19,7 @@ def routed(session: str, config: Path | None = None) -> bool:
     try:
         found = discover(config)
         settings = load(found, adapters=False)
-        registry = inbox.registry_of(found, settings.bridge.sessions_dir if found else None)
+        registry = inbox.registry_of(found, settings.bridge.sessions_dir)
         local = settings.session_harness().local_id(session)
     except ConfigError, OSError, ValueError:
         return False
@@ -35,7 +35,7 @@ def post_line(session: str, text: str, records: Path, config: Path | None = None
         settings = bridge_settings(found)
     except OSError, ValueError:
         return False
-    registry = inbox.registry_of(found, settings.sessions_dir if found else None)
+    registry = inbox.registry_of(found, settings.sessions_dir)
     return inbox.post_line(session, text, records, registry, settings)
 
 

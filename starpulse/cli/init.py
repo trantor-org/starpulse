@@ -26,13 +26,13 @@ from typing import Any, get_args
 import starpulse.event_log.migrate as migrations
 from starpulse.cli import harness_setup
 from starpulse.event_log.event_log import store_engine
-from starpulse.event_log.location import DEFAULT_FILE, PROJECT_DIRECTORY, database_url
+from starpulse.event_log.location import DEFAULT_FILE, PROJECT_DIRECTORY, database_url, sqlite_file
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.github.model.settings import GitHub
 from starpulse.harness.model.claude_code_config import OTLP_PORT
 from starpulse.intake.declaration.catalog import CATALOG
 from starpulse.intake.declaration.configured import Adapters
-from starpulse.runtime.config_file import SETTINGS, settings_file
+from starpulse.runtime.config_file import SETTINGS, from_environment, settings_file
 from starpulse.sessions.workspace import WorkspaceKind
 
 CONFIG = """\
@@ -120,7 +120,7 @@ def _adapter_settings(args: argparse.Namespace) -> dict[str, dict[str, Any]]:
 
 def _write_store(directory: Path, policy: str, adapters: dict[str, dict[str, Any]]) -> None:
     """The store with `policy`, the `adapters` chosen and the `agent` adapter the harness posts through."""
-    migrations.migrate(engine := store_engine(database_url(None, directory)))
+    migrations.migrate(engine := store_engine(database_url(from_environment("database_url"), directory)))
     # The policy binds no transition hook, so it names no state to resolve. The API's checks live in `views`, above
     # this tier; a test holds that the API takes the file and stores what this does.
     PolicyRegistry(engine).put(json.loads(policy), [])
@@ -169,6 +169,12 @@ def main(argv: list[str]) -> int:
     terminal = harness_setup.found(harness_setup.TERMINALS) or "plain"
     files = {args.dir / name: text for name, text in _files(harness, terminal, args.workspace).items()}
     store = args.dir / PROJECT_DIRECTORY / DEFAULT_FILE
+    if named := from_environment("database_url"):
+        try:
+            store = sqlite_file(named)
+        except ValueError as exc:
+            print(f"starpulse init: {exc}; nothing written", file=sys.stderr)
+            return 1
     # a store left at the root is another install's: a new one beside it would start an empty board
     existing = [str(path) for path in [*files, store, args.dir / DEFAULT_FILE] if path.exists()]
     if existing:

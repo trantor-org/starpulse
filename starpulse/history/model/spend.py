@@ -24,6 +24,9 @@ A phase's `background_models` are the `models` every step of which was a backgro
 subagent: the harness's own prompt suggestion or session title), still counted in its steps, tokens and `wte`.
 
 A row's `profile` is the `<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded.
+
+`views/adapters/outbound/spend_reply.py` states `phases` and `task_spend` again in SQL for one task's spend read, so a
+change to a rule is made in both.
 """
 
 from collections import defaultdict
@@ -41,8 +44,11 @@ __all__ = [
     "CLASSES",
     "FLAG_RATIO",
     "OPENED",
+    "OWN_PHASES",
     "PEER_HOURS",
     "PHASES",
+    "READY",
+    "REVIEWED",
     "WHOLE",
     "Norms",
     "Peers",
@@ -53,6 +59,7 @@ __all__ = [
     "task_spend",
     "time_in_phases",
     "weight",
+    "why_no_norm",
     "wte",
 ]
 
@@ -69,7 +76,7 @@ FLAG_RATIO = 3
 #: The phases a task passes through, in order.
 PHASES = ("setup", "discovery", *TIMED_PHASES)
 #: The build states WORKTREE_READY enters; history recorded before `discovery` holds `worktree_ready`.
-_READY = ("discovery", "worktree_ready")
+READY = ("discovery", "worktree_ready")
 #: The token classes a spend counts, each weighted in `wte`.
 CLASSES = ("input", "output", "cache_read", "cache_write")
 #: What a pair counts apart, as `opening_<name>`, for the opening steps among its own.
@@ -88,10 +95,10 @@ _STORED_NAME = {"cache_read": "cacheRead", "cache_write": "cacheWrite"}
 #: Each of `_COUNTED` with the name a Stay's pair holds it under, looked up once: a read totals every pair of a task.
 _READ = tuple((name, _STORED_NAME.get(name, name)) for name in _COUNTED)
 #: The phase machine's states that are a phase of their own.
-_OWN_PHASES = TIMED_PHASES[1:]
+OWN_PHASES = TIMED_PHASES[1:]
 #: The phases that put a task's norm in the phase medians: a task that ran neither takes its cell's whole-task median.
 #: Each also names the machine whose states `time_in_phases` times as its steps.
-_REVIEWED = ("qa", "deliver")
+REVIEWED = ("qa", "deliver")
 #: The norm cells' phase key for a task's whole spend.
 WHOLE = "whole"
 #: A task's first noted record comes within this of its first stay in the working lane. A later one follows records the
@@ -212,18 +219,18 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
     past = [stay for stay in known if stay["machine"] == "board"]
     built = [stay for stay in known if stay["machine"] == "build"]
     own = {
-        name: [s for s in known if machine and s["machine"] == machine and s["state"] == name] for name in _OWN_PHASES
+        name: [s for s in known if machine and s["machine"] == machine and s["state"] == name] for name in OWN_PHASES
     }
     rest = _totals(board)
-    ready = list(dropwhile(lambda s: s["state"] not in _READY, built))  # the build's Stays from WORKTREE_READY on
+    ready = list(dropwhile(lambda s: s["state"] not in READY, built))  # the build's Stays from WORKTREE_READY on
     after, early, setup = ready or past, [], {}
     discovering = [stay for stay in built if stay["state"] == "discovery"]
     discovery = _totals(discovering)
     if ready:  # a phase's Stay from before WORKTREE_READY is that phase's, not setup's too
         phase_stays = [s for s in known if s["machine"] == machine]
         before = [s for s in phase_stays if s["enteredAt"] < ready[0]["enteredAt"]]
-        early = [s for s in before if s["state"] in _OWN_PHASES]
-        if before and before[-1]["state"] in _OWN_PHASES:
+        early = [s for s in before if s["state"] in OWN_PHASES]
+        if before and before[-1]["state"] in OWN_PHASES:
             # Held past WORKTREE_READY, it holds the steps from then on itself: only the later Stays' are left to take.
             after = phase_stays[len(before) :]
             _subtract(discovery, _reaching(ready, discovering, after))
@@ -324,7 +331,7 @@ def time_in_phases(
     marks = [
         stay
         for stay in held
-        if stay["machine"] == machine and stay["state"] in ("build", *_OWN_PHASES) and stay["enteredAt"] > since
+        if stay["machine"] == machine and stay["state"] in ("build", *OWN_PHASES) and stay["enteredAt"] > since
     ]
     spans: list[tuple[str, float, float]] = []  # each (phase, start, end) the task spent in the lane
     reviewed = []
@@ -365,7 +372,7 @@ def _step_seconds(
     built = next((mark["enteredAt"] for mark in marks if mark["state"] != "build"), since)
     found: dict[tuple[str, str], float] = defaultdict(float)
     for name, start, end in spans:
-        if name not in _REVIEWED:
+        if name not in REVIEWED:
             continue
         floor = since if name == "qa" else built
         for stay in held:
@@ -411,6 +418,11 @@ def norms(peers: Peers) -> Norms:
     return {key: median(values) for key, values in found.items() if len(values) >= MIN_N}
 
 
+def why_no_norm(cell: tuple[str, int] | None) -> str:
+    """Why a phase of a task in `cell` has no norm."""
+    return "no kind or size" if cell is None else f"under {MIN_N} peers in kind × size"
+
+
 def task_spend(
     rows: dict[tuple[str, str], dict[str, Any]],
     tasks: Mapping[str, Mapping[str, Any]],
@@ -435,14 +447,11 @@ def task_spend(
                 return value, used
         return None, None
 
-    def why_none(task: str) -> str:
-        return "no kind or size" if cells[task] is None else f"under {MIN_N} peers in kind × size"
-
     norm = {(task, phase): in_cell(cells[task], phase, row["profile"]) for (task, phase), row in rows.items()}
     phase_norms: dict[str, list[float | None]] = defaultdict(list)
     for (task, _), (value, _) in norm.items():
         phase_norms[task].append(value)
-    reached = {task for task, phase in rows if phase in _REVIEWED}
+    reached = {task for task, phase in rows if phase in REVIEWED}
 
     def norm_of_task(task: str, norms: list[float | None]) -> float | None:
         if task not in reached:
@@ -462,7 +471,7 @@ def task_spend(
             "above_norm": task_norm[task] is not None and total[task] > FLAG_RATIO * task_norm[task],
             "phase_norm_wte": norm[(task, phase)][0],
             "norm_profile": norm[(task, phase)][1],
-            "no_norm_reason": None if norm[(task, phase)][0] is not None else why_none(task),
+            "no_norm_reason": None if norm[(task, phase)][0] is not None else why_no_norm(cells[task]),
             "phase_above_norm": norm[(task, phase)][0] is not None and row["wte"] > FLAG_RATIO * norm[(task, phase)][0],
         }
         for (task, phase), row in sorted(rows.items(), key=lambda kv: (kv[0][0], PHASES.index(kv[0][1])))

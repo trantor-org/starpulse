@@ -28,7 +28,7 @@ from starpulse.history.adapters.outbound.session_ledger import SPENT, Counting
 from starpulse.history.model import cells, spend
 from starpulse.history.model.spend import Weight
 from starpulse.history.model.steps import session_increase
-from starpulse.views.adapters.outbound import skill_cost, spend_norms
+from starpulse.views.adapters.outbound import skill_cost, spend_norms, spend_reply
 from starpulse.views.ports.signal_folds import Spend
 
 __all__ = ["SignalFolds", "SpendNorm", "counting"]
@@ -195,6 +195,15 @@ class SignalFolds:
                 ),
             )
         return weights
+
+    def spend_reply(self, task: str, since: float, named: Mapping[str, Any]) -> str:
+        """`task`'s spend as `GET /api/v1/tasks/{id}/spend` answers it, assembled by one statement (`spend_reply`);
+        `named` is its kind, size and labels."""
+        cell = cells.cell_of({task: named}, task)
+        cutoff = self._counted_once_since
+        return spend_reply.reply(
+            self._engine, task, phase_machine=self._phase_machine, cutoff=cutoff, cell=cell, since=since
+        )
 
     def tasks_spend(
         self,

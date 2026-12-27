@@ -26,7 +26,7 @@ import psutil
 
 from starpulse.event_log.location import database_url, sqlite_file
 from starpulse.event_log.watch import DirectoryWatch, open_directory_watch
-from starpulse.runtime.config_file import SETTINGS, discover
+from starpulse.runtime.config_file import SETTINGS, discover, from_environment
 lazy from starpulse.runtime.closure import ReloadError
 
 logger = logging.getLogger(__name__)
@@ -181,7 +181,9 @@ def _state_of(config: Path | None) -> Path:
     # read alone: loading the whole config imports pydantic and SQLAlchemy, a second of a deploy's reload, and the
     # replacement children load and check it whole anyway
     config = discover(config)
-    configured = tomllib.loads(config.read_text()).get("database_url") if config else None
+    configured = from_environment("database_url") or (
+        tomllib.loads(config.read_text()).get("database_url") if config else None
+    )
     if configured is not None and not isinstance(configured, str):
         raise ValueError(f"database_url {configured!r} is not a string")
     return state_file(database_url(configured, config.parent if config else Path.cwd()))

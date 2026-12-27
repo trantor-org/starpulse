@@ -38,7 +38,7 @@ lazy from starpulse.machine_engine.adapters import mermaid_import
 lazy from starpulse.machine_engine.adapters.machine_files import load_machine, read_document
 lazy from starpulse.machine_engine.model.compiled import MachineDefinitionError
 lazy from starpulse.runtime.config import Config, ConfigError, discover, load
-lazy from starpulse.runtime.config_file import SettingsMovedError
+lazy from starpulse.runtime.config_file import SettingsMovedError, from_environment
 lazy from starpulse.sessions.adapters.outbound.transcript_records import records_by_task, session_records
 
 __all__ = [
@@ -229,10 +229,12 @@ def machine_lanes(config: Path | None = None) -> dict[str, Any]:
     """The Board machine's lane names in machine order beside each retired name history still holds, from its file."""
     try:
         path = discover(config)
-        machine = tomllib.loads(path.read_text()).get("board", {}).get("machine") if path else None
+        machine = from_environment("board", "machine") or (
+            tomllib.loads(path.read_text()).get("board", {}).get("machine") if path else None
+        )
         if machine is None:
             raise agent_wire.CliError("usage", "the config declares no board.machine: there are no lanes to print")
-        compiled = load_machine(path.resolve().parent / str(machine))
+        compiled = load_machine((path.resolve().parent if path else Path.cwd()) / str(machine))
     except (tomllib.TOMLDecodeError, MachineDefinitionError, SettingsMovedError, OSError) as exc:
         raise agent_wire.CliError("refused", str(exc)) from exc
     lanes = {state.id: compiled.labels[state.id] for state in compiled.machine.states if not state.initial}

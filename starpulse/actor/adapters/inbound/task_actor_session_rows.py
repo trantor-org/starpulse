@@ -74,6 +74,8 @@ class SessionRowsMixin:
                 changes["turn_open"] = None
             elif works:
                 changes["turn_open"] = True
+            if event in _TURN_OVER and not blocked:
+                changes["question_turn"] = None
             if event == _SETTLED:
                 changes["reopened"] = None  # a turn ran in it: its next end is a loss of its own
             if event in _PROMPTED:
@@ -100,7 +102,7 @@ class SessionRowsMixin:
                 if kept.get("answer_due"):  # asked again after the bound: the transcript may not show its prompt yet
                     self._retry_later(name, partial(self._submit_answer, name))
             self._memory.keep(name, **changes)
-            if works:
+            if works and not kept.get("question_turn"):  # the turn on the board's own question is no work on it
                 self._lift_start_ask(name)
         if event == derivation.SESSION_ENDED:
             holder = self._holder(name) if session else ""
@@ -194,6 +196,7 @@ class SessionRowsMixin:
             self._pin(
                 name, session, "pin", again=lambda: self._adopt_started(name, session)
             )  # a held-up write is retried
+            self._queue(name, partial(self._tell_question, name))  # its own write derives nothing
 
     def harness_event(
         self: TaskActor,

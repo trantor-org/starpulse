@@ -10,6 +10,9 @@ from starpulse.views.model.encoding import encode
 
 logger = logging.getLogger(__name__)
 
+_NO_TELEMETRY = "this instance receives no harness telemetry, so it cannot report spend"
+_UNREADABLE = "the telemetry log cannot be read"
+
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.pulls.adapters.outbound.pulls import StoredPulls
     from starpulse.views.ports.signal_folds import SignalFoldReader
@@ -40,12 +43,12 @@ def spend_reports(
     against its cell's stored medians, where its newest task finished in the last `PEER_HOURS`; else none and why, with
     no telemetry or a database that cannot be read. `named` is the kind, size and labels of `tasks`, when already read."""
     if telemetry is None:
-        return {}, "this instance receives no harness telemetry, so it cannot report spend"
+        return {}, _NO_TELEMETRY
     try:
         read = telemetry.tasks_spend(tasks, now - PEER_HOURS * 3600, named=named)
     except Exception as exc:  # the event log's database is unreachable
         logger.warning("spend: stays unreadable: %s", exc)
-        return {}, "the telemetry log cannot be read"
+        return {}, _UNREADABLE
     return {task: task_spend(rows, labels, norms) for task, (rows, norms, labels) in read.items()}, None
 
 
@@ -58,3 +61,17 @@ def spend_response(
     if refused:
         return encode("error", {"error": refused}), 501 if telemetry is None else 503
     return encode("spend", {"now": now, "window_s": PEER_HOURS * 3600, "spend": reports[task]}), 200
+
+
+def task_spend_body(
+    telemetry: SignalFoldReader | None, task: str, now: float, named: Mapping[str, Any]
+) -> tuple[bytes, int]:
+    """The body and status of `GET /api/v1/tasks/{id}/spend` for `task`, whose kind, size and labels are `named`: the
+    database assembles the body. Refused as `spend_response` refuses."""
+    if telemetry is None:
+        return encode("error", {"error": _NO_TELEMETRY}), 501
+    try:
+        return telemetry.spend_reply(task, now - PEER_HOURS * 3600, named).encode(), 200
+    except Exception as exc:  # the event log's database is unreachable
+        logger.warning("spend: task %s unreadable: %s", task, exc)
+        return encode("error", {"error": _UNREADABLE}), 503

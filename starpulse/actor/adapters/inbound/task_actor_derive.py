@@ -228,6 +228,7 @@ class DeriveMixin:
             finally:
                 self._timed_derive(agent["state"], this.hooked, self._clock() - started)
             self._feed.repin()
+            self._tell_question(name)  # the pass's own move may have raised it
             kept = self._memory.of(name)
             if this.unsettled or "pin_held" in kept or "move_refused" in kept:
                 self._derived.pop(name, None)  # its hold, failure or refusal can end with no fact of the task changing
