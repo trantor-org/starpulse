@@ -3,6 +3,7 @@
 Pure text and data, no I/O and no board state: `native` composes it with the History and the guard.
 """
 
+import contextlib
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
@@ -29,7 +30,6 @@ from starpulse.contracts.documents.doc_links import upcast
 from starpulse.contracts.tasks import routing
 from starpulse.contracts.tasks.classification import ALLOWED, SHAPE, settled
 from starpulse.contracts.tasks.tiers import OVERRIDE, derived_tier
-from starpulse.event_log.stamps import Stamp
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 #: The stamps' format, read as UTC.
@@ -595,15 +595,33 @@ def _unasked(reason: str) -> Mapping[str, Any]:
     return unasked(reason)
 
 
+def _minute(at: datetime) -> datetime | None:
+    """The local minute a comment made `at` is dated by; none for the epoch, which holds no time."""
+    return at.astimezone().replace(second=0, microsecond=0) if at.timestamp() else None
+
+
 def _stamp_of(at: datetime) -> str:
-    """The local minute a comment made `at` is stamped with; empty for the epoch, which holds no time."""
-    if not at.timestamp():
-        return ""
-    local = at.astimezone()
-    # sliced from the ISO form, which costs half of `strftime` on each comment of every Detail read
-    stamp = Stamp(local.isoformat(" ", "minutes")[:16])
-    stamp.at = local.replace(second=0, microsecond=0)
-    return stamp
+    """The text a comment made `at` is stamped with; empty for none."""
+    # sliced from the ISO form, which costs half of `strftime` on each comment
+    return made.isoformat(" ", "minutes")[:16] if (made := _minute(at)) else ""
+
+
+def listed_comment(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """A `stored` comment as a list serves it, dated by the `created` stamp it kept, else by the minute it was made; the
+    epoch where neither holds a time. Built from the stored row: going through `comment_record` costs twice as much."""
+    at = None
+    if created := stored["created"]:
+        with contextlib.suppress(ValueError):
+            at = datetime.fromisoformat(created).astimezone()  # a kept stamp is in this server's local time
+    else:
+        at = _minute(stored["at"])
+    return {
+        "n": stored["n"],
+        "at": at or datetime.fromtimestamp(0, UTC),
+        "actor": stored["actor"] or "",
+        "text": stored["text"],
+        "parkNote": bool(stored["park_note"]),
+    }
 
 
 def comment_record(stored: Mapping[str, Any]) -> dict[str, Any]:
@@ -616,10 +634,8 @@ def comment_record(stored: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str, Any]:
-    """The record `_record_of` draws from a task's file, drawn from its History's replayed `row`: a status is spelled as the
-    board spells it, and a comment as the Backlog this workspace runs stamps it."""
-    comments = [comment_record(item) for item in row["comments"]]
+def _owned_from(row: Mapping[str, Any]) -> dict[str, Any]:
+    """The fields of a record that the Task owns but its comments, from a `row` that need hold no other."""
     items = {
         kind: [
             {key: item[key] for key in ("n", "text", "checked")} | proof_of(item) | evidence_of(item)
@@ -629,38 +645,50 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         for kind in ("ac", "dod")
     }
     return {
+        **{name: row.get(name) for name in ("kind", "model", "effort")},
+        "impact": row["impact"] or "",
+        "urgency": row["urgency"] or "",
+        "causedBy": row["caused_by"] or "",
+        "adrNeeded": row["adr_needed"],
+        "duplicateSearch": row["duplicate_search"],
+        "duplicateResolution": row["duplicate_resolution"],
+        "dependencyNeeds": list(row["dependency_needs"]),
+        "actorMemory": dict(row["actor_memory"]),
+        "seed": row.get("seed"),
+        "references": list(row["references"]),
+        "documentation": upcast(row["documentation"]),
+        "modifiedFiles": list(row["modified_files"]),
+        "description": row["description"],
+        "plan": row["plan"],
+        "notes": row["notes"],
+        "finalSummary": row["final_summary"],
+        "uuid": row["uuid"],
+        "acceptanceCriteria": items["ac"],
+        "definitionOfDone": items["dod"],
+    }
+
+
+def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str, Any]:
+    """The record `_record_of` draws from a task's file, drawn from its History's replayed `row`: a status is spelled as the
+    board spells it, and a comment as the Backlog this workspace runs stamps it."""
+    comments = [comment_record(item) for item in row["comments"]]
+    return {
         "id": row["id"],
         "title": row["title"],
         "type": row["type"],
         "status": spelled.get(row["state_key"] or "", row["state"]),
         "priority": row["priority"] or "",
-        "impact": row["impact"] or "",
-        "urgency": row["urgency"] or "",
         "tier": derived_tier(row["tier"], row["type"], row.get("kind")),
         **{field: row.get(field) for field in SHAPE},
         "labels": list(row["labels"]),
         "milestone": row["milestone"],
         "source": row["source"] or "",
         "follows": row["follows"] or "",
-        "causedBy": row["caused_by"] or "",
-        "adrNeeded": row["adr_needed"],
-        "duplicateSearch": row["duplicate_search"],
-        "duplicateResolution": row["duplicate_resolution"],
         "dependencies": list(row["dependencies"]),
-        "dependencyNeeds": list(row["dependency_needs"]),
         "dependencyKinds": dict(row["dependency_kinds"]),
-        "actorMemory": dict(row["actor_memory"]),
-        "seed": row.get("seed"),
         "frozen": dict(row["frozen"] or {}),
-        "references": list(row["references"]),
-        "documentation": upcast(row["documentation"]),
-        "modifiedFiles": list(row["modified_files"]),
-        "description": row["description"],
         "startCriteria": [dict(each) for each in row["start_criteria"]],
         "start_criteria": start_criteria.authored(row["start_criteria"]),
-        "plan": row["plan"],
-        "notes": row["notes"],
-        "finalSummary": row["final_summary"],
         "needsAttention": _asked(_pending(row)),
         "ask": row["ask"],
         "stuck": row["stuck"],
@@ -669,9 +697,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "session": row["holder"] or _session(row["notes"], comments),
         "createdBy": row["created_by"] or "",
         "aliases": list(row["aliases"]),
-        "uuid": row["uuid"],
-        "acceptanceCriteria": items["ac"],
-        "definitionOfDone": items["dod"],
+        **_owned_from(row),
     }
 
 

@@ -174,10 +174,20 @@ class ReadModel:
             named = rows.spelled(db, task_id)
             return None if named is None else rows.load(db, named)
 
-    def tasks(self, ids: Collection[str], *, with_comments: bool = True) -> dict[str, Row]:
+    def tasks(self, ids: Collection[str]) -> dict[str, Row]:
         """`task` of each of `ids` a Task is stored under, spelled as stored, read together (`rows.load_many`)."""
         with self._reading() as db:
-            return rows.load_many(db, ids, with_comments=with_comments)
+            return rows.load_many(db, ids)
+
+    def owned(self, ids: Collection[str]) -> dict[str, Row]:
+        """What each of `ids` a Task is stored under owns, read together (`rows.load_owned`)."""
+        with self._reading() as db:
+            return rows.load_owned(db, ids)
+
+    def comments_of(self, ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+        """The stored comments of each of `ids` a Task is stored under, read together (`rows.comments_of`)."""
+        with self._reading() as db:
+            return rows.comments_of(db, ids)
 
     def comments_page(
         self, uuid: str, kept: Callable[[ColumnElement[str]], list[ColumnElement[bool]]], after: int, limit: int

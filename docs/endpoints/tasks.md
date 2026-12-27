@@ -3,7 +3,7 @@
 ```text
 GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks in key order, `archived=true` ones newest
                    archived first. The query is `view` (`BASIC`, the default, or `FULL`), `pageSize` (default 50; at most
-                   250, or 25 in `FULL`), `pageToken` (of the same `filter`) and `filter`; any other parameter is 400.
+                   250, or 5 in `FULL`), `pageToken` (of the same `filter`) and `filter`; any other parameter is 400.
                    `filter` compares `state`, `assignee`, `source` and `milestoneId` (UUID or key) with `=` and `!=`, `id`
                    (UUID or key) with those or `:`, `labels` and `q` (text in a key, title or label) with `:`, `pull` with
                    `=`, `archived` and `ended` with `=` or `!=` of `true` or `false`, and `completedOn` and `archivedOn` with

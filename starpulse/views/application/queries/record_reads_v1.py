@@ -33,7 +33,6 @@ from starpulse.event_log.store.machine_registry import active_versions
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion
 from starpulse.views.application.queries.list_filter import list_filter, matches, scoped
 from starpulse.views.application.queries.page_tokens import NAMED, NUMBERED, following_of, page_place, page_token
-from starpulse.views.application.queries.task_detail import comment_fields
 from starpulse.views.model.etags import doc_etag, milestone_etag
 from starpulse.views.model.identity import served
 from starpulse.views.model.machine_shape import held_machines, machine_row
@@ -121,9 +120,8 @@ def list_comments(asked: CommentListRequestV1, board: NativeBoard, uuid: str) ->
     size = size_of(_MAX_COMMENTS, asked.pageSize)
     found, total = board.comments_page(uuid, groups, after, size + 1)
     page = found[:size]
-    token = page_token((page[-1][0], uuid), asked.filter) if len(found) > size else ""
-    comments = [comment_fields(n, comment) for n, comment in page]
-    return CommentsV1.model_validate({"comments": comments, "nextPageToken": token, "totalSize": total})
+    token = page_token((page[-1]["n"], uuid), asked.filter) if len(found) > size else ""
+    return CommentsV1.model_validate({"comments": page, "nextPageToken": token, "totalSize": total})
 
 
 def _archived_asked(groups: list[list[Term]]) -> bool:
