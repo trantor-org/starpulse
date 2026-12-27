@@ -91,7 +91,7 @@ class _Writer(_Request):
 
     actor: NonBlank | None = None
     session: SessionId | None = None
-    harness: Harness | None = None
+    harness: Harness | Literal["claude-cloud"] | None = None
 
 
 class TaskStartRequest(_Request):

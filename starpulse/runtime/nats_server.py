@@ -106,6 +106,8 @@ class Bridge:
     """The port of the `github-listen` child that holds GitHub's deliveries through a migrate hold; None starts none."""
     contexts_metrics_port: int | None = None
     """The port the `contexts` child serves its `/metrics` on; None serves none."""
+    remote_mcp_port: int | None = None
+    """The loopback port of the `remote-mcp` child, the MCP endpoint cloud sessions reach; None starts none."""
 
 
 def asset_name(system: str, machine: str) -> str:
