@@ -82,6 +82,13 @@ class StartMixin:
             self._memory.keep(name, slot_wanted=None if working else True)
         return False
 
+    def _room_in(self: TaskActor, name: str, verb: str, lane: str | None) -> bool | None:
+        """`_room` for a start of a task standing in `lane`, kept until sent: one in the operator's lanes takes no slot,
+        and one In Progress waits only for an account."""
+        roles = self._feed.roles
+        slot = lane not in (roles.attention, roles.review)
+        return self._room(name, verb, slot=slot, keep=True, at_once=lane == roles.working)
+
     @staticmethod
     def _blocked(name: str, on: bool) -> None:
         """Note, for the call that waits to see it, that Sessions refused `name`'s start (`on`) or took it."""
@@ -336,9 +343,7 @@ class StartMixin:
             # the task left, a live session holds it or a restart resumes it
             self._policy_done(name, "nothing to start")
             return
-        roles = self._feed.roles
-        slot = now["state"] not in (roles.attention, roles.review)
-        if not self._room(name, _POLICY, slot=slot, keep=True, at_once=now["state"] == roles.working):
+        if not self._room_in(name, _POLICY, now["state"]):
             return
         with self._caused(name, "policy"):
             started = self._attempt(
@@ -435,12 +440,18 @@ class StartMixin:
 
     def _send_ask(self: TaskActor, name: str) -> None:
         """Launch the session `POST /api/v1/tasks/{id}:start` handed over, with the harness, mode, model, effort and verb it
-        named. It waits on no room, as the request did not, and the request already judged the task startable."""
+        named; the request already judged the task startable. Where the policy's rules decide starts it waits for Sessions
+        room as any start does; through a session-start service it waits on none, as the request did not."""
         if (ask_start := self._ask_start) is None or self._state is None:
             return
         row = start_requests.waiting_of(self._state, name)
         if row is None or row["verb"] != _ASK:
             return
+        if self._policy is not None and self._policy.decides_starts:
+            with self._lock:
+                now = self._feed.task(name, lean=True)
+            if not self._room_in(name, _ASK, now["state"] if now else None):
+                return
         if self._attempt(name, lambda: ask_start(name, **row["start"]), lambda: self._send_ask(name)):
             self._stop_waiting(name, _ASK)
 

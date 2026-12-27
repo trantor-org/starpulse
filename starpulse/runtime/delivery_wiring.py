@@ -247,7 +247,13 @@ def _no_session(task: str, **_: object) -> str:
     raise StartFailedError(f"this config starts no session (start_sessions = false), so {task} was not started")
 
 
-def _scheduler_start(config: Config, harness: SessionHarness, base: Path, log: EventLog) -> Callable[..., str]:
+def _scheduler_start(
+    config: Config,
+    harness: SessionHarness,
+    base: Path,
+    log: EventLog,
+    rules: Callable[[str, Callable[[], str]], str] | None,
+) -> Callable[..., str]:
     terminal = _TERMINALS[config.terminal]()
     return scheduler_starter(
         config.session_start_url,
@@ -260,7 +266,7 @@ def _scheduler_start(config: Config, harness: SessionHarness, base: Path, log: E
         _held(config),
         FullAccountsSetting(log).get,
         log,
-        config.workspace,
+        rules,
     )
 
 
@@ -270,10 +276,15 @@ def _held(config: Config) -> Callable[[str], set[str]]:
 
 
 def _launcher(
-    config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str], log: EventLog
+    config: Config,
+    harness: SessionHarness,
+    base: Path,
+    selected: Callable[[], str],
+    log: EventLog,
+    rules: Callable[[str, Callable[[], str]], str] | None = None,
 ) -> Callable[[str], Any]:
     """Start a task's session on the selected harness, through `session_start_url`, else the built-in starter."""
-    start = _scheduler_start(config, harness, base, log) if config.start_sessions else _no_session
+    start = _scheduler_start(config, harness, base, log, rules) if config.start_sessions else _no_session
     return lambda task: start(task, harness=selected())
 
 
@@ -285,6 +296,7 @@ def _resumer(
     feed: BoardFeed,
     dispatch: Callable[..., bool],
     log: EventLog,
+    rules: Callable[[str, Callable[[], str]], str] | None = None,
 ) -> Callable[..., None]:
     """The task actor's `Resume` of a task's session: the session-start service reuses the live session, else starts one
     on the task's model, which the actor pins in place of a holder that is not running (a task in the operator's lanes
@@ -300,7 +312,7 @@ def _resumer(
         held=_held(config),
         allow_full=FullAccountsSetting(log).get,
         log=log,
-        workspace=config.workspace,
+        rules=rules,
     )
     if not config.start_sessions:
         start = _no_session
@@ -352,11 +364,16 @@ def _woken(config: Config) -> Callable[[str], str | None]:
 
 
 def _policy_session(
-    config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str], log: EventLog
+    config: Config,
+    harness: SessionHarness,
+    base: Path,
+    selected: Callable[[], str],
+    log: EventLog,
+    rules: Callable[[str, Callable[[], str]], str] | None = None,
 ) -> Callable[..., None]:
     """The task actor's start of a session a policy asked for or the scheduler picked: the starter, then the pin that
     replaces a dead holder."""
-    start = _scheduler_start(config, harness, base, log) if config.start_sessions else _no_session
+    start = _scheduler_start(config, harness, base, log, rules) if config.start_sessions else _no_session
     dispatch = dispatcher(log, harness.local_id, others=_other_ids(config, harness), woken=_woken(config))
 
     def session_start(task: str, verb: str, holder: str) -> None:
@@ -412,6 +429,8 @@ def policy_actions(
         create=board.create,
         milestone=board.read_milestone,
         workspace=config.workspace,
+        # a session-start service makes its own workspace and launches: the rules decide only the built-in starts
+        decides_starts=config.start_sessions and not config.session_start_url,
     )
 
 
@@ -443,6 +462,8 @@ def start_delivery(
     if config.task_actor:
         edit, judge = archiving(board, feed.roles)
         harness = config.session_harness()
+        rules = policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd())
+        launched = rules.launch if rules else None  # how the built-in starter opens a session
         # the board's resume, and the start `POST /api/v1/tasks/{id}:start` hands over, which names its own harness and verb
         resume = _resumer(
             config,
@@ -452,6 +473,7 @@ def start_delivery(
             feed,
             dispatcher(log, harness.local_id, others=_other_ids(config, harness), woken=_woken(config)),
             log,
+            launched,
         )
         actor = TaskActor(
             feed,
@@ -548,8 +570,8 @@ def start_delivery(
                 feed,
                 account_room(log, config.bridge.board, config.account_room_alert, _room_freed(lambda: actor), stop),
             ),
-            launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get, log),
-            session_start=_policy_session(config, harness, base or Path.cwd(), HarnessSetting(log).get, log),
+            launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get, log, launched),
+            session_start=_policy_session(config, harness, base or Path.cwd(), HarnessSetting(log).get, log, launched),
             ask_start=resume,
             restarts=HarnessRestarts(
                 harness,
@@ -559,7 +581,7 @@ def start_delivery(
             )
             if config.start_sessions
             else None,
-            policy=policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd()),
+            policy=rules,
             alert_prefix=config.alert_owner_prefix,
             limits=config.session,
             replaceable=_watchable(config, harness, partial(session_tasks.harness_bound, log.engine)),

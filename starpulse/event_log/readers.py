@@ -19,7 +19,7 @@ def flow_aggregates(stream: str) -> str:
 
 
 #: The task actor's follower of the moments a policy binds to (`moments.STREAM` and `events.MOVES_STREAM`), acked as each
-#: moment's actions are taken.
+#: moment's actions are taken. It reads `changes.POLICY` too, so a moment queued after a policy write is judged after it.
 MOMENTS = "policy-moments"
 
 #: The task actor's consumer of the changes to the facts it waits on (`changes` and `events.MOVES_STREAM`), acked as
@@ -45,7 +45,7 @@ DURABLE: dict[str, tuple[str, ...]] = {
     SLICE_METRICS: (lane_events.STREAM,),
     BOARD_FLOW: (lane_events.STREAM,),
     **{flow_aggregates(stream): (stream,) for stream in (lane_events.STREAM, "machine:events")},
-    MOMENTS: ("task:moments", "machine:moves"),
+    MOMENTS: ("task:moments", "machine:moves", changes.POLICY),
     TASK_ACTOR: (changes.TASKS, changes.PULLS, changes.POLICY, changes.CHECKS, "machine:moves"),
     UNTIL: ("machine:events",),
     BRIDGE: BRIDGE_STREAMS,
