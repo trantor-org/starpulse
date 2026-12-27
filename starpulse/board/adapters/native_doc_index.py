@@ -74,10 +74,12 @@ _OWNED = (
 _TITLED = (
     'SELECT json_group_array(json_array(d."key", d."title", d."type") ORDER BY asked.key) '
     'FROM json_each(:docs) AS asked JOIN "documents" AS d ON d."id" = coalesce('
-    '(SELECT c."id" FROM "documents" AS c WHERE c."key" = asked.value '
-    "OR c.\"path\" IN ('docs/' || asked.value, 'archive/docs/' || asked.value) "
-    "ORDER BY c.\"path\" GLOB 'archive/docs/*', "
-    "c.\"path\" NOT IN ('docs/' || asked.value, 'archive/docs/' || asked.value), c.\"path\" LIMIT 1), "
+    # ranked in columns of a derived table: SQLite 3.46 finds no `asked` in a correlated subquery's ORDER BY
+    '(SELECT "id" FROM (SELECT c."id", c."path", c."path" GLOB \'archive/docs/*\' AS archived, '
+    "c.\"path\" NOT IN ('docs/' || asked.value, 'archive/docs/' || asked.value) AS by_key "
+    'FROM "documents" AS c WHERE c."key" = asked.value '
+    "OR c.\"path\" IN ('docs/' || asked.value, 'archive/docs/' || asked.value)) "
+    'ORDER BY archived, by_key, "path" LIMIT 1), '
     "(SELECT c.\"id\" FROM \"documents\" AS c WHERE instr(' ' || c.\"names\" || ' ', ' ' || asked.value || ' ') "
     'ORDER BY c."path" GLOB \'archive/docs/*\', c."path" LIMIT 1))'
 )

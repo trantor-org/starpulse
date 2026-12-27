@@ -81,7 +81,8 @@ class SpendNorm:
 
     def refresh(self) -> None:
         """Store what the tasks an event recorded or spend published since the last pass names changed. The first pass
-        takes the tasks a start weighs (`spend_norms.to_start_from`)."""
+        takes the tasks a start weighs (`spend_norms.to_start_from`) and those spending lately, which may have spent while
+        no pass ran."""
         with self._passing:
             engine = self._events.engine
             spent = kept.load_map(self._state, SPENT)
@@ -90,7 +91,7 @@ class SpendNorm:
                 named = spend_norms.to_start_from(engine, time.time())
             else:
                 named = spend_norms.appended(engine, self._seq)
-                named |= {task for task, at in spent.items() if self._spent.get(task) != at}
+            named |= {task for task, at in spent.items() if self._spent.get(task) != at}  # at first, every one
             if named:
                 self._keep(named)
             self._seq, self._spent = newest, spent
