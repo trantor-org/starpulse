@@ -34,6 +34,7 @@ from starpulse.testing.project.policies import fresh_config, written
 from starpulse.views.application.commands.guard import with_request
 from starpulse.views.application.commands.milestones import create_milestone
 from starpulse.views.application.commands.tasks import Into, Onto, apply_edit, create_one
+from starpulse.views.application.commands.tasks_v1 import archive_task_v1
 
 __all__ = ["DeclaredBoard", "declared_board", "unread_watches"]
 
@@ -80,10 +81,12 @@ def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
 
 
 class DeclaredBoard(NamedTuple):
-    """The board's seam: `create(body)` and `patch(path, body)` answer `(status, reply)`; `records()` reads each task
-    created; `judge(task, changes, comment)` is the verdict the task actor asks before a move; `milestone(title)` opens a
-    milestone and answers its key; `hold(task, session)` pins the session that holds a task, as a start does;
-    `red_pull(task, role)` links a task, as `delivers` or `cites`, to an open pull request whose checks failed.
+    """The board's seam: `create(body)` and `patch(path, body)` answer `(status, reply)`; `delete(path, query)` is an
+    agent's request to archive the task, with its `reason`, and answers the same; `records()` reads each task created,
+    with whether it is `archived`; `judge(task, changes, comment)` is the verdict the task actor asks before a move;
+    `milestone(title)` opens a milestone and answers its key; `hold(task, session)` pins the session that holds a task,
+    as a start does; `red_pull(task, role)` links a task, as `delivers` or `cites`, to an open pull request whose checks
+    failed.
 
     `run_actor(stop, **ports)` starts the task actor on this board as the server wires it, its moves judged and written
     by the board's rules, and returns it once it has derived every open task; `ports` are its session keyword arguments."""
@@ -96,6 +99,7 @@ class DeclaredBoard(NamedTuple):
     milestone: Callable[[str], str]
     hold: Callable[[str, str], None]
     red_pull: Callable[[str, str], None]
+    delete: Callable[[str, Mapping[str, str]], tuple[int, dict[str, Any]]]
 
 
 def unread_watches(
@@ -145,15 +149,20 @@ def declared_board(
             made.append(reply["task"])
         return status, reply
 
+    onto = Onto(feed, built, lambda _: False, lambda _: False, lambda _: False, None, None, None)
+
     def patch(path: str, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
-        onto = Onto(feed, built, lambda _: False, lambda _: False, lambda _: False, None, None, None)
         status, reply = _answered(lambda: _patch(_LOCAL, json.dumps(body).encode(), path.rsplit("/", 1)[-1], onto), 200)
         if status == 200 and "to" in reply:
             moved.append(reply["to"])
         return status, reply
 
+    def delete(path: str, query: Mapping[str, str]) -> tuple[int, dict[str, Any]]:
+        task = path.rsplit("/", 1)[-1]
+        return _answered(lambda: {"code": archive_task_v1("agent", query.get("reason"), task, onto)}, 200)
+
     def records() -> list[dict[str, Any]]:
-        return [{**(built.read(task) or {}), "parked_to": moved} for task in made]
+        return [{**(built.read(task) or {}), "parked_to": moved, "archived": feed.is_archived(task)} for task in made]
 
     def judge(task: str, changes: Mapping[str, Any], comment: str) -> Any:
         placed.catch_up()
@@ -202,4 +211,4 @@ def declared_board(
         record |= {"mergedAt": None, "mergeSha": None, "fetchedAt": 0.0, "detail": {}, "said": verdict}
         github_pulls(placed.log).save([record])
 
-    return DeclaredBoard(create, patch, records, judge, run_actor, milestone, hold, red_pull)
+    return DeclaredBoard(create, patch, records, judge, run_actor, milestone, hold, red_pull, delete)
