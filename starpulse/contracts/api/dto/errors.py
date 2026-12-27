@@ -1341,6 +1341,21 @@ class NeverFires(Conflict):
         return self.reason
 
 
+class OwnPullMerge(Conflict):
+    """A park until the merge of a pull request that is the parked task's own work, which belongs in Review."""
+
+    code: Literal["own_pull_merge"] = "own_pull_merge"
+    task: str
+    number: int
+
+    def _message(self) -> str:
+        return (
+            f"pull request {self.number} is {self.task}'s own work, so its merge is the operator's and {self.task} "
+            "belongs in Review, not Waiting: check each criterion you have met and end your turn; the board moves it to "
+            "Review once the pull request is ready"
+        )
+
+
 class UnknownMilestone(Conflict):
     """A create naming `milestone`, which is no open milestone's m-N id."""
 
@@ -1610,6 +1625,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NoCriterion,
         CriterionChecked,
         NeverFires,
+        OwnPullMerge,
         UnknownMilestone,
         NotParkable,
         AskNotWithdrawn,

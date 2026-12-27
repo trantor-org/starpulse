@@ -29,12 +29,14 @@ from starpulse.contracts.api.dto.errors import (
     NoParkLane,
     NoRecord,
     NotParkable,
+    OwnPullMerge,
     Refusal,
     SelfWait,
     UnknownDependency,
     WaitCycle,
 )
 from starpulse.contracts.api.dto.results import Parked
+from starpulse.contracts.pulls.pull_urls import pull_at
 from starpulse.contracts.tasks.operator_ask import OperatorAsk, render
 from starpulse.contracts.tasks.task_events import StartCriterion
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, WORKING
@@ -183,7 +185,18 @@ def _open_criterion(feed: BoardFeed, need: str) -> None:
         raise CriterionChecked(task=name, number=number).refused()
 
 
-def _wait_on_events(feed: BoardFeed, found: list[StartCriterion]) -> dict[str, Any]:
+def _refuse_own_merge(feed: BoardFeed, task: str, found: list[StartCriterion]) -> None:
+    """Refuse a wait among `found` on the merge of a pull request that is the work of `task`."""
+    merges = {int(parts[3]) for each in found if (parts := each["subject"].split("."))[2::2] == ["pr", "merged"]}
+    if not merges:
+        return
+    criteria = (feed.task(task, lean=True) or {}).get("criteria", [])
+    own = {page.number for url in feed.work_pulls(task, criteria) if (page := pull_at(feed.changes, url))}
+    if mine := sorted(merges & own):
+        raise OwnPullMerge(task=task, number=mine[0]).refused()
+
+
+def _wait_on_events(feed: BoardFeed, task: str, found: list[StartCriterion]) -> dict[str, Any]:
     """The edit that makes the task wait for the first of the `found` event criteria, which replace those it waits on.
 
     A subject is `starpulse.<board>.<alert|deploy|job>.<name>.<event>` or a pull request's `.pr.<n>.merged` and
@@ -201,6 +214,7 @@ def _wait_on_events(feed: BoardFeed, found: list[StartCriterion]) -> dict[str, A
     )
     if silent := next(filter(None, refusals), None):
         raise NeverFires(reason=str(silent)).refused()
+    _refuse_own_merge(feed, task, found)
     return {"startCriteria": found}
 
 
@@ -407,7 +421,7 @@ def park_task(
             )
         ),
         "until": lambda current: (
-            _without_reason(current) | _wait_on_events(feed, value) | _past_milestone(feed, task, current, state)
+            _without_reason(current) | _wait_on_events(feed, task, value) | _past_milestone(feed, task, current, state)
         ),
         "operator": lambda current: _operators_ask(current, value),
     }

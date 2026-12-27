@@ -1,9 +1,10 @@
 """The Temporal completion callback: `POST /intake/temporal-completion?workflow=<type>`.
 
 Temporal's server posts it once a workflow started with a `completion_callbacks` entry closes, retrying until the
-ingest answers. The producer's bearer token rides the callback's own `Authorization` header; `Nexus-Operation-State`
+ingest answers. The `job` adapter's password rides the callback's own `Authorization` header; `Nexus-Operation-State`
 (`succeeded`, `failed` or `canceled`) is the close and `Nexus-Link` names the workflow id and run id. The close lands
-on `runs:events` as the run's `StepFinished` under the producer's name, its id the run id, so a retry appends nothing.
+on `runs:events` as the run's `StepFinished` under `?source=` (`temporal` when left out), its id the run id, so a
+retry appends nothing.
 """
 
 import re
@@ -36,7 +37,7 @@ def completion(
     event = {
         "specversion": "1.0",
         "id": run_id,
-        "source": name,
+        "source": query.get("source") or "temporal",
         "type": "StepFinished",
         "subject": run_id,
         "data": {"workflow": workflow, "status": status},

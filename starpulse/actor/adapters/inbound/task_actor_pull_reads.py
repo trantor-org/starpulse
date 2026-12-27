@@ -141,7 +141,10 @@ class PullReadsMixin:
             logger.exception("task actor: cannot derive the tasks of %s on its %s", url, why)
 
     def _own_prs(self: TaskActor, agent: dict[str, Any]) -> list[str]:
-        return agent["delivered"]
+        # a cited pull request is the task's work only once its merge is all that is left
+        if agent["delivered"] or not agent["prs"] or derivation.owed(agent):
+            return agent["delivered"]
+        return self._feed.work_pulls(agent["id"], agent.get("criteria", ()))
 
     def _ended_unproved(self: TaskActor, agent: dict[str, Any]) -> bool | None:
         # None while an own pull request is open or unread; else whether no lifecycle rule takes the task: it neither

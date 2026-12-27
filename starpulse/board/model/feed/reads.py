@@ -3,7 +3,7 @@
 import hashlib
 import json
 import re
-from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -12,10 +12,12 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine
 
+from starpulse.board.model.acceptance import counts_merge
 from starpulse.board.model.feed.keep import Keep, local_midnight
 from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.feed.views import CARD_READS, done_dot, read_model_detail, summary_task
+from starpulse.contracts.pulls.pull_urls import Changes, link_url
 from starpulse.event_log import session_tasks
 from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.readmodel.read_model import ReadModel
@@ -51,6 +53,7 @@ class ReadMethods:
     _roles: Any  # the board's `StateRoles`, set by the feed
     zone: ZoneInfo
     _publish: Callable[[str, dict], None]
+    changes: Changes  # the forge's URL translation, set by the feed
 
     if TYPE_CHECKING:  # `ViewMethods` defines it
 
@@ -366,6 +369,20 @@ class ReadMethods:
     def delivered(self, task_id: str) -> list[str]:
         """The pages of the pull requests the task has a `delivers` link to: the ones it ships through."""
         return [url for role, url in self._links(task_id) if role in DELIVERS]
+
+    def work_pulls(self, task_id: str, criteria: Iterable[Mapping[str, Any]]) -> list[str]:
+        """The pages of the pull requests that are the task's work: each it `delivers`, else, with a merge criterion,
+        each it `cites` that no other open task delivers. A cited one moves no lane while a word criterion is open,
+        which the caller judges."""
+        if (own := self.delivered(task_id)) or not self.cited(task_id) or not any(map(counts_merge, criteria)):
+            return own
+        return [
+            url
+            for link in self.links(task_id)
+            if link["role"] == "cites"
+            and (url := link_url(self.changes, link["ref"]))
+            and not any(url in self.delivered(other) for other in self.citing(link["ref"]))
+        ]
 
     def links(self, task_id: str) -> list[dict[str, Any]]:
         """Every link the task holds, of any role, with who asked for it and when; none for a task the Board does not hold."""

@@ -19,27 +19,24 @@ Pick the contract first: a hook that says a task moved is machine events, a sche
 contract: StarPulse serves its native Markdown board directly, and pluggable boards are withdrawn until a second tracker is
 planned (ADR: Pluggable boards are withdrawn).
 
-## Declare the producer
+## Declare the adapter
 
 The ingest takes events from a cron line, a systemd unit, a CI job or a scheduler hook, with no access to the database.
-Declare the producer in the server's config, with its token in the environment (docs/serving.md):
+An adapter declares what its senders post: write its settings with `PATCH /api/v1/admin/adapters/<name>` (`job`,
+`deploy`, `grafana`, `agent` or `github`), with its password in the server's environment (docs/sources.md):
 
-```toml
-[[producers]]
-name = "ci-bot"              # the CloudEvents `source`
-token_env = "CI_BOT_TOKEN"   # the variable holding its bearer token
-machines = ["delivery"]      # the machines it may write; a run-only producer leaves out `machines` and `actors`
-actors = ["ci"]
+```json
+{"enabled": true, "settings": {"token_env": "CI_BOT_TOKEN", "machines": ["delivery"]}}
 ```
 
 ## Send events
 
-Send a CloudEvent with the producer's bearer token: by command, `starpulse event emit`, which publishes to the NATS
-JetStream ingest, or by HTTP, a post to an intake route (`/ingest/...`, described by `GET /api/openapi`) where one takes
-your event. A machine event carries `machine`, `type` (the event), `actor` and exactly one of `subject` (the task) or
-`run`. A run is a Step event: `type` `StepStarted` or `StepFinished`, `subject` the run's id, and `data` holding
-`workflow`, `status` (`not_started`, `queued`, `running`, `succeeded`, `failed`, `aborted` or `skipped`), and for a
-step's entry `step` with `depends` naming the steps it waits on. A workflow's own facts are `WorkflowDeclared` or
+Send a CloudEvent with the adapter's password as its bearer token: by command, `starpulse event emit`, which publishes
+to the NATS JetStream ingest, or by HTTP, a post to an intake route (`/ingest/...`, described by `GET /api/openapi`)
+where one takes your event. A machine event carries `machine`, `type` (the event), `actor` and exactly one of `subject`
+(the task) or `run`. A run is a Step event: `type` `StepStarted` or `StepFinished`, `subject` the run's id, and `data`
+holding `workflow`, `status` (`not_started`, `queued`, `running`, `succeeded`, `failed`, `aborted` or `skipped`), and
+for a step's entry `step` with `depends` naming the steps it waits on. A workflow's own facts are `WorkflowDeclared` or
 `WorkflowChanged` events (docs/sources.md).
 
 ```sh
@@ -48,10 +45,10 @@ starpulse event emit --source ci-bot --type StepStarted --subject r1 --token-env
 ```
 
 Exit 0 means the stream holds the event; a repeated `id` from one source is written once. The server logs and drops one it
-refuses (a missing or wrong token, another producer's `source`, machine or actor, an event its machine does not declare),
+refuses (a missing or wrong token, a machine the adapter does not keep, an actor or event the machine does not declare),
 and delivers it again while the database is unreachable. A missing entry never means the run failed.
 
-The producer's entry and its machines' events are its declaration: an event outside it is refused and counted on
+The adapter's settings and its machines' events are its declaration: an event outside it is refused and counted on
 `starpulse_sieve_events_total{rule="undeclared"}`. Only declared `data` fields are stored, and the rest are dropped; a
 machine no adapter feeds keeps `sha`, `depth`, `verdict` and the fields its guards name.
 

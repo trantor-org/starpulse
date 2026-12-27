@@ -141,40 +141,6 @@ class RunsInstanceFile(_Table):
         return self
 
 
-class ProducerFile(_Table):
-    """One `[[producers]]` table."""
-
-    model_config = ConfigDict(title="[[producers]]")
-
-    name: str = Field(
-        min_length=1,
-        pattern=r"^[^/]+$",
-        description="The CloudEvents `source` its events carry; unique.",
-    )
-    token_env: EnvName = Field(
-        description="The environment variable holding its bearer token, never the token; no two producers share one."
-    )
-    machines: list[str] = Field(
-        default=[],
-        description="The drawn machines it may write; leave out with `actors` for a producer that only reports runs.",
-    )
-    actors: list[str] = Field(default=[], description="The actors it may write as.")
-    adapter: str | None = Field(
-        default=None,
-        min_length=1,
-        description=(
-            "A run adapter type whose own status labels its Step events carry, read through that adapter's `status_of`."
-        ),
-    )
-
-    @field_validator("machines", "actors")
-    @classmethod
-    def _named(cls, names: list[str]) -> list[str]:
-        if not names or not all(names):
-            raise ValueError("must be a non-empty list of text")
-        return names
-
-
 class AccountFile(_Table):
     """One `[[accounts]]` table."""
 
@@ -742,18 +708,14 @@ class ConfigFile(_Table):
             "one store is kept."
         ),
     )
-    webhook_producer: Text | None = Field(
-        default=None,
-        description=(
-            "The `[[producers]]` name `POST /intake/grafana` saves each notice under, once the bearer token "
-            "`webhook_token_env` names matches: one `NOTICE_RECEIVED` event of the `alert-notice` machine, answered 202 "
-            "with no command run. 503 when the log took nothing, so the sender retries. 404 when this is unset. Needs "
-            "`webhook_token_env` and the producer's `alert-notice` machine."
-        ),
-    )
     webhook_token_env: EnvName | None = Field(
         default=None,
-        description="The environment variable holding the bearer token `POST /intake/grafana` requires; the value is the name, never the token.",
+        description=(
+            "The environment variable holding the bearer token `POST /intake/grafana` requires; the value is the name, "
+            "never the token. With the `grafana` adapter on, each notice is saved as one `NOTICE_RECEIVED` event of the "
+            "`alert-notice` machine, answered 202 with no command run; 503 when the log took nothing, so the sender "
+            "retries. 404 when this is unset or the adapter is off."
+        ),
     )
     github_token_env: EnvName | None = Field(
         default=None,
@@ -764,14 +726,6 @@ class ConfigFile(_Table):
         ),
     )
     runs: list[RunsInstanceFile] = Field(default=[], description="One instance of a runs adapter per `[[runs]]` table.")
-    producers: list[ProducerFile] = Field(
-        default=[],
-        description=(
-            "A system that posts machine events as CloudEvents (see docs/sources.md, Post machine events as "
-            "CloudEvents). The JetStream ingest applies nothing "
-            "until one is declared. A producer writes only the machines and actors listed here."
-        ),
-    )
     accounts: Annotated[list[AccountFile], AfterValidator(_named_once)] = Field(
         default=[],
         description=(
@@ -879,21 +833,10 @@ class ConfigFile(_Table):
     @model_validator(mode="after")
     def _tables_agree(self) -> ConfigFile:
         _topics_agree(self.bridge)
-        if self.webhook_producer and not self.webhook_token_env:
-            raise ValueError("webhook_producer needs webhook_token_env, the variable holding the bearer token")
-        if self.webhook_producer and self.webhook_producer not in {p.name for p in self.producers}:
-            raise ValueError(f"webhook_producer {self.webhook_producer} is not a [[producers]] name")
         if dup := _repeated([run.name for run in self.runs]):
             raise ValueError(f"runs instance {dup} is configured twice")
         if dup := _repeated([repo.name for repo in self.repos]):
             raise ValueError(f"repos entry {dup} is configured twice")
-        if dup := _repeated([producer.name for producer in self.producers]):
-            raise ValueError(f"producer {dup} is configured twice")
-        for at, producer in enumerate(self.producers):
-            if shared := next((p for p in self.producers[:at] if p.token_env == producer.token_env), None):
-                raise ValueError(
-                    f"producers {shared.name} and {producer.name} share token_env {producer.token_env}; each needs its own token"
-                )
         if (self.tls_cert is None) != (self.tls_key is None):
             raise ValueError("tls_cert and tls_key are set together")
         if self.release is not None and self.release.settle == "pin-bump" and not self.repos:
