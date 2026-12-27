@@ -5,7 +5,7 @@ A worktree on the agents' machine is read and written through its account's mult
 
 import json
 from collections.abc import Iterable
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath
 
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
@@ -47,27 +47,36 @@ printf '%s' "$ours" > lane_scope.json.tmp && mv lane_scope.json.tmp lane_scope.j
 _PIPED = 'printf %s "$2" | sh -c "$3" sh "$1"'
 
 
-def _rescoped(settings: str, ledger: str, allowed: Iterable[str]) -> tuple[str, set[str], list[str]]:
+def _rescoped(
+    worktree: PurePath, settings: str, ledger: str, allowed: Iterable[str]
+) -> tuple[str, set[str], list[str]]:
     """The settings text that denies the native tools outside `allowed`, from the text of each file, empty when it is
-    absent; then the denials `ledger` recorded and the ones added now."""
-    document = json.loads(settings or "{}")
-    permissions = document.setdefault("permissions", {})
-    ours = set(json.loads(ledger or "[]"))
-    kept = [rule for rule in permissions.get("deny", []) if rule not in ours]
-    allowed = set(allowed)
-    added = [tool for tool in NATIVE if allowed and tool not in allowed and tool not in kept]
-    permissions["deny"] = [*kept, *added]
+    absent; then the denials `ledger` recorded and the ones added now. Raises `MultiplexerError` naming `worktree` when
+    either file is not the JSON it expects."""
+    try:
+        document = json.loads(settings or "{}")
+        permissions = document.setdefault("permissions", {})
+        recorded, deny = json.loads(ledger or "[]"), permissions.get("deny", [])
+        if not (isinstance(recorded, list) and isinstance(deny, list)):  # a string would be read letter by letter
+            raise TypeError("the denials are not a list")
+        ours = set(recorded)
+        kept = [rule for rule in deny if rule not in ours]
+        allowed = set(allowed)
+        added = [tool for tool in NATIVE if allowed and tool not in allowed and tool not in kept]
+        permissions["deny"] = [*kept, *added]
+    except (AttributeError, TypeError, ValueError) as exc:  # not JSON, or JSON of another shape
+        raise MultiplexerError(f"the settings in {worktree} cannot be read: {exc}") from exc
     return json.dumps(document, indent=2) + "\n", ours, added
 
 
 def scope(worktree: Path, allowed: Iterable[str]) -> None:
     """Deny the native tools outside `allowed` in `worktree`'s local settings. A lane that allows none is not scoped,
     so a policy with no tool rows strands no session. A rule the operator wrote stays: only the denials this function
-    added, recorded beside the settings, are replaced."""
+    added, recorded beside the settings, are replaced. Raises `MultiplexerError` when a file is not the JSON it expects."""
     directory = worktree / ".claude"
     path, ledger = directory / "settings.local.json", directory / "lane_scope.json"
     settings, _, added = _rescoped(
-        path.read_text() if path.exists() else "", ledger.read_text() if ledger.exists() else "", allowed
+        worktree, path.read_text() if path.exists() else "", ledger.read_text() if ledger.exists() else "", allowed
     )
     directory.mkdir(parents=True, exist_ok=True)
     path.write_text(settings)
@@ -88,9 +97,9 @@ def scope_through(route: Multiplexer, worktree: PurePosixPath, allowed: Iterable
         return
     try:
         before, ledger, _ = read.split("\0")
-        settings, ours, added = _rescoped(before, ledger, allowed)
     except ValueError as exc:
         raise MultiplexerError(f"the settings in {worktree} cannot be read: {exc}") from exc
+    settings, ours, added = _rescoped(worktree, before, ledger, allowed)
     both = json.dumps(sorted(ours.union(added)))
     payload = f"{len(settings.encode())}\n{both}\n{json.dumps(added)}\n{settings}"
     if route.takes_input:

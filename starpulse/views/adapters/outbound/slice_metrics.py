@@ -121,9 +121,11 @@ class SliceMetrics:
             sum(pair["steps"] for spend in spends for pair in spend),
             sum(pair["wte"] for spend in spends for pair in spend),
         )
-        self._seen.add(task)
+        weight = self._weighed(task, at, profile)
+        self._seen.add(task)  # only now: a store fault above leaves the settle to be read again
         self._count(*record)
-        self._weighed(task, at, record[:3])
+        if weight is not None:
+            self._observe(weight, *record[:3])
 
     def _count(self, profile: str, kind: str, size: str, one_session: str, steps: int, wte: float) -> None:
         for value in ("true", "false"):  # both from 0: `increase` misses the value a series appears with
@@ -132,14 +134,18 @@ class SliceMetrics:
         self._steps.labels(profile, kind, size).observe(steps)
         self._wte.labels(profile, kind, size).observe(wte)
 
-    def _weighed(self, task: str, at: float, cell: tuple[str, str, str]) -> None:
+    def _weighed(self, task: str, at: float, profile: str) -> Weight | None:
+        """`task`'s weight against its norm, None when it has none to count, its row kept for the task spend read."""
         weight = self._weigh(task, at - _STORE_PRECISION_S)  # spend of stays entered before the settle's
         if weight is None or weight.overcounted:
-            return
-        size = cell[2]
-        if (ratio := weight.norm_ratio) is not None:
-            self._norm.labels(*cell).observe(ratio)
-            record = slice_outliers.record(at, cell[0], weight)
+            return None
+        if weight.norm_ratio is not None:
+            record = slice_outliers.record(at, profile, weight)
             slice_outliers.keep(self._events.engine, {task: record}, forget_before=at - slice_outliers.WINDOW_S)
+        return weight
+
+    def _observe(self, weight: Weight, profile: str, kind: str, size: str) -> None:
+        if (ratio := weight.norm_ratio) is not None:
+            self._norm.labels(profile, kind, size).observe(ratio)
         if goal := self._goals.get(int(size) if size.isdigit() else 0):
             self._goal.labels(size).observe(weight.wte / goal)

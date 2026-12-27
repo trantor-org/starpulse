@@ -287,6 +287,12 @@ class HolderIdleMixin:
         line = chat_line(name, ask)
         asked = [derivation.entered(agent), line]
         with self._lock:  # one send, and no other write of the memory lost
+            self._feed.repin()  # a pass pins its rows, and it may have been answered while its holder was asked about
+            now = self._feed.task(name, lean=True)
+            if now is None or now.get("frozen") or now["state"] != self._feed.roles.attention:
+                return
+            if derivation.unanswered(now) != ask or derivation.entered(now) != asked[0]:
+                return
             if self._memory.of(name).get("asked") != asked and session_lines.publish(self._log, holder, line):
                 self._memory.keep(name, asked=asked, question_turn=True)
 
