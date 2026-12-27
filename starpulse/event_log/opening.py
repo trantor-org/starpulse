@@ -15,7 +15,7 @@ def open_event_log(configured: str | None, path: Path | None) -> EventLog:
     """The event log in the store `serve --config path` keeps its history in, so a producer and the view share it.
 
     `configured` is the `database_url` of the config at `path`, which the runtime discovers and loads as `serve` does
-    (`path`, else `starpulse.toml` in the working directory, else the defaults); with no file, the working directory
+    (`path`, else `.starpulse/starpulse.toml` in the working directory, else the defaults); with no file, the working directory
     holds the default database.
     """
     return EventLog(database_url(configured, path.parent if path else Path.cwd()))

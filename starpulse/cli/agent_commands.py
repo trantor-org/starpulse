@@ -15,6 +15,7 @@ from typing import IO, Any
 
 from starpulse.cli.agent_wire import CliError
 from starpulse.cli.project import Project, parse_project
+from starpulse.runtime.config_file import settings_file
 
 #: What a caller does for a step the project has not mapped.
 FALLBACK = "AGENTS.md"
@@ -80,19 +81,18 @@ def _parsed_project(text: str) -> Project:
 def _superproject(directory: Path, name: str) -> Path | None:
     """The nearest checkout enclosing `directory` whose config maps `name`, where a child worktree's step runs."""
     for parent in directory.resolve().parents:
-        candidate = (parent / "starpulse.toml").resolve()
         try:
-            if candidate.is_file() and name in _load_project(candidate).commands:
+            if name in _load_project(settings_file(parent)).commands:
                 return parent
         except OSError, ValueError:
             continue
     return None
 
 
-def _project(config: Path | None, directory: Path, name: str, rerun: Callable[[Path, Path], str]) -> Project:
-    """The project `config` declares, which maps `name`; `rerun` words how to run it from an enclosing checkout."""
+def _project(directory: Path, name: str, rerun: Callable[[Path, Path], str]) -> Project:
+    """`directory`'s project, which maps `name`; `rerun` words how to run it from an enclosing checkout."""
     try:
-        project = _load_project(config)
+        project = _load_project(settings_file(directory))
     except (OSError, ValueError) as exc:
         raise CliError("refused", f"config: {exc}") from exc
     if name not in project.commands:
@@ -104,10 +104,8 @@ def _project(config: Path | None, directory: Path, name: str, rerun: Callable[[P
 
 
 def _tool_project(directory: Path, name: str) -> Project:
-    """The project of `directory`'s `starpulse.toml`; a linked one reads the files it names beside its target."""
-    path = directory / "starpulse.toml"
+    """The project of `directory`'s settings file."""
     return _project(
-        path.resolve() if path.is_file() else None,
         directory,
         name,
         lambda parent, child: f'with cwd {parent} and args {{"worktree": "{child}"}}',
@@ -184,10 +182,9 @@ def run(
 
 
 def load_project(directory: Path) -> Project:
-    """The `[project]` table of `directory`'s `starpulse.toml`, the empty one when it has none."""
-    path = (directory / "starpulse.toml").resolve()
+    """The `[project]` table of `directory`'s settings file, the empty one when it has none."""
     try:
-        return _load_project(path if path.is_file() else None)
+        return _load_project(settings_file(directory))
     except (OSError, ValueError) as exc:
         raise CliError("refused", f"config: {exc}") from exc
 

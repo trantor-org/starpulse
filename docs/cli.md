@@ -71,18 +71,18 @@ registration: at `startup` it posts the line to the session's inbox, naming on s
 `starpulse worker <name>` runs one bounded context as its own process:
 
 ```sh
-starpulse worker github-actions --config starpulse.toml
+starpulse worker github-actions --config .starpulse/starpulse.toml
 ```
 
 The names are `writer`, `pulls`, `scheduler`, `runs`, `board`, `contexts`, `github-actions`, `systemd` and `woodpecker`.
 `serve` starts `writer`, `pulls` and `contexts` itself, and `contexts` runs each run adapter a `[[runs]]` instance
 names, so the only ones you may start by hand are those opt-in adapters (`github-actions`, `systemd`, `woodpecker`), to
-run one as its own process. `--config` defaults to `starpulse.toml` in the working directory.
+run one as its own process. `--config` defaults to `.starpulse/starpulse.toml` in the working directory.
 [Child processes](serving.md#child-processes) says what each process does.
 
 ## Importing a board's history
 
-`starpulse import-history FILE [--config starpulse.toml]` adds a board's earlier lane changes to the store the config's
+`starpulse import-history FILE [--config .starpulse/starpulse.toml]` adds a board's earlier lane changes to the store the config's
 `database_url` names, as `serve` opens it. It is not an agent verb: it reads no server and `help --agent` leaves it out.
 `FILE` is JSON Lines, one change per line, and a blank line is skipped:
 
@@ -107,9 +107,9 @@ does not assemble exits 2.
 
 The store is the source of the machines; files are an optional copy. None of these verbs reads a server.
 
-- `starpulse machines import [PATH ...] [--config starpulse.toml]` activates each `PATH` (default the Board's `[board] machine` file and each file in `.starpulse/machines/`) as its machine's active version and prints `<name> <hash>` per machine. A first install runs it after `starpulse migrate`. Exit 3: the registry refused a file, or the Board's file is not named `board` (reason on stderr; the files before it stay in, those after it are not read). Exit 4: the Board machine would strand live Tasks; the other files are in and the active Board version stays.
-- `starpulse machines validate PATH ... [--config starpulse.toml]` checks each file as the `machine_validate` tool does with a config, reading the store only: a schema error, a dead `migrations` entry, or a Board that drops a State a live Task holds. Exit 3: a refusal, each on stderr.
-- `starpulse machines export [--out DIR] [--config starpulse.toml]` writes each active machine as `<name>.yaml` under `DIR` (default `.starpulse/machines/`) and prints one path per line. Importing the export into a fresh store gives the same active set.
+- `starpulse machines import [PATH ...] [--config .starpulse/starpulse.toml]` activates each `PATH` (default the Board's `[board] machine` file and each file in `.starpulse/machines/`) as its machine's active version and prints `<name> <hash>` per machine. A first install runs it after `starpulse migrate`. Exit 3: the registry refused a file, or the Board's file is not named `board` (reason on stderr; the files before it stay in, those after it are not read). Exit 4: the Board machine would strand live Tasks; the other files are in and the active Board version stays.
+- `starpulse machines validate PATH ... [--config .starpulse/starpulse.toml]` checks each file as the `machine_validate` tool does with a config, reading the store only: a schema error, a dead `migrations` entry, or a Board that drops a State a live Task holds. Exit 3: a refusal, each on stderr.
+- `starpulse machines export [--out DIR] [--config .starpulse/starpulse.toml]` writes each active machine as `<name>.yaml` under `DIR` (default `.starpulse/machines/`) and prints one path per line. Importing the export into a fresh store gives the same active set.
 
 ## Serving a lane's tools to the session that holds it
 
@@ -128,7 +128,7 @@ host, and refused to a page another site served as a write is). Each request nam
 (`STARPULSE_TASK`), `X-Starpulse-Worktree` (`STARPULSE_WORKTREE`) and `X-Starpulse-Session` (`STARPULSE_SESSION`, the id `claude --session-id` was
 given, or the id a resume keeps). The endpoint reads the task's lane on every request. It reads the Board machine once, for each lane's exits and whether a session works in it, and keeps that until the event log's commit watch sees another Board machine version active, so a new version is served with no restart. A call to an exit tool or API write
 names that session as its writer. A session the board did not launch sends none of them: it holds no task (the main checkout, a triage or docs session), so it is served every API tool and
-the command tools, no exit tool, and its harness tools are not scoped. A header naming no task of this board, or a worktree that neither holds a `starpulse.toml` nor is a git checkout's top (a plain folder with one is the session's worktree), is ignored: the same session. For a held task, a lane it cannot read lists no exit tools, leaves the scope as it was and says so in `initialize`'s
+the command tools, no exit tool, and its harness tools are not scoped. A header naming no task of this board, or a worktree that neither holds a settings file nor is a git checkout's top (a plain folder with one is the session's worktree), is ignored: the same session. For a held task, a lane it cannot read lists no exit tools, leaves the scope as it was and says so in `initialize`'s
 `instructions`. It lists only that lane's exit tools and API tools and refuses any other call before anything runs. An exit that lands the
 task in a lane answers with that lane's name, sends `notifications/tools/list_changed`, and rewrites the
 worktree's `.claude/settings.local.json` `permissions.deny` so the harness's own tools (`Agent`, `Bash`, `Edit`, …) are the
@@ -176,12 +176,12 @@ included once the board records it.
 `message` and `body` (files), `worktree`, `task` and `cwd`; its description names the project's pull request template.
 
 `command_run` and `command_show` are served in every lane and run and describe a step of the
-`starpulse.toml` of `cwd` (the session's worktree by default), which must be that folder, or with git a worktree of its repository or a clone with the same `origin` URL; a session with no worktree names a git checkout as `cwd`. A call
+`.starpulse/starpulse.toml` of `cwd` (the session's worktree by default), which must be that folder, or with git a worktree of its repository or a clone with the same `origin` URL; a session with no worktree names a git checkout as `cwd`. A call
 passes `name`, `task` (the held task by default), `args` for the placeholders and `extra` where the argv has `{args}`.
 `command_run` answers when the step exits, with the last 20,000 characters it wrote; a process the step leaves running
 does not hold the reply. A server that stops mid-step answers at once and leaves the step running: for a step `[project.pending]` names, the reply says to call it again for its outcome, so a step listed there joins its run in flight; for any other the outcome is unknown. The step's `WORKSPACE` is the directory it runs in; it otherwise runs in the session's environment (the service's, less its own variables, with the session as the writer of its board writes, behind the `prefix` argv the checkout's `starpulse.toml` names under `[project]`, if any, which Trantor uses to load its workspace environment), as a child of the service, so the harness's Bash sandbox, permission rules, tool
 hooks and a lane's denial of `Bash` do not apply to it. It runs an argv `[project.commands]` maps, with no shell, but that
-mapping is the checkout's `starpulse.toml` as it is on disk, uncommitted edits included: a session that can edit the file
+mapping is the checkout's `.starpulse/starpulse.toml` as it is on disk, uncommitted edits included: a session that can edit the file
 can map any command and run it. The endpoint answers only a caller on the service's host, and serves these tools only to a session trusted with the service's own reach.
 
 The server serves StarPulse's own tools only: a project's program is a `[project.commands]` step `command_run` runs, or
@@ -196,7 +196,7 @@ always_load = ["command_run", "board_task"]
 ```
 
 The server marks each named tool, and no other, with `"anthropic/alwaysLoad": true` in its tool list, which Claude Code
-reads; it marks only what the session's lane serves. The list is read from the worktree's `starpulse.toml` on each
+reads; it marks only what the session's lane serves. The list is read from the worktree's `.starpulse/starpulse.toml` on each
 request. A name no tool of any lane has refuses the whole list: no tool is marked, and the server logs a warning naming
 the entry, as it does for a config it cannot read.
 
@@ -260,7 +260,7 @@ refuses a revision file the branch adds under an id that was not generated, comp
 
 ## Backing up the store
 
-`starpulse backup --to DIR --accept-wal-cost [--keep N] [--config starpulse.toml]` writes a `VACUUM INTO` copy of the SQLite store the config
+`starpulse backup --to DIR --accept-wal-cost [--keep N] [--config .starpulse/starpulse.toml]` writes a `VACUUM INTO` copy of the SQLite store the config
 names into `DIR` as `starpulse-<local time>.db`, proves it with `PRAGMA integrity_check`, and keeps the newest `N` copies
 (default 14). It prints one JSON line with the copy's path, `integrity` and the `kept` count, and exits 2 for a store that
 is not SQLite, which its own backup tool owns. The read lock is held only while the store file and its `-wal` are copied raw (`VACUUM INTO` and the check run on that copy), so `serve` keeps answering; the run logs the lock's length on stderr. Without `--accept-wal-cost` the command exits 2 and copies nothing.
@@ -279,7 +279,7 @@ are. Set `start_sessions = false` beside it, so the copy resumes none of the ori
 
 ## Reloading a running serve
 
-`starpulse reload [--config starpulse.toml]` makes the `serve` started from that config pick up changed code and config
+`starpulse reload [--config .starpulse/starpulse.toml]` makes the `serve` started from that config pick up changed code and config
 without a restart of the whole server. It is not an agent verb: it reads no server and `help --agent` leaves it out.
 `reload` signals the running `serve`: `SIGHUP` to reload, `SIGUSR1` to hold. `serve` keeps a state file beside its history
 store (`<database file>.serve.json`; a second `serve` on that store leaves the running one's and takes no reload) with its process id and the result of its last reload and hold; `reload` reads
@@ -334,7 +334,7 @@ running server and open no store.
 - `starpulse restart-needed OLD NEW` compares two `starpulse.toml` files and prints `{"restart": true}` when the change
   needs `serve` itself restarted, false when a [reload](#reloading-a-running-serve) applies it. A file it cannot read or
   parse exits 2. An environment variable the new file newly names is not considered: the caller provides it to `serve`.
-- `starpulse wait-ready --after EPOCH [--config starpulse.toml] [--unit ID]` waits for the `serve` of that config to
+- `starpulse wait-ready --after EPOCH [--config .starpulse/starpulse.toml] [--unit ID]` waits for the `serve` of that config to
   report the first start at or after `EPOCH`, reading the event stream and never polling `/api/v1/health`. It prints the
   event as JSON and exits 0 for `ready`, or 1 for `crashed` (a worker that exited non-zero soon after the start). A
   `serve` that never starts publishes neither, and the wait has no deadline: the caller, which can see its service, ends
@@ -342,7 +342,7 @@ running server and open no store.
 
 ## Pruning old tasks, pull requests and milestones
 
-`starpulse prune [--config starpulse.toml]` runs one pass of the retention prune, which deletes each task that entered
+`starpulse prune [--config .starpulse/starpulse.toml]` runs one pass of the retention prune, which deletes each task that entered
 Done, or an archive's final state, 30 days ago, with every row naming it and the doc files it owns; each pull request
 closed or merged that long ago that no remaining task links; and each milestone that holds no task and closed or was
 archived that long ago, with the doc files it owns. An archived milestone with neither time counts from its last write.
@@ -352,7 +352,7 @@ for a config it cannot read.
 
 ## Rebuilding the Run read model
 
-`starpulse refold-runs [--config starpulse.toml]` deletes every `runs` and `workflows` row and folds them again from the Run History
+`starpulse refold-runs [--config .starpulse/starpulse.toml]` deletes every `runs` and `workflows` row and folds them again from the Run History
 (`run_history`) alone, reading no event stream. It is not an agent verb; stop `serve` first. It prints `refold-runs: N rows from M events`
 and exits 0, or 1 for a config that cannot be read.
 
@@ -365,7 +365,7 @@ deleted. The doc writers (create, edit, archive, restore, move) keep the rows cu
 `.png`) is named `doc-N - slug.<ext>`. A task lists the docs it owns in `documentation`, with its links that name no doc; a
 milestone lists its docs as `specs`.
 
-`starpulse doc-index [--config starpulse.toml] [--remove-unowned]` lists where the files and the table disagree. It is not
+`starpulse doc-index [--config .starpulse/starpulse.toml] [--remove-unowned]` lists where the files and the table disagree. It is not
 an agent verb. It prints one JSON line: `unindexed` (files with no row, so no owner), `missing` (rows with no file) and
 `removed` (the unindexed files `--remove-unowned` deleted), as paths under the board. The exit code is 0 when they agree,
 1 when they do not, and 2 for a config that cannot be read or a board that does not assemble. A file added by hand is never

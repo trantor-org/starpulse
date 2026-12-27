@@ -1,11 +1,11 @@
 """`starpulse machines`: the definition files as an optional copy of the machines the store holds.
 
-    starpulse machines import [PATH ...] [--config starpulse.toml]
-    starpulse machines export [--out DIR] [--config starpulse.toml]
-    starpulse machines validate PATH ... [--config starpulse.toml]
+    starpulse machines import [PATH ...] [--config .starpulse/starpulse.toml]
+    starpulse machines export [--out DIR] [--config .starpulse/starpulse.toml]
+    starpulse machines validate PATH ... [--config .starpulse/starpulse.toml]
 
 The store is the source of truth: no start or reload reads a definition file. `import` activates each `PATH` (default:
-the Board's `[board] machine` file and each file in the config directory's `.starpulse/machines/`) as its machine's
+the Board's `[board] machine` file and each file in the project's `.starpulse/machines/`) as its machine's
 active version, a first install's way to fill an empty store; `export` writes each active machine as `<name>.yaml`
 under `DIR` (default `.starpulse/machines/`), one path per line. `validate` checks each `PATH` against the config's
 store, reading it only, as the `machine_validate` tool with a config does: exit 3 with each refusal on stderr.
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import yaml
 
-from starpulse.board.adapters.project_machines import DIRECTORY
+from starpulse.board.adapters.project_machines import directory
 from starpulse.cli import agent_wire
 from starpulse.cli.board_tools import validate
 from starpulse.event_log.event_log import EventLog
@@ -56,7 +56,7 @@ def import_definitions(config: Config, base: Path, paths: Sequence[Path] | None 
     if paths is None:
         paths = [
             *([board] if board else []),
-            *(p for p in sorted((base / DIRECTORY).glob("*.yaml")) if not board or p.resolve() != board.resolve()),
+            *(p for p in sorted(directory(base).glob("*.yaml")) if not board or p.resolve() != board.resolve()),
         ]
     hashes: dict[str, str] = {}
     stranded: StrandedTasks | None = None
@@ -105,10 +105,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     exporting = verbs.add_parser("export", help="write each active machine as <name>.yaml")
     exporting.add_argument("--out", type=Path, help="default: .starpulse/machines")
     for verb in (loading, exporting):
-        verb.add_argument("--config", type=Path, help="the TOML config the server runs with (default starpulse.toml)")
+        verb.add_argument(
+            "--config", type=Path, help="the TOML config the server runs with (default .starpulse/starpulse.toml)"
+        )
     checking = verbs.add_parser("validate", help="check definition files against the store's Tasks, reading it only")
     checking.add_argument("paths", nargs="+", type=Path)
-    checking.add_argument("--config", type=Path, help="the TOML config the server runs with (default starpulse.toml)")
+    checking.add_argument(
+        "--config", type=Path, help="the TOML config the server runs with (default .starpulse/starpulse.toml)"
+    )
     args = parser.parse_args(argv)
     if args.verb == "validate":
         return _validate(args.paths, args.config)
@@ -117,7 +121,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     base = path.parent if path else Path.cwd()
     try:
         if args.verb == "export":
-            print("\n".join(map(str, export_definitions(config, base, args.out or base / DIRECTORY))))
+            print("\n".join(map(str, export_definitions(config, base, args.out or directory(base)))))
         else:
             for name, digest in import_definitions(config, base, args.paths or None).items():
                 print(f"{name} {digest}")

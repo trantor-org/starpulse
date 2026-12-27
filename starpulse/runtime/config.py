@@ -17,6 +17,7 @@ import importlib
 import logging
 import math
 import os
+import shlex
 import tomllib
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -34,7 +35,7 @@ from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.bridge.subscriptions import parse_rules
 from starpulse.cli.project import Project, ProjectError, parse_project
 from starpulse.contracts.tasks.classification import ALLOWED
-from starpulse.event_log.location import database_url
+from starpulse.event_log.location import DEFAULT_FILE, database_url, project_folder
 from starpulse.github.model.settings import GitHub, parse_github
 from starpulse.harness.model.analytics import Analytics, AnalyticsError, parse_analytics
 from starpulse.harness.model.claude_code_config import OTLP_PORT, ClaudeCode
@@ -52,8 +53,9 @@ from starpulse.runtime.config_model import (
     RunsInstanceFile,
     memory_limit,
 )
-from starpulse.runtime.nats_server import Bridge
+from starpulse.runtime.nats_server import DEFAULT_STORE, Bridge
 from starpulse.scheduler.model.config import Scheduler, SchedulerError, parse_scheduler
+from starpulse.sessions.adapters.outbound.registry import DIRECTORY
 from starpulse.sessions.harness import ADAPTERS, configured
 from starpulse.sessions.ports.harness import Account, SessionHarness
 from starpulse.sessions.workspace import WorkspaceSettings
@@ -399,6 +401,33 @@ def _tls(file: ConfigFile, path: Path | None) -> tuple[Path, Path] | None:
     return path.resolve().parent / file.tls_cert, path.resolve().parent / file.tls_key
 
 
+def _refuse_left_behind(file: ConfigFile, path: Path | None) -> None:
+    """Refuse a settings file in `.starpulse/` while what it keeps beside itself by default is only in the project's
+    folder, where a settings file at the root kept it: opening the store would else start an empty board."""
+    if path is None:
+        return
+    folder = path.resolve().parent
+    if (project := project_folder(folder)) == folder:
+        return
+    kept = (
+        (file.database_url, (DEFAULT_FILE, f"{DEFAULT_FILE}-wal", f"{DEFAULT_FILE}-shm")),
+        (file.bridge.store_dir, (DEFAULT_STORE,)),
+        (file.bridge.sessions_dir, (DIRECTORY,)),
+    )
+    left = [
+        str(project / name)
+        for configured_place, names in kept
+        if configured_place is None and not (folder / names[0]).exists() and (project / names[0]).exists()
+        for name in names
+        if (project / name).exists()
+    ]
+    if left:
+        raise ConfigError(
+            f"{', '.join(left)} left in the project folder, but StarPulse keeps them beside {path} now. With StarPulse "
+            f"stopped, move them: `{shlex.join(['mv', *left, f'{folder}/'])}`"
+        )
+
+
 def _dotted(loc: Sequence[int | str]) -> str:
     """A pydantic error location in the config's own spelling: `runs[0].name`."""
     out = ""
@@ -593,6 +622,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         raise _refusal(exc) from exc
     if file.harness not in ADAPTERS:
         raise ConfigError(f"harness {file.harness} is not an adapter: use one of {', '.join(ADAPTERS)}", ["harness"])
+    _refuse_left_behind(file, path)  # before anything opens the store, which would create an empty one
     board = _board(file.board)
     harnesses = _harnesses(file, path)
     _default_profiles(board, harnesses)

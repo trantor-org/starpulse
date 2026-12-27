@@ -18,7 +18,7 @@ function with every heredoc body replaced by its length and SHA-256; without one
 What a session's events say about its own work is read against the `[analytics]` table of that config: a prompt's
 opening labels it `human` or `injected` (the text is read once and never stored).
 
-Events are appended to the event log in the database `--config` names (default `starpulse.toml` in the working
+Events are appended to the event log in the database `--config` names (default `.starpulse/starpulse.toml` in the working
 directory), the store `starpulse serve` reads.
 
 The export marks no turn end, and a reply is exported as each text answer lands, mid-turn included,

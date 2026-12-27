@@ -4,11 +4,11 @@
     starpulse init --dir demo --harness cursor --workspace commands
     starpulse init --adapter github --github-organisation acme   # also writes the GitHub adapter's configuration row
 
-Writes `starpulse.toml` (the harness, the terminal, the `[workspace]` kind, a native `[board]`, a `[scheduler]` table and
+Writes `.starpulse/starpulse.toml` (the harness, the terminal, the `[workspace]` kind, a native `[board]`, a `[scheduler]` table and
 a `[[producers]]` entry whose token is read from `STARPULSE_TOKEN`), `board.yaml`, `.starpulse/board/` and
 `policies/session-steps.json`, whose rules make the workspace and launch the session of a start, nudge and resume
 sessions, stop a waiting task's session and wake it, end an ended task's, and archive a task an agent asked to
-archive. `--workspace commands` also writes the script its argvs run. It creates the store beside `starpulse.toml`,
+archive. `--workspace commands` also writes the script its argvs run. It creates the store beside the settings file,
 stores the policy there and enables each `--adapter`.
 
 The harness's own settings files get StarPulse's hooks, tool server and telemetry export. One that exists is added to by
@@ -25,12 +25,13 @@ from typing import Any, get_args
 import starpulse.event_log.migrate as migrations
 from starpulse.cli import harness_setup
 from starpulse.event_log.event_log import store_engine
-from starpulse.event_log.location import DEFAULT_FILE, database_url
+from starpulse.event_log.location import DEFAULT_FILE, PROJECT_DIRECTORY, database_url
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.github.model.settings import GitHub
 from starpulse.harness.model.claude_code_config import OTLP_PORT
 from starpulse.intake.catalog import CATALOG
 from starpulse.intake.configured import Adapters
+from starpulse.runtime.config_file import SETTINGS, settings_file
 from starpulse.sessions.workspace import WorkspaceKind
 
 CONFIG = """\
@@ -38,8 +39,8 @@ harness = "HARNESS"
 terminal = "TERMINAL"
 
 [board]
-path = ".starpulse/board"
-machine = "board.yaml"
+path = "board"
+machine = "../board.yaml"
 
 [board.actor]
 
@@ -98,7 +99,7 @@ def _files(harness: str, terminal: str, workspace: str) -> dict[Path, str]:
     commands = WORKSPACE_COMMANDS if workspace == "commands" else ""
     config = CONFIG.replace("HARNESS", harness).replace("TERMINAL", terminal)
     files = {
-        Path("starpulse.toml"): config.replace("KIND", workspace).replace("COMMANDS", commands),
+        SETTINGS: config.replace("KIND", workspace).replace("COMMANDS", commands),
         Path("board.yaml"): MACHINE,
         Path(".starpulse") / "board" / "config.yml": BOARD_CONFIG,
         Path(".starpulse") / "board" / "tasks" / ".gitkeep": "",
@@ -155,6 +156,7 @@ def main(argv: list[str]) -> int:
         help="the environment variable that holds the GitHub webhook secret (default %(default)s)",
     )
     args = parser.parse_args(argv)
+    settings_file(args.dir)  # refuses settings left at the root, which a new file would replace with defaults
 
     chosen = _adapter_settings(args)
     for name, settings in chosen.items():
@@ -168,8 +170,9 @@ def main(argv: list[str]) -> int:
     harness = args.harness or harness_setup.found(harness_setup.HARNESSES) or "claude-code"
     terminal = harness_setup.found(harness_setup.TERMINALS) or "plain"
     files = {args.dir / name: text for name, text in _files(harness, terminal, args.workspace).items()}
-    store = args.dir / DEFAULT_FILE
-    existing = [str(path) for path in [*files, store] if path.exists()]
+    store = args.dir / PROJECT_DIRECTORY / DEFAULT_FILE
+    # a store left at the root is another install's: a new one beside it would start an empty board
+    existing = [str(path) for path in [*files, store, args.dir / DEFAULT_FILE] if path.exists()]
     if existing:
         print(f"starpulse init: {', '.join(existing)} already exists; nothing written", file=sys.stderr)
         return 1
@@ -183,10 +186,10 @@ def main(argv: list[str]) -> int:
     for path, text in (files | settings).items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-    _write_store(args.dir, files[args.dir / POLICY], chosen)
+    _write_store(args.dir / PROJECT_DIRECTORY, files[args.dir / POLICY], chosen)
     written = [*files, *settings, store]
     secrets = ["STARPULSE_TOKEN", *([args.github_secret_env] if "github" in chosen else [])]
-    print(f"{harness} in {terminal} (`harness` and `terminal` in starpulse.toml change them)")
+    print(f"{harness} in {terminal} (`harness` and `terminal` in {SETTINGS} change them)")
     for lack in harness_setup.missing(harness, terminal, args.workspace, args.dir):
         print(f"starpulse init: {lack}", file=sys.stderr)
     print(f"wrote {', '.join(str(path) for path in written)}; set {' and '.join(secrets)}, then run `starpulse serve`")

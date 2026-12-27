@@ -17,7 +17,7 @@ StarPulse needs `uv`. Run it from the project whose work it should draw.
 3. Relay the diff it printed and each missing program it named. On a conflict it wrote nothing: show the owner both
    values and let them change one.
 
-Skip these when the project has a `starpulse.toml`.
+Skip these when the project has a `.starpulse/starpulse.toml`.
 
 ## Start and verify
 
@@ -32,10 +32,10 @@ action needs, or it launches a session and `terminal = "plain"` opens none.
 
 ## Config
 
-`starpulse serve --config starpulse.toml` reads one TOML file; `starpulse.toml` in the working directory is read when
-it exists. Keys: `database_url` (a `sqlite:///` URL), `[board]` with `type`, and one `[[runs]]` table per runs adapter with
+`starpulse serve --config .starpulse/starpulse.toml` reads one TOML file; `.starpulse/starpulse.toml` in the working
+directory is read when it exists. Keys: `database_url` (a `sqlite:///` URL), `[board]` with `type`, and one `[[runs]]` table per runs adapter with
 `name`, `type`, `url`. SQLite must be on a local disk; set `database_url` to a file on one when the config or project
-lives on NFS or SMB. Run `starpulse doctor --config starpulse.toml` after an edit.
+lives on NFS or SMB. Run `starpulse doctor --config .starpulse/starpulse.toml` after an edit.
 
 `terminal` names where a session StarPulse starts opens, whichever harness runs in it: `tmux` (the default) needs `tmux`
 on `PATH`; `plain` gives no automatic starts, though a `[bridge]` command still runs.

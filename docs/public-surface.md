@@ -153,6 +153,15 @@ Release note: the board tools and CLI verbs call `/api/v1`, and a tool takes its
 `request_key` is `requestId`; `changes.archived` goes alone; `board_batch` sends `creates` and `patches` as two
 all-or-nothing requests; a refusal prints its cause and message. A session holding an older tool list lists the tools again.
 
+Release note: the settings file moved from `starpulse.toml` to `.starpulse/starpulse.toml`, and every command, step and
+library helper refuses one left at the root. With StarPulse stopped, move the file, then rewrite the relative paths in it
+(`[board] path` and `machine`, `tls_cert`, `tls_key` and the like), which are read from the file's own folder:
+`machine = "board.yaml"` becomes `machine = "../board.yaml"`, and `path = ".starpulse/board"` becomes `path = "board"`.
+An install with no `database_url`, `[bridge] store_dir` or `sessions_dir` also moves `starpulse-history.sqlite` (with its
+`-wal` and `-shm` files), `starpulse-nats` and `starpulse-sessions` into `.starpulse/`; StarPulse refuses to start while
+one is left behind and prints the `mv` command. Sessions, `[workspace]` commands and policy commands still run in the
+project folder. A branch cut before the move gets it by rebasing.
+
 ## Board types
 
 A task carries an optional `type`, a free string the board gives no meaning: `starpulse` ships no built-in names.

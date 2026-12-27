@@ -5,7 +5,7 @@ description: Writes and checks the lifecycle machine YAML StarPulse enforces, wi
 
 # Authoring StarPulse Machines
 
-A machine is a YAML file, by convention under `.starpulse/machines/`; `[board] machine` in `starpulse.toml` names the
+A machine is a YAML file, by convention under `.starpulse/machines/`; `[board] machine` in `.starpulse/starpulse.toml` names the
 Board's. The file is the source of truth: a `.mmd` diagram is generated from it, never the reverse. The file holds
 data only: no expressions or code, so never write a condition as a script.
 A native or Backlog.md board draws every other file in that directory as a flow of its own, named by its file stem. A file may also declare `tiers`, `main_line`, `rests`, `submachines` and `launches`, which

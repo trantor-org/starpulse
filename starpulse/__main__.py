@@ -20,6 +20,7 @@ from collections.abc import Callable
 
 lazy from starpulse.cli import agent_cli
 lazy from starpulse.runtime import hold
+lazy from starpulse.runtime.config_file import SettingsMovedError
 
 
 def _lazy(module: str, entry: str = "main") -> Callable[[list[str]], int | None]:
@@ -58,12 +59,16 @@ COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
 
 def main(argv: list[str] | None = None) -> int | None:
     argv = sys.argv[1:] if argv is None else argv
-    if argv and argv[0] in COMMANDS:
-        if argv[0] in ("api", "worker"):
-            hold.watch_supervisor()
-        return COMMANDS[argv[0]](argv[1:])
+    try:
+        if argv and argv[0] in COMMANDS:
+            if argv[0] in ("api", "worker"):
+                hold.watch_supervisor()
+            return COMMANDS[argv[0]](argv[1:])
 
-    return agent_cli.main(argv)
+        return agent_cli.main(argv)
+    except SettingsMovedError as exc:
+        print(f"starpulse: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

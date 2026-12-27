@@ -54,6 +54,7 @@ lazy from starpulse.cli.project import Project
 lazy from starpulse.cli.stopping import STOPPING
 lazy from starpulse.contracts.tasks.task_keys import native_keys
 lazy from starpulse.event_log.served_tools import fingerprint
+lazy from starpulse.runtime.config_file import holds_settings
 
 __all__ = [
     "Caller",
@@ -631,11 +632,10 @@ def _git(directory: Path, *args: str) -> str:
 
 
 def _is_session_folder(directory: Path) -> bool:
-    """Whether a header's `directory` can be its session's root: a folder holding a `starpulse.toml`, or the top of a git
+    """Whether a header's `directory` can be its session's root: a folder holding a settings file, or the top of a git
     checkout. Any other path is no root."""
     return directory.is_absolute() and (
-        (directory / "starpulse.toml").is_file()
-        or _git(directory, "rev-parse", "--show-toplevel") == str(directory.resolve())
+        holds_settings(directory) or _git(directory, "rev-parse", "--show-toplevel") == str(directory.resolve())
     )
 
 

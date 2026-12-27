@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from starpulse.runtime.config_file import SETTINGS, settings_file
 from starpulse.runtime.write_instance import WriteInstance, write_instance
 
 __all__ = ["EphemeralBoard", "EphemeralBoardError", "TaskSeed", "ephemeral_board"]
@@ -48,8 +49,8 @@ reach 0 · data 0 · undo 0 · detect 0. A scratch board.
 #: The one criterion a seed holds when it names none: a create takes at least one.
 DEFAULT_CRITERIA = ("The seeded task is open.",)
 
-#: The config a board with no `starpulse.toml` of its own is served from: the default machine, the board at `board/`.
-DEFAULT_CONFIG = '[board]\npath = "board"\n'
+#: The config a board with no settings file of its own is served from: the default machine, the board at `board/`.
+DEFAULT_CONFIG = '[board]\npath = "../board"\n'
 
 
 class EphemeralBoardError(RuntimeError):
@@ -107,15 +108,15 @@ def ephemeral_board(seeds: Iterable[TaskSeed | str], base: Path | None = None) -
     """Open a task per seed on a scratch board and serve it for the block; a bare string is a title.
 
     With no `base` the board lives in a temporary directory removed at the block's end. A `base` is kept: its
-    `starpulse.toml` configures the board, else `DEFAULT_CONFIG` is written there, and the board folder stays after the
+    `.starpulse/starpulse.toml` configures the board, else `DEFAULT_CONFIG` is written there, and the board folder stays after the
     block. A task is held in the History alone, so the folder holds no task file.
     """
     with ExitStack() as stack:
         if base is None:
             base = Path(stack.enter_context(tempfile.TemporaryDirectory()))
-        config = base / "starpulse.toml"
-        if not config.exists():
-            config.write_text(DEFAULT_CONFIG)
+        if settings_file(base) is None:
+            (base / SETTINGS).parent.mkdir(parents=True, exist_ok=True)
+            (base / SETTINGS).write_text(DEFAULT_CONFIG)
         instance = stack.enter_context(write_instance(base))
         opened = tuple(_open(instance, TaskSeed(seed) if isinstance(seed, str) else seed) for seed in seeds)
         yield EphemeralBoard(instance, opened)

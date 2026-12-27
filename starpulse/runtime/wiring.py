@@ -25,7 +25,7 @@ STATIC = Path(os.environ.get("STARPULSE_STATIC") or _HERE / "static")
 
 
 def read_config(parser: argparse.ArgumentParser, path: Path | None) -> Config:
-    """The config in `path`, else `starpulse.toml` beside where the view runs, else the defaults."""
+    """The config in `path`, else `.starpulse/starpulse.toml` where the view runs, else the defaults."""
     path = discover(path)
     try:
         return load(path)

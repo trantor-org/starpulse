@@ -70,7 +70,7 @@ def _options(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
         "--config",
         type=Path,
         default=None,
-        help="the config `serve` runs from; default: starpulse.toml in the working directory, else the defaults",
+        help="the config `serve` runs from; default: .starpulse/starpulse.toml in the working directory, else the defaults",
     )
     listen_options(parser)  # read by the API: where the page listens when `serve` hands it no socket
     return parser

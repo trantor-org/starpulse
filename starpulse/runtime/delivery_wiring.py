@@ -28,6 +28,7 @@ from starpulse.event_log import (
 )
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.incident_requests import follow_requested
+from starpulse.event_log.location import project_folder
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.start_requests import follow_failed, follow_handed, follow_restarts, follow_waiting
 from starpulse.event_log.usage_limits import follow as follow_limits
@@ -264,7 +265,7 @@ def _scheduler_start(
     terminal = _TERMINALS[config.terminal]()
     return scheduler_starter(
         config.session_start_url,
-        base,
+        project_folder(base),
         harness,
         config.harnesses,
         terminal,
@@ -310,7 +311,7 @@ def _resumer(
     stays there). No `by` marker: the board resumes it, no scheduler pick. The start `POST /api/v1/tasks/{id}:start`
     handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and `verb`."""
     start = starter(config.session_start_url) or builtin_starter(
-        base,
+        project_folder(base),
         harness,
         config.harnesses,
         terminal=_TERMINALS[config.terminal](),
@@ -431,7 +432,7 @@ def policy_actions(
         machines={**GITHUB_MACHINES, **SESSION_MACHINES, **feed.machines},
         pulls=pulls,
         state=GitHubState(pulls),
-        cwd=base,
+        cwd=project_folder(base),
         forge=_forge(),
         sessions=_host(config, harness, base, log),
         create=board.create,

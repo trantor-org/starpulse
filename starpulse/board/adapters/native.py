@@ -70,6 +70,7 @@ from starpulse.board.model.writes import (
 )
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.tasks.task_keys import TaskKeys, native_keys
+from starpulse.event_log.location import project_folder
 from starpulse.event_log.store.task_lists import TaskLists
 from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, StateRoles
@@ -296,9 +297,14 @@ class _Store:
 HOOK_TIMEOUT = 60.0
 
 
+def board_folder(settings: Mapping[str, Any], base: Path) -> Path:
+    """The folder `settings["path"]` names, from `base`; with none, the project's `DEFAULT_PATH`."""
+    return base / str(settings["path"]) if "path" in settings else project_folder(base) / DEFAULT_PATH
+
+
 def task_keys(settings: Mapping[str, Any], base: Path) -> TaskKeys:
     """The task keys of the native board at `settings["path"]`, named by the `task_prefix` its `config.yml` sets."""
-    return native_keys(read_config(base / str(settings.get("path", DEFAULT_PATH))).prefix)
+    return native_keys(read_config(board_folder(settings, base)).prefix)
 
 
 class NativeBoard:
@@ -334,8 +340,8 @@ class NativeBoard:
             raise ValueError(
                 "board: `policy_rows` is the stored policy StarPulse hands the board; a config does not set it"
             )
-        root = base / str(settings.get("path", DEFAULT_PATH))
-        _create(root, base.resolve().name)
+        root = board_folder(settings, base)
+        _create(root, project_folder(base.resolve()).name)
         docs_index = index_of(root)
         link = _doc_linker()
         restore_doc = native_docs.restorer(root, docs_index)

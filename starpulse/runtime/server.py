@@ -1,6 +1,6 @@
 """Serve StarPulse: every lifecycle machine, the tasks in each, and the workflows of each runs adapter instance.
 
-    .venv/bin/python -m starpulse.runtime.server [--host 127.0.0.1] [--port 8766] [--config starpulse.toml]
+    .venv/bin/python -m starpulse.runtime.server [--host 127.0.0.1] [--port 8766] [--config .starpulse/starpulse.toml]
 
 Every endpoint, its payload and its refusals are in `docs/endpoints/`, one file per route group.
 """
@@ -48,7 +48,9 @@ def serve_parser() -> argparse.ArgumentParser:
     """The `starpulse serve` command line."""
     parser = argparse.ArgumentParser(prog="starpulse serve", description=__doc__.splitlines()[0] if __doc__ else None)
     listen_options(parser)
-    parser.add_argument("--config", type=Path, help="the TOML config file; default starpulse.toml when it exists")
+    parser.add_argument(
+        "--config", type=Path, help="the TOML config file; default .starpulse/starpulse.toml when it exists"
+    )
     return parser
 
 

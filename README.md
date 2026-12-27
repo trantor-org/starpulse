@@ -113,7 +113,7 @@ uv tool install https://github.com/trantor-org/starpulse/releases/download/v<ver
 ## Quick start
 
 ```sh
-starpulse init                                  # scaffold starpulse.toml, board.yaml and .starpulse/board/
+starpulse init                                  # scaffold .starpulse/starpulse.toml, board.yaml and .starpulse/board/
 export STARPULSE_TOKEN=$(openssl rand -hex 16)  # producer token read by the scaffolded config
 starpulse serve                                 # open http://localhost:8766, then add a task on the page
 ```

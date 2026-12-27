@@ -14,12 +14,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from starpulse.board.adapters.native import DEFAULT_PATH
+from starpulse.board.adapters.native import board_folder
 from starpulse.board.model.view import AGENT
 from starpulse.cli import agent_wire
 from starpulse.cli.lane_api import writer_of
 from starpulse.event_log.wake import StopEvent
 from starpulse.runtime.config import load
+from starpulse.runtime.config_file import settings_path
 from starpulse.runtime.placed import Placed, assembled
 from starpulse.runtime.serve_kit import FOLDED_WITHIN_S, serve, url
 
@@ -78,14 +79,13 @@ class WriteInstance:
 
 
 @contextmanager
-def write_instance(base: Path, config_file: str = "starpulse.toml") -> Generator[WriteInstance]:
-    """Serve the write routes over the board `base / config_file` names, until the `with` block ends.
-
-    `base` is the directory the config's relative paths are read from.
-    """
-    config = load(base / config_file)
-    board = base / str(config.board.get("path", DEFAULT_PATH))
-    stream, feed, placed = assembled(config, base)
+def write_instance(base: Path, config_file: str | None = None) -> Generator[WriteInstance]:
+    """Serve the write routes over the board `base / config_file` names, the project `base`'s settings file by default,
+    until the `with` block ends. The config's relative paths are read from its file's folder."""
+    path = base / config_file if config_file else settings_path(base)
+    config = load(path)
+    board = board_folder(config.board, path.parent)
+    stream, feed, placed = assembled(config, path.parent)
     stop = StopEvent()
     placed.follow(stop)
     feed.ready.set()
