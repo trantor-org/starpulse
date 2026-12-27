@@ -15,7 +15,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.harness.model.analytics import Analytics
     from starpulse.harness.model.harnesses import Harnesses
     from starpulse.intake.configured import Adapters
-    from starpulse.pulls.adapters.outbound.pulls import PullStore
+    from starpulse.pulls.adapters.outbound.pulls import StoredPulls
     from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
     from starpulse.scheduler.adapters.remote import Remote
     from starpulse.scheduler.adapters.runtime import Runtime
@@ -83,7 +83,7 @@ class Services:
     """The collector the served page is told to send its web vitals and timings to; None tells it none."""
     contract: Callable[[], dict[str, Any]] | None = None
     ready: Callable[[], dict[str, Any]] | None = None
-    pulls: PullStore | None = None
+    pulls: StoredPulls | None = None
     telemetry: SignalFoldReader | None = None
     analytics: Analytics | None = None
     #: Each declared machine document by name (the board's, the project's and the built-in ones), which the store's

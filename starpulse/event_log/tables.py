@@ -214,6 +214,16 @@ scheduler_settings = Table(
     ),
 )
 
+#: The status the scheduler last published: one row, which the scheduler worker replaces and the reads answer from.
+scheduler_status = Table(
+    "scheduler_status",
+    metadata,
+    uuid_id(),
+    Column("slot", Integer, nullable=False, unique=True),
+    Column("status", JSON, nullable=False),
+    CheckConstraint("slot = 1", name="ck_scheduler_status_one_row"),
+)
+
 #: How every device draws the page: one row, `ui_preferences` in `starpulse.event_log.settings`.
 ui_preferences = Table(
     "ui_preferences",

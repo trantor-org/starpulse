@@ -1,7 +1,9 @@
 """The pull requests StarPulse keeps in its own store: one verdict record (`pulls.model.verdict`) each, under its
 repository, number and state. A forge adapter that keeps working values of its own extends `PullStore` with them; the
-verdict record is all a reader of this store gets."""
+verdict record is all a reader of this store gets. `StoredPulls` reads them for a process that does not write the
+store, keeping none."""
 
+import json
 import threading
 from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime, timedelta
@@ -19,7 +21,7 @@ from starpulse.event_log.pinned import connected
 from starpulse.event_log.pull_links import attach
 from starpulse.event_log.tables import pull_requests
 
-__all__ = ["HOLD_WINDOW", "WRITE_METRIC", "PullStore", "stored_head", "stored_updated_at"]
+__all__ = ["HOLD_WINDOW", "WRITE_METRIC", "PullStore", "StoredPulls", "stored_head", "stored_updated_at"]
 
 #: The dialect's `INSERT` that takes an `ON CONFLICT` clause.
 INSERTS = {"sqlite": sqlite.insert, "postgresql": postgresql.insert}
@@ -253,8 +255,8 @@ class PullStore:
             listener()
 
     def keep_listings(self) -> None:
-        """Keep each listing of the records only the database holds until the process ends, for a store that refreshes
-        every save another process makes (`refresh_on_save`): a store that does not would miss a row written since."""
+        """Keep each listing of the records only the database holds until the process ends, for the store that makes
+        every write (the pulls worker's): a store another process writes would miss a row written since."""
         self._keep_listings = True
 
     def keep_lookups(self) -> None:
@@ -268,8 +270,7 @@ class PullStore:
         self._listeners.append(listener)
 
     def subscribe_saves(self, listener: Callable[[list[tuple[str, int]]], None]) -> None:
-        """Call `listener` with the keys of each save this store makes, never of a refresh, so the other processes
-        holding the store can refresh them."""
+        """Call `listener` with the keys of each save this store makes, never of a refresh."""
         self._save_listeners.append(listener)
 
     def repos(self) -> list[str]:
@@ -375,6 +376,48 @@ class PullStore:
                         del self._listed[next(iter(self._listed))]
                     self._listed[(repo, state)] = rows
         return [record for record in rows if (record["repo"], record["number"]) not in held]
+
+
+#: One statement answering one packed row: SQLite gives up Python's interpreter lock at each row it steps.
+_CITED = (
+    "SELECT json_group_array(json_array(held.repo, held.number, held.state, held.updated_on, json(held.verdict))) "
+    f"FROM json_each(:keys) AS asked CROSS JOIN {pull_requests.name} AS held "
+    "ON held.repo = asked.value ->> 0 AND held.number = asked.value ->> 1"
+)
+_OPEN_COUNTS = (
+    "SELECT json_group_object(repo, open) FROM "
+    f"(SELECT repo, sum(state = 'OPEN') AS open FROM {pull_requests.name} GROUP BY repo)"
+)
+
+
+class StoredPulls:
+    """Pull request records read from the database at each call, none kept, for a reader of what another process
+    saves. Each call runs one statement answering one row, and reads only what it names."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def cited(self, keys: Collection[tuple[str, int]]) -> dict[tuple[str, int], dict[str, Any]]:
+        """The record of each (repository, number) of `keys` the database has, as `PullStore.cited` answers it."""
+        if not keys:
+            return {}
+        with connected(self._engine) as db:
+            packed = db.exec_driver_sql(_CITED, {"keys": json.dumps(list(keys))}).scalar_one()
+        return {
+            (repo, number): {
+                "repo": repo,
+                "number": number,
+                "state": state,
+                "updatedAt": updated,
+                "verdict": verdict,
+            }
+            for repo, number, state, updated, verdict in json.loads(packed)
+        }
+
+    def open_counts(self) -> dict[str, int]:
+        """The open pull requests of each repository the database holds a record of, 0 for one with none."""
+        with connected(self._engine) as db:
+            return json.loads(db.exec_driver_sql(_OPEN_COUNTS).scalar_one())
 
 
 def stored_head(engine: Engine, repo: str, number: int) -> str | None:

@@ -48,7 +48,6 @@ from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.intake import session
 from starpulse.intake.catalog import CATALOG
 from starpulse.intake.configured import Adapters
-from starpulse.pulls.adapters.inbound.delivery import refresh_on_save
 from starpulse.pulls.adapters.outbound.card_prs import restater
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.grafana_notice import notice_webhook
@@ -77,7 +76,7 @@ lazy from starpulse.event_log.migrate import StoreNotMigrated
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.store.machine_registry import BOARD_ACTIVATIONS
-lazy from starpulse.pulls.adapters.outbound.pulls import PullStore
+lazy from starpulse.pulls.adapters.outbound.pulls import StoredPulls
 lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts, account_env
 
 logger = logging.getLogger(__name__)
@@ -103,7 +102,7 @@ class Host:
     history_store: Callable[..., Any]
     contract: Callable[..., Any]
     readiness: Callable[..., Callable[[], dict[str, Any]]]
-    buckets: Callable[[Any], tuple[Bucket, Bucket]]
+    state_bucket: Callable[[Any], Bucket]
     probes: Any
     static: Path
     listen_fd_env: str
@@ -209,13 +208,12 @@ def serve_page(
     host.follow_board(config, base, board, feed, log, stop)  # after `attach`, which a swap does again
     feed.ready.set()
     # what the workers keep in the key-value buckets is applied as each change is pushed, so no request waits for it
-    state, saved = host.buckets(config)
+    state = host.state_bucket(config)
     child_cpu.keep_process(state, "api")
-    pulls = PullStore(log.engine)
+    pulls = StoredPulls(log.engine)  # read at each request: the pulls worker writes them
     feed.on_relinked(
         lambda task: restater(feed.changes, model, pulls, feed.cited, feed.delivered)([task])
     )  # a link moves the pull requests its row holds
-    saved.watch(refresh_on_save(pulls), stop)  # the first change set holds every save the store's load may have missed
     # the analytics routes read the per-session folds of the signal table; the `signal-folds` context of
     # `starpulse worker contexts` keeps them current, so no fold runs in this process
     signal_folds = SignalFolds(
@@ -253,7 +251,6 @@ def serve_page(
         if kept_harnesses
         else Remote(log, state)
     )
-    scheduler.follow(stop)  # `GET /api/v1/admin` and the scheduler reads answer from the status this keeps
     services = Services(
         machines=MachineStore(log.engine),
         forge_machines=host.forge_machines,

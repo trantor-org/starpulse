@@ -143,7 +143,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             history_store=history_store,
             contract=doctor.contract,
             readiness=_readiness,
-            buckets=buckets.both,
+            state_bucket=buckets.state,
             collector=collector,
             attach=event_stream.attach,
             serve_ready=serve_events.announce_ready,

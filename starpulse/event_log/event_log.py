@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from urllib.parse import quote
 
+from pydantic_core import from_json
 from sqlalchemy import (
     Engine,
     bindparam,
@@ -56,6 +57,7 @@ from sqlalchemy.pool import NullPool
 from starpulse.contracts.events.adapter_records import TaskKeys
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.event_log import held as held_reads
+from starpulse.event_log.fixed_sql import columns, decode
 from starpulse.event_log.follower_wakes import WAKES
 from starpulse.event_log.lock_holders import log_holders_on_lock
 from starpulse.event_log.migrate import require_migrated
@@ -66,6 +68,8 @@ from starpulse.event_log.tables import (
     event_outbox,
     harness_config,
     machine_events,
+    scheduler_settings,
+    scheduler_status,
     ui_preferences,
 )
 from starpulse.event_log.wake import FALLBACK_WAKE_S, RETRY_DELAY, StopEvent
@@ -78,6 +82,7 @@ from starpulse.event_log.writer.writes import (
     PatchUiPreferences,
     PutHarnessConfig,
     PutSchedulerSettings,
+    PutSchedulerStatus,
     PutUiPreferences,
     SetHarness,
     SetLimits,
@@ -96,8 +101,16 @@ logger = logging.getLogger(__name__)
 #: Set once the process has logged that it has no file watch, so the line appears once however many logs it opens.
 _NO_WATCH_LOGGED = threading.Event()
 
-#: The `slot` of the one row `scheduler_settings` and `ui_preferences` hold.
+#: The `slot` of the one row `scheduler_settings`, `scheduler_status` and `ui_preferences` hold.
 _ONE_ROW = 1
+
+# The rows the page's reads take on each request, as fixed SQL (`fixed_sql`).
+_STATUS = f'SELECT "status" FROM "{scheduler_status.name}" WHERE "slot" = {_ONE_ROW}'
+_PREFERENCES = f'SELECT {columns(ui_preferences, "id", "slot")} FROM "{ui_preferences.name}" WHERE "slot" = {_ONE_ROW}'
+_SETTINGS_AND_STATUS = (
+    f'SELECT {columns(scheduler_settings, "id", "slot")}, ({_STATUS}) AS "status"'
+    f' FROM "{scheduler_settings.name}" WHERE "slot" = {_ONE_ROW}'
+)
 
 #: How long SQLite waits on another process's write lock before a write gives up, in seconds; `publish` then tries again. It
 #: outlasts the multi-second disk stalls of the host's weekly snapshot backup, which held writes past a 5 s wait.
@@ -502,26 +515,45 @@ class EventLog:
             held_reads.drop(self._engine)
 
     @contextmanager
-    def holding(self, *, preferences: bool = False) -> Iterator[None]:
-        """Within the block, answer `scheduler_settings` (and with `preferences`, `ui_preferences`) on this thread from
-        one read, so a caller of many small reads takes one connection instead of one each: under load each connection
-        and statement waits its turn for the GIL. A failed read holds nothing, so each read goes to the store and fails
-        as it would have; a write in the block is not seen by its reads. A block inside one that holds what it asks
-        reads nothing more."""
-        before = (getattr(self._held, "reads", None), getattr(self._held, "preferences", None))
-        if before[0] is not None and (before[1] is not None or not preferences):
+    def holding(self, *, preferences: bool = False, status: bool = False) -> Iterator[None]:
+        """Within the block, answer `scheduler_settings` (and with `preferences`, `ui_preferences`; with `status`,
+        `scheduler_status`) on this thread from one read, so a caller of many small reads takes one connection instead
+        of one each: under load each connection and statement waits its turn for the GIL. A failed read holds nothing,
+        so each read goes to the store and fails as it would have; a write in the block is not seen by its reads. A
+        block inside one that holds what it asks reads nothing more."""
+        before = tuple(getattr(self._held, name, None) for name in ("reads", "preferences", "status"))
+        if (
+            before[0] is not None
+            and (before[1] is not None or not preferences)
+            and (before[2] is not None or not status)
+        ):
             yield
             return
         try:
             with self.engine.connect() as db:
-                self._held.reads = scheduler_row(db)
-                self._held.preferences = _preferences_row(db) if preferences else None
+                if status:
+                    self._held.reads, self._held.status = _settings_and_status(db)
+                else:
+                    self._held.reads, self._held.status = scheduler_row(db), before[2]
+                self._held.preferences = _preferences_row(db) if preferences else before[1]
         except Exception:
             logger.warning("event log: the held read failed; each read goes to the store", exc_info=True)
         try:
             yield
         finally:
-            self._held.reads, self._held.preferences = before
+            self._held.reads, self._held.preferences, self._held.status = before
+
+    def scheduler_status(self) -> dict[str, Any]:
+        """The status the scheduler last published, empty before it has. Raises on a database error."""
+        held = getattr(self._held, "status", None)
+        if held is not None:
+            return held
+        with self.engine.connect() as db:
+            return _status_row(db)
+
+    def put_scheduler_status(self, status: dict[str, Any]) -> None:
+        """Keep `status` as the one the scheduler last published. Raises on a database error."""
+        writer_client.write(self.engine, PutSchedulerStatus(status=status))
 
     def scheduler_settings(self) -> SchedulerSettings:
         """What an operator set on the scheduler, the defaults while none is. Raises on a database error, so a caller
@@ -856,9 +888,27 @@ def _scheduler(direct: Callable[[], Mapping[str, Any]]) -> Callable[[], PutSched
 
 
 def _preferences_row(db: Connection) -> UiPreferences:
-    columns = [ui_preferences.c[name] for name in UiPreferences.model_fields]
-    row = db.execute(select(*columns).where(ui_preferences.c.slot == _ONE_ROW)).mappings().first()
-    return UiPreferences() if row is None else UiPreferences.judged(dict(row))
+    row = db.exec_driver_sql(_PREFERENCES).mappings().first()
+    return UiPreferences() if row is None else UiPreferences.judged(decode(ui_preferences, row))
+
+
+def _parsed_status(text: str | None) -> dict[str, Any]:
+    """The stored status, empty for none: parsed by `from_json`, which takes half the CPU of `json.loads` here."""
+    return from_json(text) if text else {}
+
+
+def _status_row(db: Connection) -> dict[str, Any]:
+    return _parsed_status(db.exec_driver_sql(_STATUS).scalar())
+
+
+def _settings_and_status(db: Connection) -> tuple[SchedulerSettings, dict[str, Any]]:
+    """`scheduler_row` and `_status_row` in one statement; a store with no settings row takes two."""
+    row = db.exec_driver_sql(_SETTINGS_AND_STATUS).mappings().first()
+    if row is None:
+        return SchedulerSettings(), _status_row(db)
+    values = dict(row)
+    status = _parsed_status(values.pop("status"))
+    return SchedulerSettings.model_validate(decode(scheduler_settings, values)), status
 
 
 def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: str) -> tuple[int | None, bool]:

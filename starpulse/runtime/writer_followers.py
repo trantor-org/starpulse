@@ -38,6 +38,6 @@ def feed_followers(
     return Followers(
         pulls=pulls,
         runs=runs,
-        scheduler=lambda feed, log, stop: follow_status(state, feed, stop),
+        scheduler=lambda feed, log, stop: follow_status(log, state, feed, stop),
         sessions=sessions,
     )

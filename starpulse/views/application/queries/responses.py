@@ -11,7 +11,7 @@ from starpulse.views.model.encoding import encode
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
-    from starpulse.pulls.adapters.outbound.pulls import PullStore
+    from starpulse.pulls.adapters.outbound.pulls import StoredPulls
     from starpulse.views.ports.signal_folds import SignalFoldReader
 
 
@@ -20,7 +20,7 @@ def _cited(changes: Changes, links: list[str]) -> list[tuple[str, int]]:
     return [(pull.repo, pull.number) for url in links if (pull := pull_at(changes, url))]
 
 
-def cited_pulls(changes: Changes, pulls: PullStore | None, links: list[str]) -> list[dict[str, Any]]:
+def cited_pulls(changes: Changes, pulls: StoredPulls | None, links: list[str]) -> list[dict[str, Any]]:
     """The stored pull requests `links` name, each one's state and checks, so a task record shows them as the pull
     requests page does."""
     if not pulls:

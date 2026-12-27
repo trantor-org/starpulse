@@ -17,7 +17,14 @@ from sqlalchemy.dialects import sqlite
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.tasks.task_keys import TaskKeys
 from starpulse.event_log.settings import HarnessConfig, SchedulerSettings, UiPreferences
-from starpulse.event_log.tables import UtcDateTime, adapter_config, harness_config, scheduler_settings, ui_preferences
+from starpulse.event_log.tables import (
+    UtcDateTime,
+    adapter_config,
+    harness_config,
+    scheduler_settings,
+    scheduler_status,
+    ui_preferences,
+)
 
 __all__ = [
     "ActivateMachine",
@@ -43,6 +50,7 @@ __all__ = [
     "PutPolicy",
     "PutRoles",
     "PutSchedulerSettings",
+    "PutSchedulerStatus",
     "PutTaskKinds",
     "PutTaskLink",
     "PutTaskTypes",
@@ -127,6 +135,18 @@ class PutSchedulerSettings(Write):
         values = {name: getattr(merged, name) for name in self.changes}
         upsert = sqlite.insert(scheduler_settings).values(slot=ONE_ROW, **values)
         db.execute(upsert.on_conflict_do_update(index_elements=[scheduler_settings.c.slot], set_=values))
+
+
+class PutSchedulerStatus(Write):
+    """Keep `status` as the one the scheduler last published."""
+
+    name: ClassVar[str] = "put_scheduler_status"
+    repeatable: ClassVar[bool] = True
+    status: dict[str, Any]
+
+    def apply(self, db: Connection) -> None:
+        upsert = sqlite.insert(scheduler_status).values(slot=ONE_ROW, status=self.status)
+        db.execute(upsert.on_conflict_do_update(index_elements=[scheduler_status.c.slot], set_={"status": self.status}))
 
 
 class SetQuietHours(Write):

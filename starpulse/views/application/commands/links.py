@@ -20,7 +20,7 @@ from starpulse.views.application.commands.guard import EDIT_LOCK, held_task, not
 lazy from starpulse.sessions.identity import conversation
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack, and moves imports the scheduler
-    from starpulse.pulls.adapters.outbound.pulls import PullStore
+    from starpulse.pulls.adapters.outbound.pulls import StoredPulls
     from starpulse.views.application.commands.moves import Live
 
 logger = logging.getLogger(__name__)
@@ -65,14 +65,19 @@ def _target(request: LinkAsk, forges: Forges) -> ChangeRef:
     raise LinkRefused("unrecognised-url", {"error": "; ".join(reasons), "url": request.url, "adapters": list(forges)})
 
 
-def _require_open(named: ChangeRef, ref: str, pulls: PullStore, reads: StandingReads, role: LinkRole) -> None:
+def _stored(named: ChangeRef, pulls: StoredPulls) -> dict[str, Any] | None:
+    repo, _, number = named.id.rpartition(":")
+    return pulls.cited([(repo, int(number))]).get((repo, int(number)))
+
+
+def _require_open(named: ChangeRef, ref: str, pulls: StoredPulls, reads: StandingReads, role: LinkRole) -> None:
     """Raise `LinkRefused` for a pull request that is missing, or merged and asked for as `delivers`: another task's
     merged one is cited, for this task's `PR_MERGED` criterion to count. The store (webhook deliveries of a linked pull
     request) answers, and the forge is read once only for one the store lacks, as every pull request is before a task
     links it."""
     repo, _, number = named.id.rpartition(":")
-    if records := pulls.find(repo=repo, number=int(number)):
-        merged = records[0]["state"] == "MERGED"
+    if record := _stored(named, pulls):
+        merged = record["state"] == "MERGED"
     else:
         try:
             merged = reads.standing(repo, int(number)).state == "merged"
@@ -90,10 +95,10 @@ def _require_open(named: ChangeRef, ref: str, pulls: PullStore, reads: StandingR
         )
 
 
-def _head_branch(named: ChangeRef, pulls: PullStore, reads: StandingReads) -> str:
+def _head_branch(named: ChangeRef, pulls: StoredPulls, reads: StandingReads) -> str:
     """The head branch of the pull request `named`, from the store, else read from the forge; empty when neither says."""
     repo, _, number = named.id.rpartition(":")
-    if (records := pulls.find(repo=repo, number=int(number))) and (branch := records[0]["verdict"]["branch"]):
+    if (record := _stored(named, pulls)) and (branch := record["verdict"]["branch"]):
         return str(branch)
     try:
         return reads.standing(repo, int(number)).head_branch
@@ -165,7 +170,7 @@ def _release(
     feed: BoardFeed,
     tasks: ReadModel,
     links: TaskLinks,
-    pulls: PullStore,
+    pulls: StoredPulls,
     reads: StandingReads,
     live: Live,
 ) -> bool:
@@ -191,7 +196,7 @@ def write_link(
     feed: BoardFeed,
     tasks: ReadModel,
     links: TaskLinks,
-    pulls: PullStore,
+    pulls: StoredPulls,
     forges: Forges,
     reads: StandingReads,
     live: Live,
@@ -249,7 +254,7 @@ def answer_link(
     feed: BoardFeed,
     tasks: ReadModel,
     links: TaskLinks,
-    pulls: PullStore,
+    pulls: StoredPulls,
     forges: Forges,
     reads: StandingReads,
     live: Live,

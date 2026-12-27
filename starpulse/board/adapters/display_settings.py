@@ -22,8 +22,9 @@ class DisplaySettings:
         self._log = log
 
     def holding(self) -> AbstractContextManager[None]:
-        """Within the block, this row and the scheduler's are read once over one connection (`EventLog.holding`)."""
-        return self._log.holding(preferences=True)
+        """Within the block, this row and the scheduler's settings and status are read once over one connection
+        (`EventLog.holding`)."""
+        return self._log.holding(preferences=True, status=True)
 
     def read(self) -> UiPreferences:
         try:

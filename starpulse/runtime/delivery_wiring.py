@@ -83,6 +83,7 @@ lazy from starpulse.event_log.store.policy_registry import follow_written
 lazy from starpulse.github.adapters.inbound.stored_trail import StoredTrail
 lazy from starpulse.github.adapters.outbound.app_jwt import app_jwt
 lazy from starpulse.github.application.commands.ci_trail import CiTrail
+lazy from starpulse.pulls.adapters.outbound.pulls import StoredPulls
 lazy from starpulse.sessions import identity
 lazy from starpulse.views.application.commands.links import answer_link
 lazy from starpulse.views.application.commands.starts import answer_start
@@ -504,7 +505,7 @@ def start_delivery(
                 feed,
                 ReadModel(log.engine),
                 TaskLinks(log.engine),
-                pulls,
+                StoredPulls(log.engine),
                 {"github": GitHubAdapter()},
                 GitHubReads(
                     connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), caller="link_ask"),
