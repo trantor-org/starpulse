@@ -889,7 +889,7 @@ names stop matching.
 - `ssh_port` (whole number, 1 or more): The machine's SSH port.
 - `ssh_key` (text, default `""`): The file holding the SSH private key, never the key; a relative path is from beside this file.
 - `usage_meter` (text, default `""`): The usage meter's name; accounts that are one login name the same one.
-- `session_limit` (whole number, 1 or more): The most sessions this account runs at once.
+- `session_limit` (whole number, 1 or more): The most sessions this account runs at once. The board's session limit stays the total. The built-in starter counts each Ready or In Progress task whose live session records the account, places a start past the number on another account, and with none refuses it naming the full account, `fullAccounts` or not; the start is tried again. A session whose row names no account counts for the board alone, and a `session_start_url` service keeps its own limits.
 - `starpulse_url` (text, default `""`): StarPulse's address as this account's machine reaches it.
 
 #### [bridge]

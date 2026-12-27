@@ -10,7 +10,9 @@ import logging
 import os
 import shutil
 import subprocess
-from collections.abc import Callable, Collection, Sequence
+import threading
+from collections import Counter
+from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -37,6 +39,10 @@ _ISSUE_ID = (
     'exec "$@"'
 )
 
+_PLACING = threading.Lock()  # one start picks its account at a time
+#: Each task whose session a start is opening, to its account: no row names it yet.
+_OPENING: dict[str, str] = {}
+
 
 def scheduler_starter(
     url: str | None,
@@ -50,6 +56,7 @@ def scheduler_starter(
     allow_full: Callable[[], bool] = lambda: False,
     log: EventLog | None = None,
     rules: Callable[[str, Callable[[], str]], str] | None = None,
+    running: Callable[[], Mapping[str, str]] = dict,
 ) -> Callable[..., str]:
     """A start no operator asked for by hand: the service `url` names, else the built-in starter."""
     return starter(url, by="scheduler") or builtin_starter(
@@ -63,6 +70,7 @@ def scheduler_starter(
         allow_full=allow_full,
         log=log,
         rules=rules,
+        running=running,
     )
 
 
@@ -71,18 +79,40 @@ def _next_account(
     accounts: Sequence[Account],
     held: Callable[[str], Collection[str]],
     allow_full: Callable[[], bool],
+    sessions: Mapping[str, int],
 ) -> Account | None:
     mine = [account for account in accounts if account.harness == adapter.name]
     if not mine:
         return None
+    capped = {a.name: a.session_limit for a in mine if a.session_limit and sessions.get(a.name, 0) >= a.session_limit}
     stopped = held(adapter.name)
-    usable = [account for account in mine if account.name not in stopped]
+    usable = [account for account in mine if account.name not in stopped and account.name not in capped]
     free = next(iter(adapter.accounts_with_room(usable)), None)
     if free is None and usable and allow_full():
         free = usable[0]  # full by its usage, not refusing: a stopped one stays refused
     if free is None:
-        raise StartFailedError(f"no {adapter.name} account has room: each is full")
+        why = [
+            f"account {name} is full, {sessions[name]} of its {limit} sessions are live"
+            for name, limit in capped.items()
+        ]
+        if len(capped) < len(mine):
+            why.append("the rest are full" if capped else "each is full")
+        raise StartFailedError(f"no {adapter.name} account has room: {'; '.join(why)}")
     return free
+
+
+def _claim_account(
+    task: str, pick: Callable[[Mapping[str, int]], Account | None], running: Callable[[], Mapping[str, str]]
+) -> Account | None:
+    """The account `pick` takes for `task`, counted against it until `_OPENING` drops the task. The task's own session
+    is not counted, as this start takes its place."""
+    with _PLACING:
+        live = {**running(), **_OPENING}
+        live.pop(task, None)
+        account = pick(Counter(live.values()))
+        if account:
+            _OPENING[task] = account.name
+    return account
 
 
 def builtin_starter(
@@ -99,6 +129,7 @@ def builtin_starter(
     rules: Callable[[str, Callable[[], str]], str] | None = None,
     run: Callable[..., Any] = subprocess.run,
     which: Callable[[str], str | None] = shutil.which,
+    running: Callable[[], Mapping[str, str]] = dict,
 ) -> Callable[..., str]:
     """Start a task's session in `terminal`, in the workspace a rule made for it else `cwd`, and answer the new session's
     id. The session's row in `log`'s store names its task from the start. A start this config can make is opened through
@@ -106,7 +137,8 @@ def builtin_starter(
 
     With `accounts` of the adapter's harness, the session runs on the best one the adapter reports room on that `held`
     does not name, and its row names it. With none, `allow_full` takes a full one `held` does not name,
-    else `StartFailedError`.
+    else `StartFailedError`. An account with a `session_limit` takes no start while `running`, each task holding a
+    session slot to its account, names it that many times, whatever `allow_full` says.
     A terminal that opens nothing by itself, a missing program the terminal or the adapter needs, a session the adapter
     cannot make, or a terminal that cannot start, raises
     `StartFailedError` naming the cause. It starts only the configured harness: another `harness` raises
@@ -153,9 +185,13 @@ def builtin_starter(
         for program in terminal.needs:  # before `new_session`, which may create the harness's chat
             if which(program) is None:
                 raise StartFailedError(f"the built-in starter needs {program} on PATH")
-        account = _next_account(adapter, accounts, held, allow_full)
+        counted = running if any(a.session_limit for a in accounts) else dict
+        account = _claim_account(task, partial(_next_account, adapter, accounts, held, allow_full), counted)
         opened = partial(open_session, task, verb, known, model, effort, account)
-        return opened() if rules is None else rules(task, opened)
+        try:
+            return opened() if rules is None else rules(task, opened)
+        finally:
+            _OPENING.pop(task, None)  # its row, written as it opened, names its account from here
 
     def open_session(
         task: str,

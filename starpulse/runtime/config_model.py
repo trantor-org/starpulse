@@ -183,7 +183,15 @@ class AccountFile(_Table):
     usage_meter: str = Field(
         default="", description="The usage meter's name; accounts that are one login name the same one."
     )
-    session_limit: int | None = Field(default=None, ge=1, description="The most sessions this account runs at once.")
+    session_limit: int | None = Field(
+        default=None,
+        ge=1,
+        description="The most sessions this account runs at once. The board's session limit stays the total. The "
+        "built-in starter counts each Ready or In Progress task whose live session records the account, places a start "
+        "past the number on another account, and with none refuses it naming the full account, `fullAccounts` or not; "
+        "the start is tried again. A session whose row names no account counts for the board alone, and a "
+        "`session_start_url` service keeps its own limits.",
+    )
     starpulse_url: str = Field(default="", description="StarPulse's address as this account's machine reaches it.")
 
     @field_validator("harness")

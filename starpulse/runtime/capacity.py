@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log import kept
+from starpulse.event_log import kept, session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
@@ -49,6 +49,22 @@ def session_capacity(
         return places(feed.scheduled_tasks(), policy)
 
     return Capacity(state, limits, LocalProbe(), holders, room, order, log.holding)
+
+
+def account_sessions(log: EventLog, feed: BoardFeed, harness: str) -> Callable[[], dict[str, str]]:
+    """Each task holding a slot with a live `harness` session, to the account it runs on; one whose row names no account
+    counts for the board alone. A Ready task's session is launched and not yet claimed; a task past In Progress or
+    waiting holds no slot."""
+
+    def running() -> dict[str, str]:
+        slots = {t["id"] for t in feed.scheduled_tasks() if t["state"] in (feed.roles.ready, feed.roles.working)}
+        # oldest first, so the last unended row of a task wins; a claim can end a row bound after the one it reopens
+        live = {row.key: row for row in session_tasks.listed(log.engine, None) if row.ended_on is None}
+        return {
+            task: row.account for task, row in live.items() if task in slots and row.harness == harness and row.account
+        }
+
+    return running
 
 
 def follow_room(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:

@@ -199,4 +199,4 @@ class Capacity:
         self._counted -= gone
         live = len((held - reads.waiting().keys() | self._reserved) - {task})
         cap = int(reads.limits()["sessions"])
-        return f"{live} of {cap} task sessions are live" if live + ahead >= cap else None
+        return f"the board is full: {live} of {cap} task sessions are live" if live + ahead >= cap else None
