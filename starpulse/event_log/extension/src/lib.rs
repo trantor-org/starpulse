@@ -109,11 +109,11 @@ fn restate_phase(db: &Bound<'_, PyAny>, machines: &Bound<'_, PyAny>, key: &str) 
     starpulse_events::restate_phase(&Connection(db), &mut machines, key).map_err(stopped)
 }
 
-/// `starpulse_events::copy` of the bucket's row `kept`, none to delete the store's, on the connection `db`.
+/// `starpulse_events::copy` of the folded row `kept`, on the connection `db`.
 #[pyfunction]
 #[pyo3(signature = (db, machine, task, kept))]
-fn copy(db: &Bound<'_, PyAny>, machine: &str, task: &str, kept: Option<&str>) -> PyResult<()> {
-    let kept = kept.map(parsed::<Kept>).transpose()?;
+fn copy(db: &Bound<'_, PyAny>, machine: &str, task: &str, kept: &str) -> PyResult<()> {
+    let kept = parsed::<Kept>(kept)?;
     starpulse_events::copy(&Connection(db), machine, task, kept).map_err(stopped)
 }
 

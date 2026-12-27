@@ -400,7 +400,7 @@ describe("the In Progress level", () => {
   });
 
   describe("the qa sun's lenses", () => {
-    const LENSES = ["ux", "ui", "code", "simplify", "contract"];
+    const LENSES = ["ux", "ui", "code", "simplify", "contract", "skill"];
     const qa = (id: string, round: number, lenses: Record<string, string>) => ({
       id,
       phase: "qa",
@@ -414,8 +414,22 @@ describe("the In Progress level", () => {
           ...PROGRESS,
           lenses: LENSES,
           tasks: [
-            qa("TASK-1", 2, { ux: "PASS", ui: "running", code: "CHANGES", simplify: "queued", contract: "skipped" }),
-            qa("TASK-2", 1, { ux: "running", ui: "queued", code: "queued", simplify: "queued", contract: "queued" }),
+            qa("TASK-1", 2, {
+              ux: "PASS",
+              ui: "running",
+              code: "CHANGES",
+              simplify: "queued",
+              contract: "skipped",
+              skill: "skipped",
+            }),
+            qa("TASK-2", 1, {
+              ux: "running",
+              ui: "queued",
+              code: "queued",
+              simplify: "queued",
+              contract: "queued",
+              skill: "queued",
+            }),
           ],
         },
       }) as unknown as Snapshot;

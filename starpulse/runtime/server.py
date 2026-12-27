@@ -11,6 +11,7 @@ import os
 import signal
 import socket
 import sys
+import threading
 from _thread import interrupt_main
 from pathlib import Path
 
@@ -191,6 +192,8 @@ def main(argv: list[str] | None = None) -> None:
         on_exit=record,
     )
     supervisor.start()
+    # after the start: on a full restart the NATS server is up only now, and no process left writes the bucket
+    threading.Thread(target=buckets.drop_latest, args=(config,), name="latest-drop", daemon=True).start()
     try:
         stay_until_stopped()
     finally:

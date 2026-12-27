@@ -1,5 +1,5 @@
-"""The named writes of the store's upkeep that write or delete many of the read model's rows: the rows copied from
-the `latest` bucket and what the retention prune deletes. Their twins are in `writer/program/src/upkeep.rs`."""
+"""The named write of the store's upkeep that deletes many of the read model's rows: what the retention prune deletes.
+Its twin is in `writer/program/src/upkeep.rs`."""
 
 from typing import Any, ClassVar
 
@@ -7,7 +7,6 @@ from pydantic import field_serializer
 from sqlalchemy import Connection, case, delete, exists, func, or_, select, update
 
 from starpulse.event_log import changes
-from starpulse.event_log.readmodel import machine_place
 from starpulse.event_log.readmodel.queries import state_named
 from starpulse.event_log.readmodel.rows import raise_counters
 from starpulse.event_log.readmodel.tables import tasks
@@ -15,26 +14,12 @@ from starpulse.event_log.store.board_tables import machine_states
 from starpulse.event_log.tables import documents, milestones, pull_requests, stored, task_links
 from starpulse.event_log.writer.writes import Write
 
-__all__ = ["PRUNE_BATCH", "CopyMachineRows", "Prune"]
+__all__ = ["PRUNE_BATCH", "Prune"]
 
 #: `{tasks: [id, ...]}`: the retention prune deleted these tasks.
 STREAM = "task:pruned"
 #: The tasks one write deletes, so a writer waits on the prune only that long.
 PRUNE_BATCH = 200
-
-
-class CopyMachineRows(Write):
-    """Make each of `rows`, the agent the bucket holds for a subject of `machine`, its row in `machine_tasks`, unless the
-    store's is as far along; a subject with none loses its row."""
-
-    name: ClassVar[str] = "copy_machine_rows"
-    repeatable: ClassVar[bool] = True
-    machine: str
-    rows: dict[str, dict[str, Any] | None]
-
-    def apply(self, db: Connection) -> None:
-        for key, agent in self.rows.items():
-            machine_place.copy(db, self.machine, key, agent)
 
 
 class Prune(Write):

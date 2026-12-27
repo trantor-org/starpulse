@@ -12,8 +12,7 @@ use starpulse_engine::{
 };
 use uuid::Uuid;
 
-/// The session machine: its event also sets its session's row, and its caller keeps a second copy of its rows in the
-/// `latest` bucket.
+/// The session machine: its event also sets its session's row.
 const HARNESS: &str = "harness";
 /// How many of a task's latest steps travel with it; a machine a third party moves keeps more.
 pub const TRAIL: usize = 12;
@@ -110,7 +109,7 @@ pub struct Entered {
     pub data: Option<Value>,
 }
 
-/// A row as the `latest` bucket holds it, and when it was last active.
+/// A row a caller folded, and when it was last active.
 #[derive(Clone, Deserialize)]
 pub struct Kept {
     pub active: f64,
@@ -286,15 +285,12 @@ fn trails(before: &Agent, event: &str, at: f64) -> bool {
 }
 
 /// Make `kept` the row `machine` holds for `task`, unless the store's row is as far along in both its steps and its
-/// last activity; with none, delete the store's row.
+/// last activity.
 ///
 /// # Errors
 /// When the store refuses a statement or `kept`'s time is no time.
-pub fn copy(store: &dyn Store, machine: &str, task: &str, kept: Option<Kept>) -> Result<(), Stop> {
+pub fn copy(store: &dyn Store, machine: &str, task: &str, kept: Kept) -> Result<(), Stop> {
     let id = machine_id(store, machine)?;
-    let Some(kept) = kept else {
-        return delete(store, &id, task);
-    };
     let held = store
         .query_row(
             &format!(

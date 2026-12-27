@@ -41,7 +41,6 @@ from starpulse.event_log import (
 )
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.readmodel.copy_latest import copy_latest
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
@@ -187,7 +186,6 @@ def serve_page(
     # the history dates the lanes the board adapter replays, so it is open before the adapter starts
     store = host.history_store(config, base, feed.machines)
     feed.record_lanes(store, log)
-    threading.Thread(target=copy_latest, args=(log.engine,), name="latest-copy", daemon=True).start()
     # `starpulse migrate` and `machines import` saved these levels; only a machine file or config edited since, with neither
     # run, leaves one to work out here, at the change itself
     drawn = (feed.machines, feed.roles.wire(), feed.phase_machine)

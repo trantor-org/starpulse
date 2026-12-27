@@ -19,7 +19,6 @@ from starpulse.bridge.subjects.last_event import last_event_is
 from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.api.dto.requests import CreateRequest, MilestoneCreateRequest, TaskPatchRequest
 from starpulse.contracts.api.dto.results import Created
-from starpulse.event_log import latest
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine import load_machine
@@ -30,7 +29,6 @@ from starpulse.runtime.config_file import settings_path
 from starpulse.runtime.delivery_wiring import archiving, github_pulls, task_links
 from starpulse.runtime.placed import Placed
 from starpulse.testing import HANG_GUARD_S
-from starpulse.testing.bridge.bucket import FakeBucket
 from starpulse.testing.project.policies import fresh_config, written
 from starpulse.views.application.commands.guard import with_request
 from starpulse.views.application.commands.milestones import create_milestone
@@ -171,7 +169,6 @@ def declared_board(
         return built.judge(task, changes, comment)
 
     def run_actor(stop: StopEvent, **ports: Any) -> TaskActor:
-        latest.use(FakeBucket)  # where the actor reads each task's session rows
         edit, judged = archiving(built, feed.roles)
         placed.feed = feed  # each write is folded and told to the actor, as the server's follower does
         placed.follow(stop)
