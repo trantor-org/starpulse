@@ -80,12 +80,13 @@ class StartCriterion(TypedDict):
     """One criterion in the `start_criteria` field. `kind` is its condition type: an `event` subject a Waiting task waits
     on, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its line), a
     `past_answer` an earlier ask's answered question, a `check` an agent judges, a `milestone` key whose other tasks, one
-    at least, a Waiting task waits on to be Done or Archived, or a `pushback` on a Review task, `subject` the resolution
-    its holder declared. `gate` is `start` (the default) or `stop`, a condition on which the work stops."""
+    at least, a Waiting task waits on to be Done or Archived, a `pushback` on a Review task, `subject` the resolution
+    its holder declared, or a `rejected_finding`, a review finding in `subject` rejected `by` someone for the reason in
+    `evidence`. `gate` is `start` (the default) or `stop`, a condition on which the work stops."""
 
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     id: Annotated[str, StringConstraints(min_length=1, max_length=200)]
-    kind: Literal["event", "operator_answer", "past_answer", "check", "pushback", "milestone"]
+    kind: Literal["event", "operator_answer", "past_answer", "check", "pushback", "milestone", "rejected_finding"]
     gate: NotRequired[Literal["start", "stop"]]
     subject: str
     met: NotRequired[StrictBool]
@@ -94,6 +95,8 @@ class StartCriterion(TypedDict):
     session: NotRequired[str]
     words: NotRequired[str]
     choice: NotRequired[AnswerChoice]
+    #: Who rejected a `rejected_finding`.
+    by: NotRequired[str]
     #: The ask whose question the criterion holds; text on a criterion written before the ask was stored typed.
     ask: NotRequired[OperatorAsk | str]
     #: The commit whose deploy the event confirms: a SHA, or a task key standing for its merge commit.

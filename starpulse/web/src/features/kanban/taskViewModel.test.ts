@@ -690,6 +690,7 @@ describe("the record a Detail holds", () => {
         check,
         { id: "stop", kind: "check", subject: "never drawn", gate: "stop" },
         { id: "past-answer-1", kind: "past_answer", subject: "never drawn", met: true },
+        { id: "rejected-1", kind: "rejected_finding", subject: "never drawn" },
       ],
     };
     const ids = (state: string, archiveTime: number | null = null) =>

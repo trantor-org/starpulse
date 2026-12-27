@@ -177,7 +177,7 @@ def stored_prs(ids: Collection[str]) -> tuple[str, dict[str, Any]]:
     return f"SELECT {_named('id')}, {_named('prs')} FROM {_T} WHERE {_in_ids(ids, params)}", params
 
 
-def _float(column: str) -> str:
+def float_json(column: str) -> str:
     """The column as a JSON value: SQLite renders a REAL to 15 digits, so a float is printed to the 17 that round-trip it."""
     return f"json(CASE WHEN ({column} IS NULL) THEN 'null' ELSE printf('%!.17g', {column}) END)"
 
@@ -822,7 +822,7 @@ def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) ->
     hashed = any(name == "etag" for _, name, _ in shape)
     editable = f"CAST(group_concat({EDITABLE}, char(30)) AS BLOB)" if hashed else "NULL"
     keys = f"SELECT {_column('id')} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order} LIMIT :limit"
-    row = f"json_array({', '.join(columns)}, {_float(epoch_sql(at))})"  # whole: the order and the cursor
+    row = f"json_array({', '.join(columns)}, {float_json(epoch_sql(at))})"  # whole: the order and the cursor
     return (
         f"SELECT CAST(group_concat({card}, char(30)) AS BLOB), json_group_array({row}), {editable} "
         f"FROM {_T} WHERE {_column('id')} IN ({keys})",
@@ -876,7 +876,7 @@ def _json_value(column: ColumnElement[Any]) -> str:
         return f"json({cell})"
     if isinstance(column.type, Boolean):
         return f"json(CASE WHEN {cell} THEN 'true' ELSE 'false' END)"
-    return _float(epoch_sql(cell)) if isinstance(column.type, UtcDateTime) else cell
+    return float_json(epoch_sql(cell)) if isinstance(column.type, UtcDateTime) else cell
 
 
 def listed(

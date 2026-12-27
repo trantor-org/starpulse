@@ -132,7 +132,7 @@ def _packed(placed: Select | CompoundSelect) -> Select:
     """`placed`'s rows in one, as `hot_sql.AGENT_ROWS` writes them: each row fetched waits for the GIL, and a machine holds
     hundreds."""
     c = placed.subquery("placed").c
-    active = literal_column(epoch_sql("placed.active_on"))
+    active = literal_column(hot_sql.float_json(epoch_sql("placed.active_on")))
     row = func.json_array(c.machine, c.task, c.state, c.steps, active, func.json(c.trail), func.json(c.step_data))
     return select(func.json_group_array(row))
 
