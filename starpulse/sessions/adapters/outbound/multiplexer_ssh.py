@@ -1,13 +1,24 @@
 """The SSH multiplexer: an account's machine, reached over one kept connection of the system `ssh` client.
 
-A harness with a background mode holds its own sessions there; every other session is a detached tmux session. Each
-instance has its own control socket, so it never reuses a connection another account's key opened.
+A harness with a background mode holds its own sessions there; every other session is a detached tmux session. No
+account reuses a connection another account's key opened: each instance has a control socket of its own, except one with
+a way back, whose socket is its account's, so a connection a killed StarPulse left holding the far ports is taken up.
+
+The same connection carries the way back: a port of the far machine's loopback for each address in `way_back`, opened
+again by whichever command makes the connection again, so a session there reaches StarPulse with no port published.
 """
 
+import hashlib
 import json
+import os
 import shlex
+import stat
+import tempfile
+import threading
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 from starpulse.sessions.ports.multiplexer import Completed, MultiplexerError
 from starpulse.ssh import SshConnection, SshError, SshRoute
@@ -15,16 +26,52 @@ from starpulse.ssh import SshConnection, SshError, SshRoute
 #: The harness whose own background mode holds its sessions, and the program it is.
 _BACKGROUND_HARNESS, _BACKGROUND_PROGRAM = "claude-code", "claude"
 
+#: What `ssh` says of a port its server would not open.
+_REFUSED = "remote port forwarding failed for listen port "
+#: Written to standard error for a way back the far machine bound on every interface.
+_WIDE = "starpulse-wide"
+
 
 def _literal(argument: str) -> str:
     # tmux reads an argument's closing `;` as the end of its command
     return f"{argument[:-1]}\\;" if argument.endswith(";") else argument
 
 
+def _digest(*parts: str) -> str:
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:8]
+
+
+def _far_port(*account: str) -> int:
+    # the same across restarts, so a session left running still reports; its own per account, as two can share a
+    # machine; below the ports a kernel hands out
+    return 10000 + int(_digest(*account), 16) % 10000
+
+
+def _own_folder(path: Path) -> None:
+    """Make `path` for this user alone: whoever else could write it could answer for the connection."""
+    path.mkdir(mode=0o700, exist_ok=True)
+    found = path.lstat()
+    if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid() or found.st_mode & 0o077:
+        raise MultiplexerError(f"{path} is not a folder of this user's alone")
+
+
+def _ways_back(way_back: Mapping[str, str], *account: str) -> tuple[list[str], list[str], list[int]]:
+    """The `ssh` arguments that open each way back, the variables that tell a session its address, and the far ports."""
+    forwards, addresses, ports = [], [], []
+    for name, own in way_back.items():
+        parts = urlsplit(own)
+        port = _far_port(*account, own)
+        forwards += ["-R", f"127.0.0.1:{port}:{parts.netloc}"]
+        addresses.append(f"{name}={parts._replace(netloc=f'127.0.0.1:{port}').geturl()}")
+        ports.append(port)
+    return forwards, addresses, ports
+
+
 class SshMultiplexer:
     """One account's machine: `key` is the only one offered, and a host `known_hosts` does not name is refused.
 
-    A user, port, key or `known_hosts` left unset is `ssh`'s own default for the user StarPulse runs as.
+    A user, port, key or `known_hosts` left unset is `ssh`'s own default for the user StarPulse runs as. `way_back`
+    names, by the variable a session reads it from, each address of StarPulse's own that the far machine reaches.
     """
 
     takes_input = True
@@ -39,10 +86,21 @@ class SshMultiplexer:
         known_hosts: Path | None = None,
         harness: str = "",
         env: Mapping[str, str] | None = None,
+        way_back: Mapping[str, str] | None = None,
     ) -> None:
-        self._ssh = SshConnection(SshRoute(host, user=user, port=port, key=key, known_hosts=known_hosts))
+        account = [f"{name}={value}" for name, value in (env or {}).items()]
+        forwards, addresses, self._far_ports = _ways_back(way_back or {}, user, harness, *account)
+        self._env = account + addresses
+        self._sockets = None
+        options = {}
+        if forwards:
+            named = _digest(str(key), user, harness, *account, *map(str, self._far_ports))
+            self._sockets = Path(tempfile.gettempdir()) / f"sp-ssh-{os.getuid()}-{named}"
+            options["ExitOnForwardFailure"] = "yes"
+        self._connecting = threading.Lock()
+        route = SshRoute(host, user=user, port=port, key=key, known_hosts=known_hosts)
+        self._ssh = SshConnection(route, options, forwards=forwards, sockets=self._sockets)
         self._background = harness == _BACKGROUND_HARNESS
-        self._env = [f"{name}={value}" for name, value in (env or {}).items()]
 
     def start(self, name: str, command: Sequence[str], cwd: PurePosixPath) -> None:
         if self.running(name):
@@ -105,17 +163,48 @@ class SshMultiplexer:
         Unless `merged`, its standard error stays apart from its output, and a non-zero exit raises with it.
         """
         script = [f"export {shlex.quote(one)}" for one in self._env]
+        for far in self._far_ports:
+            # `GatewayPorts yes` overrides the loopback asked for; a listening socket with an all-zero address is that
+            wide = f"grep -qsE ': 0+:{far:04X} 0+:0000 0A' /proc/net/tcp /proc/net/tcp6"
+            script.append(f"! {wide} || {{ echo {_WIDE} >&2; exit 126; }}")
         if cwd is not None:
             script.append(f"cd -- {shlex.quote(str(cwd))} || exit")
         for program in dict.fromkeys((command[0], needs or command[0])):
             missing = shlex.quote(f"{program}: command not found")
             script.append(f"command -v -- {shlex.quote(program)} >/dev/null || {{ echo {missing} >&2; exit 127; }}")
         script.append(f"{shlex.join(command)}{' 2>&1' if merged else ''}")
+        if self._sockets:
+            self._connect(self._sockets)
         try:
             # a folder or program not found ends the script early, as a refused key or a lost connection does
             done = self._ssh.run("\n".join(script), stdin=(stdin or "").encode())
         except SshError as error:
-            raise MultiplexerError(str(error)) from error
+            raise MultiplexerError(self._reason(str(error))) from error
         if not merged and done.returncode:
             raise MultiplexerError(f"{self._ssh.host}: {done.stderr.strip() or f'ssh exit {done.returncode}'}")
         return Completed(done.returncode, done.stdout)
+
+    def _connect(self, sockets: Path) -> None:
+        # commands starting together on no connection would each ask for the same far ports, and all but one be refused
+        with self._connecting:
+            _own_folder(sockets)
+            if self._ssh.control("check"):
+                with suppress(SshError):  # a failure is the command's own to report
+                    self._ssh.run("true")
+
+    def _reason(self, failed: str) -> str:
+        """Why no command ran, a refused or too wide way back named by the server setting to change."""
+        if _WIDE in failed:
+            self._ssh.control("exit")  # the port stays open to its network while connected
+            return (
+                f"{self._ssh.host}: its SSH server opened the way back on every interface: set `GatewayPorts no` in "
+                "its sshd_config"
+            )
+        if _REFUSED in failed:
+            return (
+                f"{self._ssh.host}: its SSH server refused the way back on port "
+                f"{failed.partition(_REFUSED)[2].split()[0]}: its sshd_config needs `AllowTcpForwarding yes` or "
+                "`remote`, no `DisableForwarding yes`, and no `PermitListen` or key option that leaves the port out, "
+                "unless another program there holds it"
+            )
+        return failed

@@ -5,7 +5,7 @@ import pwd
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,8 +37,9 @@ def keypair(path: Path) -> Path:
 
 
 @contextmanager
-def own_sshd() -> Generator[OwnSshd]:
-    """Start a server only the key in its `route` opens, and remove its folder and any tmux server afterwards."""
+def own_sshd(settings: Mapping[str, str] | None = None) -> Generator[OwnSshd]:
+    """Start a server only the key in its `route` opens, and remove its folder and any tmux server afterwards.
+    `settings` adds `sshd` settings."""
     root = Path(tempfile.mkdtemp(prefix="sp-far-"))  # short: tmux's socket path has a length limit
     home = root / "home"
     (home / "bin").mkdir(parents=True)
@@ -58,6 +59,7 @@ def own_sshd() -> Generator[OwnSshd]:
         "ForceCommand": str(shell),
         "StrictModes": "no",
         "UsePAM": "no",
+        **(settings or {}),
     }
     command = [program, "-D", "-f", "/dev/null", "-p", str(port), "-h", str(host_key), "-E", f"{root}/sshd.log"]
     server = subprocess.Popen([*command, *(f"-o{name}={value}" for name, value in options.items())])
