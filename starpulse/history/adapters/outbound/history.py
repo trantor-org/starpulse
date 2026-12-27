@@ -13,6 +13,7 @@ import json
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import nullcontext
+from datetime import datetime
 from functools import partial
 from typing import Any
 
@@ -55,7 +56,6 @@ from starpulse.history.adapters.outbound.completed_spend import (
     Place,
     completed_spend,
     finished_spend,
-    settled_figures,
 )
 from starpulse.history.adapters.outbound.stays import (
     keep_state_times,
@@ -425,13 +425,11 @@ class HistoryStore:
         """A page of what completed tasks spent per model and effort (`completed_spend.completed_spend`)."""
         return completed_spend(self.engine, groups, after, limit)
 
-    def finished_spend(self, groups: Sequence[Sequence[Term]]) -> list[dict]:
-        """The completed tasks that hold spend (`completed_spend.finished_spend`)."""
-        return finished_spend(self.engine, groups)
-
-    def settled_figures(self, task_ids: Collection[str]) -> dict[str, dict]:
-        """What each of `task_ids` settled with (`completed_spend.settled_figures`)."""
-        return settled_figures(self.engine, task_ids)
+    def finished_spend(
+        self, groups: Sequence[Sequence[Term]], after: tuple[datetime, str] | None, limit: int
+    ) -> tuple[list[dict], int]:
+        """A page of the completed tasks' settled figures (`completed_spend.finished_spend`)."""
+        return finished_spend(self.engine, groups, after, limit)
 
     def phase_time(
         self,

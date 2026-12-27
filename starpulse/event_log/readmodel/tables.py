@@ -143,6 +143,8 @@ tasks = Table(
     Index("ix_tasks_source", "source"),
     #: No query reads it now; the next migration of `tasks` may drop it.
     Index("ix_tasks_cell", "id", "kind", "size", "labels"),
+    #: The list of settled spend counts and orders its tasks from here.
+    Index("ix_tasks_completion", "uuid", "completed_on"),
 )
 #: The archive in the order its pages read: newest change first, ties by id, so a short page walks the index with no sort.
 #: It holds what a label, a search and a finished count match on too, so none reads the row of a Task it rejects or counts.

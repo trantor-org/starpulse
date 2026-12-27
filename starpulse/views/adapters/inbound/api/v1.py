@@ -29,8 +29,8 @@
   on one connection.
 - `GET /api/v1/spend` (`pageSize`, `pageToken`, `filter`): a page of what completed tasks spent, a row per task, model
   and effort, oldest completion first.
-- `GET /api/v1/taskSpend` (`pageSize`, `pageToken`, `filter`): a page of the completed tasks' spend against the norm, a
-  row per task, oldest completion first. A `normRatio` term matches the ratios tasks settled with in the last 30 days.
+- `GET /api/v1/taskSpend` (`pageSize`, `pageToken`, `filter`): a page of the spend against the norm that completed tasks
+  settled with in the last 30 days, a row per task with a norm, oldest completion first.
 - `GET /api/v1/tasks/{id}/workspace`: the task's workspace record; 404 for a task with none.
 - `GET /api/v1/actionRuns` (`pageSize`, `pageToken`, `filter`): a page of the runs of policy actions, newest first.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
@@ -337,19 +337,13 @@ def task_spend_list(request: Request) -> TaskSpendListV1:
     api = seams(request)
     asked = checked_query(TaskSpendListRequestV1, query(request))
     groups = _parsed(asked.filter, _TASK_SPEND_FIELDS)
-    if (folds := api.services.telemetry) is None:
+    if api.services.telemetry is None:
         raise Unimplemented(error="this server collects no harness telemetry").refused()
     after = page_place(asked.pageToken, asked.filter, _TASK_SPEND_TOKEN)[:2] if asked.pageToken else None
-    paged = partial(_paged, order=_completion_order, after=after, size=asked.pageSize, text=asked.filter)
-    history = api.history
-    rows, total, token = task_spend_rows(
-        history.finished_spend, history.settled_figures, folds, groups, paged, api.clock()
-    )
+    size = min(asked.pageSize or _PAGE, _MAX_PAGE)
+    rows, total, more = task_spend_rows(api.history.finished_spend, groups, after, size)
+    token = page_token((rows[-1]["completedOn"], rows[-1]["taskId"]), asked.filter) if more else ""
     return TaskSpendListV1.model_validate({"items": rows, "nextPageToken": token, "totalSize": total})
-
-
-def _completion_order(row: dict[str, Any]) -> tuple[datetime, str]:
-    return row["completedOn"], row["taskId"]
 
 
 @answers("v1_action_runs")
@@ -845,8 +839,8 @@ def routes(api: Api) -> list[ApiRoute]:
             task_spend_list,
             frozenset(TaskSpendListRequestV1.model_fields),
             op=Op(
-                "A page of the completed tasks' spend against the norm, a row per task. `filter` takes completedOn and "
-                "normRatio",
+                "A page of the spend against the norm that completed tasks settled with in the last 30 days, a row per "
+                "task with a norm. `filter` takes completedOn and normRatio",
                 BODIES["v1_task_spend_list"],
                 bare=Unimplemented,
             ),

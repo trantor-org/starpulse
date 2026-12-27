@@ -481,8 +481,7 @@ class SpendListRequestV1(_Request):
 
 
 class TaskSpendV1Row(_Api):
-    """A completed Task's spend against the norm of its kind and size. A Task whose spend reads high has no norm or
-    ratio."""
+    """A completed Task's spend against the norm of its kind and size, as it stood when the Task settled."""
 
     taskId: UUID
     key: str
@@ -493,14 +492,15 @@ class TaskSpendV1Row(_Api):
     completedOn: AwareDatetime
     steps: int
     wte: float
-    normWte: float | None = Field(..., description="The norm of the Task's cell; null when the cell has none.")
+    normWte: float | None = Field(..., description="The norm of the Task's cell; null for a Task that spent nothing.")
     normRatio: float | None = Field(..., description="The Task's spend over its cell's norm.")
     stepsRatio: float | None = Field(..., description="The Task's steps over its cell's median.")
     wtePerStepRatio: float | None = Field(..., description="The Task's spend per step over its cell's median.")
 
 
 class TaskSpendListV1(_Api):
-    """A page of the spend of completed Tasks against the norm, oldest completion first."""
+    """A page of the spend completed Tasks settled with against the norm, oldest completion first. It holds the Tasks
+    that settled with a norm in the last 30 days."""
 
     items: list[TaskSpendV1Row]
     nextPageToken: str = Field(description="Empty on the last page.")
