@@ -184,7 +184,8 @@ def main(argv: list[str]) -> int:
     if existing:
         print(f"starpulse init: {', '.join(existing)} already exists; nothing written", file=sys.stderr)
         return 1
-    settings, diff, conflicts = harness_setup.merge(args.dir, harness_setup.additions(harness, port))
+    added = harness_setup.additions(harness, port)
+    settings, diff, conflicts = harness_setup.merge(args.dir, added)
     if conflicts:
         for conflict in conflicts:
             print(f"starpulse init: {conflict}; nothing written", file=sys.stderr)
@@ -200,5 +201,8 @@ def main(argv: list[str]) -> int:
     print(f"{harness} in {terminal} (`harness` and `terminal` in {SETTINGS} change them)")
     for lack in harness_setup.missing(harness, terminal, args.workspace, args.dir):
         print(f"starpulse init: {lack}", file=sys.stderr)
+    if args.workspace == "commands":
+        committed = " and ".join(str(args.dir / name) for name in added)
+        print(f"commit {committed} before starting a task: its worktree holds only committed files")
     print(f"wrote {', '.join(str(path) for path in written)}; set {' and '.join(secrets)}, then run `starpulse serve`")
     return 0

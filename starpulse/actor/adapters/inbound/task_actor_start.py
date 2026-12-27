@@ -267,8 +267,8 @@ class StartMixin:
 
     def policy_moment(self: TaskActor, entry: Entry, ack: Callable[[], None] = lambda: None) -> None:
         """A hook point's event touched a task: carry out the actions of the policy bindings it matches, in the task's
-        own turn, then `ack` it. Nothing is read to find it, and one not acked when the actor stops is carried out again
-        by the next start."""
+        own turn, then `ack` it once the notices they queued have run. Nothing is read to find it, and one not acked
+        when the actor stops is carried out again by the next start."""
         policy = self._policy
         if policy is None or not (moment := policy.resolve(entry)):
             ack()
@@ -283,18 +283,25 @@ class StartMixin:
                 if isinstance(error, Raced) or locked(str(error)):
                     raise  # `queued` runs it again, and the ack waits for that
                 logger.exception("task actor: the policy actions of moment %s raised", entry.id)
-            ack()  # a moment whose actions raised is acked too, or each start would read it again
+            # a moment whose actions raised is acked too, or each start would read it again
+            self._queue(moment[0]["id"], ack)
 
         self.queued(moment[0]["id"], act)
 
-    def policy_wake(self: TaskActor, name: str) -> None:
+    def policy_wake(self: TaskActor, name: str, done: Callable[[], None]) -> None:
         """A policy's `wake` of `name`: in the working or review lane, its kept session is reused or resumed once, as on
-        any release. A task anywhere else has none to wake."""
+        any release. A task anywhere else has none to wake. `done` ends the wake: in the review lane only after the
+        holder is told, as no restart resends that release; a working one stays owed in the task's memory."""
         roles = self._feed.roles
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            if agent is not None and agent["state"] in (roles.working, roles.review):
-                self._release_holder(name, agent["state"], None)
+            state = None if agent is None else agent["state"]
+            if state is not None and state in (roles.working, roles.review):
+                self._release_holder(name, state, None)
+        if state == roles.review:
+            self.queued(name, done)  # behind the notice queued above
+        else:
+            done()
 
     def policy_move(
         self: TaskActor, name: str, source: str, target: str, event: str, wake: bool, said: Said | None = None
