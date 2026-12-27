@@ -122,7 +122,8 @@ def _resolved(bindings: list[Binding], known: Documents, machines: MachineStore 
             if machine not in known:
                 raise BindingUnknownMachine(binding=binding.name, machine=machine).refused()
             declared = known[machine]
-            if event is not None and event not in declared["events"]:
+            # `writers: {EVENT: []}` declares an event nothing sends, so a rule on it would wait for ever
+            if event is not None and (event not in declared["events"] or declared.get("writers", {}).get(event) == []):
                 raise BindingUnknownEvent(binding=binding.name, machine=machine, event=event).refused()
             if missing := next((state for state in states.values() if state not in declared["states"]), None):
                 raise BindingUnknownState(binding=binding.name, machine=machine, state=missing).refused()

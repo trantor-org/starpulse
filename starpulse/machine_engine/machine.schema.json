@@ -51,12 +51,11 @@
       "additionalProperties": {"type": "string"}
     },
     "writers": {
-      "description": "Per machine event, who fires it: a bare actor (an agent, an operator) or a workflow as <instance>/<workflow>, with the trigger it fires through.",
+      "description": "Per machine event, who fires it: a bare actor (an agent, an operator) or a workflow as <instance>/<workflow>, with the trigger it fires through. An empty list says nothing sends the event.",
       "type": "object",
       "propertyNames": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$"},
       "additionalProperties": {
         "type": "array",
-        "minItems": 1,
         "items": {"$ref": "#/$defs/writer"}
       }
     },
@@ -96,6 +95,13 @@
       "minItems": 1,
       "uniqueItems": true,
       "items": {"$ref": "#/$defs/identifier"}
+    },
+    "unstepped": {
+      "description": "Events the history alone keeps, with the state their subject stands in: they move no state and take no step, so no trail holds them and no screen draws them. Each names an event under `events`, whose transitions say where it is sent from.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$"}
     },
     "star_map": {
       "description": "What the Star Map reads from this machine instead of spelling it: `round`, the event that opens a round of its lenses and the only one that begins a finished task again; `starts`, each event that starts a lens, to the lens (a state); and `labels`, the text the map draws for an event (a lens verdict, or the cause of a Board exit).",

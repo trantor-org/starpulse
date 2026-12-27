@@ -31,10 +31,14 @@ pub struct Drawn {
 }
 
 impl Drawn {
-    /// Where `event` leaves a task now at `current`, or None when the machine declares it from there nowhere definite; a
-    /// task in a final state may begin again from the initial one, by the `opener` alone where there is one.
+    /// Where `event` leaves a task now at `current`, or None when the machine declares it from there nowhere definite or
+    /// declares it `unstepped`; a task in a final state may begin again from the initial one, by the `opener` alone where
+    /// there is one.
     #[must_use]
     pub fn target(&self, current: Option<&str>, event: &str) -> Option<&str> {
+        if self.machine.unstepped.iter().any(|name| name == event) {
+            return None;
+        }
         let states = &self.machine.states;
         let initial = states.iter().find(|state| state.initial)?;
         let here = states

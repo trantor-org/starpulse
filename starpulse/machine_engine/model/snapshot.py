@@ -55,6 +55,8 @@ def describe(machine: Any, rests: Sequence[str] = ()) -> dict:
     }
     if source := getattr(machine, "source", None):
         body["source"] = source
+    if unstepped := getattr(machine, "unstepped", ()):
+        body["unstepped"] = list(unstepped)
     if declared_writers := {event: ws for event, ws in writers(machine).items() if ws}:
         body["writers"] = declared_writers
     return body

@@ -17,7 +17,8 @@ __all__ = ["FIELDS", "SHARED", "STORED"]
 SHARED: Kept = {
     "sha": "the history store: the commit on the event's row",
     "depth": "the write rules: how many policy actions led to the event",
-    "verdict": "the task actor: a green delivery run pushed its commit",
+    "verdict": "the task actor: the outcome of a delivery run",
+    "unpushed": "the task actor: a delivery run that ended with a commit unpushed holds Review",
     "repository": "the pull request store: a phase machine's PUSHED moves only that repository's pull request",
 }
 

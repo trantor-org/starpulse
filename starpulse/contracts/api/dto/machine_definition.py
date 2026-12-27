@@ -184,6 +184,7 @@ class MachineDefinition(_Request):
     launches: dict[str, MachineLaunch] | None = Field(None, min_length=1)
     policy: MachinePolicy | None = None
     star_map: MachineRound | None = None
+    unstepped: list[EventName] | None = Field(None, min_length=1)
     views: dict[Annotated[str, Field(pattern=_WORDS)], MachineView] | None = Field(None, min_length=1)
 
     def document(self) -> dict[str, JsonValue]:

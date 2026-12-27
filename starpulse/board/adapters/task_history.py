@@ -35,7 +35,6 @@ from starpulse.contracts.requests.writer import writer
 from starpulse.contracts.tasks import routing
 from starpulse.contracts.tasks.classification import SHAPE, settled
 from starpulse.event_log import held as held_reads
-from starpulse.event_log import session_tasks
 from starpulse.event_log.pinned import writing
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
@@ -370,6 +369,8 @@ class TaskHistory:
         before the log's engine is known."""
         if self._engine is None:
             return None
+        from starpulse.event_log import session_tasks  # noqa: PLC0415 -- loading a native board loads no pydantic
+
         with self._engine.connect() as db:
             return session_tasks.elsewhere(db, task, session)
 
