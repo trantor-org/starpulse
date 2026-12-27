@@ -853,7 +853,7 @@ describe("a flow shared by two Board states", () => {
         paths: [],
       },
     ];
-    const S = merge({ ...laidOut(snap), suns: { skills: {}, steps: { ci: steps } } }),
+    const S = merge({ ...laidOut(snap), suns: { ci: steps } }),
       moves = new Moves();
     moves.observe(S, 1000);
     return { S, moves, W: 1670, H: 1080, T: 1000 };

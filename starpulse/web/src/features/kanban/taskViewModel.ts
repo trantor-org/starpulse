@@ -1236,7 +1236,7 @@ export const unlistedPulls = (task: KanbanTask, history: CiHistory | null): CiPu
     .filter((c) => !task.prs.some((p) => p.number === c.number))
     .map((c) => (c.state === "merged" ? c : { ...c, state: "closed" }));
 
-/** What the Session section draws for a task: the claiming session's link and id, and the line the in-progress machine gives it. */
+/** What the Session section draws for a task: the claiming session's link and id, and the line of the phase it is in. */
 export interface SessionView {
   url: string;
   line: string;
@@ -1245,7 +1245,7 @@ export interface SessionView {
 
 /**
  * The session that holds `task`, or null when none does. A task in an `unheld` lane is held by no one, so the link an earlier
- * session left on it is ignored; the line (model, state, age, steps) is whatever the in-progress machine reports.
+ * session left on it is ignored; the line is the phase the task is in and its age, empty for a task in none.
  */
 export function sessionOf(
   task: KanbanTask,
@@ -1255,18 +1255,7 @@ export function sessionOf(
 ): SessionView | null {
   const url = unheld ? "" : (record?.session ?? "");
   if (!url) return null;
-  const machine = task.machines.find((m) => m.machine === "in-progress" && m.at > 0);
-  const steps = machine?.steps ?? 0;
-  const line = machine
-    ? [
-        machine.model,
-        machine.state.replace(/_/g, " "),
-        `${ago(now - machine.at)} ago`,
-        `${steps} step${steps === 1 ? "" : "s"}`,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : "";
+  const line = task.phase ? `${task.phase.phase.replace(/_/g, " ")} · ${ago(now - task.phase.entered)} ago` : "";
   return {
     url,
     line,

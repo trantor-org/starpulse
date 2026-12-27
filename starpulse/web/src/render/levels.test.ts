@@ -7,7 +7,6 @@ import {
   opens,
   pathKey,
   pathTo,
-  phaseOf,
   startPath,
   taskKicker,
   taskTraits,
@@ -15,11 +14,9 @@ import {
   type Level,
   type Path,
 } from "./levels";
-import { deriveTies } from "../api/ties";
-import { crumbs } from "../features/level/Crumb";
+import { deriveTies, stepMachines } from "../api/ties";
 import { search } from "../features/level/search";
-import { build } from "./scene";
-import { merge, Moves } from "./sky";
+import { merge } from "./sky";
 import { backStep, levelParam } from "../shared/nav";
 import type { Machine, Snapshot } from "../api";
 
@@ -252,9 +249,9 @@ describe("machines entered from the top, each a level of its own", () => {
     expect(startPath("/", "", down("lint"), D)).toEqual(BOARD);
   });
 
-  it("opens the level `open=` names over the cached one, and the one a saved `focus=` names when only that is named", () => {
+  it("opens the level `open=` names over the cached one, and the Board over it for a machine that is gone", () => {
     expect(startPath("/", "", down("audit"), D, "scan")).toEqual(down("audit", "scan"));
-    expect(startPath("/", "", down("audit"), D, "gone")).toEqual(down("audit"));
+    expect(startPath("/", "", down("audit"), D, "gone")).toEqual(BOARD);
     expect(startPath("/", "", null, D, "in-progress")).toEqual(IN_PROGRESS);
   });
 
@@ -263,100 +260,9 @@ describe("machines entered from the top, each a level of its own", () => {
   });
 });
 
-describe("the screens of a phase's skills and of a skill's steps", () => {
-  const link = (state: string, name: string, exits = {}) => ({ state, machine: name, exits, parent: "", when: "" });
-  const flow = (name: string, ids: string[], links: ReturnType<typeof link>[] = [], parent?: string | null) => ({
-    name,
-    agents: [],
-    machine: machine(ids, links),
-    ...(parent !== undefined && { parent }),
-  });
-  const snap = {
-    graphs: ["board", "in-progress", "build", "ui-design", "doc-audit"],
-    flows: [
-      flow("board", ["ready", "in_progress"], [link("in_progress", "in-progress", { recorded: "REVIEW" })]),
-      flow("in-progress", ["build", "qa"], [link("build", "build", { done: "QA" }), link("build", "doc-audit")], null),
-      flow("build", ["discovery"], [link("discovery", "ui-design")]),
-      flow("ui-design", ["start"]),
-      flow("doc-audit", ["start", "reading"]),
-    ],
-    dags: [],
-    settled: {},
-    error: null,
-    now: 0,
-    suns: {
-      skills: {
-        build: [
-          {
-            states: [
-              { id: "no-skill", lines: [{ text: "No Skill", sub: false }] },
-              {
-                id: "doc-audit",
-                lines: [
-                  { text: "Doc", sub: false },
-                  { text: "Audit", sub: false },
-                  { text: "9999", sub: true },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-      steps: {},
-    },
-  } as unknown as Snapshot;
-  const P = tree(snap),
-    BUILD: Path = [...IN_PROGRESS, { kind: "phase", id: "build" }],
-    AUDIT: Path = [...BUILD, { kind: "machine", flow: "doc-audit" }];
-  /** The path a click on each sun in turn opens from the Board. */
-  const clicked = (...suns: string[]) =>
-    suns.reduce<Path>((path, sun) => {
-      const next = opens(P, path, sun);
-      return next ? [...path, next] : path;
-    }, BOARD);
-
-  it("open one below the other, from the Board down to the steps, and a step opens nothing", () => {
-    expect(clicked("in_progress", "build")).toEqual(BUILD);
-    expect(clicked("in_progress", "build", "doc-audit")).toEqual(AUDIT);
-    expect(clicked("in_progress", "build", "ui-design").at(-1)).toEqual({ kind: "machine", flow: "ui-design" });
-    expect(clicked("in_progress", "build", "doc-audit", "reading")).toEqual(AUDIT);
-  });
-
-  it("hold a machine entered from a skill under the skill's own screen", () => {
-    const nested = { ...P, chains: { ...P.chains, scan: ["doc-audit"], lint: ["doc-audit", "scan"] } },
-      SCAN: Path = [...AUDIT, { kind: "machine", flow: "scan" }];
-    expect(pathTo(nested, "scan")).toEqual(SCAN);
-    expect(pathTo(nested, "lint")).toEqual([...SCAN, { kind: "machine", flow: "lint" }]);
-    expect(startPath("/", "", SCAN, nested)).toEqual(SCAN);
-  });
-
-  it("are named in the trail, each name the way back to its own screen", () => {
-    expect(crumbs(AUDIT, [{ id: "in_progress", name: "In Progress", count: 1 }], P.names)).toEqual([
-      { label: "Board", path: BOARD },
-      { label: "In Progress", path: IN_PROGRESS },
-      { label: "build", path: BUILD },
-      { label: "Doc Audit", path: AUDIT },
-    ]);
-  });
-
-  it("step back one screen at a time on Escape and right-click, once no panel is open and no zoom is held", () => {
-    const back = (path: Path) => backStep({ panel: false, zoomed: false, depth: path.length });
-    expect([AUDIT, BUILD, IN_PROGRESS, BOARD].map(back)).toEqual(["up", "up", "up", null]);
-    expect(backStep({ panel: true, zoomed: false, depth: AUDIT.length })).toBe("panel");
-  });
-
-  it("reopen on a reload, and fall back to the Board once the skill is gone or the path skips a screen", () => {
-    expect(startPath("/", "", AUDIT, P)).toEqual(AUDIT);
-    expect(startPath("/", "", BUILD, P)).toEqual(BUILD);
-    expect(startPath("/", "", [...BUILD, { kind: "machine", flow: "retired" }], P)).toEqual(BOARD);
-    expect(startPath("/", "", [...BOARD, { kind: "phase", id: "build" }], P)).toEqual(BOARD);
-    expect(startPath("/", "", [...IN_PROGRESS, { kind: "phase", id: "qa" }], P)).toEqual(BOARD);
-  });
-});
-
 describe("every way into a machine", () => {
   const link = (state: string, name: string, exits = {}) => ({ state, machine: name, exits, parent: "", when: "" });
-  const flows = [
+  const all = [
     ["board", ["ready", "in_progress"], [link("in_progress", "in-progress", { recorded: "REVIEW" })]],
     [
       "in-progress",
@@ -366,102 +272,79 @@ describe("every way into a machine", () => {
         link("build", "doc-audit"),
         link("qa", "qa", { done: "OUT" }),
         link("deliver", "deliver", { ready: "OUT" }),
-        link("deliver", "cr-triage"),
       ],
     ],
     ["build", ["discovery"], [link("discovery", "ui-design")]],
     ["qa", ["code", "done"], []],
-    ["deliver", ["pr_opened"], []],
+    ["deliver", ["pr_opened"], [link("pr_opened", "ci")]],
     ["ui-design", ["start"], []],
     ["doc-audit", ["start", "reading"], []],
-    ["cr-triage", ["start"], []],
     ["ci", ["opened", "running"], []],
-  ].map(([name, ids, links]) => ({ name, agents: [], machine: machine(ids as string[], links as never) }));
-  const ties = deriveTies(flows as never);
-  const screen = (ids: string[]) => [
-    {
-      lines: 1,
-      shape: 16 / 9,
-      width: 1000,
-      height: 560,
-      zoom: 1,
-      states: ids.map((id, i) => ({
-        id,
-        x: 100 + 200 * i,
-        y: 200,
-        r: 40,
-        R: 90,
-        lines: [{ text: id, size: 13, y: 0, sub: false }],
-      })),
-      paths: [],
-    },
-  ];
+    ["alert", ["firing"], []],
+  ].map(([name, ids, links]) => ({
+    ...machine(ids as string[], links as never, name === "ci" ? "GitHub" : undefined),
+    name: name as string,
+    ...(name === "qa" && { lenses: true as const }),
+  }));
+  const steps = stepMachines(all),
+    flows = all.filter((m) => !steps.includes(m.name)).map((m) => ({ name: m.name, agents: [], machine: m }));
+  const flowTies = deriveTies(flows as never);
   const S = merge({
     graphs: flows.map((f) => f.name),
-    flows: flows.map((f) => (f.name === "board" ? f : { ...f, ...ties[f.name as string] })),
+    flows: flows.map((f) => (f.name === "board" ? f : { ...f, ...flowTies[f.name] })),
+    steps,
     roles: { working: "in_progress" },
     dags: [],
     settled: {},
     error: null,
     now: 0,
-    progress: { layout: screen(["build", "qa", "deliver"]).map((lv) => ({ ...lv, edges: [] })), lenses: [], tasks: [] },
-    suns: {
-      skills: {
-        build: screen(["no-skill", "ui-design", "doc-audit"]),
-        deliver: screen(["no-skill", "cr-triage"]),
-      },
-      steps: Object.fromEntries(flows.map((f) => [f.name, screen(f.machine.states.map((q) => q.id))])),
-    },
   } as unknown as Snapshot);
-  /** The suns the last level of `path` draws. */
-  const suns = (path: Path) =>
-    Object.keys(
-      build({ S, moves: new Moves(), W: 1600, H: 900, T: 0, host: hostOf(path), phase: phaseOf(path) }, path.at(-1)!)
-        .galaxies,
-    );
   const ways: [string, (name: string) => Path][] = [
     [
       "search",
       (name) => {
-        const hit = search(name, { tree: S.tree, states: [], counts: {}, cards: [] }).find((h) => h.label === name)!;
-        return hit.target.kind === "machine" ? hit.target.path : BOARD;
+        const hit = search(name, { tree: S.tree, states: [], counts: {}, cards: [] }).find((h) => h.label === name);
+        return hit?.target.kind === "machine" ? hit.target.path : BOARD;
       },
     ],
     ["/flow/<name>", (name) => startPath(`/flow/${name}`, "", null, S.tree)],
     ["#sec-<name>", (name) => startPath("/", `#sec-${name}`, null, S.tree)],
     ["?open=", (name) => startPath("/", "", null, S.tree, levelParam(`?open=${name}`))],
     ["?focus=", (name) => startPath("/", "", null, S.tree, levelParam(`?focus=${name}`))],
-    ["the last shown screen", (name) => startPath("/", "", pathTo(S.tree, name), S.tree)],
   ];
-  const UNDER: Path = [...BOARD, { kind: "state", id: "in_progress" }];
 
-  it.each(ways)("opens %s as the machine's suns", (_, open) => {
-    const drawn = Object.fromEntries(
-      flows.filter((f) => f.name !== "board").map((f) => [f.name, suns(open(f.name as string))]),
-    );
-    expect(drawn).toEqual({
-      "in-progress": ["build", "qa", "deliver"],
-      build: ["no-skill", "ui-design", "doc-audit"],
-      deliver: ["no-skill", "cr-triage"],
-      qa: ["code", "done"],
-      "ui-design": ["start"],
-      "doc-audit": ["start", "reading"],
-      "cr-triage": ["start"],
-      ci: ["opened", "running"],
-    });
+  it("leaves out the machines that hold a step of a phase, and keeps the lenses' and a third party's", () => {
+    expect(steps.sort()).toEqual(["build", "deliver", "doc-audit", "ui-design"]);
   });
 
-  it.each(ways)("opens %s of build and deliver, and of a skill, on the screens their suns open", (_, open) => {
-    const BUILD: Path = [...UNDER, { kind: "phase", id: "build" }];
-    expect(open("build")).toEqual(BUILD);
-    expect(open("deliver")).toEqual([...UNDER, { kind: "phase", id: "deliver" }]);
-    expect(open("ui-design")).toEqual([...BUILD, { kind: "machine", flow: "ui-design" }]);
-    expect(open("qa")).toEqual([...UNDER, { kind: "machine", flow: "qa" }]);
+  it.each(ways)(
+    "opens %s of In Progress and of qa on In Progress, and any other machine on its own screen",
+    (_, open) => {
+      expect([open("in-progress"), open("qa")]).toEqual([IN_PROGRESS, IN_PROGRESS]);
+      for (const flow of ["ci", "alert"]) expect(open(flow)).toEqual([...IN_PROGRESS, { kind: "machine", flow }]);
+    },
+  );
+
+  it.each(ways)("opens %s of a step machine on the Board", (_, open) => {
+    for (const name of steps) expect(open(name)).toEqual(BOARD);
   });
 
-  it("falls back to the Board for a saved path of a retired screen", () => {
-    const old = [...UNDER, { kind: "machine", flow: "build" }, { kind: "machine", flow: "ui-design" }] as Path;
-    expect(startPath("/", "", old, S.tree)).toEqual(BOARD);
+  it("opens a Board state from its sun, and nothing from a phase's or a step's", () => {
+    expect(opens(BOARD, "in_progress")).toEqual({ kind: "state", id: "in_progress" });
+    expect(opens(IN_PROGRESS, "build")).toBeNull();
+    expect(opens([...IN_PROGRESS, { kind: "machine", flow: "ci" }], "running")).toBeNull();
+  });
+
+  it("falls back to the Board for a saved path of a screen that is gone", () => {
+    const build = { kind: "phase", id: "build" } as unknown as Level;
+    for (const gone of [[build], [build, { kind: "machine", flow: "ui-design" }], [{ kind: "machine", flow: "qa" }]])
+      expect(startPath("/", "", [...IN_PROGRESS, ...(gone as Level[])], S.tree)).toEqual(BOARD);
+  });
+
+  it("steps back one screen at a time on Escape and right-click, once no panel is open and no zoom is held", () => {
+    const back = (path: Path) => backStep({ panel: false, zoomed: false, depth: path.length });
+    expect([IN_PROGRESS, BOARD].map(back)).toEqual(["up", null]);
+    expect(backStep({ panel: true, zoomed: false, depth: IN_PROGRESS.length })).toBe("panel");
   });
 });
 

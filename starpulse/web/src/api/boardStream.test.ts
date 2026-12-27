@@ -154,8 +154,8 @@ const recorded = (name: string, ids: string[], record: object) => ({
 });
 /** READ with the role that says which State a finished Task settles in. */
 const FINISHING = { ...READ, board: { ...READ.board, roles: { ...READ.board.roles, done: "done" } } };
-/** The screens `PHASED`'s machines draw below In Progress: the phase machine holds each phase's skills, the qa machine its own steps. */
-const SUNS = { skills: { build: [{ name: "build" }] }, steps: [{ name: "qa" }] };
+/** The steps of `PHASED`'s qa machine, as its read lays them out. */
+const STEPS = [{ name: "qa" }];
 const PHASED = {
   ...READ,
   tasks: {
@@ -181,12 +181,12 @@ const PHASED = {
     machines: [
       { ...MACHINE, record: { children: [{ machine: "in-progress", state: "in_progress" }] } },
       recorded("in-progress", ["build", "qa"], {
-        geometry: { levels: [{ name: "in-progress", edges: [] }], skills: SUNS.skills, steps: [] },
+        geometry: { levels: [{ name: "in-progress", edges: [] }], steps: [] },
         children: [{ machine: "qa", state: "qa" }],
       }),
       recorded("qa", ["ux", "code", "done"], {
         starMap: { round: "ROUND_STARTED", starts: {}, labels: {} },
-        geometry: { steps: SUNS.steps },
+        geometry: { steps: STEPS },
       }),
     ],
   },
@@ -1255,13 +1255,13 @@ describe("openStream", () => {
       await settle();
       const reads = () => ["in-progress", "qa"].map((m) => s.seen.filter((q) => q === `/api/v1/machines/${m}`).length);
       const before = reads();
-      expect(last().suns).toEqual({ skills: {}, steps: {} });
+      expect(last().suns).toEqual({});
 
       stream.wantSuns("in-progress");
       stream.wantSuns("qa");
       stream.wantSuns("qa");
       await settle();
-      const screens = { skills: SUNS.skills, steps: { "in-progress": [], qa: SUNS.steps } };
+      const screens = { "in-progress": [], qa: STEPS };
       expect([last().suns, reads()]).toEqual([screens, before.map((n) => n + 1)]);
 
       s.end("health");
@@ -1290,7 +1290,7 @@ describe("openStream", () => {
       stream.close();
     });
 
-    it("draws each working Task's phase, substate and side machine from its rows, none of them listed", async () => {
+    it("draws each working Task's phase, when it last moved there and the machine it runs from its rows, none of them listed", async () => {
       const row = (machine: string, at: string, active: number) => ({
         machine,
         id: "TASK-1",
@@ -1310,7 +1310,7 @@ describe("openStream", () => {
       const cards = last().flows.find((f) => f.name === "board")!.agents;
 
       expect(cards.map((c) => [c.id, c.stored, c.skill?.name])).toEqual([
-        ["TASK-1", { phase: "qa", substate: "code" }, "qa"],
+        ["TASK-1", { phase: "qa", phaseActive: 2, phaseEntered: 1 }, "qa"],
         ["TASK-2", undefined, undefined],
       ]);
       stream.close();

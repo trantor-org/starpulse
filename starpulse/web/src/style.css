@@ -42,7 +42,6 @@
   /* ## Working and done */
   /* Each hue has a base, a lighter -hi for hover and emphasis, and a -text for type on its own tint. */
   --phase: #818cf8;           /* a task's phase machine, drawn as a branch with a station per state off its Board state */
-  --submachine: #737bb4;      /* a sub-machine opened from a phase station, drawn as a ray out of it */
   --ok: #34d399;              /* checks pass, done, start, saved */
   --ok-hi: #6ee7b7;           /* ok on hover; the start button's fill */
   --ok-text: #a7f3d0;         /* type on an ok tint */
@@ -298,35 +297,24 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #kb .mach .ago { flex: none; margin-left: auto; color: var(--faint); }
 @keyframes kb-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(2.4); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #kb .mach.hot .p::after { animation: none; } }
-/* the phase track: the phase and submachine chain over the live machine's states, in the Star Map's phase and submachine colours */
-#kb .ph { margin-bottom: 6px; --phase-text: color-mix(in srgb, var(--phase) 70%, var(--white)); --submachine-text: color-mix(in srgb, var(--submachine) 60%, var(--white)); }
+/* the phase track: the phase and its skill over every phase of the task, in the Star Map's phase colour */
+#kb .ph { margin-bottom: 6px; --phase-text: color-mix(in srgb, var(--phase) 70%, var(--white)); }
 #kb .ph .chain { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; font-size: calc(10.5px * var(--fs)); color: var(--slate-3); white-space: nowrap; overflow: hidden; }
-#kb .ph .chain b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: color-mix(in srgb, var(--submachine-text) 60%, transparent); }
-#kb .ph .chain b:first-child { color: color-mix(in srgb, var(--phase-text) 60%, transparent); }
-#kb .ph .chain b.cur { color: var(--submachine-text); }
-#kb .ph .chain b.cur:first-child { color: var(--phase-text); }
-#kb .ph .chain .sep { flex: none; color: var(--faint); }
+#kb .ph .chain b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--phase-text); }
 #kb .ph .chain .s { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#kb .ph .chain .skill, #kb .ph .chain b.skill:first-child { color: var(--phase-text); }
-#kb .ph .rail { position: relative; height: calc(14px * var(--fs)); margin: 3px 6px 0; }
-#kb .ph .trk { position: absolute; inset: 0; --mc: var(--submachine); }
-#kb .ph .trk.phase { --mc: var(--phase); }
-#kb .ph .ln { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: color-mix(in srgb, var(--mc) 40%, var(--track)); transform-origin: left center; animation: ph-draw 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
-#kb .ph .trk.phase .ln { background: color-mix(in srgb, var(--mc) 75%, var(--track)); } /* a skill phase machine's rail: the phase blue its skill is named in, brighter than a submachine's */
+#kb .ph .chain .skill { color: var(--phase-text); }
+#kb .ph .rail { --mc: var(--phase); position: relative; height: calc(14px * var(--fs)); margin: 3px 6px 0; }
+#kb .ph .ln { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: color-mix(in srgb, var(--mc) 75%, var(--track)); transform-origin: left center; animation: ph-draw 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
 #kb .ph .st { position: absolute; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: color-mix(in srgb, var(--mc) 45%, transparent); animation: ph-pop 0.35s ease-out both; animation-delay: calc(var(--k) * 60ms + 0.15s); }
 #kb .ph .st.past { background: color-mix(in srgb, var(--mc) 85%, transparent); box-shadow: 0 0 4px color-mix(in srgb, var(--mc) 50%, transparent); }
-#kb .ph .st.fin { width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; background: var(--bg0); box-shadow: 0 0 0 1px color-mix(in srgb, var(--muted) 75%, transparent); }
 #kb .ph .mk { position: absolute; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: color-mix(in srgb, var(--mc) 70%, var(--white)); box-shadow: 0 0 6px var(--mc); transition: left 0.9s cubic-bezier(0.22, 1, 0.36, 1); animation: ph-pop 0.4s ease-out 0.45s both; }
 #kb .ph .mk.hot { background: var(--run); box-shadow: 0 0 0 3px color-mix(in srgb, var(--run) 25%, transparent), 0 0 10px var(--run); }
 #kb .ph .sk { position: absolute; top: 50%; height: 2px; margin-top: -1px; border-radius: 1px; background: linear-gradient(to right, transparent, color-mix(in srgb, var(--run) 70%, transparent)); animation: ph-fade 1.2s ease-out forwards; }
 #kb .ph .sk.back { background: linear-gradient(to left, transparent, color-mix(in srgb, var(--run) 70%, transparent)); }
-#kb .ph .trk.out { transform-origin: right center; animation: ph-tear 0.6s ease-in forwards; }
-#kb .ph .trk.out .ln, #kb .ph .trk.out .st { animation: none; }
 @keyframes ph-draw { from { transform: scaleX(0); } }
 @keyframes ph-pop { from { transform: scale(0); opacity: 0; } }
 @keyframes ph-fade { 0% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes ph-tear { to { transform: scaleX(0); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { #kb .ph .ln, #kb .ph .st, #kb .ph .mk { animation: none; transition: none; } #kb .ph .sk, #kb .ph .trk.out { display: none; } }
+@media (prefers-reduced-motion: reduce) { #kb .ph .ln, #kb .ph .st, #kb .ph .mk { animation: none; transition: none; } #kb .ph .sk { display: none; } }
 #kb .foot { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: calc(10px * var(--fs)); color: var(--muted); }
 #kb .lab { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 5px; border-radius: 3px; background: color-mix(in srgb, var(--slate) 10%, transparent); color: var(--slate); line-height: 15px; }
 #kb .lab.nh { background: color-mix(in srgb, var(--fail) 14%, transparent); color: var(--fail-text); }
@@ -470,12 +458,13 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #kbm .tvrail .spend-total > :last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #kbm .tvrail .spend-total .big { font-size: calc(12.5px * var(--fs)); color: var(--ink-hi); }
 #kbm .tvrail .spend-flag { font-size: calc(11px * var(--fs)); color: var(--run-text); border: 1px solid color-mix(in srgb, var(--run) 45%, transparent); border-radius: 4px; padding: 0 5px; }
-#kbm .tvrail .spend-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "ph v" "bar bar" "sub sub"; grid-template-rows: calc(16px * var(--fs)) 4px calc(15px * var(--fs)); gap: 2px 8px; }
+#kbm .tvrail .spend-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "ph v" "bar bar" "sub sub"; grid-template-rows: calc(16px * var(--fs)) 4px minmax(calc(15px * var(--fs)), auto); gap: 2px 8px; }
 #kbm .tvrail .spend-row .ph { grid-area: ph; font-size: calc(11.5px * var(--fs)); color: var(--ink-3); }
 #kbm .tvrail .spend-row .v { grid-area: v; font-size: calc(11.5px * var(--fs)); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 #kbm .tvrail .spend-row .bar { grid-area: bar; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
 #kbm .tvrail .spend-row .bar i { display: block; height: 100%; background: var(--slate); }
-#kbm .tvrail .spend-row .sub { grid-area: sub; font-size: calc(11px * var(--fs)); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#kbm .tvrail .spend-row .sub { grid-area: sub; font-size: calc(11px * var(--fs)); line-height: calc(15px * var(--fs)); color: var(--ink-3); overflow-wrap: anywhere; }
+#kbm .tvrail .spend-row .sub span { white-space: nowrap; }
 #kbm .tvrail .rs .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 #kbm .tvrail .prs { display: flex; flex-direction: column; gap: 2px; }
 #kbm .tvrail .pull { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 2px 0; }

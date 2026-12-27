@@ -284,7 +284,8 @@ describe("opening a task's modal", () => {
       { ...row("deliver", [["PUSHED", 40]]), at: 40 },
       { ...row("ci", [["CI_PASSED", 90]]), at: 90 },
     ];
-    const held = { ...hud, cards: [{ ...card("TASK-3"), machines }] } as unknown as HudState;
+    const tree = { states: [], subs: {}, children: {}, steps: ["drafting"] }; // a step machine, which the page draws nowhere
+    const held = { ...hud, tree, cards: [{ ...card("TASK-3"), machines }] } as unknown as HudState;
     const moves = new MoveStore(async () => ({ ok: true }) as never);
     act(() =>
       root.render(
@@ -312,6 +313,7 @@ describe("opening a task's modal", () => {
         ["PUSHED", 40],
       ]),
       read("ci", [["CI_FAILED", 50]]),
+      read("drafting", [["DRAFTED", 45]]),
     ];
     vi.stubGlobal(
       "fetch",
@@ -323,6 +325,7 @@ describe("opening a task's modal", () => {
     expect(dialog()?.textContent).toContain("COMMITTED");
     expect(dialog()?.textContent).toContain("CI_PASSED");
     expect(dialog()?.textContent).toContain("CI_FAILED");
+    expect(dialog()?.textContent).not.toMatch(/drafting|DRAFTED/);
   });
 
   it("draws the held record's notes at once when it is past the fresh window, then reads it again", async () => {

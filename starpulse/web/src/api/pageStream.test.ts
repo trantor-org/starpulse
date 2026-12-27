@@ -1,46 +1,41 @@
 import { describe, expect, it } from "vitest";
 import * as stream from "./pageStream";
-import suns from "../render/fixtures/sun-layouts.json";
-import { build } from "../render/scene";
-import { merge, Moves } from "../render/sky";
+import { storedOf } from "../render/sky";
 import { machine } from "../tests/sceneFixtures";
-import type { Snapshot } from ".";
+// the rows and expected phases the server's own rule is held to
+import phaseCases from "../../../../tests/fixtures/board/phase_cases.json";
 
-describe("the skill a working Task runs, from its machine rows", () => {
-  const link = (state: string, name: string, exits = {}) => ({ state, machine: name, exits, when: "", parent: "" });
-  const named = (name: string, ids: string[], submachines: ReturnType<typeof link>[] = []) => ({
+describe("the phase a working Task is in, from its machine rows", () => {
+  type Row = { machine: string; task: string; state: string; active: number };
+  const link = (state: string, name: string) => ({ state, machine: name, exits: {}, when: "", parent: "" });
+  const named = (name: string, ids: string[], submachines: ReturnType<typeof link>[] = [], over = {}) => ({
     name,
     ...machine(ids, { submachines }),
+    ...over,
   });
-  const BUILD = ["skill-authoring", "doc-audit", "doc-realignment", "dependency-update-review", "infra-audit"];
-  /** The repository's own links: ui-design hangs off the build machine and implementing-ui off the deliver machine. */
-  const MACHINES = [
-    named("board", ["ready", "in_progress"], [link("in_progress", "in-progress", { review_recorded: "REVIEW" })]),
+  const cases = phaseCases as unknown as {
+    machines: Record<string, { links: [string, string][]; rows: Omit<Row, "machine">[] }>;
+    expect: Record<string, { phase: string; machine: string | null }>;
+  };
+  const CASE_ROWS = Object.entries(cases.machines).flatMap(([name, m]) => m.rows.map((r) => ({ ...r, machine: name })));
+  const CASE_MACHINES = Object.entries(cases.machines).map(([name, m]) =>
     named(
-      "in-progress",
-      ["build", "qa", "deliver"],
-      [
-        link("build", "build", { docs_reconciled: "BUILD_DONE" }),
-        link("deliver", "deliver", { pr_ready: "DELIVER_DONE" }),
-        link("deliver", "cr-triage"),
-        ...[...BUILD, "mitigate"].map((name) => link("build", name)),
-      ],
+      name,
+      m.rows.map((r) => r.state),
+      m.links.map(([state, to]) => link(state, to)),
     ),
-    named("build", ["discovery", "green"], [link("discovery", "ui-design")]),
-    named("deliver", ["pushed", "pr_opened"], [link("pr_opened", "implementing-ui")]),
-    ...["ui-design", "implementing-ui", "cr-triage", ...BUILD, "mitigate"].map((name) => named(name, ["start"])),
-  ];
-  const row = (id: string, on: string, state: string, active: number) => ({ machine: on, id, task: id, state, active });
+  );
 
-  /** Each task's sun on the screen of `phase`, from the rows `[task, machine, state]` in the order they moved. */
-  function sunsOn(phase: "build" | "deliver", rows: [string, string, string][]) {
+  /** What the page draws for `rows`, every task of them working since `entered`. */
+  function drawn(rows: Row[], machines = CASE_MACHINES, entered = 0) {
     const held = stream.hold(
       {
         tasks: {
           position: 1,
-          items: [...new Set(rows.map(([id]) => id))].map((id) => ({
+          items: [...new Set(rows.map((r) => r.task))].map((id) => ({
             id,
             state: "in_progress",
+            entered,
             prs: [],
             labels: [],
             dependencies: [],
@@ -48,43 +43,60 @@ describe("the skill a working Task runs, from its machine rows", () => {
           settled: [],
           milestoneDone: [],
           archivedToday: 0,
-          machineTasks: rows.map(([id, on, state], i) => row(id, on, state, i + 1)),
+          machineTasks: rows.map((r) => ({ ...r, id: r.task })),
         },
-        board: { taskPrefix: "PROJ", roles: { working: "in_progress" }, machines: MACHINES, layout: [] },
+        board: {
+          taskPrefix: "T",
+          roles: { working: "in_progress" },
+          machines: [named("board", ["ready", "in_progress"], [link("in_progress", "in-progress")]), ...machines],
+          layout: [],
+        },
       } as never,
       null,
     );
-    const snap = { ...stream.skyOf(held, false, 1000), suns } as unknown as Snapshot;
-    const scene = build(
-      { S: merge(snap), moves: new Moves(), W: 1920, H: 1080, T: 1000 },
-      { kind: "phase", id: phase },
-    );
-    return Object.fromEntries(scene.tasks.map((t) => [t.id, (t.host as { id?: string }).id]));
+    const snap = stream.skyOf(held, false, 1000);
+    const cards = snap.flows.find((f) => f.name === "board")!.agents;
+    return { snap, cards: Object.fromEntries(cards.map((c) => [c.id, c])) };
   }
 
-  it.each([
-    ...["ui-design", ...BUILD, "mitigate"].map((skill) => ["build", skill] as const),
-    ...["implementing-ui", "cr-triage"].map((skill) => ["deliver", skill] as const),
-  ])("puts a task in %s running %s on that skill's sun, and one running none on No Skill", (phase, skill) => {
-    expect(
-      sunsOn(phase, [
-        ["PROJ-1", "in-progress", phase],
-        ["PROJ-1", phase, "start"],
-        ["PROJ-1", skill, "start"],
-        ["PROJ-2", "in-progress", phase],
-        ["PROJ-2", phase, "start"],
-      ]),
-    ).toEqual({ "PROJ-1": skill, "PROJ-2": "no-skill" });
+  it("is the one the server picks for every shared case, with the machine the task runs in it", () => {
+    const { cards } = drawn(CASE_ROWS);
+    const got = Object.entries(cards).map(([id, c]) => [id, storedOf(c).phase, c.skill?.name ?? null]);
+    expect(got.sort()).toEqual(Object.entries(cases.expect).map(([id, e]) => [id, e.phase, e.machine]));
   });
 
-  it("puts a task back on No Skill once its phase's own machine has moved past the skill", () => {
-    expect(
-      sunsOn("build", [
-        ["PROJ-1", "in-progress", "build"],
-        ["PROJ-1", "ui-design", "start"],
-        ["PROJ-1", "build", "green"],
-      ]),
-    ).toEqual({ "PROJ-1": "no-skill" });
+  it("is entered when the phase machine's row moved to it, else with the stay, and last moved with any of its rows", () => {
+    const { cards } = drawn(CASE_ROWS, CASE_MACHINES, 2);
+    const times = (id: string) => [storedOf(cards[id]).phaseEntered, storedOf(cards[id]).phaseActive];
+    expect(["T-1", "T-3", "T-5"].map(times)).toEqual([
+      [1, 9],
+      [2, 9], // the phase machine has recorded no move of it
+      [1, 1],
+    ]);
+  });
+
+  it.each([
+    ["in this stay", 0, "build"],
+    ["in an earlier one", 20, "deliver"],
+  ])("is the phase machine's own once it moved on past every linked machine %s", (_, entered, phase) => {
+    const rows = [
+      { machine: "deliver", task: "T-1", state: "pushed", active: 5 },
+      { machine: "in-progress", task: "T-1", state: "build", active: 9 },
+    ];
+    expect(storedOf(drawn(rows, CASE_MACHINES, entered).cards["T-1"]).phase).toBe(phase);
+  });
+
+  it("leaves the machines that hold a step of a phase out of what the page draws, and keeps the lenses' and a third party's", () => {
+    const { snap } = drawn(CASE_ROWS, [
+      named("in-progress", ["build", "qa"], [link("build", "build"), link("qa", "qa")]),
+      named("build", ["green"], [link("green", "drafting"), link("green", "ci")]),
+      named("drafting", ["start"]),
+      named("qa", ["ux"], [], { lenses: true }),
+      named("ci", ["running"], [], { source: "GitHub" }),
+      named("alert", ["firing"]),
+    ]);
+    expect(snap.flows.map((f) => f.name)).toEqual(["board", "in-progress", "qa", "ci", "alert"]);
+    expect(snap.steps).toEqual(["build", "drafting"]);
   });
 });
 

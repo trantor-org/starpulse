@@ -1,6 +1,6 @@
 // Where everything on a level sits, ported from the approved round-13 mockup:
 // the Board's states as galaxies, and the levels of suns below it: the In Progress
-// phases, a phase's skills and one machine's states.
+// phases and one machine's states.
 import { drawnFlow, sunName, type Level } from "./levels";
 import { SCALE } from "../features/admin/adminPrefs";
 import {
@@ -8,11 +8,9 @@ import {
   daily,
   drawnOn,
   entry,
-  initialOf,
   phaseAt,
   stale,
   stateCount,
-  storedOf,
   todayCount,
   working,
   type Move,
@@ -159,7 +157,7 @@ export interface Scene {
   exits: BEdge[];
   box?: [number, number, number, number];
   sid?: string;
-  /** A level of suns below the Board: the In Progress phases, a phase's skills or a machine's states as `galaxies`, drawn as the Board draws its states. */
+  /** A level of suns below the Board: the In Progress phases or a machine's states as `galaxies`, drawn as the Board draws its states. */
   suns?: boolean;
   /** The In Progress level's qa sun: the lenses round it, and the round lanes its tasks sit on. */
   lens?: LensRing;
@@ -181,8 +179,6 @@ export interface Ctx {
   T: number;
   /** The Board state a machine level opens under; a machine several states open shows only that state's tasks. */
   host?: string;
-  /** The phase whose skill a machine level is: only the tasks running it in that phase are drawn. */
-  phase?: string;
   /** The value a layout value `v` named `key` shows: the renderer eases it from the value it showed when a snapshot changes it. The layout
    *  computes its targets from the true sizes, so an eased value never moves another's target. */
   ease?: (key: string, v: number) => number;
@@ -769,22 +765,13 @@ export function build(ctx: Ctx, l: Level): Scene {
       (into ? scene.entries : scene.exits).push(path);
     }
   }
-  /** A phase's skills: each task of the phase round the skill it runs, or round the first sun, No Skill, when it runs none. */
-  const buildSkills = (phase: string) =>
-    buildSuns(S.suns?.skills[phase] ?? [], drawnOn(S, phase), (a) => a.skill?.name);
-  /** A machine's states. A machine the In Progress one links draws the working tasks that run it now, each round the step it is on; any other draws
-   *  its own rows, each round the state it is in. */
-  const buildSteps = (flow: string, host?: string) => {
-    const layout = S.suns?.steps[flow] ?? [];
-    const drawn = drawnOn(S, flow, host, ctx.phase);
-    if (S.tree.linked?.includes(flow))
-      return buildSuns(layout, drawn, (a) => storedOf(a).substate ?? initialOf(S, flow));
-    return buildSuns(
-      layout,
-      drawn.map((a) => ({ ...a, machine: flow })),
+  /** A machine's states: its own rows, each round the state it is in. */
+  const buildSteps = (flow: string, host?: string) =>
+    buildSuns(
+      S.suns?.[flow] ?? [],
+      drawnOn(S, flow, host).map((a) => ({ ...a, machine: flow })),
       (a) => a.state,
     );
-  };
   function buildState(sid: string) {
     if (sid === S.roles.working) return buildProgress(sid);
     if (S.review?.state === sid) return buildReview(S.review);
@@ -832,7 +819,6 @@ export function build(ctx: Ctx, l: Level): Scene {
 
   if (l.kind === "board") buildBoard();
   else if (l.kind === "state") buildState(l.id);
-  else if (l.kind === "phase") buildSkills(l.id);
   else buildSteps(l.flow, ctx.host);
   return scene;
 }

@@ -120,6 +120,7 @@ export function machineOf(record: MachineRecord): GraphMachine {
   return {
     name,
     ...(source ? { source } : {}),
+    ...((record.starMap as { round?: string } | null)?.round ? { lenses: true } : {}),
     states: states.map((s) => ({
       id: s.id,
       name: titled(s.id, s.label),

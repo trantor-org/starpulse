@@ -24,9 +24,8 @@ import {
   withRecordPulls,
   type KanbanTask,
 } from "./kanbanModel";
-import { byId, climb, laneTotal, offBoardTask, prReadState } from "./kanbanModel";
+import { byId, laneTotal, offBoardTask, phaseIn, prReadState } from "./kanbanModel";
 import type { Sky } from "../../render/sky";
-import phaseCases from "../../../../../tests/fixtures/board/phase_cases.json";
 import { merge } from "../../render/sky";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import type { TaskRecord } from "./taskViewModel";
@@ -948,203 +947,33 @@ describe("a Done task the snapshot leaves out", () => {
   });
 });
 
-describe("climb", () => {
-  const st = (id: string, final = false) => ({ id, name: id, initial: false, final });
-  type Session = { task: string; state: string; active: number };
-  type Link = [state: string, machine: string];
-  const flow = (name: string, states: string[], agents: Session[] = [], links: Link[] = []) => ({
-    name,
-    machine: {
-      states: [...states.map((s) => st(s)), st("done", true)],
-      transitions: [],
-      submachines: links.map(([state, machine]) => ({ parent: name, state, machine })),
-    },
-    agents,
-  });
-  const sky = (on: Record<string, Session[]>) =>
-    ({
-      board: flow(
-        "board",
-        ["in_progress", "review"],
-        [],
-        [
-          ["in_progress", "in-progress"],
-          ["in_progress", "ci"],
-          ["review", "ci"],
-        ],
-      ),
-      flows: {
-        "in-progress": flow("in-progress", ["build", "deliver", "review_fix"], on["in-progress"], [
-          ["build", "build"],
-          ["deliver", "deliver"],
-          ["deliver", "triaging"],
-          ["review_fix", "review_fix"],
-        ]),
-        build: flow("build", ["worktree_ready", "red_proven", "green"], on.build),
-        deliver: flow("deliver", ["start", "pushed", "ready"], on.deliver, [["ready", "ci"]]),
-        review_fix: flow("review_fix", ["triage", "fixed"], on.review_fix),
-        ci: flow("ci", ["pending", "pass"], on.ci, [["pass", "verify"]]),
-        verify: flow("verify", ["merged", "applied"], on.verify),
-        harness: flow("harness", ["active", "stopped"], on.harness),
+describe("the phase a card stores", () => {
+  const state = (id: string, final = false) => ({ id, name: id, initial: false, final });
+  const sky = {
+    board: { machine: { submachines: [{ state: "in_progress", machine: "in-progress" }] } },
+    flows: {
+      "in-progress": {
+        machine: {
+          states: [state("build"), state("qa"), state("parked", true)],
+          submachines: [
+            { state: "build", machine: "build", skill: "tdd" },
+            { state: "build", machine: "doc-audit", skill: "doc-audit" },
+          ],
+        },
       },
-    }) as unknown as Sky;
-  const ip = (task: string, state: string, active = 1) => ({ "in-progress": [{ task, state, active }] });
+    },
+  } as unknown as Sky;
+  const stored = (phase: string | null) =>
+    phaseIn(sky, { id: "PROJ-1", stored: { phase, phaseActive: 9, phaseEntered: 4 } } as never);
 
-  it("lands on the machine and step the server's task view reports, for each task of the shared phase cases", () => {
-    const cases = phaseCases as unknown as {
-      machines: Record<string, { links: Link[]; rows: Session[] }>;
-      expect: Record<string, { machine: string | null; state: string | null }>;
-    };
-    const s = {
-      board: flow("board", ["in_progress"], [], [["in_progress", "in-progress"]]),
-      flows: Object.fromEntries(
-        Object.entries(cases.machines).map(([name, m]) => [name, flow(name, [], m.rows, m.links)]),
-      ),
-    } as unknown as Sky;
-
-    const seen = Object.fromEntries(
-      Object.keys(cases.expect).map((id) => [
-        id,
-        { machine: climb(s, id)?.chain[0] ?? null, state: climb(s, id)?.state ?? null },
-      ]),
-    );
-
-    expect(seen).toEqual(
-      Object.fromEntries(Object.entries(cases.expect).map(([id, e]) => [id, { machine: e.machine, state: e.state }])),
-    );
+  it("is drawn over every open phase with the skill its own machine runs, for a card with no machine row", () => {
+    const track = [state("build"), state("qa")];
+    expect(stored("build")).toEqual({ phase: "build", entered: 4, at: 9, track, skill: "tdd" });
+    expect(stored("qa")).toEqual({ phase: "qa", entered: 4, at: 9, track });
   });
 
-  it("names a task in a phase by that phase and its step over the phase's states", () => {
-    const at = climb(
-      sky({ ...ip("PROJ-1", "build"), build: [{ task: "PROJ-1", state: "red_proven", active: 9 }] }),
-      "PROJ-1",
-    );
-    expect(at).toEqual({
-      chain: ["build"],
-      state: "red_proven",
-      at: 9,
-      track: [st("worktree_ready"), st("red_proven"), st("green"), st("done", true)],
-    });
-  });
-
-  it("takes a task's newest row in a phase machine, the first of two rows at the same step time, and no other task's", () => {
-    const rows = [
-      { task: "PROJ-1", state: "worktree_ready", active: 4 },
-      { task: "PROJ-9", state: "green", active: 99 },
-      { task: "PROJ-1", state: "green", active: 7 },
-      { task: "PROJ-1", state: "red_proven", active: 7 },
-    ];
-    expect(climb(sky({ ...ip("PROJ-1", "build"), build: rows }), "PROJ-1")).toMatchObject({
-      chain: ["build"],
-      state: "green",
-      at: 7,
-    });
-  });
-
-  it("names the skill the link opening its phase declares", () => {
-    const s = sky({ ...ip("PROJ-2", "build"), build: [{ task: "PROJ-2", state: "green", active: 9 }] });
-    (s.flows["in-progress"].machine.submachines ?? [])[0].skill = "tdd";
-    expect(climb(s, "PROJ-2")).toMatchObject({ chain: ["build"], skill: "tdd" });
-  });
-
-  it("takes the phase with the newest row for a task with phase rows and no In Progress row", () => {
-    const rows = {
-      build: [{ task: "PROJ-6", state: "green", active: 7 }],
-      deliver: [{ task: "PROJ-6", state: "pushed", active: 9 }],
-    };
-    expect(climb(sky({ build: rows.build }), "PROJ-6")).toMatchObject({ chain: ["build"], state: "green", at: 7 });
-    expect(climb(sky(rows), "PROJ-6")).toMatchObject({ chain: ["deliver"], state: "pushed", at: 9 });
-  });
-
-  it("takes the phase with the newest row when the In Progress row names a phase with no row", () => {
-    const at = climb(
-      sky({ ...ip("PROJ-7", "review_fix", 2), deliver: [{ task: "PROJ-7", state: "pushed", active: 9 }] }),
-      "PROJ-7",
-    );
-    expect(at).toMatchObject({ chain: ["deliver"], state: "pushed" });
-  });
-
-  it("chains a submachine after the phase when the phase's step declares it, outermost first", () => {
-    const at = climb(
-      sky({
-        ...ip("PROJ-2", "deliver"),
-        deliver: [{ task: "PROJ-2", state: "ready", active: 4 }],
-        ci: [{ task: "PROJ-2", state: "pass", active: 5 }],
-        verify: [{ task: "PROJ-2", state: "applied", active: 6 }],
-      }),
-      "PROJ-2",
-    );
-    expect(at?.chain).toEqual(["deliver", "ci", "verify"]);
-    expect(at?.track?.map((s) => s.id)).toEqual(["merged", "applied", "done"]);
-  });
-
-  it("keeps the phase step its task holds over a newer row of a machine that step does not declare", () => {
-    const at = climb(
-      sky({
-        ...ip("PROJ-5", "deliver", 3),
-        deliver: [{ task: "PROJ-5", state: "pushed", active: 4 }],
-        build: [{ task: "PROJ-5", state: "green", active: 50 }],
-        review_fix: [{ task: "PROJ-5", state: "triage", active: 51 }],
-        ci: [{ task: "PROJ-5", state: "pass", active: 52 }],
-        verify: [{ task: "PROJ-5", state: "merged", active: 53 }],
-      }),
-      "PROJ-5",
-    );
-    expect(at).toMatchObject({ chain: ["deliver"], state: "pushed", at: 4 });
-  });
-
-  it("follows the In Progress step to the phase that step declares, whatever another phase's row says", () => {
-    const at = climb(
-      sky({
-        ...ip("PROJ-6", "review_fix", 30),
-        build: [{ task: "PROJ-6", state: "green", active: 40 }],
-        deliver: [{ task: "PROJ-6", state: "pushed", active: 20 }],
-        review_fix: [{ task: "PROJ-6", state: "triage", active: 31 }],
-      }),
-      "PROJ-6",
-    );
-    expect(at).toMatchObject({ chain: ["review_fix"], state: "triage" });
-  });
-
-  it("takes the newest session among the machines one step declares", () => {
-    const s = sky({ ...ip("PROJ-7", "deliver"), deliver: [{ task: "PROJ-7", state: "start", active: 2 }] });
-    s.flows.triaging = {
-      ...(s.flows["in-progress"] as object),
-      name: "triaging",
-      agents: [{ task: "PROJ-7", state: "fixed", active: 9 }],
-    } as never;
-    expect(climb(s, "PROJ-7")).toMatchObject({ chain: ["triaging"], state: "fixed" });
-  });
-
-  it("skips a skill session's machine no step declares, however new its session", () => {
-    const at = climb(
-      sky({
-        ...ip("PROJ-8", "build"),
-        build: [{ task: "PROJ-8", state: "green", active: 10 }],
-        harness: [{ task: "PROJ-8", state: "stopped", active: 40 }],
-      }),
-      "PROJ-8",
-    );
-    expect(at).toMatchObject({ chain: ["build"], state: "green" });
-    expect(climb(sky({ harness: [{ task: "PROJ-9", state: "active", active: 1 }] }), "PROJ-9")).toBeNull();
-  });
-
-  it("stops at a machine already on the chain when a declaration links back to it", () => {
-    const s = sky({
-      ...ip("PROJ-10", "deliver"),
-      deliver: [{ task: "PROJ-10", state: "ready", active: 2 }],
-      ci: [{ task: "PROJ-10", state: "pass", active: 3 }],
-    });
-    s.flows.ci.machine.submachines = [
-      { parent: "ci", state: "pass", machine: "deliver" },
-      { parent: "ci", state: "pass", machine: "in-progress" },
-    ] as never;
-    expect(climb(s, "PROJ-10")).toMatchObject({ chain: ["deliver", "ci"], state: "pass" });
-  });
-
-  it("gives no track to a task in no phase: none at all, or only in the In Progress machine itself", () => {
-    expect(climb(sky({}), "PROJ-3")).toBeNull();
-    expect(climb(sky(ip("PROJ-4", "build")), "PROJ-4")).toBeNull();
+  it.each([[null], ["parked"], ["unheard-of"]])("is none for %s", (phase) => {
+    expect(stored(phase)).toBeNull();
   });
 });
 

@@ -308,18 +308,18 @@ describe("the task view's right rail", () => {
     const working = {
       ...task,
       lane: "in_progress",
-      machines: [{ machine: "in-progress", state: "pr_opened", at: 900, model: "opus", steps: 7, trail: [] }],
+      phase: { phase: "review_fix", entered: 900, at: 1000, track: [] },
     };
     const session = (over: Partial<Parameters<typeof TaskView>[0]> = {}) =>
       rows(draw({ record: { ...record, session: link }, ...over }), "Session");
 
-    it("links the claiming session in a new tab, with the in-progress machine's model, state, age and steps under it", () => {
+    it("links the claiming session in a new tab, with the task's phase and its age under it", () => {
       const html = session({ task: working, lane: "In progress" });
 
       expect(html).toContain(
         `<a href="${link}" target="_blank" rel="noopener" class="big"><span class="p"></span>Open the claiming session ↗</a>`,
       );
-      expect(html).toContain('<div class="k">opus · pr opened · 2m ago · 7 steps</div>');
+      expect(html).toContain('<div class="k">review fix · 2m ago</div>');
       expect(html).not.toContain("No session");
     });
 
@@ -332,8 +332,8 @@ describe("the task view's right rail", () => {
       expect(byUrl).toContain(`<dt>Assignee</dt><dd>${sessionNickname(link)}</dd>`);
     });
 
-    it("links the session alone when no machine is working the task", () => {
-      const html = session({ task: { ...working, machines: [] }, lane: "In progress" });
+    it("links the session alone when the task is in no phase", () => {
+      const html = session({ task: { ...working, phase: null }, lane: "In progress" });
 
       expect(html).toContain("Open the claiming session ↗");
       expect(html).not.toContain('class="k"');

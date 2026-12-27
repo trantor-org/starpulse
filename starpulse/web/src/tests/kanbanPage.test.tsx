@@ -455,7 +455,7 @@ describe("the Kanban page", () => {
     health.send(HEALTH);
     const drawn = () => card("in_progress");
 
-    await until(() => expect(drawn()?.querySelector(".ph .chain")?.textContent).toBe("build· tdd· red proven"));
+    await until(() => expect(drawn()?.querySelector(".ph .chain")?.textContent).toBe("build· tdd"));
     expect(drawn()?.querySelector(".who.sess")?.textContent).toBe("session idle 10m");
     expect(drawn()?.querySelector(".worked")?.textContent).toBe("2h 1m");
     expect(drawn()?.textContent).not.toContain("waiting for room");
@@ -478,9 +478,7 @@ describe("the Kanban page", () => {
 
     tasks.send({ position: 8, id: "PROJ-1", event: null, card: held() });
 
-    await until(() =>
-      expect(card("in_progress")?.querySelector(".ph .chain")?.textContent).toBe("build· tdd· red proven"),
-    );
+    await until(() => expect(card("in_progress")?.querySelector(".ph .chain")?.textContent).toBe("build· tdd"));
     expect(card("in_progress")?.querySelector(".worked")?.textContent).toBe("2h 1m");
     expect(card("in_progress")?.querySelector(".who.sess")?.textContent).toBe("session idle 10m");
     expect(card("in_progress")?.textContent).not.toContain("waiting for room");

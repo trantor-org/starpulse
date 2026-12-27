@@ -383,10 +383,7 @@ describe("the Star Map's later reads", () => {
     // the first draw's task row has no title; the list read's titles it by its key, under the card's name
     const sky = (name: string, rowTitle: string) =>
       lanes({
-        suns: {
-          skills: {},
-          steps: { ci: [{ ...SNAP.layout![0], states: [place("opened", 250), place("passing", 750)] }] },
-        },
+        suns: { ci: [{ ...SNAP.layout![0], states: [place("opened", 250), place("passing", 750)] }] },
         flows: [
           {
             ...flows([{ ...task("TASK-2", "review"), title: name }])[0],
@@ -475,10 +472,7 @@ describe("the Star Map's later reads", () => {
   /** The Board's task in Review is also in the ci machine its state opens, whose suns the Review level draws. */
   const ciSnap = {
     ...SNAP,
-    suns: {
-      skills: {},
-      steps: { ci: [{ ...SNAP.layout![0], states: [place("opened", 250), place("passing", 750)] }] },
-    },
+    suns: { ci: [{ ...SNAP.layout![0], states: [place("opened", 250), place("passing", 750)] }] },
     flows: [
       SNAP.flows[0],
       {

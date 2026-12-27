@@ -1,6 +1,6 @@
 // How each lifecycle machine is entered and where it nests. The In Progress machine is the Board's first submachine.
 
-import type { FlowSnapshot, Tie } from ".";
+import type { FlowSnapshot, GraphMachine, Tie } from ".";
 
 interface Derived {
   ties: Tie[];
@@ -9,6 +9,20 @@ interface Derived {
 }
 
 type Flow = Pick<FlowSnapshot, "name" | "machine">;
+
+/**
+ * The machines that only hold a step inside a phase: those the In Progress machine's links open, directly or through
+ * another's. The page draws the phase alone, so none has a screen, a search result or a place on a task. The one whose
+ * lenses the In Progress level draws is not among them, nor is one a third party moves.
+ */
+export function stepMachines(machines: GraphMachine[]): string[] {
+  const named = new Map(machines.map((m) => [m.name, m]));
+  const inner = named.get("board")?.submachines?.[0]?.machine;
+  const under = new Set(inner ? [inner] : []);
+  // a set's walk takes in what is added to it on the way
+  for (const name of under) for (const link of named.get(name)?.submachines ?? []) under.add(link.machine);
+  return [...under].filter((name) => name !== inner && !named.get(name)?.lenses && !named.get(name)?.source);
+}
 
 /**
  * Each machine but the Board's `ties` (where it is entered from: declared by a `Submachine` on another machine's state, or a DAG launch,

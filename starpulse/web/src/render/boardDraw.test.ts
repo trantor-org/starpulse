@@ -16,7 +16,7 @@ import { build, type Scene } from "./scene";
 import { merge, Moves } from "./sky";
 import { laidOut } from "../tests/sceneFixtures";
 
-const snap = { ...capture, suns } as unknown as Snapshot;
+const snap = { ...capture, suns: suns.steps } as unknown as Snapshot;
 const base = buildTheme(BUILTIN.starpulse, SLATE).t;
 /** A token set of colors no drawing used to hard-code: every token its own, none a mix of two others. */
 const stub = Object.fromEntries(

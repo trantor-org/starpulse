@@ -66,46 +66,59 @@ describe("spend", () => {
     expect(topLine()[2]?.getAttribute("title")).toContain("1.0K WTE");
   });
 
-  it("keeps one task's phases in lifecycle order", () => {
-    const rows = [phase({ phase: "deliver" }), phase({ task: "TASK-2" }), phase({ phase: "setup" })];
-    expect(phasesOf(rows, "TASK-1").map((r) => r.phase)).toEqual(["setup", "deliver"]);
+  it("keeps one task's phases in lifecycle order, its setup, discovery and implement as one Build", () => {
+    const rows = [
+      phase({ phase: "deliver" }),
+      phase({ task: "TASK-2" }),
+      phase({ phase: "setup", sessions: 2, wte: 100, compactions: 1 }),
+      phase({
+        phase: "discovery",
+        models: ["claude-haiku-5-5", "claude-sonnet-5-5"],
+        background_models: ["claude-haiku-5-5", "claude-sonnet-5-5"],
+      }),
+      phase({ phase: "implement", wte: 900, steps: 5 }),
+    ];
+    const [build, ...rest] = phasesOf(rows, "TASK-1");
+    expect(rest.map((r) => r.phase)).toEqual(["deliver"]);
+    expect(build).toMatchObject({ phase: "build", steps: 11, sessions: 2, wte: 2000, compactions: 1 });
+    // sonnet ran a part as its own model, so it is no background one of the whole
+    expect([build.models, build.background_models]).toEqual([
+      ["claude-sonnet-5-5", "claude-haiku-5-5"],
+      ["claude-haiku-5-5"],
+    ]); // in the order the parts name them
   });
 
-  it("draws a row for each of the six phases in lifecycle order", async () => {
-    const seeded = ["review_fix", "qa", "discovery", "deliver", "implement", "setup"].map((name) =>
-      phase({ phase: name }),
-    );
+  it("draws a row for each of the four phases in lifecycle order", async () => {
+    const seeded = ["review_fix", "qa", "deliver", "implement"].map((name) => phase({ phase: name }));
     await draw(<SpendRail task="TASK-1" spend={seeded} />);
-    const drawn = [...document.body.querySelectorAll(".spend-row")].filter(
-      (row) => row.querySelector(".v")?.textContent === "1.0K",
-    );
-    expect(drawn.map((row) => row.querySelector(".ph")?.textContent)).toEqual([
-      "Setup",
-      "Discovery",
-      "Implement",
-      "QA",
-      "Deliver",
-      "Review fix",
+    const drawn = [...document.body.querySelectorAll(".spend-row")];
+    expect(drawn.map((row) => [".ph", ".v"].map((part) => row.querySelector(part)?.textContent))).toEqual([
+      ["Build", "1.0K"],
+      ["QA", "1.0K"],
+      ["Deliver", "1.0K"],
+      ["Review fix", "1.0K"],
     ]);
   });
 
   it.each([
-    [8, "3 steps · 8 sessions · sonnet-5-5"],
-    [1, "3 steps · 1 session · sonnet-5-5"],
-  ])("counts a task's %i bound sessions on Setup's grey line, after its steps", async (sessions, line) => {
-    await draw(<SpendRail task="TASK-1" spend={[phase({ phase: "setup", sessions }), phase({})]} />);
+    [8, "6 steps · 8 sessions · sonnet-5-5"],
+    [1, "6 steps · 1 session · sonnet-5-5"],
+  ])("counts a task's %i bound sessions on Build's grey line, after its steps", async (sessions, line) => {
+    await draw(
+      <SpendRail task="TASK-1" spend={[phase({ phase: "setup", sessions }), phase({}), phase({ phase: "qa" })]} />,
+    );
     const sub = (name: string) => document.body.querySelector(`[data-phase="${name}"] .sub`)?.textContent;
-    expect(sub("setup")).toBe(line);
-    expect(sub("implement")).toBe("3 steps · sonnet-5-5");
+    expect(sub("build")).toBe(line);
+    expect(sub("qa")).toBe("3 steps · sonnet-5-5");
   });
 
   it("flags a task far above its norm and names each phase with its steps, compactions and models", async () => {
     const text = await draw(
       <SpendRows
         rows={[
-          phase({ phase: "setup", wte: 150, steps: 1, task_wte: 90_000, norm_wte: 20_000, above_norm: true }),
+          phase({ phase: "qa", wte: 150, steps: 1, task_wte: 90_000, norm_wte: 20_000, above_norm: true }),
           phase({
-            phase: "implement",
+            phase: "build",
             wte: 89_850,
             compactions: 2,
             task_wte: 90_000,
@@ -122,6 +135,7 @@ describe("spend", () => {
 
   it("names the models only background calls used apart from the ones the holder and its lenses ran on", async () => {
     const mixed = phase({
+      phase: "build",
       steps: 4,
       models: ["claude-haiku-4-5-20251001", "claude-sonnet-5-5"],
       background_models: ["claude-haiku-4-5-20251001"],
@@ -133,9 +147,26 @@ describe("spend", () => {
       background_models: ["claude-haiku-5-5"],
     });
     const text = await draw(<SpendRows rows={[mixed, alone]} />);
-    expect(text).toContain("4 steps · sonnet-5-5 · background: haiku-4-5-20251001");
+    expect(text).toContain("4 steps · sonnet-5-5 · background: haiku-4-5");
     expect(text).toContain("1 step · background: haiku-5-5");
-    expect(text).not.toContain("haiku-4-5-20251001, sonnet-5-5");
+    expect(text).not.toContain("haiku-4-5, sonnet-5-5");
+    // each name is one box, so a line that wraps never splits it
+    const names = [...document.body.querySelectorAll('[data-phase="build"] .sub span')].map((el) => el.textContent);
+    expect(names).toEqual(["sonnet-5-5", "haiku-4-5"]);
+  });
+
+  it("names a model without its date, once however its calls spelled it", async () => {
+    const [dated, bare] = ["claude-haiku-4-5-20251001", "claude-haiku-4-5"];
+    await draw(
+      <SpendRows
+        rows={[
+          phase({ phase: "build", models: [dated, bare] }),
+          phase({ phase: "qa", models: [dated, bare], background_models: [dated] }),
+        ]}
+      />,
+    );
+    const subs = [...document.body.querySelectorAll(".sub")].map((el) => el.textContent);
+    expect(subs.slice(0, 2)).toEqual(["3 steps · haiku-4-5", "3 steps · haiku-4-5"]);
   });
 
   it("names the norm's kind, size and profile in the flag's tooltip, with ? for a null profile", async () => {
