@@ -21,8 +21,8 @@ __all__ = [
 ActionOutcome = Literal["waiting", "done", "failed"]
 #: The end of a binding's Transition hook a policy state names.
 PolicyEnd = Literal["from", "to"]
-#: What a link says of a pull request; `holds` is no longer read or written, and stays until its rows are deleted.
-LinkRole = Literal["delivers", "cites", "holds"]
+#: What a link says of a pull request.
+LinkRole = Literal["delivers", "cites"]
 CriterionKind = Literal["ac", "dod"]
 #: What proves an Acceptance Criterion: the agent's word, an event a machine posts or the operator's sign-off.
 Proof = Literal["word", "event", "sign-off"]

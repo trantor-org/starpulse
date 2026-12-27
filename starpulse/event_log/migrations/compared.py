@@ -7,7 +7,7 @@ from starpulse.event_log.tables import metadata
 
 METADATA = [metadata, store_metadata]  # the read model's tables are in the first
 #: Columns, and indexes, the release before this one still reads, so a later migration drops them (expand/contract).
-_LEGACY_COLUMNS = {("tasks", "meta"), ("tasks", "assignee"), ("tasks", "ix_tasks_live_assignee")}
+_LEGACY_COLUMNS = {("tasks", "meta")}
 
 
 def include_object(obj: object, name: str | None, *_: object) -> bool:
