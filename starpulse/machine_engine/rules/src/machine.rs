@@ -279,9 +279,17 @@ fn prose(trigger: &str) -> bool {
             .all(|letter| letter.is_alphanumeric() || "_./-".contains(letter))
 }
 
-/// The states of `sources` and every one that reaches them backwards, or forwards when `forwards`.
+/// The transitions of `state` that move a subject: an `unstepped` event is only recorded.
+fn stepping<'a>(state: &'a State, unstepped: &'a [&str]) -> impl Iterator<Item = &'a Transition> {
+    let moves = |transition: &&Transition| !unstepped.contains(&transition.event.as_str());
+    state.transitions.iter().filter(moves)
+}
+
+/// The states of `sources` and every one that reaches them backwards, or forwards when `forwards`, by the transitions
+/// whose event is not `unstepped`.
 fn closure(
     states: &[State],
+    unstepped: &[&str],
     sources: impl Iterator<Item = usize>,
     forwards: bool,
 ) -> HashSet<usize> {
@@ -294,7 +302,7 @@ fn closure(
     loop {
         let before = reached.len();
         for (from, state) in states.iter().enumerate() {
-            for transition in &state.transitions {
+            for transition in stepping(state, unstepped) {
                 let to = places[transition.to.as_str()];
                 let (known, next) = if forwards { (from, to) } else { (to, from) };
                 if reached.contains(&known) {
@@ -309,7 +317,7 @@ fn closure(
 }
 
 /// Refuse an unreachable state, a transition out of a final state, a dead end, or no way to finish.
-fn check(states: &[State]) -> Result<(), Refused> {
+fn check(states: &[State], unstepped: &[&str]) -> Result<(), Refused> {
     let ids = |keep: &dyn Fn(usize, &State) -> bool| -> Vec<&str> {
         let kept = states
             .iter()
@@ -318,7 +326,7 @@ fn check(states: &[State]) -> Result<(), Refused> {
         kept.map(|(_, state)| state.id.as_str()).collect()
     };
     let initial = states.iter().position(|state| state.initial).into_iter();
-    let reached = closure(states, initial, true);
+    let reached = closure(states, unstepped, initial, true);
     let unreachable = ids(&|at, _| !reached.contains(&at));
     if !unreachable.is_empty() {
         return Err(refused(format!(
@@ -333,7 +341,7 @@ fn check(states: &[State]) -> Result<(), Refused> {
             listed(&leaving)
         )));
     }
-    let stuck = ids(&|_, state| !state.terminal && state.transitions.is_empty());
+    let stuck = ids(&|_, state| !state.terminal && stepping(state, unstepped).next().is_none());
     if !stuck.is_empty() {
         return Err(refused(format!(
             "states with no outgoing transition: {}",
@@ -345,7 +353,7 @@ fn check(states: &[State]) -> Result<(), Refused> {
         .enumerate()
         .filter(|(_, state)| state.terminal)
         .map(|(at, _)| at);
-    let finishing = closure(states, finals, false);
+    let finishing = closure(states, unstepped, finals, false);
     let unfinished = ids(&|at, _| !finishing.contains(&at));
     if !finishing.is_empty() && !unfinished.is_empty() {
         return Err(refused(format!(
@@ -561,7 +569,7 @@ impl Machine {
                 )));
             }
         }
-        check(&states)?;
+        check(&states, &unstepped)?;
 
         let each = |value: &dyn Fn(&str, &Node) -> Option<Value>| -> Map<String, Value> {
             let kept = declared

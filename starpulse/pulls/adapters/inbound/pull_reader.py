@@ -359,10 +359,10 @@ class PullReader:
                 if read_back["verdict"]["draft"] and moved and read_back["verdict"]["checks"] != "passed":
                     self._checked.pop(url, None)  # a later posted pass reads the draft again
                     return
-                # the verdict head the read began on, so one corrected while it ran is still due
-                head, verdict_head = self._heads(read_back)
-                judged = record["verdict"]["head"] or verdict_head
-                self._checked[url] = (head, judged), (self._required_names(read_back), math.inf)
+                # the heads the read began on, so one pushed or corrected while it ran is still due
+                (head, judged), (now_head, now_judged) = self._heads(record), self._heads(read_back)
+                heads = head or now_head, judged or now_judged
+                self._checked[url] = heads, (self._required_names(read_back), math.inf)
 
         self._hand_in(url, "checks read", settle)
 
