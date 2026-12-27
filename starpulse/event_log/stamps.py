@@ -11,6 +11,8 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+__all__ = ["epochs"]
+
 
 class Stamp(str):
     """The text of a time stamp, holding as `at` the aware datetime it was written from: a reader that wants the time
