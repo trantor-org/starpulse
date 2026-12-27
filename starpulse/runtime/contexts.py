@@ -248,7 +248,6 @@ def default_starters(
             phase_machine=feed.phase_machine,
             counted_once_since=config.analytics.counted_once_since,
         )
-        folds.follow(own)  # a reader holds no peers until it follows the weights `SpendNorm` keeps
         slices = SliceMetrics(
             log,
             store,
@@ -263,8 +262,7 @@ def default_starters(
         flow = BoardFlow(log, store, feed.titled, feed.roles)
         threading.Thread(target=flow.follow, args=(own,), name="board-flow", daemon=True).start()
         norm = SpendNorm(log, state, feed.phase_machine)
-        recent = (own, lambda: time.time() - PEER_HOURS * 3600)
-        threading.Thread(target=norm.follow, args=recent, name="spend-norm", daemon=True).start()
+        threading.Thread(target=norm.follow, args=(own,), name="spend-norm", daemon=True).start()
         return lambda: logger.info("signal-folds: the analytics config is read at start; restart to apply a change")
 
     def flow_aggregates(own: threading.Event) -> Callable[[], None]:

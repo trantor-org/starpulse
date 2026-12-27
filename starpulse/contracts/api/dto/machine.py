@@ -26,6 +26,9 @@ class MachineState(_Api):
         default=False,
         description="Whether no lane, count or scheduler sees the state: the board draws no column for it.",
     )
+    skill: str | None = Field(
+        default=None, description="On a phase machine, the skill this phase runs, which its card names."
+    )
 
 
 class Cite(_Api):

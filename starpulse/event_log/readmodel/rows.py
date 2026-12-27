@@ -31,7 +31,7 @@ from starpulse.event_log.readmodel.upsert import upsert_changed
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.store.state_rows import END_STATE_IDS
-from starpulse.event_log.tables import from_stored, milestones
+from starpulse.event_log.tables import documents, from_stored, milestones
 from starpulse.event_log.tables import stored as stored_time
 
 log = logging.getLogger(__name__)
@@ -142,6 +142,23 @@ _OWNED_TASKS = (
 _COMMENTS_ALONE = (
     f'SELECT "key", {_listing(comments, ("n", "at", "actor", "text", "created", "park_note"), '"n"')}'
     f'{_FROM}"key" {_LISTED}'
+)
+_DOCS_OF = f'(SELECT json_group_array("key" ORDER BY "path") FROM "{documents.name}" WHERE'
+#: The Task's milestone as stored, with the keys of the docs it owns; null for none.
+_MILESTONE_OF = (
+    "(SELECT json_object('title', m.title, 'description', m.description, 'outcome', m.outcome, 'retro', m.retro,"
+    f" 'adrs', json(m.adrs), 'specs', json({_DOCS_OF} \"milestone_id\" = m.id)))"
+    f' FROM "{milestones.name}" AS m WHERE m.id = "{tasks.name}"."milestone_id")'
+)
+#: What one open of a Task draws that its card lacks, assembled by SQLite as one JSON object: one statement stepping
+#: one row. Only the columns the record reply holds are read.
+_OPENED = (
+    "SELECT json_object('description', description, 'notes', notes, 'plan', plan, 'finalSummary', final_summary,"
+    " 'impact', impact, 'urgency', urgency, 'kind', kind, 'planRevisions', plan_revisions,"
+    " 'stateTimes', json(state_times), 'references', json(\"references\"), 'documentation', json(documentation),"
+    f" 'criteria', json({_CRITERIA_OF}), 'incident', actor_memory -> '$.incident',"
+    f' \'owned\', json({_DOCS_OF} "task_id" = "{tasks.name}"."{tasks.c.uuid.name}")),'
+    f" 'milestone', json({_MILESTONE_OF})){_ONE}"
 )
 _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindparam("uuid"))
 #: What a save runs, built once: building a statement costs more than running it, and a write pays it each time. A row
@@ -379,6 +396,15 @@ def comments_of(db: Connection, ids: Collection[str]) -> dict[str, list[dict[str
         for note in notes:
             note["at"] = from_stored(note["at"])
     return found
+
+
+def opened(db: Connection, task_id: str) -> dict[str, Any] | None:
+    """What one open of the Task draws that its card lacks, its criteria decoded as `load` gives them; None when it has
+    no row."""
+    if (text := db.exec_driver_sql(_OPENED, {"id": task_id}).scalar()) is None:
+        return None
+    found = json.loads(text)
+    return found | {"criteria": [fixed_sql.decode(criteria, item) for item in found["criteria"]]}
 
 
 def _row(read: Mapping[str, Any]) -> Row:

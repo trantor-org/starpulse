@@ -11,7 +11,7 @@ class SpendPhase(_Api):
     task: str
     phase: str = Field(
         description="`setup`, `discovery`, `implement`, `qa`, `deliver` or `review_fix`: `setup` is what was spent "
-        "before the build machine's WORKTREE_READY plus each session's opening step, `discovery` its `discovery` Stays, `qa`, `deliver` and `review_fix` "
+        "before the WORKTREE_READY of the task's `build` rows plus each session's opening step, `discovery` its `discovery` Stays, `qa`, `deliver` and `review_fix` "
         "the in-progress machine's, and `implement` the rest of the board machine's, with the fixes made after an "
         "`advised` qa round and before delivery's first gate, and the main session's `qa` steps outside a review round "
         "(before a subagent launch, or from an edit until the next one); see `docs/sources.md`."

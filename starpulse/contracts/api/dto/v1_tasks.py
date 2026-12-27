@@ -215,6 +215,7 @@ class TaskOwnedV1(_Api):
     impact: str
     urgency: str
     kind: str | None
+    causedBy: str = Field(..., description="The task or pull request that caused it; empty when none is named.")
     description: str
     notes: str
     plan: str

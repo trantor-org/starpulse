@@ -8,7 +8,7 @@ reads a doc file: a lookup is a query, so a moved doc of any file type is found 
 import json
 import sys
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from functools import cache
 from pathlib import Path
@@ -69,6 +69,18 @@ _HIGHEST = (
 _OWNED = (
     'SELECT "task_id", "key" FROM "documents" WHERE "task_id" IN (SELECT value FROM json_each(:tasks)) ORDER BY "path"'
 )
+#: The key, title and type of the doc each id of `:docs` names, as `_best` ranks its rows: by path or id first, then
+#: by a former id, an open one first. The former ids are scanned only for an id no row holds as its own.
+_TITLED = (
+    'SELECT json_group_array(json_array(d."key", d."title", d."type") ORDER BY asked.key) '
+    'FROM json_each(:docs) AS asked JOIN "documents" AS d ON d."id" = coalesce('
+    '(SELECT c."id" FROM "documents" AS c WHERE c."key" = asked.value '
+    "OR c.\"path\" IN ('docs/' || asked.value, 'archive/docs/' || asked.value) "
+    "ORDER BY c.\"path\" GLOB 'archive/docs/*', "
+    "c.\"path\" NOT IN ('docs/' || asked.value, 'archive/docs/' || asked.value), c.\"path\" LIMIT 1), "
+    "(SELECT c.\"id\" FROM \"documents\" AS c WHERE instr(' ' || c.\"names\" || ' ', ' ' || asked.value || ' ') "
+    'ORDER BY c."path" GLOB \'archive/docs/*\', c."path" LIMIT 1))'
+)
 _STORED = ("path", "key", "title", "type", "names", "task_id", "milestone_id")
 #: The task read model's key and UUID columns, read without its table, which only the read model imports.
 _TASKS = table("tasks", column("key"), column("id"))
@@ -109,6 +121,15 @@ class DocIndex:
                 named = or_(*(documents.c.names.contains(doc, autoescape=True) for doc in chunk))
                 rows += (Entry._make(row) for row in db.execute(_query((named,))))
         return {doc: _best(doc, rows) for doc in asked}
+
+    def titled(self, docs: Sequence[str]) -> list[dict[str, str]]:
+        """The `id`, `title` and `type` of the doc each of `docs` names, as `holding` finds it, in that order, one
+        statement and no file read; none for an id naming no doc."""
+        if self.engine is None:
+            return []
+        with connected(self.engine) as db:
+            found = db.exec_driver_sql(_TITLED, {"docs": json.dumps(list(docs))}).scalar_one()
+        return [{"id": key, "title": title, "type": kind} for key, title, kind in json.loads(found)]
 
     def entries(self) -> list[Entry]:
         return self._rows()

@@ -192,12 +192,17 @@ def compile_document(document: dict[str, Any], path: Path) -> Compiled:
     machine.roles = roles
     machine.outcomes = {name: state["outcome"] for name, state in document["states"].items() if "outcome" in state}
     machine.pulls = {name: state["pulls"] for name, state in document["states"].items() if "pulls" in state}
+    machine.phase_skills = {name: state["skill"] for name, state in document["states"].items() if "skill" in state}
     for name in machine.pulls:
         outcome = machine.outcomes.get(name)
         if not any(name in sources_of(move) for move in document["events"].get(outcome, ())):
             raise MachineDefinitionError(
                 f"{tables['name']}: {name} has `pulls`, and its outcome is no event leaving it"
             )
+    if machine.phase_skills and document.get("type") != "phase machine":
+        raise MachineDefinitionError(
+            f"{tables['name']}: 'skill' was unexpected: only a phase machine's state names one"
+        )
     machine.hidden = frozenset(tables["hidden"])
     machine.priorities = tables["priorities"]
     return Compiled(

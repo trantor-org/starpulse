@@ -219,8 +219,25 @@ TAGS = {
 }
 
 
+_ACTIONS = ":actions"
+
+
 def tag(path: str) -> str:
-    return path.removeprefix("/api/v1").split("/")[1].split(":")[0]  # `tasks:batchCreate` is tasks
+    """The resource of `path`, or the tag of that resource's actions when `path` ends in a custom method."""
+    resource = path.removeprefix("/api/v1").split("/")[1].split(":")[0]  # `tasks:batchCreate` is tasks
+    return resource + _ACTIONS if re.search(r":\w+$", path) else resource
+
+
+def listed_tags(paths: Iterable[str]) -> list[dict[str, str]]:
+    """The document's tags: each resource, then its actions nested under it when `paths` holds one."""
+    used = {tag(path) for path in paths}
+    listed = []
+    for name, text in TAGS.items():
+        listed.append({"name": name, "description": text})
+        if (actions := name + _ACTIONS) in used:
+            nested = {"name": actions, "summary": "Actions", "parent": name}
+            listed.append({**nested, "description": f"The custom methods of `{name}`"})
+    return listed
 
 
 _TASK_PARAM = "The task's key, an alias it carries or its UUID."

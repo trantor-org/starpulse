@@ -2,7 +2,7 @@
 task's open draws beside it, and the seams its writes are made on."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from pydantic_core import from_json
@@ -103,10 +103,10 @@ def held_spend(request: Request) -> list[dict[str, Any]]:
         return phases
 
 
-def beside_task(api: Api, key: str, milestone: str | None, documentation: list[str]) -> dict[str, Any]:
-    """What a task's record holds beside the task keyed `key`, which names `milestone` (a key or UUID) and
-    `documentation`; a member its own read would refuse is empty."""
-    held = _milestone(api, milestone)
+def beside_task(api: Api, key: str, milestone: Mapping[str, Any] | None, documentation: list[str]) -> dict[str, Any]:
+    """What a task's record holds beside the task keyed `key`, whose `milestone` record and `documentation` are these;
+    a member its own read would refuse is empty."""
+    held = TaskRecordMilestone(**milestone) if milestone else None
     body, status = spend_response(api.services.telemetry, key, api.clock(), {key: api.feed.cell_fields(key)})
     return {
         "rows": trail_rows(key, api.feed),
@@ -118,21 +118,12 @@ def beside_task(api: Api, key: str, milestone: str | None, documentation: list[s
     }
 
 
-def _milestone(api: Api, name: str | None) -> TaskRecordMilestone | None:
-    if not name:
-        return None
-    if (found := api.board.read_milestone(name)) is None:
-        return None
-    return TaskRecordMilestone(title=found["title"], description=found["description"], specs=found["specs"])
-
-
 def _docs(api: Api, entries: list[str]) -> list[TaskRecordDoc]:
     """The docs `entries` name, a bare id, a `doc-N — path` bullet or a file whose name opens with its id."""
     named = (_PAGE_DOC_ID.match(entry) or _PAGE_DOC_ID.match(entry.rsplit("/", 1)[-1]) for entry in entries)
     if not (ids := list(dict.fromkeys(found.group() for found in named if found))):
         return []
-    found = (record for record in api.board.read_docs(ids) if record)
-    return [TaskRecordDoc(key=doc["id"], title=doc["title"], type=doc["type"]) for doc in found]
+    return [TaskRecordDoc(key=doc["id"], title=doc["title"], type=doc["type"]) for doc in api.board.doc_titles(ids)]
 
 
 def _spend(api: Api, task: str) -> list[dict[str, Any]] | None:

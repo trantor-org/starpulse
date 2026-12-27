@@ -780,3 +780,37 @@ session_tasks = Table(
     Index("uq_session_tasks_claimed_task", "task_id", unique=True, sqlite_where=text("claimed_on IS NOT NULL")),
     Index("ix_session_tasks_harness_ids", "harness", sqlite_where=text("harness_ids IS NOT NULL")),
 )
+
+#: Each finished task's spend per phase as its cell's norm counts it: the cell and the moment it finished then, the
+#: phase's main profile, its weighted tokens and its steps. Replaced whole when the task finishes again or spends more,
+#: and gone with the task's row.
+spend_weights = Table(
+    "spend_weights",
+    metadata,
+    uuid_id(),
+    Column("task_id", String, task_key(), nullable=False),
+    Column("phase", String, nullable=False),
+    Column("kind", String, nullable=False),
+    Column("size", Integer, nullable=False),
+    Column("finished_on", UtcDateTime, nullable=False),
+    Column("profile", String, nullable=False),
+    Column("wte", Float, nullable=False),
+    Column("steps", Integer, nullable=False),
+    UniqueConstraint("task_id", "phase", name="uq_spend_weights_task_phase"),
+    Index("ix_spend_weights_cell", "kind", "size", "finished_on"),
+)
+
+#: The medians of each (kind, size) cell (`spend.norms`), by phase and profile ('' for every profile mixed), over the
+#: tasks of `spend_weights` that finished in the 7 days before its newest, `finished_on`.
+spend_norms = Table(
+    "spend_norms",
+    metadata,
+    uuid_id(),
+    Column("kind", String, nullable=False),
+    Column("size", Integer, nullable=False),
+    Column("phase", String, nullable=False),
+    Column("profile", String, nullable=False),
+    Column("finished_on", UtcDateTime, nullable=False),
+    Column("median", Float, nullable=False),
+    UniqueConstraint("kind", "size", "phase", "profile", name="uq_spend_norms_cell_phase_profile"),
+)

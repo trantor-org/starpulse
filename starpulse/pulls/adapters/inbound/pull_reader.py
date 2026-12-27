@@ -104,8 +104,8 @@ class PullReader:
         self._checked: dict[str, tuple[tuple[str, str], tuple[tuple[str, ...] | None, float] | None]] = {}
         #: Per pull request, the version and verdict head whose answer was posted, until the verdict reads it.
         self._posted: dict[str, tuple[Version, str]] = {}
-        #: The head each pull request's checks await has a bound armed for.
-        self._awaiting: dict[str, str] = {}
+        #: The head each pull request's checks await has a bound armed for, and when that bound falls.
+        self._awaiting: dict[str, tuple[str, float]] = {}
         #: Per pull request, the version GitHub's answer was read for, the answer (None: GitHub still computing, or an
         #: answer a base push's read still owes) and the time it is read again.
         self._settled: dict[str, tuple[Version, str | None, float]] = {}
@@ -307,11 +307,18 @@ class PullReader:
     def _await_checks(self, url: str, record: dict[str, Any] | None) -> None:
         """Arm the bound of the pending head's result deliveries once; the end of the await cancels it."""
         if self._checks and record and self._unsettled(record):
-            if self._awaiting.get(url) != (head := self._head(record)):
-                self._awaiting[url] = head
-                self._arm(CHECKS_AWAIT + url, self._wall() + CI_BOUND_S)
+            head, held = self._head(record), self._awaiting.get(url)
+            if held is None or held[0] != head:
+                until = self._wall() + CI_BOUND_S
+                self._awaiting[url] = head, until
+                self._arm(CHECKS_AWAIT + url, until)
         elif self._awaiting.pop(url, None) is not None:
             self._cancel(CHECKS_AWAIT + url)
+
+    def checks_overdue(self, url: str) -> bool:
+        """Whether the pending head of `url` has been waited on past `CI_BOUND_S`."""
+        held = self._awaiting.get(url)
+        return held is not None and self._wall() >= held[1]
 
     def _stop_judging(self, url: str) -> None:
         if (held := self._judging.pop(url, None)) is not None:

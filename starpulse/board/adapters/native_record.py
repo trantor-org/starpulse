@@ -635,16 +635,21 @@ def comment_record(stored: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _owned_from(row: Mapping[str, Any]) -> dict[str, Any]:
-    """The fields of a record that the Task owns but its comments, from a `row` that need hold no other."""
-    items = {
+def _checklists(criteria: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """The stored `criteria` as a record lists them, by kind (`ac`, `dod`)."""
+    return {
         kind: [
             {key: item[key] for key in ("n", "text", "checked")} | proof_of(item) | evidence_of(item)
-            for item in row["criteria"]
+            for item in criteria
             if item["kind"] == kind
         ]
         for kind in ("ac", "dod")
     }
+
+
+def _owned_from(row: Mapping[str, Any]) -> dict[str, Any]:
+    """The fields of a record that the Task owns but its comments, from a `row` that need hold no other."""
+    items = _checklists(row["criteria"])
     return {
         **{name: row.get(name) for name in ("kind", "model", "effort")},
         "impact": row["impact"] or "",

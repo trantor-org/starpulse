@@ -37,7 +37,6 @@ from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
 from starpulse.cli.stopping import STOPPING
-from starpulse.contracts.api.declared import TAGS
 from starpulse.contracts.api.dto.errors import (
     DeadlineExceeded,
     NotFound,
@@ -517,7 +516,6 @@ class PageApp:
             version="1",
             description="Every route `starpulse serve` answers.",
             servers=[{"url": "/"}],
-            openapi_tags=[{"name": name, "description": text} for name, text in TAGS.items()],
             openapi_url=None,
             docs_url=None,
             redoc_url=None,

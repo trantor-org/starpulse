@@ -27,12 +27,21 @@ ACTION_ABILITIES: Mapping[str, Ability] = {
 @dataclass(frozen=True)
 class Account:
     """One of a harness's accounts: `env` is what a session's process takes to run on it, `usage_file` where the
-    harness's status line writes the account's usage."""
+    harness's status line writes the account's usage; the rest is how its `adapter` reaches its machine."""
 
     harness: str
     name: str
     env: Mapping[str, str]
     usage_file: str = ""
+    adapter: str | None = None
+    socket_path: str = ""
+    ssh_host: str = ""
+    ssh_user: str = ""
+    ssh_port: int | None = None
+    ssh_key: str = ""
+    usage_meter: str = ""
+    session_limit: int | None = None
+    starpulse_url: str = ""
 
 
 @dataclass(frozen=True)

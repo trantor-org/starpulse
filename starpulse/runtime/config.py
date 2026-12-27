@@ -583,14 +583,18 @@ def _distinct_listeners(config: Config) -> None:
 
 
 def _accounts(file: ConfigFile, path: Path | None) -> tuple[Account, ...]:
-    """The `[[accounts]]`, a relative `usage_file` taken from beside the config file."""
+    """The `[[accounts]]`, a relative path of theirs taken from beside the config file."""
     base = path.resolve().parent if path else Path.cwd()
+
+    def beside(name: str) -> str:
+        return str(base / Path(name).expanduser()) if name else ""
+
     return tuple(
         Account(
-            table.harness,
-            table.name,
-            table.env,
-            str(base / Path(table.usage_file).expanduser()) if table.usage_file else "",
+            **table.model_dump(exclude={"usage_file", "socket_path", "ssh_key"}),
+            usage_file=beside(table.usage_file),
+            socket_path=beside(table.socket_path),
+            ssh_key=beside(table.ssh_key),
         )
         for table in file.accounts
     )

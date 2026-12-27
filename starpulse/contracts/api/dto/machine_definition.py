@@ -94,6 +94,7 @@ class MachineState(_Request):
     role: Text | None = None
     outcome: Text | None = None
     pulls: Literal["ready", "resolved"] | None = None
+    skill: Text | None = None
     uuid: Annotated[str, Field(pattern=_UUID)] | None = None
 
 

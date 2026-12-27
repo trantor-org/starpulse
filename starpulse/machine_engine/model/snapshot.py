@@ -30,6 +30,7 @@ def describe(machine: Any, rests: Sequence[str] = ()) -> dict:
     roles = {state: "final" if state in rests else role for state, role in getattr(machine, "roles", {}).items()}
     priorities = getattr(machine, "priorities", {})
     outcomes, pulls = getattr(machine, "outcomes", {}), getattr(machine, "pulls", {})
+    skills = getattr(machine, "phase_skills", {})
     body: dict[str, Any] = {
         "states": [
             {
@@ -43,6 +44,7 @@ def describe(machine: Any, rests: Sequence[str] = ()) -> dict:
             | ({"hidden": True} if s.id in getattr(machine, "hidden", ()) else {})
             | ({"outcome": outcomes[s.id]} if s.id in outcomes else {})
             | ({"pulls": pulls[s.id]} if s.id in pulls else {})
+            | ({"skill": skills[s.id]} if s.id in skills else {})
             for s in machine.states
         ],
         "transitions": [

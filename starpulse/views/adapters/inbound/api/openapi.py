@@ -1,6 +1,7 @@
-"""`GET /api/openapi`: the OpenAPI document of every route, which the running app builds on first use and keeps (`DocumentedApp.rendered`); `GET /swagger` draws it as a Swagger page. The intake receiver's routes, which this app
+"""`GET /api/openapi`: the OpenAPI document of every route, which the running app builds on first use and keeps (`DocumentedApp.rendered`); `GET /swagger` draws it with Scalar. The intake receiver's routes, which this app
 does not serve, are described here from the receiver's table."""
 
+import json
 from typing import Any
 
 from starlette.requests import Request
@@ -11,21 +12,34 @@ from starpulse.intake.receiving import routes as intake_routes
 from starpulse.views.adapters.inbound.api.answering import answer, reading
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 
-_SWAGGER = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.35.1"
+#: Every Scalar feature that calls another host or offers one of Scalar's own products is off.
+_SCALAR = {
+    "url": "/api/openapi",
+    "forceDarkModeState": "dark",
+    "hideDarkModeToggle": True,
+    "withDefaultFonts": False,
+    "telemetry": False,
+    "agent": {"disabled": True},
+    "mcp": {"disabled": True},
+    "hideOpenInAiLinks": True,
+    "hideClientButton": True,
+    "showDeveloperTools": "never",
+    "proxyUrl": "",
+}
 
-#: The page holds the viewer's pinned scripts, which the browser checks against their hashes, and one rule that clears the grey boxes.
+#: The web build puts Scalar's bundle at `/scalar.js`. The style is Scalar's dark background, drawn while that bundle loads.
 PAGE = f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StarPulse API</title>
-<link rel="stylesheet" href="{_SWAGGER}/swagger-ui.css" integrity="sha384-WlYgdmXYOOBWL5apwjDEZwN+U3HmXSSu5R6V5aGxEcf7z+KuRNwBhoxKVN1i3D5I" crossorigin="anonymous">
-<style>.swagger-ui section.models .json-schema-2020-12, .swagger-ui section.models .json-schema-2020-12 button {{ background: none; }}</style>
+<style>html {{ background: #0f0f0f; color-scheme: dark; }}</style>
 </head>
 <body>
-<div id="swagger-ui"></div>
-<script src="{_SWAGGER}/swagger-ui-bundle.js" integrity="sha384-J5eKRXKO1KzUTPkO0GRmGH2WEYUg6SSZlufilxvTwI6nmhLumjNWFMby3QQnyobZ" crossorigin="anonymous"></script>
-<script>SwaggerUIBundle({{url: "/api/openapi", dom_id: "#swagger-ui"}});</script>
+<div id="reference"></div>
+<script src="/scalar.js"></script>
+<script>Scalar.createApiReference("#reference", {json.dumps(_SCALAR)});</script>
 </body>
 </html>
 """

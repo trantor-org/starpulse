@@ -141,8 +141,7 @@ tasks = Table(
     #: The tasks listing an alias, so reading the aliases or finding a task by one costs no scan of every Task.
     Index("ix_tasks_aliased", "id", "aliases", sqlite_where=text("aliases != '[]'")),
     Index("ix_tasks_source", "source"),
-    #: No query reads it now: the spend peers' cells are placed by the follower (`SignalFolds._take`), which the cell read
-    #: (`in_cell`) this index served gave way to; the next migration of `tasks` may drop it.
+    #: No query reads it now; the next migration of `tasks` may drop it.
     Index("ix_tasks_cell", "id", "kind", "size", "labels"),
 )
 #: The archive in the order its pages read: newest change first, ties by id, so a short page walks the index with no sort.

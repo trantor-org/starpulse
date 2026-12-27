@@ -55,7 +55,7 @@ from starlette.responses import Response
 
 from starpulse.board.model import declared_views
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.errors import NoScheduler, NotHere, Unimplemented
+from starpulse.contracts.api.dto.errors import NoRecord, NoScheduler, NotHere, Unimplemented
 from starpulse.contracts.api.dto.report import ReadyReport
 from starpulse.contracts.api.dto.requests import (
     StreamRequest,
@@ -256,8 +256,11 @@ def task_record_read(request: Request) -> TaskRecordV1:
     api = seams(request)
     with api.feed.pinned_rows():
         key = located(api.feed, request.path_params["id"])[0]
-        task = _views(api).full(key)
-        beside = beside_task(api, key, task["milestoneId"], task["documentation"])
+        if (opened := api.board.read_opened(key)) is None:
+            raise NoRecord(task=key).refused()
+        record, milestone = opened
+        task = _views(api).full(key, record)
+        beside = beside_task(api, key, milestone, task["documentation"])
         beside["rows"] = v1_rows(beside["rows"], api.feed, {key: task["id"]})
     return TaskRecordV1.model_validate({"task": task} | beside)
 

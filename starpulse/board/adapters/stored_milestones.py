@@ -52,13 +52,23 @@ def _description(record: Mapping[str, Any]) -> str:
     ).strip()
 
 
-def _record(row: Any, specs: Collection[str], counts: tuple[int, int]) -> dict[str, Any]:
-    """The row's fields, its `done` and `total` task counts, and the docs it owns as its specs, an ADR link stored as a
-    doc's file path before links were ids read as its id."""
+def _detailed(stored: Mapping[str, Any], specs: Collection[str]) -> dict[str, Any]:
+    """The `stored` details and the docs `specs` keys, by number, an ADR link stored as a doc's file path before links
+    were ids read as its id."""
     held = sorted(dict.fromkeys(specs), key=lambda doc: int(doc.removeprefix("doc-") or 0))  # a doc's number
-    fields = {"id": row.key, "uuid": row.id, "specs": held} | {
-        field: upcast(row._mapping[field]) if field in _LISTS else row._mapping[field] for field in _FIELDS
-    }
+    return {"specs": held} | {field: upcast(stored[field]) if field in _LISTS else stored[field] for field in _FIELDS}
+
+
+def opened(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """The title, description and specs of the milestone whose `stored` details and doc keys (`specs`) a task's open
+    read, as its record gives them."""
+    fields = _detailed(stored, stored["specs"])
+    return {"title": fields["title"], "description": _description(fields), "specs": fields["specs"]}
+
+
+def _record(row: Any, specs: Collection[str], counts: tuple[int, int]) -> dict[str, Any]:
+    """The row's fields, its `done` and `total` task counts, and the docs it owns as its specs."""
+    fields = {"id": row.key, "uuid": row.id} | _detailed(row._mapping, specs)
     # a row is never renamed: it carries no keys a rename left
     return {
         **fields,

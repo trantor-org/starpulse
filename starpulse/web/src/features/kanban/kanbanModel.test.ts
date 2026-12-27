@@ -954,10 +954,10 @@ describe("the phase a card stores", () => {
     flows: {
       "in-progress": {
         machine: {
-          states: [state("build"), state("qa"), state("parked", true)],
+          states: [{ ...state("build"), skill: "tdd" }, state("qa"), state("parked", true)],
           submachines: [
-            { state: "build", machine: "build", skill: "tdd" },
-            { state: "build", machine: "doc-audit", skill: "doc-audit" },
+            { state: "build", machine: "qa", skill: "qa" },
+            { state: "qa", machine: "qa", skill: "qa" },
           ],
         },
       },
@@ -966,10 +966,10 @@ describe("the phase a card stores", () => {
   const stored = (phase: string | null) =>
     phaseIn(sky, { id: "PROJ-1", stored: { phase, phaseActive: 9, phaseEntered: 4 } } as never);
 
-  it("is drawn over every open phase with the skill its own machine runs, for a card with no machine row", () => {
-    const track = [state("build"), state("qa")];
+  it("is drawn over every open phase with the skill its state names, else its link's, for a card with no machine row", () => {
+    const track = [{ ...state("build"), skill: "tdd" }, state("qa")];
     expect(stored("build")).toEqual({ phase: "build", entered: 4, at: 9, track, skill: "tdd" });
-    expect(stored("qa")).toEqual({ phase: "qa", entered: 4, at: 9, track });
+    expect(stored("qa")).toEqual({ phase: "qa", entered: 4, at: 9, track, skill: "qa" });
   });
 
   it.each([[null], ["parked"], ["unheard-of"]])("is none for %s", (phase) => {

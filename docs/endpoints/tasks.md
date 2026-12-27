@@ -24,7 +24,8 @@ GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks 
                    server
 GET /api/v1/tasks/{id}
                    One Task by key, alias or UUID, an archived one too, and `view`: `FULL` (default) or `BASIC`. `BASIC` is
-                   the card; `FULL` adds the text, checklists, links, `stateTimes`, `planRevisions`, sessions and incident.
+                   the card; `FULL` adds the text, checklists, links, `stateTimes`, `planRevisions`, sessions, incident and
+                   `causedBy` (the task or pull request that caused it, empty when none is named).
                    A task's `id` is its UUID, beside its `key`; a link is that record's UUID (`milestoneId`, `followsId`, a
                    dependency's `taskId`, an incident's `parkedIds`), a link to another task also carries its key
                    (`followsKey`, `taskKey`, `parkedKeys`), a dependency its `taskTitle` and `taskState`, and times end in

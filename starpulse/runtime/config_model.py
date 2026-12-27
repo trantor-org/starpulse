@@ -200,12 +200,39 @@ class AccountFile(_Table):
         ),
     )
 
+    adapter: Literal["herdr", "ssh"] | None = Field(
+        default=None, description="The multiplexer adapter that reaches this account's machine."
+    )
+    socket_path: str = Field(
+        default="",
+        description="herdr's socket, which the `herdr` adapter needs; a relative path is from beside this file.",
+    )
+    ssh_host: str = Field(default="", description="The machine to reach over SSH, which the `ssh` adapter needs.")
+    ssh_user: str = Field(default="", description="The user to sign in as over SSH.")
+    ssh_port: int | None = Field(default=None, ge=1, le=65535, description="The machine's SSH port.")
+    ssh_key: str = Field(
+        default="",
+        description="The file holding the SSH private key, never the key; a relative path is from beside this file.",
+    )
+    usage_meter: str = Field(
+        default="", description="The usage meter's name; accounts that are one login name the same one."
+    )
+    session_limit: int | None = Field(default=None, ge=1, description="The most sessions this account runs at once.")
+    starpulse_url: str = Field(default="", description="StarPulse's address as this account's machine reaches it.")
+
     @field_validator("harness")
     @classmethod
     def _shipped(cls, harness: str) -> str:
         if harness not in ADAPTERS:
             raise ValueError(f"no harness adapter is named {harness!r}")
         return harness
+
+    @model_validator(mode="after")  # noqa: V105 -- pydantic runs it
+    def _addressed(self) -> AccountFile:
+        needed = {"herdr": "socket_path", "ssh": "ssh_host"}.get(self.adapter or "")
+        if needed and not getattr(self, needed):
+            raise ValueError(f"the {self.adapter} adapter needs {needed}")
+        return self
 
 
 def _named_once(accounts: list[AccountFile]) -> list[AccountFile]:

@@ -17,6 +17,7 @@ mod events;
 mod history;
 mod judge;
 mod machines;
+mod norms;
 mod preferences;
 mod relay;
 mod server;
