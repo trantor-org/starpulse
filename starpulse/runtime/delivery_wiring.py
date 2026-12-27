@@ -584,6 +584,7 @@ def start_delivery(
             log=log,
             state=state,
             publish=_incident_publisher(config),
+            bus_board=config.bridge.board,
             deployed=(
                 f"starpulse.{config.bridge.board}.deploy.{config.board_fault_deploy}.applied"
                 if config.board_fault_deploy

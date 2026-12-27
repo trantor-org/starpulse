@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 from starpulse import contracts
 from starpulse.event_log import events, session_lines
-from starpulse.event_log.incident_scope import GLOBAL, token
+from starpulse.event_log.incident_scope import GLOBAL, alert_subject, token
 from starpulse.event_log.readers import BRIDGE_STREAMS
 
 if TYPE_CHECKING:
@@ -95,8 +95,8 @@ def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -
         return f"starpulse.{board}.alert-notice.{notice}.{event}" if notice else None
     number = pull_number(entry)
     if fields.get("machine") == "alert":
-        rule = token(fields.get("run") or "")
-        return f"starpulse.{board}.alert.{rule}.{event}" if rule else None
+        rule = fields.get("run") or ""
+        return alert_subject(board, rule, event) if token(rule) else None
     if fields.get("machine") == "pr-checks":
         named = token((fields.get("data") or {}).get("name") or "")
         if not number:

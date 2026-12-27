@@ -167,6 +167,7 @@ def _view(agent: Mapping[str, Any]) -> View:
         tuple(sorted((agent.get("frozen") or {}).items())),
         tuple(agent.get("delivered", ())),
         tuple(agent.get("references", ())),
+        tuple((agent.get("ask") or {}).get("fixes", ())),  # their ends touch the task, as a dependency's do
         agent.get("milestone") or "",
     )
 

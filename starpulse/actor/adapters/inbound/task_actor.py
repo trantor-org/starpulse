@@ -242,6 +242,7 @@ class TaskActor(
         limits: SessionLimits = DEFAULT_LIMITS,
         replaceable: Callable[[str], bool] = lambda session: True,
         merge_label: str | None = None,
+        bus_board: str = "default",
     ) -> None:
         #: The label whose task a bot's merge still approves the render of (`[board.actor] merge_label`); None: none.
         self._merge_label = merge_label
@@ -273,7 +274,7 @@ class TaskActor(
         if advance and (phases := feed.phase_machine) in feed.machines:  # pull requests end phases that link no machine
             self._links.setdefault(str(phases), [])
         self._feed = feed
-        self._init_until_event(pins, board_repo, latest, latest_sha)
+        self._init_until_event(pins, board_repo, latest, latest_sha, bus_board)
         self._init_phases(advance, sequences)
         self._open = Index(store.rev)
         self._init_pull_reads(store, awaits, owner_source)

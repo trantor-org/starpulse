@@ -45,7 +45,8 @@ def _parts(subject: str) -> tuple[str, str, str]:
 def _pull(engine: Engine, number: str) -> tuple[str, str | None] | None:
     """The state and the checks event (`passed`, `failing`, `pending` or `none`) of pull request `number` as the pull store
     last read it, None when it holds none, or when two repositories hold one of that number: a subject names no repository,
-    so no row is the one it means. The checks are its verdict record's: `pending` for a pull request no event has judged."""
+    so no row is the one it means. The checks are its verdict record's, a draft's its `draft_checks`: `pending` for a pull
+    request no event has judged."""
     c = pull_requests.c
     if len(number) > 18:  # past what an integer column binds, so no row holds it
         return None
@@ -54,7 +55,8 @@ def _pull(engine: Engine, number: str) -> tuple[str, str | None] | None:
     if len(rows) != 1:
         return None
     [row] = rows
-    checks = (row.verdict or {}).get("checks", "pending")
+    verdict = row.verdict or {}
+    checks = verdict.get("draft_checks" if verdict.get("draft") else "checks", "pending")
     return row.state, "failing" if checks == "failed" else checks
 
 

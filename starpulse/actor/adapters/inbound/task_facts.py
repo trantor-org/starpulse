@@ -105,6 +105,12 @@ class ActorFacts:
     def has_ended(self, name: str) -> bool:
         return bool(self._actor._feed.finished([name]))
 
+    def task_id(self, key: str) -> str:
+        return self._actor._feed.current_id(key)
+
+    def resolved_subject(self, alert: str) -> str:
+        return self._actor._resolved_subject(alert)
+
     def is_archived(self, name: str) -> bool:
         return self._actor._feed.is_archived(name)
 

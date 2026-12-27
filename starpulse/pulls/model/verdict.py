@@ -26,6 +26,8 @@ class Verdict(BaseModel):
     checks: Literal["pending", "passed", "failed"] = "pending"
     #: Whether every required check of the head has finished; false for a pending verdict.
     settled: bool = False
+    #: A draft head's verdict, apart from `checks` so no gate reads it once the pull request is ready.
+    draft_checks: Literal["pending", "passed", "failed"] = "pending"
     #: Unknown from a new head until the adapter answers for it.
     conflict: Literal["unknown", "mergeable", "conflicted"] = "unknown"
     unresolved: int = 0

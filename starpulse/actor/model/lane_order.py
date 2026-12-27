@@ -39,6 +39,7 @@ ORDER = (
     "start_failed",
     "session_lost_spent",
     # 7. In Progress if it was ever started, else Ready.
+    "ask_moot",
     "deps_done_unasked",
     "answer_recorded",
     "deps_done",
@@ -78,6 +79,7 @@ EVENTS: dict[str, dict[str, str]] = {
     "start_failed": _out_of("START_FAILED", "ready", "working", "review"),
     "session_lost_spent": _out_of("NO_PROGRESS", "working"),
     "deps_done_unasked": _out_of("RESUME", "attention"),
+    "ask_moot": _out_of("RESUME", "attention"),
     "answer_recorded": _out_of("RESUME", "attention"),
     "deps_done": _out_of("DEPS_DONE", "waiting"),
     "criteria_met": _out_of("CRITERIA_MET", "waiting"),

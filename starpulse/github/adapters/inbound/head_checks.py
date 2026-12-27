@@ -8,6 +8,7 @@ base branch and read again on each `pull_request` delivery, so a ruleset is neve
 checks are read once, then kept current by the deliveries, and a delivery whose payload names only unlinked pull requests
 reads nothing. While GitHub's quota is spent no read is made. A head's rollup is published
 only when its state changes or a required check fails again at a time not seen before (or, with no time, in a report not seen before; a cancelled check is no such failure once the head has named one), and only for a pull request that is not a draft
+(a draft gets the verdict alone, over the base's required checks and any head check it posted)
 and a commit that is still the head its last `pull_request` delivery or pull request read named: a late check of a replaced commit would swap the rollup back and forth with the new head's.
 The rollup last published is kept in memory and, after a reload, read back through `published`.
 A check that posts pending after a final result on a head whose rollup is failing is a rerun of that head: its failures read pending until they report again.
@@ -130,7 +131,7 @@ class HeadChecks:
         self._required: dict[tuple[str, str], frozenset[str]] = {}
         self._last: dict[tuple[str, int], tuple[str, str, str]] = {}
         self._pushed: dict[tuple[str, int], str] = {}
-        self._told: dict[tuple[str, int], tuple[str, str, bool]] = {}
+        self._told: dict[tuple[str, int], tuple[str, str, bool, bool]] = {}
 
     def _required_of(self, repository: str, base: str, *, fresh: bool) -> frozenset[str]:
         if fresh or (repository, base) not in self._required:
@@ -237,7 +238,7 @@ class HeadChecks:
         )
         events: list[dict[str, Any]] = []
         rolled: dict[tuple[str, int], tuple[str, str, str]] = {}
-        told: dict[tuple[str, int], tuple[str, str, bool]] = {}
+        told: dict[tuple[str, int], tuple[str, str, bool, bool]] = {}
         bases = {head.base for head in heads if links.task_for(repository, head.number) is not None}
         required_by = {base: self._required_of(repository, base, fresh=fresh) for base in sorted(bases)}
         named = {head.number: self._head_required(repository, head.ref) for head in heads}
@@ -249,7 +250,7 @@ class HeadChecks:
                 continue
             required = required_by[head.base] | named[head.number]
             replaced = (
-                head.draft or self._pushed.get((repository, head.number), sha) != sha
+                self._pushed.get((repository, head.number), sha) != sha
             )  # a late check of a commit a push replaced
             results = {} if replaced else self._results_of(repository, sha, report, wanted)
             if report is not None:  # the state a first read found finished outvotes the report it was read for
@@ -268,7 +269,9 @@ class HeadChecks:
                         data | {"required": report.name in required},
                     )
                 )
-            if replaced:
+            if head.draft:  # a head check is built for a ready head, so a draft owes only one it posted
+                required = required_by[head.base] | (named[head.number] & results.keys())
+            if replaced or (head.draft and not required):
                 continue
             last = self._last_of(task, repository, head.number)
             if (
@@ -293,11 +296,12 @@ class HeadChecks:
             )
             answer = (_failure(report.name, report.at) or key) if refailed and report is not None else ""
             mark = (sha, state, answer)
-            verdict = (sha, state, all(results.get(name) in _FINAL for name in required))  # settled: all have finished
+            settled = all(results.get(name) in _FINAL for name in required)  # all have finished
+            verdict = (sha, state, settled, head.draft)
             if verdict != self._told.get((repository, head.number)):
                 told[repository, head.number] = verdict
                 events.append(self._verdict(task, repository, head.number, verdict, key, answer or named_before))
-            if last == mark or (last is not None and last[:2] == mark[:2] and not refailed):
+            if head.draft or last == mark or (last is not None and last[:2] == mark[:2] and not refailed):
                 continue
             rolled[repository, head.number] = mark
             event_of_head = _rollup_event(task, (repository, head.number), sha, key, state, required, unfinished)
@@ -339,14 +343,14 @@ class HeadChecks:
 
     @staticmethod
     def _verdict(
-        task: str, repository: str, number: int, verdict: tuple[str, str, bool], key: str, failure: str
+        task: str, repository: str, number: int, verdict: tuple[str, str, bool, bool], key: str, failure: str
     ) -> dict[str, Any]:
         """The head's checks verdict as a `pull-request` event; only a failure carries `settled`, and the `check` and
         `at` of its `failure` (`_failure`), without which the wake line of a rerun that fails again reads like the first
         one's. A failed verdict's id names that failure, so one sent again after a reload is dropped by the event log;
         any other names the delivery's check, so a head that passes again after a rerun is another event."""
-        sha, state, settled = verdict
-        data = {"repository": repository, "pull_request": number, "key": sha}
+        sha, state, settled, draft = verdict
+        data = {"repository": repository, "pull_request": number, "key": sha} | ({"draft": True} if draft else {})
         if state == "failing":
             data["settled"] = settled
             check, named, at = failure.rpartition("@")
