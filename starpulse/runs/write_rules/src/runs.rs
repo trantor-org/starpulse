@@ -102,6 +102,31 @@ pub fn import(transaction: &Transaction, instance: &str, entries: &[Entry]) -> R
     Ok(())
 }
 
+/// Keep `error` as why `instance` cannot be read (`kind`), or with `None` that it no longer does.
+///
+/// # Errors
+///
+/// The store would not take it, as a `kind` its table refuses.
+pub fn put_error(
+    transaction: &Transaction,
+    instance: &str,
+    kind: &str,
+    error: Option<&str>,
+) -> Result<(), Stop> {
+    match error {
+        None => transaction.execute(
+            "DELETE FROM run_errors WHERE instance = ?1 AND kind = ?2",
+            [instance, kind],
+        )?,
+        Some(error) => transaction.execute(
+            "INSERT INTO run_errors (id, instance, kind, error) VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT (instance, kind) DO UPDATE SET error = excluded.error",
+            params![Uuid::now_v7().to_string(), instance, kind, error],
+        )?,
+    };
+    Ok(())
+}
+
 fn held_workflow(transaction: &Transaction, flow: &[String; 2]) -> Result<Option<Row>, Stop> {
     Ok(transaction
         .prepare_cached(

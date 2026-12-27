@@ -93,7 +93,8 @@ class ParkArguments(BaseModel):
     reason: Text = Field(description="what is outstanding, recorded with the move")
     until: Text = Field(
         description="TASK-<n> (or TASK-<n>#<criterion>) to wait for, else an alert, deploy, job or pull request (`pr.<n>.merged`) event subject whose "
-        "first arrival releases the task; to ask the operator instead, use board_ask"
+        "first arrival releases the task (a YAML list of `{id, kind: event, subject}` names several); to ask the "
+        "operator instead, use board_ask"
     )
     checkpoint: Checkpoint = Field(
         description="where the work stands (`state`) and the next step (`next`), left as a comment on the task: the "

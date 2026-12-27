@@ -111,7 +111,7 @@ def start(
 
         threading.Thread(target=take_over, name="board-take-over", daemon=True).start()
     followers.pulls(feed, log, stop)  # the pull requests, which the cards draw
-    followers.runs(feed, log, stop)  # the runs and each opt-in worker's liveness
+    followers.runs(feed, log, stop)  # the runs and their errors
     followers.scheduler(feed, log, stop)  # the scheduler status
     followers.sessions(feed, log, stop)  # each session state a harness event changed
     if ready is not None:

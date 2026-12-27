@@ -1,7 +1,7 @@
 """`starpulse worker runs`: the Runs context (the run adapters no opt-in worker runs) as its own process, beside `serve`.
 
 It reads the config and the history database `serve` does and meets `serve` only there: the run events each adapter
-emits are kept in the Run History, and why an instance cannot be read in the `state` bucket
+emits are kept in the Run History, and why an instance cannot be read, or why an opt-in worker is down, in `run_errors`
 (`starpulse.runs.application.queries.projection`), for the page. What a restart must keep is in the history, so a new
 process resumes where the last stopped and drops or repeats no run entry. `SIGTERM` stops it; `SIGHUP` re-reads the
 config and, as the adapters are built once, only says whether a restart is needed.
@@ -54,17 +54,21 @@ def start(
     state: Bucket,
 ) -> Callable[[], None]:
     """Start the loops of the Runs context over `log`, each ending when `stop` is set, and return their reload.
-    `adapters` are the `(instance, adapter)` pairs this context follows. Raises `ValueError` as `worker_board` does."""
+    `adapters` are every `(instance, adapter)` pair of the config: this context follows those no opt-in worker runs and
+    watches the workers of the rest. Raises `ValueError` as `worker_board` does."""
     _, feed = worker_board(config, base, log, stop)
-    publisher = Publisher(state, partial(record, log))
-    # An instance the config no longer names keeps its last error in the bucket until dropped here.
-    for instance in drop_unnamed(state, {i.name for i in config.runs}):
-        logger.warning("runs: dropped the kept error of %s: the config no longer names it", instance)
+    publisher = Publisher(log.engine, partial(record, log))
+    watched = [instance.name for instance, adapter in adapters if opt_in.worker_of(adapter)]
+    # An instance the config no longer names keeps its last error until dropped here.
+    for instance in drop_unnamed(log.engine, {i.name for i in config.runs}, set(watched)):
+        logger.warning("runs: dropped a kept error of %s: the config no longer makes it", instance)
+    for name in watched:
+        publisher.follow_worker(name, opt_in.Liveness(state, name), stop)
     # each report a worker kept before the bucket stopped holding them enters the Run History once, and is deleted
     for instance in import_state(log.engine, state, {i.name: i.start_url or "" for i in config.runs}, time.time()):
         logger.info("runs: imported the kept workflows of %s into the Run History", instance)
-    for instance, adapter in adapters:
-        adapter.follow(instance.url, publisher.runs(instance.name, feed.runs(instance.name)), log)
+    for instance, adapter in opt_in.followed_by(adapters, None):
+        adapter.follow(instance.url, publisher.runs(instance.name, feed), log)
     return lambda: reload(path, config, load)
 
 
@@ -89,7 +93,7 @@ def main(
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{path}: {exc}\n")
     base = path.parent if path else Path.cwd()
-    adapters = opt_in.followed_by(run_adapters(parser, config), None)
+    adapters = run_adapters(parser, config)
     log = EventLog(database_url(config.database_url, base))
     attach(log, config)
     stop = StopEvent()
