@@ -35,6 +35,7 @@ from starpulse.contracts import routing
 from starpulse.contracts.classification import SHAPE, settled
 from starpulse.contracts.writer import writer
 from starpulse.event_log import held as held_reads
+from starpulse.event_log import session_tasks
 from starpulse.event_log.pinned import writing
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
@@ -363,6 +364,14 @@ class TaskHistory:
             appended = self._store.append(KIND, task, head, events, connection=db, fold=False)
             row, seq = rows.load_at(db, task, with_comments=False) if head else (None, 0)
             self._writer.write(db, appended, row, seq)
+
+    def elsewhere(self, task: str, session: str) -> str | None:
+        """The key of another task whose session row names `session`, which so takes no second task; None for none, or
+        before the log's engine is known."""
+        if self._engine is None:
+            return None
+        with self._engine.connect() as db:
+            return session_tasks.elsewhere(db, task, session)
 
     def append(self, task: str, actor: str, events: list[Event], *, head: int | None = None, lane: str = "") -> None:
         """Append `events` to `task`'s History at the head read. A `head` the History has moved past raises

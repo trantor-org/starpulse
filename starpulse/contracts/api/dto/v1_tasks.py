@@ -175,7 +175,7 @@ class CommentsV1(_Api):
 class SessionLinkV1(_Api):
     """A harness session bound to a Task."""
 
-    session: SessionId
+    session: HolderId
     harness: Harness
     boundOn: AwareDatetime | None = Field(..., description="Null for a binding that kept no time.")
     replaces: HolderId | None

@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from sqlalchemy import Connection
 
+from starpulse.event_log import session_tasks
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import Row, fold_into
 from starpulse.event_log.store import StoredEvent
@@ -23,3 +24,4 @@ def fold_appended(db: Connection, appended: Sequence[StoredEvent]) -> None:
         states=state_index(db, TASK_MACHINE),
     )
     rows.save_all(db, held, replaced=listed)
+    session_tasks.recorded(db, appended)

@@ -57,7 +57,6 @@ tasks = Table(
     Column("priority", String, nullable=True),
     #: The `id` of the Task's milestone, null for a Task with none or one naming a milestone no row holds.
     Column("milestone_id", String, ForeignKey("milestones.id", ondelete="SET NULL"), nullable=True),
-    Column("assignee", String, nullable=False),
     #: The `machine_states` row of the lane the Task held before its last lane change; null for a Task that never changed lane.
     Column("previous_id", String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED")),
     #: The Task's classification (`starpulse.contracts.classification`); null until a create, an edit or a migration step sets it.
@@ -133,7 +132,6 @@ tasks = Table(
     Index("ix_tasks_live_id", "id", sqlite_where=text("archived_on IS NULL")),
     Index("ix_tasks_live_state", "state_id", "id", sqlite_where=text("archived_on IS NULL")),
     Index("ix_tasks_live_milestone", "milestone_id", sqlite_where=text("archived_on IS NULL")),
-    Index("ix_tasks_live_assignee", "assignee", sqlite_where=text("archived_on IS NULL")),
     #: A milestone's task counts, archived ones included, are answered from here with no Task row read.
     Index(
         "ix_tasks_milestone", "milestone_id", "state_id", "archived_on", sqlite_where=text("milestone_id IS NOT NULL")

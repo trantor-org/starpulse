@@ -18,6 +18,7 @@ from starpulse.event_log.readmodel import criterion_rows, task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import (
+    claimed_sql,
     dependency_keys,
     dependency_marks,
     dependency_needs,
@@ -75,8 +76,8 @@ _COLUMNS = (
         for column in ("state", "previous")
     )
     + f', {ARCHIVED_SQL} AS "archived", '
-    # beside `assignee`, the stored holder text a write compares against: every read of the holder takes this one
-    + f'{holder_sql(_TABLE)} AS "holder"'
+    # the holder the task records, which a write compares against, beside the live one, which every read of the holder takes
+    + f'{claimed_sql(_TABLE)} AS "assignee", {holder_sql(_TABLE)} AS "holder"'
 )
 
 
@@ -379,6 +380,7 @@ def save_all(
                 "state_key",
                 "previous_key",
                 "archived",
+                "assignee",  # the session rows hold both
                 "holder",
             )
         }

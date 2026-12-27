@@ -267,8 +267,96 @@ pub fn bind<S: Store>(store: &S, binding: &Binding) -> Result<(), S::Error> {
     Ok(())
 }
 
+/// The SQL of the session holding the task of the `tasks` row `t`: its live session row's, empty with none.
+pub const HOLDER: &str = "coalesce((SELECT h.session FROM session_tasks h \
+     WHERE h.task_id = t.id AND h.state <> 'ended'), '')";
+
+/// The session the task of `t`, the tasks table, records as its holder: the one whose row its last claim marked, "" with
+/// none. A dispatch's row is live before its claim.
+pub const CLAIMED: &str = "coalesce((SELECT c.session FROM session_tasks c \
+     WHERE c.task_id = t.id AND c.claimed_on IS NOT NULL), '')";
+
+/// The key of another task whose row names `session`, when no row of the task `uuid` does.
+fn held_elsewhere<S: Store>(
+    store: &S,
+    uuid: &str,
+    session: &str,
+) -> Result<Option<String>, S::Error> {
+    store.text(
+        "SELECT coalesce((SELECT key FROM tasks WHERE id = s.task_id), s.task_id) FROM session_tasks s \
+         WHERE (s.session = ?2 OR (s.harness_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(s.harness_ids) \
+         WHERE value = ?2))) AND NOT EXISTS (SELECT 1 FROM session_tasks o WHERE o.task_id = ?1 AND (o.session = ?2 \
+         OR (o.harness_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(o.harness_ids) WHERE value = ?2))))",
+        &[text(uuid), text(session)],
+    )
+}
+
+/// Record the claim of `task` (its key or UUID) by `session` on the session rows, or with "" its release: the
+/// session's row becomes the task's one live row, one made for a session that has none. A session another task's row
+/// names takes no second task: that task's key is answered and nothing is written.
+///
+/// # Errors
+/// When the caller's store cannot run a statement.
+pub fn hold<S: Store>(store: &S, task: &str, session: &str) -> Result<Option<String>, S::Error> {
+    let id = uuid_of(store, task)?;
+    let uuid = Value::Text(id.clone());
+    if session.is_empty() {
+        // the claimed row ends with its claim; a dispatch's row not yet claimed stands
+        store.run(
+            "UPDATE session_tasks SET state = 'ended', \
+             ended_on = coalesce(ended_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
+             WHERE task_id = ?1 AND claimed_on IS NOT NULL AND state <> 'ended'",
+            std::slice::from_ref(&uuid),
+        )?;
+        store.run(
+            "UPDATE session_tasks SET claimed_on = NULL WHERE task_id = ?1 AND claimed_on IS NOT NULL",
+            &[uuid],
+        )?;
+        return Ok(None);
+    }
+    if let Some(other) = held_elsewhere(store, &id, session)? {
+        return Ok(Some(other));
+    }
+    let own = store.text(
+        "SELECT id FROM session_tasks WHERE task_id = ?1 AND (session = ?2 OR (harness_ids IS NOT NULL \
+         AND EXISTS (SELECT 1 FROM json_each(harness_ids) WHERE value = ?2))) ORDER BY session = ?2 DESC LIMIT 1",
+        &[uuid.clone(), text(session)],
+    )?;
+    // the others end and lose their claim first: a task has at most one live row and one claimed row
+    store.run(
+        "UPDATE session_tasks SET claimed_on = NULL WHERE task_id = ?1 AND claimed_on IS NOT NULL AND id IS NOT ?2",
+        &[uuid.clone(), own.clone().into()],
+    )?;
+    store.run(
+        "UPDATE session_tasks SET state = 'ended', \
+         ended_on = coalesce(ended_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
+         WHERE task_id = ?1 AND state <> 'ended' AND id IS NOT ?2",
+        &[uuid.clone(), own.clone().into()],
+    )?;
+    if let Some(row) = own {
+        store.run(
+            "UPDATE session_tasks SET state = 'working', ended_on = NULL WHERE id = ?1 AND state = 'ended'",
+            &[Value::Text(row.clone())],
+        )?;
+        store.run(
+            "UPDATE session_tasks SET claimed_on = coalesce(claimed_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
+             WHERE id = ?1",
+            &[Value::Text(row)],
+        )?;
+    } else {
+        store.run(
+            "INSERT INTO session_tasks (id, harness, session, task_id, at, state, claimed_on) \
+             VALUES (?1, 'claude-code', ?2, ?3, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000', 'working', \
+             strftime('%Y-%m-%d %H:%M:%f', 'now') || '000')",
+            &[Value::Text(Uuid::now_v7().to_string()), text(session), uuid],
+        )?;
+    }
+    Ok(None)
+}
+
 /// What the task actor alone knows of a task's sessions: the live one was nudged at `nudged`, the task let go of the
 /// holder `released`, or accepted `taken` as its holder. With none, it let go of the holder whose session had stopped.
+/// `claimed` is `hold`, for a claim an Event records.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Mark {
@@ -278,6 +366,8 @@ pub struct Mark {
     released: Option<String>,
     #[serde(default)]
     taken: Option<String>,
+    #[serde(default)]
+    claimed: Option<String>,
 }
 
 /// Note a nudge on the task's live row, end the rows of a released holder, or make an accepted one's row the live one.
@@ -285,6 +375,10 @@ pub struct Mark {
 /// # Errors
 /// When the caller's store cannot run a statement.
 pub fn mark<S: Store>(store: &S, mark: &Mark) -> Result<(), S::Error> {
+    if let Some(session) = &mark.claimed {
+        hold(store, &mark.task, session)?;
+        return Ok(());
+    }
     let task = Value::Text(uuid_of(store, &mark.task)?);
     if let Some(at) = mark.nudged {
         store.run(

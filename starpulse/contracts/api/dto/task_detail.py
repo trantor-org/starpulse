@@ -18,7 +18,7 @@ from starpulse.contracts.api.dto.task_graph import (
     Worked,
 )
 from starpulse.contracts.api.dto.task_list import TaskFields
-from starpulse.contracts.harness import Harness, HolderId, SessionId
+from starpulse.contracts.harness import Harness, HolderId
 
 
 class PullRequest(PullRequestCard):
@@ -54,7 +54,7 @@ class PullRequest(PullRequestCard):
 class SessionLink(_Api):
     """A harness session bound to a Task."""
 
-    session: SessionId
+    session: HolderId
     harness: Harness
     boundAt: AwareDatetime | None = Field(
         ..., description="When it was bound to the task; null for a binding that kept no time."

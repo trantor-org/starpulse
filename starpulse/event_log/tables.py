@@ -747,10 +747,13 @@ session_tasks = Table(
     Column("account", String),
     Column("terminal", String),  # the terminal adapter and its handle; NULL in a harness's own app
     Column("harness_ids", JSON),  # the harness's own ids of this session, oldest first; `session` is the issued one
+    # the task's recorded holder: a claim marks it, its release clears it. A dispatch's row is live before its claim
+    Column("claimed_on", UtcDateTime),
     one_of("session_tasks", "harness", [harness.value for harness in Harness]),
     one_of("session_tasks", "state", ["working", "settled", "stopped", "ended"]),
     UniqueConstraint("harness", "session"),
     Index("ix_session_tasks_task_id", "task_id", "dispatched_on"),
     Index("uq_session_tasks_live_task", "task_id", unique=True, sqlite_where=text("state <> 'ended'")),
+    Index("uq_session_tasks_claimed_task", "task_id", unique=True, sqlite_where=text("claimed_on IS NOT NULL")),
     Index("ix_session_tasks_harness_ids", "harness", sqlite_where=text("harness_ids IS NOT NULL")),
 )

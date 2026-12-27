@@ -908,6 +908,7 @@ dependencies = [
  "serde_json",
  "starpulse-engine",
  "starpulse-machine",
+ "starpulse-sessions",
  "uuid",
 ]
 
