@@ -117,7 +117,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
         gc.disable()  # what a boot allocates lives on, so collecting while it does only costs 0.5 s of a reload
         from starpulse.cli import doctor
         from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
-        from starpulse.runtime import buckets, listen, sched, wiring
+        from starpulse.runtime import buckets, capacity, listen, sched, wiring
         from starpulse.runtime.assembly import assemble, documents, follow_board
         from starpulse.runtime.config import discover
         from starpulse.runtime.hold import LISTEN_FD_ENV, announce_ready, go_event
@@ -144,6 +144,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             contract=doctor.contract,
             readiness=_readiness,
             state_bucket=buckets.state,
+            account_seams=capacity.account_seams,
             collector=collector,
             attach=event_stream.attach,
             serve_ready=serve_events.announce_ready,

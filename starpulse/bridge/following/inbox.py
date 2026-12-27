@@ -43,9 +43,15 @@ def register(
         settings = read_settings(config)
     except (OSError, ValueError) as exc:
         raise ValueError(f"config: {exc}") from exc
-    registry_of(config, settings.sessions_dir).put(token(session), Registration(session, *given, str(Path.cwd())))
-    _wake_delivery(settings)
+    record(config, settings, session, *given, str(Path.cwd()))
     return True
+
+
+def record(config: Path | None, settings: Any, session: str, socket: str, secret: str, cwd: str) -> None:
+    """Keep the inbox of `session`, on `socket` behind the token `secret`, in the registry of `config` and its `[bridge]`
+    `settings`, and tell delivery of the route."""
+    registry_of(config, settings.sessions_dir).put(token(session), Registration(session, socket, secret, cwd))
+    _wake_delivery(settings)
 
 
 def post_own(environ: Mapping[str, str], text: str) -> bool:

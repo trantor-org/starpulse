@@ -76,11 +76,13 @@ class ClaudeCodeSessions:
 
     def _reporting(self, source: str, handed: list[str], server: str) -> list[str]:
         """The flags that report a session to the StarPulse at `server` and give it its tools; a `SessionStart` of
-        `source` runs `session-hook` with `handed`."""
+        `source` runs `session-hook` with `handed`. That start, each prompt and each turn end post the session's
+        inbox."""
         say = shlex.join([sys.executable, "-I", "-m", "starpulse", "session-hook", *handed])
         hook = {"type": "command", "command": say, "timeout": 45}
-        start = {"SessionStart": [{"matcher": source, "hooks": [hook]}]}
-        return hook_rules.claude_code_flags(server, start, {})
+        inbox = hook_rules.claude_code_inbox_hook(server)
+        start = {"SessionStart": [{"matcher": source, "hooks": [hook, inbox]}]}
+        return hook_rules.claude_code_flags(server, start, {}, [inbox])
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
         return claude_sessions.session_activity_of(self.transcripts, self._sessions, assignee, now=now)

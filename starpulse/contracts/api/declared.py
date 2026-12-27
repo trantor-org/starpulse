@@ -39,6 +39,7 @@ from starpulse.contracts.api.dto.v1 import (
     SessionV1,
     StarMapV1,
 )
+from starpulse.contracts.api.dto.v1_accounts import AccountsV1, AccountV1
 from starpulse.contracts.api.dto.v1_action_runs import ActionRunListV1
 from starpulse.contracts.api.dto.v1_judge import TaskVerdictV1
 from starpulse.contracts.api.dto.v1_lists import TaskKindListV1
@@ -93,6 +94,8 @@ BODIES: dict[str, Any] = {
     "v1_adapters": AdapterConfigsV1,
     "v1_incident": Accepted,
     "v1_harnesses": HarnessesV1,
+    "v1_accounts": AccountsV1,
+    "v1_account": AccountV1,
     "v1_sessions": SessionsV1,
     "v1_session_change": SessionV1,
     "v1_session_messages": SessionMessagesV1,

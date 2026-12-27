@@ -52,6 +52,7 @@ from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.grafana_notice import notice_webhook
 from starpulse.scheduler.adapters.remote import Remote
 from starpulse.sessions import identity
+from starpulse.sessions.ports.accounts import AccountDirectory, SessionRoutes
 from starpulse.sessions.states import SessionStates
 from starpulse.views.adapters.inbound import documented_reads, tracing
 from starpulse.views.adapters.inbound.asgi_app import page_app
@@ -64,6 +65,7 @@ from starpulse.views.application.commands import geometry, guard
 from starpulse.views.application.queries.jobs_read import read_job_names
 from starpulse.views.bin.blocks import ApiConfig
 from starpulse.views.ports.services import Collected, Services
+lazy from starpulse.bridge.following import inbox
 lazy from starpulse.bridge.publishing.board_changes import BoardChanges
 lazy from starpulse.cli import board_tools
 lazy from starpulse.cli.lane_mcp import mcp_app, served_fingerprint
@@ -100,6 +102,9 @@ class Host:
     contract: Callable[..., Any]
     readiness: Callable[..., Callable[[], dict[str, Any]]]
     state_bucket: Callable[[Any], Bucket]
+    #: the accounts `/api/v1/accounts` answers and the routes that reach them, over the config, the log and the feed
+    #: (`runtime.capacity`)
+    account_seams: Callable[[Any, Any, Any], tuple[AccountDirectory, SessionRoutes]]
     probes: Any
     static: Path
     listen_fd_env: str
@@ -237,6 +242,7 @@ def serve_page(
         else Remote(log, state)
     )
     answers = link_events.Answers(log, stop)
+    accounts, routes = host.account_seams(config, log, feed)
     services = Services(
         machines=MachineStore(log.engine),
         forge_machines=host.forge_machines,
@@ -247,9 +253,11 @@ def serve_page(
         harness_settings=kept_harnesses,
         alert_owner_prefix=config.alert_owner_prefix,
         harness=config.harness,
+        accounts=accounts,
         sessions=SessionStates(log.engine, config.session_harnesses()).rows,
         report_session=session.publisher(f"nats://127.0.0.1:{config.bridge.port}"),
         collect_messages=host.collector(config, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))),
+        register_inbox=partial(inbox.record, path, config.bridge),
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
         ask_link=answers.ask if config.task_actor else None,
         ask_take=partial(start_intents.ask, answers) if config.task_actor else None,
@@ -313,6 +321,8 @@ def serve_page(
         partial(log.signal_version, BOARD_ACTIVATIONS),
         config.task_search_url,
         lane_in=lambda task: feed.lane_of(task)[1],
+        route_of=lambda caller: routes.route_of(log.engine, caller.session),
+        address_of=lambda caller: routes.address_of(log.engine, caller.session, config.accounts),
     )
     app = page_app(feed, snapshots, static, store, board, services, mcp=mcp)
     gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it

@@ -54,9 +54,9 @@ def collect(request: Request) -> tuple[SessionMessagesV1, Callable[[], None]]:
 
 
 def hook(request: Request) -> SessionHookAnswerV1:
-    """Do what a harness's hook input asks: name the calling session on a take about to run, else report its turn. A take
-    of a session its launch already named, by the header, keeps its input. A body that cannot be read is counted and
-    answered empty, so a hook never fails the harness's turn."""
+    """Do what a harness's hook input asks: keep the inbox its headers post, name the calling session on a take about to
+    run, else report its turn. A take of a session its launch already named, by the header, keeps its input. A body that
+    cannot be read is counted and answered empty, so a hook never fails the harness's turn."""
     if not (harness := query(request).get("harness", [""])[-1]):
         raise Unprocessable(error="harness names the harness's adapter").refused()
     try:
@@ -65,6 +65,8 @@ def hook(request: Request) -> SessionHookAnswerV1:
         payload = None
     if not isinstance(payload, dict) or not isinstance(event := payload.get("hook_event_name"), str):
         return _unreadable()
+    if secret := request.headers.get(hook_rules.INBOX_TOKEN_HEADER):
+        return _registered(request, payload, secret)  # this post records no turn: the harness's HTTP hook does
     if event in hook_rules.BEFORE_TOOL:
         launched = request.headers.get(hook_rules.SESSION_HEADER)
         return SessionHookAnswerV1((None if launched else hook_rules.take_answer(payload)) or {})
@@ -83,6 +85,15 @@ def hook(request: Request) -> SessionHookAnswerV1:
         raise UnknownSession(session=session).refused()
     blocked = payload.get("stop_hook_active") is True
     _or_refused(api.services.report_session, session, reported, datetime.now(UTC), blocked)
+    return SessionHookAnswerV1({})
+
+
+def _registered(request: Request, payload: dict[str, Any], secret: str) -> SessionHookAnswerV1:
+    session, socket = payload.get("session_id"), request.headers.get(hook_rules.INBOX_HEADER)
+    if not isinstance(session, str) or not session or not socket:
+        return _unreadable()
+    register = seams(request).services.register_inbox
+    _or_refused(register, session, socket, secret, str(payload.get("cwd") or ""))
     return SessionHookAnswerV1({})
 
 

@@ -805,8 +805,11 @@ class ConfigFile(_Table):
         description=(
             "Each harness's accounts. The built-in starter skips one that its usage file or a usage-limit stop says is "
             "full, takes one under 95% of every window before one over it, then the one whose week resets soonest, else "
-            "the first listed, and the session records it. A harness with none listed launches as it is. Each account's "
-            "session records and transcripts must be in the directories StarPulse reads."
+            "the first listed, and the session records it. A harness with none listed launches as it is. An account is down "
+            "when a call on its route fails and the route then does not answer: the log holds the whole error once, "
+            "`GET /api/v1/accounts` a short reason, and the built-in starter places no session on it, until a call on "
+            "the route is good again or `POST /api/v1/accounts/{name}:reconnect` finds it back. Nothing retries it on "
+            "a timer. Each account's session records and transcripts must be in the directories StarPulse reads."
         ),
     )
     repos: list[RepoFile] = Field(

@@ -1,21 +1,40 @@
-"""Which multiplexer adapter an account's sessions go through: the one place it is chosen, at launch, liveness and
-teardown.
+"""Which multiplexer adapter an account's sessions go through, and whether that route answers.
 
 A session StarPulse opens through an adapter records it on its row as `<adapter>:<name>`, and only such a session is
 asked of the adapter: one a person opened is judged by its harness, as is one on the board's `terminal`.
+
+A failed call on a route that no longer answers marks its account down, with the reason, until a call on it is good
+again. Nothing retries it on a timer: the next call, or a person's Reconnect, finds it back. The mark is kept in the
+`state` bucket, so every process reads what any one of them found.
 """
 
 import logging
-from collections.abc import Callable, Mapping
+import time
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from functools import cache
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 from sqlalchemy import Engine
 
-from starpulse.event_log import session_tasks
+from starpulse.event_log import kept, session_tasks
+from starpulse.event_log.bucket import Bucket
+from starpulse.event_log.stream import Unavailable
+from starpulse.sessions.adapters.outbound import claude_code_usage
+from starpulse.sessions.adapters.outbound.multiplexer_herdr import HerdrMultiplexer
+from starpulse.sessions.adapters.outbound.multiplexer_ssh import SshMultiplexer
 from starpulse.sessions.ports.harness import Account
-from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
+from starpulse.sessions.ports.multiplexer import Completed, Multiplexer, MultiplexerError
 
 logger = logging.getLogger(__name__)
+
+_DOWN = "accounts.down"
+#: A name nothing is started under, so asking whether it runs only tries the route.
+_PROBE = "starpulse-route"
+_REASON_LIMIT = 160
 
 
 @dataclass(frozen=True)
@@ -36,10 +55,27 @@ class AccountRoutes:
         """Whether a session on `account`, or with None on no account, can be opened at all."""
         return self.of(account) is not None or self.terminal_written or not self.adapters
 
+    def opened(self, engine: Engine, session: str) -> tuple[str, str] | None:
+        """The `(harness, account)` whose adapter `session` was opened through; None for one opened through none."""
+        if not (self.adapters and session and (row := session_tasks.opened_by(engine, session))):
+            return None
+        key = (row[0], row[1])
+        return key if key in self.adapters else None
+
+    def route_of(self, engine: Engine, session: str) -> Multiplexer | None:
+        """The adapter `session` was opened through, which its commands run through too."""
+        key = self.opened(engine, session)
+        return self.adapters[key] if key else None
+
+    def address_of(self, engine: Engine, session: str, accounts: Sequence[Account]) -> str:
+        """StarPulse's address as the machine of `session`'s account reaches it; "" when that account names none."""
+        key = self.opened(engine, session)
+        return next((a.starpulse_url for a in accounts if (a.harness, a.name) == key), "")
+
     def running(self, engine: Engine, session: str) -> bool | None:
         """Whether `session` still runs, as the adapter it was opened through says; None for one opened through none. An
         adapter that cannot tell counts it as running, so no live session is replaced."""
-        if not self.adapters or not (row := session_tasks.opened_by(engine, session)):
+        if not (self.adapters and (row := session_tasks.opened_by(engine, session))):
             return None
         harness, account, terminal = row
         if not (adapter := self.adapters.get((harness, account))):
@@ -82,3 +118,180 @@ class AccountRoutes:
                     logger.warning("cannot close %s's session: %s", task, error)
                     closed = False
         return closed
+
+
+class AccountStates:
+    """Which accounts are down, since when and why."""
+
+    def __init__(self, state: Bucket, now: Callable[[], float] = time.time) -> None:
+        self._state = state
+        self._now = now
+
+    def marks(self) -> dict[str, dict[str, Any]]:
+        """Each down account, as `<harness>/<name>`, to its `reason` and `since`."""
+        return kept.load_map(self._state, _DOWN)
+
+    def down(self, harness: str) -> dict[str, str]:
+        """Each account of `harness` that is down, to its short reason."""
+        mine = f"{harness}/"
+        return {key.removeprefix(mine): mark["reason"] for key, mark in self.marks().items() if key.startswith(mine)}
+
+    def failed(self, account: Account, error: str) -> None:
+        """Mark `account` down for `error`, logged whole. One already down keeps its mark: an outage is logged once,
+        whichever call finds it again."""
+        news = False
+
+        def mark(held: dict[str, Any] | None) -> dict[str, Any]:
+            nonlocal news
+            news = held is None
+            return held or {"reason": error.strip().partition("\n")[0][:_REASON_LIMIT], "since": self._now()}
+
+        try:
+            kept.swap_entry(self._state, _DOWN, f"{account.harness}/{account.name}", mark)
+        except Unavailable:  # the caller is owed the route's own error
+            logger.warning("cannot mark %s account %s down", account.harness, account.name, exc_info=True)
+            return
+        if news:
+            whole = " ".join(error.split())
+            logger.warning("%s account %s is down: %s", account.harness, account.name, whole)
+
+    def answered(self, account: Account) -> None:
+        try:
+            kept.keep_entry(self._state, _DOWN, f"{account.harness}/{account.name}", None)
+        except Unavailable:  # a raise would report a session this call started as unstarted, and start another
+            logger.warning("cannot mark %s account %s up", account.harness, account.name, exc_info=True)
+
+
+class _WatchedRoute:
+    """A route that marks its account by how each call on it goes."""
+
+    def __init__(self, account: Account, route: Multiplexer, states: AccountStates) -> None:
+        self._account = account
+        self.route = route
+        self._states = states
+        self.takes_input = route.takes_input
+
+    def start(self, name: str, command: Sequence[str], cwd: PurePosixPath) -> None:
+        self._call(lambda: self.route.start(name, command, cwd))
+
+    def running(self, name: str) -> bool:
+        return self._call(lambda: self.route.running(name))
+
+    def close(self, name: str) -> None:
+        self._call(lambda: self.route.close(name))
+
+    def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:
+        return self._call(lambda: self.route.run(command, cwd, stdin))
+
+    def _call[T](self, call: Callable[[], T]) -> T:
+        try:
+            result = call()
+        except MultiplexerError as error:
+            try:  # a route that still answers refused this one call, which says nothing against the account
+                self.route.running(_PROBE)
+            except MultiplexerError:
+                self._states.failed(self._account, str(error))
+            else:
+                self._states.answered(self._account)
+            raise
+        self._states.answered(self._account)
+        return result
+
+
+@cache
+def _ssh(
+    harness: str, host: str, user: str, port: int | None, key: str, env: tuple[tuple[str, str], ...]
+) -> Multiplexer:
+    """One per machine a process reaches, so each keeps one connection."""
+    return SshMultiplexer(host, user=user, port=port, key=Path(key) if key else None, harness=harness, env=dict(env))
+
+
+def _adapter(account: Account) -> Multiplexer:
+    if account.adapter == "herdr":
+        return HerdrMultiplexer(Path(account.socket_path))
+    env = tuple(sorted(account.env.items()))
+    return _ssh(account.harness, account.ssh_host, account.ssh_user, account.ssh_port, account.ssh_key, env)
+
+
+def watched(
+    accounts: Sequence[Account], adapters: Mapping[tuple[str, str], Multiplexer], states: AccountStates
+) -> dict[tuple[str, str], Multiplexer]:
+    """`adapters`, by `(harness, name)`, each marking its account by how its calls go."""
+    return {
+        (a.harness, a.name): _WatchedRoute(a, adapters[a.harness, a.name], states)
+        for a in accounts
+        if (a.harness, a.name) in adapters
+    }
+
+
+def account_routes(accounts: Sequence[Account], terminal_written: bool, states: AccountStates) -> AccountRoutes:
+    """Each account's multiplexer adapter, as settings name it: the one every call to its machine goes through."""
+    adapters = {(a.harness, a.name): _adapter(a) for a in accounts if a.adapter}
+    return AccountRoutes(watched(accounts, adapters, states), terminal_written)
+
+
+def _reach(account: Account) -> str:
+    if account.adapter == "herdr":
+        return account.socket_path
+    host = f"{account.ssh_user}@{account.ssh_host}" if account.ssh_user else account.ssh_host
+    return f"{host}:{account.ssh_port}" if account.ssh_port else host
+
+
+class Accounts:
+    """The accounts in settings, each with its state, and its route where an adapter reaches it."""
+
+    def __init__(
+        self,
+        accounts: Sequence[Account],
+        states: AccountStates,
+        routes: AccountRoutes,
+        abilities: Mapping[str, Sequence[str]],
+        live: Callable[[str], Mapping[str, str]],
+    ) -> None:
+        """`routes` is `account_routes`'s, `abilities` each harness's, and `live` each task holding a session of the
+        harness named to the account it runs on."""
+        self._accounts = accounts
+        self._states = states
+        self._routes = routes.adapters
+        self._abilities = abilities
+        self._live = live
+
+    def names(self) -> list[str]:
+        return [account.name for account in self._accounts]
+
+    def records(self) -> list[dict[str, Any]]:
+        """Each account as `AccountV1` takes it, in the order settings list them."""
+        marks = self._states.marks()
+        live = {harness: list(self._live(harness).values()) for harness in {a.harness for a in self._accounts}}
+        return [self._record(a, marks.get(f"{a.harness}/{a.name}"), live[a.harness]) for a in self._accounts]
+
+    def reconnect(self, name: str) -> dict[str, Any] | None:
+        """Try the route of the account named `name` now and answer it as it then is; None when settings name no such
+        account. A name two harnesses share tries both and answers the first listed. One no adapter reaches has no
+        route left to fail, so its mark is cleared."""
+        for account in (a for a in self._accounts if a.name == name):
+            if route := self._routes.get((account.harness, account.name)):
+                with suppress(MultiplexerError):  # the failure is the account's state, which is answered
+                    route.running(_PROBE)
+            else:
+                self._states.answered(account)
+        return next((r for r in self.records() if r["name"] == name), None)
+
+    def _record(self, account: Account, mark: Mapping[str, Any] | None, live: Sequence[str]) -> dict[str, Any]:
+        record: dict[str, Any] = {
+            "name": account.name,
+            "harness": account.harness,
+            "liveSessions": live.count(account.name),
+            "state": "down" if mark else "up",
+        }
+        optional = {
+            "adapter": account.adapter,
+            "reach": _reach(account) if account.adapter else None,
+            "usageMeter": account.usage_meter,
+            "sessionLimit": account.session_limit,
+            "downReason": mark and mark["reason"],
+            "downSince": mark and datetime.fromtimestamp(mark["since"], UTC),
+            "usage": claude_code_usage.usage(account.usage_file, time.time()),
+            "abilities": list(self._abilities.get(account.harness, ())),
+        }
+        return record | {field: value for field, value in optional.items() if value}

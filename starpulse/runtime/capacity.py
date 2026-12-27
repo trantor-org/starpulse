@@ -10,6 +10,9 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness.model.harness import HARNESS
+from starpulse.runtime import buckets
+from starpulse.runtime.config import Config
+from starpulse.runtime.session_reopen import account_routes
 from starpulse.scheduler.model.admission import places
 from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
 from starpulse.scheduler.model.config import Scheduler
@@ -19,6 +22,7 @@ from starpulse.scheduler.model.inputs import slot_holders
 from starpulse.scheduler.model.session_caps import SessionCapSetting
 from starpulse.scheduler.model.settings import WAKE
 from starpulse.scheduler.model.state import INFLIGHT_KEY, SchedulerState
+from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, Accounts, AccountStates
 from starpulse.sessions.adapters.outbound.probe import LocalProbe
 from starpulse.sessions.capacity import Capacity
 from starpulse.sessions.harness import ROOM_ALERTED
@@ -65,6 +69,20 @@ def account_sessions(log: EventLog, feed: BoardFeed, harness: str) -> Callable[[
         }
 
     return running
+
+
+def account_seams(config: Config, log: EventLog, feed: BoardFeed) -> tuple[Accounts, AccountRoutes]:
+    """The accounts the server answers, and the routes that reach them."""
+    routes = account_routes(config)
+    abilities = {name: harness.abilities for name, harness in config.session_harnesses().items()}
+    accounts = Accounts(
+        config.accounts,
+        AccountStates(buckets.state(config)),
+        routes,
+        abilities,
+        live=lambda harness: account_sessions(log, feed, harness)(),
+    )
+    return accounts, routes
 
 
 def follow_room(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:

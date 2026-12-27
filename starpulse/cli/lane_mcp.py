@@ -913,12 +913,15 @@ def mcp_app(
     search_url: str | None = None,
     *,
     lane_in: Callable[[str], str | None],
+    route_of: Callable[[Caller], Multiplexer | None] = lambda caller: None,
+    address_of: Callable[[Caller], str] = lambda caller: "",
 ) -> StarletteWithLifespan:
     """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of
     the service leaves a session nothing to reconnect. `document` is the OpenAPI document of the app it is mounted on,
     which its API tools are built from; `served` is told the fingerprint of the tools it serves, `retell` again when the
     listening sessions must list them again; `activation` moves at each activation of the Board machine; `search_url`
-    is the task search `board_search` asks; `lane_in` is the feed's own lane lookup."""
+    is the task search `board_search` asks; `lane_in` is the feed's own lane lookup; `route_of` and `address_of` are
+    `session_tools`'s."""
     reads = Reads(activation)
     make = partial(
         session_tools,
@@ -928,6 +931,8 @@ def mcp_app(
         document=document,
         search_url=search_url,
         lane_in=lane_in,
+        route_of=route_of,
+        address_of=address_of,
     )
     return shared_server(lambda caller, base: make(base, caller)).http_app(
         path="/mcp", stateless_http=True, host_origin_protection=False
