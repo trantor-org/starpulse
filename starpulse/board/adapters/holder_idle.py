@@ -157,6 +157,11 @@ def waiting(data: dict[str, Any] | None) -> bool:
     return any(task.get("status") == "running" for task in (data or {}).get("background_tasks") or ())
 
 
+def blocked(data: dict[str, Any] | None) -> bool:
+    """Whether a settle says a hook kept its turn going; one that does not say so was not blocked."""
+    return (data or {}).get("blocked") is True
+
+
 def _unended_dispatch(engine: Engine, task_id: str, until: float, since: float) -> dict[str, str] | None:
     """The data of the newest dispatch of `task_id` after `since` and up to `until` whose session no later end names,
     whatever harness events its session sent since: its binding's dispatch, unless a step its harness row keeps is an
@@ -210,8 +215,8 @@ def follow_holder_idle(
     replaying: Callable[[], AbstractContextManager[None]] = nullcontext,
 ) -> threading.Thread:
     """Call `heard(task, event, at, **fields)` with each event that touches a task's holder, in the tail's order: every harness
-    event with the time it happened (`session`, `rebind` and `waiting` on a dispatch, a start, an end and a settle that
-    waits on a background task of its own), and `LANE_ENTERED` with the lane each task entered. A session a dispatch replaces gets
+    event with the time it happened (`session`, `rebind`, `waiting` and `blocked` on a dispatch, a start, an end and a
+    settle: one that waits on a background task of its own, one a hook kept going), and `LANE_ENTERED` with the lane each task entered. A session a dispatch replaces gets
     `SESSION_REPLACED` first, and a task of `closed` whose session ended gets it in place of its end, since a closed lane's
     idle session is not revived. The actor decides what each event means from the task and its session record; this
     follows the log and nothing else. A catch-up event of a task that is judged by none is called with `record=False`: it
@@ -259,7 +264,8 @@ def follow_holder_idle(
         elif event in (ENDED, STARTED):
             heard(task, event, at, session=_session_of(entry))
         else:
-            heard(task, event, at, session=_session_of(entry), waiting=event == SETTLED and waiting(data))
+            settled_waiting = event == SETTLED and waiting(data)
+            heard(task, event, at, session=_session_of(entry), waiting=settled_waiting, blocked=blocked(data))
 
     def run() -> None:
         behind.since(started)  # trailing from the call until the lookup below is done
@@ -319,7 +325,7 @@ def follow_holder_idle(
             for task in tasks:
                 event, data, at = newest[task]
                 if event == SETTLED and task not in holders:
-                    heard(task, SETTLED, at, waiting=waiting(data))
+                    heard(task, SETTLED, at, waiting=waiting(data), blocked=blocked(data))
                 elif task in lost:
                     heard(task, SETTLED, started)
                 elif event and event not in (ENDED, DISPATCHED):

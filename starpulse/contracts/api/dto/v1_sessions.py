@@ -21,6 +21,9 @@ class SessionReportV1(_Request):
     at: AwareDatetime | None = Field(
         None, description="When it happened, now by default. A report sent again with the same `at` counts once."
     )
+    blocked: bool = Field(
+        False, description="The turn a `settled` or `active` report ends was kept going by a hook that runs at its end."
+    )
     requestId: RequestId = None
 
 

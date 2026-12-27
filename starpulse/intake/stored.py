@@ -62,6 +62,7 @@ STORED: dict[str, dict[str, Kept]] = {
         "harness": {
             "session": "the task actor: the session a start or an end names",
             "background_tasks": "the harness settle: the shell commands the session still runs",
+            "blocked": "the task actor: a settle of a turn a Stop hook kept going",
         }
     },
     "grafana": {

@@ -26,10 +26,12 @@ starpulse session collect --session <id>          # the messages waiting for it,
 A session with no hook, inbox or telemetry takes part through these two alone. `settled` says nothing is left running;
 `active` says the session is still at work, as while a job it started outlives its turn. `--session` defaults to
 `$STARPULSE_SESSION`, and `report` takes `--at`, when it happened: one sent again with the same `--at` counts once.
+`--blocked` says a hook kept the turn that just ended going; a report without it is not blocked. The task actor parks an
+In Progress task in Needs attention after more than five blocked settles in a row.
 
 `starpulse session-hook` is the hook StarPulse ships for Claude Code and Cursor. It reads the hook's input on stdin.
-At a `Stop` it reports `active` while a background task still runs, else `settled`, again for 30 seconds while the
-server does not answer. It exits 0 whatever happens and names a report it could not make on stderr as
+At a `Stop` it reports `active` while a background task still runs, else `settled`, with `--blocked` when the input's
+`stop_hook_active` is true, again for 30 seconds while the server does not answer. It exits 0 whatever happens and names a report it could not make on stderr as
 `session <id> at <epoch> settle lost: <error>`. The `contexts` child logs each report it applies as
 `session report: session=<id> at=<epoch> event=<event>`, so a lost line with a receipt of the same session and time was
 taken after the hook gave up.

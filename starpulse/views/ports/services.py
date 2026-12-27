@@ -41,8 +41,8 @@ class Services:
     """The board's one harness (doc-2511 D9), named on each session a task answers: a pin records no harness of its own."""
     sessions: Callable[[str | None], list[dict[str, Any]]] | None = None
     """Every harness's sessions bound to the task named, or to any open one, each with its state."""
-    report_session: Callable[[str, str, datetime], None] | None = None
-    """Publishes what a session says of itself: `(session, event, at)`; raises `Unavailable` while the stream does not answer."""
+    report_session: Callable[[str, str, datetime, bool], None] | None = None
+    """Publishes what a session says of itself: `(session, event, at, blocked)`; raises `Unavailable` while the stream does not answer."""
     collect_messages: Callable[[str], Collected] | None = None
     """The messages waiting for a session; raises `Unavailable` as `report_session` does."""
     ask_start: Callable[..., None] | None = None

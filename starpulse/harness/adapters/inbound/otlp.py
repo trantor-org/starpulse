@@ -106,6 +106,8 @@ class LogEvent:
     prompt: str = ""
     time: float | None = None
     background_tasks: tuple[dict[str, str], ...] = ()
+    #: A settle of a turn a `Stop` hook kept going.
+    blocked: bool = False
     #: The id the board issued the session's launch, empty for one the board did not launch.
     issued: str = ""
 
@@ -218,7 +220,12 @@ def parse_stop(payload: dict[str, Any]) -> list[LogEvent]:
     log.info("stop hook settle: session=%s prompt=%s background_tasks=%d", session, payload.get("prompt_id"), len(kept))
     return [
         LogEvent(
-            session=session, sequence=0, kind=SETTLED, prompt=str(payload.get("prompt_id") or ""), background_tasks=kept
+            session=session,
+            sequence=0,
+            kind=SETTLED,
+            prompt=str(payload.get("prompt_id") or ""),
+            background_tasks=kept,
+            blocked=payload.get("stop_hook_active") is True,
         )
     ]
 
