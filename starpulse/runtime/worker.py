@@ -245,11 +245,10 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
         from starpulse.runtime import buckets
         from starpulse.runtime.assembly import assemble, follow_board
         from starpulse.runtime.row_follow import follow
-        from starpulse.runtime.wiring import run_adapters
         from starpulse.runtime.writer_followers import feed_followers
 
         def followers(parser: argparse.ArgumentParser, config: Any) -> Any:
-            return feed_followers(run_adapters(parser, config), buckets.state(config), config.session_harnesses())
+            return feed_followers(buckets.state(config), config.session_harnesses())
 
         return board_worker.main(
             argv, parser, **loader, assemble=assemble, history_store=history_store, follow=follow,

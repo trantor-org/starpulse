@@ -633,6 +633,19 @@ action_runs = Table(
     Index("ix_action_runs_waiting", "task_id", sqlite_where=text("outcome = 'waiting'")),
 )
 
+#: Why a run adapter instance cannot be read: its own report (`read`) or its stopped worker (`stopped`), deleted when
+#: that ends.
+run_errors = Table(
+    "run_errors",
+    metadata,
+    uuid_id(),
+    Column("instance", String, nullable=False),
+    Column("kind", String, nullable=False),
+    Column("error", String, nullable=False),
+    one_of("run_errors", "kind", ("read", "stopped")),
+    UniqueConstraint("instance", "kind"),
+)
+
 #: A task's workspace, one row for the folder its sessions work in: kept when one session replaces another, and stamped
 #: `removed_on` rather than deleted when it is removed, until a new one replaces it.
 workspaces = Table(

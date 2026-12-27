@@ -51,8 +51,6 @@ from starpulse.intake.configured import Adapters
 from starpulse.pulls.adapters.outbound.card_prs import restater
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.grafana_notice import notice_webhook
-from starpulse.runs.application.queries import projection as runs_projection
-from starpulse.runs.model import opt_in
 from starpulse.scheduler.adapters.remote import Remote
 from starpulse.sessions import identity
 from starpulse.sessions.states import SessionStates
@@ -91,7 +89,7 @@ class Host:
 
     config: Callable[..., ApiConfig]
     resolve_listen: Callable[..., None]
-    prepare: Callable[..., tuple[Any, ...]]
+    prepare: Callable[..., dict[str, str]]  # the producer tokens, once the config and environment can serve
     inherited_socket: Callable[[Any], socket.socket | None]
     listen: Callable[..., socket.socket]
     announce: Callable[..., None]
@@ -150,20 +148,20 @@ def main(argv: list[str] | None, parser: argparse.ArgumentParser, *, host: Host)
     args = parser.parse_args(argv)
     config = host.config(parser, args.config)
     host.resolve_listen(args, config)
-    ready = host.prepare(parser, args, config)
+    producer_tokens = host.prepare(parser, args, config)
     try:
         listening = host.inherited_socket(os.environ)
     except ValueError as exc:
         parser.exit(1, f"{exc}\n")
     os.environ.pop(host.listen_fd_env, None)
-    serve_page(parser, args, config, ready, listening or host.listen(parser, args), host=host)
+    serve_page(parser, args, config, producer_tokens, listening or host.listen(parser, args), host=host)
 
 
 def serve_page(
     parser: argparse.ArgumentParser,
     args: argparse.Namespace,
     config: ApiConfig,
-    ready: tuple[Any, ...],
+    producer_tokens: dict[str, str],
     listening: socket.socket,
     *,
     host: Host,
@@ -171,7 +169,6 @@ def serve_page(
     """Build the API and serve it on `listening` until stopped: in the `starpulse api` child."""
     tracing.configure(os.environ)
     guard.writers = config.writers
-    producer_tokens, opted_in = ready
     path = host.discover(args.config)
     base = path.parent if path else Path.cwd()
     port = listening.getsockname()[1]
@@ -224,13 +221,6 @@ def serve_page(
         counted_once_since=config.analytics.counted_once_since,
     )
     signal_folds.follow(stop)
-    # `starpulse worker runs` runs the run adapters and the pushed-runs follower; this process
-    # draws the workflows that worker keeps in the bucket, and starts a run only when the page asks; an opt-in
-    # worker's instance also shows the page whether that worker's process runs
-    watched = {name: opt_in.Liveness(state, name) for name in opted_in}
-    runs = runs_projection.Projected(state, feed, watched)
-    runs.restore()
-    runs.follow(stop)  # an opt-in worker that exits announces nothing, so its liveness is followed too
     warm_in_append()  # the first push of a notice or event would otherwise load the config and open the history inside its request
     host.announce(port)
 

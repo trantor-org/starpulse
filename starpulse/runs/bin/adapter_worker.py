@@ -46,9 +46,9 @@ def start(
     """Follow each `(instance, adapter)` of `adapters` over `log`, announce this process for it, and return the
     reload. Raises `ValueError` as `worker_board` does."""
     _, feed = worker_board(config, base, log, stop)
-    publisher = Publisher(state, partial(record, log))
+    publisher = Publisher(log.engine, partial(record, log))
     for instance, adapter in adapters:
-        adapter.follow(instance.url, publisher.runs(instance.name, feed.runs(instance.name)), log)
+        adapter.follow(instance.url, publisher.runs(instance.name, feed), log)
         opt_in.announce(state, instance.name)
         ending = partial(_ending, state, instance.name)
         stop.listen(ending)

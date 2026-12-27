@@ -22,6 +22,7 @@ from starpulse.contracts.tasks.classification import SHAPE
 from starpulse.contracts.tasks.operator_ask import pause_reason, pending
 from starpulse.contracts.tasks.tiers import derived_tier
 from starpulse.event_log.readmodel.hot_sql import Shape
+from starpulse.event_log.store import run_errors
 from starpulse.machine_engine.model.machine_ties import derive
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
@@ -280,8 +281,9 @@ class ViewMethods:
     def jobs_beside(self) -> dict[str, Any]:
         """What the Jobs view draws beside the workflows of the Run read model: the `domains`, `cues`, `pools` and `error`, with no board read.
         No adapter reports a pool now, so `pools` is empty."""
+        error = self._error()
         with self._lock:
-            return {**declared(self._domains, self._cues, self._processes), "pools": [], "error": self._error()}
+            return {**declared(self._domains, self._cues, self._processes), "pools": [], "error": error}
 
     def actor_memories(self) -> dict[str, dict]:
         """The memory the task actor keeps on each open Task, by id, in one read."""
@@ -474,7 +476,7 @@ class ViewMethods:
     def _error(self) -> str | None:
         if self._replaying():
             return f"board: reading {self._source}"
-        return "; ".join(f"{instance}: {error}" for instance, error in self._runs_errors.items()) or None
+        return run_errors.shown(self.engine)
 
     def publish(self, kind: str, data: dict) -> None:
         """Put `kind`/`data` on every subscriber, as an adapter's own `_publish` does."""
@@ -530,6 +532,7 @@ class ViewMethods:
         return {
             "flows": [{**f, **derived.get(f["name"], {})} for f in flows],
             **self.done_fields(),
+            "error": self._error(),
         }
 
     def _snapshot(self, now: float, modelled: dict[str, Any]) -> dict[str, Any]:
@@ -540,7 +543,6 @@ class ViewMethods:
             "pulls": self._pulls,
             "roles": self._roles.wire(),
             "delivery_phase": self._delivery_phase,
-            "error": self._error(),
             "reading": self._replaying(),
             **declared(self._domains, self._cues, self._processes),
             "now": now,

@@ -21,6 +21,7 @@ from starpulse.event_log.tables import (
     UtcDateTime,
     adapter_config,
     harness_config,
+    run_errors,
     scheduler_settings,
     scheduler_status,
     ui_preferences,
@@ -49,6 +50,7 @@ __all__ = [
     "PutHarnessConfig",
     "PutPolicy",
     "PutRoles",
+    "PutRunError",
     "PutSchedulerSettings",
     "PutSchedulerStatus",
     "PutTaskKinds",
@@ -596,6 +598,29 @@ class RetireMachine(Write):
     machine: str
     by: str
     reason: str | None
+
+
+class PutRunError(Write):
+    """Keep `error` as why the run adapter instance cannot be read (`kind` `read`) or why its worker counts as down
+    (`stopped`), or with None that it no longer does."""
+
+    name: ClassVar[str] = "put_run_error"
+    repeatable: ClassVar[bool] = True
+    instance: str
+    kind: Literal["read", "stopped"]
+    error: str | None
+
+    def apply(self, db: Connection) -> None:
+        if self.error is None:
+            held = (run_errors.c.instance == self.instance) & (run_errors.c.kind == self.kind)
+            db.execute(delete(run_errors).where(held))
+            return
+        upsert = sqlite.insert(run_errors).values(instance=self.instance, kind=self.kind, error=self.error)
+        db.execute(
+            upsert.on_conflict_do_update(
+                index_elements=[run_errors.c.instance, run_errors.c.kind], set_={"error": self.error}
+            )
+        )
 
 
 class OpenRun(Write):

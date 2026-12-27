@@ -31,7 +31,7 @@ from starpulse.board.model.feed.open_index import INDEX_READS, OpenIndex
 from starpulse.board.model.feed.pulls import PullMethods
 from starpulse.board.model.feed.reads import ReadMethods
 from starpulse.board.model.feed.records import RecordsMixin
-from starpulse.board.model.feed.runs import InstanceRuns, RunMethods
+from starpulse.board.model.feed.runs import RunMethods
 from starpulse.board.model.feed.shared import (
     FEED_EVENT_RESEND,
     LaneRecorder,
@@ -43,7 +43,6 @@ from starpulse.board.model.feed.summaries import SummaryMethods
 __all__ = [
     "BoardFeed",
     "FEED_EVENT_RESEND",
-    "InstanceRuns",
     "LaneRecorder",
     "entry_position",
     "logger",
@@ -171,7 +170,6 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self.zone = ZoneInfo(timezone)
         #: Each key a task was known by before, to the key it holds now.
         self._aliases: dict[str, str] = {}
-        self._runs_errors: dict[str, str] = {}
         self._pulls: dict[str, list[dict]] = {}
         #: What `relinked` tells after a task's link is written or removed (`on_relinked`).
         self._relink_listeners: list[Callable[[str], None]] = []

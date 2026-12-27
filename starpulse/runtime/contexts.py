@@ -167,7 +167,7 @@ def default_starters(
     history_store = _SharedStore(build_history_store)
     shared = _SharedBoard(names, lambda: worker_board(config, base, log, stop), stop)
     adapters: Sequence[Any] = []
-    if "runs" in names or "board" in names or any(name in names for name in ADAPTER_CONTEXTS):
+    if "runs" in names or any(name in names for name in ADAPTER_CONTEXTS):
         from starpulse.runtime.wiring import run_adapters
 
         adapters = run_adapters(_Refusing(), config)
@@ -183,7 +183,7 @@ def default_starters(
         return board_worker.start(
             config, path, base, log, own, load=load, assemble=assemble, history_store=history_store, follow=follow,
             follow_board=follow_board, ready=shared.publish,
-            followers=feed_followers(adapters, buckets.state(config), config.session_harnesses()),
+            followers=feed_followers(buckets.state(config), config.session_harnesses()),
             snapshots=BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board), go=go,
         )  # fmt: skip
 
@@ -201,11 +201,10 @@ def default_starters(
 
     def runs(own: threading.Event) -> Callable[[], None]:
         from starpulse.runs.bin import runs_worker
-        from starpulse.runs.model import opt_in
         from starpulse.runtime import buckets
 
         return runs_worker.start(
-            config, path, base, log, own, load=load, adapters=opt_in.followed_by(adapters, None), worker_board=shared,
+            config, path, base, log, own, load=load, adapters=adapters, worker_board=shared,
             state=buckets.state(config),
         )  # fmt: skip
 

@@ -87,6 +87,17 @@ _SERVICE_ONLY = (
 )
 #: StarPulse's own tools that run a step as a process of its own, which a reload's exit of the server leaves running.
 _STEPS = frozenset({"command_run", "deliver"})
+#: What an exit tool's description says beyond its move, for one an agent cannot call from the schema alone: when to
+#: call it and a call that works.
+_USES = {
+    "board_park": (
+        " Use it when the work cannot go on until a task or event, instead of ending the turn to wait or polling: the "
+        "task resumes by itself once `until` is met. A question only the operator can answer is board_ask. To wait for "
+        "a merged change to be live, name its deploy event with `commit`, never the merged task. Example: "
+        '{"until": "PROJ-1", "reason": "waits on PROJ-1\'s fix", '
+        '"checkpoint": {"state": "built; one test fails on the open bug", "next": "rerun that test"}}'
+    )
+}
 # Claude Code aborts a tool call that sends nothing for 300 s, so a step that may be called again is answered first
 ANSWER_WITHIN_S = 240.0
 
@@ -153,7 +164,10 @@ class LaneTools:
         """The name, description and input schema of each tool the held lane serves."""
         lane = self._lane_of()
         return [
-            *((t["name"], f"Fire {t['event']}: the task moves to {t['to']}.", t["schema"]) for t in self._exits(lane)),
+            *(
+                (t["name"], f"Fire {t['event']}: the task moves to {t['to']}.{_USES.get(t['name'], '')}", t["schema"])
+                for t in self._exits(lane)
+            ),
             *((t.name, t.description, t.schema) for t in self._api(lane)),
             *((name, t.description, t.schema) for name, t in self._local.items()),
         ]

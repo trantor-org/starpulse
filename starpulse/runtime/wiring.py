@@ -6,10 +6,8 @@ import logging
 import os
 from pathlib import Path
 from types import ModuleType
-from typing import NamedTuple
 
 from starpulse.runs.adapters.inbound.ingest import tokens as ingest_tokens
-from starpulse.runs.model import opt_in
 from starpulse.runs.model.config import RunsInstance
 from starpulse.runtime.config import Config, ConfigError, discover, load, runs_adapter
 
@@ -51,15 +49,6 @@ def announce(port: int) -> None:
     print(f"StarPulse on :{port}", flush=True)
 
 
-class Prepared(NamedTuple):
-    """What the config and the environment settle before anything starts: `serve` fails on it before it spawns a child,
-    and the Page API is built from it."""
-
-    producer_tokens: dict[str, str]
-    opt_in_workers: list[str]
-    """The `[[runs]]` instances an adapter's own worker runs (`starpulse.runs.model.opt_in`): `serve` runs none of them itself."""
-
-
 def export_github_token(config: Config) -> None:
     """Export the token `github_token_env` names as `GITHUB_TOKEN` and `GH_TOKEN`, so the GitHub reads and every worker
     sign in with it; `gh` reads `GH_TOKEN` first, which systemd's `EnvironmentFile=` may leave a literal `$VAR` alias.
@@ -69,8 +58,9 @@ def export_github_token(config: Config) -> None:
         os.environ["GITHUB_TOKEN"] = os.environ["GH_TOKEN"] = token
 
 
-def prepare(parser: argparse.ArgumentParser, args: argparse.Namespace, config: Config) -> Prepared:
-    """Check `config` and the environment for serving, exiting with the reason when they cannot serve."""
+def prepare(parser: argparse.ArgumentParser, args: argparse.Namespace, config: Config) -> dict[str, str]:
+    """Check `config` and the environment for serving, exiting with the reason when they cannot serve, and give the
+    producer tokens the Page API takes."""
     try:
         producer_tokens = ingest_tokens(config.producers, os.environ)
     except ValueError as exc:
@@ -79,6 +69,5 @@ def prepare(parser: argparse.ArgumentParser, args: argparse.Namespace, config: C
         parser.exit(1, f"webhook_token_env: {config.webhook_token_env} is not set\n")
     if not (STATIC / "index.html").is_file():
         parser.exit(1, f"{STATIC} has no build; run `pnpm --filter @starpulse/web build` first\n")
-    adapters = run_adapters(parser, config)
-    opted_in = [instance.name for instance, adapter in adapters if opt_in.worker_of(adapter)]
-    return Prepared(producer_tokens, opted_in)
+    run_adapters(parser, config)  # a bad `[[runs]]` instance fails `serve` before it spawns a child
+    return producer_tokens

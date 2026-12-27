@@ -52,6 +52,7 @@ pub(crate) enum Write {
     RememberTask(RememberTask),
     AppendRun(AppendRun),
     ImportRuns(ImportRuns),
+    PutRunError(PutRunError),
     AppendEvent(AppendEvent),
     RecordLane(RecordLane),
     SavePulls(SavePulls),
@@ -159,6 +160,7 @@ impl Write {
             "remember_task" => typed(record).map(Self::RememberTask),
             "append_run" => typed(record).map(Self::AppendRun),
             "import_runs" => typed(record).map(Self::ImportRuns),
+            "put_run_error" => typed(record).map(Self::PutRunError),
             "append_event" => typed(record).map(Self::AppendEvent),
             "record_lane" => typed(record).map(Self::RecordLane),
             "save_pulls" => typed(record).map(Self::SavePulls),
@@ -284,6 +286,12 @@ impl Write {
             Self::ImportRuns(record) => {
                 runs::import(transaction, &record.instance, &record.entries)
             }
+            Self::PutRunError(record) => runs::put_error(
+                transaction,
+                &record.instance,
+                &record.kind,
+                record.error.as_deref(),
+            ),
             Self::AppendEvent(record) => {
                 return events::append(
                     transaction,
@@ -460,6 +468,14 @@ pub(crate) struct AppendRun {
 pub(crate) struct ImportRuns {
     instance: String,
     entries: Vec<starpulse_runs::fold::Entry>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PutRunError {
+    instance: String,
+    kind: String,
+    error: Option<String>,
 }
 
 #[derive(Deserialize)]
