@@ -3,7 +3,7 @@
     starpulse event emit --source flow --type StepFinished --subject run-1 --data workflow=nightly --data status=failed
     starpulse event emit --source ci-bot --type WORKTREE_READY --subject PROJ-1 --machine in-progress --actor ci
 
-The NATS server is the `[bridge]` `port` and `board` of `--config` (default `starpulse.toml`). The bearer token is the
+The NATS server is the `[bridge]` `port` and `board` of `--config` (default `.starpulse/starpulse.toml`). The bearer token is the
 variable `STARPULSE_PRODUCER_<SOURCE>_TOKEN` (the source upper-cased, `-` as `_`), unless `--token-env` names another.
 The event is `starpulse.contracts.CloudEvent`: the same model the ingest reads, so a field it would refuse is refused
 here before anything is published. Exits 0 once the stream holds the event, else 1 with the reason on stderr; the server
@@ -37,7 +37,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--data", action="append", default=[], metavar="KEY=VALUE", help="a text field of `data`; repeats"
     )
-    parser.add_argument("--config", type=Path, help="the starpulse.toml naming the [bridge]; default starpulse.toml")
+    parser.add_argument(
+        "--config", type=Path, help="the starpulse.toml naming the [bridge]; default .starpulse/starpulse.toml"
+    )
     parser.add_argument("--token-env", help="the variable holding the token; else STARPULSE_PRODUCER_<SOURCE>_TOKEN")
     return parser
 

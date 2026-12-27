@@ -268,7 +268,9 @@ def _parser() -> argparse.ArgumentParser:
         (0, 1, 2),
         reads_server=False,
     )
-    config_check.add_argument("--config", type=Path, help="the TOML config file; default starpulse.toml when it exists")
+    config_check.add_argument(
+        "--config", type=Path, help="the TOML config file; default .starpulse/starpulse.toml when it exists"
+    )
     check = leaf(
         verbs,
         "doctor",
@@ -277,7 +279,9 @@ def _parser() -> argparse.ArgumentParser:
         ("ok", "checks"),
         (0, 1, 2),
     )
-    check.add_argument("--config", type=Path, help="the TOML config file; default starpulse.toml when it exists")
+    check.add_argument(
+        "--config", type=Path, help="the TOML config file; default .starpulse/starpulse.toml when it exists"
+    )
     calls = verbs.add_parser("session", description="a session's own calls", help="a session's own calls")
     call_verbs = calls.add_subparsers(dest="verb", required=True, metavar="verb")
     report = leaf(

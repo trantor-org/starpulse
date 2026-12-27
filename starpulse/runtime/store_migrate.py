@@ -55,7 +55,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     that revision instead, and raises, the store unchanged, when a revision cannot go back.
     """
     parser = argparse.ArgumentParser(prog="starpulse migrate", description="bring the store to its current schema")
-    parser.add_argument("--config", type=Path, help="the TOML config the server runs with (default starpulse.toml)")
+    parser.add_argument(
+        "--config", type=Path, help="the TOML config the server runs with (default .starpulse/starpulse.toml)"
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--check", action="store_true", help="migrate nothing: exit 0 when the store needs no migrate, else 1"

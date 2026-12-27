@@ -26,6 +26,7 @@ from starpulse.machine_engine import load_machine
 from starpulse.machine_engine.model.snapshot import describe
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runtime.assembly import assemble, declared
+from starpulse.runtime.config_file import settings_path
 from starpulse.runtime.delivery_wiring import archiving, github_pulls, task_links
 from starpulse.runtime.placed import Placed
 from starpulse.testing import HANG_GUARD_S
@@ -124,7 +125,7 @@ def unread_watches(
 def declared_board(
     base: Path, host: Path, bindings: Sequence[Mapping[str, Any]], roles: Mapping[str, str] | None = None
 ) -> DeclaredBoard:
-    """The board `host/starpulse.toml` declares, over a scratch store in `base`, with the policy `bindings` as its rules
+    """The board `host/.starpulse/starpulse.toml` declares, over a scratch store in `base`, with the policy `bindings` as its rules
     and `roles` as its `roles` section; without one it acts on no lane."""
     root = base / "board"
     root.mkdir()
@@ -134,9 +135,10 @@ def declared_board(
     written(base, host, [{"name": "board-rules", "on": True, "bindings": list(bindings), "roles": dict(roles or {})}])
     config = fresh_config(base, host)
     config = dataclasses.replace(config, board={**config.board, "path": str(root)})
-    board, machines, *_ = declared(config, host)
+    folder = settings_path(host).parent
+    board, machines, *_ = declared(config, folder)
     placed = Placed(machines, board.keys, directory=base, roles=board.roles)
-    built, feed = assemble(config, host, None, cast(ReadModel, _Folding(placed)))
+    built, feed = assemble(config, folder, None, cast(ReadModel, _Folding(placed)))
     built.start(feed, "test", placed.log)
     made: list[str] = []
     moved: list[str] = []

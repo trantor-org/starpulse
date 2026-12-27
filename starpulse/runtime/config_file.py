@@ -3,15 +3,52 @@
 import tomllib
 from pathlib import Path
 
+from starpulse.event_log.location import PROJECT_DIRECTORY
 from starpulse.runtime.nats_server import DEFAULT_BOARD, DEFAULT_PORT, Bridge
+
+#: Where a project keeps its settings file, from its folder.
+SETTINGS = Path(PROJECT_DIRECTORY) / "starpulse.toml"
+#: Where the release before kept it, looked for only to refuse it.
+_ROOT_FILE = "starpulse.toml"
+
+
+class SettingsMovedError(ValueError):
+    """A project whose settings file is at the root, where no lookup reads it."""
+
+
+def settings_file(directory: Path) -> Path | None:
+    """`directory`'s settings file, a link resolved to its target so the files it names are read from beside the
+    target, or None when it has none. Raises `SettingsMovedError` for one left at the root."""
+    path = directory / SETTINGS
+    if path.is_file():
+        return path.resolve()
+    if (directory / _ROOT_FILE).is_file():
+        root = directory.absolute()
+        link = f"mkdir -p {root / PROJECT_DIRECTORY} && ln -s ../{_ROOT_FILE} {root / SETTINGS}"
+        raise SettingsMovedError(
+            f"{root / _ROOT_FILE} is not read: StarPulse reads {SETTINGS} now. In a branch cut before the project "
+            "moved the file, rebase onto the branch that has it. Otherwise move it there and rewrite its relative "
+            f"paths, which are read from the file's own folder, or leave it where it is and link it: `{link}`"
+        )
+    return None
+
+
+def settings_path(directory: Path) -> Path:
+    """`directory`'s settings file as `settings_file` reads it; loading it fails when the directory has none."""
+    return settings_file(directory) or directory / SETTINGS
+
+
+def holds_settings(directory: Path) -> bool:
+    """Whether `directory` has a settings file, read or refused."""
+    return (directory / SETTINGS).is_file() or (directory / _ROOT_FILE).is_file()
 
 
 def discover(path: Path | None) -> Path | None:
-    """`path`, else `starpulse.toml` in the working directory when it exists, else None (the defaults). A linked
-    `starpulse.toml` resolves to its target, so the files the config names are read from beside the target."""
-    if path is None and Path("starpulse.toml").is_file():
-        return Path("starpulse.toml").resolve()
-    return path
+    """`path`, else the working directory's settings file, else None (the defaults). A link named in a `.starpulse/`
+    is resolved, so naming the file there reads the paths in it as finding it does."""
+    if path is None:
+        return settings_file(Path())
+    return path.resolve() if path.parent.name == PROJECT_DIRECTORY else path
 
 
 def bridge_settings(path: Path | None) -> Bridge:

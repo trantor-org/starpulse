@@ -10,13 +10,15 @@ from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from starpulse.event_log.location import project_folder
+
 if TYPE_CHECKING:
     from starpulse.machine_engine.model.compiled import Compiled
     from starpulse.machine_engine.model.workflow_names import Qualify
 lazy from starpulse.machine_engine.adapters.machine_files import load_machine, read_shared
 lazy from starpulse.machine_engine.model.snapshot import describe, is_workflow, writers
 
-__all__ = ["DIRECTORY", "documents", "draw", "load"]
+__all__ = ["DIRECTORY", "directory", "documents", "draw", "load"]
 
 DIRECTORY = Path(".starpulse") / "machines"
 
@@ -33,10 +35,13 @@ def documents(base: Path, board_file: Path | None) -> dict[str, Mapping[str, Any
     return board | {path.stem: read_shared(path) for path in _files(base, board_file)}
 
 
+def directory(base: Path) -> Path:
+    """The machines directory of the project whose settings file is in `base`."""
+    return project_folder(base) / DIRECTORY
+
+
 def _files(base: Path, board_file: Path | None) -> list[Path]:
-    return [
-        path for path in sorted((base / DIRECTORY).glob("*.yaml")) if not (board_file and board_file.samefile(path))
-    ]
+    return [path for path in sorted(directory(base).glob("*.yaml")) if not (board_file and board_file.samefile(path))]
 
 
 def draw(flows: Mapping[str, Compiled], qualify: Qualify, workflows: Collection[str]) -> dict[str, dict]:

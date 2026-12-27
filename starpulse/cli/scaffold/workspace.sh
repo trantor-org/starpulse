@@ -1,5 +1,5 @@
 #!/bin/sh
-# A task's workspace as a git worktree beside this project. Yours to change: `[workspace]` in starpulse.toml names it.
+# A task's workspace as a git worktree beside this project. Yours to change: `[workspace]` in .starpulse/starpulse.toml names it.
 #   make <task>      prints the folder as its last line, making it unless it exists
 #   remove <folder>  removes the worktree, unless it holds uncommitted work
 set -eu

@@ -13,6 +13,7 @@ from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.runtime import machine_files
 from starpulse.runtime.assembly import GITHUB_MACHINES, documents
 from starpulse.runtime.config import Config, load
+from starpulse.runtime.config_file import settings_path
 from starpulse.testing.store.event_log import migrated
 from starpulse.views.application.commands.policies import put_policy
 
@@ -20,9 +21,9 @@ __all__ = ["fresh_config", "written"]
 
 
 def fresh_config(base: Path, host: Path, name: str = "store.sqlite") -> Config:
-    """The config `host/starpulse.toml` declares, over a new migrated store in `base`."""
+    """The config `host/.starpulse/starpulse.toml` declares, over a new migrated store in `base`."""
     url = migrated(f"sqlite:///{base / name}")
-    return dataclasses.replace(load(host / "starpulse.toml", adapters=False), database_url=url)
+    return dataclasses.replace(load(settings_path(host), adapters=False), database_url=url)
 
 
 def written(base: Path, host: Path, policies: Iterable[Mapping[str, Any]], name: str = "store.sqlite") -> int:
@@ -32,13 +33,14 @@ def written(base: Path, host: Path, policies: Iterable[Mapping[str, Any]], name:
     Raises the server's refusal of the first policy it would not take.
     """
     config = fresh_config(base, host, name)
-    machine_files.import_definitions(config, host)
+    folder = settings_path(host).parent
+    machine_files.import_definitions(config, folder)
     engine = EventLog(str(config.database_url)).engine
     report = config.overlapping_rules == "report"
     count = 0
     for policy in policies:
         request = PolicyDocument.model_validate(dict(policy))
-        files = partial(documents, config, host)
+        files = partial(documents, config, folder)
         put_policy(request, request.name, files, MachineStore(engine), PolicyRegistry(engine), GITHUB_MACHINES, report)
         count += 1
     return count

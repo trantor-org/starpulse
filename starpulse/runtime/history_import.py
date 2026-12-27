@@ -1,6 +1,6 @@
 """`starpulse import-history FILE`: add a board's earlier lane changes to the store the config names, once each.
 
-    starpulse import-history lanes.jsonl --config starpulse.toml
+    starpulse import-history lanes.jsonl --config .starpulse/starpulse.toml
 
 `FILE` is JSON Lines (`starpulse.event_log.lane_import`): one `{event_id, task, lane, time}` change per line.
 The store is the one `serve` opens, so its board's machines place each change, and the store's lane history is repaired
@@ -16,9 +16,9 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from starpulse.runtime.config import ConfigError, discover, load
 from starpulse.event_log import lane_import
 from starpulse.runtime.assembly import declared, history_store
+from starpulse.runtime.config import ConfigError, discover, load
 
 __all__ = ["main"]
 
@@ -29,7 +29,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="starpulse import-history", description="add a board's earlier lane changes to the store, once each"
     )
     parser.add_argument("source", type=Path, help="the JSONL file: one `{event_id, task, lane, time}` object per line")
-    parser.add_argument("--config", type=Path, help="the TOML config the server runs with (default starpulse.toml)")
+    parser.add_argument(
+        "--config", type=Path, help="the TOML config the server runs with (default .starpulse/starpulse.toml)"
+    )
     args = parser.parse_args(argv)
     path = discover(args.config)
     try:

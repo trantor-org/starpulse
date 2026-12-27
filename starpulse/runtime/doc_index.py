@@ -1,6 +1,6 @@
 """`starpulse doc-index`: list where the board's doc files and its `documents` rows disagree, and remove the files no row owns.
 
-    starpulse doc-index --config starpulse.toml [--remove-unowned]
+    starpulse doc-index --config .starpulse/starpulse.toml [--remove-unowned]
 
 It prints one JSON line: `unindexed` (doc files with no row, so no owner), `missing` (rows with no file) and, with
 `--remove-unowned`, `removed` (the unindexed files it deleted). The exit code is 0 when the files and the rows agree, 1 when
@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from starpulse.board.adapters import native_doc_import
-from starpulse.board.adapters.native import DEFAULT_PATH
+from starpulse.board.adapters.native import board_folder
 from starpulse.board.adapters.native_doc_index import DocIndex
 from starpulse.runtime.assembly import declared, history_store
 from starpulse.runtime.config import ConfigError, discover, load
@@ -27,7 +27,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="starpulse doc-index", description="list the doc files with no row and the rows with no file"
     )
-    parser.add_argument("--config", type=Path, help="the TOML config the server runs with (default starpulse.toml)")
+    parser.add_argument(
+        "--config", type=Path, help="the TOML config the server runs with (default .starpulse/starpulse.toml)"
+    )
     parser.add_argument(
         "--remove-unowned", action="store_true", help="delete the doc files that have no row, so no owner"
     )
@@ -42,7 +44,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         _, machines, *_ = declared(config, base)
     except (OSError, ValueError) as exc:
         parser.error(f"the board does not assemble: {exc}")
-    root = base / str(config.board.get("path", DEFAULT_PATH))
+    root = board_folder(config.board, base)
     index = DocIndex(root, history_store(config, base, machines).engine)
     unindexed, missing = native_doc_import.check(root, index)
     removed = unindexed if args.remove_unowned else []

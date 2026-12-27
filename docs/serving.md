@@ -2,8 +2,8 @@
 
 ## Serve
 
-Open <http://localhost:8766>. The first serve creates `.starpulse/board/` in the working directory (beside the config file when `--config`
-names one): a `config.yml`
+Open <http://localhost:8766>. The first serve creates `.starpulse/board/` in the working directory (in the project folder of the file `--config`
+names): a `config.yml`
 holding the project name (that directory's name, the team its tasks are in), the lanes (To Do, In Progress, Done) and an empty `tasks/` directory, one Markdown file per task. The
 Kanban view starts with no tasks: **New task**, at the top right beside the task count, opens a form for its title, description, kind, size, priority, impact, urgency, labels,
 milestone, assignee, dependencies and acceptance criteria (at least one). **Create** stays off until it has a title, a kind, a size and a criterion, and adds it to the first column. While a board that can create tasks (the native one) has none, the Star Map says so under the breadcrumb, naming the `board_create` tool
@@ -642,8 +642,10 @@ copying the SQLite file, with no project-side migration.
 
 ## Config file
 
-`starpulse serve --config starpulse.toml` reads one TOML file; `starpulse.toml` in the working directory is read
-when it exists.
+`starpulse serve --config .starpulse/starpulse.toml` reads one TOML file; `.starpulse/starpulse.toml` in the working
+directory is read when it exists. A `starpulse.toml` left at the root is refused, never read. A relative path in the
+file is read from the file's own folder. In `.starpulse/`, the default Board and machine folders stay `.starpulse/board`
+and `.starpulse/machines`, and sessions and `[workspace]` commands run in the project folder.
 
 The default SQLite store must be on a local disk because WAL mode does not work on network filesystems such as NFS
 or SMB. When the project or config lives on network storage, set `database_url` to a SQLite file on a local disk instead.
@@ -670,9 +672,9 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 
 # The board's settings. With no [board] table the view draws its own Markdown board.
 [board]
-# path = ".starpulse/board"  # the board's directory, relative to this file; created empty when absent
+# path = "board"             # the board's directory, relative to this file; default the project's .starpulse/board
 # timezone = "UTC"           # the IANA zone the board's day starts at midnight in: a card kept "Until midnight" leaves then; a name that is no zone is refused at load
-# machine = "board.yaml"     # a machine file for the Board: its transitions and `writers` decide which moves are offered, and to whom; every other file in `.starpulse/machines/` is drawn as a flow. Every lane must be one of its states; a state that is not a lane must be `initial` or `final`, is drawn, and is never offered as a move (a creation or archive state), else `serve` refuses to start
+# machine = "../board.yaml"  # a machine file for the Board: its transitions and `writers` decide which moves are offered, and to whom; every other file in `.starpulse/machines/` is drawn as a flow. Every lane must be one of its states; a state that is not a lane must be `initial` or `final`, is drawn, and is never offered as a move (a creation or archive state), else `serve` refuses to start
 # transcripts = "~/.claude/projects"  # where Claude Code writes each session's transcript; the harness telemetry reads a session's last turn there, and a terminal halt (a synthetic error reply opening `Autocompact is thrashing`) ends the session with a `SESSION_ENDED` event; only the transcript's last 64 KiB is read
 # Default profiles: the model and effort a task of a kind and size draws on entering a lane (see Entry effects). Each kind is a table
 # of size to a `{ model, effort }` cell: the size, model and effort are checked at load and must be in their sets. A kind here or under

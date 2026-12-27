@@ -16,8 +16,8 @@ __all__ = ["post_line", "register"]
 def routed(session: str, config: Path | None = None) -> bool:
     """Whether the bridge's delivery has a route to `session`: a registration under its consumer name, or under the local
     session a claude.ai URL names; without one its events wait on the consumer and no turn starts."""
-    found = discover(config)
     try:
+        found = discover(config)
         settings = load(found, adapters=False)
         registry = inbox.registry_of(found, settings.bridge.sessions_dir if found else None)
         local = settings.session_harness().local_id(session)
@@ -30,8 +30,8 @@ def post_line(session: str, text: str, records: Path, config: Path | None = None
     """Post `text` to the inbox `session` registered for delivery, at the socket its process holds now by the harness's
     process records in `records`; False when no registration names that socket, the config is unreadable, or the socket
     refuses the line."""
-    found = discover(config)
     try:
+        found = discover(config)
         settings = bridge_settings(found)
     except OSError, ValueError:
         return False

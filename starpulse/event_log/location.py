@@ -4,7 +4,18 @@ import hashlib
 import os
 from pathlib import Path
 
-__all__ = ["DEFAULT_FILE", "WRITER_WAIT_S", "database_url", "sqlite_file", "writer_socket_path"]
+__all__ = [
+    "DEFAULT_FILE",
+    "PROJECT_DIRECTORY",
+    "WRITER_WAIT_S",
+    "database_url",
+    "project_folder",
+    "sqlite_file",
+    "writer_socket_path",
+]
+
+#: The folder of a project StarPulse keeps its own files in, its settings file among them.
+PROJECT_DIRECTORY = ".starpulse"
 
 #: The file a config without `database_url` keeps its history in, beside the config.
 DEFAULT_FILE = "starpulse-history.sqlite"
@@ -14,6 +25,12 @@ WRITER_WAIT_S = 30.0
 
 #: The longest path of a Unix socket every platform binds, with room to spare.
 _LONGEST_SOCKET_PATH = 100
+
+
+def project_folder(settings_folder: Path) -> Path:
+    """The project a settings folder belongs to: the one holding it when it is `.starpulse`, else the folder itself.
+    Sessions and steps run there, and the default Board and machine folders are under it."""
+    return settings_folder.parent if settings_folder.name == PROJECT_DIRECTORY else settings_folder
 
 
 def database_url(configured: str | None, directory: Path) -> str:

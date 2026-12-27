@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy.engine import make_url
 
 from starpulse.board.adapters.flow_aggregates import metrics_of as flow_aggregates_metrics_of
-from starpulse.board.adapters.native import DEFAULT_PATH
+from starpulse.board.adapters.native import board_folder
 from starpulse.bridge import down_incidents
 from starpulse.bridge.requests import metrics_of as bridge_metrics_of
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
@@ -62,7 +62,7 @@ def figures(
     """The text of the figures; `built` answers the board and feed once the Board context has published them, else None,
     and the board's figures are left out until then."""
     state = buckets.state(config)
-    board_dir = base / str(config.board.get("path", DEFAULT_PATH))
+    board_dir = board_folder(config.board, base)
     database = make_url(database_url(config.database_url, base)).database
     pulls = PullStore(log.engine)
     url = f"nats://127.0.0.1:{config.bridge.port}"

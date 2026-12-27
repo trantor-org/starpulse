@@ -26,6 +26,7 @@ import psutil
 
 from starpulse.event_log.location import database_url, sqlite_file
 from starpulse.event_log.watch import DirectoryWatch, open_directory_watch
+from starpulse.runtime.config_file import SETTINGS, discover
 lazy from starpulse.runtime.closure import ReloadError
 
 logger = logging.getLogger(__name__)
@@ -171,7 +172,7 @@ def main(argv: list[str]) -> int:
     try:
         state = _state_of(args.config)
     except (OSError, ValueError) as exc:
-        sys.stderr.write(f"starpulse reload: {args.config or 'starpulse.toml'}: {exc}\n")
+        sys.stderr.write(f"starpulse reload: {args.config or SETTINGS}: {exc}\n")
         return FAILED
     return _ask(state, "hold" if args.hold else "reload")
 
@@ -179,8 +180,7 @@ def main(argv: list[str]) -> int:
 def _state_of(config: Path | None) -> Path:
     # read alone: loading the whole config imports pydantic and SQLAlchemy, a second of a deploy's reload, and the
     # replacement children load and check it whole anyway
-    if config is None and Path("starpulse.toml").is_file():
-        config = Path("starpulse.toml").resolve()
+    config = discover(config)
     configured = tomllib.loads(config.read_text()).get("database_url") if config else None
     if configured is not None and not isinstance(configured, str):
         raise ValueError(f"database_url {configured!r} is not a string")

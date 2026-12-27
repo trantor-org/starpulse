@@ -354,7 +354,7 @@ def prune_done(log: EventLog, config: Config, base: Path) -> tuple[int, list[str
     that long ago that no task links and each milestone closed or archived that long ago that holds no task; the number
     of tasks and pull requests it pruned and the keys of the milestones."""
     pruned, milestones = retention.prune(
-        log.engine, declared(config, base)[0].roles.done, root=base / str(config.board.get("path", native.DEFAULT_PATH))
+        log.engine, declared(config, base)[0].roles.done, root=native.board_folder(config.board, base)
     )
     logger.info("Retention: pruned %d tasks and pull requests and %d milestones", pruned, len(milestones))
     return pruned, milestones
