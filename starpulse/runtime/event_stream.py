@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from starpulse.bridge.durable import events_stream
+from starpulse.bridge.following.durable import events_stream
 from starpulse.event_log.event_log import EventLog
 
 

@@ -7,7 +7,7 @@ compressed JSON, so a long tail stays under the server's message limit, and the 
 last put: a session that ends is not deleted, because one resumed under the same id (one in ten is) must find the ledger
 it ended with.
 
-An export is folded by the OTel intake's `session-ledger` consumer (`intake.otel`), one at a time and in the order
+An export is folded by the OTel intake's `session-ledger` consumer (`intake.telemetry.otel`), one at a time and in the order
 published; a session's end (`close`) takes the same lock. It reads the session's key, folds, and writes in this order:
 the Model steps' Stays in the event log (one transaction), then the key, then the series, and only then does the
 consumer ack. A crash before the ack has the export delivered again; it folds against the key as it was, so the ledger

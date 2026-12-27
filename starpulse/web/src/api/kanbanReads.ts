@@ -9,6 +9,7 @@ import type {
   OutlineRow,
   SessionV1,
   TaskChangeV1,
+  TaskKindListV1,
   TaskListedV1,
 } from ".";
 import type { GqlRow, Read } from "./pageStream";
@@ -49,6 +50,7 @@ export const KANBAN_READS = {
   rows: "/api/v1/machines/{name}/rows",
   sessions: "/api/v1/sessions",
   stream: "/api/v1/stream",
+  kinds: "/api/v1/taskKinds",
 } as const;
 
 /** How far back the finished and archived Tasks are read, in seconds: the Done column's and the header's day. */
@@ -304,12 +306,13 @@ export function kanbanReads(ask: Ask) {
 
   /**
    * The Board as the Kanban draws it; throws when a read it cannot draw without is refused. The cards draw from
-   * `read` alone; `later` adds the board's submachines and the phases' machines and rows, the status lines, the harness sessions and the milestones' counts, which fill in behind them.
+   * `read` alone; `later` adds the board's submachines and the phases' machines and rows, the status lines, the harness sessions, the milestones' counts and the task kinds,
+   * which fill in behind them.
    */
   async function first(
     since: string,
     settings: Promise<unknown> | null = null,
-  ): Promise<{ read: Read; later: Promise<Pick<Read, "milestones" | "sessions"> & { rows: GqlRow[] }> }> {
+  ): Promise<{ read: Read; later: Promise<Pick<Read, "milestones" | "sessions" | "kindPaths"> & { rows: GqlRow[] }> }> {
     // a task names its milestone by UUID alone, so the cards wait on the milestones' keys
     const keyed = milestoneList(ask);
     const board = await need<BoardReadV1>(ask, KANBAN_READS.board);
@@ -353,7 +356,13 @@ export function kanbanReads(ask: Ask) {
         cards.filter((t) => t.state === done).map((t) => t.id),
       ),
       listed<SessionV1>(ask, `${KANBAN_READS.sessions}?pageSize=${PAGE_SIZE}`, "sessions"),
-    ]).then(([outline, lines, sessions]) => ({ milestones: outline ?? [], rows: lines, sessions: sessions.items }));
+      ask<TaskKindListV1>(KANBAN_READS.kinds),
+    ]).then(([outline, lines, sessions, kinds]) => ({
+      milestones: outline ?? [],
+      rows: lines,
+      sessions: sessions.items,
+      kindPaths: Object.fromEntries((kinds?.items ?? []).map((kind) => [kind.key, kind.path])),
+    }));
     later.catch(() => {}); // unheard when the connection ends before it is awaited
     return {
       read: {

@@ -1,20 +1,20 @@
-"""The consumer that puts each session's report in the event log (`intake.session`), as the `contexts` worker runs it."""
+"""The consumer that puts each session's report in the event log (`intake.telemetry.session`), as the `contexts` worker runs it."""
 
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from starpulse.bridge.intake import Intake
+from starpulse.bridge.following.intake import Intake
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.event_log import claude_sessions, session_tasks
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness.adapters.inbound.telemetry import telemetry_log
 from starpulse.history.adapters.outbound.session_ledger import SessionLedger
-from starpulse.intake.consume import dead_letters
-from starpulse.intake.core import consume
-from starpulse.intake.metrics import Metrics
-from starpulse.intake.session import SessionAdapter
+from starpulse.intake.receiving.consume import dead_letters
+from starpulse.intake.receiving.core import consume
+from starpulse.intake.receiving.metrics import Metrics
+from starpulse.intake.telemetry.session import SessionAdapter
 
 
 def start(config: Any, log: EventLog, stop: StopEvent, ledger: Callable[[], SessionLedger]) -> None:

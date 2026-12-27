@@ -100,6 +100,7 @@ class TaskListedV1(_Api):
     milestoneId: UUID | None = Field(..., json_schema_extra=_SET)
     tier: str
     type: str
+    kind: str | None
     size: int | None
     followsId: UUID | None = Field(..., json_schema_extra=_SET)
     followsKey: str | None = Field(
@@ -385,7 +386,9 @@ class TaskChangeV1(_Api):
     position: int
     id: UUID = Field(..., description="The Task's UUID.")
     event: TaskEventV1 | None
-    card: TaskListedV1 | None = Field(..., description="Null when `event` is set, or when the Task left the list.")
+    card: TaskListedV1 | None = Field(
+        ..., description="Null when `event` is set, or when the list does not keep the Task."
+    )
 
 
 class RowFieldsV1(_Api):

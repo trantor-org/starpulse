@@ -180,12 +180,12 @@ A subject is `starpulse.<board>.<entity>.<id>.<event>`, `<board>` being `[bridge
 `<event>` is the machine event lowercased without a leading `PR_` (`PR_MERGED` and `MERGED` are both `merged`;
 `CHECKS_FAILED` is `checks_failed`), except on the two checks rows above. A pull request number is the event's `data.pr`, else the `/pull/<n>` in the `ci`
 machine's event id. A machine event of a run alone is published only for the run-keyed machines
-(`bridge/subjects.py` lists them), and every other stream is not published. A character of a token that
+(`bridge/subjects/naming.py` lists them), and every other stream is not published. A character of a token that
 NATS reads as structure (`.`, `*`, `>`, a space) becomes `_`. The body is JSON built through the `bridge-messages`
 contract (`BridgeMessage`): `event_id`, `stream`, `at` and the entry's `fields` as its stream's record (`LaneEvent`,
 `MachineEvent`, `PipelineEvent`). An entry the model refuses is logged at error and not published; it stays in the log.
 
-The same thread keeps one durable consumer per session on the stream (`starpulse/bridge/consumers.py`), named for the
+The same thread keeps one durable consumer per session on the stream (`starpulse/bridge/following/consumers.py`), named for the
 session (`--session`, else `STARPULSE_SESSION`, as a token) and starting from the newest message of each subject. Its filter
 subjects are the session's subscription, and the origins of each subject ride in the consumer's metadata, so StarPulse
 keeps no table of them. Three things add subjects:

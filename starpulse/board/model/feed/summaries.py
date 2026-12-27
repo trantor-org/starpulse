@@ -9,6 +9,7 @@ from pydantic_core import from_json, to_json
 
 from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.feed.views import ViewMethods, _project, assigned
+from starpulse.event_log.readmodel.changes import Change, outdated
 from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Selection, Shape
 
 if TYPE_CHECKING:  # annotation only
@@ -32,7 +33,7 @@ def _fields(names: str, **nested: Shape) -> Shape:
 
 #: A Task's `BASIC` view under `/api/v1` (`contracts.api.dto.v1_tasks.TaskSummaryV1`).
 V1_FIELDS = _fields(
-    "id=uuid key title state previousLane assignee milestoneId tier type size followsId followsKey timeBudget source "
+    "id=uuid key title state previousLane assignee milestoneId tier type kind size followsId followsKey timeBudget source "
     "model effort labels dependencies createdOn=created enteredOn=entered updatedOn=updatedAt workable awaiting blockedReason frozen "
     "startCriteria pauseReason rel=relV1 stateTime completedOn=completeTime archivedOn=archiveTime etag",
     dependencies=_fields("kind taskId taskKey taskTitle taskState criterion question source done"),
@@ -108,6 +109,20 @@ class SummaryMethods(ViewMethods):
             # the card less its `}`, then the held fields' object less its `{`
             cards.append(row.card[:-1] + b"," + fields)
         return cards
+
+    def announced(self, changes: list[Change]) -> list[Change]:
+        """`changes` with each Task one that lacks it carrying `listed`: the Task's card as a list shows it and what a
+        filter reads beyond the card, so no stream reads the store to send it."""
+        lacking = {data["id"] for kind, data in changes if outdated(kind, data)}
+        if not lacking:
+            return changes
+        cards, _ = self.summary_rows(Selection(ids=lacking), len(lacking), shape=V1_LISTED)
+        facts = self._read_model.filter_facts(lacking)
+        listed = {card["key"]: facts[card["key"]] | {"card": card} for card in map(from_json, cards)}
+        return [
+            (kind, data | {"listed": listed.get(data["id"])} if outdated(kind, data) else data)
+            for kind, data in changes
+        ]
 
     def map_tasks(self, selection: Selection, shape: Shape) -> bytes:
         """Every Task `selection` keeps, in the list's order, as the contents of a JSON array without its brackets: each

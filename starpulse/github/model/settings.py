@@ -28,8 +28,8 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from typing import Any, cast
 
-from starpulse.intake.catalog import CATALOG
-from starpulse.intake.routes import DEFAULT_PORT
+from starpulse.intake.declaration.catalog import CATALOG
+from starpulse.intake.receiving.routes import DEFAULT_PORT
 
 __all__ = ["GitHub", "HeadCheck", "SummaryCheck", "parse_github"]
 

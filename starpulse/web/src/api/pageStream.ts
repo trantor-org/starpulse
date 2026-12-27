@@ -142,6 +142,7 @@ export interface Read {
   milestones?: OutlineRow[] | null;
   /** Every harness's sessions, which the Kanban's cards say what their holders do from: null until they are read; a Star Map read has none. */
   sessions?: SessionV1[] | null;
+  kindPaths?: Held["kindPaths"];
 }
 
 /** The page's label for each checks verdict. */
@@ -257,6 +258,8 @@ export interface Held {
   machines: GraphMachine[];
   layout: BoardLevel[];
   review: ReviewLevel | null;
+  /** The phases each kind's Tasks take, in order, by kind; absent until a Kanban read holds them. */
+  kindPaths?: Record<string, string[]>;
   /** Each traced task's lane path as its trace read brought it: every lane it entered, oldest first. */
   lanePaths: Record<string, NonNullable<RawTask["trail"]>>;
   /** Each machine's runs of no Task, counted by the server; absent until a search asks. */
@@ -391,6 +394,7 @@ function rephase(held: Held) {
     return rows.get(task);
   };
   const links = (inner.submachines ?? []).filter((l) => l.machine !== inner.name);
+  const phases = new Set((inner.states ?? []).map((s) => s.id));
   for (const [id, card] of held.cards) {
     const working = card.state === held.roles.working,
       row = working ? rowOf(inner.name, id) : undefined,
@@ -403,8 +407,10 @@ function rephase(held: Held) {
       return at ? [{ link, at, active: at.active ?? 0 }] : [];
     });
     const found = linked.sort((a, b) => b.active - a.active)[0];
-    const phase = found?.link.state ?? row?.state ?? null,
-      own = row?.state === phase ? since : 0,
+    // a working Task with no phase row is in the first phase of its kind's path, since it entered the lane
+    const first = working && !row && !found ? held.kindPaths?.[card.kind ?? ""]?.find((p) => phases.has(p)) : undefined;
+    const phase = found?.link.state ?? row?.state ?? first ?? null,
+      own = first ? (card.entered ?? 0) : row?.state === phase ? since : 0,
       phaseActive = phase ? Math.max(found?.active ?? 0, own) : null,
       // the first phase of a stay starts with it, before the phase machine records a move
       phaseEntered = phase ? own || (row ? phaseActive : (card.entered ?? phaseActive)) : null,
@@ -806,6 +812,7 @@ export function openStream(
         holdRows(next, rest.rows);
         next.milestones = rest.milestones;
         next.sessions = rest.sessions;
+        next.kindPaths = rest.kindPaths;
         next.machines = keep(next.machines, machines.machines(), (m) => m.name);
       } catch {
         return end();

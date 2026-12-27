@@ -32,7 +32,7 @@ from starpulse.github.adapters.outbound.pull_threads import Threads
 from starpulse.github.model import delivery as github
 from starpulse.github.model.events import HANDLED as EVENTS_HANDLED
 from starpulse.github.ports.events import Entry, Ingest, Links
-from starpulse.intake.port import Event, PermanentError, RetryPolicy
+from starpulse.intake.receiving.port import Event, PermanentError, RetryPolicy
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 __all__ = ["GitHubAdapter", "consumer_types", "external_types"]

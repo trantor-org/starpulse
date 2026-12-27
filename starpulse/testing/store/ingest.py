@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from starpulse.bridge import ingest
+from starpulse.bridge.following import ingest
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine import describe, load_machine

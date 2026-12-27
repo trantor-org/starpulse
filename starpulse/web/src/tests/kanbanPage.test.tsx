@@ -470,6 +470,18 @@ describe("the Kanban page", () => {
     await until(() => expect(drawn()?.querySelector(".who.sess")?.textContent).toBe("session unknown"));
   });
 
+  it("draws a working Task that made no phase move in the first phase of its kind's path", async () => {
+    const fresh = { ...summary("in_progress", "pending", AT - 60, "PROJ-2"), kind: "execute" };
+    const path = { key: "execute", label: "execute", retired: false, path: ["start", "build", "deliver"] };
+    const { health } = server({ ...phased([fresh]), "/api/v1/taskKinds": { items: [path], version: 1 } });
+    start();
+    health.send(HEALTH);
+
+    await until(() =>
+      expect(card("in_progress", "PROJ-2")?.querySelector(".ph .chain")?.textContent).toBe("build· tdd"),
+    );
+  });
+
   it("reads a Task's phase rows as it enters the working lane, and takes nothing the change says for another context", async () => {
     const { tasks, health } = server(phased([summary("ready", "pending", 200)]));
     start();

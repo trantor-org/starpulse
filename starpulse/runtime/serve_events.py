@@ -25,7 +25,7 @@ import nats
 from nats.errors import Error as NatsError
 from nats.js.api import ConsumerConfig, DeliverPolicy
 
-from starpulse.bridge.incident_publish import MSG_ID
+from starpulse.bridge.publishing.incident_publish import MSG_ID
 from starpulse.runtime.config_file import bridge_settings, discover
 from starpulse.runtime.hold import RESTARTED_ENV
 

@@ -14,6 +14,7 @@ from starlette.responses import Response, StreamingResponse
 
 from starpulse.contracts.api.dto.errors import Gone, Refusal
 from starpulse.contracts.api.dto.errors import Unavailable as Busy
+from starpulse.event_log.readmodel.changes import Outdated, outdated
 from starpulse.event_log.stream import Unavailable
 from starpulse.views.adapters.inbound.api.answering import PLACE, answer, on_worker, refusal_body
 from starpulse.views.adapters.inbound.api.table import Endpoint, Stream
@@ -168,7 +169,7 @@ class Streams:
         """The task changes after stream `position`, each it answers a `next` event of `render`'s JSON, told the change's own
         stream position; a 410 `Refusal` whose code is `REREAD` when the stream no longer holds the changes after
         `position`."""
-        return self._changes(request, position, "the task list", _numbered(position, render))
+        return self._changes(request, position, "the task list", _numbered(position, render), tasks=True)
 
     def combined(
         self,
@@ -197,7 +198,7 @@ class Streams:
                 yield from numbered(name, data)
 
         def open_stream() -> Stream:
-            missed, changes = self._since(position, "the task list")
+            missed, changes = self._since(position, "the task list", tasks=True)
 
             def replayed() -> Iterator[tuple[str, dict]]:
                 yield from missed
@@ -261,16 +262,28 @@ class Streams:
         return self._admitted(request, open_stream)
 
     def _changes(
-        self, request: Request, position: int, what: str, frames: Callable[[str, dict], Iterator[bytes]]
+        self,
+        request: Request,
+        position: int,
+        what: str,
+        frames: Callable[[str, dict], Iterator[bytes]],
+        *,
+        tasks: bool = False,
     ) -> Response:
         def open_stream() -> Stream:
-            missed, changes = self._since(position, what)
+            missed, changes = self._since(position, what, tasks=tasks)
             return Stream(self._deltas(missed, changes, frames), lambda: self._snapshots.unsubscribe(changes))
 
         return self._admitted(request, open_stream)
 
-    def _since(self, position: int, what: str) -> tuple[list, queue.Queue]:
-        if (attached := self._snapshots.watch_from(position)) is None:
+    def _since(self, position: int, what: str, *, tasks: bool = False) -> tuple[list, queue.Queue]:
+        """The changes after `position` and the queue of those after; a 410 `Refusal` when they are no longer held or,
+        for a stream of `tasks`, one of them was stored by an older writer."""
+        attached = self._snapshots.watch_from(position)
+        if attached is not None and tasks and any(outdated(*change) for change in attached[0]):
+            self._snapshots.unsubscribe(attached[1])
+            attached = None
+        if attached is None:
             message = f"stream position {position} is no longer held: read {what} again"
             raise Refusal(410, Gone(error=message, code="REREAD"))
         return attached
@@ -322,6 +335,8 @@ class Streams:
                 for frame in itertools.chain(frames(*change), health(change) if health else ()):
                     yield frame
                     due = time.monotonic() + _PING_S
+            except Outdated:  # the page reconnects at its position, which is told to read again
+                return
             finally:
                 changes.task_done()  # `Snapshots.announce` waits for the marks of what it queued
 

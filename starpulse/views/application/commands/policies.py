@@ -52,7 +52,7 @@ from starpulse.contracts.values.store_values import PolicyEnd
 from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, StateRef
 from starpulse.event_log.store.state_rows import rows_of
-from starpulse.intake.catalog import CATALOG
+from starpulse.intake.declaration.catalog import CATALOG
 from starpulse.pulls.model.hooks import BOARD, changes_raised
 from starpulse.views.application.commands.guard import PATCH_LOCK, checked
 from starpulse.views.application.commands.machines import known_machines, refuse_overlaps

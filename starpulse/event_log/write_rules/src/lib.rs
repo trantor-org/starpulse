@@ -577,13 +577,31 @@ fn phase_of(
             // a phase entered again is newer than its step machine's row from the earlier stay
             active: stands.map_or(active.clone(), |(_, when)| when.clone().max(active)),
         }),
-        None => row.map(|(state, active)| Card {
-            phase: state,
+        None => match row {
+            Some(found) => Some(found),
+            None => first_of_path(store, inner, uuid)?.zip(Some(entered.to_owned())),
+        }
+        .map(|(phase, active)| Card {
+            phase,
             substate: None,
             skill: None,
             active,
         }),
     })
+}
+
+/// The first phase of the task's kind's path that `machine` holds; None where it holds none of it.
+fn first_of_path(store: &dyn Store, machine: &str, uuid: &str) -> rusqlite::Result<Option<String>> {
+    store
+        .query_row(
+            "SELECT p.phase FROM tasks t JOIN task_kinds k ON k.\"key\" = t.kind \
+             JOIN task_kind_paths p ON p.kind_id = k.id \
+             JOIN machines m ON m.name = ?1 JOIN machine_states s ON s.machine_id = m.id AND s.\"key\" = p.phase \
+             WHERE t.id = ?2 ORDER BY p.position LIMIT 1",
+            bound![machine, uuid],
+            |row| row.get(0),
+        )
+        .optional()
 }
 
 /// Set the card of task `key` from the machine rows it holds; null off the working lane.

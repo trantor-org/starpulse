@@ -19,7 +19,7 @@ from functools import cache, partial
 from typing import Any
 
 from starpulse.board.adapters.native import NativeBoard
-from starpulse.bridge.intake import Intake
+from starpulse.bridge.following.intake import Intake
 from starpulse.event_log import series
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.stream import Unavailable
@@ -37,8 +37,9 @@ from starpulse.github.adapters.outbound.pull_store import last_standing
 from starpulse.github.adapters.outbound.rest import Client, Reply, connect, connect_client
 from starpulse.github.ports.events import Ingest, Links
 from starpulse.harness.adapters.inbound import claude_code
-from starpulse.intake import core, otel
-from starpulse.intake.port import Adapter, Halted
+from starpulse.intake.receiving import core
+from starpulse.intake.receiving.port import Adapter, Halted
+from starpulse.intake.telemetry import otel
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.ingest import tokens as ingest_tokens

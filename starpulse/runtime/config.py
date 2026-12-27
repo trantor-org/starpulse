@@ -32,7 +32,7 @@ from pydantic import ValidationError
 from starpulse.actor.model.limits import SessionLimits
 from starpulse.board.model.adapter_types import module_name
 from starpulse.board.model.commit_keys import CommitKeys
-from starpulse.bridge.subscriptions import parse_rules
+from starpulse.bridge.subjects.subscriptions import parse_rules
 from starpulse.cli.project import Project, ProjectError, parse_project
 from starpulse.contracts.tasks.classification import ALLOWED
 from starpulse.event_log.location import DEFAULT_FILE, database_url, project_folder
@@ -40,8 +40,8 @@ from starpulse.github.model.settings import GitHub, parse_github
 from starpulse.harness.model.analytics import Analytics, AnalyticsError, parse_analytics
 from starpulse.harness.model.claude_code_config import OTLP_PORT, ClaudeCode
 from starpulse.harness.model.harnesses import Harnesses, load_harnesses
-from starpulse.intake.catalog import parse_claude_code
-from starpulse.intake.rows import enabled as enabled_adapters
+from starpulse.intake.declaration.catalog import parse_claude_code
+from starpulse.intake.declaration.rows import enabled as enabled_adapters
 from starpulse.pulls.model.pins import Repo
 from starpulse.runs.model.config import Producer, RunsInstance
 from starpulse.runtime.config_file import discover

@@ -25,7 +25,7 @@ from starpulse.contracts.api.declared import (
 )
 from starpulse.contracts.api.dto.errors import ApiError
 from starpulse.contracts.api.dto.v1 import ErrorResponse
-from starpulse.intake import routes as intake_routes
+from starpulse.intake.receiving import routes as intake_routes
 from starpulse.views.adapters.inbound.api.openapi import SECURITY_SCHEMES, intake_paths
 from starpulse.views.adapters.inbound.api.table import Endpoint
 from starpulse.views.adapters.inbound.compression import Encoded

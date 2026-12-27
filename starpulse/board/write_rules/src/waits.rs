@@ -1,5 +1,5 @@
 //! What a park or a dependency edit reads of the rest of the store (`views/application/commands/lifecycle.py`,
-//! `bridge/last_event.py`), judged again in the write's own transaction, where nothing else can change under it.
+//! `bridge/subjects/last_event.py`), judged again in the write's own transaction, where nothing else can change under it.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;

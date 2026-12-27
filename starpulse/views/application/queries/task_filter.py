@@ -6,17 +6,22 @@ too; `labels` and `q` (text in a key, title or label) take `:`; `pull` takes `=`
 archived; `id =` reaches every Task named, archived ones too, and `archived`, `completedOn` and `archivedOn` choose what
 is in reach, so each of the four joins by `OR` only with itself."""
 
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime
+from operator import ge, gt, le, lt
+from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.v1 import InvalidFilter
 from starpulse.contracts.pulls.pull_urls import cited_pull
 from starpulse.contracts.requests.filters import Term, parse_filter
 from starpulse.event_log.readmodel.hot_sql import Selection
+from starpulse.event_log.tables import stored
 
 _EQUALS = ("=", "!=")
 _COMPARES = ("<", "<=", ">", ">=")
+_COMPARED = dict(zip(_COMPARES, (lt, le, gt, ge), strict=True))
 #: The operators each field takes.
 _TAKES = {
     "id": (*_EQUALS, ":"),
@@ -126,3 +131,61 @@ def _reaching(selection: Selection) -> Selection:
         elif field == "completedOn":
             selection = replace(selection, completed=max(low or 0.0, selection.completed or 0.0))
     return selection
+
+
+def keeps(selection: Selection, listed: Mapping[str, Any], done: str) -> bool:
+    """Whether the list `selection` names holds the announced Task `listed`: the conditions `hot_sql` puts on its row,
+    for a `selection` of `filtered`; `done` is the key of the Board's done lane."""
+    return _in_scope(selection, listed, done) and all(
+        any(_meets(term, listed) for term in group) for group in selection.terms
+    )
+
+
+def _in_scope(selection: Selection, listed: Mapping[str, Any], done: str) -> bool:
+    archived, completed = listed["archived"], listed["completed"]
+    if selection.archived is not None and (archived is not None) != selection.archived:
+        return False
+    if selection.shelved is None and selection.completed is None:
+        return archived is None or selection.archived is not None or selection.reaches_archived
+    if selection.shelved is not None and not (archived and archived >= stored(selection.shelved)):
+        return False
+    if selection.completed is None:
+        return True
+    since = stored(selection.completed)
+    finished = bool(archived) or listed["card"]["state"] == done
+    return finished and listed["updated"] >= since and completed is not None and completed >= since
+
+
+def _meets(term: Term, listed: Mapping[str, Any]) -> bool:
+    field, op, value = term
+    card = listed["card"]
+    if field == "archived":
+        return (listed["archived"] is not None) == value
+    if field == "ended":
+        return listed["ended"] == value
+    if field in _TIMES:
+        at = listed["completed" if field == "completedOn" else "archived"]
+        return at is not None and _COMPARED[op](at, stored(value))
+    if field == "q":
+        texts = (card["key"], card["title"], *card["labels"])
+        # as SQLite's `lower`, which folds ASCII alone, for a needle of ASCII
+        return any(value in (text.encode().lower().decode() if value.isascii() else text.lower()) for text in texts)
+    if field == "pull":
+        return value.lower() in listed["pulls"]
+    return set(value).isdisjoint(_values(field, listed)) == (op == "!=")
+
+
+def _values(field: str, listed: Mapping[str, Any]) -> tuple[str, ...]:
+    """The values of the Task that an `=` term on `field` may name."""
+    card = listed["card"]
+    if field == "id":
+        return card["key"], card["id"]
+    if field == "milestoneId":
+        return card["milestoneId"], listed["milestone"]
+    if field == "labels":
+        return tuple(card["labels"])
+    if field == "assignee":
+        if not (holder := listed["holder"]):
+            return ()
+        return (holder, *(held for session, ids in listed["links"] for held in (session, *(ids or ()))))
+    return (card[field],)

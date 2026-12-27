@@ -252,6 +252,12 @@ class ReadModel:
             params = {**bound, "since": stored(since), **hot_sql.done_params(done)}
             return from_json(db.exec_driver_sql(sql, params).scalar_one())
 
+    def filter_facts(self, keys: Collection[str]) -> dict[str, dict]:
+        """`hot_sql.FILTER_FACTS` of each Task `keys` names, by key."""
+        with self._reading() as db:
+            bound = {"ids": json.dumps(list(keys))}
+            return from_json(db.exec_driver_sql(hot_sql.FILTER_FACTS, bound).scalar_one())
+
     def page(
         self,
         done: str,

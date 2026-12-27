@@ -12,10 +12,10 @@ from typing import Any, Protocol
 
 from sqlalchemy import Engine, Table
 
-from starpulse.intake import routes
 from starpulse.intake.declaration import Kept
-from starpulse.intake.port import Delivery, Event, PermanentError, Refusal, RetryPolicy
-from starpulse.intake.stored import FIELDS
+from starpulse.intake.declaration.stored import FIELDS
+from starpulse.intake.receiving import routes
+from starpulse.intake.receiving.port import Delivery, Event, PermanentError, Refusal, RetryPolicy
 from starpulse.runs.model import run_events
 
 __all__ = ["DEPLOY", "DEPLOY_DATA", "DEPLOY_TYPES", "JOB", "JOB_DATA", "JOB_TYPES", "ProducerIntake"]

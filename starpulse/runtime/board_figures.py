@@ -10,8 +10,8 @@ from sqlalchemy.engine import make_url
 
 from starpulse.board.adapters.flow_aggregates import metrics_of as flow_aggregates_metrics_of
 from starpulse.board.adapters.native import board_folder
-from starpulse.bridge import down_incidents
-from starpulse.bridge.requests import metrics_of as bridge_metrics_of
+from starpulse.bridge.following import down_incidents
+from starpulse.bridge.following.requests import metrics_of as bridge_metrics_of
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_of

@@ -186,6 +186,7 @@ class HeldSnapshot:
             if not self._unsaved:
                 return
             try:
+                self._unsaved = self._feed.announced(self._unsaved)
                 self._store.save(self._unsaved)
             except Exception:
                 logger.exception("StarPulse: the held snapshot could not be stored; it is stored with the next fold")

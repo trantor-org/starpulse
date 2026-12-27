@@ -25,8 +25,8 @@ from pydantic import (
 
 from starpulse.actor.model.limits import SessionLimits
 from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
-from starpulse.bridge.subjects import token
-from starpulse.bridge.subscriptions import parse_rules
+from starpulse.bridge.subjects.naming import token
+from starpulse.bridge.subjects.subscriptions import parse_rules
 from starpulse.contracts.events.adapter_records import RefKind
 from starpulse.event_log.location import sqlite_file
 from starpulse.runtime.nats_server import DEFAULT_BOARD, DEFAULT_RESUME

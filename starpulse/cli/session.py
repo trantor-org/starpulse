@@ -38,7 +38,7 @@ from typing import Any
 from urllib.parse import quote
 
 from starpulse.cli import agent_wire
-lazy from starpulse.bridge import inbox
+lazy from starpulse.bridge.following import inbox
 lazy from starpulse.cli import agent_cli
 lazy from starpulse.cli.agent_tasks import record_call
 

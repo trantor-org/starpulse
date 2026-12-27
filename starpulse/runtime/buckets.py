@@ -3,7 +3,7 @@
 from functools import cache
 from typing import Any
 
-from starpulse.bridge.bucket import JetStreamBucket
+from starpulse.bridge.publishing.bucket import JetStreamBucket
 from starpulse.event_log.bucket import (
     GITHUB,
     GITHUB_READS,

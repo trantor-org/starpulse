@@ -12,9 +12,9 @@ from starpulse.actor.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskA
 from starpulse.board.adapters.holder_idle import dispatcher, follow_holder_idle, started
 from starpulse.board.adapters.task_links import TaskLinks, cite_by_ref
 from starpulse.board.adapters.until_events import follow_until_events
-from starpulse.bridge.account_room import account_room
-from starpulse.bridge.last_event import last_event_is, last_event_sha
-from starpulse.bridge.subjects import headers_for, payload, subject_for
+from starpulse.bridge.subjects.account_room import account_room
+from starpulse.bridge.subjects.last_event import last_event_is, last_event_sha
+from starpulse.bridge.subjects.naming import headers_for, payload, subject_for
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.event_log import events as machine_events
@@ -196,7 +196,7 @@ def _holder_running(
 
 def _incident_publisher(config: Config) -> Callable[[str, bytes], None]:
     def publish(subject: str, body: bytes) -> None:
-        from starpulse.bridge.incident_publish import publish_incident  # noqa: PLC0415 - the NATS client loads only for an incident
+        from starpulse.bridge.publishing.incident_publish import publish_incident  # noqa: PLC0415 - the NATS client loads only for an incident
 
         publish_incident(config.bridge.port, config.bridge.board, subject, body)
 
@@ -208,7 +208,7 @@ def _answer_publisher(config: Config, feed: BoardFeed) -> Callable[[str, dict[st
     event, after the asker stopped waiting. The bridge's own publish of it is then dropped as a duplicate."""
 
     def publish(event_id: str, fields: dict[str, Any]) -> None:
-        from starpulse.bridge.incident_publish import publish_direct  # noqa: PLC0415 - the NATS client loads only for an answer
+        from starpulse.bridge.publishing.incident_publish import publish_direct  # noqa: PLC0415 - the NATS client loads only for an answer
         from starpulse.event_log.event_log import Entry  # noqa: PLC0415 - the event log opens the database stack
 
         board = config.bridge.board

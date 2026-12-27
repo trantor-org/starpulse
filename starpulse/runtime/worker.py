@@ -192,7 +192,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
         gc.freeze()
         return None
     if args.context == "scheduler":
-        from starpulse.bridge.account_room import account_room
+        from starpulse.bridge.subjects.account_room import account_room
         from starpulse.runtime import buckets
         from starpulse.scheduler.bin import scheduler_worker
 

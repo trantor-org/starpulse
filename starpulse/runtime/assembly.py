@@ -38,8 +38,8 @@ if TYPE_CHECKING:
 lazy from starpulse.board.adapters import native, policy_store, project_machines
 lazy from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES
 lazy from starpulse.board.application.queries.machine_tasks import MachineDeltas
-lazy from starpulse.bridge.intake import STREAM, Intake
-lazy from starpulse.bridge.metrics import ConsumerLag
+lazy from starpulse.bridge.following.intake import STREAM, Intake
+lazy from starpulse.bridge.publishing.metrics import ConsumerLag
 lazy from starpulse.event_log.machine_store import MachineStore
 lazy from starpulse.event_log.readmodel import retention
 lazy from starpulse.event_log.readmodel.machine_place import MachinePlacer
@@ -47,7 +47,7 @@ lazy from starpulse.event_log.store.machine_registry import BOARD_ACTIVATIONS, T
 lazy from starpulse.github.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 lazy from starpulse.github.adapters.outbound.pull_store import check_standings
 lazy from starpulse.history.adapters.outbound.history import HistoryStore
-lazy from starpulse.intake.consume import dead_letter_metrics
+lazy from starpulse.intake.receiving.consume import dead_letter_metrics
 lazy from starpulse.sessions import identity
 
 __all__ = ["declared", "documents", "follow_board", "history_store"]

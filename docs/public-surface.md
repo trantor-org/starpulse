@@ -294,7 +294,7 @@ A task's pull request link is keyed by the task's UUID (`task_links`, events `li
 `ref`. The task actor writes it only for the session that holds the task, and answers `link-written` or `link-refused` on
 `starpulse.<board>.task.<uuid>.<event>`, naming the request. A refusal carries its `reason`: `not-holder`, `unrecognised-url`,
 `unknown-adapter`, `delivered-elsewhere`, `pull-missing`, `pull-merged`, `pull-unreadable`, `unknown-task`, `links-moved`, `no-such-link` or `invalid-request`. A pull request GitHub does not know is refused `pull-missing`, and a merged one asked for as `delivers` is refused `pull-merged`: a merged one is linked only as `cites` (the pull store answers; GitHub is read for a pull request the store lacks, and a failed read is `pull-unreadable`). A link already stored for a pull request that may still be linked is answered
-`link-written` and writes nothing. A `delivers` ask for a pull request another task delivers is refused `delivered-elsewhere`, unless the pull request's head branch names the asking task and no running session holds the other one: its link is then removed and the asking task's written. `starpulse.bridge.link_ask.ask` publishes an ask and waits for its answer. The holder removes a link the same way with a `link-unrequested` CloudEvent of the same data (`link_ask.unlink`), answered `link-removed`, or `link-refused` with `no-such-link` for a link the task lacks.
+`link-written` and writes nothing. A `delivers` ask for a pull request another task delivers is refused `delivered-elsewhere`, unless the pull request's head branch names the asking task and no running session holds the other one: its link is then removed and the asking task's written. `starpulse.bridge.publishing.link_ask.ask` publishes an ask and waits for its answer. The holder removes a link the same way with a `link-unrequested` CloudEvent of the same data (`link_ask.unlink`), answered `link-removed`, or `link-refused` with `no-such-link` for a link the task lacks.
 
 A hand-started session takes its task the same way: the project's start command publishes a `start-requested` CloudEvent
 whose data names the `task` and the `session` (its harness id), which the ingest appends to `task:intents`. The task
@@ -302,7 +302,7 @@ actor adopts the session as the task's holder once the harness confirms it live,
 longer confirms, and answers `start-adopted` on `starpulse.<board>.task.<uuid>.<event>`, naming the request. It answers
 `start-refused` with an `error` when a live session holds the task, the task is frozen or unknown, the harness does not
 confirm the session, or the board refuses the write that makes the session the holder; `start-adopted` means the task
-already names it. A resent intent is adopted once the holder's session ended. `starpulse.bridge.link_ask.start`
+already names it. A resent intent is adopted once the holder's session ended. `starpulse.bridge.publishing.link_ask.start`
 publishes an intent and waits for its answer.
 
 Whether a task's session ends is the task actor's decision. The program that finds a session that looks ready to end
@@ -318,7 +318,7 @@ The task actor answers on `starpulse.<board>.task.<uuid>.<event>`, naming the `r
 is unknown or is frozen, one that is mid-turn, and one the operator wrote to under 30 minutes ago; the last answer also
 carries `until`, the epoch seconds at which that window ends. The actor arms no timer for it: the sender signals again.
 A signal appended while the actor was down gets no answer, and no answer means keep.
-`starpulse.bridge.link_ask.session_end` publishes a signal and waits for its answer.
+`starpulse.bridge.publishing.link_ask.session_end` publishes a signal and waits for its answer.
 
 ## Versioning
 
