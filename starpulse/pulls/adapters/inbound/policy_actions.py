@@ -173,7 +173,7 @@ class PolicyActions:
         self._policies = PolicyRegistry(log.engine)
         self._runs = ActionRuns(log.engine)
         project = (cwd or Path.cwd()).resolve()
-        self._workspaces = Workspaces(WorkspaceRecords(log.engine), workspace, project, self._ran)
+        self._workspaces = Workspaces(WorkspaceRecords(log.engine), workspace, project)
         self._revision = kept(log)
         self._on_lock = threading.Lock()
         self._on: tuple[tuple[Any, ...], _Running] | None = None

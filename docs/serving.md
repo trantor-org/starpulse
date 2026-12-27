@@ -960,7 +960,7 @@ names stop matching.
 
 #### [workspace]
 
-- `kind` (`"harness"` or `"commands"` or `"none"`, default `"none"`): The folder a task's sessions work in, made and removed by a policy's `make_workspace` and `remove_workspace`. `commands`: the owner's `make` and `remove` argvs. `harness`: the harness's own feature makes and removes it; the record names the project's folder. `none`: no record, and no git or checkout is needed.
+- `kind` (`"harness"` or `"commands"` or `"none"`, default `"none"`): The folder a task's sessions work in, made and removed by a policy's `make_workspace` and `remove_workspace`. `commands`: the owner's `make` and `remove` argvs. `harness`: the harness's own feature makes and removes it; the record names the project's folder. `none`: no record, and no git or checkout is needed. A `make` or `remove` command has 10 minutes: one still running then is recorded as failed and the workspace record stays as it was. Only the command's own process is killed, so what it started may run on.
 - `make` (list of text): `commands` only, required: the argv that makes a task's folder, run with no shell in the project; `{id}` is the task's key and `{title}` its title. The last line it prints is the folder's absolute path.
 - `remove` (list of text): `commands` only, required: the argv that removes the folder of an ended task; `{id}` is its key and `{folder}` the folder `make` printed.
 

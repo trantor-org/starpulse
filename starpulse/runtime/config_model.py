@@ -459,7 +459,9 @@ class WorkspaceFile(_Table):
             "The folder a task's sessions work in, made and removed by a policy's `make_workspace` and "
             "`remove_workspace`. `commands`: the owner's `make` and `remove` argvs. `harness`: the harness's own "
             "feature makes and removes it; the record names the project's folder. `none`: no record, and no git or "
-            "checkout is needed."
+            "checkout is needed. A `make` or `remove` command has 10 minutes: one still running then is recorded as "
+            "failed and the workspace record stays as it was. Only the command's own process is killed, so what it "
+            "started may run on."
         ),
     )
     make: list[str] = Field(

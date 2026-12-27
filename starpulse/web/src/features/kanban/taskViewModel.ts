@@ -591,12 +591,12 @@ type CriteriaLanes = Pick<Roles, "done" | "waiting">;
 /** The kinds only the Waiting lane holds a task on. */
 const WAITS = ["event", "milestone"];
 
-/** The Start Criteria the rail draws: the start gate's, none once the task is Done or archived, and no wait outside Waiting. */
+/** The Start Criteria the rail draws: the start gate's but no past answer, none once the task is Done or archived, and no wait outside Waiting. */
 function startCriteria(d: TaskDetail, roles?: CriteriaLanes): StartCriterion[] {
   if (d.archiveTime || d.state === roles?.done) return [];
   const outside = roles?.waiting && d.state !== roles.waiting;
   return d.startCriteria
-    .filter((c) => (c.gate ?? "start") === "start" && !(outside && WAITS.includes(c.kind)))
+    .filter((c) => (c.gate ?? "start") === "start" && c.kind !== "past_answer" && !(outside && WAITS.includes(c.kind)))
     .map(
       ({ id, kind, subject, met }) =>
         ({ id, kind, expr: subject, ...(met !== undefined && { status: met ? "met" : "unmet" }) }) as StartCriterion,

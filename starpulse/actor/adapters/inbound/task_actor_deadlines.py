@@ -139,11 +139,16 @@ class DeadlinesMixin:
         self._fail_start(name, why, "stalled in its phase")
 
     def _phase_lacks(self: TaskActor, agent: dict[str, Any], phase: str) -> str | None:
-        """What `phase` still waits on: why the task's open pull requests are not ready, else the exit its own machine has
-        not reached; None for a phase no machine exits."""
+        """What `phase` still waits on: why the task's open pull requests are not ready, else an exit reached but not
+        applied, else the exit its own machine has not reached; None for a phase no machine exits."""
         if reasons := derivation.unready(self._port, agent):
             return f"pull request not ready: {reasons}"
-        for link in self._links.get(self._feed.phase_machine or "", ()):
+        machine = self._feed.phase_machine or ""
+        links = self._links.get(machine, ())
+        placed = self._phase(machine, agent["id"], agent) if links else None
+        if placed and (event := self._exit_event(links, placed, agent["id"])):
+            return f"the exit {event} was not applied to the phase"
+        for link in links:
             if link["state"] == phase:
                 return f"the {link['machine']} machine has not reached {' or '.join(link['exits'])}"
         return None

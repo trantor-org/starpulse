@@ -685,7 +685,12 @@ describe("the record a Detail holds", () => {
   it("keeps the start gate's Start Criteria in force in the task's lane, each with what it waits on and how it stands", () => {
     const stored = {
       ...detail,
-      startCriteria: [event, check, { id: "stop", kind: "check", subject: "never drawn", gate: "stop" }],
+      startCriteria: [
+        event,
+        check,
+        { id: "stop", kind: "check", subject: "never drawn", gate: "stop" },
+        { id: "past-answer-1", kind: "past_answer", subject: "never drawn", met: true },
+      ],
     };
     const ids = (state: string, archiveTime: number | null = null) =>
       recordOf({ ...stored, state, archiveTime }, LIFECYCLE_ROLES).start_criteria!.map((c) => c.id);

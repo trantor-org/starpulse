@@ -47,7 +47,6 @@ from starpulse.contracts.api.dto.v1_records import (
     MachineRowCountsV1,
     MilestoneCreateRequestV1,
     MilestonePatchRequestV1,
-    MilestonesV1,
     MilestoneV1,
     PoliciesV1,
     PolicyCreateV1,
@@ -132,8 +131,10 @@ def doc_read(request: Request) -> DocSummaryV1:
 
 
 @answers("v1_milestones")
-def milestone_list(request: Request) -> MilestonesV1:
-    return records.list_milestones(_listed(request), seams(request).board)
+def milestone_list(request: Request) -> Encoded:
+    page = encode("v1_milestones", records.list_milestones(_listed(request), seams(request).board))
+    # at the fast level, not the middleware's 6: every milestone is one page the web reads whole
+    return Encoded.if_accepted(page, request.headers.get("accept-encoding"))
 
 
 @answers("v1_milestone")
