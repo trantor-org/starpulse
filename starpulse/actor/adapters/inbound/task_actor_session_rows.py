@@ -19,7 +19,7 @@ lazy from starpulse.sessions.identity import conversation, holds
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
 
-#: Blocks of one prompt's Stop hook in a row (a settle the turn resumed from, no prompt between) that park the task.
+#: Settles in a row that each say a hook kept their turn going, above which the task is parked.
 _BLOCKED_STOPS = 5
 _SETTLED = "SESSION_SETTLED"
 _LANE_ENTERED = "LANE_ENTERED"  # the board moved the task into `lane`: not a harness event, the follower's other source
@@ -34,11 +34,14 @@ _RESTATING = _AT_WORK - {STARTED}  # a tool or skill use: of a session at work i
 
 
 class SessionRowsMixin:
-    def session_moved(self: TaskActor, name: str, event: str, at: float | None = None, session: str = "") -> None:
+    def session_moved(
+        self: TaskActor, name: str, event: str, at: float | None = None, session: str = "", blocked: bool = False
+    ) -> None:
         """The tail read harness `event`, which happened `at` (now when none), for `name`'s session: it is at work after a
         wake and until it stops, settles or ends. A wake older than its newest stop, settle or end wakes nothing: a tool
         or skill use exported late, or a start a server restart replays. A start answers the task's resume, so the next
-        end is a loss of its own. An end of a `session` other than the holder leaves the holder's start its slot."""
+        end is a loss of its own. An end of a `session` other than the holder leaves the holder's start its slot. A settle
+        that is `blocked`, its turn kept going by a hook, counts towards the park; any other resets the count."""
         at = self._wall() if at is None else at
         if self._unheard(name, event, at):
             sieve.count("harness", "unheard", sieve.DROPPED)
@@ -76,8 +79,8 @@ class SessionRowsMixin:
             if event in _PROMPTED:
                 changes.update(settles=None, turns=kept.get("turns", 0) + 1)
             elif event == _SETTLED:
-                settles = kept.get("settles", 0) + 1
-                changes["settles"] = None if settles > _BLOCKED_STOPS else settles
+                settles = kept.get("settles", 0) + 1 if blocked else 0
+                changes["settles"] = None if settles > _BLOCKED_STOPS else settles or None
                 if settles > _BLOCKED_STOPS:
                     turn = kept.get("turns", 0)
                     self._queue(name, lambda: self._stop_looped(name, turn))
@@ -139,7 +142,7 @@ class SessionRowsMixin:
         self._memory.keep(name, start_ask=None)
 
     def _stop_looped(self: TaskActor, name: str, turn: int) -> None:
-        """A turn's Stop hook blocked `_BLOCKED_STOPS` times with no prompt between: the task, if still In Progress, goes to
+        """A turn's Stop hook blocked more than `_BLOCKED_STOPS` times in a row: the task, if still In Progress, goes to
         Needs attention, as the session cannot end the turn the hook keeps resuming. A prompt since the count was met began
         another turn, which the blocked ones do not park."""
         with self._lock:
@@ -154,7 +157,7 @@ class SessionRowsMixin:
             self._memory.keep(name, stuck=True)
             self._fail_start(
                 name,
-                f"its Stop hook blocked the turn {_BLOCKED_STOPS} times in a row",
+                f"its Stop hook blocked the turn more than {_BLOCKED_STOPS} times in a row",
                 "is stuck on a blocking Stop hook",
                 ask="Which hook blocks, and how do you clear it?",
             )
@@ -202,6 +205,7 @@ class SessionRowsMixin:
         waiting: bool = False,
         lane: str = "",
         record: bool = True,
+        blocked: bool = False,
     ) -> None:
         """The harness follower's one callback: `event` happened to the task `name` at `at` (now when none), to `session` when
         it names one. Every harness event moves the session's bookkeeping (awake, quiet, turns); a lane entered ends the
@@ -227,7 +231,7 @@ class SessionRowsMixin:
             if event != derivation.SESSION_REPLACED and not (
                 again and event in _ROW_EVENTS
             ):  # its first delivery counted
-                self.session_moved(name, event, at, session)
+                self.session_moved(name, event, at, session, blocked)
             if event not in _ROW_EVENTS or not record:
                 return
             with self._lock, self._memory.batched():

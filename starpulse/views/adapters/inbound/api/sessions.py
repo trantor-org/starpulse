@@ -40,7 +40,7 @@ def report(request: Request) -> None:
     """Record what the session says of itself, answered once the event stream holds it."""
     body = model_body(request, SessionReportV1)
     publish = seams(request).services.report_session
-    _or_refused(publish, request.path_params["id"], body.event, body.at or datetime.now(UTC))
+    _or_refused(publish, request.path_params["id"], body.event, body.at or datetime.now(UTC), body.blocked)
 
 
 def collect(request: Request) -> tuple[SessionMessagesV1, Callable[[], None]]:

@@ -60,6 +60,7 @@ class SessionAdapter:
             "session": "the session the event is of",
             "event": "the harness event the report is",
             "at": "the event's time",
+            "blocked": "whether a hook kept the turn a settle ends going",
         }
     }
 
@@ -82,6 +83,8 @@ class SessionAdapter:
             session, (name, extra) = event.data["session"], _EVENTS[event.data["event"]]
             # a time ahead of this clock would outrank the session's next events until the clock reached it
             at = min(float(event.data["at"]), time.time())
+            if name == "SESSION_SETTLED":
+                extra = {**extra, "blocked": event.data.get("blocked") is True}
         except (KeyError, TypeError, ValueError) as exc:
             raise PermanentError(f"unreadable report: {type(exc).__name__}: {exc}") from exc
         harness, task = self._bound(session)
@@ -112,18 +115,18 @@ class SessionAdapter:
         self._closed(harness, session)
 
 
-def publisher(url: str) -> Callable[[str, str, datetime], None]:
-    """The publisher of a session's report, its event and its time, to the stream at `url`. Its first report creates the
+def publisher(url: str) -> Callable[[str, str, datetime, bool], None]:
+    """The publisher of a session's report, its event, time and whether it was blocked, to the stream at `url`. Its first report creates the
     consumer, so none is dropped before a worker runs. It raises `Unavailable` when the server does not answer."""
     intake = Intake(url)
     ready = False
 
-    def report(session: str, event: str, at: datetime) -> None:
+    def report(session: str, event: str, at: datetime, blocked: bool) -> None:
         nonlocal ready
         if not ready:
             intake.enable(NAME, SessionAdapter.consumers)
             ready = True
-        body = json.dumps({"session": session, "event": event, "at": at.timestamp()}).encode()
+        body = json.dumps({"session": session, "event": event, "at": at.timestamp(), "blocked": blocked}).encode()
         delivery = Delivery(id=hashlib.sha256(body).hexdigest(), type=REPORT)  # a report sent again is a no-op
         intake.publish(
             subject(NAME, REPORT), envelope.encode(NAME, delivery, body, SessionAdapter.keeps[REPORT]), delivery.id

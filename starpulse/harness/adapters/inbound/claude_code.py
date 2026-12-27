@@ -123,7 +123,13 @@ class ClaudeCodeAdapter:
             "actor": ACTOR,
             "time": self.clock() if log.time is None else log.time,
             **(
-                {"data": {"session": log.session, "background_tasks": list(log.background_tasks)}}
+                {
+                    "data": {
+                        "session": log.session,
+                        "background_tasks": list(log.background_tasks),
+                        "blocked": log.blocked,
+                    }
+                }
                 if name is None and log.kind == SETTLED
                 # a start names its session: the task actor holds the task on it from its first prompt
                 else {"data": {"session": log.session}}

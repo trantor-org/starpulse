@@ -290,6 +290,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     report.add_argument("event", choices=("opened", "settled", "ended", "active"), help="what the session says")
     report.add_argument("--at", help="when it happened, as an ISO 8601 time with its zone; default now")
+    report.add_argument("--blocked", action="store_true", help="a hook kept the turn that just ended going")
     collect = leaf(
         call_verbs,
         "collect",

@@ -78,7 +78,8 @@ def _call(
 
 def report(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """Tell StarPulse what the session says of itself; one sent again with the same `--at` counts once."""
-    _call(args, environ, "report", {"event": args.event, **({"at": args.at} if args.at else {})}, 202)
+    body = {"event": args.event, **({"at": args.at} if args.at else {}), **({"blocked": True} if args.blocked else {})}
+    _call(args, environ, "report", body, 202)
     return {"reported": args.event}
 
 
@@ -150,6 +151,8 @@ def hook(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
             return 0
     at = datetime.now(UTC)
     say = ["session", "report", event, "--session", session, "--at", at.isoformat()]
+    if payload.get("stop_hook_active") is True:
+        say.append("--blocked")
     give_up = time.monotonic() + _RESEND_FOR_S
     while (answer := agent_cli.execute(say, environ))[0]:
         status, document = answer
