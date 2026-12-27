@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy import ColumnElement, Engine, and_, func, or_, select
 
 from starpulse.contracts.requests.filters import Term
+from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import action_runs
 
@@ -30,6 +31,11 @@ _COMPARED = {"=": eq, "<": lt, ">": gt, "<=": le, ">=": ge}
 _START = "launch"
 #: The kinds whose run stays `waiting` until a settle, which a restart does not lose.
 SETTLE_KINDS = ("sleep", "wake")
+#: The task record's faults as fixed SQL.
+_FAULTS = (
+    f'SELECT "reason", "started_on" FROM "{action_runs.name}" '
+    f'WHERE "task_id" = {task_uuid.stored_sql(":task")} AND "kind" = :kind ORDER BY "id"'
+)
 
 
 def _matches(term: Term) -> ColumnElement[bool]:
@@ -77,11 +83,10 @@ class ActionRuns:
 
     def actor_faults(self, task: str) -> list[dict[str, Any]]:
         """The `reason` and `startedOn` of each task actor fault kept on the task `task` names, oldest first."""
-        query = select(action_runs.c.reason, action_runs.c.started_on.label("startedOn")).where(
-            action_runs.c.task_id == task_uuid.of(task), action_runs.c.kind == ACTOR_FAULT
-        )
         with self._engine.connect() as db:
-            return [dict(row) for row in db.execute(query.order_by(action_runs.c.id)).mappings()]
+            found = db.exec_driver_sql(_FAULTS, {"task": task, "kind": ACTOR_FAULT}).mappings()
+            rows = [fixed_sql.decode(action_runs, row) for row in found]
+        return [{"reason": row["reason"], "startedOn": row["started_on"]} for row in rows]
 
     def waiting(self, task: str, *kinds: str) -> dict[str, list[str]]:
         """The waiting runs of `kinds` on the task `task` names, by kind."""
