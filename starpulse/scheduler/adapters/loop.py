@@ -519,7 +519,8 @@ class Loop:
                     self._safely(self._sampler.sample)
                     # its own sample's status is no news: it would wake it again
                     self._sampled_at = self._sampler.readings()[1]
-                    self._safely(self.tick)
+                    if not stop.is_set():  # a sample on a busy host is long enough for `stop` to land in it
+                        self._safely(self.tick)
         finally:
             self._events = None
             self._feed.unsubscribe(events)
