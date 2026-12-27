@@ -69,9 +69,9 @@ UNREAD_VIEWS = frozenset(
 #: release before it names none of them in a module that reads the table. A term ending `*` is a prefix.
 UNREAD_KEYS: dict[str, frozenset[str]] = {}
 
-#: The `task_links` roles declared unread: a migration may delete their rows, and no other role's, once the release
-#: before it neither reads nor writes them.
-UNREAD_ROLES = frozenset({"holds"})
+#: The `task_links` roles declared unread (none now): a migration may delete their rows, and no other role's, once the
+#: release before it neither reads nor writes them.
+UNREAD_ROLES = frozenset[str]()
 
 
 #: The feature that reads each kept table, so a table nothing needs is not kept. One read only by a script outside this
