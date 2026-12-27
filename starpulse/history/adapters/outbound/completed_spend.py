@@ -1,8 +1,8 @@
-"""What completed tasks spent per model and effort, a page of rows in one statement, and which completed tasks hold
-spend."""
+"""What completed tasks spent per model and effort, and the figures completed tasks settled with, each a page of rows in
+one statement."""
 
 import json
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
@@ -12,7 +12,7 @@ from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.pinned import connected
 from starpulse.event_log.tables import from_stored, machine_events, session_tasks, settled_spend, stored, task_spend
 
-__all__ = ["Place", "completed_spend", "finished_spend", "settled_figures"]
+__all__ = ["Place", "completed_spend", "finished_spend"]
 
 #: A row's place in the order: its task's completion time, the task, the model and the effort (empty for none).
 Place = tuple[datetime, str, str, str]
@@ -34,26 +34,23 @@ _SPEND = (
     f"steps, quote(wte), first_on, sessions) ORDER BY {_ORDER}) "
     f"FROM (SELECT * FROM held WHERE {{following}} ORDER BY {_ORDER} LIMIT :limit)"
 )
-#: One JSON array of the completed tasks of `{source}` that `{where}` keeps among `{among}`, oldest completion first.
-_FINISHED = (
-    "SELECT json_group_array(json_array(completed_on, task.id, key, title, kind, size) ORDER BY completed_on, task.id) "
-    "FROM {source} WHERE completed_on IS NOT NULL AND {where} AND {among}"
-)
-#: Every task with its settled row if it has one, for a filter that names the ratio among other things; and the settled
-#: tasks alone, which `CROSS JOIN` reads first. A filter that names no ratio reads `tasks` alone.
-_WITH_SETTLED = f"tasks AS task LEFT JOIN {settled_spend.name} AS settled ON settled.task_id = task.id"
-_SETTLED_TASKS = f"{settled_spend.name} AS settled CROSS JOIN tasks AS task ON task.id = settled.task_id"
+#: The completed tasks with stored figures that `{where}` keeps; `CROSS JOIN` reads those rows first.
 _SETTLED = (
-    "SELECT task_id, profile, ratio, wte, steps, steps_ratio, wps_ratio "
-    f"FROM {settled_spend.name} WHERE task_id IN (SELECT value FROM json_each(:ids))"
+    f"FROM {settled_spend.name} AS settled CROSS JOIN tasks AS task ON task.id = settled.task_id "
+    "WHERE task.completed_on IS NOT NULL AND {where}"
+)
+#: Their count and one JSON array of the page's rows. The page is picked from `ix_tasks_completion` alone, so only its
+#: own tasks' rows are read.
+_FINISHED = (
+    f"SELECT (SELECT count(*) {_SETTLED}), json_group_array(json_array(page.completed_on, page.task, task.key, "
+    "task.title, task.kind, task.size, page.profile, quote(page.ratio), quote(page.wte), page.steps, "
+    "quote(page.steps_ratio), quote(page.wps_ratio)) ORDER BY page.completed_on, page.task) "
+    "FROM (SELECT task.completed_on, task.id AS task, settled.profile, settled.ratio, settled.wte, settled.steps, "
+    f"settled.steps_ratio, settled.wps_ratio {_SETTLED} AND {{following}} "
+    "ORDER BY task.completed_on, task.id LIMIT :limit) AS page CROSS JOIN tasks AS task ON task.id = page.task"
 )
 #: The column each filtered field names.
 _COLUMNS = {"completedOn": "task.completed_on", "normRatio": "settled.ratio"}
-#: The tasks that hold any spend.
-_HOLDING = (
-    f"task.id IN (SELECT event.task_id FROM {task_spend.name} AS spent "
-    f"CROSS JOIN {machine_events.name} AS event ON event.id = spent.machine_event_id)"
-)
 
 
 def completed_spend(
@@ -102,26 +99,35 @@ def _clause(groups: Sequence[Sequence[Term]], params: dict[str, Any]) -> str:
     return " AND ".join(where) or "1"
 
 
-def finished_spend(engine: Engine, groups: Sequence[Sequence[Term]]) -> list[dict[str, Any]]:
-    """The completed tasks that hold spend and meet `groups` over their completion time and settled ratio, oldest
-    completion first. A group of ratio terms alone is met only by a settled task."""
-    params: dict[str, Any] = {}
+def finished_spend(
+    engine: Engine, groups: Sequence[Sequence[Term]], after: tuple[datetime, str] | None, limit: int
+) -> tuple[list[dict[str, Any]], int]:
+    """The first `limit` completed tasks past `after` (a completion time and task) that keep a `settled_spend` row and
+    meet `groups` over their completion time and ratio, oldest completion first, each with the figures it settled with;
+    and how many meet `groups` in all."""
+    params: dict[str, Any] = {"limit": limit}
     where = _clause(groups, params)
-    source, among = "tasks AS task", _HOLDING
-    if any(all(term.field == "normRatio" for term in group) for group in groups):
-        source, among = _SETTLED_TASKS, "1"  # a settled task holds spend
-    elif any(term.field == "normRatio" for group in groups for term in group):
-        source = _WITH_SETTLED
+    following = "1"
+    if after:
+        params |= {"on": stored(after[0]), "task": after[1]}
+        following = "(task.completed_on, task.id) > (:on, :task)"
     with connected(engine) as db:
-        held = db.exec_driver_sql(_FINISHED.format(source=source, where=where, among=among), params).scalar_one()
-    return [
-        {"completedOn": from_stored(on), "taskId": task, "key": key, "title": title, "kind": kind, "size": size}
-        for on, task, key, title, kind, size in json.loads(held)
+        total, held = db.exec_driver_sql(_FINISHED.format(where=where, following=following), params).one()
+    rows = [
+        {
+            "completedOn": from_stored(on),
+            "taskId": task,
+            "key": key,
+            "title": title,
+            "kind": kind,
+            "size": size,
+            "profile": profile,
+            "normRatio": float(ratio),
+            "wte": float(wte),
+            "steps": steps,
+            "stepsRatio": None if steps_ratio == "NULL" else float(steps_ratio),
+            "wtePerStepRatio": None if per_step == "NULL" else float(per_step),
+        }
+        for on, task, key, title, kind, size, profile, ratio, wte, steps, steps_ratio, per_step in json.loads(held)
     ]
-
-
-def settled_figures(engine: Engine, task_ids: Collection[str]) -> dict[str, dict[str, Any]]:
-    """The figures each of `task_ids` settled with, by id; none for one that keeps no `settled_spend` row."""
-    with connected(engine) as db:
-        rows = db.exec_driver_sql(_SETTLED, {"ids": json.dumps(list(task_ids))}).mappings().all()
-    return {row["task_id"]: dict(row) for row in rows}
+    return rows, total

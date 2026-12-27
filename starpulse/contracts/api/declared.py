@@ -201,7 +201,7 @@ TAGS = {
     "spend": "What completed tasks spent",
     "alertOwnerTasks": "The open tasks that answer an alert",
     "actionRuns": "The runs of policy actions",
-    "taskSpend": "Each completed task's spend against the norm",
+    "taskSpend": "Each recently completed task's spend against the norm",
     "board": "The board's task prefix and state roles",
     "starMap": "What the Star Map's first draw shows",
     "scheduler": "The scheduler's status",

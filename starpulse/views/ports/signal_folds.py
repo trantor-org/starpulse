@@ -3,7 +3,7 @@
 from collections.abc import Collection, Mapping
 from typing import Any, Protocol
 
-from starpulse.history.model.spend import Norms, Weight
+from starpulse.history.model.spend import Norms
 
 #: A task's phase rows, its cell's medians where its norm is read, and the board's labels of it.
 type Spend = tuple[
@@ -20,5 +20,3 @@ class SignalFoldReader(Protocol):
     def tasks_spend(
         self, tasks: Collection[str], since: float, *, named: Mapping[str, Mapping[str, Any]] | None = None
     ) -> dict[str, Spend]: ...
-
-    def weigh_many(self, tasks: Collection[str], since: float) -> dict[str, Weight | None]: ...
