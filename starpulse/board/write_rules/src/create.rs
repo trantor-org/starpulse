@@ -20,6 +20,7 @@ use crate::task_write::{TaskWrite, now};
 use starpulse_engine::outbox::queue;
 use starpulse_engine::time::stored;
 use starpulse_engine::{Stop, Store, Value as Sql, bound, declare_state, machine_id, to_text};
+use starpulse_sessions::HELD_ELSEWHERE;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -591,6 +592,17 @@ impl<D: Store, L: FilingLog<D> + ?Sized> Filing<'_, D, L> {
         }
         if item.claim
             && let Some(holds) = self.holds(item)?
+        {
+            return Err(refused("session_holds", json!({ "holds": holds })));
+        }
+        // a task filed already held takes no session another task's row names
+        if let Some(holder) = item.row.get("assignee").and_then(Value::as_str)
+            && !holder.is_empty()
+            && let Some(holds) = db
+                .query_row(HELD_ELSEWHERE, bound!["", holder], |row| {
+                    row.get::<String>(0)
+                })
+                .optional()?
         {
             return Err(refused("session_holds", json!({ "holds": holds })));
         }
