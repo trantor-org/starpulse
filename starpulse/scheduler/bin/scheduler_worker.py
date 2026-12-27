@@ -2,7 +2,7 @@
 beside `serve`.
 
 It reads the config `serve` does and meets `serve` only in the event log's store and the `state` bucket
-(`starpulse.scheduler.adapters.remote`): it publishes the status the page strip draws and wakes on the settings `serve`
+(`starpulse.scheduler.adapters.remote`): it keeps the status the page strip draws and wakes on the settings `serve`
 writes. What a restart must keep (a task's one start, a harness's pause, the switch) is in those, so a new process
 resumes where the last stopped. `SIGTERM` stops it; `SIGHUP` re-reads the config and rebuilds the runtime in the same
 process when a Scheduler setting changed.
@@ -68,7 +68,7 @@ class Scheduler:
             log,
             stop,
             probe=self._probe,
-            publish=publisher(self._state, feed, stop=stop),
+            publish=publisher(log, self._state, feed, stop=stop),
             state=self._state,
             delivered=self._delivered,
             rooms=self._rooms,

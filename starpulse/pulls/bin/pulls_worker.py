@@ -195,7 +195,7 @@ def start(
     pins = pins_of(lambda: feed.pull_answers().get("pins", {}), pulls=store)
     store.keep_lookups()  # this worker makes every save, so a lookup of an old record stays current until it is saved
     store.keep_listings()  # and so does the list of the old ones: the stored unfiltered list reads them once
-    announce_saves(store, saved, stop)  # `serve` holds records in memory and takes each save from the database again
+    announce_saves(store, saved, stop)  # each save's key, in the `saved` bucket
     delivery = Delivery(config, board, feed, log, store, pins, start_delivery, state=state, forge_fields=forge_fields)
     if intake_receiver:  # a delivery writes the record of a pull request a task links and drops the rest; no `github` table retires its consumers
         links = PullLinks(feed)

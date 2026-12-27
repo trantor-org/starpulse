@@ -1,17 +1,17 @@
-"""The scheduler's seam with `serve`: the status out and the wakes across through the `state` bucket (`kept`), the settings
-through the event log's store.
+"""The scheduler's seam with `serve`: the status and the settings through the event log's store, the news of each
+across through the `state` bucket (`kept`).
 
 The scheduler worker (`starpulse worker scheduler`) runs the sampler and the dispatch loop; `serve` keeps the page and the
 `/api/v1/admin` route. Both read the operator's settings (the switch, the harness, quiet hours) from the one store, so
 `serve` writes them directly and only has to wake the worker:
 
-- the worker keeps the status it computes under the `STATUS` key; `serve` republishes it to its feed
-  (`follow_status`) at each change of the key, so the page strip keeps drawing it. A status whose only news is a
-  new sample (`sampledAt`, cpu and memory use) is kept at most every `SAMPLE_KEPT_S`;
+- the worker keeps the status it computes in the store and announces it at the `PUBLISHED` key; the Board writer reads
+  it there and publishes it to its feed (`follow_status`), so the page strip keeps drawing it. A status whose only news
+  is a new sample (`sampledAt`, cpu and memory use) is kept at most every `SAMPLE_KEPT_S`;
 - a setting `serve` writes through `Remote` is announced by writing the `WAKE` key, which the worker turns into
   a loop wake and a fresh status (`follow_wakes`);
-- `Remote.served_status` is the worker's last status with the three settings read from the store now, so a `PUT` answers
-  with its own change before the worker has ticked.
+- `Remote.served_status` is the worker's last status, read from the store for each call, with the three settings read
+  from it too, so a `PUT` answers with its own change before the worker has ticked.
 """
 
 import logging
@@ -36,8 +36,8 @@ from starpulse.scheduler.model.toggle import Toggle
 
 logger = logging.getLogger(__name__)
 
-STATUS = "scheduler.status"
-#: Seconds a new sample alone waits before it is kept: each kept status rewrites two large rows of the store.
+PUBLISHED = "scheduler.published"
+#: Seconds a new sample alone waits before it is kept: each kept status rewrites three large rows of the store.
 SAMPLE_KEPT_S = 60.0
 
 
@@ -60,6 +60,7 @@ def _after(delay: float, run: Callable[[], None]) -> Callable[[], None]:
 
 
 def publisher(
+    log: EventLog,
     state: Bucket,
     feed: BoardFeed,
     *,
@@ -67,8 +68,8 @@ def publisher(
     after: Callable[[float, Callable[[], None]], Callable[[], None]] = _after,
     stop: StopEvent | None = None,
 ) -> Callable[[str, dict[str, Any]], None]:
-    """`wire_status`'s publisher for the worker: `status` goes to the worker's feed and is kept in the bucket; a `stop`
-    cancels the trailing timer, which would keep it after the worker stopped."""
+    """`wire_status`'s publisher for the worker: `status` goes to the worker's feed, is kept in the store and is
+    announced in the bucket; a `stop` cancels the trailing timer, which would keep it after the worker stopped."""
     lock = threading.Lock()  # the sampler, the loop and the trailing timer all write
     latest: dict[str, Any] = {}
     written: dict[str, Any] | None = None
@@ -81,7 +82,8 @@ def publisher(
             cancel()
             cancel = None
         try:
-            kept.keep(state, STATUS, latest)
+            log.put_scheduler_status(latest)
+            kept.keep(state, PUBLISHED, {"at": time.time()})
         except Exception:
             logger.warning("scheduler: the status was not kept", exc_info=True)
         else:
@@ -118,23 +120,14 @@ def publisher(
     return publish
 
 
-def _kept(state: Bucket) -> dict[str, Any]:
-    try:
-        status = kept.load(state, STATUS)
-    except Exception:
-        logger.warning("scheduler: the status was not read", exc_info=True)
-        return {}
-    return status if isinstance(status, dict) else {}
-
-
-def follow_status(state: Bucket, feed: BoardFeed, stop: StopEvent) -> None:
+def follow_status(log: EventLog, state: Bucket, feed: BoardFeed, stop: StopEvent) -> None:
     """Publish the worker's kept status to `feed` now, and each one it announces after, until `stop`."""
 
     def apply() -> None:
-        if status := _kept(state):
+        if status := log.scheduler_status():
             feed.publish("scheduler", status)
 
-    kept.follow(state, STATUS, apply, stop)
+    kept.follow(state, PUBLISHED, apply, stop)
 
 
 def follow_wakes(
@@ -159,7 +152,6 @@ class Remote:
         declared: dict[str, Any] | None = None,
     ) -> None:
         self._log, self._state = log, state
-        self._followed: dict[str, Any] | None = None  # the status `follow` last read, None until it has read one
         self._toggle = Toggle(log)
         self._quiet_hours = QuietHoursSetting(log)
         self._harness = HarnessSetting(log, can_start, declared)
@@ -207,21 +199,11 @@ class Remote:
                 self._full_accounts,
             )
 
-    def follow(self, stop: StopEvent) -> None:
-        """Keep the worker's status as the bucket announces it until `stop`, so a read of it asks the bucket nothing."""
-
-        def apply() -> None:
-            status = kept.load(self._state, STATUS)
-            self._followed = status if isinstance(status, dict) else {}
-
-        kept.follow(self._state, STATUS, apply, stop)
-
     def served_status(self) -> dict[str, Any]:
         """The worker's last status, none before it has sampled, over the settings as the store holds them now, all read
-        over one connection. Read from the bucket until `follow` has read it."""
-        reported = self._followed if self._followed is not None else _kept(self._state)
-        with self._log.holding():
-            return self._served(reported)
+        over one connection."""
+        with self._log.holding(status=True):
+            return self._served(self._log.scheduler_status())
 
     def _served(self, reported: dict[str, Any]) -> dict[str, Any]:
         harness = self._harness.get()

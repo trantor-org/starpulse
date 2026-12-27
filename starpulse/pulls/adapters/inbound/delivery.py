@@ -7,9 +7,8 @@ buckets (the ADR StarPulse Keeps Pull and Run State in JetStream Key-Value Bucke
 - the worker keeps its latest projection in the `state` bucket, a key per task and one for the answers; the Board writer
   watches it and applies each change to its feed (`Projected`), so snapshots keep drawing pull request state. `serve`
   follows none of it: it reads a task's pull requests from the task's row;
-- the worker puts the key of each save in the `saved` bucket (`announce_saves`); `serve` holds records in memory and
-  takes those from the database again as each key arrives (`refresh_on_save`), so a pull request read follows a save by
-  the push latency of the server;
+- the worker puts the key of each save in the `saved` bucket (`announce_saves`); `serve` holds no record and follows
+  none of it: it reads a pull request's record from the database at each request;
 - the actor's series are prometheus_client metrics, its gauges set after each turn (`publish_after_turns`), which
   this process serves on the intake receiver's `/metrics`.
 
@@ -116,10 +115,9 @@ def _read(value: bytes | None, kind: type, kept: Any) -> Any:
 
 
 def announce_saves(store: PullStore, bucket: Bucket, stop: StopEvent) -> threading.Thread:
-    """Put the key of each save `store` makes in `bucket`, for the serving store to refresh, on a thread until `stop`. A
-    save only queues its keys, so a slow put never holds up the write that follows; the saves made while one put runs
-    share the next, whose keys keep the order of their saves (`serve` reads each record again, so one put of a key stands
-    for every save of it before). Keys a put did not land wait for the next save."""
+    """Put the key of each save `store` makes in `bucket`, on a thread until `stop`. A save only queues its keys, so a
+    slow put never holds up the write that follows; the saves made while one put runs share the next, whose keys keep the
+    order of their saves. Keys a put did not land wait for the next save."""
     pending: dict[tuple[str, int], None] = {}
     lock = threading.Lock()
     saved = threading.Event()
@@ -160,19 +158,6 @@ def announce_saves(store: PullStore, bucket: Bucket, stop: StopEvent) -> threadi
     thread = threading.Thread(target=run, name="pull-saves-announced", daemon=True)
     thread.start()
     return thread
-
-
-def refresh_on_save(store: PullStore) -> Callable[[Changes], None]:
-    """The handler of each change to the `saved` bucket: it refreshes `store` with the records the saves made. Its first
-    change set is every key put within the bucket's TTL, so a save between the store's load and the watch is not missed."""
-    store.keep_listings()
-
-    def handle(changes: Changes) -> None:
-        keys = [key.rpartition(".") for key, value in changes.items() if value is not None]
-        if keys:
-            store.refresh([(repo, int(number)) for repo, _, number in keys])
-
-    return handle
 
 
 def follow_events(

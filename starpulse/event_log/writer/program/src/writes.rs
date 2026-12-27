@@ -36,6 +36,7 @@ struct Request {
 
 pub(crate) enum Write {
     SchedulerSettings(SchedulerSettings),
+    SchedulerStatus(SchedulerStatus),
     QuietHours(QuietHours),
     Harness(Harness),
     SessionCap(SessionCap),
@@ -143,6 +144,7 @@ impl Write {
                 .collect::<Result<_, _>>()
                 .map(Self::Together),
             "put_scheduler_settings" => typed(record).map(Self::SchedulerSettings),
+            "put_scheduler_status" => typed(record).map(Self::SchedulerStatus),
             "set_quiet_hours" => typed(record).map(Self::QuietHours),
             "set_harness" => typed(record).map(Self::Harness),
             "set_session_cap" => typed(record).map(Self::SessionCap),
@@ -211,6 +213,13 @@ impl Write {
     ) -> Result<Value, Stop> {
         let made = match self {
             Self::SchedulerSettings(record) => scheduler::put(transaction, &record.changes.named()),
+            Self::SchedulerStatus(record) => Ok(upsert(
+                transaction,
+                "scheduler_status",
+                "slot",
+                &1,
+                &[("status", &to_text(&record.status))],
+            )?),
             Self::QuietHours(record) => {
                 scheduler::put(transaction, &scheduler::quiet_hours(&record.window)?)
             }
@@ -382,6 +391,12 @@ changes! {
 #[serde(deny_unknown_fields)]
 pub(crate) struct QuietHours {
     window: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SchedulerStatus {
+    status: Map<String, Value>,
 }
 
 #[derive(Deserialize)]

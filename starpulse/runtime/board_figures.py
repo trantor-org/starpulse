@@ -18,7 +18,7 @@ from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.outbox_metrics import depth as outbox_depth
 from starpulse.machine_engine.model.transitions import Table
-from starpulse.pulls.adapters.outbound.pulls import PullStore
+from starpulse.pulls.adapters.outbound.pulls import StoredPulls
 from starpulse.runtime import buckets
 from starpulse.runtime.assembly import intake_metrics
 from starpulse.runtime.config import Config
@@ -64,7 +64,7 @@ def figures(
     state = buckets.state(config)
     board_dir = board_folder(config.board, base)
     database = make_url(database_url(config.database_url, base)).database
-    pulls = PullStore(log.engine)
+    pulls = StoredPulls(log.engine)
     url = f"nats://127.0.0.1:{config.bridge.port}"
     lags = {down_incidents.CONSUMER: partial(down_incidents.lag_of, log, config.bridge.board)}
     storage = Held(
