@@ -189,20 +189,15 @@ def default_starters(
 
     def scheduler(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge.account_room import account_room
-        from starpulse.event_log import latest
         from starpulse.runtime import buckets
         from starpulse.runtime.assembly import scheduler_board
         from starpulse.scheduler.bin import scheduler_worker
 
-        reload = scheduler_worker.start(
+        return scheduler_worker.start(
             config, path, base, log, own, load=load,
             worker_board=lambda *_: scheduler_board(config, base, log, own),
             delivered=own_pull_merged, rooms=account_room, state=buckets.state(config),
         )  # fmt: skip
-        # Loading every harness row holds the GIL for seconds, which the first pass's JetStream round trips would wait out:
-        # started beside it, the pass took 8 s, not 2. The first reader of every row finds them held.
-        latest.warm(log.engine)
-        return reload
 
     def runs(own: threading.Event) -> Callable[[], None]:
         from starpulse.runs.bin import runs_worker

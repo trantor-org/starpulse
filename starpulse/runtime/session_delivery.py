@@ -63,7 +63,7 @@ from starpulse.bridge.subjects import GLOBAL_INCIDENTS, INCIDENT
 from starpulse.bridge.subscriptions import EXPLICIT
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import session_tasks, start_requests
+from starpulse.event_log import session_lines, session_tasks, start_requests
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.kept import keep, load
@@ -147,7 +147,7 @@ def _incident_line(event: Event, body: dict) -> Line:
 def line_for(event: Event) -> Line:
     """`<subject>: <event> <task> <data> (<event id>)`, from the entry the bridge published; an incident, which
     `board_incident` publishes to NATS directly, reads `<subject>: task=<owner task> finder=<session> (<at>): judge …`,
-    asking the session to judge its own hold."""
+    asking the session to judge its own hold. A `session-line` entry reads as its own text."""
     if (incident := _incident(event)) is not None:
         return _incident_line(event, incident)
     try:
@@ -159,6 +159,8 @@ def line_for(event: Event) -> Line:
     if not isinstance(fields, dict):
         return Line(event.subject, event.subject)
     data = fields.get("data")
+    if fields.get("machine") == session_lines.MACHINE and isinstance(data, dict):
+        return Line(event.subject, str(data.get("text") or ""))
     # a move's time tells two send-backs to one lane apart
     keys = (*_FIELDS, "time") if event.subject.endswith(".moved") else _FIELDS
     pairs = [(key, fields[key]) for key in keys if fields.get(key)]

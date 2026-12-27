@@ -26,8 +26,6 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.harness.model.harness import DOCUMENT as SESSION_DOCUMENT
 from starpulse.harness.model.harness import SESSION_MACHINES
 from starpulse.machine_engine.model.workflow_names import qualifier
-from starpulse.pulls.model.actor_faults import ACTOR_MACHINES
-from starpulse.pulls.model.actor_faults import DOCUMENT as ACTOR_DOCUMENT
 from starpulse.pulls.model.ci import CiError, attach, attach_document
 from starpulse.runtime import row_follow
 from starpulse.runtime.config import Config, ConfigError, discover, load, refuse_unlisted_kinds, runs_adapter
@@ -140,8 +138,8 @@ def declared(
     drawn = board.machines(
         qualify, [*listed, SCHEDULER_ACTOR, *([TASK_ACTOR, ENGINE_WRITERS] if config.task_actor else [])]
     )
-    # Every harness adapter writes the session machine and the task actor the failure one, so the page draws them unless the board declares a machine of that name.
-    machines = {**drawn, **{name: m for name, m in {**SESSION_MACHINES, **ACTOR_MACHINES}.items() if name not in drawn}}
+    # Every harness adapter writes the session machine, so the page draws it unless the board declares a machine of that name.
+    machines = {**drawn, **{name: m for name, m in SESSION_MACHINES.items() if name not in drawn}}
     if config.ci:
         try:
             machines = attach(machines, config.ci)
@@ -155,7 +153,7 @@ def documents(config: Config, base: Path) -> dict[str, Mapping[str, Any]]:
     unless the board declares a machine of its name, and the CI machine when `[ci]` attaches it."""
     board = base / str(config.board["machine"]) if "machine" in config.board else None
     held = project_machines.documents(base, board)
-    held = {SESSION_DOCUMENT["name"]: SESSION_DOCUMENT, ACTOR_DOCUMENT["name"]: ACTOR_DOCUMENT} | held
+    held = {SESSION_DOCUMENT["name"]: SESSION_DOCUMENT} | held
     return attach_document(held, config.ci) if config.ci and "board" in held else held
 
 

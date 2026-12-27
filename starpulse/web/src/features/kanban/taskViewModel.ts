@@ -1,5 +1,11 @@
 // The task view's model: the task's record drawn from its Detail, its own reads of moves, spend and rows, and the Move to menu's keyboard.
-import type { CreateRequestV1, NumberedCriterion, TaskDetailV1, TaskSummaryV1 } from "../../api/types.gen";
+import type {
+  CreateRequestV1,
+  NumberedCriterion,
+  TaskDetailV1,
+  TaskRecordFault,
+  TaskSummaryV1,
+} from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import { dependencyOf, waitedKey } from "../../api/pageStream";
@@ -240,6 +246,8 @@ const SESSION_LINK = /^\*\*Session Link:\*\* (\S+)/;
 /** The harness logs every tool call a session makes, and a checkpoint step only echoes the comment that carries its evidence. */
 const QUIET_MACHINE = "harness";
 const QUIET_EVENT = "AC_CHECKPOINTED";
+/** The fold the task actor's failures that moved no task draw in: they are action runs, no machine's steps. */
+const FAULT_GROUP = "task-actor";
 
 /** A comment as a row: `task checkpoint-ac` evidence, a session's claim and the board's own notes are activity; the rest is conversation. */
 function commentRow(c: TaskComment, i: number): ActivityEvent {
@@ -279,8 +287,16 @@ export interface MachineGroup {
 export function taskActivity(
   task: KanbanTask,
   comments: TaskComment[],
+  faults: TaskRecordFault[] = [],
 ): { activity: ActivityEvent[]; machines: MachineGroup[]; comments: ActivityEvent[] } {
   const rows = comments.map(commentRow);
+  const faulted = faults.map((run, i): ActivityEvent => ({
+    key: `${FAULT_GROUP}${i}`,
+    at: run.startedOn,
+    kind: "system",
+    who: FAULT_GROUP,
+    body: run.reason,
+  }));
   const groups = task.machines
     .filter((m) => m.machine !== QUIET_MACHINE)
     .map((m): MachineGroup => ({
@@ -297,6 +313,7 @@ export function taskActivity(
           body: `\`${s.event}\` → ${s.state.replace(/_/g, " ")}`,
         })),
     }));
+  if (faulted.length) groups.push({ machine: FAULT_GROUP, state: "faulted", at: faulted.at(-1)!.at, steps: faulted });
   return {
     activity: rows.filter((r) => r.kind !== "comment").sort((a, b) => a.at - b.at),
     machines: groups.filter((g) => g.steps.length > 0).sort((a, b) => a.steps[0].at - b.steps[0].at),
@@ -795,6 +812,8 @@ export interface TaskWhole {
   milestone: MilestoneDoc | null;
   /** The docs the milestone's specs and the task's documentation name. */
   docs: DocSummary[];
+  /** The task actor's failures that moved no task, oldest first. */
+  faults: TaskRecordFault[];
 }
 
 /** `TaskWhole` as the server answers it. */

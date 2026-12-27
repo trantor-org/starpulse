@@ -18,6 +18,7 @@ from starpulse.contracts.api.dto.errors import (
 )
 from starpulse.contracts.api.dto.pages import TaskMoves
 from starpulse.contracts.api.dto.task_record import TaskRecordDoc, TaskRecordMilestone
+from starpulse.event_log.store.action_runs import ActionRuns
 from starpulse.event_log.stream import Unavailable
 from starpulse.views.adapters.inbound.api.answering import answers, seams
 from starpulse.views.application.commands.machines import known_machines
@@ -113,6 +114,7 @@ def beside_task(api: Api, key: str, milestone: str | None, documentation: list[s
         "spend": from_json(body)["spend"] if status == 200 else None,
         "milestone": held,
         "docs": _docs(api, [*(held.specs if held else []), *documentation]),
+        "faults": ActionRuns(api.history.engine).actor_faults(key),
     }
 
 

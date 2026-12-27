@@ -26,7 +26,15 @@ export interface TraceIO {
   runFor(s: Subject): Run | "loading" | "unavailable";
 }
 
-export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): () => void {
+/** One frame's trace, worked out before the level is drawn: `lanesNamed` are the lanes whose names it writes, which the Board then leaves out. */
+export interface Trace {
+  lanesNamed: ReadonlySet<string>;
+  draw(): void;
+}
+
+export const NO_TRACE: Trace = { lanesNamed: new Set(), draw() {} };
+
+export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): () => Trace {
   const { cx } = dc;
   const { label, circle, dot, arrow, badge, pill } = pen;
   /** Where the traced task sits now, or null when this level does not draw it. */
@@ -93,16 +101,17 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): () => void {
     };
   // A hovered task lights the path it took through this level, in order; a pinned one is the focused setting, and everything else steps back
   // under a dark veil from the click itself. A state level lights the Board paths in and out of its sun.
-  function drawTrace() {
+  function planTrace(): Trace {
     const { S, scene: sc, mouse, spotted } = io,
       { K, ZS } = dc;
     const t = draws(io.hover, io.pin, !mouse && spotted?.kind === "task" ? { kind: "task", id: spotted.id } : null);
     // a qa task on the In Progress level lights its lenses instead: no path, veil or ring is drawn for it
-    if (!t || !S || !sc || sc.tasks.some((k) => k.id === t.subject.id && k.lensStates)) return;
+    if (!t || !S || !sc || sc.tasks.some((k) => k.id === t.subject.id && k.lensStates)) return NO_TRACE;
     const body = bodyOf(t.subject),
       board = io.level().kind === "board",
       sun = sc.sun, // a sun level draws only the Board paths in and out of its state, rim to rim as the Board's are
       run = io.runFor(t.subject);
+    let path: ReturnType<typeof traceLayout> | null = null;
     // no Board path runs through a level of suns below the Board: the dot alone is ringed
     if (typeof run !== "string" && (board ? sc.bEdges.length : sun)) {
       const lit = sun
@@ -112,9 +121,11 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): () => void {
             stay: Object.fromEntries(Object.entries(run.stay).filter(([id]) => id === sun.id)),
           }
         : run;
-      const { routes, pills, first } = traceLayout(lit, placesOf(sun), edgeOf(sun), K),
-        thick = 2.6 / Math.max(1, ZS);
-      if (t.veil) {
+      path = traceLayout(lit, placesOf(sun), edgeOf(sun), K);
+    }
+    function drawPath({ routes, pills, first }: ReturnType<typeof traceLayout>) {
+      const thick = 2.6 / Math.max(1, ZS);
+      if (t!.veil) {
         const m = cx.getTransform(),
           dpr = devicePixelRatio || 1;
         cx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -155,10 +166,18 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): () => void {
         if (board) label(first.name, first.lab.x, first.lab.y, true, null, 13);
       }
     }
-    // a spotted task the level draws no dot for still has its path
-    if (!body) return;
-    circle(body.x, body.y, HOVER_RING.r / K, rgba(TRACE, 0.9), HOVER_RING.w / K);
-    dot(body.x, body.y, 4.5 / K, rgba(tierColor(body.model), 1));
+    // a state level's suns keep their own names
+    const places = board && path ? [...path.pills.map((p) => p.place), ...(path.first ? [path.first] : [])] : [];
+    return {
+      lanesNamed: new Set(places.map((p) => p.id)),
+      draw() {
+        if (path) drawPath(path);
+        // a spotted task the level draws no dot for still has its path
+        if (!body) return;
+        circle(body.x, body.y, HOVER_RING.r / K, rgba(TRACE, 0.9), HOVER_RING.w / K);
+        dot(body.x, body.y, 4.5 / K, rgba(tierColor(body.model), 1));
+      },
+    };
   }
-  return drawTrace;
+  return planTrace;
 }

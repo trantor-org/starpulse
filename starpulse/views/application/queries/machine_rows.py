@@ -167,8 +167,7 @@ def rows_following_of_machine(
     """The stream position and `BoardFeed.rows_page` of the machines read."""
     read = _machines_read(machine, feed, named)
     at = position()  # before the rows: a change after it is replayed, none is missed
-    only = read[0] if len(read) == 1 else None
-    return at, *feed.rows_page(read, only, after, size, open_only=open_only)
+    return at, *feed.rows_page(read, after, size, open_only=open_only)
 
 
 def every_row_count(feed: BoardFeed, position: Callable[[], int]) -> tuple[int, list[tuple[str, str, int, int]]]:

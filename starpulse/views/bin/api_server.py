@@ -34,7 +34,6 @@ from starpulse.board.model import declared_views
 from starpulse.event_log import (
     child_cpu,
     incident_requests,
-    latest,
     link_events,
     served_tools,
     start_intents,
@@ -192,7 +191,6 @@ def serve_page(
     # the history dates the lanes the board adapter replays, so it is open before the adapter starts
     store = host.history_store(config, base, feed.machines)
     feed.record_lanes(store, log)
-    rows_held = latest.warm(log.engine)  # every harness row: seconds, beside the rest of the start
     threading.Thread(target=copy_latest, args=(log.engine,), name="latest-copy", daemon=True).start()
     # `starpulse migrate` and `machines import` saved these levels; only a machine file or config edited since, with neither
     # run, leaves one to work out here, at the change itself
@@ -353,7 +351,6 @@ def serve_page(
         fresh = host.readiness(log, feed, config, restarted=True)  # `/api/v1/health` stays ready through a reload
         host.serve_ready(fresh, config.bridge.port, config.bridge.board, stop)
 
-    rows_held.join()  # so the Star Map's first rows read waits for no load
     try:
         app.prime()
     except Exception:

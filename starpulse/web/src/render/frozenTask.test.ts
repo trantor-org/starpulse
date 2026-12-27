@@ -33,6 +33,7 @@ function tasksPaint(freeze: boolean) {
     moves,
     liveTasks: new Set<string>(),
     hotEdge: new Set<string>(),
+    lanesNamed: new Set<string>(),
     events: () => [],
     moving: () => [],
     sized: (_k: string, r: number) => r,

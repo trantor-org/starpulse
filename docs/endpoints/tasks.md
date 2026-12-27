@@ -113,10 +113,12 @@ GET /api/v1/tasks/{id}/workspace
                    {kind, folder, madeOn, readyOn, removedOn}: the Task's workspace record, a removed one too; 404 for
                    a Task with none, as every Task has under `[workspace]` kind `none`
 GET /api/v1/tasks/{id}/record
-                   {task, rows, moves, spend, milestone, docs}: what a Task's open draws, read at once: the `FULL` view, the
-                   rows without the Board row, the moves' `items`, the spend's `items` (null where that read would refuse),
-                   `milestone` as `{title, description, specs}` (null for none) and `docs` as `{key, title, type}` for each
-                   board doc the Task or its milestone's specs name ([] for none); 404 for a task the board does not hold
+                   {task, rows, moves, spend, milestone, docs, faults}: what a Task's open draws, read at once: the `FULL`
+                   view, the rows without the Board row, the moves' `items`, the spend's `items` (null where that read would
+                   refuse), `milestone` as `{title, description, specs}` (null for none), `docs` as `{key, title, type}` for
+                   each board doc the Task or its milestone's specs name ([] for none) and `faults` as
+                   `{reason, startedOn}` for each task actor failure that moved no task, oldest first; 404 for a task the
+                   board does not hold
 GET /api/v1/spend  What completed tasks spent: `{spend, nextPageToken, totalSize}`, one row `{taskId, kind, size,
                    completedOn, model, effort, steps, wte, firstSpendOn, sessions}` per task, model and effort, oldest
                    completion first; `sessions` counts those bound to the task by its completion. It takes `pageSize`

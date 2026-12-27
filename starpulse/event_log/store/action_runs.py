@@ -3,6 +3,7 @@
 from collections.abc import Collection, Sequence
 from operator import eq, ge, gt, le, lt
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import ColumnElement, Engine, and_, func, or_, select
 
@@ -10,7 +11,10 @@ from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import action_runs
 
-__all__ = ["ActionRuns"]
+__all__ = ["ACTOR_FAULT", "ActionRuns"]
+
+#: The kind of the failed run that keeps a task actor fault which moved no task.
+ACTOR_FAULT = "actor_fault"
 
 #: The column each field of a filter compares.
 _FIELDS = {
@@ -63,6 +67,21 @@ class ActionRuns:
             return []
         outcome = "done" if failed is None else "failed"
         return client.write(self._engine, CloseRuns(ids=list(ids), outcome=outcome, reason=failed or note))
+
+    def fail(self, task: str, kind: str, reason: str) -> None:
+        """Keep a failed run of `kind` on the task keyed `task`, of no policy, for a failure no action made."""
+        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic
+        from starpulse.event_log.writer.writes import KeepFailedRun  # noqa: PLC0415 -- loading a board loads no pydantic
+
+        client.write(self._engine, KeepFailedRun(key=f"{kind}:{uuid4()}", task=task, kind=kind, reason=reason))
+
+    def actor_faults(self, task: str) -> list[dict[str, Any]]:
+        """The `reason` and `startedOn` of each task actor fault kept on the task `task` names, oldest first."""
+        query = select(action_runs.c.reason, action_runs.c.started_on.label("startedOn")).where(
+            action_runs.c.task_id == task_uuid.of(task), action_runs.c.kind == ACTOR_FAULT
+        )
+        with self._engine.connect() as db:
+            return [dict(row) for row in db.execute(query.order_by(action_runs.c.id)).mappings()]
 
     def waiting(self, task: str, *kinds: str) -> dict[str, list[str]]:
         """The waiting runs of `kinds` on the task `task` names, by kind."""

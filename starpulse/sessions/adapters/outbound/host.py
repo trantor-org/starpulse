@@ -22,10 +22,12 @@ class HarnessHost:
         *,
         others: Mapping[str, Callable[[str], str]] | None = None,
         can_watch: Callable[[str], bool] = lambda session: True,
+        queue: Callable[[str, str], bool] = lambda session, text: False,
     ) -> None:
         self._harness, self._registry, self._notifier = harness, registry, notifier
         self._others = others or {}
         self._can_watch = can_watch
+        self._queue = queue
 
     def can_watch(self, session: str) -> bool:
         return self._can_watch(session)
@@ -40,6 +42,9 @@ class HarnessHost:
         names = filter(None, {session, self._harness.local_id(session)})
         registration = next(filter(None, (self._registry.get(token(name)) for name in names)), None)
         if registration is None:
+            # a session just launched registers only once its startup hook runs: the bridge holds its line until then
+            if self.running(session) and self._queue(session, text):
+                return
             raise SessionRefused(f"{session} has no inbox to post to")
         if not self._notifier.notify(registration, [Line(_SUBJECT, text)]):
             raise SessionRefused(f"{session} did not take the message")

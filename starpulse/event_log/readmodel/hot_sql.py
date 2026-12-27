@@ -17,7 +17,7 @@ from sqlalchemy import JSON, Boolean, ColumnElement
 
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.tasks.tiers import DEFAULT_TIER, OVERRIDE
-from starpulse.event_log import latest
+from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.queries import (
     CARD,
     claimed_sql,
@@ -198,11 +198,11 @@ _MACHINE_ROW = {
 
 
 def _trail(shape: Shape) -> str:
-    # `->` keeps the stored text, so a float keeps its digits.
-    step = _keyed(
-        shape, lambda name: iso_epoch_sql("(step.value ->> '$.at')") if name == "at" else f"step.value -> {_q(name)}"
-    )
-    return f'json((SELECT json_group_array({step} ORDER BY step.key) FROM json_each("trail") AS step))'
+    # `->` keeps the stored text, so a float keeps its digits. `at` is read once a step, in a subquery whose `LIMIT`
+    # keeps SQLite from flattening it: its ISO text names the value a dozen times, each a parse of the step.
+    step = _keyed(shape, lambda name: iso_epoch_sql("step.at") if name == "at" else f"step.value -> {_q(name)}")
+    steps = """SELECT key, value, value ->> '$.at' AS at FROM json_each("trail") LIMIT -1"""
+    return f"json((SELECT json_group_array({step} ORDER BY step.key) FROM ({steps}) AS step))"
 
 
 def machine_rows(shape: Shape) -> str:
@@ -214,10 +214,6 @@ def machine_rows(shape: Shape) -> str:
 
 #: The UUID `task_uuid.of` gives the name bound as `:task`.
 _UUID_OF_TASK = f"coalesce((SELECT {_column('uuid')} FROM {_T} WHERE {_column('id')} = :task), :task)"
-#: The ids of the machines whose rows a read takes from the `latest` bucket, though `machine_tasks` holds them too.
-_BUCKETED = (
-    f'SELECT m."id" FROM "{machines.name}" AS m WHERE m."name" IN ({", ".join(map(_q, sorted(latest.MACHINES)))})'
-)
 
 
 @cache
@@ -228,11 +224,32 @@ def task_arrays(shape: Shape) -> str:
     placed = (
         f"SELECT {_skill_of('mt.machine_id')} AS machine, coalesce({key}, mt.task_id, mt.run) AS task, "
         f"{_key_of('mt.state_id')} AS state, mt.steps AS steps, mt.active_on AS active_on, mt.trail AS trail "
-        f'FROM "{machine_tasks.name}" AS mt WHERE mt.machine_id NOT IN ({_BUCKETED}) '
-        f"AND (mt.task_id = {_UUID_OF_TASK} OR mt.run = :task)"
+        f'FROM "{machine_tasks.name}" AS mt WHERE mt.task_id = {_UUID_OF_TASK} OR mt.run = :task'
     )
     one = f"SELECT machine, {machine_rows(shape)} AS joined, count(*) AS n FROM ({placed}) GROUP BY machine"
     return f"SELECT json_group_array(json_array(machine, joined, n)) FROM ({one})"
+
+
+#: The name `task_uuid.of` stores each asked-for task's rows under.
+_UUID_ASKED = task_uuid.stored_sql("asked.value")
+
+
+def _asked_rows(*columns: str) -> str:
+    """One row holding a `[machine, task, state, steps, active, *columns]` array for each of the `:machines` and `:tasks`
+    that has a machine row. The machine stands in each arm of the join, or SQLite walks every row of the machine."""
+    read = ", ".join(('m."name"', "asked.value", 's."key"', 'mt."steps"', epoch_sql("mt.active_on"), *columns))
+    return (
+        f"SELECT json_group_array(json_array({read})) "
+        "FROM json_each(:tasks) AS asked CROSS JOIN json_each(:machines) AS wanted "
+        f'CROSS JOIN "{machines.name}" AS m ON m."name" = wanted.value '
+        f'CROSS JOIN "{machine_tasks.name}" AS mt ON (mt."machine_id" = m."id" AND mt."task_id" = {_UUID_ASKED}) '
+        f'OR (mt."machine_id" = m."id" AND mt."run" = {_UUID_ASKED}) LEFT JOIN {_STATES} AS s ON s."id" = mt."state_id"'
+    )
+
+
+#: What a list of named tasks' rows draws (`ReadModel.listed_agents`), and those rows whole (`ReadModel.machine_agents`).
+LISTED_ROWS = _asked_rows()
+AGENT_ROWS = _asked_rows('json(mt."trail")', 'json(mt."step_data")')
 
 
 _RUN_TRAILS = ", ".join(
@@ -260,14 +277,8 @@ _OF_TASKS = (
     + _JOINS
     + f"WHERE {{kept}} AND {_DRAWN} "
 )
-#: Each row of `:held`, those of the `latest` bucket, an array of `_PLACED`'s columns but the last.
-_HELD = (
-    "UNION ALL SELECT held.value ->> 0, held.value ->> 1, held.value ->> 2, held.value ->> 3, held.value ->> 4, "
-    f"(SELECT {_column('uuid')} FROM {_T} WHERE {_column('id')} = held.value ->> 1) "
-    "FROM json_each(:held) AS held"
-)
 #: Every open Task's rows (`queries.open_task`).
-_OPEN_PLACED = _OF_TASKS.format(kept=f"{_OPEN} AND {_column('state_id')} IS NOT {_DONE}") + _HELD
+_OPEN_PLACED = _OF_TASKS.format(kept=f"{_OPEN} AND {_column('state_id')} IS NOT {_DONE}")
 #: `_LIVE` for a Board that has a done State: one without (`:done` empty) has no live window.
 _WINDOWED = f"(:done <> '' AND {_LIVE})"
 #: Every live Task's rows, then those of the rest, runs that are no Task among them, placed at or after `:since`.
@@ -277,18 +288,11 @@ _WINDOW_PLACED = (
     + _PLACED.format(task=f'coalesce({_column("id")}, mt."run")', uuid=_column("uuid"))
     + f'FROM "{machine_tasks.name}" AS mt {_JOINS}LEFT JOIN {_T} ON {_column("uuid")} = mt."task_id" '
     + f'WHERE mt."active_on" >= :since AND {_DRAWN} AND ({_column("uuid")} IS NULL OR {_WINDOWED} IS NOT TRUE) '
-    + _HELD
 )
-#: How many rows of `_WINDOW_PLACED`, but those of `:held`, sit in each state of each machine bound as `:drawn`, as
-#: `(machine, state, count, runs)`, `runs` those of no Task. Grouped first and joined after: joined first, SQLite walks
-#: far more than the index.
+#: How many rows of `_WINDOW_PLACED` sit in each state of each machine bound as `:drawn`, as
+#: `(machine, state, count, runs)`, `runs` those of no Task.
 WINDOW_COUNTS = (
-    'SELECT m."name", s."key", c.n, c.runs FROM (SELECT mt."machine_id" AS machine_id, mt."state_id" AS state_id, '
-    'count(*) AS n, count(*) - count(mt."task_id") AS runs '
-    f'FROM "{machine_tasks.name}" AS mt WHERE mt."machine_id" IN (SELECT "id" FROM "{machines.name}" AS m WHERE {_DRAWN}) '
-    f'AND (mt."active_on" >= :since OR mt."task_id" IN (SELECT {_column("uuid")} FROM {_T} WHERE {_WINDOWED})) '
-    'GROUP BY mt."machine_id", mt."state_id") AS c '
-    f'CROSS JOIN "{machines.name}" AS m ON m."id" = c.machine_id LEFT JOIN {_STATES} AS s ON s."id" = c.state_id'
+    f"SELECT machine, state, count(*), count(*) - count(uuid) FROM ({_WINDOW_PLACED}) GROUP BY machine, state"
 )
 #: A machine row as `/api/v1` sends it (`machine_rows.v1_rows`): its subject by `key`, its Task by id.
 _V1_MACHINE_ROW = "json_object({}, 'key', \"task\", 'taskId', uuid, 'activeOn', {})".format(
@@ -307,7 +311,7 @@ _ROWS_PAGE = (
 )
 OPEN_ROWS_PAGE = _ROWS_PAGE.replace("{placed}", _OPEN_PLACED)
 #: The open Tasks' rows as the Star Map's first read sends them, as the UTF-8 bytes of one JSON array. Binds
-#: `done_params`, `:drawn` and `:held`.
+#: `done_params` and `:drawn`.
 OPEN_MAP_ROWS = (
     "SELECT CAST(json_group_array(json_object('machine', machine, 'key', task, 'taskId', uuid, 'state', state, "
     f"'steps', steps, 'activeOn', {iso_sql('active_on')}) ORDER BY machine, task) AS BLOB) FROM ({_OPEN_PLACED})"

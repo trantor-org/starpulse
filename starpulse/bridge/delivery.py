@@ -33,8 +33,9 @@ logger = logging.getLogger(__name__)
 _BATCH = 100
 #: A holder's resume, a move and feedback are one-time wakes: the consumer's `LAST_PER_SUBJECT` start replays the
 #: last of each published within the stream's 90 day max age, and a move before the claim is history to the session it
-#: then wakes in the lane it left.
-ONE_TIME = (".holder_resume", ".moved", ".feedback")
+#: then wakes in the lane it left. A policy's line is one too: its session is subscribed ahead of it, so a consumer made
+#: later, as for a resumed session, is owed none.
+ONE_TIME = (".holder_resume", ".moved", ".feedback", ".policy_line")
 _FETCH_TIMEOUT_S = 0.2
 
 

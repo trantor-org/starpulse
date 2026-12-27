@@ -172,7 +172,7 @@ describe("opening a task's modal", () => {
     expect(dialog()?.textContent).not.toContain("elsewhere");
   });
 
-  it("sends one request for the record, and none for its rows, moves, spend, milestone or docs, and draws every section from it", async () => {
+  it("sends one request for the record, and none for its rows, moves, spend, milestone, docs or actor faults, and draws every section from it", async () => {
     const urls: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -186,6 +186,7 @@ describe("opening a task's modal", () => {
               { key: "doc-1", title: "The spec", type: "specification" },
               { key: "doc-2", title: "A guide", type: "guide" },
             ],
+            faults: [{ reason: "the host answered 502", startedOn: "2026-12-26T16:00:00Z" }],
           }),
         );
       }),
@@ -195,7 +196,7 @@ describe("opening a task's modal", () => {
 
     expect(urls).toEqual(["/api/v1/tasks/TASK-3/record"]);
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
-    for (const text of ["revised 2×", "RED_PROVEN", "The milestone", "The spec", "A guide"])
+    for (const text of ["revised 2×", "RED_PROVEN", "The milestone", "The spec", "A guide", "the host answered 502"])
       expect(dialog()?.textContent).toContain(text);
   });
 

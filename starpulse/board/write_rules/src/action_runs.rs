@@ -33,6 +33,42 @@ pub struct CloseRuns {
     reason: Option<String>,
 }
 
+/// A failure no action of a policy made: kept already failed, of no policy, raising no moment.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeepFailedRun {
+    /// Names the failure: one run, however often the write is sent.
+    key: String,
+    /// The task's key.
+    task: String,
+    kind: String,
+    reason: String,
+}
+
+impl KeepFailedRun {
+    /// Keep the run of `key`; a task no row holds gets a run of no task.
+    ///
+    /// # Errors
+    /// When the store refuses a statement.
+    pub fn apply(&self, db: &dyn Store) -> Result<Value, Stop> {
+        let at = stored(db, now())?;
+        db.execute(
+            "INSERT OR IGNORE INTO action_runs \
+             (id, key, task_id, kind, outcome, reason, depth, started_on, ended_on) \
+             VALUES (?1, ?2, (SELECT id FROM tasks WHERE key = ?3), ?4, 'failed', ?5, 0, ?6, ?6)",
+            bound![
+                Uuid::now_v7().to_string(),
+                self.key,
+                self.task,
+                self.kind,
+                self.reason,
+                at
+            ],
+        )?;
+        Ok(Value::Null)
+    }
+}
+
 /// A run as closing it reads it back.
 struct Closed {
     task_id: Option<String>,

@@ -1561,7 +1561,7 @@ park the task in Needs attention through the `ACTOR_FAULT` event, legal from eve
 the line under it tells the operator to fix the cause and move the task back to In Progress.
 A task already in Needs attention keeps its lane and gets both lines ahead of its earlier text. The board draws an `actor error`
 chip on the card of a task whose reason opens so. A fault is written once and never retried on a clock or health event; a
-failed board write of it is logged and counted in `starpulse_task_actor_refusals_total`. A fault whose lane the machine draws no event into its attention state from (the event is `ACTOR_FAULT` when the machine names it, else the first one into the attention role's state), a refused fault write, and a refused park into Needs attention leave the task in its lane and publish `ACTOR_FAULT_UNMOVED` on the engine's one-state `task-actor` machine, keyed by the task, with the failure as `reason`, kept in the task's history. The `/metrics` of the process running the task actor carries:
+failed board write of it is logged and counted in `starpulse_task_actor_refusals_total`. A fault whose lane the machine draws no event into its attention state from (the event is `ACTOR_FAULT` when the machine names it, else the first one into the attention role's state), a refused fault write, and a refused park into Needs attention leave the task in its lane and keep a failed action run of kind `actor_fault`, naming no policy, with the failure as its `reason`. The task page lists those runs in the `task-actor` fold under Activity. The `/metrics` of the process running the task actor carries:
 
 - `starpulse_task_actor_refusals_total{reason}`: refused writes, one series per guard rule that refused, keyed by the
   rule's `key` (a slug of its reason), and `other` for a refusal no rule made (a hook, a store error).
@@ -1709,7 +1709,9 @@ It also creates the store and applies the policy it writes to `policies/session-
 `POST /api/v1/policies` would: its `roles` names the ready, waiting, working and review roles, and its rules make the
 workspace and launch the session of a start that found room, nudge a settled or silent session, resume a lost one,
 stop a waiting task's session once it has settled and wake it when the task returns to work or review, and, once a task
-has ended and its sessions have settled, stop them and remove its workspace. The scaffolded board has no waiting State,
-so the two waiting rules act once you draw one with `role: waiting`. The scheduler, which alone starts a task unasked,
+has ended and its sessions have settled, stop them and remove its workspace. They also archive a Backlog, In Progress
+or Review task an agent asked to archive, into the board's `archived` State; a State you draw needs its own `ARCHIVE`
+move and watch. The scaffolded board has no waiting State, so the two waiting rules act once you draw one with
+`role: waiting`. The scheduler, which alone starts a task unasked,
 is off until it is switched on. It is then the owner's: `PATCH` and `DELETE /api/v1/policies/session-steps`
 change or remove it. The store's migrations seed the role, kind and type lists, which are the owner's to apply through the API too.

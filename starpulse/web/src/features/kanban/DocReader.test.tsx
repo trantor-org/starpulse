@@ -18,6 +18,7 @@ const linked = {
     { key: "doc-993", title: "Task dialog redesign", type: "specification" },
     { key: "doc-12", title: "Working notes", type: "other" },
   ],
+  faults: [],
 };
 const served: Record<string, unknown> = {
   "/api/v1/docs/doc-993": {

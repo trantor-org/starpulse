@@ -122,8 +122,8 @@ starpulse serve                                 # open http://localhost:8766, th
 harness it finds (`claude`, else `cursor-agent`; `--harness` to choose) in the terminal it finds (`tmux`, else herdr's
 `hc`, else `plain`), and says what is missing. It also creates the store and applies `policies/session-steps.json`
 there: a policy that names the board's roles, launches a session once a start finds room, nudges a settled or silent
-session, resumes a lost one and, once a task has ended and its sessions have settled, stops them and removes its
-workspace. The policy, and the store's role, kind and type lists, are then yours to change through the API.
+session, resumes a lost one, archives a task an agent asked to archive and, once a task has ended and its sessions have
+settled, stops them and removes its workspace. The policy, and the store's role, kind and type lists, are then yours to change through the API.
 
 It adds StarPulse's tool server and hooks to the harness's settings (`.claude/settings.json` and `.mcp.json`, or
 `.cursor/hooks.json` and `.cursor/mcp.json`), and for Claude Code its telemetry export. A settings file that exists

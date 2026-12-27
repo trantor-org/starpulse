@@ -7,7 +7,6 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     for file in [
         "pulls/ci.yaml",
-        "actor/task-actor.yaml",
         "pulls/pull-request.yaml",
         "board/milestone.yaml",
         "harness/harness.yaml",

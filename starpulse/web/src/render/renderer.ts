@@ -87,7 +87,7 @@ import { beatHud, composeHud, linkHandlers, writeHud, type Linked } from "./hudC
 import { loadHudViews } from "./hudViews";
 import type { Probe, Renderer } from "./rendererTypes";
 import { keep, recall } from "./stored";
-import { traceDraw } from "./traceDraw";
+import { NO_TRACE, traceDraw } from "./traceDraw";
 import { placeTip } from "./tipPlace";
 
 // the seeded night sky and its twinkle, the same as the current board's backdrop
@@ -912,10 +912,14 @@ export function renderer(
     get pinned() {
       return pin?.kind === "task" ? pin.id : null;
     },
+    get lanesNamed() {
+      return trace.lanesNamed;
+    },
     events: () => EVENTS(),
     sized,
     ties,
   };
+  let trace = NO_TRACE;
   const boardDrawing = boardDraw(dc, pen, boardIO);
   // the saved picture of what holds is drawn by a second Board drawing bound to its own context, reading the same frame
   const still = stillLayer(cx);
@@ -924,7 +928,7 @@ export function renderer(
     const copyDc: DrawCtx = Object.create(dc, { cx: { value: into } });
     boardDraw(copyDc, drawing(copyDc), boardIO).drawStill();
   };
-  const drawTrace = traceDraw(dc, pen, {
+  const planTrace = traceDraw(dc, pen, {
     get S() {
       return S;
     },
@@ -957,6 +961,7 @@ export function renderer(
     cx.setTransform(k * dpr, 0, 0, k * dpr, x * dpr, y * dpr);
     K = k;
     ZS = Math.max(1, k / fit.k);
+    trace = planTrace();
     if (level().kind === "board")
       still.draw([k, x, y, dpr, cv.width, cv.height, ...boardDrawing.stillKey()], paintStill);
     else boardDrawing.drawStill();
@@ -966,7 +971,7 @@ export function renderer(
     boardDrawing.drawSun();
     boardDrawing.drawTasks();
     boardDrawing.drawLenses();
-    drawTrace();
+    trace.draw();
   }
   /** The night sky's gradient is the canvas element's own background (style.css), sized once per canvas size: shading it into the canvas each frame cost more than the rest of a fly-to's draws, and the theme's colors reach it through their variables. */
   let wash = { w: 0, h: 0 };

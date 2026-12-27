@@ -1,5 +1,7 @@
 """The body of `GET /api/v1/tasks/{id}/record`: everything one open of a task draws, so it takes one round trip. Each member
-is what its own read answers, the milestone and docs narrowed to the fields a task's rail draws."""
+is what its own read answers, the milestone, docs and faults narrowed to the fields the task view draws."""
+
+from datetime import datetime
 
 from pydantic import Field
 
@@ -24,6 +26,13 @@ class TaskRecordDoc(_Api):
     type: str
 
 
+class TaskRecordFault(_Api):
+    """A task actor failure that moved no task: what its line under Activity draws."""
+
+    reason: str
+    startedOn: datetime
+
+
 class TaskRecordV1(_Api):
     """A task's `FULL` view with the resources its open draws beside it."""
 
@@ -38,4 +47,7 @@ class TaskRecordV1(_Api):
     milestone: TaskRecordMilestone | None = Field(..., description="Null when it names none the board holds.")
     docs: list[TaskRecordDoc] = Field(
         ..., description="The docs named by its milestone's specs, then by its documentation, each once."
+    )
+    faults: list[TaskRecordFault] = Field(
+        ..., description="Each task actor failure on it that moved no task, oldest first."
     )

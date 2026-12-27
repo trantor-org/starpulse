@@ -73,6 +73,10 @@ def run(
         # an event no session asks for is left out of the stream: each publish costs the bridge a round trip, and each one
         # waiting on a wildcard consumer a delivery pass
         asked = subject is None or subscriber.asks(subject)
+        try:
+            subscriber.expects(entry)
+        except BadRequestError as exc:  # as below: refused for good, and the publish still lands in the stream
+            logger.error("bridge: entry %s subscription is refused and skipped: %s", entry.id, exc)
         if subject and asked:
             try:
                 publisher.publish(subject, payload(entry), entry.event_id, headers_for(board, subject, entry))

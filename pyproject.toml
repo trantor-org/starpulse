@@ -450,7 +450,6 @@ ignored_imports = [
     "starpulse.pulls.adapters.inbound.policy_actions -> starpulse.board.adapters.milestone_machine",
     "starpulse.pulls.adapters.inbound.policy_actions -> starpulse.board.adapters.task_links",
     "starpulse.pulls.adapters.outbound.log_ingest -> starpulse.runs.adapters.inbound.cloudevents",
-    "starpulse.pulls.model.actor_faults -> starpulse.machine_engine.adapters.machine_files",
     "starpulse.pulls.model.ci -> starpulse.machine_engine.adapters.machine_files",
     # runs
     "starpulse.runs.adapters.inbound.cloudevents -> starpulse.history.adapters.outbound.sieve",

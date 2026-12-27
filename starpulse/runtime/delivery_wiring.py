@@ -18,7 +18,14 @@ from starpulse.bridge.subjects import headers_for, payload, subject_for
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import link_events, session_end_requests, session_tasks, start_intents, usage_limits
+from starpulse.event_log import (
+    link_events,
+    session_end_requests,
+    session_lines,
+    session_tasks,
+    start_intents,
+    usage_limits,
+)
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
@@ -398,6 +405,7 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) ->
         ),
         others=_other_ids(config, harness),
         can_watch=_watchable(config, harness, partial(session_tasks.harness_bound, log.engine)),
+        queue=partial(session_lines.publish, log),
     )
 
 

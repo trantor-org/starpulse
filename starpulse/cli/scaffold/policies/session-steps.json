@@ -83,6 +83,21 @@
         "machine": "harness",
         "event": "SESSION_RESUMED"
       }
+    },
+    {
+      "name": "archive-a-backlog-task-on-request",
+      "hook": { "point": "condition", "lane": "backlog", "fact": "archive_requested" },
+      "action": { "kind": "post_event", "machine": "board", "event": "ARCHIVE" }
+    },
+    {
+      "name": "archive-an-in-progress-task-on-request",
+      "hook": { "point": "condition", "lane": "in_progress", "fact": "archive_requested" },
+      "action": { "kind": "post_event", "machine": "board", "event": "ARCHIVE" }
+    },
+    {
+      "name": "archive-a-review-task-on-request",
+      "hook": { "point": "condition", "lane": "review", "fact": "archive_requested" },
+      "action": { "kind": "post_event", "machine": "board", "event": "ARCHIVE" }
     }
   ],
   "roles": {
