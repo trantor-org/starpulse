@@ -1,4 +1,4 @@
-"""Waiting tasks parked on event subjects and commits: who waits, and which event releases them."""
+"""Tasks waiting on event subjects and commits: who waits, and which event releases them."""
 
 from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any
@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound.task_actor_shared import logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.model import start_criteria
-from starpulse.event_log.incident_scope import wait_key
+from starpulse.event_log.incident_scope import alert_subject, wait_key
 from starpulse.pulls.adapters.outbound.pull_requests import pull_record
 from starpulse.pulls.model.pins import Pins
 
@@ -21,7 +21,9 @@ class UntilEventMixin:
         board_repo: str | None,
         latest: Callable[[str, float], bool] | None,
         latest_sha: Callable[[str], str | None] | None,
+        bus_board: str,
     ) -> None:
+        self._bus_board = bus_board  # the board token of the bus subjects
         self._latest = latest
         self._latest_sha = latest_sha
         self._pins = pins
@@ -29,8 +31,14 @@ class UntilEventMixin:
             board_repo  # the repository whose pull requests read as a bare `PR #N`; another repo links its URL
         )
 
+    def _resolved_subject(self: TaskActor, alert: str) -> str:
+        return alert_subject(self._bus_board, alert, "resolved")
+
     def _waited_on(self: TaskActor, agent: dict[str, Any]) -> tuple[tuple[str, ...], dict[str, Any], frozenset[str]]:
-        """The event subjects, commit waits and accepting subjects `agent` waits on in a gated lane."""
+        """The event subjects, commit waits and accepting subjects `agent` waits on in a gated lane, and in Needs
+        attention the resolve of the alert its ask names."""
+        if agent["state"] == self._feed.roles.attention and (alert := (agent.get("ask") or {}).get("alert")):
+            return (self._resolved_subject(alert),), {}, frozenset()
         gate = start_criteria.subjects(agent["start_criteria"]) if agent["state"] in self._gated_lanes else ()
         commits = start_criteria.commits(agent["start_criteria"]) if gate else {}
         accepted = start_criteria.accepting_met(agent["start_criteria"]) if gate else frozenset()
@@ -45,7 +53,7 @@ class UntilEventMixin:
         )
 
     def _watch(self: TaskActor, name: str, agent: dict[str, Any]) -> bool:
-        """Index the event subjects `agent` waits on in a gated lane; True when they differ from the last call's. A
+        """Index the event subjects `agent` waits on (`_waited_on`); True when they differ from the last call's. A
         subject heard since the park counts, so an event racing the park releases at once; an earlier event counts only
         if `accept_met`. A commit wait counts any recorded build containing the commit, before or after the park."""
         gate, commits, accepted = self._waited_on(agent)
@@ -98,7 +106,7 @@ class UntilEventMixin:
         self._watching.accepts.pop(name, None)
 
     def event_seen(self: TaskActor, subject: str, sha: str | None = None, at: float | None = None) -> None:
-        """Derive the Waiting tasks parked on `subject` again: the first event on a subject they wait on releases them.
+        """Derive the tasks waiting on `subject` again: the first event on a subject they wait on releases them.
 
         A task parked for a commit is released only by an event whose `sha` build contains that commit, whenever the
         event was recorded: the containment is its proof, as `_happened` counts. Any other event recorded at `at`,
@@ -108,7 +116,7 @@ class UntilEventMixin:
         if (
             key not in self._watching.until
         ):  # no lock: a derive holds it for seconds, and _watch reads what was heard after it indexes
-            logger.info("task actor: event %s matched Waiting tasks none", subject)
+            logger.info("task actor: event %s matched waiting tasks none", subject)
             return
         with self._lock:
             matched: dict[str, set[str]] = {}  # a task -> its own spellings of `subject`
@@ -128,7 +136,7 @@ class UntilEventMixin:
                 }:
                     matched[name] = waited
             names = sorted(matched)
-            logger.info("task actor: event %s matched Waiting tasks %s", subject, names or "none")
+            logger.info("task actor: event %s matched waiting tasks %s", subject, names or "none")
             for name in names:
                 self._hear(name, matched[name])
             self.touch([TaskTouched(name, Trigger.ON_ALERT, subject) for name in names])

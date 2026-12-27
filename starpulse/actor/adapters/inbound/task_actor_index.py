@@ -1,6 +1,7 @@
 """What the actor holds about its open tasks that the board rebuilds at start: indexes, not memory of a decision."""
 
-#: The parts of a task's record the actor re-derives on (`_view`); the last is its milestone.
+#: The parts of a task's record the actor re-derives on (`_view`); the last is its milestone, the one before it the
+#: fix tasks its ask names.
 View = tuple[
     str,
     tuple[str, ...],
@@ -8,6 +9,7 @@ View = tuple[
     tuple[tuple[bool, str | None, str | None], ...],
     str,
     tuple[tuple[str, str], ...],
+    tuple[str, ...],
     tuple[str, ...],
     tuple[str, ...],
     str,

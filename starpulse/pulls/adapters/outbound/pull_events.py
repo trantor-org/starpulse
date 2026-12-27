@@ -58,8 +58,11 @@ def _checks(checks: str, settled: bool | None = None) -> Patch:
         head = _said(fields, "key")
         if head and verdict["head"] and head != verdict["head"]:
             return {}  # the checks of a head the pull request has left say nothing of the new one
+        judged = {"head": head or verdict["head"]}
+        if _said(fields, "draft"):
+            return judged | {"draft_checks": checks}
         say = settled if settled is not None else _said(fields, "settled").lower() == "true"
-        return {"head": head or verdict["head"], "checks": checks, "settled": say}
+        return judged | {"checks": checks, "settled": say}
 
     return patch
 
@@ -81,6 +84,7 @@ def _new_head(verdict: Record, fields: Mapping[str, Any], _at: float) -> Record:
         "branch": _said(fields, "branch"),
         "checks": "pending",
         "settled": False,
+        "draft_checks": "pending",
         "conflict": "unknown",
     }
 

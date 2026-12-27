@@ -316,8 +316,8 @@ class RecordsMixin:
     def _dependents(self: TaskActor, name: str) -> set[str]:
         return {
             other
-            for other, (_, dependencies, *_) in self._open.seen.items()
-            if name in map(self._feed.current_id, dependencies)
+            for other, (_, dependencies, *_, fixes, _) in self._open.seen.items()
+            if name in map(self._feed.current_id, (*dependencies, *fixes))
         }
 
     def _adopt(self: TaskActor, waits: Mapping[str, Mapping[str, str]]) -> None:

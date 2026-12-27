@@ -139,6 +139,8 @@ class TaskFacts(Protocol):
     def main_green(self) -> str | None: ...
     def is_open(self, name: str) -> bool: ...
     def has_ended(self, name: str) -> bool: ...
+    def task_id(self, key: str) -> str: ...
+    def resolved_subject(self, alert: str) -> str: ...
     def is_archived(self, name: str) -> bool: ...
     def task(self, name: str) -> dict[str, Any] | None: ...
     def open_dependencies(self) -> list[dict[str, Any]]: ...
@@ -979,6 +981,18 @@ def _chose_wait(agent: Agent) -> bool:
     return (start_criteria.answer_of(agent.get("start_criteria") or []) or {}).get("choice") == "wait"
 
 
+def ask_moot(facts: TaskFacts, agent: Agent) -> Held:
+    """Why the task's unanswered ask no longer asks anything: every fix task it names has ended, or the alert it names
+    has resolved. None for an ask naming neither."""
+    if not (ask := unanswered(agent)):
+        return None
+    if (fixes := ask.get("fixes")) and all(facts.has_ended(facts.task_id(fix)) for fix in fixes):
+        return tuple(fixes), f"Dropped the question: {', '.join(fixes)} ended."
+    if (alert := ask.get("alert")) and (subject := facts.resolved_subject(alert)) in facts.heard(agent["id"]):
+        return subject, f"Dropped the question: {alert} resolved."
+    return None
+
+
 def deps_done_unasked(facts: TaskFacts, agent: Agent) -> Held:
     """`deps_done` for a Needs attention task with dependencies and no question pending, once one reached Done after the
     task entered the lane: one already Done then, as on an operator's move there, never held it."""
@@ -1587,6 +1601,7 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "deps_done_with_pr": deps_done_with_pr,
     "deps_done_asked": deps_done_asked,
     "deps_done_unasked": deps_done_unasked,
+    "ask_moot": ask_moot,
     "answer_recorded": answer_recorded,
     "deps_unresolved": deps_unresolved,
     "criteria_met": criteria_met,

@@ -1459,6 +1459,7 @@ it, in this order:
 | `session_dispatched` | `CLAIM` from ready; `RESUME` from attention |
 | `start_failed` | `START_FAILED` from ready, working, review |
 | `session_lost_spent` | `NO_PROGRESS` from working |
+| `ask_moot` | `RESUME` from attention |
 | `deps_done_unasked` | `RESUME` from attention |
 | `answer_recorded` | `RESUME` from attention |
 | `deps_done` | `DEPS_DONE` from waiting |
@@ -1509,6 +1510,9 @@ The facts:
   `[release] settle = "pin-bump"`, every dependency's pin bump has merged (the rule in Release).
 - `deps_done_with_pr`: `deps_done` holds and `pr_ready` holds (the task cites a ready or merged pull request). It returns a Waiting task that
   has a delivery to Review.
+- `ask_moot`: the task's unanswered ask names `fixes` and every one of those tasks has ended, or names an `alert` and
+  that rule's `resolved` event arrived since the task entered Needs attention. It drops the ask with no answer and
+  resumes the task.
 - `deps_done_unasked`: `deps_done` holds, the task has at least one dependency, it stores no ask, and a dependency reached `Done` after the task entered the lane. It resumes a Needs
   attention task, so one parked there on a blocker since Done is not stranded.
 - `deps_unresolved`: a dependency is not Done, or a task in the attention lane answered `wait` has an unmet event or milestone Start Criterion and has not left the lane with that answer. The move on a criterion drops the listed dependencies, none of which holds the task. On an answered question the move drops the stored ask; an unanswered one holds a task in a lane that outranks the target.

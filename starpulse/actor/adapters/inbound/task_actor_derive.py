@@ -419,7 +419,9 @@ class DeriveMixin:
         return _choice(self._fault_refused(agent, target, verdict))
 
     def _lifts_ask(self: TaskActor, agent: dict[str, Any], fact: str) -> bool:
-        """Whether the move of `fact` lifts an ask of the actor's own."""
+        """Whether the move of `fact` lifts an ask of the actor's own, or one its subject made moot."""
+        if fact == "ask_moot":
+            return True
         if fact in ("merged_finished", "finished", "proof_awaited"):
             return derivation.lifts_ask(self._port, agent)
         return fact == "deps_unresolved" and derivation.no_progress_ask(agent)

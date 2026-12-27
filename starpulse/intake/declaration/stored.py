@@ -32,6 +32,7 @@ STORED: dict[str, dict[str, Kept]] = {
             "unresolved": "THREADS_CHANGED: the count a task's review gate reads",
             "branch": "PUSHED: the head branch the verdict record keeps",
             "settled": "CHECKS_FAILED: whether every required check has finished, which the verdict record keeps",
+            "draft": "a checks verdict: it judges a draft head, so the verdict record keeps it as `draft_checks`",
         },
         "pr-checks": {
             "repository": "the pull request store: the repository a check is about",

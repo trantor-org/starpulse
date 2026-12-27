@@ -53,6 +53,11 @@ def token(value: object) -> str:
     return _UNSAFE.sub("_", str(value)).strip("_")
 
 
+def alert_subject(board: str, rule: object, event: str) -> str:
+    """The subject the bridge publishes the alert `rule`'s `event` on."""
+    return f"starpulse.{board}.alert.{token(rule)}.{event}"
+
+
 def wait_key(subject: str) -> str:
     """`subject` as a wait on it is matched: two spellings of an alert rule that differ only in case and punctuation, as
     some rules' uid and title do, are one rule."""

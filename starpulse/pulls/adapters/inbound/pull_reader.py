@@ -297,8 +297,8 @@ class PullReader:
         return not self._head(record) or not record["verdict"]["settled"]
 
     def _draft_passed(self, record: dict[str, Any]) -> bool:
-        """Whether the record is a draft whose head passed, by its verdict or by every required check it lists: a draft
-        gets no head verdict and its ready event may never be applied, so only a live read says either."""
+        """Whether the record is a draft whose head passed, by its verdict or by every required check it lists: its
+        `checks` gets no head event and its ready event may never be applied, so only a live read says either."""
         if record["state"] != "OPEN" or not record["verdict"]["draft"]:
             return False
         listed = self._checks_of(record)

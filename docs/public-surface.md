@@ -49,7 +49,7 @@ The config key `reload_port` and the `claude_code` setting `port` load with a de
   `pulls` without such an event. Its optional `skill` key names the skill the phase runs, which the task's card shows;
   a phase state without one takes the skill of its `submachines` link. The snapshot serves all three keys on the state.
 - A machine state's optional `waits` key: a map from a fact kind (`merged_finished`, `finished`, `pr_closed_unmerged`, `pr_ready`, `sign_off_owed`, `proof_awaited`, `pr_failing`, `pr_draft`, `pr_conflicting`, `deps_done`,
-  `deps_done_with_pr`, `deps_done_unasked`, `deps_unresolved`, `answer_recorded`, `owner_stale`, `criteria_met` or `overdue`) to the event that leaves the state when that fact holds. The loader refuses an
+  `deps_done_with_pr`, `deps_done_unasked`, `ask_moot`, `deps_unresolved`, `answer_recorded`, `owner_stale`, `criteria_met` or `overdue`) to the event that leaves the state when that fact holds. The loader refuses an
   unknown fact kind and an event that is not a transition out of the declaring state, naming the state and event.
   Declaring `waits` fires nothing by itself: the task actor (`[board.actor]`, [Task actor](serving.md#task-actor)) fires the event
 of the first fact that holds in its own fixed order, where a declared entry names that fact's event and
