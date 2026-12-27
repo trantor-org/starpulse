@@ -9,6 +9,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
+#: The registry folder of the registrations, beside the config unless `[bridge] sessions_dir` names another.
+DIRECTORY = "starpulse-sessions"
+
 
 @dataclass(frozen=True)
 class Line:
