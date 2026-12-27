@@ -97,11 +97,13 @@ class PullReader:
         self.misses: Counter[str] = Counter()
         self._read_failed, self._await_missed = read_failed, await_missed
         self._counting = threading.Lock()
-        #: per (url, head): None while a checks read is in flight, else the required names the read stored (None when it
-        #: failed) and the time the head is read again (never for a settled head). A head whose verdict has not settled
-        #: its checks is read once and again after a failed read or a required-set change: an event lost before it was
-        #: stored leaves it unsettled.
-        self._checked: dict[tuple[str, str], tuple[tuple[str, ...] | None, float] | None] = {}
+        #: Per pull request, the record's and the verdict's head the last checks read was for, and None while it is in
+        #: flight, else the required names it stored (None when it failed) and the time the head is read again (never for
+        #: a settled head). A head whose verdict has not settled its checks is read once and again after a failed read, a
+        #: required-set change or a new head in the verdict: an event lost before it was stored leaves it unsettled.
+        self._checked: dict[str, tuple[tuple[str, str], tuple[tuple[str, ...] | None, float] | None]] = {}
+        #: Per pull request, the version and verdict head whose answer was posted, until the verdict reads it.
+        self._posted: dict[str, tuple[Version, str]] = {}
         #: The head each pull request's checks await has a bound armed for.
         self._awaiting: dict[str, str] = {}
         #: Per pull request, the version GitHub's answer was read for, the answer (None: GitHub still computing, or an
@@ -184,7 +186,7 @@ class PullReader:
             record
             and self._checks
             and (self._unsettled(record) or self._draft_passed(record))
-            and self._check_due((url, self._head(record)), record)
+            and self._check_due(url, record)
         ):
             self._read_checks(url, record)
         self._await_checks(url, record)
@@ -207,6 +209,7 @@ class PullReader:
                 self._read_head(url, version, record["repo"], record["number"])  # its head may have moved unseen
                 return state.answered(record, "UNKNOWN")
             self._settled[url] = (version, answer, settled[2])  # the forge's answer for this version, read once
+            self._post_stored(url, record["verdict"], detailed, version, answer)
             return record
         judging = state.judging(detailed, version)  # a base push, whose answer the adapter reads
         if settled[0] != version:
@@ -246,12 +249,37 @@ class PullReader:
     def _required_names(self, record: dict[str, Any]) -> tuple[str, ...]:
         return tuple(name for name, _ in self._checks_of(record))
 
-    def _check_due(self, key: tuple[str, str], record: dict[str, Any]) -> bool:
-        """Whether the head's checks are unread, the last read of them failed `RETRY_S` ago, or the base's required set
-        changed since they were read (a ruleset edit rewrites the head verdict to pending); a read in flight is not."""
-        if key not in self._checked:
+    def _post_stored(
+        self, url: str, verdict: dict[str, Any], detailed: dict[str, Any], version: Version, answer: str
+    ) -> None:
+        """Post the stored answer a verdict reads unknown on, as a corrected head leaves it: no read would, as the
+        record already holds it. An answer for another head than the verdict's is not posted."""
+        if verdict["conflict"] != "unknown":
+            self._posted.pop(url, None)
+        elif verdict["head"] in ("", version[0]) and self._posted.get(url) != (version, verdict["head"]):
+            self._posted[url] = version, verdict["head"]
+            threading.Thread(
+                target=self._tell, args=(url, detailed, version, answer), name="task-actor-conflict", daemon=True
+            ).start()
+
+    def _tell(self, url: str, record: dict[str, Any], version: Version, answer: str) -> None:
+        try:
+            self._heard(record, answer, version[1] or "")
+        except Exception as error:  # the verdict stays unknown: posted again after `RETRY_S`
+            self._failed("mergeable", f"whether {url} merges", error)
+            self._later(RETRY_S, self._hand_in, url, "conflict retry", lambda: self._posted.pop(url, None))
+
+    def _heads(self, record: dict[str, Any]) -> tuple[str, str]:
+        """The head the record is on and the one its verdict names, which a correction moves alone."""
+        return self._head(record), record["verdict"]["head"]
+
+    def _check_due(self, url: str, record: dict[str, Any]) -> bool:
+        """Whether the checks of the record's and verdict's heads are unread, the last read of them failed `RETRY_S` ago,
+        or the base's required set changed since (a ruleset edit rewrites the head verdict to pending); a read in flight
+        is not."""
+        heads, held = self._checked.get(url, (None, None))
+        if heads != self._heads(record):
             return True
-        held = self._checked[key]
         if held is None:
             return False
         names, again = held
@@ -295,7 +323,8 @@ class PullReader:
         record = pull_record(self._store, url)
         if record and self._checks and self._unsettled(record):  # else the end event arrived
             self._missed("checks", f"the checks of {url}")
-            if self._checked.get((url, self._head(record)), 0) is not None:
+            heads, held = self._checked.get(url, (None, None))
+            if heads != self._heads(record) or held is not None:  # no read of these heads is in flight
                 self._read_checks(url, record)
         return False  # the read's own hand-in derives
 
@@ -308,7 +337,7 @@ class PullReader:
         return False
 
     def _read_checks(self, url: str, record: dict[str, Any]) -> None:
-        self._checked[url, self._head(record)] = None
+        self._checked[url] = self._heads(record), None
         threading.Thread(target=self._settle_checks, args=(url, record), name="task-actor-checks", daemon=True).start()
 
     def _settle_checks(self, url: str, record: dict[str, Any]) -> None:
@@ -323,14 +352,17 @@ class PullReader:
 
         def settle() -> None:
             if failed:
-                self._checked[url, self._head(record)] = None, self._clock() + RETRY_S
+                self._checked[url] = self._heads(record), (None, self._clock() + RETRY_S)
                 self._later(RETRY_S, self._hand_in, url, "checks retry")  # no PR event may follow to derive again
             elif read_back := pull_record(self._store, url):  # the head and required names the read stored
                 moved = self._checks_of(read_back) != self._checks_of(record)
                 if read_back["verdict"]["draft"] and moved and read_back["verdict"]["checks"] != "passed":
-                    self._checked.pop((url, self._head(read_back)), None)  # a later posted pass reads the draft again
+                    self._checked.pop(url, None)  # a later posted pass reads the draft again
                     return
-                self._checked[url, self._head(read_back)] = self._required_names(read_back), math.inf
+                # the verdict head the read began on, so one corrected while it ran is still due
+                head, verdict_head = self._heads(read_back)
+                judged = record["verdict"]["head"] or verdict_head
+                self._checked[url] = (head, judged), (self._required_names(read_back), math.inf)
 
         self._hand_in(url, "checks read", settle)
 
@@ -403,7 +435,7 @@ class PullReader:
         ) as error:  # a read that fails leaves the stored answer to stand, as a read that says nothing does
             self._failed("mergeable", f"whether {url} merges", error)
             answer = None
-        if answer in JUDGED and version[0] and not self._store_mergeable(repo, number, version, answer):
+        if answer in JUDGED and version[0] and not self._store_mergeable(url, repo, number, version, answer):
             answer = None
         if answer == ENDED and self._forge is not None and not self._settle_ended(url, repo, number):
             answer = None  # the end is unstored: asked again as an unanswered read is
@@ -476,7 +508,7 @@ class PullReader:
             logger.exception("task actor: cannot store the new head of %s#%s", repo, number)
         return True
 
-    def _store_mergeable(self, repo: str, number: int, version: Version, answer: str) -> bool:
+    def _store_mergeable(self, url: str, repo: str, number: int, version: Version, answer: str) -> bool:
         # GitHub sends no event when a base push turns a pull request conflicting, so the answer is the store's only update;
         # a record whose head or base tip moved since the read keeps its value for the next read to settle
         assert (state := self._state) is not None  # only `record` reads mergeability, and only with its state
@@ -490,6 +522,7 @@ class PullReader:
             (record,) = self._store.find(repo, number, detailed=True) or [None]
             if record and record["state"] == "OPEN" and state.version(record)[0] == version[0]:
                 self._heard(record, answer, version[1] or "")
+                self._posted[url] = version, record["verdict"]["head"]  # stored next: not posted a second time
         except Exception:  # the record keeps the old answer, so the read is asked again as an unanswered one is
             logger.exception("task actor: cannot post whether %s#%s merges", repo, number)
             return False

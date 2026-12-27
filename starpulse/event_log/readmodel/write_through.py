@@ -5,7 +5,6 @@ from copy import deepcopy
 
 from sqlalchemy import Connection
 
-from starpulse.event_log import session_tasks
 from starpulse.event_log.readmodel import card_fields, rows
 from starpulse.event_log.readmodel.fold import Row, fold_into, note
 from starpulse.event_log.store import StoredEvent
@@ -39,6 +38,8 @@ class RowWriter:
             if children is not None and folded is not None and _children(folded) == children
         }
         rows.save_all(db, held, replaced=listed, unchanged=unchanged)
+        from starpulse.event_log import session_tasks  # noqa: PLC0415 -- loading a native board loads no pydantic
+
         session_tasks.recorded(db, appended)
         saved = [folded["id"] for folded, _ in held.values() if folded is not None and self.restates(row, folded)]
         card_fields.restate_phase(db, saved, self._drawn, self._roles)

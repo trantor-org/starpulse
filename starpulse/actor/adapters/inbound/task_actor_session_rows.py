@@ -371,15 +371,13 @@ class SessionRowsMixin:
         return False
 
     def _commit_unpushed(self: TaskActor, name: str) -> bool:
-        """Whether `name`'s newest delivery commit was never pushed, as when its run goes red between the two. A green run
-        shipped it too: a row drops a `PUSHED` its machine does not declare from the state it stands in."""
+        """Whether `name`'s newest finished delivery run left a commit it never pushed, as when it goes red between the
+        two."""
         delivery = self._feed.delivery_phase
         placed = self._feed.machine_task(delivery, name) if delivery else None
         for step in reversed((placed or {}).get("trail") or ()):
-            if step["event"] == "PUSHED" or (step.get("data") or {}).get("verdict") == "green":
-                return False
-            if step["event"] == "COMMITTED":
-                return True
+            if step["event"] == "DELIVER_FINISHED":
+                return bool((step.get("data") or {}).get("unpushed"))
         return False
 
     def _end_run(self: TaskActor, name: str) -> None:

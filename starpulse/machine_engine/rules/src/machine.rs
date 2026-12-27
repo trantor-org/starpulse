@@ -102,6 +102,8 @@ pub struct Machine {
     pub rests: Vec<String>,
     /// The `star_map` round event: the one event that begins a finished task again, where there is one.
     pub opener: Option<String>,
+    /// The events only the history keeps: they move no state and take no step.
+    pub unstepped: Vec<String>,
 }
 
 /// The line of the value at `path` in the file as composed, or of the deepest one on the way that is there.
@@ -537,6 +539,8 @@ impl Machine {
         }
         let cues = document.get("cues").map_or(&[][..], Node::items);
         lacking(&mut cues.iter().map(|cue| text(cue, "event")), "cues")?;
+        let unstepped: Vec<&str> = document.get("unstepped").map(names).unwrap_or_default();
+        lacking(&mut unstepped.iter().copied(), "unstepped")?;
         if let Some(star) = document.get("star_map") {
             let starts = star.get("starts").map_or(&[][..], Node::entries);
             let labels = star.get("labels").map_or(&[][..], Node::entries);
@@ -610,6 +614,7 @@ impl Machine {
                 .and_then(|star| star.get("round"))
                 .and_then(Node::as_str)
                 .map(str::to_owned),
+            unstepped: unstepped.into_iter().map(str::to_owned).collect(),
             states,
             bindings,
             writers,

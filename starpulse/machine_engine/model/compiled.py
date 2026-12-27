@@ -23,7 +23,8 @@ A top-level `writers:` block names, per event, who fires it: each entry is an
 the `trigger` it fires through. `refuse_unlisted` refuses a workflow no
 configured adapter lists, and the compiler refuses an `agent` writer of an event
 into a final state whose trigger is prose rather than a command or tool a
-session's transcript shows.
+session's transcript shows. An empty list (`EVENT: []`) says nothing sends the event, and a policy naming it is
+refused.
 
 A definition the compiler refuses names its fault: not exactly one initial state, a transition naming an undeclared
 state, a state no route from the initial state reaches, a transition out of a final state, a non-final state with no
@@ -186,6 +187,7 @@ def compile_document(document: dict[str, Any], path: Path) -> Compiled:
     machine.writers = writers
     machine.citations = _citations(document["events"])
     machine.source = tables["source"]
+    machine.unstepped = tuple(tables["unstepped"])
     roles = {state["id"]: state["role"] for state in tables["states"]}
     machine.roles = roles
     machine.outcomes = {name: state["outcome"] for name, state in document["states"].items() if "outcome" in state}

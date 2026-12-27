@@ -238,6 +238,8 @@ A consumer that is down delays its work only: the stream holds its messages.
    linked pull request's verdict follows its head; its head's checks verdict is posted as any other's. Writing a link stores no record.
    The task actor asks GitHub once how a linked pull request stands, and stores an open one's draft flag, head and verdicts
    where no `pull_request` delivery wrote the record, so the task sees its state without a later delivery.
+   When the verdict's head changes, the actor reads that head's checks again. A verdict left unknown on whether it merges,
+   while the record already holds GitHub's answer for that head and base tip, has the answer posted as its event.
 3. The `pr-checks` rollup reads GitHub once per head: its open pull requests and posted checks, kept in memory and
    updated by each later delivery, so a restart costs one read per head. A check whose payload names only unlinked pull
    requests reads nothing. A rate-limited read (403 or 429 with a reset time) is delivered again after the
