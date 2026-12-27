@@ -48,13 +48,11 @@ from starpulse.board.adapters.native_writes import (
     _LINKS,
     _archiver,
     _commenter,
-    _completer,
     _doc_linker,
     _edited,
     _editor,
     _reopener,
     _restorer,
-    _retirer,
     _Shelf,
     _unstarted,
     _writer,
@@ -96,8 +94,7 @@ DEFAULT_PATH = ".starpulse/board"
 #: relative to the config, `criteria` a retired setting that is read and ignored, `types` the names a task's `type` may
 #: take (retired: the task type enum), `default_profiles` the profile a task of a kind and size draws when it names none, `time_budgets` the minutes a task of a
 #: kind and size is meant to take in the working lane, `transcripts` the
-#: directory of the sessions' transcripts, `complete_done` (boolean) that a task
-#: landing in Done, and each Done task the board holds when it starts, is archived (the board keeps it readable), `complete_keep_labels` (a regex) that a Done task with a label fully matching it stays on the board, `policy_rows` the rules and watches
+#: directory of the sessions' transcripts, `policy_rows` the rules and watches
 #: of the governing policies that `assemble` hands the board; no config sets it. `cohort_milestone` (boolean) that a
 #: create of a batch of two or more tasks refuses a spec with no `milestone`. `phase_machine` names the machine whose
 #: states are a held task's phases and `delivery_phase` the phase, and machine of its own, that opens its pull request
@@ -119,8 +116,6 @@ _SETTINGS = {
     "entry",
     "warn_actors",
     "transcripts",
-    "complete_done",
-    "complete_keep_labels",
     "policy_rows",
     "cohort_milestone",
     "phase_machine",
@@ -395,30 +390,7 @@ class NativeBoard:
             values = _column_values({"model": model, "effort": effort}, spelled)
             return _edited(shelf, history, task, lambda _: {"actor": actor, "changes": values}, gate)
 
-        complete = history.recorded(_completer(shelf, history, roles, settings.get("complete_keep_labels"), gate))
         reopen_milestone = stored_milestones.reopener(lambda: store.engine, restore_doc)
-
-        def completing(write: Callable[[str, str, str], Written]) -> Callable[[str, str, str], Written]:
-            def land(task: str, status: str, actor: str) -> Written:
-                written = write(task, status, actor)
-                if written.ok and settings.get("complete_done") and roles.has("done", roles.key_of(status)):
-                    complete(task)
-                return written
-
-            return land
-
-        def completing_edit(edit: Callable[..., Written]) -> Callable[..., Written]:
-            def land(task: str, changes: Mapping[str, Any], *rest: Any, **named: Any) -> Written:
-                written = edit(task, changes, *rest, **named)
-                if (
-                    written.ok
-                    and settings.get("complete_done")
-                    and roles.has("done", roles.key_of(changes.get("status")))
-                ):
-                    client.once_sent(lambda: complete(task))
-                return written
-
-            return land
 
         def keep_milestone_open(task: str) -> None:
             row = view.place(task)
@@ -445,16 +417,14 @@ class NativeBoard:
             return land
 
         edit_recorded = reopening_edit(
-            completing_edit(
-                history.recorded(
-                    _editor(
-                        shelf,
-                        history,
-                        gate,
-                        link,
-                        _unstarted(roles),
-                        review=roles.meant(REVIEW),
-                    )
+            history.recorded(
+                _editor(
+                    shelf,
+                    history,
+                    gate,
+                    link,
+                    _unstarted(roles),
+                    review=roles.meant(REVIEW),
                 )
             )
         )
@@ -480,14 +450,14 @@ class NativeBoard:
             docs_index,
             history,
         )
-        self._governing, self._started, self._guard, self._complete = governing, started, guard, complete
+        self._governing, self._started, self._guard = governing, started, guard
         self._machines, self._cues = project.machines, project.cues
         self._standing = _standing(replace(guard, names=roles.names()), view)
         self._read = _served(view, docs_index, spelled, roles.resting_end, archived=False, waiting=roles.meant(WAITING))
         self._read_archived = _served(view, docs_index, spelled, roles.resting_end, archived=True)
         self._read_owned = _served_many(view, docs_index)
         self._opened, self._doc_titles = _opened(stored), docs_index.titled
-        self._writer = reopening(completing(history.recorded(_writer(shelf, history, roles, gate))))
+        self._writer = reopening(history.recorded(_writer(shelf, history, roles, gate)))
         self._assign = history.recorded(assign)
         cohort = bool(settings.get("cohort_milestone"))
         self._filing = Filing(history, view, config, spelled, link, gate, roles, cohort)
@@ -500,7 +470,6 @@ class NativeBoard:
         self._archive = history.recorded(_archiver(shelf, history, gate))
         self._restore = history.recorded(_restorer(shelf, history, migrations, gate))
         self._reopen = reopening(history.recorded(_reopener(shelf, history, roles, gate)))
-        self._retire = history.recorded(_retirer(shelf, history, roles))
         self._milestones = stored_milestones.lister(stored, roles.resting_end)
         self._read_milestones = stored_milestones.reader(stored, roles.resting_end)
         self._read_milestone = lambda milestone: self._read_milestones([milestone])[0]
@@ -550,9 +519,6 @@ class NativeBoard:
                 log, dict(watched), lambda held: waits_of(held) if held is not None else {}
             )
         self._view.attach(log.engine)
-        if self._settings.get("complete_done"):
-            for done_task in self._view.finished(self.roles.resting_end):
-                self._complete(done_task)  # a Done task left on the board before a move completed it on landing
 
     def swap(self, fresh: NativeBoard) -> None:
         """Become `fresh`, a board built from another version of the Board machine, in place: the board and its `roles`
@@ -672,20 +638,10 @@ class NativeBoard:
         """What the board's `readable` rules find broken in the description of a task, or "" when it reads well."""
         return self._guard.readable(front, body)
 
-    def complete(self, task: str, /) -> Written:
-        """Move a Done task out of the lanes into the board's completed tasks; one that is not Done, is already completed
-        or has no file is refused. A completed task is still read and edited."""
-        return self._complete(task)
-
     def reopen(self, task: str, reason: str, /, actor: str = TASK_ACTOR, ready: bool = False) -> Written:
-        """Return a Done task, completed or not, to the working State with `reason` as its comment, as `actor`. A task that
+        """Return a Done task, archived or not, to the working State with `reason` as its comment, as `actor`. A task that
         is not Done is refused."""
         return self._reopen(task, reason, actor=actor, ready=ready)
-
-    def retire(self, task: str, /) -> Written:
-        """Settle a finished task: a Done task is archived, keeping Done, and an archived one stays archived; an open or
-        unknown task is refused."""
-        return self._retire(task)
 
     def create(self, title: str, details: Mapping[str, Any], /, actor: str = OPERATOR) -> Written:
         """Create a task with this title and details in the starting lane. `details` holds only the fields the page filled

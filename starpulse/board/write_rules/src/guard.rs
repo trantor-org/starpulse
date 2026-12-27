@@ -11,7 +11,7 @@ use crate::entry::{self, Effect};
 use crate::refusal::{quoted, truthy};
 use crate::rules::{self, Board, Explain, Primitive, Record, strip};
 
-const TASK_ACTOR: &str = "starpulse/task-actor";
+pub(crate) const TASK_ACTOR: &str = "starpulse/task-actor";
 
 /// What the caller's board declares, which no table holds.
 #[derive(Clone, Default, Deserialize)]

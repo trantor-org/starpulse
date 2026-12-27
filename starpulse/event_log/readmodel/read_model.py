@@ -419,10 +419,6 @@ class ReadModel:
         with self._reading() as db:
             return [(row.task, row.state, row.state_key) for row in db.execute(queries.held_tasks(finished))]
 
-    def held_done(self, done: str) -> list[str]:
-        """The ids of unarchived Done Tasks of any age, in id order."""
-        return self._ids(queries.held_done(done))
-
     def finished(self, ids: Collection[str]) -> set[str]:
         """The ids among `ids` of Tasks a dependency no longer waits on: archived, or ended however long ago."""
         with self._reading() as db:

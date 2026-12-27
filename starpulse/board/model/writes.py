@@ -100,10 +100,26 @@ class LaneRequest(NamedTuple):
 
 
 _REQUESTING: ContextVar[LaneRequest | None] = ContextVar("lane_request", default=None)
+_CHECKING: ContextVar[Mapping[str, Any] | None] = ContextVar("checked_request", default=None)
 _AWAITING: ContextVar[tuple[Mapping[str, list[str]], Callable[[dict[str, Any]], Exception]]] = ContextVar("awaited")
 _SETTLING: ContextVar[int | None] = ContextVar("lane_request_settled", default=None)
 _NOTING: ContextVar[tuple[str, str] | None] = ContextVar("park_note", default=None)
 _HANDING: ContextVar[list[LaneRequest] | None] = ContextVar("handed", default=None)
+
+
+@contextmanager
+def checking(request: Mapping[str, Any]) -> Generator[None]:
+    """Make the edit inside one that the store's writer checks as `request` asks, over the task as it stands."""
+    token = _CHECKING.set(request)
+    try:
+        yield
+    finally:
+        _CHECKING.reset(token)
+
+
+def checked_request() -> Mapping[str, Any] | None:
+    """The request `checking` names, None outside one."""
+    return _CHECKING.get()
 
 
 @contextmanager
@@ -214,6 +230,8 @@ class Written(NamedTuple):
     board that does not say), and the server then records nothing for it: the board's watch records the placement."""
     at: float | None = None
     """When the write put the task there, in epoch seconds; set with `lane`."""
+    changed: tuple[str, ...] = ()
+    """The record fields a `checking` edit changed."""
     uuid: str = ""
     """The UUID a create minted for the item it stored; empty for any other write."""
     lint: bool = False

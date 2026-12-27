@@ -35,7 +35,7 @@ def _lazy(module: str, entry: str = "main") -> Callable[[list[str]], int | None]
 
 COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
     "serve": _lazy("starpulse.runtime.server"),
-    "init": _lazy("starpulse.cli.init"),
+    "init": _lazy("starpulse.runtime.account_route", "init"),
     "event": _lazy("starpulse.cli.event"),
     "session-hook": _lazy("starpulse.cli.session", "hook"),
     "api": _lazy("starpulse.runtime.worker", "api"),

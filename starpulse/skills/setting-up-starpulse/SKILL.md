@@ -11,13 +11,16 @@ StarPulse needs `uv`. Run it from the project whose work it should draw.
 
 1. Install a StarPulse release with `uv tool install`, as its README shows, so the harness hooks find `starpulse` on
    `PATH`.
-2. Ask which workspace fits (see `[workspace]` below), then run `starpulse init --workspace <kind>` in the project. It
-   picks the harness and terminal it finds (`--harness` to choose) and adds StarPulse's tool server and hooks to the
-   harness's settings.
-3. Relay the diff it printed and each missing program it named. On a conflict it wrote nothing: show the owner both
-   values and let them change one.
+2. Ask which workspace fits (see `[workspace]` below), and for each account its harness, how StarPulse reaches its
+   machine (`herdr` or `ssh`) and that adapter's address.
+3. Run `starpulse init --workspace <kind> --account <name> --multiplexer <way> ...` in the project, every answer as a
+   flag (`starpulse init --help`).
+4. Relay what it prints: what to add outside StarPulse for each account, the line for a session the owner opens, the
+   Cursor diff and each missing program. On a conflict in a Cursor file it wrote neither: show the owner both values and
+   let them change one.
 
-Skip these when the project has a `.starpulse/starpulse.toml`.
+With a `.starpulse/starpulse.toml` already there, running `init` again with the same answers changes none of the
+install's files and prints the same instructions.
 
 ## Start and verify
 
@@ -51,8 +54,9 @@ A policy's `make_workspace` and `remove_workspace` actions run them.
 
 ## Let a session the owner opens take a task
 
-`init` registers this; a project set up by hand registers `starpulse session-hook` to run before the `board_take` tool,
-or the tool cannot tell which session calls it. Claude Code, in its settings:
+The line `init` prints registers this for Claude Code, and its Cursor files for Cursor. A project set up by hand
+registers `starpulse session-hook` to run before the `board_take` tool, or the tool cannot tell which session calls it.
+Claude Code, in its settings:
 
 ```json
 {"hooks": {"PreToolUse": [{"matcher": "mcp__starpulse__board_take",

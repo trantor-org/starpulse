@@ -22,6 +22,7 @@ pub mod notes;
 pub mod pattern;
 pub mod policies;
 pub mod readable;
+pub mod request;
 pub mod roles;
 pub mod rules;
 pub mod save;

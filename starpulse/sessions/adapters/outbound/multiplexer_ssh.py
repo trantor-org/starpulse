@@ -6,30 +6,19 @@ instance has its own control socket, so it never reuses a connection another acc
 
 import json
 import shlex
-import shutil
-import subprocess
-import tempfile
-import weakref
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 
 from starpulse.sessions.ports.multiplexer import Completed, MultiplexerError
+from starpulse.ssh import SshConnection, SshError, SshRoute
 
 #: The harness whose own background mode holds its sessions, and the program it is.
 _BACKGROUND_HARNESS, _BACKGROUND_PROGRAM = "claude-code", "claude"
-
-#: Written to standard error once a command ends; without it, standard error says why none did.
-_ENDED = "starpulse-ended"
 
 
 def _literal(argument: str) -> str:
     # tmux reads an argument's closing `;` as the end of its command
     return f"{argument[:-1]}\\;" if argument.endswith(";") else argument
-
-
-def _disconnect(ssh: Sequence[str], host: str, sockets: str) -> None:
-    subprocess.run([*ssh, "-O", "exit", "--", host], capture_output=True, check=False)  # noqa: S603 - built here
-    shutil.rmtree(sockets, ignore_errors=True)
 
 
 class SshMultiplexer:
@@ -51,28 +40,9 @@ class SshMultiplexer:
         harness: str = "",
         env: Mapping[str, str] | None = None,
     ) -> None:
-        sockets = tempfile.mkdtemp(prefix="sp-ssh-")
-        options = {
-            "BatchMode": "yes",  # a refused key fails at once: nothing waits for a password
-            "IdentitiesOnly": "yes",
-            "LogLevel": "ERROR",
-            "ControlMaster": "auto",
-            "ControlPersist": "yes",
-            "ControlPath": f"{sockets}/%C",
-            **({"UserKnownHostsFile": str(known_hosts)} if known_hosts else {}),
-        }
-        address = {"-i": key, "-p": port, "-l": user}
-        self._ssh = [
-            "ssh",
-            "-F",
-            "none",
-            *(part for flag, value in address.items() if value for part in (flag, str(value))),
-        ]
-        self._ssh += [f"-o{name}={value}" for name, value in options.items()]
-        self._host = host
+        self._ssh = SshConnection(SshRoute(host, user=user, port=port, key=key, known_hosts=known_hosts))
         self._background = harness == _BACKGROUND_HARNESS
         self._env = [f"{name}={value}" for name, value in (env or {}).items()]
-        self._finalizer = weakref.finalize(self, _disconnect, self._ssh, host, sockets)
 
     def start(self, name: str, command: Sequence[str], cwd: PurePosixPath) -> None:
         if self.running(name):
@@ -108,7 +78,7 @@ class SshMultiplexer:
 
     def disconnect(self) -> None:
         """End the kept connection; its sessions stay on the far machine."""
-        self._finalizer()
+        self._ssh.disconnect()
 
     def _listed(self, name: str) -> list[str]:
         """The ids of the harness's background sessions named `name` that have not been stopped."""
@@ -119,7 +89,7 @@ class SshMultiplexer:
             # the listing still shows a stopped session while its process winds down
             return [row["id"] for row in held if row.get("state") != "stopped"]
         except (ValueError, TypeError, AttributeError, KeyError) as error:
-            raise MultiplexerError(f"{self._host} listed no background sessions: {listed.output.strip()}") from error
+            raise MultiplexerError(f"{self._ssh.host} listed no background sessions:{listed.output.strip()}") from error
 
     def _far(
         self,
@@ -141,13 +111,11 @@ class SshMultiplexer:
             missing = shlex.quote(f"{program}: command not found")
             script.append(f"command -v -- {shlex.quote(program)} >/dev/null || {{ echo {missing} >&2; exit 127; }}")
         script.append(f"{shlex.join(command)}{' 2>&1' if merged else ''}")
-        script.append(f'ended=$?; echo {_ENDED} >&2; exit "$ended"')
-        remote = shlex.join(["sh", "-c", "\n".join(script)])
-        done = subprocess.run(  # noqa: S603 - `ssh`, to the configured account, with each argument quoted
-            [*self._ssh, "--", self._host, remote], input=(stdin or "").encode(), capture_output=True, check=False
-        )
-        errors, ended, _ = done.stderr.decode(errors="replace").partition(f"{_ENDED}\n")
-        # no mark: a folder or program not found, a refused key, or a connection lost before the command ended
-        if not ended or (not merged and done.returncode):
-            raise MultiplexerError(f"{self._host}: {errors.strip() or f'ssh exit {done.returncode}'}")
-        return Completed(done.returncode, done.stdout.decode(errors="replace"))
+        try:
+            # a folder or program not found ends the script early, as a refused key or a lost connection does
+            done = self._ssh.run("\n".join(script), stdin=(stdin or "").encode())
+        except SshError as error:
+            raise MultiplexerError(str(error)) from error
+        if not merged and done.returncode:
+            raise MultiplexerError(f"{self._ssh.host}: {done.stderr.strip() or f'ssh exit {done.returncode}'}")
+        return Completed(done.returncode, done.stdout)

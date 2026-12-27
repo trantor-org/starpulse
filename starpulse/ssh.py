@@ -1,0 +1,89 @@
+"""A machine reached over one kept connection of the system `ssh` client.
+
+Each `SshConnection` has its own control socket, so it never reuses a connection another one's key opened. A key that is
+refused and a host `known_hosts` does not name fail at once.
+"""
+
+import shlex
+import shutil
+import subprocess
+import tempfile
+import weakref
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+#: Written to standard error once a script ends; without it, standard error says why none did.
+_ENDED = "starpulse-ended"
+
+
+class SshError(OSError):
+    """The machine was not reached: a script did not run to its end there."""
+
+
+@dataclass(frozen=True)
+class SshRoute:
+    """How to reach a machine. A user, port, key or `known_hosts` left unset is `ssh`'s own default for the user
+    StarPulse runs as."""
+
+    host: str
+    user: str = ""
+    port: int | None = None
+    key: Path | None = None
+    known_hosts: Path | None = None
+
+
+def _disconnect(ssh: Sequence[str], host: str, sockets: str) -> None:
+    subprocess.run([*ssh, "-O", "exit", "--", host], capture_output=True, check=False)  # noqa: S603 - built here
+    shutil.rmtree(sockets, ignore_errors=True)
+
+
+class SshConnection:
+    """The connection to `route`'s machine, opened by its first command and kept; `options` adds `ssh` settings."""
+
+    def __init__(self, route: SshRoute, options: Mapping[str, str] | None = None) -> None:
+        sockets = tempfile.mkdtemp(prefix="sp-ssh-")
+        settings = {
+            "BatchMode": "yes",  # a refused key fails at once: nothing waits for a password
+            "IdentitiesOnly": "yes",
+            "LogLevel": "ERROR",
+            "ControlMaster": "auto",
+            "ControlPersist": "yes",
+            "ControlPath": f"{sockets}/%C",
+            **({"UserKnownHostsFile": str(route.known_hosts)} if route.known_hosts else {}),
+            **(options or {}),
+        }
+        address = {"-i": route.key, "-p": route.port, "-l": route.user}
+        self.host = route.host
+        self._ssh = [
+            "ssh",
+            "-F",
+            "none",
+            *(part for flag, value in address.items() if value for part in (flag, str(value))),
+            *(f"-o{name}={value}" for name, value in settings.items()),
+        ]
+        self._finalizer = weakref.finalize(self, _disconnect, self._ssh, route.host, sockets)
+
+    def command(self, script: str) -> list[str]:
+        """The argv that runs `script` in `sh` on the machine."""
+        return [*self._ssh, "--", self.host, shlex.join(["sh", "-c", script])]
+
+    def run(self, script: str, *, stdin: bytes = b"", timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+        """Run `script` on the machine and answer its exit status and output. Raises `SshError` when it did not run to
+        its end: the machine or the key was refused, the connection was lost, `timeout` passed, or the script exited
+        before its last line."""
+        marked = f'{script}\nended=$?; echo {_ENDED} >&2; exit "$ended"'
+        try:
+            done = subprocess.run(  # noqa: S603 - `ssh`, to the configured machine, with the script quoted
+                self.command(marked), input=stdin, capture_output=True, check=False, timeout=timeout
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise SshError(f"{self.host}: no answer in {timeout} s") from exc
+        errors, ended, _ = done.stderr.decode(errors="replace").partition(f"{_ENDED}\n")
+        if not ended:
+            raise SshError(f"{self.host}: {errors.strip() or f'ssh exit {done.returncode}'}")
+        return subprocess.CompletedProcess(done.args, done.returncode, done.stdout.decode(errors="replace"), errors)
+
+    def disconnect(self) -> None:
+        """End the kept connection; what it started on the machine loses its input."""
+        self._finalizer()

@@ -11,16 +11,14 @@ The built-in starter opens a session the same way (`launch`): the facts of the l
 rules on them make the workspace and launch.
 """
 
-import json
 import logging
 import re
 import threading
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 from uuid import uuid4
 
-from _starpulse_machines import Conditions
 from prometheus_client import Counter, generate_latest
 from sqlalchemy import select
 
@@ -40,10 +38,11 @@ from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.queries import PLAIN_KIND
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store.action_runs import SETTLE_KINDS, ActionRuns
-from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, kept
+from starpulse.event_log.store.policy_registry import PolicyRegistry, kept
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import LAUNCH
 from starpulse.pulls.adapters.outbound.pulls import PullStore
+from starpulse.pulls.model.decision import LAUNCH_STEPS, Running, Skip, compiled, decide, matching, told
 from starpulse.pulls.model.hooks import BOARD, TEARDOWN, Said, edges_of, matches, task_hooks, transition
 from starpulse.pulls.model.verdict import card
 from starpulse.pulls.ports.forge import Forge, ForgeState
@@ -59,7 +58,6 @@ from starpulse.sessions.workspace import (
 __all__ = [
     "ACTIONS_METRIC",
     "EARLY_ENDS_METRIC",
-    "MAX_CHAIN",
     "SKIPPED_METRIC",
     "Moment",
     "PolicyActions",
@@ -70,16 +68,12 @@ logger = logging.getLogger(__name__)
 ACTIONS_METRIC = "starpulse_policy_actions_total"
 SKIPPED_METRIC = "starpulse_policy_actions_skipped_total"
 EARLY_ENDS_METRIC = "starpulse_ends_before_settle_total"
-#: How many policy actions may follow one another from a moment no policy action caused; a moment this deep acts on nothing.
-MAX_CHAIN = 3
 #: The facts a launch records, in order, as (event, from, to) of the launch machine.
 _LAUNCH_FACTS = (
     ("START_ASKED", "idle", "asked"),
     ("ROOM_FOUND", "asked", "admitted"),
     ("WORKSPACE_READY", "admitted", "ready"),
 )
-#: The actions `launch` carries out itself on those facts, which the facts' own moments leave to it.
-_LAUNCH_STEPS = ("make_workspace", "launch")
 
 #: A moment's task as its row stands, the hook points it raises and the pull request it names.
 Moment = tuple[dict[str, Any], list[dict[str, Any]], tuple[str, int] | None]
@@ -105,43 +99,6 @@ def _said(action: Mapping[str, Any], task: Mapping[str, Any]) -> Said:
             filled(ask["question"]),
         ),
         task.get("failed_action", ""),
-    )
-
-
-class _Running(NamedTuple):
-    """The governing policies that are on, with each action binding's condition compiled, numbered by (policy, binding)."""
-
-    policies: list[PolicyVersion]
-    conditions: Conditions
-    numbers: dict[tuple[str, str], int]
-    wakes: bool  # a binding sleeps or wakes, so the policies alone do both
-
-
-def _compiled(policies: list[PolicyVersion]) -> _Running:
-    conditions, numbers, wakes = Conditions(), {}, False
-    for policy in policies:
-        name = policy.document["name"]
-        for binding in policy.document["bindings"]:
-            if "action" not in binding:
-                continue
-            wakes = wakes or binding["action"]["kind"] in SETTLE_KINDS
-            try:  # a binding with no condition is an empty group, which holds
-                numbers[name, binding["name"]] = conditions.add(json.dumps(binding.get("condition") or {"all": []}))
-            except ValueError as error:
-                logger.warning(
-                    "policy %s binding %s never runs, its condition does not compile: %s", name, binding["name"], error
-                )
-    return _Running(policies, conditions, numbers, wakes)
-
-
-def _told(facts: Mapping[str, Sequence[Mapping[str, Any]]], reads: Sequence[tuple[str, str]]) -> str:
-    """`facts` as a condition takes them: of each subject's records, the fields `reads` names."""
-    return json.dumps(
-        {
-            subject: [{field: record.get(field) for named, field in reads if named == subject} for record in records]
-            for subject, records in facts.items()
-        },
-        default=str,
     )
 
 
@@ -203,7 +160,7 @@ class PolicyActions:
         self._workspaces = Workspaces(WorkspaceRecords(log.engine), workspace, project)
         self._revision = kept(log)
         self._on_lock = threading.Lock()
-        self._on: tuple[tuple[Any, ...], _Running] | None = None
+        self._on: tuple[tuple[Any, ...], Running] | None = None
         self.registry = series.registry("policy_actions")
         self._counted = Counter(
             ACTIONS_METRIC,
@@ -237,7 +194,7 @@ class PolicyActions:
             self._fact(event, task)
             for policy, version, binding in self._bound(transition(LAUNCH.name, event, source, target), row):
                 kind = binding["action"]["kind"]
-                if kind not in _LAUNCH_STEPS:
+                if kind not in LAUNCH_STEPS:
                     continue
                 run = self._open_start(row, policy, version, binding)
                 try:
@@ -274,20 +231,10 @@ class PolicyActions:
     def _bound(self, hook: Mapping[str, Any], task: Mapping[str, Any]) -> Iterator[tuple[str, str, Mapping[str, Any]]]:
         """Each action binding on `hook` whose condition holds for `task`, with its policy's name and version."""
         running = self._policies_on()
-        for policy, binding, number in self._matching(running, hook):
+        for policy, binding, number in matching(running, hook):
             reads = running.conditions.reads(number)
-            if running.conditions.holds(number, _told(self._facts(reads, task, None), reads)):
+            if running.conditions.holds(number, told(self._facts(reads, task, None), reads)):
                 yield policy.document["name"], policy.version, binding
-
-    @staticmethod
-    def _matching(running: _Running, hook: Mapping[str, Any]) -> Iterator[tuple[PolicyVersion, dict[str, Any], int]]:
-        """Each binding on `hook` whose condition compiled, with its policy and its condition's number."""
-        for policy in running.policies:
-            for binding in policy.document["bindings"]:
-                if not matches(binding["hook"], hook):
-                    continue
-                if (number := running.numbers.get((policy.document["name"], binding["name"]))) is not None:
-                    yield policy, binding, number
 
     def run(
         self,
@@ -337,7 +284,7 @@ class PolicyActions:
     def _tear_down(
         self,
         task: Mapping[str, Any],
-        running: _Running,
+        running: Running,
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool, Said], bool],
     ) -> None:
@@ -360,13 +307,13 @@ class PolicyActions:
         """Whether a session of the task `uuid` has not settled."""
         return any(each.state == "working" for each in session_tasks.listed(self._log.engine, uuid))
 
-    def _policies_on(self) -> _Running:
+    def _policies_on(self) -> Running:
         """The governing policies that are on, read from the store again only after a policy write: each moment of every
         task asks, and a moment no policy binds to is most of them."""
         with self._on_lock:
             version = self._revision()
             if self._on is None or self._on[0] != version:
-                self._on = (version, _compiled(self._policies.running_policies()))
+                self._on = (version, compiled(self._policies.running_policies()))
             return self._on[1]
 
     def resolve(self, entry: Entry) -> Moment | None:
@@ -419,7 +366,7 @@ class PolicyActions:
         source: str,
         hook: Mapping[str, Any],
         task: Mapping[str, Any],
-        running: _Running,
+        running: Running,
         pull: tuple[str, int] | None,
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool, Said], bool],
@@ -428,31 +375,18 @@ class PolicyActions:
         conditions = running.conditions
         left: dict[str, str] = {}  # the state each machine's own post left it in: its read model folds the post later
         asked: set[tuple[str, int]] = set()  # the pull requests this moment has asked a merge of
-        for policy, binding, number in self._matching(running, hook):
+        for policy, binding, number in matching(running, hook):
             name = policy.document["name"]
-            reads = conditions.reads(number)
-            facts = self._facts(reads, task, pull)
-            if not conditions.holds(number, _told(facts, reads)):
+            facts = self._facts(conditions.reads(number), task, pull)
+            decided = decide(binding, hook, facts, depth, asked, conditions=conditions, number=number)
+            if isinstance(decided, Skip):
+                if decided.too_deep:
+                    self._skipped.labels(name, binding["name"]).inc()
                 continue
-            action = binding["action"]
-            settles = action["kind"] in SETTLE_KINDS
-            if depth >= MAX_CHAIN and not settles:  # a sleep or wake writes nothing, so it extends no chain
-                self._skipped.labels(name, binding["name"]).inc()
-                continue
-            if hook.get("machine") == LAUNCH.name and action["kind"] in _LAUNCH_STEPS and hook.get("to") != "failed":
-                continue
+            action, meeting = binding["action"], decided.pulls
             if action["kind"] == "launch" and self._reopened(hook, task):
                 continue
-            # a task delivers many pull requests: a merge takes only those the condition holds for, each alone
-            meeting = None
-            if any(subject == "pull_request" for subject, _ in reads):
-                meeting = [
-                    record
-                    for record in facts["pull_request"]
-                    if conditions.holds(number, _told({**facts, "pull_request": [record]}, reads))
-                ]
             if action["kind"] == "merge_pull_requests" and meeting is not None:
-                meeting = [record for record in meeting if (record["repo"], record["number"]) not in asked]
                 asked.update((record["repo"], record["number"]) for record in meeting)
             event_id = f"policy:{source}:{name}:{binding['name']}"
             run = self._runs.open(
@@ -483,7 +417,7 @@ class PolicyActions:
             if failed is not None and action["kind"] in _BOARD_WRITES and locked(failed):
                 raise Raced(failed)
             # the start a run handed on ends it (`end_starts`), and `_sleep_and_wake` ends a sleep or wake
-            if failed is not None or not (handed or settles):
+            if failed is not None or not (handed or action["kind"] in SETTLE_KINDS):
                 self._end([run], failed)
 
     def ran(self, name: str, lane: str, fact: str, at: float) -> None:

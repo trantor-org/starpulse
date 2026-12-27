@@ -8,7 +8,7 @@ from pydantic import Field
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task_graph import GraphMove
-from starpulse.contracts.api.dto.v1_tasks import SpendPhaseV1, TaskDetailV1, TaskRowV1
+from starpulse.contracts.api.dto.v1_tasks import TaskDetailV1, TaskRowV1
 
 
 class TaskRecordMilestone(_Api):
@@ -42,7 +42,6 @@ class TaskRecordV1(_Api):
         ..., description="Its row on each machine but the Board's, each with its whole trail."
     )
     moves: list[GraphMove] = Field(..., description="The verdict on each column it may move to, judged now.")
-    spend: list[SpendPhaseV1] | None = Field(None, description="Never sent: ask `GET /api/v1/tasks/{id}/spend`.")
     milestone: TaskRecordMilestone | None = Field(..., description="Null when it names none the board holds.")
     docs: list[TaskRecordDoc] = Field(
         ..., description="The docs named by its milestone's specs, then by its documentation, each once."

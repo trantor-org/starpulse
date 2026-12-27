@@ -1,24 +1,18 @@
-"""The task records: read, edit, archive, restore, retire and create them."""
+"""The task records: read, edit, archive, restore and create them."""
 
 import logging
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext
+from contextvars import ContextVar
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.model import start_criteria, write_steps
-from starpulse.board.model.acceptance import (
-    proof_of,
-    proven,
-    resolved,
-    signable,
-    strikes,
-    unmet_by,
-    words_checked_with,
-)
+from starpulse.board.model.acceptance import proof_of, proven
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, CLOSE_REQUESTED, close_comment
@@ -31,6 +25,7 @@ from starpulse.board.model.writes import (
     Written,
     awaiting,
     chain_depth,
+    checking,
     noted,
     noting,
     requesting,
@@ -65,14 +60,13 @@ from starpulse.contracts.api.dto.requests import (
 )
 from starpulse.contracts.api.dto.results import (
     Archived,
-    Completed,
     Created,
     Edited,
     FreezeRequested,
     Reopened,
     Restored,
-    Retired,
 )
+from starpulse.contracts.api.dto.task_fields import TaskEditsV1
 from starpulse.contracts.requests.tool_arguments import note_text
 from starpulse.contracts.requests.writer import writer
 from starpulse.contracts.tasks.classification import SHAPE
@@ -124,6 +118,9 @@ __all__ = [
     "apply_edit",
     "batch_of",
     "changed_fields",
+    "comparing",
+    "keeps_lane",
+    "writer_refusal",
     "record_fields",
     "create_all",
     "create_details",
@@ -186,8 +183,6 @@ _PLAN_REASON = "planReason"
 _ANSWER = "answer"
 #: The edit change that is the operator's approval of a sign-off criterion; it is no record field.
 _APPROVE = "approve"
-#: The edit change the board's writer takes for the criteria an approval met or the edit strikes; no request names it.
-_MET = "met"
 
 
 def _spelled(field: str, value: Any, roles: StateRoles) -> Any:
@@ -294,60 +289,12 @@ def _move_refused(
     return done_hint(refused, task) if closes else refused
 
 
-def _etag_refusal(task: str, etag: str | None, fields: Mapping[str, Any], current: Mapping[str, Any]) -> Refusal | None:
-    """The refusal of an edit of `fields`; `edit_task_v1` has already compared the etag it names."""
-    for field in fields:
-        if field not in current:
-            return NotEditable(task=task, field=field).refused()
-    if etag is None and fields:
-        return NoEtag(field=next(iter(fields))).refused()
-    return None
-
-
-def _answer_refusal(task: str, answer: Mapping[str, Any] | None, current: Mapping[str, Any]) -> Refusal | None:
-    """The refusal of an answer that names an ask the task no longer stores: it must not meet the ask that replaced it."""
-    stored = [
-        *start_criteria.asks(current.get("startCriteria") or []),
-        *([current["ask"]] if current.get("ask") else []),
-    ]
-    if (named := (answer or {}).get("ask")) and named not in stored:
-        return StaleEdit(answered=task, stale=["ask"], current={"ask": stored}).refused()
-    return None
-
-
-def _proof_refusal(task: str, actor: str, todo: Mapping[str, Any], current: Mapping[str, Any]) -> Refusal | None:
-    """The refusal of a write that meets an acceptance criterion its writer may not; the task actor writes what an event
-    or the operator met."""
-    if "acceptanceCriteria" not in todo or actor == TASK_ACTOR:
-        return None
-    held = current["acceptanceCriteria"]
-    if unmet := unmet_by(held, todo["acceptanceCriteria"], operator=actor == OPERATOR):
-        deed, number, proof = unmet
-        return ProofRefused(task=task, deed=deed, number=number, proof=proof).refused()
-    return None
-
-
-def _approval(
-    task: str, who: Who, changes: Mapping[str, Any], current: Mapping[str, Any]
-) -> dict[int, dict[str, str]] | Refusal:
-    """What meets the sign-off criterion an edit approves, by number: none for an edit that approves none, or a criterion
-    already met. A task change is the operator's alone; a recorded answer carries their words, whoever records it."""
-    answer = changes.get(_ANSWER) or {}
-    if (read := changes.get(_APPROVE)) is not None and who.actor != OPERATOR:
-        return ProofRefused(task=task, deed="approval", number=read["n"], proof="sign-off").refused()
-    if (read := read or answer.get("approves")) is None:
-        return {}
-    held = current.get("acceptanceCriteria") or []
-    if (item := signable(held, read)) is None:
-        return StaleEdit(opened=task, stale=["acceptanceCriteria"], current={"acceptanceCriteria": held}).refused()
-    if resolved(item):
-        return {}
-    said = {key: answer[key] for key in ("citation", "words") if "approves" in answer}
-    return {item["n"]: {"by": OPERATOR, "at": datetime.now(UTC).isoformat()} | said}
+def _accepts(known: Documents, proof: Mapping[str, str]) -> bool:
+    return proof["event"] in known.get(proof["machine"], {}).get("events", {})
 
 
 def _unaccepted(
-    written: Sequence[Any], held: Sequence[Mapping[str, Any]], accepted: Callable[[], Documents]
+    written: Sequence[Any], held: Sequence[Mapping[str, Any]], accepted: Callable[..., Documents]
 ) -> Refusal | None:
     """The refusal of the first `written` criterion that newly names an event StarPulse does not accept. One `held`
     already stays: a machine removed since leaves its task waiting."""
@@ -357,25 +304,18 @@ def _unaccepted(
         return None
     known = accepted()
     for proof in new:
-        if proof["event"] not in known.get(proof["machine"], {}).get("events", {}):
+        if not _accepts(known, proof):
             return ProofUnaccepted(machine=proof["machine"], event=proof["event"]).refused()
     return None
 
 
-def _summary_refusal(
-    feed: BoardFeed, task_row: Mapping[str, Any], task: str, todo: Mapping[str, Any], current: Mapping[str, Any]
-) -> Refusal | None:
-    """The refusal of the check that resolves the last open criterion of a task that ships no pull request, which the
-    task actor then closes Done, while it holds no final summary."""
-    if (
-        "acceptanceCriteria" not in todo
-        or not feed.ships_no_pr(task_row)
-        or (current.get("finalSummary") or "").strip()
-    ):
-        return None
-    now, before = todo["acceptanceCriteria"], current["acceptanceCriteria"]
-    if all(map(resolved, now)) and not all(map(resolved, before)):
-        return FinalSummaryMissing(task=task).refused()
+def _not_editable(task: str, etag: str | None, fields: Mapping[str, Any]) -> Refusal | None:
+    """The refusal of an edit of `fields` that names no field of a record, or no etag."""
+    for field in fields:
+        if field not in TaskEditsV1.__annotations__:
+            return NotEditable(task=task, field=field).refused()
+    if etag is None and fields:
+        return NoEtag(field=next(iter(fields))).refused()
     return None
 
 
@@ -412,6 +352,87 @@ def changed_fields(
     if _ANSWER in changes:
         todo[_ANSWER] = {key: value for key, value in changes[_ANSWER].items() if key != "approves"}
     return todo
+
+
+#: The edit changes that move a task, change what it waits on or set who holds it, and the task actor's own memory: an edit
+#: of any other keeps the task's lane and wait, so the writer checks it over the task as it stands.
+_MOVES_OR_WAITS = frozenset(
+    {"status", "dependencies", "dependencyNeeds", "startCriteria", "ask", "stuck", "assignee", "actorMemory"}
+    | {"frozen", "completed", "retired", "archived"}
+)
+#: Set while an `/api/v1` edit is made, whose `etag` the writer compares.
+_COMPARING: ContextVar[bool] = ContextVar("comparing_etag", default=False)
+
+
+@contextmanager
+def comparing() -> Generator[None]:
+    """Refuse an edit made inside one whose `etag` is no longer its task's."""
+    token = _COMPARING.set(True)
+    try:
+        yield
+    finally:
+        _COMPARING.reset(token)
+
+
+def keeps_lane(request: TaskPatchRequest, task: str) -> bool:
+    """Whether the writer can check and make `request` with nothing of `task` read ahead of it."""
+    return (
+        request.move_to is None
+        and request.reason is None
+        and "parkNote" not in request.changes
+        and noted(task) is None
+        and not request.changes.keys() & _MOVES_OR_WAITS
+    )
+
+
+def _checks(request: TaskPatchRequest, feed: BoardFeed, who: Who, accepted: Callable[..., Documents]) -> dict[str, Any]:
+    """What the writer checks of an edit over its task as it stands."""
+    changes, sent = request.changes, request.changes.get("acceptanceCriteria")
+    answer = changes.get(_ANSWER) or {}
+    approve = changes.get(_APPROVE) or answer.get("approves")
+    named_events = (proof_of(item) for item in sent or [] if not isinstance(item, str))
+    events = [proof for proof in named_events if proof.get("proof") == "event"]
+    # the named machines alone: every tick of a task with an event criterion looks this up
+    known = accepted({proof["machine"] for proof in events}) if events else {}
+    checks: dict[str, Any] = {
+        "etag": request.etag if _COMPARING.get() else None,
+        "working": feed.roles.meant(WORKING),
+        "ask": answer.get("ask"),
+        "approve": approve,
+        "own_approval": _APPROVE in changes,
+        "said": {key: answer[key] for key in ("citation", "words") if "approves" in answer},
+        "criteria": sent,
+        "unaccepted": [(proof["machine"], proof["event"]) for proof in events if not _accepts(known, proof)],
+        "no_pr": feed.without_delivery(),
+        "at": datetime.now(UTC).isoformat(),
+    }
+    return checks
+
+
+def _not_the_holder(who: Who, changes: Mapping[str, Any]) -> str:
+    """The comment a session leaves on another's task with an edit that carries none."""
+    return f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes)) or 'parkNote'}"
+
+
+def writer_refusal(feed: BoardFeed, task: str, answer: dict[str, Any]) -> Refusal:
+    """The refusal of the write of `task` the store's writer names in `answer`."""
+    match answer["refused"]:
+        case "stale_etag":
+            return StaleEdit(ident=task, stale=["etag"], current={}).refused()
+        case "not_held":
+            return not_held(feed, task)
+        case "stale_ask":
+            return StaleEdit(answered=task, stale=["ask"], current={"ask": answer["ask"]}).refused()
+        case "stale_approval":
+            held = {"acceptanceCriteria": answer["acceptanceCriteria"]}
+            return StaleEdit(opened=task, stale=["acceptanceCriteria"], current=held).refused()
+        case "proof":
+            return ProofRefused(**{key: answer[key] for key in ("task", "deed", "number", "proof")}).refused()
+        case "proof_unaccepted":
+            return ProofUnaccepted(machine=answer["machine"], event=answer["event"]).refused()
+        case "final_summary":
+            return FinalSummaryMissing(task=task).refused()
+    return writer_wait_refusal(answer)
 
 
 def _omitted_waits(sent: Sequence[Mapping[str, Any]], current: Mapping[str, Any]) -> list[str]:
@@ -456,7 +477,6 @@ def _edited_as(
 def _edit_reply(task: str, todo: Mapping[str, Any], written: Written) -> Edited:
     taken(written)
     named = {_APPEND_NOTES: "notes", _ANSWER: "startCriteria", start_criteria.CLEAR_STOPS: "startCriteria"}
-    named[_MET] = "acceptanceCriteria"
     named[start_criteria.DROP_WAITS] = "startCriteria"
     changed = (named.get(field, field) for field in todo if field != _PLAN_REASON)
     return Edited(
@@ -475,7 +495,7 @@ def _edited(
     *,
     started: Callable[[str], bool],
     entrypoint: Entrypoint | None = None,
-    accepted: Callable[[], Documents] = dict,
+    accepted: Callable[..., Documents] = lambda *_: {},
 ) -> Edited:
     """One edit, as `apply_edit` runs it.
 
@@ -486,10 +506,12 @@ def _edited(
     after work began needs. A non-blank `comment` is written even when every change already holds, which reports no
     changed field: a client that can only name a field to comment on sends the one it leaves as it is.
     """
-    changes, comment = request.changes, request.comment or ""
-    if not changes and not comment.strip() and not noted(task):
+    if not request.changes and not (request.comment or "").strip() and not noted(task):
         raise EmptyPatch().refused()
     who = who_of(request)
+    if keeps_lane(request, task):
+        return _kept(request, task, who, feed, board, accepted)
+    changes, comment = request.changes, request.comment or ""
     # only a move or a criterion's resolution judges the task's card, whose reads any other edit skips; lean, since
     # judging the task's moves costs more than the rest of a write and only a change of lane reads them
     needs_card = changes.keys() & {"status", "acceptanceCriteria"} or request.move_to or request.reason is not None
@@ -522,17 +544,15 @@ def _edited(
         closing = close_comment(request.reason or "", who.created_by)
         comment = "\n".join(filter(None, (closing, comment.strip())))
     if holder_refusal(feed, task_row, task, who) is not None and not comment.strip():
-        comment = f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes)) or 'parkNote'}"
+        comment = _not_the_holder(who, changes)
     write_steps.step("check")
     # read afresh under the task's lock: what the checks read is what the edit writes over
     with feed.recording_of(task), board.one_row(task):
         write_steps.step("edit_lock")
         if (current := board.read(task)) is None:
             raise NoRecord(task=task).refused()
-        if refused := _answer_refusal(task, changes.get(_ANSWER), current):
-            raise refused
         fields = record_fields(changes)
-        if refused := _etag_refusal(task, request.etag, fields, current):
+        if refused := _not_editable(task, request.etag, fields):
             raise refused
         todo = changed_fields(
             fields,
@@ -543,42 +563,37 @@ def _edited(
             todo[_ANSWER] = {**todo[_ANSWER], "writer": who.session}
         if "dependencies" in todo and (refused := dependency_refusal(feed, todo["dependencies"])):
             raise refused
-        if refused := _unaccepted(
-            todo.get("acceptanceCriteria", []), current.get("acceptanceCriteria") or [], accepted
-        ) or _proof_refusal(task, who.actor, todo, current):
-            raise refused
-        if refused := _summary_refusal(feed, task_row, task, todo, current):
-            raise refused
-        if isinstance(met := _approval(task, who, changes, current), Refusal):
-            raise met
-        writer = {"by": who.actor, "at": datetime.now(UTC).isoformat()}
-        held, sent = current.get("acceptanceCriteria") or [], todo.get("acceptanceCriteria", [])
-        met |= {n: writer for n in strikes(held, sent)}
-        if met := met | {n: writer | {"words": words} for n, words in words_checked_with(held, sent).items()}:
-            todo[_MET] = met
-        if closing_now and who.actor in (AGENT, ANONYMOUS):
-            # judged as its writer's: the task actor, who makes the close, meets no rule
-            taken(board.judge(task, todo, comment, actor=who.actor))
-            comment, asked = _request_close(todo, comment, request.reason or "", who)
-        else:
-            comment, asked = _request_move(todo, comment, lane, who, moved=lane != task_row["state"], resume=resume)
-        if asked is None and request_to is not None:
-            asked = LaneRequest("move", who.created_by, comment.strip(), request_to)
-            # the task actor writes the move, so a session hears now what the board's rules say of it
-            if session_asks:
-                taken(board.judge(task, {**todo, "status": request_to}, comment, actor=TASK_ACTOR))
-        warned: tuple[str, ...] = ()
-        if asked and asked.kind == "move" and who.actor == OPERATOR:
-            # the task actor writes the move, so the operator hears now which lane rules it breaks
-            warned = board.judge(task, {**todo, "status": asked.lane}, comment, actor=OPERATOR).warnings
-        if not todo and not comment.strip() and not noted(task):
-            return Edited(task=task, changed=[])
-        write_steps.step("load")
-        with awaiting({"depends": list(todo.get("dependencies") or [])}, writer_wait_refusal):
+        checks = _checks(request, feed, who, accepted)
+        with (
+            checking(checks),
+            awaiting({"depends": list(todo.get("dependencies") or [])}, partial(writer_refusal, feed, task)),
+        ):
+            if closing_now and who.actor in (AGENT, ANONYMOUS):
+                # judged as its writer's: the task actor, who makes the close, meets no rule
+                taken(board.judge(task, todo, comment, actor=who.actor))
+                comment, asked = _request_close(todo, comment, request.reason or "", who)
+            else:
+                moved = lane != task_row["state"]
+                comment, asked = _request_move(todo, comment, lane, who, moved=moved, resume=resume)
+            if asked is None and request_to is not None:
+                asked = LaneRequest("move", who.created_by, comment.strip(), request_to)
+                # the task actor writes the move, so a session hears now what the board's rules say of it
+                if session_asks:
+                    taken(board.judge(task, {**todo, "status": request_to}, comment, actor=TASK_ACTOR))
+            warned: tuple[str, ...] = ()
+            if asked and asked.kind == "move" and who.actor == OPERATOR:
+                # the task actor writes the move, so the operator hears now which lane rules it breaks
+                warned = board.judge(task, {**todo, "status": asked.lane}, comment, actor=OPERATOR).warnings
+            if not todo and not comment.strip() and not noted(task) and not checks["approve"]:
+                return Edited(task=task, changed=[])
+            write_steps.step("load")
             written = record_written(
                 feed, task, who, lambda: _edited_as(asked, board.edit, task, todo, comment, who.actor)
             )
         reply = _edit_reply(task, todo, written)
+        # an approval checks a criterion with no such field sent
+        if "acceptanceCriteria" in written.changed and "acceptanceCriteria" not in reply.changed:
+            reply.changed.append("acceptanceCriteria")
         if warned:
             reply.warnings = [*warned, *(reply.warnings or [])]
         # a change sent is not a change stored: a scope the write leaves as it was is not named
@@ -587,6 +602,49 @@ def _edited(
         ):
             reply.changed.remove("startCriteria")
     return reply
+
+
+def _kept(
+    request: TaskPatchRequest,
+    task: str,
+    who: Who,
+    feed: BoardFeed,
+    board: NativeBoard,
+    accepted: Callable[..., Documents],
+) -> Edited:
+    """An edit that keeps its task's lane and wait: the writer checks and makes it, and nothing of the task is read."""
+    changes, comment = request.changes, request.comment or ""
+    fields = record_fields(changes)
+    if refused := _not_editable(task, request.etag, fields):
+        raise not_held(feed, task) if held_fields(feed, task) is None else refused
+    todo = dict(fields)
+    if _APPEND_NOTES in changes:
+        todo[_APPEND_NOTES] = changes[_APPEND_NOTES]
+    if _PLAN_REASON in changes and "plan" in todo:
+        todo[_PLAN_REASON] = changes[_PLAN_REASON]
+    if _ANSWER in changes:
+        answer = {key: value for key, value in changes[_ANSWER].items() if key != "approves"}
+        todo[_ANSWER] = answer | ({"writer": who.session} if who.session else {})
+    checks = _checks(request, feed, who, accepted)
+    # read from the request alone: an edit that names its lane or wait already sends what these would add
+    if "description" in changes:
+        checks["stops"] = _stops(changes["description"])
+    if who.actor == AGENT and who.session and not comment.strip():
+        checks |= {"session": who.session, "note": _not_the_holder(who, changes)}
+    write_steps.step("check")
+    with feed.recording_of(task), checking(checks), awaiting({}, partial(writer_refusal, feed, task)):
+        write_steps.step("edit_lock")
+        write_steps.step("load")
+        written = record_written(feed, task, who, lambda: board.edit(task, todo, comment, actor=who.actor))
+    # a task the board does not hold is told so: only a refused write reads for it
+    if not written.ok and held_fields(feed, task) is None:
+        raise not_held(feed, task)
+    taken(written)
+    named = {_APPEND_NOTES: "notes", _ANSWER: "startCriteria"}
+    stored = [named.get(field, field) for field in todo if named.get(field, field) in written.changed]
+    # an approval checks a criterion, and a rewritten description restates the stop criteria, with no such field sent
+    stored += [field for field in ("acceptanceCriteria", "startCriteria") if field in written.changed]
+    return _edit_reply(task, dict.fromkeys(stored), written)
 
 
 def _archive_one(
@@ -611,13 +669,6 @@ def _archive_one(
         written = record_written(feed, task, who, lambda: archive(task, reason, actor=who.actor))
     taken(written)
     return Archived(task=task, requested=requested)
-
-
-def _completed(task: str, feed: BoardFeed, complete: Callable[..., Written]) -> Completed:
-    if held_task(feed, task) is None:
-        raise not_held(feed, task)
-    taken(complete(task))
-    return Completed(task=task)
 
 
 def _unconfirmed(frozen: Mapping[str, Any], live: Live | None) -> bool:
@@ -676,11 +727,6 @@ def _reopened(
     return Reopened(task=task)
 
 
-def _retired(task: str, retire: Callable[..., Written]) -> Retired:
-    taken(retire(task))
-    return Retired(task=task)
-
-
 def _stops(description: str) -> list[dict[str, Any]]:
     """The `stop` Start Criteria a description's `## Stop Conditions` items name."""
     return start_criteria.stop_conditions(description)
@@ -708,7 +754,7 @@ class Into(NamedTuple):
     dispatch: Dispatcher | None
     entrypoint: Entrypoint | None
     live: Live | None
-    accepted: Callable[[], Documents] = dict
+    accepted: Callable[..., Documents] = lambda *_: {}
     """The machines an `event` proof may name; none by default, so no event proof is accepted."""
 
 
@@ -895,7 +941,7 @@ class Onto(NamedTuple):
     live: Live | None
     tell: Callable[[str, str], None] | None = None
     """Wakes a task's holder with a reason; None tells nobody."""
-    accepted: Callable[[], Documents] = dict
+    accepted: Callable[..., Documents] = lambda *_: {}
     """The machines an `event` proof may name; none by default, so no event proof is accepted."""
 
 
@@ -948,10 +994,6 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     if "frozen" in changes:
         with _read_once(task, feed, board):
             return _freeze_requested(task, changes["frozen"], who, feed, board.edit, onto.started, onto.live)
-    if "completed" in changes:
-        return _completed(task, feed, board.complete)
-    if "retired" in changes:
-        return _retired(task, board.retire)
     if changes.get("archived") is True:
         with _read_once(task, feed, board):
             return _archive_one(feed, board.archive, board.edit, task, request.reason or "", who)
@@ -972,10 +1014,11 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     if (added := _commented(request, task, onto)) is not None:
         return added
     ((field, value), *others) = list(changes.items()) or [("", None)]
-    with _read_once(task, feed, board):
+    parks = not others and field in WAITS and request.etag is None and request.move_to is None
+    with nullcontext() if keeps_lane(request, task) else _read_once(task, feed, board):
         # read before the write: the dependencies it adds are those the task did not wait on
         held = held_fields(feed, task) if "dependencies" in changes else None
-        if not others and field in WAITS and request.etag is None and request.move_to is None:
+        if parks:
             wait = WAITS[field]
             written = park_task(
                 task,

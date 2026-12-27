@@ -49,6 +49,7 @@ from starpulse.runtime.config_env import overlay
 from starpulse.runtime.config_file import discover
 from starpulse.runtime.config_model import (
     WORKER_MEMORY_MB,
+    AccountFile,
     ConfigFile,
     RepoFile,
     RunsInstanceFile,
@@ -60,12 +61,14 @@ from starpulse.sessions.harness import ADAPTERS, configured
 from starpulse.sessions.ports.harness import Account, SessionHarness
 from starpulse.sessions.ports.notify import DIRECTORY
 from starpulse.sessions.workspace import WorkspaceSettings
+from starpulse.ssh import SshRoute
 
 _DEFAULTS = ConfigFile()
 _KEYS = set(ConfigFile.model_fields)
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "AccountFile",
     "Config",
     "ConfigError",
     "MemoryLimit",
@@ -115,14 +118,18 @@ def runs_adapter(kind: str) -> ModuleType:
     return module
 
 
-def _instance(table: RunsInstanceFile) -> RunsInstance:
+def _instance(table: RunsInstanceFile, base: Path) -> RunsInstance:
     try:
         runs_adapter(table.type)
     except ConfigError as exc:
         raise ConfigError(f"runs instance {table.name}: {exc}") from exc
     flat, processes = _domains(table.domains)
     commit = CommitKeys(**table.commit.model_dump()) if table.commit is not None else None
-    return RunsInstance(table.name, table.type, table.url, flat, processes, commit, table.start_url)
+    ssh = None
+    if table.ssh_host:
+        key = base / Path(table.ssh_key).expanduser() if table.ssh_key else None
+        ssh = SshRoute(table.ssh_host, user=table.ssh_user, port=table.ssh_port, key=key)
+    return RunsInstance(table.name, table.type, table.url, flat, processes, commit, table.start_url, ssh)
 
 
 def _domains(
@@ -646,7 +653,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
     project = _project(file.project)
     senders = _senders(rows)
     config = Config(
-        tuple(_instance(table) for table in file.runs),
+        tuple(_instance(table, _folder(path)) for table in file.runs),
         harnesses,
         board=board,
         database_url=file.database_url,

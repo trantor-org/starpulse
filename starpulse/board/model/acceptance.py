@@ -1,11 +1,9 @@
 """Which acceptance criteria of a task are still open, neither checked nor struck through (`~~text~~`), what proves each
-one, and what a writer may not meet."""
+one."""
 
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
-
-from starpulse.contracts.values.store_values import Deed
 
 __all__ = [
     "ADD_CRITERION",
@@ -18,12 +16,8 @@ __all__ = [
     "proof_of",
     "proven",
     "resolved",
-    "signable",
-    "strikes",
     "struck",
-    "unmet_by",
     "worded",
-    "words_checked_with",
 ]
 
 #: The key of an edit that names one criterion to add, as `appended` does, to those the task holds as it is written.
@@ -79,15 +73,6 @@ def proven(held: Iterable[Mapping[str, Any]], written: Iterable[Mapping[str, Any
     return listed
 
 
-def signable(held: Iterable[Mapping[str, Any]], read: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """The sign-off criterion of `held` that an approval of `read`, its number and text, approves; None when it no
-    longer reads so or is no sign-off."""
-    for item in held:
-        if (item["n"], item["text"]) == (read["n"], read["text"]) and proof_of(item).get("proof") == _SIGN_OFF:
-            return item
-    return None
-
-
 def open_sign_off(held: Iterable[Mapping[str, Any]], number: int) -> bool:
     """Whether criterion `number` of `held` is a sign-off neither checked nor struck through."""
     return any(item["n"] == number and proof_of(item).get("proof") == _SIGN_OFF and not resolved(item) for item in held)
@@ -119,33 +104,6 @@ def counts_merge(criterion: Mapping[str, Any]) -> bool:
     )
 
 
-def strikes(held: Iterable[Mapping[str, Any]], written: Iterable[Mapping[str, Any]]) -> list[int]:
-    """The number of each `held` event or sign-off criterion that `written` strikes, or whose strike it rewords."""
-    before = {item["n"]: item for item in held}
-    return [
-        item["n"]
-        for item in proven(before.values(), written)
-        if (old := before.get(item.get("n"))) and struck(item) and not worded(item) and item["text"] != old["text"]
-    ]
-
-
-def words_checked_with(held: Iterable[Mapping[str, Any]], written: Iterable[Mapping[str, Any]]) -> dict[int, str]:
-    """By number, the words `written` checks each `held` word criterion with: a new check's, or a checked one's new
-    words."""
-    before = {item["n"]: item for item in held}
-    return {
-        item["n"]: words
-        for item in written
-        if (old := before.get(item.get("n")))
-        and item["checked"]
-        and not struck(item)
-        and worded(old)
-        and worded(item)
-        and (words := (item.get("evidence") or {}).get("words"))
-        and not (old["checked"] and words == evidence_of(old).get("evidence", {}).get("words"))
-    }
-
-
 def appended(held: Sequence[Mapping[str, Any]], new: Mapping[str, Any]) -> list[Mapping[str, Any]] | None:
     """`held` with the criterion `new` after it, unchecked; None where one of its text and proof is held, struck or
     not."""
@@ -160,37 +118,3 @@ def appended(held: Sequence[Mapping[str, Any]], new: Mapping[str, Any]) -> list[
 def open_criteria(criteria: Iterable[Mapping[str, Any]]) -> list[tuple[int, str]]:
     """Each open criterion as its own number and text, in order."""
     return [(item["n"], str(item["text"])) for item in criteria if not resolved(item)]
-
-
-def unmet_by(
-    held: Sequence[Mapping[str, Any]], written: Sequence[Mapping[str, Any]], *, operator: bool
-) -> tuple[Deed, int | None, str] | None:
-    """Why the write of the `written` criteria over the `held` ones meets one its writer may not, as the deed (`check`,
-    `strike`, `removal` or `no_reason`), the criterion's number (None for a new one) and its proof. Only the `operator`
-    checks a criterion the agent's word does not prove, or strikes or removes a sign-off; no one strikes with no reason."""
-    before = {item["n"]: item for item in held}
-    after = proven(held, written)
-    numbered = {item["n"]: item for item in after if "n" in item}
-    if not operator:
-        for n, item in before.items():
-            if proof_of(item).get("proof") != _SIGN_OFF:
-                continue
-            now = numbered.get(n)
-            if now is None or proof_of(now) != proof_of(item):
-                return "removal", n, _SIGN_OFF
-            if _strike_note(now["text"]) is not None and _strike_note(item["text"]) is None:
-                return "strike", n, _SIGN_OFF
-    for item in after:
-        old = before.get(item.get("n"))
-        # the held proof first: a write that turns a criterion into a word one does not check it
-        proof = proof_of(old or {}).get("proof") or proof_of(item).get("proof") or _WORD
-        was_checked = bool(old and old["checked"])
-        # checked before stays checked only as it was met, proof and text, or as a word criterion or a struck one
-        same = was_checked and proof_of(old) == proof_of(item)
-        same = same and (old["text"] == item["text"] or _strike_note(item["text"]) is not None)
-        kept = was_checked and (worded(item) or same)
-        if not operator and proof != _WORD and item["checked"] and not kept:
-            return "check", item.get("n"), proof
-        if _strike_note(item["text"]) == "" and (old is None or old["text"] != item["text"]):
-            return "no_reason", item.get("n"), proof
-    return None

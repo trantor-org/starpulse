@@ -29,10 +29,20 @@ from starpulse.views.application.commands.guard import (
     held_state,
     naming,
     with_request,
-    writer_wait_refusal,
 )
 from starpulse.views.application.commands.replays import Replays
-from starpulse.views.application.commands.tasks import WAITS, Into, Onto, apply_edit, batch_of, create_all, create_one
+from starpulse.views.application.commands.tasks import (
+    WAITS,
+    Into,
+    Onto,
+    apply_edit,
+    batch_of,
+    comparing,
+    create_all,
+    create_one,
+    keeps_lane,
+    writer_refusal,
+)
 
 _CREATES = Replays()
 _EDITS = Replays()
@@ -119,8 +129,11 @@ def _edit_one(request: TaskPatchRequestV1, task: str, onto: Onto) -> tuple[bool,
     # only a change to a wait parks, so no other edit reads the task ahead of its write
     before = held_state(onto.feed, task) if request.changes.keys() & WAITS.keys() else None
     # held to the write: two edits over one etag land once
-    with handing() as asked, nullcontext() if request.etag is None else onto.feed.recording_of(task):
-        _unstale(request, task, onto)
+    # the writer compares the etag of an edit that keeps its lane; this process compares any other's ahead of it
+    kept = bool(request.changes) and keeps_lane(request, task)
+    with handing() as asked, nullcontext() if request.etag is None else onto.feed.recording_of(task), comparing():
+        if not kept:
+            _unstale(request, task, onto)
         made = apply_edit(request, task, onto)
     # a park on a Waiting task is the wait itself; the task actor moves every other parked one
     parked = isinstance(made, Parked) and before not in (None, onto.feed.roles.meant(WAITING))
@@ -146,10 +159,10 @@ def edit_task_v1(request: TaskPatchRequestV1, task: str, onto: Onto, view: View)
     return _EDITS.run(request.requestId, edited)
 
 
-def _unmade(unmade: Unmade, task: str) -> Refusal:
+def _unmade(unmade: Unmade, task: str, onto: Onto) -> Refusal:
     """The refusal of the write of `task` the store's writer refused."""
     if unmade.refused is not None:
-        return writer_wait_refusal(unmade.refused)
+        return writer_refusal(onto.feed, task, unmade.refused)
     why = unmade.invalid or {}
     error = f"{task}: {why.get('error', '')}"
     return SkillConflict(error=error, skill=why.get("skill", ""), rule=why.get("rule", "")).refused()
@@ -183,7 +196,7 @@ def _edit_all(edits: Sequence[BatchPatchV1], onto: Onto) -> tuple[int, list[tupl
                                 made[at] = _edit_one(keyed, task, held)
             except Unmade as unmade:
                 with naming(unmade.request):
-                    raise _unmade(unmade, tasks[unmade.request]) from unmade
+                    raise _unmade(unmade, tasks[unmade.request], onto) from unmade
         onto.feed.lanes_committed()
         for at, edit in enumerate(edits):
             pending, own = made[at]

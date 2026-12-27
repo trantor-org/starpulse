@@ -143,6 +143,14 @@ For a caller whose account has a multiplexer adapter, the server asks that adapt
 and writes both files there, staged before either is replaced; a caller with none is scoped on the server's own disk.
 When the adapter cannot write them, the old scope stays and the exit's answer says the scope was not written.
 
+The same caller's command steps (`command_run`, `command_show`, `deliver` and `ask-search`) run on that machine: its
+settings file, pull request template and checkouts are read there, and `cwd` is an absolute path on it. A step gets
+that machine's environment plus `WORKSPACE`, `STARPULSE_URL`, `STARPULSE_HARNESS` and the caller's session and task,
+and none of the server's. When the route is down the step fails with the route's reason and does not run on the server's
+machine. A step with a `pending` exit that is still running is answered with no `exit` and no output, and runs on;
+call it again to join it, which the step itself has to support. `ask-search` past its time limit is reported failed and
+is not killed there.
+
 Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
 `/api/openapi` (`board_tasks`, `board_task`, `board_scheduler`, `board_create`, `board_batch`, `board_edit`, `board_doc`,
 `board_doc_edit`, `board_doc_create`, the milestone reads and writes, the task, doc and milestone archives,

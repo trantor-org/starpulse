@@ -3,7 +3,7 @@
 import os
 import shlex
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from starpulse.event_log.location import PROJECT_DIRECTORY
 from starpulse.runtime.nats_server import DEFAULT_BOARD, DEFAULT_PORT, Bridge
@@ -20,6 +20,17 @@ class SettingsMovedError(ValueError):
     """A project whose settings file is at the root, where no lookup reads it."""
 
 
+def moved_settings(root: PurePath) -> SettingsMovedError:
+    """The refusal of the settings file left at `root`, the project folder's absolute path."""
+    folder, linked = (shlex.quote(str(root / name)) for name in (PROJECT_DIRECTORY, SETTINGS))
+    link = f"mkdir -p {folder} && ln -s ../{_ROOT_FILE} {linked}"
+    return SettingsMovedError(
+        f"{root / _ROOT_FILE} is not read: StarPulse reads {SETTINGS} now. In a branch cut before the project "
+        "moved the file, rebase onto the branch that has it. Otherwise move it there and rewrite its relative "
+        f"paths, which are read from the file's own folder, or leave it where it is and link it: `{link}`"
+    )
+
+
 def settings_file(directory: Path) -> Path | None:
     """`directory`'s settings file, a link resolved to its target so the files it names are read from beside the
     target, or None when it has none. Raises `SettingsMovedError` for one left at the root."""
@@ -27,14 +38,7 @@ def settings_file(directory: Path) -> Path | None:
     if path.is_file():
         return path.resolve()
     if (directory / _ROOT_FILE).is_file():
-        root = directory.absolute()
-        folder, linked = (shlex.quote(str(root / name)) for name in (PROJECT_DIRECTORY, SETTINGS))
-        link = f"mkdir -p {folder} && ln -s ../{_ROOT_FILE} {linked}"
-        raise SettingsMovedError(
-            f"{root / _ROOT_FILE} is not read: StarPulse reads {SETTINGS} now. In a branch cut before the project "
-            "moved the file, rebase onto the branch that has it. Otherwise move it there and rewrite its relative "
-            f"paths, which are read from the file's own folder, or leave it where it is and link it: `{link}`"
-        )
+        raise moved_settings(directory.absolute())
     return None
 
 

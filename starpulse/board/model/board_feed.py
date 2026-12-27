@@ -247,10 +247,10 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         """The phases configured for `task` (`[sequences]`)."""
         return sequence_of(self._sequences, task)
 
-    def ships_no_pr(self, task: Mapping[str, Any]) -> bool:
-        """Whether the phases of `task` hold no delivery phase."""
-        phases = sequence_of(self._sequences, task)
-        return bool(phases and self._delivery_phase and self._delivery_phase not in phases)
+    def without_delivery(self) -> dict[str, bool]:
+        """Whether the phases of each kind or type, and `default`, hold no delivery phase."""
+        delivery = self._delivery_phase
+        return {name: delivery not in phases for name, phases in self._sequences.items() if phases} if delivery else {}
 
     @property
     def roles(self) -> StateRoles:

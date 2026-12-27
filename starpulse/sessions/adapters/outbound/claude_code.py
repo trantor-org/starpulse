@@ -1,6 +1,5 @@
 """Claude Code as the configured harness: its session records, transcripts, inbox sockets and launch command."""
 
-import json
 import math
 import re
 import shlex
@@ -80,25 +79,8 @@ class ClaudeCodeSessions:
         `source` runs `session-hook` with `handed`."""
         say = shlex.join([sys.executable, "-I", "-m", "starpulse", "session-hook", *handed])
         hook = {"type": "command", "command": say, "timeout": 45}
-        launched = hook_rules.TOOL_HEADERS[hook_rules.SESSION_HEADER]
-        post = {
-            "type": "http",
-            "url": f"{server}/api/v1/sessions:hook?harness={self.name}",
-            "headers": {hook_rules.SESSION_HEADER: f"${launched}"},
-            "allowedEnvVars": [launched],
-            "timeout": 45,
-        }
-        settings = {
-            "hooks": {
-                "SessionStart": [{"matcher": source, "hooks": [hook]}],
-                "UserPromptSubmit": [{"hooks": [post]}],
-                "Stop": [{"hooks": [post]}],
-                "PreToolUse": [{"matcher": "mcp__starpulse__board_take", "hooks": [post]}],
-            }
-        }
-        tools = {"mcpServers": {"starpulse": hook_rules.claude_code_tool_server(f"{server}/mcp")}}
-        # `--mcp-config` takes every argument up to the next option, so it goes before one
-        return ["--mcp-config", json.dumps(tools), "--settings", json.dumps(settings)]
+        start = {"SessionStart": [{"matcher": source, "hooks": [hook]}]}
+        return hook_rules.claude_code_flags(server, start, {})
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
         return claude_sessions.session_activity_of(self.transcripts, self._sessions, assignee, now=now)

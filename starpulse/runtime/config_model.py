@@ -68,8 +68,8 @@ def memory_limit(context: str, table: MemoryFile) -> tuple[int, int]:
 PARSED_VALUES: dict[tuple[str, ...], dict[str, str]] = {
     ("board",): {
         **dict.fromkeys(("path", "machine", "alert_rules", "timezone", "transcripts"), "string"),
-        **dict.fromkeys(("complete_done", "cohort_milestone"), "boolean"),
-        **dict.fromkeys(("complete_keep_labels", "phase_machine", "delivery_phase"), "string"),
+        "cohort_milestone": "boolean",
+        **dict.fromkeys(("phase_machine", "delivery_phase"), "string"),
     },
     ("board", "actor"): dict.fromkeys(("repo", "merge_label", "owner_source"), "string"),
     ("scheduler",): dict.fromkeys(("lane", "review_lane"), "string"),
@@ -153,6 +153,25 @@ class RunsInstanceFile(_Table):
             "Each key names a parameter; a key left out is a parameter this instance has none of."
         ),
     )
+    ssh_host: str = Field(
+        default="",
+        description="The machine whose timers the `systemd` adapter reads over SSH; unset reads this machine's.",
+    )
+    ssh_user: str = Field(default="", description="The user to sign in as over SSH.")
+    ssh_port: int | None = Field(default=None, ge=1, le=65535, description="The machine's SSH port.")
+    ssh_key: str = Field(
+        default="",
+        description="The file holding the SSH private key, never the key; a relative path is from beside this file.",
+    )
+
+    @model_validator(mode="after")  # noqa: V105 -- pydantic runs it
+    def _reachable(self) -> RunsInstanceFile:
+        given = [name for name in ("ssh_host", "ssh_user", "ssh_port", "ssh_key") if getattr(self, name)]
+        if given and self.type != "systemd":
+            raise ValueError(f"runs instance {self.name}: only the systemd adapter takes {given[0]}")
+        if given and not self.ssh_host:
+            raise ValueError(f"runs instance {self.name}: {given[0]} needs ssh_host")
+        return self
 
     @model_validator(mode="after")
     def _workflows_once(self) -> RunsInstanceFile:

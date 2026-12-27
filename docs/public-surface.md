@@ -234,8 +234,7 @@ or in a batch, whose `title` and `description` equal those of a task neither Don
 naming that task. A `PATCH` sends only the changed fields, with the `etag` read, and what it does follows from the field:
 `dependencies`, `ask` or `startCriteria` alone with no `etag` parks; `status` of the working or ready lane with `reason`
 reopens a Done task (into the ready lane when a pull request of it is open, else the working lane, whichever the patch
-names); `frozen` (`{reason}` or `null`) freezes or unfreezes; `archived: false` restores; `completed: true`
-completes; `retired: true` retires; `assignee` is refused, since `POST /api/v1/tasks/{id}:start` pins the session it
+names); `frozen` (`{reason}` or `null`) freezes or unfreezes; `archived: false` restores; `assignee` is refused, since `POST /api/v1/tasks/{id}:start` pins the session it
 starts. A change the board's rules refuse answers 409 with the reason, the task actor moves the lane after the answer,
 and `PUT` on a task answers 405.
 

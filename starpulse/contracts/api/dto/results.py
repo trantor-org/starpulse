@@ -28,14 +28,6 @@ class Restored(_Api):
     task: str
 
 
-class Retired(_Api):
-    task: str
-
-
-class Completed(_Api):
-    task: str
-
-
 class Reopened(_Api):
     task: str
 

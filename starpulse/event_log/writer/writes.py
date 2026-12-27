@@ -305,7 +305,8 @@ class CreateTasks(Write):
 
 
 class EditTask(Write):
-    """Make a field edit or lane move of the stored task `task` over version `head`, from the change alone: the writer
+    """Make a field edit or lane move of the stored task `task` over version `head` (None: as it stands, `request`
+    saying what to check), from the change alone: the writer
     refuses it (`stale_version`) when the task moved past `head`, reads the task once, sets each of `changes` (a record
     field, its value as the column holds it), runs the entry effects, judges the board rules (none for a `ruleless`
     edit) over the result, saves what differs and queues the events that raise, `events` among them. `edit_refused`
@@ -316,7 +317,7 @@ class EditTask(Write):
     held: ClassVar[Any] = {"warnings": []}
     board: dict[str, Any]
     task: str
-    head: int
+    head: int | None
     actor: str
     by: str
     depth: str
@@ -348,6 +349,8 @@ class EditTask(Write):
     final_status: str | None = Field(default=None, exclude_if=lambda unset: unset is None)
     phase: bool = False
     waits: dict[str, list[str]] = {}
+    #: What an API edit that keeps its lane asks the writer to check, its refusals `{refused, ...}`. Sent only when set.
+    request: dict[str, Any] | None = Field(default=None, exclude_if=lambda unset: unset is None)
 
 
 class WriteTogether(Write):

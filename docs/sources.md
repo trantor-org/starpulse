@@ -426,8 +426,24 @@ url = "systemd-tmpfiles-clean, apt-daily.timer, user/claude-sessions-snapshot"
 ```
 
 - **Adapter worker.** `serve` starts it as a child for each instance that names this adapter (`starpulse worker systemd
-  --config <this file>`), on the host whose timers it reads. The page shows an instance whose worker never reported or
-  stopped, as for the other adapter workers.
+  --config <this file>`). It reads the timers of the host it runs on, or of the machine the entry names. The page shows
+  an instance whose worker never reported or stopped, as for the other adapter workers.
+- **Another machine.** `ssh_host`, with `ssh_user`, `ssh_port` and `ssh_key` (each `ssh`'s own default when unset),
+  reads and follows that machine's timers over one kept SSH connection; StarPulse offers only that key and refuses a
+  host the `known_hosts` of the user it runs as does not name. That machine needs an SSH server, `systemctl`, `gdbus`
+  (`libglib2.0-bin`) and `systemd-stdio-bridge` on the `PATH` of a non-interactive SSH command; a `user/` timer needs
+  the signed-in user's own systemd running there (`loginctl enable-linger`). A machine that cannot be reached shows its
+  reason as the instance's error and sends nothing.
+
+  ```toml
+  [[runs]]
+  name = "far-timers"
+  type = "systemd"
+  url = "apt-daily, fstrim"
+  ssh_host = "build.example.test"
+  ssh_user = "agent"
+  ssh_key = "timers-key"
+  ```
 - **`url` is the allowlist:** comma-separated timer units. A bare name reads the system manager and a `user/` prefix
   reads `systemctl --user`; a name without `.timer` means `<name>.timer`. Two timers with one stem are refused.
 - **Status** comes from the service's `systemctl show`: an `ActiveState` of `activating`, `active`, `reloading` or
@@ -435,7 +451,8 @@ url = "systemd-tmpfiles-clean, apt-daily.timer, user/claude-sessions-snapshot"
   `not_started` when the service has never started. The engine's own state stays in `raw` as `<ActiveState>/<Result>`.
   The run starts at `ExecMainStartTimestamp` and ends at `ExecMainExitTimestamp`.
 - **Errors.** An allowlisted unit that does not exist, or a `systemctl` that fails or answers a timestamp not in UTC,
-  shows as the instance's error and keeps the last reading; no timer is dropped silently.
+  shows as the instance's error, which names each such timer. The timer stays in the view with its last reading, or
+  with no run when it was never read, and the other timers are read as usual.
 - **Events.** The allowlist is read once at start. After that a `gdbus monitor` per manager (system, and user when an
   entry has `user/`) streams the D-Bus `PropertiesChanged` signals of the units, and a change to a timer or its service
   re-reads only that timer, a third of a second after the signals settle. A monitor that exits is started again and its
@@ -445,7 +462,9 @@ url = "systemd-tmpfiles-clean, apt-daily.timer, user/claude-sessions-snapshot"
   subscription on a socket of its own for as long as it runs. Each `gdbus` child ends with the stream that reads it
   (terminated when the stream closes, SIGTERM from the kernel when its parent thread dies), so a restart leaves none
   behind. The adapter reads no event-log entries. It starts nothing: starting a root unit needs a polkit grant,
-  and a timer has no runner page, so `start_url` stays unset. `systemctl` and `gdbus` (`libglib2.0-bin`) must run on the host that serves StarPulse.
+  and a timer has no runner page, so `start_url` stays unset. Without `ssh_host`, `systemctl` and `gdbus`
+  (`libglib2.0-bin`) must run on the host that serves StarPulse; with it, that host needs the `ssh` client, and the
+  subscription is held through `systemd-stdio-bridge` on the far machine.
 
 ## Temporal workflows
 

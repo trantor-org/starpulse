@@ -65,10 +65,6 @@ class TaskView:
         held = self.open_values(done, "milestone")
         return [task for task, named in held if str(named or "").casefold() in wanted]
 
-    def finished(self, done: str | None) -> list[str]:
-        """The ids of the unarchived tasks in the `done` lane, of any age, as the read model has folded them."""
-        return [] if self._model is None or not done else self._model.held_done(done)
-
     def allocate(self, prefix: str) -> int:
         """The N a new `<prefix>-N` takes: the prefix's counter raised by one, in a write transaction of its own, or in the
         open write's savepoint, whose raise takes the number back with the task that drew it: none is issued twice, for a

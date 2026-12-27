@@ -257,8 +257,8 @@ def open_task(done: str) -> ColumnElement[bool]:
 _FINISHED = tasks.c.state_id == state_named(bindparam("finished"))
 
 #: A milestone's unarchived tasks and its tasks in the lane the parameter `finished` names, archived or not (a Done task
-#: keeps its state when `complete_done` archives it), as the JSON array `[total, finished]`: one seek of the milestone's
-#: tasks answers both. A column of a `select` over `milestones`, built once.
+#: keeps its state when archived), as the JSON array `[total, finished]`: one seek of the milestone's tasks answers
+#: both. A column of a `select` over `milestones`, built once.
 MILESTONE_COUNTS = (
     select(func.json_array(func.count(), func.coalesce(func.sum(case((_FINISHED, 1), else_=0)), 0)))
     .where(tasks.c.milestone_id == milestones.c.id, or_(tasks.c.archived_on.is_(None), _FINISHED))
@@ -277,11 +277,6 @@ def held_tasks(finished: bool = False) -> Select[Any, Any, str]:
 def live_uuids(done: str, since: float | BindParameter[Any]) -> Select[Any]:
     """The UUIDs of the live Tasks (`live`)."""
     return select(tasks.c.uuid).where(live(done, since))
-
-
-def held_done(done: str) -> Select[Any]:
-    """The ids of unarchived Done Tasks of any age, in id order."""
-    return select(tasks.c.id).where(tasks.c.archived_on.is_(None), _in_done(done)).order_by(tasks.c.id)
 
 
 def spend_tasks(keys: Collection[str]) -> Select:

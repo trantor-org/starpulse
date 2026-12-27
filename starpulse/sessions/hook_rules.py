@@ -1,6 +1,7 @@
 """What a harness's hook input says of its session, as `starpulse session-hook` and the hook route both read it, and
 the headers a session's hooks and tool calls name themselves with, and the command a terminal opens a session with."""
 
+import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -18,6 +19,34 @@ def claude_code_tool_server(url: str) -> dict[str, Any]:
     """Claude Code's entry for the tool server at `url`, its headers filled from the launch variables."""
     headers = {name: f"${{{variable}:-}}" for name, variable in TOOL_HEADERS.items()}
     return {"type": "http", "url": url, "headers": headers}
+
+
+def claude_code_hook(server: str) -> dict[str, Any]:
+    """Claude Code's HTTP hook posting each input to the StarPulse at `server`, naming the id a launch gave."""
+    launched = TOOL_HEADERS[SESSION_HEADER]
+    return {
+        "type": "http",
+        "url": f"{server}/api/v1/sessions:hook?harness=claude-code",
+        "headers": {SESSION_HEADER: f"${launched}"},
+        "allowedEnvVars": [launched],
+        "timeout": 45,
+    }
+
+
+def claude_code_flags(server: str, on_start: Mapping[str, Any], env: Mapping[str, str]) -> list[str]:
+    """The flags that report a Claude Code session to the StarPulse at `server` and give it its tools, its settings
+    also holding the `on_start` hooks and `env`."""
+    post = claude_code_hook(server)
+    hooks = {
+        **on_start,
+        "UserPromptSubmit": [{"hooks": [post]}],
+        "Stop": [{"hooks": [post]}],
+        "PreToolUse": [{"matcher": "mcp__starpulse__board_take", "hooks": [post]}],
+    }
+    tools = {"mcpServers": {"starpulse": claude_code_tool_server(f"{server}/mcp")}}
+    settings = {"env": dict(env), "hooks": hooks} if env else {"hooks": hooks}
+    # `--mcp-config` takes every argument up to the next option, so it goes before one
+    return ["--mcp-config", json.dumps(tools), "--settings", json.dumps(settings)]
 
 
 # Names the id the board issued (`$0`) to the launched process and its telemetry, apart from the id its harness uses
