@@ -29,8 +29,8 @@ from starpulse.runtime.assembly import assemble, declared
 from starpulse.runtime.delivery_wiring import archiving, github_pulls, task_links
 from starpulse.runtime.placed import Placed
 from starpulse.testing import HANG_GUARD_S
-from starpulse.testing.bucket import FakeBucket
-from starpulse.testing.policies import fresh_config, written
+from starpulse.testing.bridge.bucket import FakeBucket
+from starpulse.testing.project.policies import fresh_config, written
 from starpulse.views.application.commands.guard import with_request
 from starpulse.views.application.commands.milestones import create_milestone
 from starpulse.views.application.commands.tasks import Into, Onto, apply_edit, create_one

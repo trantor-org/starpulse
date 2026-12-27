@@ -16,7 +16,7 @@ from starpulse.machine_engine.model.board_lanes import board_machine
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runtime.adapter_kit import serve, url
 from starpulse.runtime.placed import Placed
-from starpulse.testing.bucket import FakeBucket
+from starpulse.testing.bridge.bucket import FakeBucket
 
 __all__ = ["LANES", "Served", "served_board", "served_policies"]
 

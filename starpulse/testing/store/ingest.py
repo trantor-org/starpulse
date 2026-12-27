@@ -15,7 +15,7 @@ from starpulse.runs.adapters.inbound.ingest import tokens
 from starpulse.runs.adapters.outbound import woodpecker
 from starpulse.runs.model.config import Producer
 from starpulse.runs.model.run_events import PIPELINES
-from starpulse.testing.memory_stream import appended
+from starpulse.testing.bridge.memory_stream import appended
 
 __all__ = ["applying", "pipeline_change"]
 

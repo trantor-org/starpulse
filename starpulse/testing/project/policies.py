@@ -13,7 +13,7 @@ from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.runtime import machine_files
 from starpulse.runtime.assembly import GITHUB_MACHINES, documents
 from starpulse.runtime.config import Config, load
-from starpulse.testing.event_log import migrated
+from starpulse.testing.store.event_log import migrated
 from starpulse.views.application.commands.policies import put_policy
 
 __all__ = ["fresh_config", "written"]
