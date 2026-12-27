@@ -211,10 +211,9 @@ authentication: keep `host` on loopback or a network you trust, and have the pro
 
 ### Turn deliveries into machine events and pull requests
 
-With the `github` adapter enabled and a `[[producers]]` entry named `github` (`token_env`, `machines = ["pull-request"]`,
-`actors = ["github"]`), the `pulls` child also runs the `events` consumer (`github-events`), which publishes
+With the `github` adapter enabled and its settings naming a `token_env` and `machines: ["pull-request"]`, the `pulls` child also runs the `events` consumer (`github-events`), which publishes
 one CloudEvent per pull request fact to the bridge's JetStream ingest (`ingest.<board>.github.<type>.<task>` on the `[bridge]`
-`port`) as the `github` actor, and the `bridge` context applies it. Without the bridge, the entry or its token in the environment, the stream keeps every delivery.
+`port`) as the `github` actor, and the `bridge` context applies it. Without the bridge, that variable or its value in the environment, the stream keeps every delivery.
 The `pulls` consumer folds `pull_request` deliveries of linked pull requests into the pull request store, and the `pull-reads` consumer makes the GitHub reads a `push` or `repository_ruleset` delivery calls for.
 A consumer that is down delays its work only: the stream holds its messages.
 
@@ -283,14 +282,12 @@ A fact GitHub never sent, and an outage longer than 3 days, are not recovered.
 
 A cron line, a systemd unit, an engine that can only send webhooks (Cronicle, Rundeck, a GitHub `workflow_run` relay) or
 a producer on another host reports a run as a Step CloudEvent to the same ingest that takes machine events
-([Post machine events as CloudEvents](#post-machine-events-as-cloudevents)). Declare it as a `[[producers]]` entry; a
-producer that only reports runs leaves out `machines` and `actors`, needs no adapter, pulls nothing and starts nothing (set `start_url` on its
-`[[runs]]` instance for the page's `Run in <runner> ↗` link):
+([Post machine events as CloudEvents](#post-machine-events-as-cloudevents)). It posts with the password of a sender
+adapter (`job`, `deploy`, `grafana`, `agent` or `github`); one that only reports runs needs no `machines`, pulls nothing
+and starts nothing (set `start_url` on its `[[runs]]` instance for the page's `Run in <runner> ↗` link):
 
-```toml
-[[producers]]
-name = "cron"
-token_env = "CRON_INGEST_TOKEN"
+```json
+{"enabled": true, "settings": {"token_env": "CRON_INGEST_TOKEN"}}
 ```
 
 Name the token's variable with `--token-env` and emit the event:
@@ -313,8 +310,7 @@ History alone. A workflow no adapter lists is drawn from the
 step graph its events add up to, which a restart draws again from the `runs` and `workflows` rows. Each step of it also serves its
 `last` outcomes, up to five, newest first, for the runs read since the start; a pushed workflow serves no `schedule` (empty), `rerun`, `precondition` or
 `lock`. `starpulse event emit` exits 0 once JetStream stores the message, even one the
-bridge then drops. A token writes only as its own producer: the bridge refuses a missing or wrong token and logs 401,
-another producer's `source` 403, an event the contract does not allow 400 (422 for one its model refuses), and none of
+bridge then drops. The bridge refuses a missing or wrong token and logs 401, an event the contract does not allow 400 (422 for one its model refuses), and none of
 them writes anything; the other statuses are in the machine events' table below.
 
 A commit that broke the default branch is a `postmortem` doc, linked from the task that broke it through the task's
@@ -325,15 +321,13 @@ A commit that broke the default branch is a `postmortem` doc, linked from the ta
 ## Post machine events as CloudEvents
 
 A build job, a bot or any service posts a lifecycle machine's event as a [CloudEvents](https://cloudevents.io) 1.0
-event, through `starpulse event emit` to the JetStream ingest. Declare the producer and set its token in the server's
-environment; the server applies nothing from the ingest until one is declared:
+event, through `starpulse event emit` to the JetStream ingest. An adapter declares what its senders post: its
+settings name `token_env`, the variable holding its password, and `machines`, those whose events it keeps. Write them
+with `PATCH /api/v1/admin/adapters/<name>` and set the variable in the server's environment; the server applies nothing
+from the ingest until one is declared, and refuses and counts any other event:
 
-```toml
-[[producers]]
-name = "ci-bot"
-token_env = "CI_BOT_TOKEN"
-machines = ["delivery"]
-actors = ["ci"]
+```json
+{"enabled": true, "settings": {"token_env": "CI_BOT_TOKEN", "machines": ["delivery"]}}
 ```
 
 ```bash
@@ -342,12 +336,12 @@ starpulse event emit --source ci-bot --type BUILT --subject PROJ-1 --machine del
 
 `starpulse event emit` builds `starpulse.contracts.CloudEvent`, the model the ingest reads, and publishes it to the JetStream ingest of the `[bridge]` in `--config` (default `.starpulse/starpulse.toml`) with the token
 in `STARPULSE_PRODUCER_<SOURCE>_TOKEN`. It exits 0 once the stream holds the event and 1 when the server is unreachable.
-The `bridge` context applies the event with the ingest's checks (token, machines, actors), so one it refuses is logged
+The `bridge` context applies the event with the ingest's checks (token, machines, writers), so one it refuses is logged
 there, not answered to the emitter. It applies one event at a time in the order the stream took them: an event the log does
 not take is redelivered and holds the ones behind it until the log takes it.
 
-A producer that reports a run system's Step events may set `adapter` to that system's run Adapter type
-(`adapter = "github_actions"`): its events then carry the system's own status label in `data.status`, and the ingest reads it
+An adapter whose senders report a run system's Step events may set `adapter` to that system's run Adapter type
+(`"adapter": "github_actions"`): its events then carry the system's own status label in `data.status`, and the ingest reads it
 through the adapter's `status_of`, so a hook posts the label as it is and an unknown label is a 400.
 
 ### Waiting on an event
@@ -363,7 +357,7 @@ A message of content type `application/cloudevents-batch+json` carries a JSON ar
 | CloudEvents | Entry | |
 |---|---|---|
 | `id` | `event_id`, as `<source>/<id>` | posting an event again writes it once |
-| `source` | the producer | must be the token's own producer `name` |
+| `source` | the sender | its own name, with no `/` |
 | `type` | `event` | an event the machine declares |
 | `subject` or `run` | `task` or `run` | exactly one of the two |
 | `machine`, `actor` | the same | extensions; the machine must be drawn, the actor one of the event's declared writers |
@@ -380,7 +374,7 @@ refused message with its status and drops it; a 503 one is delivered again. The 
 | 400 | not JSON, a wrong content type, an event or actor the machine does not declare, a machine the server does not draw, or an entry keyed by neither or both of `subject` and `run` |
 | 422 | an envelope or verdict its model refuses, such as `specversion` other than `1.0`, a bad `time`, or `data` that is not an object: `{code: "invalid_body", error, detail, model}`, `detail` listing each fault's `loc`, `type`, `msg` and `ctx` |
 | 401 | a missing or unknown token |
-| 403 | a `source`, `machine` or `actor` the producer is not declared for |
+| 403 | a `machine` the adapter does not keep |
 | 413 | `data` over 8 KiB, or a body over the ingest's size limit |
 | 503 | the event log did not take an entry; every entry has a stable id, so the redelivery writes each once |
 

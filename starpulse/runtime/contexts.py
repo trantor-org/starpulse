@@ -397,7 +397,6 @@ def default_starters(
             lambda name: shared.peek() is None or held_by(name) is not None,
             bound_task(log.engine, harness),
             state=state,
-            sources=[producer.name for producer in config.producers],
         )
 
     def claude_code(own: threading.Event) -> Callable[[], None]:

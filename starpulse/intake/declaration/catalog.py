@@ -63,4 +63,6 @@ CATALOG: dict[str, Kind] = {
     "claude_code": Kind(parse_claude_code, readable=_patterns),
     "job": Kind(partial(_judged, "job")),
     "deploy": Kind(partial(_judged, "deploy")),
+    "grafana": Kind(partial(_judged, "grafana")),
+    "agent": Kind(partial(_judged, "agent")),
 }

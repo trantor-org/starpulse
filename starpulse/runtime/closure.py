@@ -27,7 +27,6 @@ _SERVE_KEYS = frozenset(
         "tls_cert",
         "tls_key",
         "github_token_env",
-        "webhook_producer",
         "webhook_token_env",
         "worker_memory",
         "bridge",

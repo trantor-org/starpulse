@@ -6,12 +6,12 @@ A producer sends one CloudEvents 1.0 structured JSON event (`application/cloudev
     {"specversion": "1.0", "id": "e1", "source": "ci-bot", "type": "WORKTREE_READY", "subject": "PROJ-1",
      "time": "2026-10-18T22:00:00Z", "machine": "in-progress", "actor": "ci", "data": {"sha": "abc"}}
 
-`id` is the event id, `source` the producer (its `[[producers]]` name), `type` the machine's event, `subject` the task
+`id` is the event id, `source` the sender's own name (no `/`), `type` the machine's event, `subject` the task
 it moved, or the extension `run` the run it moved: exactly one of the two. `machine` and `actor` are extensions;
-`time` and `data` (a JSON object under `MAX_DATA`) are optional. Each token belongs to one producer, which writes only
-its own machines and actors. A batch is checked whole before any entry is appended, so a refused entry writes none. A 503 is not checked ahead: entries before the one the log refused stay committed.
+`time` and `data` (a JSON object under `MAX_DATA`) are optional. Each token belongs to one adapter, whose settings name
+the machines its senders write. A batch is checked whole before any entry is appended, so a refused entry writes none. A 503 is not checked ahead: entries before the one the log refused stay committed.
 
-The producer's row and each machine's events are its declaration: an event outside it (a machine the row lacks, a type the
+The adapter's settings and each machine's events are its declaration: an event outside it (a machine the adapter lacks, a type the
 machine or the ingest lacks) is refused and counted on `starpulse_sieve_events_total`. A `data` field no declaration names
 is dropped (`starpulse.intake.declaration.stored` for a machine event, the entry's own record for the rest).
 
@@ -19,8 +19,8 @@ A run's Step event rides the same ingest: `type` is `StepStarted` or `StepFinish
 is the run id and `data` carries `workflow`, `status` and, for a step's entry, `step` and `depends`, and may carry `task`, `pr`,
 `commit`, `attempt`, `failure`, `url`, `raw`, `params` and, for a step, `startedAt`. A workflow's own facts are `WorkflowDeclared` and
 `WorkflowChanged` events: `subject` is the workflow and `data` its `workflow` and any of `schedule`, `pool`, `startUrl` and
-`rerun`. Each lands on the runs stream under the producer's name as its `instance`, and in the Run History in the same
-transaction (`run_history.record`), so a store that takes either takes neither and the post answers 503. A producer needs no
+`rerun`. Each lands on the runs stream under its `source` as its `instance`, and in the Run History in the same
+transaction (`run_history.record`), so a store that takes either takes neither and the post answers 503. An adapter needs no
 machines to post it.
 
 A session's link ask rides it too: `type` is `link-requested`, there is no `machine` and `data` carries `task`, `role`, exactly
@@ -34,8 +34,7 @@ So is the signal that a task's session looks ready to end: `type` is `session-en
 `data` carries the `task`, `idle` and, once the operator wrote to the session, `operator_at`; one that does not fit
 `SessionEndRequest` is a 422. It lands on the `task:session-ends` stream the same way.
 
-Answers 201, 400 (the entry is wrong), 401 (no known token), 403 (a machine, actor or source the producer may not
-use), 413 (`data` over the cap) or 503 (the log did not take an entry; every entry carries a stable id, so the sender
+Answers 201, 400 (the entry is wrong), 401 (no known token), 403 (a machine the adapter does not keep), 413 (`data` over the cap) or 503 (the log did not take an entry; every entry carries a stable id, so the sender
 posts the batch again and the log keeps each entry once).
 """
 
@@ -147,10 +146,10 @@ class CloudEventsIngest:
             )
             if not kept:
                 return 503, {"error": "the event log did not take the event; send it again"}
-        if (stream := self._log.stream) is not None and any(s == run_events.STREAM for s, _, _ in entries):
-            stream.signal(
-                run_events.resync_topic(name)
-            )  # the instance's follower lists its source again, in any process
+        if (stream := self._log.stream) is not None:
+            # Each instance's follower lists its source again, in any process.
+            for instance in {event_id.partition("/")[0] for kind, event_id, _ in entries if kind == run_events.STREAM}:
+                stream.signal(run_events.resync_topic(instance))
         write_steps.step("publish")
         return 201, {"accepted": True}
 
@@ -162,21 +161,21 @@ class CloudEventsIngest:
             parsed = CloudEvent.model_validate(event)
         except ValidationError as invalid:
             raise _Refused(422, InvalidBody.of(invalid)) from None
-        if parsed.source != producer.name:
-            raise _Refused(403, f"source must be the producer's own name, {producer.name}")
+        if "/" in parsed.source:
+            raise _Refused(400, "source names the sender and holds no /")
         if parsed.data is not None and len(json.dumps(parsed.data)) > max_data:
             raise _Refused(413, f"data is at most {max_data} bytes")
         if parsed.machine is None and parsed.type in (*run_events.EVENTS, *run_events.WORKFLOW_EVENTS):
-            return run_events.STREAM, f"{producer.name}/{parsed.id}", self._run_entry(producer, parsed)
+            return run_events.STREAM, f"{parsed.source}/{parsed.id}", self._run_entry(producer, parsed)
         if parsed.machine is None and parsed.type in (link_events.EVENT, link_events.UNREQUESTED):
-            return link_events.STREAM, f"{producer.name}/{parsed.id}", self._link_entry(producer, parsed)
+            return link_events.STREAM, f"{parsed.source}/{parsed.id}", self._link_entry(parsed)
         if parsed.machine is None and parsed.type == start_intents.EVENT:
-            return start_intents.STREAM, f"{producer.name}/{parsed.id}", self._start_entry(producer, parsed)
+            return start_intents.STREAM, f"{parsed.source}/{parsed.id}", self._start_entry(parsed)
         if parsed.machine is None and parsed.type == session_end_requests.EVENT:
             return (
                 session_end_requests.STREAM,
-                f"{producer.name}/{parsed.id}",
-                self._session_end_entry(producer, parsed),
+                f"{parsed.source}/{parsed.id}",
+                self._session_end_entry(parsed),
             )
         fields = self._machine_entry(producer, parsed)
         return STREAM, fields["event_id"], fields
@@ -202,7 +201,7 @@ class CloudEventsIngest:
             if isinstance(facts := workflow_facts(data), str):
                 raise _Refused(400, facts)
             return run_events.entry(
-                event.type, data["workflow"], None, None, now=self._at(event), instance=producer.name, facts=facts
+                event.type, data["workflow"], None, None, now=self._at(event), instance=event.source, facts=facts
             )
         if isinstance(fault := run_event({**data, "event": event.type, "run_id": event.subject}), str):
             raise _Refused(400, fault)
@@ -216,28 +215,28 @@ class CloudEventsIngest:
             now=self._at(event),
             step=data.get("step"),
             depends=data.get("depends"),
-            instance=producer.name,
+            instance=event.source,
             facts=facts,
         )
 
-    def _link_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
+    def _link_entry(self, event: CloudEvent) -> dict[str, Any]:
         """The `task:link-requests` fields of a link or link removal ask: the task actor answers a fault in the rest with a refusal."""
         data = project(event.data or {}, LinkRequest.model_fields)
         if not isinstance(data.get("task"), str) or not data["task"]:
             raise _Refused(400, "a link ask carries data with the task it links")
-        return link_events.entry(event.id, data, self._at(event), producer.name, event.type)
+        return link_events.entry(event.id, data, self._at(event), event.source, event.type)
 
-    def _start_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
+    def _start_entry(self, event: CloudEvent) -> dict[str, Any]:
         """The `task:intents` fields of a start intent, which names the task and the session that starts it."""
         data = project(event.data or {}, StartIntent.model_fields)
         if not all(isinstance(data.get(key), str) and data[key] for key in ("task", "session")):
             raise _Refused(400, "a start intent carries data with the task and the session that starts it")
-        return start_intents.entry(event.id, data, self._at(event), producer.name)
+        return start_intents.entry(event.id, data, self._at(event), event.source)
 
-    def _session_end_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
+    def _session_end_entry(self, event: CloudEvent) -> dict[str, Any]:
         """The `task:session-ends` fields of a session-end signal."""
         data = project(event.data or {}, SessionEndRequest.model_fields)
-        fields = {**data, "request": event.id, "time": self._at(event), "source": producer.name}
+        fields = {**data, "request": event.id, "time": self._at(event), "source": event.source}
         try:
             SessionEndRequest.model_validate(fields)
         except ValidationError as invalid:
@@ -251,21 +250,19 @@ class CloudEventsIngest:
             raise _undeclared(producer, 400, refusal) if event.machine is None else _Refused(400, refusal)
         machine = event.machine
         if machine not in producer.machines:
-            raise _undeclared(producer, 403, f"producer {producer.name} may not write machine {machine}")
-        if event.actor not in producer.actors:
-            raise _Refused(403, f"producer {producer.name} may not write as {event.actor}")
+            raise _undeclared(producer, 403, f"adapter {producer.name} does not keep machine {machine}")
         self._declared(producer, machine, event.type, event.actor)
         if (event.subject is None) == (event.run is None):
             raise _Refused(400, "key an event by exactly one of subject (a task) and run")
         data = project(event.data or {}, {*self._stored.get(machine, SHARED), *self._guarded(machine)})
         return {
-            "event_id": f"{producer.name}/{event.id}",
+            "event_id": f"{event.source}/{event.id}",
             "machine": machine,
             "event": event.type,
             **({"task": event.subject} if event.subject is not None else {"run": event.run}),
             "actor": event.actor,
             "time": self._at(event),
-            "source": producer.name,
+            "source": event.source,
             **({"data": data} if data else {}),
         }
 

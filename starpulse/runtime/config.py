@@ -48,7 +48,6 @@ from starpulse.runtime.config_file import discover
 from starpulse.runtime.config_model import (
     WORKER_MEMORY_MB,
     ConfigFile,
-    ProducerFile,
     RepoFile,
     RunsInstanceFile,
     memory_limit,
@@ -143,13 +142,6 @@ def _domains(
 
 def _repos(tables: list[RepoFile]) -> tuple[Repo, ...]:
     return tuple(Repo(table.name, table.path) for table in tables)
-
-
-def _producers(tables: list[ProducerFile]) -> tuple[Producer, ...]:
-    return tuple(
-        Producer(table.name, table.token_env, tuple(table.machines), tuple(table.actors), table.adapter)
-        for table in tables
-    )
 
 
 @dataclass(frozen=True)
@@ -370,6 +362,15 @@ def _github(raw: object) -> GitHub | None:
         return parse_github(raw)
     except ValueError as exc:
         raise ConfigError(str(exc)) from exc
+
+
+def _senders(rows: Mapping[str, Mapping[str, Any]]) -> tuple[Producer, ...]:
+    """The adapters whose row names a password variable, so a sender holding it may post what they keep."""
+    return tuple(
+        Producer(name, row["token_env"], tuple(row.get("machines", ())), row.get("adapter"))
+        for name, row in rows.items()
+        if row.get("token_env")
+    )
 
 
 def _adapters(file: ConfigFile, path: Path | None) -> dict[str, dict[str, Any]]:
@@ -613,6 +614,13 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
                 f"PATCH /api/v1/admin/adapters/{table}, or `starpulse init --adapter`; delete the table",
                 [table],
             )
+    for key in ("producers", "webhook_producer"):
+        if key in raw:
+            raise ConfigError(
+                f"{key} removed: name each adapter's token_env and machines in its settings, "
+                "PATCH /api/v1/admin/adapters/{name}; delete it",
+                [key],
+            )
     if "views" in raw:
         raise ConfigError("[[views]] removed: declare Views under `views:` in the Board file (board.yaml)", ["views"])
     if "triggers" in raw:
@@ -633,6 +641,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
     _time_budgets(board)
     rows = _adapters(file, path) if adapters else {}
     project = _project(file.project)
+    senders = _senders(rows)
     config = Config(
         tuple(_instance(table) for table in file.runs),
         harnesses,
@@ -642,7 +651,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         terminal=file.terminal,
         faro_url=file.faro_url,
         task_search_url=file.task_search_url,
-        producers=_producers(file.producers),
+        producers=senders,
         start_sessions=file.start_sessions,
         start_stored_adapters=file.start_stored_adapters,
         overlapping_rules=file.overlapping_rules,
@@ -688,7 +697,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
             file.bridge.contexts_metrics_port,
         ),
         github_token_env=file.github_token_env,
-        webhook_producer=file.webhook_producer,
+        webhook_producer="grafana" if file.webhook_token_env and any(s.name == "grafana" for s in senders) else None,
         webhook_token_env=file.webhook_token_env,
         pull_requests=file.pull_requests,
         worker_memory=_worker_memory(file),

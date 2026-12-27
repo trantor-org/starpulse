@@ -4,8 +4,9 @@
     starpulse init --dir demo --harness cursor --workspace commands
     starpulse init --adapter github --github-organisation acme   # also writes the GitHub adapter's configuration row
 
-Writes `.starpulse/starpulse.toml` (the harness, the terminal, the `[workspace]` kind, a native `[board]`, a `[scheduler]` table and
-a `[[producers]]` entry whose token is read from `STARPULSE_TOKEN`), `board.yaml`, `.starpulse/board/` and
+Writes `.starpulse/starpulse.toml` (the harness, the terminal, the `[workspace]` kind, a native `[board]`, a
+`[scheduler]` table and the `agent` adapter's row, whose password is read from `STARPULSE_TOKEN`), `board.yaml`,
+`.starpulse/board/` and
 `policies/session-steps.json`, whose rules make the workspace and launch the session of a start, nudge and resume
 sessions, stop a waiting task's session and wake it, end an ended task's, and archive a task an agent asked to
 archive. `--workspace commands` also writes the script its argvs run. It creates the store beside the settings file,
@@ -51,10 +52,6 @@ lane = "backlog"
 [workspace]
 kind = "KIND"
 COMMANDS
-# The producer that posts machine events and runs; set STARPULSE_TOKEN in the server's environment.
-[[producers]]
-name = "HARNESS"
-token_env = "STARPULSE_TOKEN"
 """
 
 MACHINE = """\
@@ -122,11 +119,12 @@ def _adapter_settings(args: argparse.Namespace) -> dict[str, dict[str, Any]]:
 
 
 def _write_store(directory: Path, policy: str, adapters: dict[str, dict[str, Any]]) -> None:
+    """The store with `policy`, the `adapters` chosen and the `agent` adapter the harness posts through."""
     migrations.migrate(engine := store_engine(database_url(None, directory)))
     # The policy binds no transition hook, so it names no state to resolve. The API's checks live in `views`, above
     # this tier; a test holds that the API takes the file and stores what this does.
     PolicyRegistry(engine).put(json.loads(policy), [])
-    for name, settings in adapters.items():
+    for name, settings in {**adapters, "agent": {"token_env": "STARPULSE_TOKEN"}}.items():
         Adapters(engine, CATALOG).put(name, True, settings)
     engine.dispose()
 

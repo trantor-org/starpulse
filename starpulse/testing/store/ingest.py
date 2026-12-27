@@ -1,7 +1,7 @@
 """The server's CloudEvents ingest applied to a scratch event log, and a pipeline change the runs adapter logs, for a test of a producer or consumer."""
 
 import threading
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -30,14 +30,13 @@ def applying(
     token_env: str,
     token: str,
     machines: Mapping[str, Path],
-    actors: Sequence[str],
 ) -> Generator[None]:
     """Apply the events the ingest stream of `board` on the NATS server at `nats` holds to `log`, until the block ends.
 
-    The one producer is `source`, which `token` (read from the environment variable `token_env`) speaks for. It may send the
-    events of `machines` (each a name and the YAML file declaring it) as one of `actors`.
+    The one adapter is `source`, whose password `token` is (read from the environment variable `token_env`). Its senders may
+    send the events of `machines` (each a name and the YAML file declaring it) as each machine's `writers` allow.
     """
-    producers = (Producer(source, token_env, machines=tuple(machines), actors=tuple(actors)),)
+    producers = (Producer(source, token_env, machines=tuple(machines)),)
     events = CloudEventsIngest(
         {p.name: p for p in producers},
         tokens(producers, {token_env: token}),

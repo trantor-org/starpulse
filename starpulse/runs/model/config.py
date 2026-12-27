@@ -1,4 +1,4 @@
-"""The Runs context's config section: each `[[runs]]` instance and each `[[producers]]` system that posts CloudEvents."""
+"""The Runs context's config section: each `[[runs]]` instance and each sender adapter that posts CloudEvents."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -30,13 +30,12 @@ class RunsInstance:
 
 @dataclass(frozen=True)
 class Producer:
-    """A system that posts machine events as CloudEvents; `token_env` names the variable holding its token, and it may
-    write only the `machines` and `actors` named here."""
+    """An adapter a sender posts CloudEvents to; `token_env` names the variable holding its password, and the sender
+    may write only the `machines` named here, as the actors each machine's `writers` allow."""
 
     name: str
     token_env: str
     machines: tuple[str, ...]
-    actors: tuple[str, ...]
     adapter: str | None = None
     """A run Adapter type (`[[runs]]` `type`) whose own status labels this producer's Step events carry; the ingest reads
     each through that adapter's `status_of`, so a hook posts its system's label as it is."""

@@ -662,7 +662,6 @@ no checkpoint and holds no writer off.
 # Every top-level key and table is described in the settings reference below; a setting left out takes its default.
 database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # pull_requests = true
-# webhook_producer = "grafana-alerts"
 # webhook_token_env = "STARPULSE_WEBHOOK_TOKEN"
 
 # [worker_memory.contexts]
@@ -740,13 +739,6 @@ after = "AFTER"
 before = "BEFORE"
 force = "FORCE"
 task = "TASK"
-
-[[producers]]
-name = "ci-bot"
-token_env = "CI_BOT_TOKEN"
-machines = ["delivery"]
-actors = ["ci"]
-# adapter = "github_actions"  # optional: a run adapter type whose own status labels its Step events carry, read through its `status_of`
 
 [[repos]]
 name = "skills"
@@ -855,11 +847,9 @@ names stop matching.
 - `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude-code` and `cursor` ship.
 - `harnesses_file` (text): A file, relative to this one, that declares the tiers and per-harness models.
 - `pull_requests` (true or false, default `true`): `serve` keeps a pull request store, current from the lifecycle events and GitHub's webhook deliveries, that the task detail's `prs`, the `pull` query, the `ci` trail and `[release]` read. false never updates it: no event is applied, tasks carry no PR state, and those answer only from rows the database already holds. Set it on a second instance beside one that reads the same repositories, so one store is kept.
-- `webhook_producer` (text): The `[[producers]]` name `POST /intake/grafana` saves each notice under, once the bearer token `webhook_token_env` names matches: one `NOTICE_RECEIVED` event of the `alert-notice` machine, answered 202 with no command run. 503 when the log took nothing, so the sender retries. 404 when this is unset. Needs `webhook_token_env` and the producer's `alert-notice` machine.
-- `webhook_token_env` (text): The environment variable holding the bearer token `POST /intake/grafana` requires; the value is the name, never the token.
+- `webhook_token_env` (text): The environment variable holding the bearer token `POST /intake/grafana` requires; the value is the name, never the token. With the `grafana` adapter on, each notice is saved as one `NOTICE_RECEIVED` event of the `alert-notice` machine, answered 202 with no command run; 503 when the log took nothing, so the sender retries. 404 when this is unset or the adapter is off.
 - `github_token_env` (text): The name of an environment variable holding a GitHub token. `serve` exports its value as `GITHUB_TOKEN` and `GH_TOKEN` before it starts any worker, so the GitHub reads and the child processes sign in with it; unset, or naming an unset variable, leaves both as they were. The value is the name, never the token.
 - `runs` (list of `[[runs]]` table): One instance of a runs adapter per `[[runs]]` table.
-- `producers` (list of `[[producers]]` table): A system that posts machine events as CloudEvents (see docs/sources.md, Post machine events as CloudEvents). The JetStream ingest applies nothing until one is declared. A producer writes only the machines and actors listed here.
 - `accounts` (list of `[[accounts]]` table): Each harness's accounts. The built-in starter skips one that its usage file or a usage-limit stop says is full, takes one under 95% of every window before one over it, then the one whose week resets soonest, else the first listed, and the session records it. A harness with none listed launches as it is. Each account's session records and transcripts must be in the directories StarPulse reads.
 - `repos` (list of `[[repos]]` table): A repository whose merges apply through the parent's pin bump rather than a run of their own.
 - `ci` (`[ci]` table): Draws each task's pull-request CI as a sub-flow of these Board states.
@@ -922,14 +912,6 @@ names stop matching.
 #### [ci]
 
 - `states` (list of text, required): The Board state ids the shipped `ci` machine is attached to as a sub-flow; one the Board lacks is refused. StarPulse ships one `ci` machine, which GitHub moves and StarPulse only observes (its `source` is GitHub). With `gh` available, each task with a PR is one agent in that flow, and its trail is the PR's pushes, check results, re-runs, conflicts, rebases, merge and close, read from GitHub every minute and kept in the event log (`machine:events`).
-
-#### [[producers]]
-
-- `name` (text, required): The CloudEvents `source` its events carry; unique.
-- `token_env` (text, required): The environment variable holding its bearer token, never the token; no two producers share one.
-- `machines` (list of text): The drawn machines it may write; leave out with `actors` for a producer that only reports runs.
-- `actors` (list of text): The actors it may write as.
-- `adapter` (text): A run adapter type whose own status labels its Step events carry, read through that adapter's `status_of`.
 
 #### [release]
 
@@ -1366,6 +1348,10 @@ only along a move the Board machine draws from the task's lane.
 6. The actor gave up on the holder and no turn is running: Needs attention.
 7. In Progress if the task was ever started, else Ready.
 
+A task's own pull requests, which its lane follows, are those it `delivers`. A task that delivers none, has a
+merge criterion (`pull-request` `PR_MERGED`) and has every word criterion met or struck owns each it `cites` that no
+other open task delivers, whoever opened it. Any other linked pull request is only a reference.
+
 The order is code, so a policy write does not change it. A Board state's `waits` names a fact's event where it differs
 from the built-in one, and adds `pr_failing`, `pr_draft` and `pr_conflicting`, which move a task only
 where declared.
@@ -1488,8 +1474,9 @@ set, a park on an alert subject no declared rule publishes is refused and writes
 one spells alike. The key names a Grafana alerting provisioning file (`groups[].rules[].title`), from beside the config; a
 named file that does not exist is refused at load, and unset accepts any rule name. A subject the log cannot answer is
 refused at the park, as is one whose alert, deploy component or job has never recorded an event, or whose pull request the pull store does not hold:
-it may never release. A
-restart rebuilds the index from the records.
+it may never release. So is a park on the
+merge of the parked task's own pull request, or of one it cites that would be its own once its word criteria are met:
+that task belongs in Review. A restart rebuilds the index from the records.
 
 A create naming a `milestone` that is not an open milestone's m-N id, a title included, is refused (409
 `unknown_milestone`) and files nothing. A tool call and a program's request are refused alike, since both reach the one route.
@@ -1697,7 +1684,7 @@ the machines it holds a session in (`N machines holding <task>`); closing its ca
 
 `starpulse init [--dir DIR] [--harness claude-code|cursor] [--workspace none|harness|commands]` scaffolds a first
 install: `starpulse.toml` (`harness`, `terminal`, a `[workspace]` table, a native `[board]` with a `[board.actor]` table,
-a `[scheduler]` table and a `[[producers]]` entry reading `STARPULSE_TOKEN`) and `board.yaml` (five States, every role
+a `[scheduler]` table) and the `agent` adapter's row, whose password it reads from `STARPULSE_TOKEN`,  and `board.yaml` (five States, every role
 declared; a created Task waits in Backlog, which `POST /api/v1/tasks/{id}:start` takes a session from, and the task actor
 pins it). It never writes a token.
 

@@ -11,6 +11,7 @@ __all__ = [
     "ADD_CRITERION",
     "RENDER_APPROVAL",
     "appended",
+    "counts_merge",
     "evidence_of",
     "open_criteria",
     "open_sign_off",
@@ -109,6 +110,13 @@ def struck(criterion: Mapping[str, Any]) -> bool:
 def resolved(criterion: Mapping[str, Any]) -> bool:
     """Whether `criterion` is checked or its text is struck through."""
     return bool(criterion["checked"]) or struck(criterion)
+
+
+def counts_merge(criterion: Mapping[str, Any]) -> bool:
+    """Whether the merge of a task's pull requests meets `criterion`, which is not struck through."""
+    return (
+        criterion.get("machine") == "pull-request" and criterion.get("event") == "PR_MERGED" and not struck(criterion)
+    )
 
 
 def strikes(held: Iterable[Mapping[str, Any]], written: Iterable[Mapping[str, Any]]) -> list[int]:

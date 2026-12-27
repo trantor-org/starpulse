@@ -1,7 +1,6 @@
 """The JetStream ingest: a producer publishes a CloudEvent to `ingest.<board>.<source>.<type>.<task>` and the server applies it.
 
-On that subject the NATS server filters what a consumer reads before Python sees it: the server's consumer reads only
-its producers' sources. The stream still takes the old `ingest.<board>`: a message there is logged with its source and type, counted
+The server's consumer reads every source's subject; the token on a message is what it checks. The stream still takes the old `ingest.<board>`: a message there is logged with its source and type, counted
 (`starpulse_ingest_old_subject_total{source}`) and acknowledged without applying, so a producer still on it shows.
 
 A message is the ingest's request as it is: the CloudEvent as the body, `Authorization: Bearer <token>` and
@@ -16,7 +15,7 @@ message queued in the client behind a slow apply would pass its ack wait and be 
 import asyncio
 import json
 import logging
-from collections.abc import Callable, Collection
+from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
 
@@ -62,9 +61,9 @@ def event_subject(board: str, event: dict[str, Any]) -> str:
     return ".".join([subject(board), *(token(part) or "_" for part in (event["source"], event["type"], task or ""))])
 
 
-def filters(board: str, sources: Collection[str]) -> list[str]:
-    """The server consumer's filter subjects: `ingest.<board>` and each of `sources`' own, or every source's."""
-    return [subject(board), *([f"ingest.{board}.{token(s)}.>" for s in sources] or [f"ingest.{board}.>"])]
+def filters(board: str) -> list[str]:
+    """The server consumer's filter subjects: `ingest.<board>` and every source's."""
+    return [subject(board), f"ingest.{board}.>"]
 
 
 def stream_config(board: str) -> StreamConfig:
@@ -120,10 +119,10 @@ def _named(raw: bytes) -> str:
     return f" [{named}]"
 
 
-def apply(url: str, board: str, ingest: Request, stop: StopEvent, sources: Collection[str] = ()) -> None:
-    """Apply what `sources` (every producer when empty) publish to `board`'s ingest through `ingest` until `stop` is set,
+def apply(url: str, board: str, ingest: Request, stop: StopEvent) -> None:
+    """Apply what senders publish to `board`'s ingest through `ingest` until `stop` is set,
     waiting for a server that is down."""
-    link, wanted = Publisher(url, stream(board), [], config=stream_config(board)), filters(board, sources)
+    link, wanted = Publisher(url, stream(board), [], config=stream_config(board)), filters(board)
 
     async def receive(message: Any) -> None:
         if message.subject == wanted[0]:

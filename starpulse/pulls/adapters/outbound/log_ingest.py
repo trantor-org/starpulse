@@ -19,7 +19,7 @@ class LogIngest:
     def post(self, event: dict[str, Any]) -> int:
         if "machine" not in event:  # a `workflow_run` delivery's run event, checked and appended as the ingest does one
             source = event["source"]
-            runs = CloudEventsIngest({source: Producer(source, "", (), ())}, {}, self._log, {})
+            runs = CloudEventsIngest({source: Producer(source, "", ())}, {}, self._log, {})
             return runs.write(source, [event])[0]
         cursor = events.publish(
             event["machine"],

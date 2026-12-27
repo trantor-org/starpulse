@@ -1,7 +1,7 @@
 """The `job` and `deploy` intake adapters: a producer's CloudEvent at `POST /ingest/job` or `POST /ingest/deploy`.
 
-A runner shim or an apply posts one CloudEvent (structured JSON) with `Authorization: Bearer <token>` of its `[[producers]]`
-entry. The receiver answers 202 once JetStream holds it, and the adapter's consumer writes it through the CloudEvents
+A runner shim or an apply posts one CloudEvent (structured JSON) with `Authorization: Bearer <token>`, the password the
+adapter's `token_env` names. The receiver answers 202 once JetStream holds it, and the adapter's consumer writes it through the CloudEvents
 ingest, which checks it as it does a post to the ingest: a run's or workflow's event for `job`, the `deploy` machine's
 `APPLIED` or `FAILED` for `deploy`. A fault no retry mends is dead-lettered; a log that did not take the event is tried again.
 """
@@ -45,8 +45,8 @@ class Ingest(Protocol):
 
 
 class ProducerIntake:
-    """An adapter whose POST is a producer's CloudEvent: `types` are the event types it takes, `machine` the machine its
-    events name (none for a run's, which name no machine), `data` the fields of an event's `data` it keeps. The delivery id is `<producer>/<id>`, so a producer's retry
+    """An adapter whose POST is a sender's CloudEvent: `types` are the event types it takes, `machine` the machine its
+    events name (none for a run's, which name no machine), `data` the fields of an event's `data` it keeps. The delivery id is `<source>/<id>`, so a sender's retry
     of one event is no new delivery."""
 
     tables: Sequence[Table] = ()
@@ -62,7 +62,7 @@ class ProducerIntake:
         self.keeps: Mapping[str, Kept] = dict.fromkeys(self._types, kept)
 
     def verify(self, header: Callable[[str], str | None], body: bytes) -> Delivery | Refusal:
-        if (producer := self._events.owner(header("Authorization"))) is None:
+        if self._events.owner(header("Authorization")) != self.name:
             return Refusal(401, "unauthorized")
         try:
             event = json.loads(body)
@@ -70,18 +70,16 @@ class ProducerIntake:
             return Refusal(400, "invalid")
         if not isinstance(event, dict) or not all(isinstance(event.get(key), str) for key in ("id", "source", "type")):
             return Refusal(400, "invalid")
-        if event["source"] != producer:
-            return Refusal(403, "forbidden")
         if event["type"] not in self._types:
             return Refusal(400, "undeclared")
         if event.get("machine") != self._machine:
             return Refusal(400, "invalid")
         subject = event.get("subject") or event.get("run") or ""
-        return Delivery(f"{producer}/{event['id']}", event["type"], subject if isinstance(subject, str) else "")
+        return Delivery(f"{event['source']}/{event['id']}", event["type"], subject if isinstance(subject, str) else "")
 
     def apply(self, consumer: str, event: Event, store: Engine) -> None:
         sent: Any = event.data
-        status, answer = self._events.write(sent["source"], [sent])
+        status, answer = self._events.write(self.name, [sent])
         if status == 503:
             raise OSError(answer["error"])
         if status != 201:

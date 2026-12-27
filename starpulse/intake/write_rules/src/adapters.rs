@@ -2,11 +2,12 @@
 
 use serde_json::{Map, Value};
 
-const GITHUB_KEYS: [&str; 11] = [
+const GITHUB_KEYS: [&str; 13] = [
     "clones",
     "external_consumers",
     "head_checks",
     "host",
+    "machines",
     "max_body_bytes",
     "organisation",
     "port",
@@ -14,7 +15,11 @@ const GITHUB_KEYS: [&str; 11] = [
     "repositories",
     "secret_env",
     "summary_checks",
+    "token_env",
 ];
+/// The settings of an adapter a sender posts to: its password's variable, the machines whose events it keeps and
+/// the run adapter whose status labels its Step events carry.
+const SENDER_KEYS: [&str; 3] = ["adapter", "machines", "token_env"];
 const CLAUDE_CODE_KEYS: [&str; 6] = ["branch", "host", "key", "key_format", "port", "redactor"];
 
 pub type Settings = Map<String, Value>;
@@ -27,7 +32,7 @@ pub fn rules(adapter: &str) -> Option<Rules> {
     match adapter {
         "github" => Some(github),
         "claude_code" => Some(claude_code),
-        "job" | "deploy" => Some(no_settings),
+        "job" | "deploy" | "grafana" | "agent" => Some(sender),
         _ => None,
     }
 }
@@ -42,14 +47,19 @@ fn unknown_keys<'a>(settings: &'a Settings, known: &[&str]) -> Option<Vec<&'a st
     (!unknown.is_empty()).then_some(unknown)
 }
 
-fn no_settings(settings: &Settings) -> Result<(), String> {
-    match unknown_keys(settings, &[]) {
-        None => Ok(()),
-        Some(unknown) => Err(format!(
-            "unknown key(s) {}; this adapter takes no settings",
-            unknown.join(", ")
-        )),
+fn sender(settings: &Settings) -> Result<(), String> {
+    known_keys("adapter", settings, &SENDER_KEYS)?;
+    text("adapter", settings, "adapter")?;
+    sender_keys("adapter", settings)
+}
+
+/// The keys any adapter a sender posts to holds.
+fn sender_keys(kind: &str, settings: &Settings) -> Result<(), String> {
+    variable(kind, settings, "token_env")?;
+    if !list(settings, "machines", |name| non_empty(name).is_some()) {
+        return Err(format!("{kind}: machines must be a list of machine names"));
     }
+    Ok(())
 }
 
 fn known_keys(kind: &str, settings: &Settings, known: &[&str]) -> Result<(), String> {
@@ -78,8 +88,8 @@ fn text<'a>(kind: &str, settings: &'a Settings, key: &str) -> Result<Option<&'a 
 }
 
 /// An environment variable's name: a value that cannot be one is refused unread.
-fn variable<'a>(settings: &'a Settings, key: &str) -> Result<Option<&'a str>, String> {
-    let name = text("github", settings, key)?;
+fn variable<'a>(kind: &str, settings: &'a Settings, key: &str) -> Result<Option<&'a str>, String> {
+    let name = text(kind, settings, key)?;
     let named = |name: &str| {
         name.bytes().enumerate().all(|(at, byte)| {
             byte.is_ascii_alphabetic() || byte == b'_' || (at > 0 && byte.is_ascii_digit())
@@ -87,7 +97,7 @@ fn variable<'a>(settings: &'a Settings, key: &str) -> Result<Option<&'a str>, St
     };
     if name.is_some_and(|name| !named(name)) {
         return Err(format!(
-            "github: {key} must be the name of an environment variable, not its value"
+            "{kind}: {key} must be the name of an environment variable, not its value"
         ));
     }
     Ok(name)
@@ -155,7 +165,8 @@ fn clones(settings: &Settings) -> bool {
 
 fn github(settings: &Settings) -> Result<(), String> {
     known_keys("github", settings, &GITHUB_KEYS)?;
-    if variable(settings, "secret_env")?.is_none() {
+    sender_keys("github", settings)?;
+    if variable("github", settings, "secret_env")?.is_none() {
         return Err(
             "github: secret_env names the environment variable that holds the webhook secret"
                 .into(),
@@ -181,7 +192,7 @@ fn github(settings: &Settings) -> Result<(), String> {
     whole(settings, "max_body_bytes", None)?;
     text("github", settings, "host")?;
     whole(settings, "port", Some(65535))?;
-    variable(settings, "reconcile_token_env")?;
+    variable("github", settings, "reconcile_token_env")?;
     let head_check = |entry: &Value| of_strings(entry, &["repository", "branch", "check"]);
     if !list(settings, "head_checks", head_check) {
         return Err(

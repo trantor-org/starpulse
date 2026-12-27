@@ -60,14 +60,13 @@ _PRODUCER_ANSWERS = MappingProxyType(
     _HELD
     | {
         400: "Not a CloudEvent of a type the route takes.",
-        401: "No valid producer token.",
-        403: "`source` is not the token's producer.",
+        401: "Not the password of the route's adapter.",
     }
     | _REFUSED
 )
 _CLOUDEVENT = (
-    "One CloudEvent with a producer token, its `source` the producer's own name. Served by the intake receiver, not "
-    "under /api/v1: intake routes are not versioned."
+    "One CloudEvent with the adapter's password as its bearer token, its `source` the sender's own name. Served by the "
+    "intake receiver, not under /api/v1: intake routes are not versioned."
 )
 
 JOB = IntakeRoute(
