@@ -48,8 +48,17 @@ class PolicyVersion(NamedTuple):
     archive_reason: str | None = None
 
 
-GOVERNING = select(policies.c.id, policies.c.name, policies.c.hash, policy_versions.c.document).join(
-    policy_versions, (policy_versions.c.policy_id == policies.c.id) & (policy_versions.c.hash == policies.c.hash)
+#: One row of each policy's version, which every write of it adds: each holds the same document.
+_WRITTEN = policy_versions.alias()
+GOVERNING = select(policies.c.id, policies.c.name, policies.c.hash, policy_versions.c.document).join_from(
+    policies,
+    policy_versions,
+    policy_versions.c.id
+    == select(_WRITTEN.c.id)
+    .where(_WRITTEN.c.hash == policies.c.hash, _WRITTEN.c.policy_id == policies.c.id)
+    .limit(1)
+    .correlate(policies)
+    .scalar_subquery(),
 )
 
 
@@ -99,9 +108,7 @@ class PolicyRegistry:
         if name is not None:
             query = query.where(policies.c.name == name)
         with self._engine.connect() as db:
-            # a version written twice joins twice; both rows hold the same document
-            found = {row.name: PolicyVersion(row.id, row.hash, row.document) for row in db.execute(query)}
-        return list(found.values())
+            return [PolicyVersion(row.id, row.hash, row.document) for row in db.execute(query)]
 
     def retired(self) -> list[PolicyVersion]:
         """The last version written of every archived policy, by name."""

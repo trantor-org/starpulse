@@ -69,7 +69,16 @@ class ClaudeCodeSessions:
     ) -> list[str]:
         # The line comes through the inbox, from the session's own start hook: a prompt on the command reads as typed.
         *command, line = self._launch(task, verb, agent, session)
-        say = shlex.join([sys.executable, "-I", "-m", "starpulse", "session-hook", line])
+        # `startup` alone: a `/clear`, a compaction or a resume would hand it the line again
+        return [*command, *self._reporting("startup", [line], server)]
+
+    def reopen(self, session: str, line: Path, server: str) -> list[str]:
+        return ["claude", "--resume", session, *self._reporting("resume", ["--resumed", str(line)], server)]
+
+    def _reporting(self, source: str, handed: list[str], server: str) -> list[str]:
+        """The flags that report a session to the StarPulse at `server` and give it its tools; a `SessionStart` of
+        `source` runs `session-hook` with `handed`."""
+        say = shlex.join([sys.executable, "-I", "-m", "starpulse", "session-hook", *handed])
         hook = {"type": "command", "command": say, "timeout": 45}
         launched = hook_rules.TOOL_HEADERS[hook_rules.SESSION_HEADER]
         post = {
@@ -81,8 +90,7 @@ class ClaudeCodeSessions:
         }
         settings = {
             "hooks": {
-                # `startup` alone: a `/clear`, a compaction or a resume would hand it the line again
-                "SessionStart": [{"matcher": "startup", "hooks": [hook]}],
+                "SessionStart": [{"matcher": source, "hooks": [hook]}],
                 "UserPromptSubmit": [{"hooks": [post]}],
                 "Stop": [{"hooks": [post]}],
                 "PreToolUse": [{"matcher": "mcp__starpulse__board_take", "hooks": [post]}],
@@ -90,7 +98,7 @@ class ClaudeCodeSessions:
         }
         tools = {"mcpServers": {"starpulse": hook_rules.claude_code_tool_server(f"{server}/mcp")}}
         # `--mcp-config` takes every argument up to the next option, so it goes before one
-        return [*command, "--mcp-config", json.dumps(tools), "--settings", json.dumps(settings)]
+        return ["--mcp-config", json.dumps(tools), "--settings", json.dumps(settings)]
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
         return claude_sessions.session_activity_of(self.transcripts, self._sessions, assignee, now=now)
@@ -173,10 +181,11 @@ class ClaudeCodeSessions:
         refresh: Callable[[Registration], bool] | None = None,
         *,
         env_of: Callable[[str], Mapping[str, str]],
+        reopen: Callable[[Registration, str], bool] | None = None,
     ) -> claude_code_notify.ClaudeCodeNotifier:
         return claude_code_notify.ClaudeCodeNotifier(
             post=claude_code_notify.post_inbox,
-            resume=claude_code_notify.resume_with(resume, env_of=env_of),
+            resume=claude_code_notify.resume_with(resume, env_of=env_of, reopen=reopen),
             alive=self._socket,
             now=time.monotonic,
             delivered=delivered,

@@ -20,6 +20,7 @@ from starpulse.views.application.commands.guard import EDIT_LOCK, held_fields, h
 lazy from starpulse.sessions.identity import conversation
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack, and moves imports the scheduler
+    from starpulse.event_log.writer.writes import PutTaskLink
     from starpulse.pulls.adapters.outbound.pulls import StoredPulls
     from starpulse.views.application.commands.moves import Live
 
@@ -27,6 +28,10 @@ logger = logging.getLogger(__name__)
 
 #: The forge adapters by instance name: the one place a URL turns into a change reference and back.
 type Forges = Mapping[str, Changes]
+#: Makes a link's write with the answer for the link (its fields) in one; None leaves the write to be made.
+type Beside = Callable[[PutTaskLink, dict[str, Any]], Mapping[str, Any] | None]
+#: `Beside` of an answer named whole: the write, then the answer's event, task key and data.
+type Answering = Callable[[PutTaskLink, str, str, dict[str, Any]], Mapping[str, Any] | None]
 
 
 def _text(ref: ChangeRef) -> str:
@@ -202,21 +207,24 @@ def write_link(
     reads: StandingReads,
     live: Live,
     relink: Callable[[str], None],
+    beside: Beside | None = None,
 ) -> dict[str, Any]:
-    """The link `request` asks for the task `token` names, written now or already stored; raises `LinkRefused`."""
+    """The link `request` asks for the task `token` names, written now or already stored; raises `LinkRefused`.
+    `beside` may make the write with its answer in one (`TaskLinks.put`)."""
     uuid, handle = _task(tasks, token)
     named = _target(request, forges)
     ref, who = _text(named), f"session:{request.harness}:{request.session}"
+    answered = None if beside is None else (lambda write, made: beside(write, _link(made, handle, forges)))
     try:
         with EDIT_LOCK, feed.recording_of(handle):
             _require_holder(feed, handle, request.session, request.harness)
             _require_open(named, ref, pulls, reads, request.role)
             try:
-                link, written = links.put(uuid, request.role, ref, who)
+                link, written = links.put(uuid, request.role, ref, who, answered)
             except DeliveredElsewhere as other:
                 if not _release(other.task, handle, named, who, feed, tasks, links, pulls, reads, live, relink):
                     raise
-                link, written = links.put(uuid, request.role, ref, who)
+                link, written = links.put(uuid, request.role, ref, who, answered)
     except DeliveredElsewhere as other:
         owner = tasks.task(other.task)
         body = {
@@ -262,10 +270,12 @@ def answer_link(
     reads: StandingReads,
     live: Live,
     relink: Callable[[str], None],
+    beside: Answering | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     """The answer to the link ask `ask` (a `link-requested` entry's fields): the event it is published as, the task key it
     is published under and its data, naming the `request`. `relink` takes each task whose links changed, for
-    the caller to tell the feed (`BoardFeed.relinked`)."""
+    the caller to tell the feed (`BoardFeed.relinked`). `beside` takes the link's write with its `link-written` answer,
+    to make both in one, and answers None to leave the write to be made here."""
     token = str(ask["task"])
     try:
         request = LinkAsk.model_validate(
@@ -274,7 +284,13 @@ def answer_link(
         if ask.get("event") == link_events.UNREQUESTED:
             link = remove_link(request, token, feed, tasks, links, forges, relink)
             return link_events.REMOVED, link["handle"], {**link, "request": ask["request"]}
-        link = write_link(request, token, feed, tasks, links, pulls, forges, reads, live, relink)
+
+        def written(write: PutTaskLink, link: dict[str, Any]) -> Mapping[str, Any] | None:
+            assert beside is not None
+            return beside(write, link_events.WRITTEN, link["handle"], {**link, "request": ask["request"]})
+
+        answering = None if beside is None else written
+        link = write_link(request, token, feed, tasks, links, pulls, forges, reads, live, relink, answering)
     except (LinkRefused, ValidationError) as fault:
         refused = (
             fault

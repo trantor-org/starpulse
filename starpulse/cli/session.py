@@ -34,6 +34,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import partial
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -124,11 +125,15 @@ def hook(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
     match payload.get("hook_event_name"):
         case "Stop" if not environ.get("STARPULSE_LAUNCH"):  # a launch's own HTTP hook posts its turn ends
             event = hook_rules.turn_end(payload)
-        case "SessionStart" if argv and payload.get("source") == "startup":
+        case "SessionStart" if argv and payload.get("source") == ("resume" if argv[0] == "--resumed" else "startup"):
             event = "opened"
-            if not inbox.post_own(environ, argv[0]):
-                print(f"session {session} was not handed its line: {argv[0]}", file=sys.stderr)
+            kept = Path(argv[1]) if argv[0] == "--resumed" else None
+            line = kept.read_text() if kept else argv[0]
+            if not inbox.post_own(environ, line):
+                print(f"session {session} was not handed its line: {line}", file=sys.stderr)
                 return 0
+            if kept:
+                kept.unlink(missing_ok=True)
         case _:
             return 0
     at = datetime.now(UTC)

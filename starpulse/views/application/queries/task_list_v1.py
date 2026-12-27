@@ -1,7 +1,7 @@
 """`GET /api/v1/tasks` and `/api/v1/tasks/{id}`: a page of Tasks a filter keeps, one Task, and one change to the list,
 each Task in the `BASIC` view or in `FULL`, which adds what the Task owns in as many reads for a page as for one."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from pydantic import TypeAdapter
@@ -89,12 +89,19 @@ class TaskViews:
         records = self._records if record is None else lambda _: {key: record}
         return self._full([self._card(key)], records, listed=False)[0]
 
-    def _card(self, key: str) -> bytes:
+    def cards(self, keys: Sequence[str]) -> list[bytes]:
+        """The `BASIC` Task of each of `keys` as its JSON bytes, in their order, all read together; a 404 for the first
+        with no row."""
+        if not keys:
+            return []
+        found, _ = self._feed.summary_rows(Selection(ids=keys), len(keys), shape=V1_FIELDS)
+        by_key = {from_json(card)["key"]: card for card in found}
+        if missing := next((key for key in keys if key not in by_key), None):
+            raise NotHere(noun="task", ref=missing).refused()
+        return [by_key[key] for key in keys]
 
-        cards, _ = self._feed.summary_rows(Selection(ids=[key]), 1, shape=V1_FIELDS)
-        if not cards:
-            raise NotHere(noun="task", ref=key).refused()
-        return cards[0]
+    def _card(self, key: str) -> bytes:
+        return self.cards([key])[0]
 
     def _full(self, cards: list[bytes], read: Records, *, listed: bool) -> list[dict[str, Any]]:
         """Each `BASIC` card with what its Task owns, as `read` gives its records, and in a list its comments."""

@@ -63,6 +63,9 @@ class CursorAgentSessions:
         model = ["--model", agent[0]] if agent else []
         return ["cursor-agent", "--resume", session, *model, "--force", f"{verb} {task}"]
 
+    def reopen(self, session: str, line: Path, server: str) -> list[str] | None:
+        return None  # its launch is its resume, and nothing here stops or ends a Cursor session to reopen
+
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
         session = self.local_id(assignee)
         found = cursor_sessions.session_activity(self.transcripts, session, now=now) if session else None
@@ -122,6 +125,7 @@ class CursorAgentSessions:
         refresh: Callable[[Registration], bool] | None = None,
         *,
         env_of: Callable[[str], Mapping[str, str]],
+        reopen: Callable[[Registration, str], bool] | None = None,
     ) -> cursor_agent_notify.CursorAgentNotifier:
         return cursor_agent_notify.CursorAgentNotifier(
             resume=cursor_agent_notify.resume_with(resume, env_of),

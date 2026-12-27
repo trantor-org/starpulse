@@ -217,7 +217,7 @@ def dispatch_task(
         raise NoDispatchEvents(claim=False).refused()
     if refused := claimer_refusal(task, session, started, entrypoint, live):
         raise refused
-    if (task_row := held_task(feed, task)) is None:
+    if (task_row := held_task(feed, task, lean=True)) is None:
         raise not_held(feed, task)
     roles, holder = feed.roles, str(task_row.get("assignee") or "")
     if frozen := task_row.get("frozen"):

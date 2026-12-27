@@ -48,6 +48,8 @@ _ITEM_EDIT_WRITES = Replays()  # one item of a batch update, under its own `requ
 
 #: The `BASIC` view of the Task keyed, as its JSON bytes.
 View = Callable[[str], bytes]
+#: `View` of each of the tasks keyed, in their order, all read together.
+Views = Callable[[Sequence[str]], list[bytes]]
 
 
 class Answer(NamedTuple):
@@ -94,9 +96,9 @@ def create_task_v1(request: CreateRequestV1, into: Into, view: View) -> Answer:
 
 
 @with_request(
-    BatchCreateRequestV1, "Creating tasks", context=lambda into, view: {"keys": getattr(into.board, "keys", None)}
+    BatchCreateRequestV1, "Creating tasks", context=lambda into, views: {"keys": getattr(into.board, "keys", None)}
 )
-def batch_create_v1(request: BatchCreateRequestV1, into: Into, view: View) -> Answer:
+def batch_create_v1(request: BatchCreateRequestV1, into: Into, views: Views) -> Answer:
     """Create the tasks `request.requests` name, in order, all of them or none (`create_all`)."""
 
     def written() -> list[Created]:
@@ -105,7 +107,8 @@ def batch_create_v1(request: BatchCreateRequestV1, into: Into, view: View) -> An
     def created() -> Answer:
         made = _BATCH_CREATE_WRITES.run(request.requestId, written)
         status = 202 if any(map(_pinned, request.requests, made, strict=True)) else 201
-        return Answer(status, _listed([_beside(view(one.task), _left(one)) for one in made]))
+        cards = views([one.task for one in made])
+        return Answer(status, _listed([_beside(card, _left(one)) for card, one in zip(cards, made, strict=True)]))
 
     return _BATCH_CREATES.run(request.requestId, created)
 
@@ -192,14 +195,15 @@ def _edit_all(edits: Sequence[BatchPatchV1], onto: Onto) -> tuple[int, list[tupl
 
 
 @with_request(
-    BatchUpdateRequestV1, "Writing tasks", context=lambda onto, view: {"keys": getattr(onto.board, "keys", None)}
+    BatchUpdateRequestV1, "Writing tasks", context=lambda onto, views: {"keys": getattr(onto.board, "keys", None)}
 )
-def batch_update_v1(request: BatchUpdateRequestV1, onto: Onto, view: View) -> Answer:
+def batch_update_v1(request: BatchUpdateRequestV1, onto: Onto, views: Views) -> Answer:
     """Change the tasks `request.requests` name, in order, all of them or none (`_edit_all`)."""
 
     def edited() -> Answer:
         status, made = _BATCH_EDIT_WRITES.run(request.requestId, lambda: _edit_all(request.requests, onto))
-        return Answer(status, _listed([_beside(view(task), beside) for task, beside in made]))
+        cards = views([task for task, _ in made])
+        return Answer(status, _listed([_beside(card, beside) for card, (_, beside) in zip(cards, made, strict=True)]))
 
     return _BATCH_EDITS.run(request.requestId, edited)
 

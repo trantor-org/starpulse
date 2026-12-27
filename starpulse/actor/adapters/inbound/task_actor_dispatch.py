@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from functools import partial
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, logger
@@ -11,6 +12,15 @@ from starpulse.event_log import link_events, session_end_requests, start_intents
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
+    from starpulse.event_log.writer.writes import PutTaskLink
+
+
+def _answer_entry(
+    ask: Mapping[str, Any], machine: str, event: str, task: str, data: dict[str, Any]
+) -> tuple[str, dict[str, Any]]:
+    """The event id and the fields of the `machine:events` entry that answers `ask`."""
+    event_id = f"{ask.get('source')}/{event}/{ask['request']}"
+    return event_id, machine_events.fields_of(machine, event, actor=ACTOR, task=task, event_id=event_id, data=data)
 
 
 class DispatchMixin:
@@ -31,8 +41,20 @@ class DispatchMixin:
         if (answer := self._answer_link) is None:
             return
         moved: list[str] = []
+        appended: dict[str, dict[str, Any]] = {}  # the answer the link's own write already logged, by event id
+
+        def beside(write: PutTaskLink, event: str, task: str, data: dict[str, Any]) -> Mapping[str, Any] | None:
+            if self._log is None:
+                return None
+            event_id, fields = _answer_entry(ask, link_events.MACHINE, event, task, data)
+            made = self._log.publish_beside(machine_events.STREAM, fields, event_id, write)
+            if made is not None and made.get("queued") is not None:
+                appended[event_id] = fields
+            return made
+
         try:
-            self._publish_answer(ask, partial(answer, relink=moved.append), link_events.MACHINE)
+            linking = partial(answer, relink=moved.append, beside=beside)
+            self._publish_answer(ask, linking, link_events.MACHINE, appended)
         finally:  # after the answer and off this thread: neither this asker nor the next waits for the task's redraw
             for task in moved:  # a lane of its own: the task's own lane can hold a board hook for a minute
                 self.queued(f"redraw:{task}", partial(self._feed.relinked, task))
@@ -98,13 +120,15 @@ class DispatchMixin:
         ask: Mapping[str, Any],
         answer: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None,
         machine: str,
+        appended: Mapping[str, dict[str, Any]] = MappingProxyType({}),
     ) -> None:
         if answer is None or self._log is None:
             return
         event, task, data = answer(ask)
-        event_id = f"{ask.get('source')}/{event}/{ask['request']}"
-        fields = machine_events.fields_of(machine, event, actor=ACTOR, task=task, event_id=event_id, data=data)
-        if self._log.publish(machine_events.STREAM, fields) is None:
+        event_id, fields = _answer_entry(ask, machine, event, task, data)
+        if (logged := appended.get(event_id)) is not None:
+            fields = logged
+        elif self._log.publish(machine_events.STREAM, fields) is None:
             logger.warning("task actor: the log refused the %s of ask %s", event, ask["request"])
             return
         try:  # the asker waits seconds for it, and the bridge, behind every other event, publishes it later

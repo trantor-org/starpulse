@@ -26,6 +26,7 @@ from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import HARNESS
 from starpulse.harness.model.harnesses import Harnesses
+from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.sessions.ports.harness import Account, SessionHarness
 from starpulse.sessions.ports.terminal import Terminal
@@ -34,13 +35,6 @@ logger = logging.getLogger(__name__)
 
 #: StarPulse's address where no account names one and the caller gives none: `serve`'s default.
 SERVED = "http://127.0.0.1:8766"
-
-# Names the id the board issued (`$0`) to the launched process and its telemetry, apart from the id its harness uses
-_ISSUE_ID = (
-    'export STARPULSE_LAUNCH="$0" '
-    'OTEL_RESOURCE_ATTRIBUTES="${OTEL_RESOURCE_ATTRIBUTES:+$OTEL_RESOURCE_ATTRIBUTES,}starpulse.session=$0"; '
-    'exec "$@"'
-)
 
 _PLACING = threading.Lock()  # one start picks its account at a time
 #: Each task whose session a start is opening, to its account: no row names it yet.
@@ -216,10 +210,7 @@ def builtin_starter(
         launch = adapter.launch(task, verb, agent, session, reached.rstrip("/"))
         if which(launch[0]) is None:
             raise StartFailedError(f"the built-in starter needs {launch[0]} on PATH")
-        if env:
-            launch = ["env", *(f"{name}={value}" for name, value in env.items()), *launch]
-        # A shell in the terminal appends to what it inherits there, which under tmux is the server's environment
-        terminal.start(f"starpulse-{task}", ["sh", "-c", _ISSUE_ID, session, *launch], opens_in)
+        terminal.start(f"starpulse-{task}", hook_rules.issued(session, launch, env), opens_in)
         if log is not None:
             # the session holds its task from here: the row is made now, so its own report adds nothing to it and it
             # takes the start's reason and account

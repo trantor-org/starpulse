@@ -29,7 +29,7 @@ from starpulse.bridge.subjects.naming import token
 from starpulse.bridge.subjects.subscriptions import parse_rules
 from starpulse.contracts.events.adapter_records import RefKind
 from starpulse.event_log.location import sqlite_file
-from starpulse.runtime.nats_server import DEFAULT_BOARD, DEFAULT_RESUME
+from starpulse.runtime.nats_server import DEFAULT_BOARD
 from starpulse.sessions.harness import ADAPTERS
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 from starpulse.sessions.workspace import WorkspaceKind
@@ -372,13 +372,15 @@ class BridgeFile(_Table):
     )
 
     resume: list[str] = Field(
-        default_factory=lambda: list(DEFAULT_RESUME),
-        min_length=1,
+        default_factory=list,
         description=(
             "The command that resumes a session that has ended when an event on its subjects arrives, ending in the "
             "flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in "
             "an element are replaced by the session's id and working directory, and the command runs in that directory. "
-            "`{why}` is replaced by `restart` for `POST /api/v1/tasks/{id}:restart`, else `event`."
+            "`{why}` is replaced by `restart` for `POST /api/v1/tasks/{id}:restart`, else `event`. Empty reopens a "
+            "Claude Code session's conversation in the `terminal`, in its directory and on its account, and hands it "
+            "the events through its inbox; with a `plain` terminal or `start_sessions` off it resumes and restarts "
+            "none."
         ),
     )
 
@@ -403,7 +405,9 @@ class BridgeFile(_Table):
             "started before the MCP tool set the service serves last changed: a running client keeps the tools it listed "
             "at its start. `{task}` in an element is replaced by the task id. The command asks for a restart in place and "
             "exits 0 once it is accepted. A busy session's restart waits until it settles idle, and its events keep "
-            "reaching it until then; they are held only while the restart stops and resumes it. Empty restarts none."
+            "reaching it until then; they are held only while the restart stops and resumes it. Empty asks the task "
+            "actor for the restart, as `POST /api/v1/tasks/{id}:restart` does, where `task_actor` and `start_sessions` "
+            "are on and the session can be reopened."
         ),
     )
     mcp_listen_port: int | None = Field(
