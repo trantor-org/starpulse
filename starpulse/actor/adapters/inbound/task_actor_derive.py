@@ -12,7 +12,6 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
     CATCHING,
     _lint_record,
     _view,
-    is_unsettled,
     logger,
     note_unsettled,
     one_pass,
@@ -506,9 +505,7 @@ class DeriveMixin:
             return _Choice.MOVED
         if parked:
             self._memory.keep(name, parked_by=None)
-        if fact in _START_FACTS and is_unsettled():
-            self._owe(name, "derive", lambda: self._derive_overdue(name))  # the refusal armed no retry: this does
-        # not tried: the file changed under a transient refusal, so the next pass judges it anew, no later fact
+        # not tried: a transient refusal owes the next pass, which judges the move anew with no later fact
         return None if self._was_tried(name, sent) else _Choice.HELD
 
     def _write_row(self: TaskActor, agent: dict[str, Any], row: _Row, observed: float, digest: str) -> bool:

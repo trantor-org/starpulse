@@ -198,6 +198,11 @@
           "type": "integer",
           "minimum": 0
         },
+        "skill": {
+          "description": "On a phase machine, the skill this phase runs, which its card names.",
+          "type": "string",
+          "minLength": 1
+        },
         "pulls": {
           "description": "The task's own pull requests report this phase's `outcome`, an event leaving it, once they are `ready`, or `resolved`: ready with no unresolved thread. The task actor sends the event, and finishPhase refuses the phase.",
           "enum": ["ready", "resolved"]

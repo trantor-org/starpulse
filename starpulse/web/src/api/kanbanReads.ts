@@ -105,6 +105,7 @@ interface Rows {
     role?: string | null;
     priority?: number;
     hidden?: boolean;
+    skill?: string;
   }[];
   transitions: { event: string; from: string | string[]; to: string }[];
   writers?: { event: string; actor: string }[];
@@ -131,6 +132,7 @@ export function machineOf(record: MachineRecord): GraphMachine {
       priority: s.priority ?? 0,
       role: rests.has(s.id) ? "final" : s.initial ? "initial" : (s.role ?? (s.final ? "final" : null)),
       ...(s.hidden ? { hidden: true } : {}),
+      ...(s.skill ? { skill: s.skill } : {}),
     })),
     // by source state, the order the Star Map lays them out in: a record lists them by event
     transitions: transitions

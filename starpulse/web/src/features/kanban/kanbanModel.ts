@@ -499,6 +499,7 @@ export function phaseIn(sky: Sky, card: RawTask): PhaseAt | null {
     machine = sky.flows[sky.board.machine.submachines?.[0]?.machine ?? ""]?.machine,
     track = machine?.states.filter((s) => !s.final) ?? [];
   if (!phase || !track.some((s) => s.id === phase)) return null;
-  const skill = machine?.submachines?.find((l) => l.state === phase && l.skill)?.skill;
+  const skill =
+    track.find((s) => s.id === phase)?.skill ?? machine?.submachines?.find((l) => l.state === phase && l.skill)?.skill;
   return { phase, entered: phaseEntered ?? 0, at: phaseActive ?? 0, track, ...(skill && { skill }) };
 }

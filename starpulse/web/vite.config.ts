@@ -1,5 +1,7 @@
 // @ts-expect-error -- no Node types installed; vite runs this config in Node
 import { execFileSync } from "node:child_process";
+// @ts-expect-error -- as above
+import { readFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
@@ -14,12 +16,22 @@ const genTypes = {
   },
 };
 
+// The API docs page (`GET /swagger`) loads Scalar's prebuilt bundle, which the build copies beside the page.
+const scalar = {
+  name: "scalar",
+  generateBundle(this: { emitFile: (file: { type: "asset"; fileName: string; source: Uint8Array }) => string }) {
+    // @ts-expect-error -- `dirname` is Node's
+    const bundle = `${import.meta.dirname}/node_modules/@scalar/api-reference/dist/browser/standalone.js`;
+    this.emitFile({ type: "asset", fileName: "scalar.js", source: readFileSync(bundle) });
+  },
+};
+
 // Built into ../static, which starpulse.runtime.server serves at the site root. The
 // output is gitignored: the repo keeps source, and `pnpm --filter @starpulse/web
 // build` puts the bundle in place. The views the Board does not draw first are
 // chunks the page loads on demand (src/lazyViews.ts).
 export default defineConfig({
-  plugins: [genTypes, react()],
+  plugins: [genTypes, react(), scalar],
   build: { outDir: "../static", emptyOutDir: true },
   // `pnpm --filter @starpulse/web dev` reads a running starpulse.runtime.server's snapshot.
   server: { proxy: { "/api": "http://127.0.0.1:8766" } },

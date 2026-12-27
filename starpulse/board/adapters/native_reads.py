@@ -9,11 +9,24 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 from typing import Any
 
-from starpulse.board.adapters.native_doc_index import DocIndex
-from starpulse.board.adapters.native_record import _front_of, _live_criteria, _owned_from, _record_from, _typed
+from sqlalchemy import Engine
+
+from starpulse.board.adapters import stored_milestones
+from starpulse.board.adapters.native_doc_index import DocIndex, _numbered
+from starpulse.board.adapters.native_record import (
+    _checklists,
+    _front_of,
+    _live_criteria,
+    _owned_from,
+    _record_from,
+    _typed,
+)
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model.judge import Judge
-from starpulse.contracts.documents.doc_links import doc_id
+from starpulse.contracts.documents.doc_links import doc_id, upcast
+from starpulse.event_log.incident_scope import INCIDENT_LABEL
+from starpulse.event_log.pinned import connected
+from starpulse.event_log.readmodel import rows
 lazy from starpulse.contracts.tasks.operator_ask import pending
 
 #: How many tasks' standing verdicts `_standing` keeps, the oldest placed dropped first.
@@ -124,6 +137,32 @@ def _served(
 def _documentation(owned: list[str], record: Mapping[str, Any]) -> list[str]:
     """The docs a task owns, then its links that name none."""
     return [*owned, *(link for link in record["documentation"] if not doc_id(link))]
+
+
+def _opened(
+    engine: Callable[[], Engine | None],
+) -> Callable[[str], tuple[dict[str, Any], dict[str, Any] | None] | None]:
+    """A board reader of what one open of a task draws that its card lacks, assembled by one statement: the fields of
+    its record a `FULL` view takes, and its milestone's, None for none; None for a task with no History."""
+
+    def read(task: str, /) -> tuple[dict[str, Any], dict[str, Any] | None] | None:
+        if (bound := engine()) is None:
+            return None
+        with connected(bound) as db:
+            if (found := rows.opened(db, task)) is None:
+                return None
+        items = _checklists(found.pop("criteria"))
+        incident, milestone, owned = found.pop("incident"), found.pop("milestone"), found.pop("owned")
+        stored = {"documentation": upcast(found["documentation"])}
+        record = found | {
+            "documentation": _documentation(_numbered(owned), stored),
+            "acceptanceCriteria": items["ac"],
+            "definitionOfDone": items["dod"],
+            "actorMemory": {INCIDENT_LABEL: incident} if incident else {},
+        }
+        return record, stored_milestones.opened(milestone) if milestone else None
+
+    return read
 
 
 def _served_many(view: TaskView, docs: DocIndex) -> Callable[..., dict[str, dict[str, Any]]]:

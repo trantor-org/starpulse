@@ -19,6 +19,7 @@ from starpulse.contracts.api.declared import (
     REF,
     Op,
     components,
+    listed_tags,
     models_of,
     parameters,
     tag,
@@ -93,6 +94,7 @@ class DocumentedApp(FastAPI):
 
     def __init__(self, *args: Any, **options: Any) -> None:
         super().__init__(*args, **options)
+        self.openapi_version = "3.2.0"  # the first version whose tags nest
         self._rendering = threading.Lock()
         self._rendered: Encoded | None = None
 
@@ -109,6 +111,7 @@ class DocumentedApp(FastAPI):
         declared += [Op(route.summary, request=route.body) for route in intake_routes.ROUTES]
         document["components"] = {"schemas": components(declared), "securitySchemes": SECURITY_SCHEMES}
         document["paths"] |= intake_paths()
+        document["tags"] = listed_tags(document["paths"])
         return document
 
 

@@ -51,6 +51,8 @@ _NULL = {
     **dict.fromkeys(("create_milestone", "edit_milestone", "archive_milestone", "restore_milestone"), _refused),
     **dict.fromkeys(("create_doc", "edit_doc", "archive_doc", "restore_doc", "move_doc"), _refused),
     **dict.fromkeys(("read", "read_archived", "read_milestone", "read_doc", "comment", "read_pulls_with"), _nothing),
+    "opened": _nothing,
+    "doc_titles": lambda docs: [],
     "read_owned": lambda tasks: {},
     "comments_of": lambda tasks: {},
     "machines": lambda qualify, workflows: {},
@@ -59,7 +61,6 @@ _NULL = {
     "remember": lambda memories: {name: _refused() for name in memories},
     "milestones": lambda: [],
     "docs": lambda *_: ([], 0),
-    "read_docs": lambda docs: [None for _ in docs],
     "read_milestones": lambda milestones: [None for _ in milestones],
 }
 

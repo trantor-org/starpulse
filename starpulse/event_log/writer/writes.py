@@ -6,7 +6,7 @@ import json
 import re
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, ClassVar, Literal
 
 import _starpulse_board
@@ -24,6 +24,8 @@ from starpulse.event_log.tables import (
     run_errors,
     scheduler_settings,
     scheduler_status,
+    spend_norms,
+    spend_weights,
     ui_preferences,
 )
 
@@ -35,11 +37,14 @@ __all__ = [
     "CloseRuns",
     "EndWorkspace",
     "KeepWorkspace",
+    "SpendMedian",
+    "SpendWeight",
     "CommentTask",
     "CreateMilestone",
     "CreateTasks",
     "EditTask",
     "JudgeTaskWrite",
+    "KeepSpendNorm",
     "KeepFailedRun",
     "MarkSession",
     "OpenRun",
@@ -732,3 +737,56 @@ class PutTaskTypes(Write):
 
     name: ClassVar[str] = "put_task_types"
     items: list[dict[str, str]]
+
+
+class _Finished(BaseModel):
+    """A row of the spend norms, dated by the finish it counts."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str
+    size: int
+    phase: str
+    profile: str
+    finished_on: float
+
+    @field_serializer("finished_on", when_used="json")
+    def _moment(self, finished_on: float) -> str:
+        return _stored(finished_on)
+
+    def row(self) -> dict[str, Any]:
+        return self.model_dump() | {"finished_on": datetime.fromtimestamp(self.finished_on, UTC)}
+
+
+class SpendWeight(_Finished):
+    """A `spend_weights` row."""
+
+    task_id: str
+    wte: float
+    steps: int
+
+
+class SpendMedian(_Finished):
+    """A `spend_norms` row."""
+
+    median: float
+
+
+class KeepSpendNorm(Write):
+    """Make `weights` the whole `spend_weights` rows of the tasks with the UUIDs `tasks`, and `norms` the whole
+    `spend_norms` rows of the (kind, size) `cells`."""
+
+    name: ClassVar[str] = "keep_spend_norm"
+    repeatable: ClassVar[bool] = True
+    tasks: list[str]
+    cells: list[tuple[str, int]]
+    weights: list[SpendWeight]
+    norms: list[SpendMedian]
+
+    def apply(self, db: Connection) -> None:
+        db.execute(delete(spend_weights).where(spend_weights.c.task_id.in_(self.tasks)))
+        for kind, size in self.cells:
+            db.execute(delete(spend_norms).where(spend_norms.c.kind == kind, spend_norms.c.size == size))
+        for table, rows in ((spend_weights, self.weights), (spend_norms, self.norms)):
+            if rows:
+                db.execute(insert(table), [row.row() for row in rows])

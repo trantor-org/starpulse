@@ -7,6 +7,7 @@ Tasks also leaves out each one whose state its machine marks as an end (`is_open
 
 import json
 from collections.abc import Collection
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -14,6 +15,7 @@ from sqlalchemy import (
     BindParameter,
     Boolean,
     ColumnElement,
+    CompoundSelect,
     Select,
     String,
     and_,
@@ -31,7 +33,7 @@ from sqlalchemy import (
 from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, task_waits, tasks, wait_criteria
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.state_rows import END_STATE_IDS
-from starpulse.event_log.tables import milestones, session_tasks, task_links
+from starpulse.event_log.tables import milestones, session_tasks, spend_weights, task_links
 
 #: The Task model's `id` and `uuid` as a row read by name holds them: the table stores them as `key` and `id`.
 ID, UUID = tasks.c.id.label("id"), tasks.c.uuid.label("uuid")
@@ -280,6 +282,24 @@ def live_uuids(done: str, since: float | BindParameter[Any]) -> Select[Any]:
 def held_done(done: str) -> Select[Any]:
     """The ids of unarchived Done Tasks of any age, in id order."""
     return select(tasks.c.id).where(tasks.c.archived_on.is_(None), _in_done(done)).order_by(tasks.c.id)
+
+
+def spend_tasks(keys: Collection[str]) -> Select:
+    """The key, UUID, spend cell fields and finish of each of `keys`."""
+    return select(
+        tasks.c.id.label("key"), tasks.c.uuid, tasks.c.kind, tasks.c.size, tasks.c.labels, tasks.c.completed_on
+    ).where(tasks.c.id.in_(keys))
+
+
+def unweighed(recent: datetime, older: datetime) -> CompoundSelect:
+    """The id of each Task that finished at or after `recent`, of one that finished at or after `older` with no stored
+    spend weights, and of one whose weights count another finish than its row holds."""
+    unstored = ~exists().where(spend_weights.c.task_id == tasks.c.uuid)
+    lately = select(tasks.c.id).where(
+        or_(tasks.c.completed_on >= recent, and_(tasks.c.completed_on >= older, unstored))
+    )
+    moved = select(tasks.c.id).join(spend_weights, spend_weights.c.task_id == tasks.c.uuid)
+    return lately.union(moved.where(tasks.c.completed_on.is_distinct_from(spend_weights.c.finished_on)))
 
 
 def done_with_source(source: str, done: str) -> Select[Any]:

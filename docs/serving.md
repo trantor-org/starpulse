@@ -417,8 +417,8 @@ puts the task in the address (`?task=`), so the new build opens it again.
 
 ## Endpoint reference
 
-Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. The OpenAPI 3.1 document of every JSON route, which FastAPI generates from the routes it serves and which holds their schemas, is not tracked: the server builds it on the first read and keeps it, serves it at
-`GET /api/openapi` and draws it at `GET /swagger` (Swagger UI from a pinned jsDelivr release, so the page needs internet); the implementation of a pull request row is `PullRequests._row`.
+Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. The OpenAPI 3.2 document of every JSON route, which FastAPI generates from the routes it serves and which holds their schemas, is not tracked: the server builds it on the first read and keeps it, serves it at
+`GET /api/openapi` and draws it at `GET /swagger` (Scalar's API reference, whose script the web build puts beside the page, so it needs no internet); the implementation of a pull request row is `PullRequests._row`.
 
 ### Conventions
 
@@ -892,6 +892,15 @@ names stop matching.
 - `name` (text, required): What a session's row records as its account.
 - `env` (table): The environment variables a session's process takes to run on this account, such as the harness's configuration directory; never a secret, as they show in the process list.
 - `usage_file` (text, default `""`): The file the account's status line writes with the JSON Claude Code hands it, whose `rate_limits` say each window's use and reset; a relative path is from beside this file. An account at 99% of a window takes no session until it resets; unset or missing, the account counts as one with room. Cursor reads none.
+- `adapter` (`"herdr"` or `"ssh"`): The multiplexer adapter that reaches this account's machine.
+- `socket_path` (text, default `""`): herdr's socket, which the `herdr` adapter needs; a relative path is from beside this file.
+- `ssh_host` (text, default `""`): The machine to reach over SSH, which the `ssh` adapter needs.
+- `ssh_user` (text, default `""`): The user to sign in as over SSH.
+- `ssh_port` (whole number, 1 or more): The machine's SSH port.
+- `ssh_key` (text, default `""`): The file holding the SSH private key, never the key; a relative path is from beside this file.
+- `usage_meter` (text, default `""`): The usage meter's name; accounts that are one login name the same one.
+- `session_limit` (whole number, 1 or more): The most sessions this account runs at once.
+- `starpulse_url` (text, default `""`): StarPulse's address as this account's machine reaches it.
 
 #### [bridge]
 
@@ -1520,7 +1529,7 @@ A move from Waiting to Ready, Review or the working lane otherwise makes the tas
 its session from the session-start service, which reuses the live one or starts one on the task's profile. For the working lane, a start's return does not prove a session
 started: when `[session] attach_s` (300 s, the start bound) passes with no `SESSION_STARTED` and no session at work, the actor resumes the task again, whatever work is left (a start that fails because the board did
 not answer, timed out, is still starting or did not record the claim is answered the same way; any other failure parks the task instead). A session ending its turn asks `POST /v1/hooks/turn-end`: when its task In Progress has no park, operator ask, delivery or
-background work of that session, the stop is refused once at the task's progress (a phase or submachine event, a new pull request head, or a criterion resolved), and a second such stop moves the task to Needs attention with its session kept. A stop whose settle will close the task (every criterion checked, a final summary, no delivery ever started, no operator ask) is not refused. The actor sends no reminder at a turn's end; its silence check still nudges a holder it has not heard from for `[session] silence_s` (600 seconds), for a turn that died without stopping.
+background work of that session, the stop is refused once at the task's progress (a phase or submachine event, a new pull request head, or a criterion resolved), and a second such stop moves the task to Needs attention with its session kept. A stop whose settle will close the task (every criterion checked, a final summary, no delivery ever started, no operator ask) is not refused. The actor sends no reminder at a turn's end; its silence check still nudges a holder it has not heard from for `[session] silence_s` (600 seconds), for a turn that died without stopping. A wait on a pull request's checks holds off that nudge, and counts as something awaited at a turn's end, only for the hour its result events have to arrive, counted from when the server first saw the pending head. A session that sends nothing for 20 minutes (or `silence_s`, when longer) after its nudge, or after the wake that carries the operator's answer, with no wait holding, has its task moved to Needs attention with its session kept (a session stopped on a usage limit waits in place); the reason says how long it has been idle and what it was last waiting on. The phase limit (`phase_s`) is the last resort for what neither rule catches.
 A settle (the harness machine's `SESSION_SETTLED`, from the session's Stop hook, which carries the turn's `background_tasks`) is judged by the actor: a settle that lists a running background task,
 whose holder's transcript shows a command moved to the background and not yet exited (a settle's list may be lost, or
 never sent), or that leaves a delivery or lens running is a wait, and the next settle decides. An idle holder is woken in place only when the event it awaited has ended, or an answer or a move brought its task back: the wake carries the time and its next step (the recorded Review refusal, else its open phase
@@ -1588,7 +1597,8 @@ failed board write of it is logged and counted in `starpulse_task_actor_refusals
   `closed`, or a push holding GitHub's merge commit) to the actor's write that moved its task, whichever of the pull
   store follower, a projection or the webhook hand-off landed it. The receipt is kept in the worker's memory, so a
   merge whose webhook came before a restart is not observed, nor is a move `starpulse_task_merge_move_seconds` leaves
-  out, one the board had refused (it waited on a repair), or a reopened task moved again on the same merge. The pulls consumer claims such a delivery ahead of every older pending one, and hands it to the actor as soon as
+  out, one the board had refused (it waited on a repair), a merge that found its holder still at work (it waited on that turn
+  or delivery run to end), or a reopened task moved again on the same merge. The pulls consumer claims such a delivery ahead of every older pending one, and hands it to the actor as soon as
   the pull store holds it, before the refresh read; the actor's write holds only that task's recording lock, so no
   other task's board write delays it.
 - `starpulse_task_actor_pin_held`: a gauge of Waiting tasks whose dependencies are done but wait for a pin bump to

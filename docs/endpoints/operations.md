@@ -9,10 +9,11 @@ GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for th
 GET /api/v1/doctor {ok, checks}: the `cue:` and `repo:` checks of `starpulse doctor` against this server's snapshot and config,
                    each {check, status (pass, warn, fail), reason}, held for a minute.
                    No checks (and ok) when the server runs with no config to check
-GET /api/openapi   The OpenAPI 3.1 document FastAPI generates from the routes it serves, built on the first read and kept
+GET /api/openapi   The OpenAPI 3.2 document FastAPI generates from the routes it serves, built on the first read and kept
                    (no file is read or tracked). It names no `/api/openapi`, `/metrics` or `/swagger`, which are no JSON
                    API route
-GET /swagger       Swagger UI drawing that document (loads a pinned release from jsDelivr)
+GET /swagger       Scalar's API reference drawing that document, always dark; its script is the web build's `/scalar.js`, and
+                   the page asks no other host for anything. A resource's custom methods sit under its `Actions` group
 GET /api/v1/health {ready, components}: 200 when the event log opened at the schema head (one a deploy's migrate moved ahead since still counts), the Board is assembled and every
                    context this `serve` supervises has started. A server that is not ready refuses with reason `NOT_READY`, 503,
                    its `components` in the `metadata`, naming each component (`store`, `board`, `writer`,

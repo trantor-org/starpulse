@@ -6,7 +6,7 @@ from collections.abc import Callable, Collection, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
 from functools import cache
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from pydantic_core import from_json
 from sqlalchemy import (
@@ -148,6 +148,16 @@ def _unpacked(written: str) -> list[tuple[str, dict[str, Any]]]:
 def _placed_params(drawn: Collection[str], done: str) -> dict[str, Any]:
     """What a statement over `hot_sql`'s placed rows binds: the machines `drawn`."""
     return hot_sql.done_params(done) | {"drawn": json.dumps(list(drawn))}
+
+
+class SpendTask(NamedTuple):
+    """What a task's row says of its place in a spend norm: its UUID, cell fields and finish (None: it is open)."""
+
+    uuid: str
+    kind: str | None
+    size: int | None
+    labels: list[str]
+    finished_on: datetime | None
 
 
 class ReadModel:
@@ -417,6 +427,16 @@ class ReadModel:
         """The ids among `ids` of Tasks a dependency no longer waits on: archived, or ended however long ago."""
         with self._reading() as db:
             return set(db.exec_driver_sql(*hot_sql.finished(ids)).scalars())
+
+    def spend_tasks(self, keys: Collection[str]) -> dict[str, SpendTask]:
+        """The `SpendTask` of each of `keys` the board holds, by key."""
+        with self._reading() as db:
+            return {row.key: SpendTask._make(row[1:]) for row in db.execute(queries.spend_tasks(keys))}
+
+    def unweighed(self, recent: datetime, older: datetime) -> set[str]:
+        """The ids of the Tasks `queries.unweighed` names."""
+        with self._reading() as db:
+            return set(db.scalars(queries.unweighed(recent, older)))
 
     def done_with_source(self, source: str, done: str) -> list[str]:
         """The ids of the Tasks in a done lane, archived or not, filed under `source`, in id order."""

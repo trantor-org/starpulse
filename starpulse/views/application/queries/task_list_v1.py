@@ -1,7 +1,7 @@
 """`GET /api/v1/tasks` and `/api/v1/tasks/{id}`: a page of Tasks a filter keeps, one Task, and one change to the list,
 each Task in the `BASIC` view or in `FULL`, which adds what the Task owns in as many reads for a page as for one."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from pydantic import TypeAdapter
@@ -67,7 +67,7 @@ class TaskViews:
         rows(len(cards))
         if asked.view == "FULL":
             with phase("owned_fields"):
-                cards = [to_json(task) for task in self._full(cards, listed=True)]
+                cards = [to_json(task) for task in self._full(cards, self._records, listed=True)]
         with phase("encode"):
             token = to_json(page_token(following, asked.filter) if following else "")
             # a first page with none following holds every match: a count would be one more statement for the same number
@@ -83,9 +83,11 @@ class TaskViews:
         """The Task keyed `key` as its JSON bytes, archived or long done; a 404 for one with no row."""
         return to_json(self.full(key)) if view == "FULL" else self._card(key)
 
-    def full(self, key: str) -> dict[str, Any]:
-        """The `FULL` Task `one` answers, unencoded, for a read that puts it in a larger answer."""
-        return self._full([self._card(key)], listed=False)[0]
+    def full(self, key: str, record: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """The `FULL` Task `one` answers, unencoded, for a read that puts it in a larger answer; such a read that holds
+        the fields of the Task's `record` passes them, and no record is read."""
+        records = self._records if record is None else lambda _: {key: record}
+        return self._full([self._card(key)], records, listed=False)[0]
 
     def _card(self, key: str) -> bytes:
 
@@ -94,11 +96,11 @@ class TaskViews:
             raise NotHere(noun="task", ref=key).refused()
         return cards[0]
 
-    def _full(self, cards: list[bytes], *, listed: bool) -> list[dict[str, Any]]:
-        """Each `BASIC` card with what its Task owns, and in a list its comments."""
+    def _full(self, cards: list[bytes], read: Records, *, listed: bool) -> list[dict[str, Any]]:
+        """Each `BASIC` card with what its Task owns, as `read` gives its records, and in a list its comments."""
         found = [from_json(card) for card in cards]
         keys = {card["key"]: card["id"] for card in found}
-        records = self._records(list(keys))
+        records = read(list(keys))
         comments = self._comments(list(keys)) if listed else {}
         sessions = session_tasks.links_of(self._history, list(keys.values()))
         incidents = {key: held for key, record in records.items() if (held := incident_row(record, []))}

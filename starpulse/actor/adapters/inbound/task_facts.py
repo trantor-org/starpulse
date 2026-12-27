@@ -208,8 +208,8 @@ class ActorFacts:
     def awake(self, name: str) -> bool:
         return self._actor._woke(name)
 
-    def awaiting(self, agent: dict[str, Any], lenses: bool = True) -> dict[str, Any] | None:
-        return self._actor._awaits(agent, lenses=lenses)
+    def awaiting(self, agent: dict[str, Any], lenses: bool = True, bounded: bool = False) -> dict[str, Any] | None:
+        return self._actor._awaits(agent, lenses=lenses, bounded=bounded)
 
     def hold_await(self, name: str, awaited: dict[str, Any]) -> None:
         self._actor._memory.keep(name, awaited=awaited, resume_held=None, unreachable=None, busy=None)
@@ -270,6 +270,10 @@ class ActorFacts:
 
     def note_hold(self, agent: dict[str, Any], reasons: tuple[str, ...], prefix: str = HELD) -> None:
         self._actor._note_hold(agent, reasons, prefix)
+
+    def untime_merge(self, name: str, record: Mapping[str, Any]) -> None:
+        received = self._actor._store.merge_webhook_at(record["repo"], record["number"])
+        self._actor._memory.keep(name, receipt_timed=received)  # the write reads this receipt as already timed
 
     def pin_held(self, name: str, on: bool) -> None:
         self._actor._memory.keep(name, pin_held=True if on else None)

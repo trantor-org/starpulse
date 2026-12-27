@@ -199,7 +199,9 @@ class PullReadsMixin:
     def _last_step(placement: dict[str, Any]) -> float | None:
         return next((step["at"] for step in reversed(placement["trail"]) if step["event"] != HOLDER_RESUME), None)
 
-    def _awaits(self: TaskActor, agent: dict[str, Any], lenses: bool = True) -> dict[str, Any] | None:
+    def _awaits(
+        self: TaskActor, agent: dict[str, Any], lenses: bool = True, bounded: bool = False
+    ) -> dict[str, Any] | None:
         """The event that ends the wait of a settled task, `{"event", "pr"?}` as the card draws it, None when none
         does: its open pull request's checks still pending, or a required one still running under a failing verdict (a CI pass,
         fail or merge), a pull request of its own the store holds no record of yet (the record landing), a delivery run
@@ -208,14 +210,16 @@ class PullReadsMixin:
         `DELIVER_FINISHED`, after which a missing link was refused and the holder is nudged to link it, or an unfinished
         placement in an awaited machine (`awaits`): a lens a link of the phase it is in runs, until its exit or a final
         state (a placement left while the task is in no such phase holds nothing), else a machine no link names, until
-        a final state. `lenses` False leaves the linked machines out: a settle asks `confirm` whether a lens runs."""
+        a final state. `lenses` False leaves the linked machines out: a settle asks `confirm` whether a lens runs.
+        `bounded` counts no checks wait past its bound, as the silence nudge and the end of a turn read one."""
         name = agent["id"]
         own = self._own_prs(agent)
         for url in own:
             state, _, _, _, conflict, _, _, _, settled, *_ = self._pull_state(url)
             unjudged = self._unjudged(url) and not self.reads.unheard(url)  # an answer no event delivered ends no wait
             # a pending head, or a failure while a required check still runs, is a wait: its verdict is not settled
-            if not state or state == "OPEN" and not settled and conflict != "conflicted" or unjudged:
+            waits = not state or state == "OPEN" and not settled and conflict != "conflicted" or unjudged
+            if waits and not (bounded and self.reads.checks_overdue(url)):
                 # no state: the pulls consumer lags the delivery; a conflicting head runs no checks; green checks with
                 # mergeability still computing hold Review, whose read lands as the event, until the event is past its bound
                 found = PULL_URL.fullmatch(url)

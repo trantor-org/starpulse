@@ -97,8 +97,8 @@ that receives no telemetry, where `GET /api/v1/tasks/{id}/spend` answers 501. It
 
 - `task`, `kind`, `size`: the task and its board labels `kind-<kind>` and `size-<n>`, null when it has none.
 - `phase`: `setup`, `discovery`, `implement`, `qa`, `deliver` or `review_fix`. `setup` is what was spent before the
-  build machine's WORKTREE_READY, plus each session's opening step (its first main-thread request, which writes its base
-  context), a later or fresh session's included, counted in no other phase; `discovery` is the build machine's `discovery` Stays, from WORKTREE_READY to the first
+  WORKTREE_READY of the task's `build` rows, plus each session's opening step (its first main-thread request, which writes its base
+  context), a later or fresh session's included, counted in no other phase; `discovery` is those rows' `discovery` Stays (a task with no `build` rows has neither), from WORKTREE_READY to the first
   edit; `qa`, `deliver` and `review_fix` are the in-progress machine's Stays of those states; `implement` is the rest of
   what the board machine's Stays hold, rework after review included, all of a task with no WORKTREE_READY, and the fixes
   a qa round that ended `advised` asked for: what `deliver` holds from the round's end until the deliver machine first

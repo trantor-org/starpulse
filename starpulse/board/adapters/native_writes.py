@@ -486,9 +486,10 @@ def _archiver(shelf: _Shelf, history: TaskHistory, guard: Judge = _NO_RULES) -> 
     """A board writer that archives a task's History, from any lane, after recording a non-blank reason as a comment.
 
     A dependent keeps its link to the archived task, which counts as finished: the task actor releases one that waits on
-    nothing else. The reason's comment and the archive land together: a failed step leaves the task as it was."""
+    nothing else. The reason's comment and the archive land together: a failed step leaves the task as it was.
+    A task whose History moved between the read and the write is read and judged again, as `_edited` does."""
 
-    def archive(task: str, reason: str, /, actor: str = OPERATOR) -> Written:
+    def once(task: str, reason: str, actor: str) -> Written:
         with shelf.together():
             if (row := shelf.row(task)) is None:
                 return shelf.absent(task)
@@ -515,6 +516,14 @@ def _archiver(shelf: _Shelf, history: TaskHistory, guard: Judge = _NO_RULES) -> 
             if not written.ok:
                 return written
             return _moved(Written(True, f"Archived task {task}"), shelf.final or "")
+
+    def archive(task: str, reason: str, /, actor: str = OPERATOR) -> Written:
+        for _ in range(_ATTEMPTS - 1):
+            try:
+                return once(task, reason, actor)
+            except StaleVersion:
+                shelf.view.release()
+        return once(task, reason, actor)  # a last race is refused as any recorded write's is
 
     return archive
 

@@ -26,6 +26,7 @@ from starpulse.board.adapters.native_filing import Filing
 from starpulse.board.adapters.native_proposed import Proposals
 from starpulse.board.adapters.native_reads import (
     _archived_from,
+    _opened,
     _served,
     _served_many,
     _standing,
@@ -485,6 +486,7 @@ class NativeBoard:
         self._read = _served(view, docs_index, spelled, roles.resting_end, archived=False, waiting=roles.meant(WAITING))
         self._read_archived = _served(view, docs_index, spelled, roles.resting_end, archived=True)
         self._read_owned = _served_many(view, docs_index)
+        self._opened, self._doc_titles = _opened(stored), docs_index.titled
         self._writer = reopening(completing(history.recorded(_writer(shelf, history, roles, gate))))
         self._assign = history.recorded(assign)
         cohort = bool(settings.get("cohort_milestone"))
@@ -510,8 +512,8 @@ class NativeBoard:
             stored, lambda names: view.holding(roles.resting_end, names)
         )
         self._restore_milestone = stored_milestones.restorer(stored, restore_doc)
-        self._read_docs = native_docs.reader(root, docs_index)
-        self._read_doc = lambda doc: self._read_docs([doc])[0]
+        read_docs = native_docs.reader(root, docs_index)
+        self._read_doc = lambda doc: read_docs([doc])[0]
         self._docs = native_docs.lister(root, docs_index)
         self.docs_page = native_docs.pager(root, docs_index)
         self.milestones_page = stored_milestones.pager(stored, roles.resting_end)
@@ -597,6 +599,16 @@ class NativeBoard:
     def comments_of(self, tasks: Collection[str], /) -> Mapping[str, list[dict[str, Any]]]:
         """The comments of each of `tasks` the board holds, by id, oldest first, as a list serves them, read together."""
         return {task: [listed_comment(each) for each in held] for task, held in self._view.comments_of(tasks).items()}
+
+    def read_opened(self, task: str, /) -> tuple[Mapping[str, Any], Mapping[str, Any] | None] | None:
+        """What one open of `task` draws that its card lacks, read by one statement: the fields of its record a `FULL`
+        view takes, and its milestone's title, description and specs, None for none; None for a task with no History."""
+        return self._opened(task)
+
+    def doc_titles(self, docs: Sequence[str]) -> list[dict[str, str]]:
+        """The `id`, `title` and `type` of the doc each of `docs` names, in that order and none for an id naming none,
+        read from the index by one statement."""
+        return self._doc_titles(docs)
 
     def comments_page(
         self, uuid: str, groups: list[list[Term]], after: int, limit: int, /
@@ -736,11 +748,6 @@ class NativeBoard:
         """One doc's record with its `body`, or None when the board has no doc with that id. An archived doc is read
         too, with `archived` true, so a record does not show the doc is open."""
         return self._read_doc(doc)
-
-    def read_docs(self, docs: Sequence[str]) -> list[Mapping[str, Any] | None]:
-        """The records of the docs `docs` name, as `read_doc` gives each, in that order and None for an id naming none;
-        the index is read once for all of them."""
-        return self._read_docs(docs)
 
     def docs(self, kind: str, offset: int, limit: int) -> tuple[list[Mapping[str, Any]], int]:
         """The page from `offset`, at most `limit` long, of the records of the docs whose `type` is `kind`, an open one

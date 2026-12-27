@@ -77,7 +77,7 @@ Engine code finds a state through the roles its machine declares and reads no la
 A pull request's CI runs only the test files its changes can reach, chosen by the selector of the repository that holds
 this project from the import graph: changed test files, test files that directly import a changed Python file,
 every test whose pytest run loads a `conftest.py` whose parsed code changed (comments and formatting are no change),
-and test files that name a changed data file. A change to dependency files alone runs the whole suite. `ci/reach.py` chooses the web, build and static checks by path. A test two or more imports
+and test files that name a changed data file. A change to dependency files alone runs every unit test. CI leaves every file in an `integration` directory under `tests` to the nightly run, save one the pull request adds or edits and, when a migration changes, the importers of the migration runner. `ci/reach.py` chooses the web, build and static checks by path. A test two or more imports
 away from the change is not selected; the nightly full run is what catches it, and its `escapes` step names the PRs
 behind each such failure.
 `ci/run.sh build` proves a clean install: it builds the page and the package from HEAD (`ci/run.sh wheel DIR`), installs

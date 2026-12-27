@@ -37,7 +37,7 @@ def spend_reports(
     named: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], str | None]:
     """Each of `tasks`' spend, read together: its tokens by phase (`spend.task_spend`), from its Stays' running totals,
-    against the phases of its cell's peers that entered a board state in the last `PEER_HOURS`; else none and why, with
+    against its cell's stored medians, where its newest task finished in the last `PEER_HOURS`; else none and why, with
     no telemetry or a database that cannot be read. `named` is the kind, size and labels of `tasks`, when already read."""
     if telemetry is None:
         return {}, "this instance receives no harness telemetry, so it cannot report spend"
@@ -46,7 +46,7 @@ def spend_reports(
     except Exception as exc:  # the event log's database is unreachable
         logger.warning("spend: stays unreadable: %s", exc)
         return {}, "the telemetry log cannot be read"
-    return {task: task_spend(rows, labels, peers) for task, (rows, peers, labels) in read.items()}, None
+    return {task: task_spend(rows, labels, norms) for task, (rows, norms, labels) in read.items()}, None
 
 
 def spend_response(

@@ -49,7 +49,8 @@ internal and can change in any release.
   [`POST /api/v1/tasks/{id}:finishPhase`](endpoints/tasks.md) takes. Its optional `pulls` key says the task's own pull
   requests report it instead: the `outcome` is then an event leaving the state, which the task actor sends once they
   are `ready`, or `resolved` (ready with no unresolved thread), and the call refuses the phase. The loader refuses
-  `pulls` without such an event. The snapshot serves both keys on the state.
+  `pulls` without such an event. Its optional `skill` key names the skill the phase runs, which the task's card shows;
+  a phase state without one takes the skill of its `submachines` link. The snapshot serves all three keys on the state.
 - A machine state's optional `waits` key: a map from a fact kind (`merged_finished`, `finished`, `pr_closed_unmerged`, `pr_ready`, `sign_off_owed`, `proof_awaited`, `pr_failing`, `pr_draft`, `pr_conflicting`, `deps_done`,
   `deps_done_with_pr`, `deps_done_unasked`, `deps_unresolved`, `answer_recorded`, `owner_stale`, `criteria_met` or `overdue`) to the event that leaves the state when that fact holds. The loader refuses an
   unknown fact kind and an event that is not a transition out of the declaring state, naming the state and event, and
@@ -87,7 +88,7 @@ mid-build lint) is booked to none.
 its `<LENS>_STARTED` event to its own `<LENS>_ENDED`. Lenses run in parallel, so they can sum to more than the `qa`
 phase, and a lens with no end recorded observes nothing.
 `starpulse_in_progress_idle_seconds{event}` is a histogram observed when an In Progress stay moves to Review: each silence over 60 s
-between the events of the `harness`, `in-progress`, `build`, `deliver`, `review-fix` and `qa` machines (and the tail to Review),
+between the events of the `harness`, `in-progress`, `build`, `deliver`, `review-fix` and `qa` rows (and the tail to Review),
 by the event before it, or `CLAIMED` for the claim; `starpulse_in_progress_review_seconds_total` adds those stays' seconds.
 `starpulse_task_budget_total{kind,size,budget}` counts each task once, at the move that first takes it from the working lane
 to review or done: `budget` is `within` or `over` the `[board.time_budgets]` minutes of its kind and size, by all its

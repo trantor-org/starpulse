@@ -47,9 +47,22 @@ def _refusal_step(refusal: str) -> str:
     return f"{refusal[:_REFUSAL_CHARS]}; fix it and push"
 
 
+def _last_wait(overdue: Mapping[str, Any] | None, call: float | None, background: float | None) -> str:
+    """What a silent session was last waiting on: the checks past their bound, else its tool call or background command
+    that stopped holding, else nothing."""
+    if overdue:
+        return f"the checks of pull request #{overdue['pr']}"
+    for at, what in ((call, "a tool call started"), (background, "a background command last active")):
+        if at is not None:
+            return f"{what} at {datetime.fromtimestamp(at, _FREEZE_ZONE):%H:%M %Z}"
+    return "nothing"
+
+
 _CRITERION_CHARS = 200
 #: The machine a pull request's head checks move, and its state while a required check has not reported.
 _CHECKS, _PENDING = "pr-checks", "pending"
+#: How long a session silent since its nudge keeps its task in the working lane.
+_NUDGE_ANSWER_S = 1200.0
 START_ASK = ("Start a session on it?", ("start it by hand", "rescope the task"))
 
 
@@ -127,7 +140,7 @@ class HolderIdleMixin:
             self.queued(name, partial(self._send_handed, name))
 
     def _count_answer(self: TaskActor, name: str) -> None:
-        # the operator's answer is the holder's one try at this progress: its silence after it draws no nudge
+        # the operator's answer is the holder's one try at this progress: its silence after it draws no nudge, only the park
         with self._lock:
             if agent := self._feed.task(name, lean=True):
                 self._count_nudge(name, self._nudge_key(agent))
@@ -289,10 +302,11 @@ class HolderIdleMixin:
 
     def _hear_silence(self: TaskActor, name: str) -> None:
         """A working task's silence check fell due. Its session, silent for `silence_s` since it was last heard or the task
-        entered the lane, with no wait holding the nudge off (`liveness.held`) and no delivery or lens running, is nudged
-        once at the task's progress, on the settle's count. One whose Review move stands refused and is still silent at that
-        progress a threshold after the nudge is parked. The check is armed again one threshold after the session was last
-        heard or nudged, or from now once it is silent."""
+        entered the lane, with no wait holding the nudge off (`liveness.held`), no delivery or lens running and no checks
+        inside their bound, is nudged once at the task's progress, on the settle's count. One still silent at that progress
+        is parked: `_NUDGE_ANSWER_S` after a nudge it never answered, or a threshold after it while its Review move stands
+        refused. The check is armed again one threshold after the session was last heard or nudged, or from now once it is
+        silent."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
             if agent is None or agent["state"] != self._feed.roles.working or self._state is None or self._idle is None:
@@ -305,27 +319,34 @@ class HolderIdleMixin:
             silence = self._limits.silence_s
             silent = now - quiet > silence
             self._deadlines.arm(_SILENT + name, (now if silent else quiet) + silence)
-            if not silent or agent.get("frozen") or self._awaits(agent):
+            if not silent or agent.get("frozen") or self._awaits(agent, bounded=True):
                 return
             key = self._nudge_key(agent)
             spent = self._memory.resumes(name, key)[1] >= _ONE_TRY
-            # a resume no session has reported yet is its start bound's to answer
-            if spent and not (nudged and refusal_of(self._memory.of(name)) and not self._memory.has(name, "resumed")):
-                return
+            if spent:
+                refused = bool(refusal_of(self._memory.of(name)))
+                unanswered = quiet == nudged  # neither heard nor back in the lane since
+                # a resume no session has reported yet is its start bound's to answer, and a usage-limit stop its account's
+                waiting = self._memory.has(name, "resumed") or name in usage_limits.stopped(self._state)
+                if not nudged or waiting or not (refused or unanswered):
+                    return
+                if not refused and now < nudged + _NUDGE_ANSWER_S:
+                    self._deadlines.arm(_SILENT + name, nudged + _NUDGE_ANSWER_S)
+                    return
             checks = self._feed.machine_task(_CHECKS, name) or {}
             pipeline = checks.get("active") if checks.get("state") == _PENDING else None
             call = heard["since"] if heard["calls"] else None
-        if held(
-            Waits(call, self._background_at(name), pipeline), now, silence
-        ):  # off the lock: it reads the transcript
+            overdue = self._awaits(agent)  # no wait within its bound is left, so this is one past it
+        background = self._background_at(name)  # off the lock: it reads the transcript
+        if held(Waits(call, background, pipeline), now, silence):
             return
         if spent:
-            self._park_silent(name, key, heard["at"])
+            self._park_silent(name, key, heard["at"], _last_wait(overdue, call, background))
         else:
             self._send_nudge(name, "session_silent", lambda: self._count_nudge(name, key))
 
-    def _park_silent(self: TaskActor, name: str, key: tuple[Any, ...], heard_at: float) -> None:
-        """Park the refused task whose holder stayed silent after its one nudge at progress `key`."""
+    def _park_silent(self: TaskActor, name: str, key: tuple[Any, ...], heard_at: float, waited: str) -> None:
+        """Park the task whose holder stayed silent after its one nudge at progress `key`, last waiting on `waited`."""
         if self._asking(name):
             return
         with self._lock:
@@ -344,7 +365,9 @@ class HolderIdleMixin:
                 name, stuck=True
             )  # silent past every wait: its turn never ends, so the park waits for none
             failure = derivation.nudge_spent(self._port, agent, open_criteria(agent.get("criteria", ())))
-            self._fail_start(name, failure.reason, failure.what, failure.ask, lifted_by=failure.lifted_by)
+            idle = int((self._wall() - max(heard_at, derivation.entered(agent))) // 60)
+            reason = f"{failure.reason}. Idle for {idle} minutes, last waiting on {waited}"
+            self._fail_start(name, reason, failure.what, failure.ask, lifted_by=failure.lifted_by)
 
     def turn_end(self: TaskActor, stop: Mapping[str, Any]) -> dict[str, Any]:
         """The answer to a session ending its turn, from its `Stop` hook input: `declared`, else what is `missing` of the

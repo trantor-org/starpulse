@@ -91,11 +91,6 @@ def note_unsettled(why: bool = True) -> None:
         now.unsettled = True
 
 
-def is_unsettled() -> bool:
-    """Whether the derivation running now could not settle."""
-    return (now := PASS.get()) is not None and now.unsettled
-
-
 #: The tasks whose lane change `_derive` is handling in this call, so it runs once.
 CATCHING: ContextVar[frozenset[str]] = ContextVar("catching", default=frozenset())
 #: The tasks whose start Sessions refused in the call running now, which a waiting start's check reads to keep that start.

@@ -26,6 +26,8 @@ if TYPE_CHECKING:  # annotation only
 
 #: How many of a hold's reasons its comment lists; the rest are counted.
 HOLD_REASONS_LISTED = 3
+#: Seconds until a move is judged again when its task was saved between the judgement and the write.
+_RACED_RETRY_S = 1.0
 
 
 def _hold_comment(prefix: str, reasons: Sequence[str]) -> str:
@@ -134,9 +136,11 @@ class WriteMixin:
             self._memory.keep(name, unpinned=_unpinned_why(written))
         if raise_locked and written.transient:  # the moment stays unacked, and its retry judges the move again
             raise Raced(written.output)
-        if written.transient:  # not a refusal: the task stays in its lane and the next pass tries the move again
+        if written.transient:  # not a refusal: the task stays in its lane and the move is tried again
             note_unsettled()
             self._untry(name)
+            if not locked(written.output):  # raced, and maybe by a save no pass hears of; a lock is already owed
+                self._owe(name, "derive", lambda: self._derive_overdue(name), after=_RACED_RETRY_S)
             exited = self._memory.of(name).get("exited") or {}  # a Board exit goes again on the next pass
             exited.pop(BOARD, None)
             self._memory.keep(name, exited=exited or None)

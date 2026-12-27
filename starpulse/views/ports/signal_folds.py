@@ -3,17 +3,17 @@
 from collections.abc import Collection, Mapping
 from typing import Any, Protocol
 
-from starpulse.history.model.spend import Weight
+from starpulse.history.model.spend import Norms, Weight
 
-#: Each peer's (task, phase) weighed as its (profile, wte).
-type Weighed = dict[tuple[str, str], tuple[str, float]]
-#: A task's phase rows, its cell's recent peers' weighed phase rows, and the board's labels of them and it.
-type Spend = tuple[dict[tuple[str, str], dict[str, Any]], Weighed, Mapping[str, Mapping[str, Any]]]
+#: A task's phase rows, its cell's medians where its norm is read, and the board's labels of it.
+type Spend = tuple[
+    dict[tuple[str, str], dict[str, Any]], Mapping[tuple[str, int], Norms], Mapping[str, Mapping[str, Any]]
+]
 
 
 class SignalFoldReader(Protocol):
-    """What `SignalFolds` gives the routes: each task's phase rows with its cell's recent peers' phase rows and their
-    labels, for many tasks in one read."""
+    """What `SignalFolds` gives the routes: each task's phase rows with its cell's stored medians and its labels, for
+    many tasks in one read."""
 
     def tasks_spend(
         self, tasks: Collection[str], since: float, *, named: Mapping[str, Mapping[str, Any]] | None = None

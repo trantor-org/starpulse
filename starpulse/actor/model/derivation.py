@@ -166,7 +166,7 @@ class TaskFacts(Protocol):
     def lost_answered(self, name: str) -> int: ...
     def hold_resume(self, name: str, awaited: dict[str, Any], unreachable: bool) -> None: ...
     def awake(self, name: str) -> bool: ...
-    def awaiting(self, agent: Agent, lenses: bool = True) -> dict[str, Any] | None: ...
+    def awaiting(self, agent: Agent, lenses: bool = True, bounded: bool = False) -> dict[str, Any] | None: ...
     def hold_await(self, name: str, awaited: dict[str, Any]) -> None: ...
     def busy(self, name: str) -> bool: ...
     def left_lane(self, name: str) -> str: ...
@@ -190,6 +190,7 @@ class TaskFacts(Protocol):
     def unsettled(self) -> None: ...
     def note_hold(self, agent: Agent, reasons: tuple[str, ...], prefix: str = HELD) -> None: ...
     def pin_held(self, name: str, on: bool) -> None: ...
+    def untime_merge(self, name: str, record: Mapping[str, Any]) -> None: ...
 
 
 def epoch(text: str) -> float | None:
@@ -470,6 +471,9 @@ def merged_finished(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> 
     if not _merged(facts, agent):
         return None
     if _finished(facts, agent, ending) is None:
+        # a merge that waits for its holder's turn says nothing of how fast the actor moves one
+        if holder_at_work(facts, agent["id"]) and (merge := latest_merge(facts, agent)):
+            facts.untime_merge(agent["id"], merge[1])
         if _awaits_pulls(_proofs(agent)):
             _note_unlanded(facts, agent)
         return None
@@ -1279,7 +1283,7 @@ def declared_exit(facts: TaskFacts, agent: Agent) -> bool:
         bool(agent.get("frozen"))
         or not facts.idle_hooked()
         or facts.request(agent) is not None
-        or facts.awaiting(agent) is not None
+        or facts.awaiting(agent, bounded=True) is not None
         or bool(unmet(facts, agent))
         or pr_ready(facts, agent) is not None
         or facts.ended_unproved(agent) is False
@@ -1333,6 +1337,8 @@ def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
         return None  # the answer and the final summary end a decide task whose criteria are all met
     if closes(facts, agent) or facts.ended_unproved(agent) is False:
         return None  # a lifecycle rule takes it, or a merge GitHub has not timed settles on its next read
+    if pr_ready(facts, agent) is not None and not facts.refusal(name):
+        return None  # its Review move is due: a holder woken now is left with no work
     return Settle(seen, facts.nudge_key(agent), facts.wait_ended(name), returned)
 
 
