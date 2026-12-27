@@ -14,6 +14,7 @@ The `deploy` machine's `APPLIED`, keyed by the component as its run, is `deploy.
 The `job` machine's `SUCCEEDED` and `FAILED`, keyed by the job as its run, are `job.<job>.succeeded` and `.failed`.
 The `machine-definition` machine's `ACTIVATED`, keyed by the activated machine as its run, is `machine-definition.<machine>.activated`.
 The `doc` machine's `ARCHIVED`, keyed by the archived board doc's `doc-N` as its run, is `doc.<doc-N>.archived`.
+A `session-line` entry, keyed by the session as its run, is `session.<session>.policy_line` (`event_log.session_lines`).
 """
 
 import re
@@ -21,14 +22,14 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from starpulse import contracts
-from starpulse.event_log import events
+from starpulse.event_log import events, session_lines
 from starpulse.event_log.incident_scope import GLOBAL, token
 from starpulse.event_log.readers import BRIDGE_STREAMS
 
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import Entry
 
-__all__ = ["subject_for"]
+__all__ = ["line_subject", "subject_for"]
 
 STREAMS = BRIDGE_STREAMS
 LANES, MACHINE, CLAIMS, PIPELINES = STREAMS
@@ -83,6 +84,8 @@ def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -
     event = token(str(fields.get("event") or "").removeprefix("PR_").lower())
     if not event:
         return None
+    if fields.get("machine") == session_lines.MACHINE:
+        return line_subject(board, str(fields.get("run") or ""))
     if (machine := fields.get("machine")) in ("deploy", "job", events.DEFINITIONS, events.DOCS) and (
         run := token(fields.get("run") or "")
     ):
@@ -106,6 +109,12 @@ def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -
     if number:
         return f"starpulse.{board}.pr.{number}.{event}"
     return task_subject(board, uuid_of(str(fields.get("task") or "")), event)
+
+
+def line_subject(board: str, session: str) -> str | None:
+    """The subject a line held for `session` is published on. None when there is no session."""
+    found = token(session)
+    return f"starpulse.{board}.session.{found}.policy_line" if found else None
 
 
 def task_subject(board: str, task: str, event: str) -> str | None:

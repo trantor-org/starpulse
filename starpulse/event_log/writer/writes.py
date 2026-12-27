@@ -32,6 +32,7 @@ __all__ = [
     "CreateTasks",
     "EditTask",
     "JudgeTaskWrite",
+    "KeepFailedRun",
     "MarkSession",
     "OpenRun",
     "PatchHarnessConfig",
@@ -604,6 +605,20 @@ class CloseRuns(Write):
 
     def apply(self, db: Connection) -> list[dict[str, str]]:
         return json.loads(_starpulse_board.close_runs(db, self.model_dump_json()))
+
+
+class KeepFailedRun(Write):
+    """Keep a failure no policy's action made as a run of no policy, already failed, which raises no moment."""
+
+    name: ClassVar[str] = "keep_failed_run"
+    repeatable: ClassVar[bool] = True
+    key: str
+    task: str
+    kind: str
+    reason: str
+
+    def apply(self, db: Connection) -> None:
+        _starpulse_board.keep_failed_run(db, self.model_dump_json())
 
 
 class KeepWorkspace(Write):

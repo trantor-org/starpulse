@@ -7,8 +7,9 @@
 Writes `starpulse.toml` (the harness, the terminal, the `[workspace]` kind, a native `[board]`, a `[scheduler]` table and
 a `[[producers]]` entry whose token is read from `STARPULSE_TOKEN`), `board.yaml`, `.starpulse/board/` and
 `policies/session-steps.json`, whose rules make the workspace and launch the session of a start, nudge and resume
-sessions, stop a waiting task's session and wake it, and end an ended task's. `--workspace commands` also writes the
-script its argvs run. It creates the store beside `starpulse.toml`, stores the policy there and enables each `--adapter`.
+sessions, stop a waiting task's session and wake it, end an ended task's, and archive a task an agent asked to
+archive. `--workspace commands` also writes the script its argvs run. It creates the store beside `starpulse.toml`,
+stores the policy there and enables each `--adapter`.
 
 The harness's own settings files get StarPulse's hooks, tool server and telemetry export. One that exists is added to by
 key, after the diff is printed. It writes nothing when another of its files exists, a setting conflicts with an addition
@@ -63,15 +64,17 @@ states:
   in_progress: {role: working}
   review: {role: review}
   done: {final: true, role: done}
+  archived: {final: true}
 events:
   CREATE: [{from: new, to: backlog}]
   START: [{from: backlog, to: in_progress}]
   REVIEW: [{from: in_progress, to: review}]
   REWORK: [{from: review, to: in_progress}]
   FINISH: [{from: review, to: done}]
+  ARCHIVE: [{from: [backlog, in_progress, review], to: archived}]
 """
 
-#: The board's lanes, spelled as `MACHINE`'s States: `config check` fails when the two disagree.
+#: The board's lanes, spelled as `MACHINE`'s States after `new`. `archived` is no lane: an archived task leaves the board.
 BOARD_CONFIG = """\
 project_name: demo
 statuses: [Backlog, In Progress, Review, Done]

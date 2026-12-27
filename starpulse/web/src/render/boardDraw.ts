@@ -52,6 +52,8 @@ export interface BoardIO {
   readonly hotEdge: Set<string>;
   /** The id of the task a click pinned, if any. */
   readonly pinned?: string | null;
+  /** The lanes whose names the traced path writes this frame. */
+  readonly lanesNamed: ReadonlySet<string>;
   events(): Move[];
   /** The value `key` shows on this level, eased from the one it showed before a snapshot changed it. */
   sized(key: string, r: number): number;
@@ -81,7 +83,8 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       const hot = isHot("galaxy", g);
       body(g, hot);
       drawTrackRings(g, g.color);
-      sunLabel(g.text, g.x, g.y, hot, terminal(g) || !!io.scene!.suns); // a phase or step sun's name and count read as plainly as a hot state's
+      const lines = io.lanesNamed.has(g.id) ? g.text.filter((l) => l.sub) : g.text;
+      sunLabel(lines, g.x, g.y, hot, terminal(g) || !!io.scene!.suns); // a phase or step sun's name and count read as plainly as a hot state's
     }
   }
   /** Whether a tied writer ran at a Board move: it runs now, or its latest run ended about then (a move carries no actor). */
@@ -395,6 +398,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       dc.hover?.o, // each hit test wraps the hovered thing anew
       sc.bEdges.map((e) => +io.hotEdge.has(`board:${e.source}>${e.target}`)).join(""),
       dc.hover?.kind === "bedge" ? dc.clock : 0,
+      [...io.lanesNamed].join(),
     ];
   }
   return {

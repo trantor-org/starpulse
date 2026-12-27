@@ -73,6 +73,6 @@ DELETE /api/v1/policies/{name}, POST /api/v1/policies/{name}:undelete
 GET /api/v1/actionRuns
                    `{items, nextPageToken, totalSize}`: the runs of policy actions, newest first, each `{id, taskId,
                    kind, policy, policyVersion, rule, outcome, reason, startedOn, endedOn}`; `policy`, `policyVersion` and `rule` are
-                   null for a run of no policy; `outcome` is `waiting`, `done` or `failed`. `pageSize` (50 by default, 250 at most), `pageToken` and `filter`, which compares
+                   null for a run of no policy, such as an `actor_fault` run the task actor kept; `outcome` is `waiting`, `done` or `failed`. `pageSize` (50 by default, 250 at most), `pageToken` and `filter`, which compares
                    `taskId` (a key or an id), `policy`, `rule`, `kind`, `outcome` and `startedOn`
 ```

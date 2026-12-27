@@ -16,6 +16,8 @@ registrations of the sessions that ended, and those an older release left, are r
 nothing can deliver to. A session's explicit subscriptions go once it has ended and the task it was bound to is
 finished, whichever comes last: at its `SESSION_ENDED`, at the task's finishing move, or at a `reconcile`. A session
 bound to no task, or one that holds an open task, keeps them.
+
+A `session-line` entry subscribes its session to its own line subject (`expects`), ahead of the publish.
 """
 
 import threading
@@ -23,8 +25,19 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any, Protocol
 
 from starpulse.bridge.delivery import session_event
-from starpulse.bridge.subjects import CLAIMS, GLOBAL_INCIDENTS, INCIDENT, LANES, MACHINE, pull_number, pull_of, token
+from starpulse.bridge.subjects import (
+    CLAIMS,
+    GLOBAL_INCIDENTS,
+    INCIDENT,
+    LANES,
+    MACHINE,
+    line_subject,
+    pull_number,
+    pull_of,
+    token,
+)
 from starpulse.bridge.subscriptions import EXPLICIT, Rules, Subscription, covers, expand
+from starpulse.event_log import session_lines
 from starpulse.event_log.event_log import Entry
 
 #: Takes the sessions with a consumer; answers those whose registration it just removed and those no registration
@@ -105,6 +118,16 @@ class Subscriber:
             elif entry.stream == MACHINE and entry.fields.get("event") == DISPATCHED:
                 data = entry.fields.get("data") or {}
                 self._dispatched(task, token(data.get("session") or ""), token(data.get("replaces") or ""))
+
+    def expects(self, entry: Entry) -> None:
+        """Subscribe the session of a `session-line` entry to its line's subject before the line is published: a consumer
+        made after it is not handed it. Any holder's line waits this way, whether or not a dispatch named the session."""
+        if entry.stream != MACHINE or entry.fields.get("machine") != session_lines.MACHINE:
+            return
+        session = token(str(entry.fields.get("run") or ""))
+        if subject := line_subject(self._board, session):
+            with self._lock:
+                self._grant(session, session_lines.MACHINE, [subject])
 
     def asks(self, subject: str) -> bool:
         """Whether a message on `subject` is worth publishing: a task's session event is, only when a session's subscription

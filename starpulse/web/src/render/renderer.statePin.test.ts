@@ -55,33 +55,46 @@ const snap = laidOut({
   error: null,
   now: NOW,
 });
-/** Canvas 2D that accepts every call the frames make and keeps, since the last reset, where on screen each string was written and the ends of each gradient line. */
+/** Canvas 2D that accepts every call the frames make and keeps, since the last reset, where on screen each string was written and the ends of each
+ *  gradient line. `picture` is the strings a canvas holds: a clear empties it, and pasting a saved picture adds that picture's strings. */
 function stubContext(cv: HTMLCanvasElement) {
   const written: { s: string; x: number }[] = [],
     lines: number[][] = [],
+    pictures = new WeakMap<HTMLCanvasElement, string[]>(),
     store: Record<string, unknown> = {};
   let [scale, left] = [1, 0];
-  const cx = new Proxy({} as Record<string, unknown>, {
-    get: (_, p: string) => {
-      if (p in store) return store[p];
-      if (p === "canvas") return cv;
-      // the trace saves the transform, draws its veil and puts it back
-      if (p === "setTransform")
-        return (a: number | DOMMatrix, _b: number, _c: number, _d: number, e: number) =>
-          void ([scale, left] = typeof a === "number" ? [a, e] : [a.a, a.e]);
-      if (p === "fillText") return (s: string, x: number) => written.push({ s: String(s), x: scale * x + left });
-      if (p === "createLinearGradient")
-        return (x0: number, _y0: number, x1: number) => (lines.push([x0, x1]), { addColorStop() {} });
-      if (p === "createRadialGradient") return () => ({ addColorStop() {} });
-      if (p === "measureText") return (s: string) => ({ width: String(s).length * 6 });
-      if (p === "getTransform") return () => ({ a: scale, e: left });
-      return () => {};
-    },
-    set: (_, p: string, v) => ((store[p] = v), true),
-  }) as unknown as CanvasRenderingContext2D;
+  const contextOf = (own: HTMLCanvasElement) => {
+    const shown: string[] = [];
+    pictures.set(own, shown);
+    return new Proxy({} as Record<string, unknown>, {
+      get: (_, p: string) => {
+        if (p in store) return store[p];
+        if (p === "canvas") return cv;
+        // the trace saves the transform, draws its veil and puts it back
+        if (p === "setTransform")
+          return (a: number | DOMMatrix, _b: number, _c: number, _d: number, e: number) =>
+            void ([scale, left] = typeof a === "number" ? [a, e] : [a.a, a.e]);
+        if (p === "fillText")
+          return (s: string, x: number) => (shown.push(String(s)), written.push({ s: String(s), x: scale * x + left }));
+        if (p === "clearRect") return () => void (shown.length = 0);
+        if (p === "drawImage") return (from: HTMLCanvasElement) => void shown.push(...(pictures.get(from) ?? []));
+        if (p === "createLinearGradient")
+          return (x0: number, _y0: number, x1: number) => (lines.push([x0, x1]), { addColorStop() {} });
+        if (p === "createRadialGradient") return () => ({ addColorStop() {} });
+        if (p === "measureText") return (s: string) => ({ width: String(s).length * 6 });
+        if (p === "getTransform") return () => ({ a: scale, e: left });
+        return () => {};
+      },
+      set: (_, p: string, v) => ((store[p] = v), true),
+    }) as unknown as CanvasRenderingContext2D;
+  };
+  const contexts = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
   // every canvas, the ones a level transition snapshots into too
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(cx);
-  return { written, lines };
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+    if (!contexts.has(this)) contexts.set(this, contextOf(this));
+    return contexts.get(this)!;
+  } as never);
+  return { written, lines, picture: () => pictures.get(cv)! };
 }
 
 describe("the panel of a session run with no task", () => {
@@ -233,6 +246,47 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
 
     expect(panel.querySelector("#trace-slot")!.textContent).toContain("review");
     expect(asked.map((a) => a.url)).toEqual([READ]);
+    r.stop();
+  });
+});
+
+describe("a task's path open on the Board", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+  });
+
+  it("writes each lane's name once", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW * 1000);
+    document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
+    vi.stubGlobal("devicePixelRatio", 1);
+    vi.stubGlobal("innerWidth", 1000);
+    vi.stubGlobal("innerHeight", 900);
+    vi.stubGlobal("fetch", async () => Response.json({ position: 1, rows: [], nextPageToken: "" }));
+    const { renderer } = await import("./renderer");
+    const cv = document.getElementById("c") as HTMLCanvasElement;
+    const { picture } = stubContext(cv);
+    const r = renderer(cv, new HudStore(), {
+      tip: document.getElementById("tip")!,
+      panel: document.getElementById("panel")!,
+    });
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    push.snapshot!(snap);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    r.selectTask("TASK-9");
+    const path = [
+      { state: "review", event: "to_review", at: NOW - 600 },
+      { state: "done", event: "review_done", at: NOW - 60 },
+    ];
+    push.snapshot!({ ...snap, lanePaths: { "TASK-9": path } } as unknown as Snapshot);
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(STATES.map((name) => picture().filter((s) => s === name).length)).toEqual([1, 1, 1, 1]);
     r.stop();
   });
 });

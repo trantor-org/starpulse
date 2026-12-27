@@ -496,8 +496,8 @@ class ReadMethods:
         return self._read_model.created(ids)
 
     def machine_rows(self, flows: Collection[str], tasks: Collection[str]) -> dict[str, dict[str, dict]]:
-        """The row each of `flows`' machines holds for each of `tasks` it places, by machine, then key."""
-        return self._read_model.agents_by_machine(flows, tasks)
+        """What a list of rows draws of each of `tasks` each of `flows`' machines places, by machine, then key."""
+        return self._read_model.listed_agents(flows, tasks)
 
     def open_keys(self) -> set[str]:
         """The keys of the open Tasks: unarchived, outside the done lane and in no end state."""

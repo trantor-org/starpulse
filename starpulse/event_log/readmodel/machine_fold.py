@@ -28,14 +28,22 @@ def title_of(machine: str, task: str) -> str:
 
 
 def agent_of(machine: str, task: str, row: Any) -> dict[str, Any]:
-    """The agent a machine's stored row places `task` as: a step with no `id` or data names neither."""
-    trail = from_json(row.trail)
-    for step, data in zip_longest(trail, row.step_data or []):
+    """The agent a machine's stored row places `task` as."""
+    return placed_agent(
+        machine, task, row.state, row.steps, from_json(row.trail), row.step_data, row.active_on.timestamp()
+    )
+
+
+def placed_agent(
+    machine: str, task: str, state: str, steps: int, trail: list[Any], step_data: list[Any] | None, active: float
+) -> dict[str, Any]:
+    """`agent_of` a row read apart: a step with no `id` or data names neither."""
+    for step, data in zip_longest(trail, step_data or []):
         if step["id"] is None:
             del step["id"]
         if data:
             step["data"] = data
-    return _agent(machine, task, row.state, row.steps, trail, row.active_on.timestamp())
+    return _agent(machine, task, state, steps, trail, active)
 
 
 def _agent(machine: str, task: str, state: str, steps: int, trail: list[Any], active: float) -> dict[str, Any]:

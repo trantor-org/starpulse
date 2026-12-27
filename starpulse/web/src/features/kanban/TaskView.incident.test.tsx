@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parksOf } from "../../api/pageStream";
+import { fmtAt } from "../../shared/clock";
 import { applyTaskRecord, offBoardTask, type KanbanTask } from "./kanbanModel";
 import { TaskView } from "./TaskView";
 import { detailOf, props, record, task } from "../../tests/taskViewFixtures";
@@ -99,6 +100,26 @@ describe("a task record's incident parks", () => {
 
     expect(drawn.parks).toEqual([{ id: "TASK-7", source: SOURCE }]);
     expect(applyTaskRecord(drawn, { ...stored, dependencies: [] }).parks).toEqual([]);
+  });
+});
+
+describe("a task actor failure that moved no task", () => {
+  const failed = (reason: string, startedOn: string) => ({ reason, startedOn: Date.parse(startedOn) / 1000 });
+
+  it("is listed under Activity in the task-actor fold, oldest first, each line with its reason", async () => {
+    const faults = [
+      failed("fact pr_failing: the comments are unreadable", "2026-12-26T16:00:00Z"),
+      failed("lane: not written: the board refused", "2026-12-26T17:00:00Z"),
+    ];
+    const host = await mounted({ linked: { task: detailOf(record), milestone: null, docs: [], faults } }, {});
+
+    const fold = host.querySelector("#activity .mgroup")!;
+    expect(fold.querySelector("summary .who")!.textContent).toBe("task-actor");
+    expect(fold.querySelector("summary .n")!.textContent).toBe("2");
+    expect(fold.querySelector("summary span:last-child")!.textContent).toBe(fmtAt(faults[1]!.startedOn));
+    const lines = fold.querySelector(".acts2")!.textContent!;
+    expect(lines.indexOf("comments are unreadable")).toBeGreaterThan(-1);
+    expect(lines.indexOf("the board refused")).toBeGreaterThan(lines.indexOf("comments are unreadable"));
   });
 });
 

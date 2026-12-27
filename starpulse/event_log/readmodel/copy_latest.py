@@ -32,7 +32,7 @@ def copy_latest(engine: Engine) -> int:
     for machine in latest.MACHINES:
         written: set[str] = set()
         for _ in range(_PASSES):
-            agents = {agent["id"]: agent for agent in kept.agents(machine)}
+            agents = kept.agents(machine)
             held = _held(engine, machine)
             behind = {
                 key
@@ -45,8 +45,8 @@ def copy_latest(engine: Engine) -> int:
                 break
             for keys in batched(sorted(due), _BATCH, strict=False):
                 # read at the write: an event may have changed a row since the pass began
-                now = kept.many(machine, keys)
-                client.write(engine, CopyMachineRows(machine=machine, rows={key: now.get(key) for key in keys}))
+                now = {key: kept.get(machine, key) for key in keys}
+                client.write(engine, CopyMachineRows(machine=machine, rows=now))
             copied += len(due)
             written = (written & agents.keys()) | behind  # a removed row is deleted once
     if copied:

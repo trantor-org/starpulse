@@ -60,6 +60,7 @@ function paint(level: Parameters<typeof build>[1], pick: (sc: Scene) => unknown 
     moves,
     liveTasks: new Set<string>(),
     hotEdge: new Set<string>(),
+    lanesNamed: new Set<string>(),
     events: () => [],
     sized: (_k: string, r: number) => r,
     ties: () => boardTies(sc, S, 1),
@@ -122,6 +123,7 @@ describe("the saved picture's key", () => {
       moves,
       liveTasks: new Set<string>(),
       hotEdge: new Set<string>(),
+      lanesNamed: new Set<string>(),
       events: () => [],
       sized: (_k: string, r: number) => r,
       ties: () => boardTies(scene(), S, 1),
@@ -174,6 +176,7 @@ describe("the saved picture's key", () => {
     ["the scene is laid out again", ({ io, scene }) => (io.scene = scene())],
     ["new data arrives", ({ io }) => (io.S = { ...io.S })],
     ["the type scale changes", ({ dc }) => (dc.scale = 120)],
+    ["a traced path takes over a lane's name", ({ io }) => (io.lanesNamed = new Set(["review"]))],
   ])("changes when %s", (_name, change) => {
     const r = rig();
     change(r);
@@ -223,6 +226,7 @@ describe("a hovered Board edge", () => {
       moves,
       liveTasks: new Set<string>(),
       hotEdge: new Set<string>(),
+      lanesNamed: new Set<string>(),
       events: () => [],
       sized: (_k: string, n: number) => n,
       ties: () => null,

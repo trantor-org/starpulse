@@ -50,7 +50,7 @@ export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDe
   };
 };
 
-/** A Task's whole record as `GET /api/v1/tasks/{id}/record` answers it around `task`, with `over`'s rows, moves, spend, milestone and docs. */
+/** A Task's whole record as `GET /api/v1/tasks/{id}/record` answers it around `task`, with `over`'s rows, moves, spend, milestone, docs and faults. */
 export const wholeOf = (task: object, over: object = {}) => ({
   task: v1Detail(task),
   rows: [],
@@ -58,6 +58,7 @@ export const wholeOf = (task: object, over: object = {}) => ({
   spend: [],
   milestone: null,
   docs: [],
+  faults: [],
   ...over,
 });
 

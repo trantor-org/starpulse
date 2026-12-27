@@ -100,8 +100,8 @@ export interface TaskViewProps {
   spend?: TaskWhole["spend"];
   /** True while the task's record read is still unanswered. */
   reading?: boolean;
-  /** The milestone and docs the record read answered, which the Docs rows name and open. */
-  linked?: Pick<TaskWhole, "task" | "milestone" | "docs"> | null;
+  /** What the record read answered beside the task: the milestone and docs the Docs rows open, and the actor faults Activity lists. */
+  linked?: Pick<TaskWhole, "task" | "milestone" | "docs" | "faults"> | null;
   /** The Waiting stack the task sits in, listed in its own row. */
   stack?: ReactNode;
   names?: Record<string, string>;
@@ -1126,7 +1126,7 @@ export function TaskView(p: TaskViewProps) {
   }, [toast]);
 
   const criteria = base.start_criteria ?? [];
-  const { activity, machines, comments } = taskActivity(p.task, written);
+  const { activity, machines, comments } = taskActivity(p.task, written, p.linked?.faults);
   // a comment's Session Link line outranks the notes', and the holder outranks both
   const link = !p.detail?.assignee && linkedSession(written.map((c) => c.text));
   const sessionRecord = p.record && link ? { ...p.record, session: link } : p.record;
