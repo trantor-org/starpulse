@@ -191,6 +191,16 @@ hooks and a lane's denial of `Bash` do not apply to it. It runs an argv `[projec
 mapping is the checkout's `.starpulse/starpulse.toml` as it is on disk, uncommitted edits included: a session that can edit the file
 can map any command and run it. The endpoint answers only a caller on the service's host, and serves these tools only to a session trusted with the service's own reach.
 
+A step named `ask-search` also runs on each `board_ask` the board accepts, with `{question}` filled with the question,
+behind the same `prefix` and environment. Its output is added to the ask's reply, so the asking session can withdraw an
+ask a recorded answer already settles; it is stored on no task. A step that fails, or still runs after 30 seconds and is
+killed, never blocks the ask: the reply names the command to run by hand. A project that maps none gets the plain reply.
+
+```toml
+[project.commands]
+ask-search = ["search-decisions", "--", "{question}"]
+```
+
 The server serves StarPulse's own tools only: a project's program is a `[project.commands]` step `command_run` runs, or
 one the agent runs itself. A `[project]` key the release does not know is refused at start, naming it.
 

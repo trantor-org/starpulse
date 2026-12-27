@@ -101,6 +101,8 @@ _USES = {
 }
 # Claude Code aborts a tool call that sends nothing for 300 s, so a step that may be called again is answered first
 ANSWER_WITHIN_S = 240.0
+#: How long `board_ask` waits for the project's `ask-search` step before it answers without it.
+ASK_SEARCH_SECONDS = 30.0
 
 
 class LocalTool(NamedTuple):
@@ -139,6 +141,7 @@ class LaneTools:
         project: Callable[[], Project] = lambda: Project(),
         api_names: Callable[[], Iterable[str]] = tuple,
         etag: Callable[[str], str] = lambda lane: "",
+        ask_search: Callable[[str], str] = lambda question: "",
     ) -> None:
         self.unread = unread  # the board could not be read, so these tools are a stopgap no caller keeps
         self._task, self._lanes, self._lane_of, self._write = task, lanes, lane_of, write
@@ -146,6 +149,7 @@ class LaneTools:
         self._project = project  # read on each request, so an edit of the worktree's config is heard
         self._api_names = api_names  # every API tool's name, whatever the lane and the caller
         self._etag = etag  # the held task's `etag` now, refused once it left the lane named
+        self._ask_search = ask_search  # what an ask's reply adds, run once the ask is written
         self._scoping = threading.Lock()  # calls run in threads, and a scope is a read, change and write of one file
         self._keying = threading.Lock()  # a call's key is read, set and cleared by overlapping calls
         self._unanswered: dict[str, str] = {}  # the `requestId` of each write sent and not answered, by its call
@@ -261,6 +265,8 @@ class LaneTools:
         ):  # the request model refused it
             return self._invalid(name, faults, name, list(tool.schema.get("properties", {}))), True, False
         text = body if isinstance(body, str) else json.dumps(body)
+        if name == "board_ask" and status < 400:
+            text += self._ask_search(sent["question"])
         if status >= 400 or tool.method.lower() == "get" or (unwritten := self._moved_from(lane)) is None:
             return text, status >= 400, False
         return text + unwritten, False, True
@@ -859,6 +865,9 @@ def session_tools(
         project=partial(agent_commands.load_project, root) if root else Project,
         api_names=lambda: (tool.name for tool in built(True, False)),
         etag=etag_in,
+        ask_search=lambda question: (
+            agent_commands.ask_search(root, question, environ, ASK_SEARCH_SECONDS) if root else ""
+        ),
     )
 
 

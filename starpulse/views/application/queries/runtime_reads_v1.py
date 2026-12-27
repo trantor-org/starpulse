@@ -97,8 +97,8 @@ def _full_jobs(bodies: list[dict[str, Any]], feed: BoardFeed) -> list[JobBodyV1]
     ]
 
 
-def jobs_change(feed: BoardFeed, at: int, name: str, data: Mapping[str, Any]) -> JobsChangeV1 | None:
-    found = changed_jobs(feed, at, name, data)
+def jobs_change(at: int, name: str, data: Mapping[str, Any]) -> JobsChangeV1 | None:
+    found = changed_jobs(at, name, data)
     return None if found is None else JobsChangeV1.model_validate(found)
 
 

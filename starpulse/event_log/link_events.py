@@ -10,6 +10,7 @@ the same entry is then a duplicate JetStream drops). A request appended while th
 """
 
 import logging
+import queue
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -45,38 +46,50 @@ def entry(request: str, data: Mapping[str, Any], at: float, source: str, event: 
     return {**data, "request": request, "time": at, "source": source, "event": event}
 
 
-def ask(
-    log: EventLog,
-    data: Mapping[str, Any],
-    event: str,
-    *,
-    wait_s: float = WAIT_S,
-    stream: str = STREAM,
-    machine: str = MACHINE,
-) -> tuple[str, dict[str, Any]] | None:
-    """Append the ask `data` of type `event` to `stream` of `log` and return the actor's answer to it, published under
-    `machine`: its event and data. None when the log refuses the ask or no answer comes within `wait_s`."""
-    request, stop = uuid4().hex, StopEvent()
-    answers: list[tuple[str, dict[str, Any]]] = []
+class Answers:
+    """The actor's answers, read by one consumer for every ask of this process and each handed to the ask it names: a
+    consumer made and deleted for each ask costs its asker both round trips."""
 
-    def answered(entry: Entry) -> None:
+    def __init__(self, log: EventLog, stop: StopEvent) -> None:
+        self._log, self._stop = log, stop
+        self._waiting: dict[str, queue.SimpleQueue[tuple[str, dict[str, Any]]]] = {}
+        self._lock = threading.Lock()
+        self._following = False
+
+    def ask(
+        self,
+        data: Mapping[str, Any],
+        event: str,
+        *,
+        wait_s: float = WAIT_S,
+        stream: str = STREAM,
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Append the ask `data` of type `event` to `stream` of the log and return the actor's answer to it: its event
+        and data. None when the log refuses the ask or no answer comes within `wait_s`."""
+        self._follow()  # before the append: no answer is missed
+        request = uuid4().hex
+        answered = self._waiting[request] = queue.SimpleQueue()
+        try:
+            if self._log.publish(stream, entry(request, data, time.time(), "api", event)) is None:
+                return None
+            return answered.get(timeout=wait_s)
+        except queue.Empty:
+            return None
+        finally:
+            del self._waiting[request]
+
+    def _follow(self) -> None:
+        with self._lock:
+            if self._following:
+                return
+            reader = self._log.read("link-answers", [machine_events.STREAM], live=True)
+            threading.Thread(target=reader.run, args=(self._hand, self._stop), name="link-answers", daemon=True).start()
+            self._following = True
+
+    def _hand(self, entry: Entry) -> None:
         fields = entry.fields
-        if fields.get("machine") == machine and fields["data"]["request"] == request:
-            answers.append((fields["event"], fields["data"]))
-            stop.set()
-
-    reader = log.read(
-        f"{machine}-answer-{request}", [machine_events.STREAM], live=True
-    )  # before the append: none missed
-    hang_guard = threading.Timer(wait_s, stop.set)
-    if log.publish(stream, entry(request, data, time.time(), "api", event)) is None:
-        stop.set()
-    hang_guard.start()
-    try:
-        reader.run(answered, stop)
-    finally:
-        hang_guard.cancel()
-    return answers[0] if answers else None
+        if (waiting := self._waiting.get((fields.get("data") or {}).get("request"))) is not None:
+            waiting.put((fields["event"], fields["data"]))
 
 
 def follow(

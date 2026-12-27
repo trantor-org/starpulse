@@ -285,7 +285,7 @@ def job_changes(request: Request) -> Response:
     asked = checked_query(JobsStreamRequestV1, query(request))
 
     def change(at: int, name: str, data: dict) -> bytes | None:
-        found = runtime.jobs_change(api.feed, at, name, data)
+        found = runtime.jobs_change(at, name, data)
         return None if found is None else encode("v1_jobs_change", found)
 
     return api.streams.summary_changes(request, asked.from_, change)
