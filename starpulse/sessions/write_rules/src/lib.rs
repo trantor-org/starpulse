@@ -276,20 +276,11 @@ pub const HOLDER: &str = "coalesce((SELECT h.session FROM session_tasks h \
 pub const CLAIMED: &str = "coalesce((SELECT c.session FROM session_tasks c \
      WHERE c.task_id = t.id AND c.claimed_on IS NOT NULL), '')";
 
-/// The key of another task whose row names `session`, when no row of the task `uuid` does.
-fn held_elsewhere<S: Store>(
-    store: &S,
-    uuid: &str,
-    session: &str,
-) -> Result<Option<String>, S::Error> {
-    store.text(
-        "SELECT coalesce((SELECT key FROM tasks WHERE id = s.task_id), s.task_id) FROM session_tasks s \
-         WHERE (s.session = ?2 OR (s.harness_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(s.harness_ids) \
-         WHERE value = ?2))) AND NOT EXISTS (SELECT 1 FROM session_tasks o WHERE o.task_id = ?1 AND (o.session = ?2 \
-         OR (o.harness_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(o.harness_ids) WHERE value = ?2))))",
-        &[text(uuid), text(session)],
-    )
-}
+/// The SQL of the key of another task whose row names the session `?2`, when no row of the task `?1` does.
+pub const HELD_ELSEWHERE: &str = "SELECT coalesce((SELECT key FROM tasks WHERE id = s.task_id), s.task_id) FROM session_tasks s \
+     WHERE (s.session = ?2 OR (s.harness_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(s.harness_ids) \
+     WHERE value = ?2))) AND NOT EXISTS (SELECT 1 FROM session_tasks o WHERE o.task_id = ?1 AND (o.session = ?2 \
+     OR (o.harness_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(o.harness_ids) WHERE value = ?2))))";
 
 /// Record the claim of `task` (its key or UUID) by `session` on the session rows, or with "" its release: the
 /// session's row becomes the task's one live row, one made for a session that has none. A session another task's row
@@ -314,7 +305,7 @@ pub fn hold<S: Store>(store: &S, task: &str, session: &str) -> Result<Option<Str
         )?;
         return Ok(None);
     }
-    if let Some(other) = held_elsewhere(store, &id, session)? {
+    if let Some(other) = store.text(HELD_ELSEWHERE, &[text(&id), text(session)])? {
         return Ok(Some(other));
     }
     let own = store.text(
