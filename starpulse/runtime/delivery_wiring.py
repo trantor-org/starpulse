@@ -55,7 +55,7 @@ from starpulse.pulls.adapters.outbound.pull_links import PullLinks
 from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coalesced
 from starpulse.pulls.model.pins import LiveBuild, running_commit
 from starpulse.runtime import buckets
-from starpulse.runtime.capacity import follow_room, session_capacity
+from starpulse.runtime.capacity import account_sessions, follow_room, session_capacity
 from starpulse.runtime.config import Config
 from starpulse.runtime.incident_owner import owner_creator
 from starpulse.runtime.session_delivery import session_gone
@@ -260,6 +260,7 @@ def _scheduler_start(
     config: Config,
     harness: SessionHarness,
     base: Path,
+    feed: BoardFeed,
     log: EventLog,
     rules: Callable[[str, Callable[[], str]], str] | None,
 ) -> Callable[..., str]:
@@ -276,6 +277,7 @@ def _scheduler_start(
         FullAccountsSetting(log).get,
         log,
         rules,
+        account_sessions(log, feed, harness.name),
     )
 
 
@@ -289,11 +291,12 @@ def _launcher(
     harness: SessionHarness,
     base: Path,
     selected: Callable[[], str],
+    feed: BoardFeed,
     log: EventLog,
     rules: Callable[[str, Callable[[], str]], str] | None = None,
 ) -> Callable[[str], Any]:
     """Start a task's session on the selected harness, through `session_start_url`, else the built-in starter."""
-    start = _scheduler_start(config, harness, base, log, rules) if config.start_sessions else _no_session
+    start = _scheduler_start(config, harness, base, feed, log, rules) if config.start_sessions else _no_session
     return lambda task: start(task, harness=selected())
 
 
@@ -322,6 +325,7 @@ def _resumer(
         allow_full=FullAccountsSetting(log).get,
         log=log,
         rules=rules,
+        running=account_sessions(log, feed, harness.name),
     )
     if not config.start_sessions:
         start = _no_session
@@ -377,12 +381,13 @@ def _policy_session(
     harness: SessionHarness,
     base: Path,
     selected: Callable[[], str],
+    feed: BoardFeed,
     log: EventLog,
     rules: Callable[[str, Callable[[], str]], str] | None = None,
 ) -> Callable[..., None]:
     """The task actor's start of a session a policy asked for or the scheduler picked: the starter, then the pin that
     replaces a dead holder."""
-    start = _scheduler_start(config, harness, base, log, rules) if config.start_sessions else _no_session
+    start = _scheduler_start(config, harness, base, feed, log, rules) if config.start_sessions else _no_session
     dispatch = dispatcher(log, harness.local_id, others=_other_ids(config, harness), woken=_woken(config))
 
     def session_start(task: str, verb: str, holder: str) -> None:
@@ -581,8 +586,10 @@ def start_delivery(
                 feed,
                 account_room(log, config.bridge.board, config.account_room_alert, _room_freed(lambda: actor), stop),
             ),
-            launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get, log, launched),
-            session_start=_policy_session(config, harness, base or Path.cwd(), HarnessSetting(log).get, log, launched),
+            launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get, feed, log, launched),
+            session_start=_policy_session(
+                config, harness, base or Path.cwd(), HarnessSetting(log).get, feed, log, launched
+            ),
             ask_start=resume,
             restarts=HarnessRestarts(
                 harness,
