@@ -1,6 +1,6 @@
 """The messages waiting for a session, for one that asks for them (`POST /api/v1/sessions/{id}:collect`).
 
-They wait on the session's own consumer of the events stream, the one the bridge delivers from (`bridge.delivery`), so a
+They wait on the session's own consumer of the events stream, the one the bridge delivers from (`bridge.following.delivery`), so a
 session collects what no route pushed to it, in the words the push would have used."""
 
 import json
@@ -10,10 +10,10 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from starpulse.bridge.consumers import Consumers
-from starpulse.bridge.delivery import Event, JetStreamMailbox
-from starpulse.bridge.publisher import Publisher
-from starpulse.bridge.subjects import stream_subjects
+from starpulse.bridge.following.consumers import Consumers
+from starpulse.bridge.following.delivery import Event, JetStreamMailbox
+from starpulse.bridge.publishing.publisher import Publisher
+from starpulse.bridge.subjects.naming import stream_subjects
 from starpulse.event_log.incident_scope import token
 from starpulse.event_log.stream import Unavailable
 from starpulse.runtime.session_delivery import held_back, line_for, passes_over

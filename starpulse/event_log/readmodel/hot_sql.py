@@ -714,6 +714,13 @@ def _links_to(name: str) -> str:
     )
 
 
+#: Whether the session link `s` is a harness session's, and whether no link of its Task is newer. The second reads the
+#: Task's other links, so a filter asks it last.
+_HARNESS_LINK = f's."harness" IN ({", ".join(_q(harness.value) for harness in Harness)})'
+_NEWEST_LINK = (
+    f'NOT EXISTS (SELECT 1 FROM "{session_tasks.name}" AS n WHERE n."task_id" = s."task_id" '
+    f"AND {SESSION_LINKED.format('n')} > {SESSION_LINKED.format('s')})"
+)
 #: When the session link `{0}` was last dispatched, else bound; a link that kept neither sorts first.
 #: Whether the Task holds one of the values of the list `{0}`, by the filter field that names it.
 _HELD_IN = {
@@ -726,12 +733,9 @@ _HELD_IN = {
     # own: the id a resume or model switch gave it, linked before the holder is re-pinned.
     "assignee": (
         f"({holder_sql(_T)} <> '' AND ({holder_sql(_T)} IN {{0}} OR {_column('uuid')} IN "
-        f'(SELECT s."task_id" FROM "{session_tasks.name}" AS s WHERE s."harness" IN '
-        f"({', '.join(_q(harness.value) for harness in Harness)}) "
+        f'(SELECT s."task_id" FROM "{session_tasks.name}" AS s WHERE {_HARNESS_LINK} '
         'AND (s."session" IN {0} OR EXISTS (SELECT 1 FROM json_each(s."harness_ids") WHERE value IN {0})) '
-        "AND NOT EXISTS "
-        f'(SELECT 1 FROM "{session_tasks.name}" AS n WHERE n."task_id" = s."task_id" '
-        f"AND {SESSION_LINKED.format('n')} > {SESSION_LINKED.format('s')}))))"
+        f"AND {_NEWEST_LINK})))"
     ),
     "source": f"{_text('source')} IN {{0}}",
     "labels": f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE value IN {{0}})",
@@ -759,6 +763,23 @@ def _term(term: Term, name: str, params: dict[str, Any]) -> str:
     params[name] = to_json(list(value)).decode()
     held = _HELD_IN[field].format(f"(SELECT value FROM json_each(:{name}))")
     return f"({held}) IS NOT TRUE" if op == "!=" else held  # a Task holding none of the field meets `!=`
+
+
+#: What a filter reads of each Task keyed in `:ids` that its card does not show, as one object by key: the holder and
+#: its newest links (each its session and the ids of its harness), its milestone's key, whether it ended, the pull
+#: requests an open one links to, and the stored texts of its three times.
+FILTER_FACTS = (
+    f"SELECT json_group_object({_column('id')}, json_object("
+    f"'holder', {holder_sql(_T)}, "
+    '\'links\', json((SELECT json_group_array(json_array(s."session", json(s."harness_ids"))) '
+    f'FROM "{session_tasks.name}" AS s WHERE s."task_id" = {_column("uuid")} AND {_HARNESS_LINK} AND {_NEWEST_LINK})), '
+    f"'milestone', {_milestone_key()}, "
+    f"'ended', json(CASE WHEN {_ENDED} THEN 'true' ELSE 'false' END), "
+    f'\'pulls\', json((SELECT json_group_array(lower("ref")) FROM "{task_links.name}" '
+    f"WHERE \"task_id\" = {_column('uuid')} AND \"role\" IN ('delivers', 'cites') AND {_OPEN})), "
+    f"'completed', {_column('completed_on')}, 'updated', {_column('updated_on')}, 'archived', {_column('archived_on')})) "
+    f"FROM {_T} WHERE {_column('id')} IN (SELECT value FROM json_each(:ids))"
+)
 
 
 def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) -> tuple[str, dict[str, Any]]:

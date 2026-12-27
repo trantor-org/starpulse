@@ -26,7 +26,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_secs(1);
 
 /// Where to publish, and the `JetStream` API requests that declare the stream and its readers' consumers, as
-/// `bridge.durable.relay_declaration` writes them.
+/// `bridge.following.durable.relay_declaration` writes them.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Relay {

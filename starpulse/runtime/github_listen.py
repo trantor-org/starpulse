@@ -20,22 +20,22 @@ from typing import Any
 from starpulse.runtime import launch
 from starpulse.runtime.hold import GITHUB_LISTEN_FD_ENV, hold, watch_supervisor
 from starpulse.runtime.listen import handed_socket
-lazy from starpulse.bridge.intake import Intake
+lazy from starpulse.bridge.following.intake import Intake
 lazy from starpulse.event_log import series
 lazy from starpulse.event_log.stream import Unavailable
 lazy from starpulse.event_log.wake import StopEvent
 lazy from starpulse.github.adapters.inbound.github_route import GitHubRoute
 lazy from starpulse.github.adapters.inbound.redeliver import RedeliverOnArrival, app_client
-lazy from starpulse.intake.receiver import Limits, Receiver, bind
+lazy from starpulse.intake.receiving.receiver import Limits, Receiver, bind
 lazy from starpulse.runtime import buckets, wiring
 
 CHILD = "github-listen"
 #: The files under the package whose change replaces a running child: what a delivery passes through.
 _SOURCES = (
-    "bridge/consumers.py",
-    "bridge/durable.py",
-    "bridge/intake.py",
-    "bridge/publisher.py",
+    "bridge/following/consumers.py",
+    "bridge/following/durable.py",
+    "bridge/following/intake.py",
+    "bridge/publishing/publisher.py",
     "event_log/series.py",
     "github/adapters/inbound/github_route.py",
     "github/adapters/inbound/redeliver.py",
@@ -46,11 +46,11 @@ _SOURCES = (
     "github/model/reconcile.py",
     "github/model/settings.py",
     "history/adapters/outbound/sieve.py",
-    "intake/declaration.py",
-    "intake/envelope.py",
-    "intake/metrics.py",
-    "intake/port.py",
-    "intake/receiver.py",
+    "intake/declaration/__init__.py",
+    "intake/receiving/envelope.py",
+    "intake/receiving/metrics.py",
+    "intake/receiving/port.py",
+    "intake/receiving/receiver.py",
     "runtime/github_listen.py",
 )
 #: Seconds between tries while the NATS server or the address is not there.

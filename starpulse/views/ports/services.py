@@ -14,7 +14,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
     from starpulse.harness.model.analytics import Analytics
     from starpulse.harness.model.harnesses import Harnesses
-    from starpulse.intake.configured import Adapters
+    from starpulse.intake.declaration.configured import Adapters
     from starpulse.pulls.adapters.outbound.pulls import StoredPulls
     from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
     from starpulse.scheduler.adapters.remote import Remote

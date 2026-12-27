@@ -7,17 +7,17 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from starpulse.bridge import inbox
-from starpulse.bridge.publisher import Publisher, Unavailable
-from starpulse.bridge.requests import ask
-from starpulse.bridge.subjects import stream_subjects, task_subject, token
-from starpulse.bridge.subscriptions import covers, explicit_subject
+from starpulse.bridge.following import inbox
+from starpulse.bridge.following.requests import ask
+from starpulse.bridge.publishing.publisher import Publisher, Unavailable
+from starpulse.bridge.subjects.naming import stream_subjects, task_subject, token
+from starpulse.bridge.subjects.subscriptions import covers, explicit_subject
 from starpulse.cli import agent_wire
 from starpulse.cli.agent_wire import CliError
 from starpulse.runtime.config_file import bridge_settings, discover
 
 # Only a caller that reads the whole config or a consumer pays for them; a registration does neither.
-lazy from starpulse.bridge.consumers import Consumers
+lazy from starpulse.bridge.following.consumers import Consumers
 lazy from starpulse.runtime.config import ConfigError, load
 
 __all__ = ["register", "subscribed"]

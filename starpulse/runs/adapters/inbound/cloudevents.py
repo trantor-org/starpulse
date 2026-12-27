@@ -13,7 +13,7 @@ its own machines and actors. A batch is checked whole before any entry is append
 
 The producer's row and each machine's events are its declaration: an event outside it (a machine the row lacks, a type the
 machine or the ingest lacks) is refused and counted on `starpulse_sieve_events_total`. A `data` field no declaration names
-is dropped (`starpulse.intake.stored` for a machine event, the entry's own record for the rest).
+is dropped (`starpulse.intake.declaration.stored` for a machine event, the entry's own record for the rest).
 
 A run's Step event rides the same ingest: `type` is `StepStarted` or `StepFinished`, there is no `machine`, `subject`
 is the run id and `data` carries `workflow`, `status` and, for a step's entry, `step` and `depends`, and may carry `task`, `pr`,
@@ -55,7 +55,7 @@ from starpulse.event_log import link_events, session_end_requests, start_intents
 from starpulse.event_log.events import STREAM
 from starpulse.history.adapters.outbound import sieve
 from starpulse.intake.declaration import Kept, project
-from starpulse.intake.stored import FIELDS, SHARED
+from starpulse.intake.declaration.stored import FIELDS, SHARED
 from starpulse.runs.adapters.inbound.ingest import run_event, run_facts, token_owner, workflow_facts
 from starpulse.runs.adapters.outbound import run_history
 from starpulse.runs.model import run_events

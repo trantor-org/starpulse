@@ -184,7 +184,7 @@ exclude = ["starpulse.*.verdicts*", "starpulse.*.write_rules*", "starpulse.*.ext
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
-starpulse = ["static/**/*", "contracts/schemas/*.schema.json", "bridge/*.schema.json", "machine_engine/*.schema.json", "board/*.schema.json", "board/*.yaml", "actor/*.yaml", "harness/*.yaml", "pulls/*.yaml", "runs/*.schema.json", "skills/**/*", "cli/scaffold/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
+starpulse = ["static/**/*", "contracts/schemas/*.schema.json", "bridge/publishing/*.schema.json", "machine_engine/*.schema.json", "board/*.schema.json", "board/*.yaml", "actor/*.yaml", "harness/*.yaml", "pulls/*.yaml", "runs/*.schema.json", "skills/**/*", "cli/scaffold/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
 
 [tool.setuptools.exclude-package-data]
 # the web build writes it into `schemas/`, and include-package-data would ship it: `schemas` is a namespace package
@@ -203,7 +203,7 @@ cache-keys = [
     { file = "starpulse/**/*.py" },
     { file = "starpulse/static/**/*" },
     { file = "starpulse/contracts/schemas/*.schema.json" },
-    { file = "starpulse/bridge/*.schema.json" },
+    { file = "starpulse/bridge/publishing/*.schema.json" },
     { file = "starpulse/machine_engine/*.schema.json" },
     { file = "starpulse/board/*.schema.json" },
     { file = "starpulse/board/*.yaml" },
@@ -411,9 +411,9 @@ ignored_imports = [
     "starpulse.board.adapters.native -> starpulse.machine_engine.adapters.machine_files",
     "starpulse.board.adapters.project_machines -> starpulse.machine_engine.adapters.machine_files",
     # bridge
-    "starpulse.bridge.account_room -> starpulse.board.adapters.until_events",
-    "starpulse.bridge.inbox -> starpulse.sessions.adapters.outbound.claude_code_notify",
-    "starpulse.bridge.inbox -> starpulse.sessions.adapters.outbound.registry",
+    "starpulse.bridge.following.inbox -> starpulse.sessions.adapters.outbound.claude_code_notify",
+    "starpulse.bridge.following.inbox -> starpulse.sessions.adapters.outbound.registry",
+    "starpulse.bridge.subjects.account_room -> starpulse.board.adapters.until_events",
     # cli
     "starpulse.cli.agent_cli -> starpulse.actor.adapters.inbound.task_actor",
     "starpulse.cli.agent_cli -> starpulse.board.adapters.project_machines",
@@ -441,11 +441,11 @@ ignored_imports = [
     "starpulse.harness.adapters.outbound.step_seconds -> starpulse.history.adapters.outbound.skill_cases",
     "starpulse.harness.model.harness -> starpulse.machine_engine.adapters.machine_files",
     # intake
-    "starpulse.intake.envelope -> starpulse.history.adapters.outbound.sieve",
-    "starpulse.intake.otel -> starpulse.harness.adapters.inbound.telemetry",
-    "starpulse.intake.otel -> starpulse.harness.adapters.outbound.step_seconds",
-    "starpulse.intake.otel -> starpulse.history.adapters.outbound.session_ledger",
-    "starpulse.intake.receiver -> starpulse.history.adapters.outbound.sieve",
+    "starpulse.intake.receiving.envelope -> starpulse.history.adapters.outbound.sieve",
+    "starpulse.intake.receiving.receiver -> starpulse.history.adapters.outbound.sieve",
+    "starpulse.intake.telemetry.otel -> starpulse.harness.adapters.inbound.telemetry",
+    "starpulse.intake.telemetry.otel -> starpulse.harness.adapters.outbound.step_seconds",
+    "starpulse.intake.telemetry.otel -> starpulse.history.adapters.outbound.session_ledger",
     # pulls
     "starpulse.pulls.adapters.inbound.policy_actions -> starpulse.board.adapters.milestone_machine",
     "starpulse.pulls.adapters.inbound.policy_actions -> starpulse.board.adapters.task_links",

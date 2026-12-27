@@ -29,8 +29,8 @@ from starpulse.event_log.location import DEFAULT_FILE, PROJECT_DIRECTORY, databa
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.github.model.settings import GitHub
 from starpulse.harness.model.claude_code_config import OTLP_PORT
-from starpulse.intake.catalog import CATALOG
-from starpulse.intake.configured import Adapters
+from starpulse.intake.declaration.catalog import CATALOG
+from starpulse.intake.declaration.configured import Adapters
 from starpulse.runtime.config_file import SETTINGS, settings_file
 from starpulse.sessions.workspace import WorkspaceKind
 

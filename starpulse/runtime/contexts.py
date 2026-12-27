@@ -176,7 +176,7 @@ def default_starters(
 
     def board(own: threading.Event) -> Callable[[], None]:
         from starpulse.board.bin import board_worker
-        from starpulse.bridge.board_changes import BoardChanges
+        from starpulse.bridge.publishing.board_changes import BoardChanges
         from starpulse.runtime import buckets
         from starpulse.runtime.writer_followers import feed_followers
 
@@ -188,7 +188,7 @@ def default_starters(
         )  # fmt: skip
 
     def scheduler(own: threading.Event) -> Callable[[], None]:
-        from starpulse.bridge.account_room import account_room
+        from starpulse.bridge.subjects.account_room import account_room
         from starpulse.runtime import buckets
         from starpulse.runtime.assembly import scheduler_board
         from starpulse.scheduler.bin import scheduler_worker
@@ -292,7 +292,7 @@ def default_starters(
         return lambda: logger.info("flow-aggregates: the board config is read at start; restart to apply a change")
 
     def bridge(own: threading.Event) -> Callable[[], None]:
-        from starpulse.bridge import worker
+        from starpulse.bridge.publishing import worker
         from starpulse.event_log import session_tasks
         from starpulse.pulls.adapters.outbound.pulls import stored_head
         from starpulse.runtime import buckets
@@ -403,7 +403,7 @@ def default_starters(
         )
 
     def claude_code(own: threading.Event) -> Callable[[], None]:
-        from starpulse.intake.otel import fold
+        from starpulse.intake.telemetry.otel import fold
 
         if (settings := config.claude_code) is None:
             raise ValueError("the claude-code context needs the claude_code adapter enabled")

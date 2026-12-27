@@ -3,8 +3,8 @@
 from collections.abc import Mapping
 from pathlib import Path
 
-from starpulse.bridge import inbox
-from starpulse.bridge.subjects import token
+from starpulse.bridge.following import inbox
+from starpulse.bridge.subjects.naming import token
 from starpulse.runtime.config_file import bridge_settings, discover
 
 # Only a caller that reads the whole config pays for it; a registration does not.

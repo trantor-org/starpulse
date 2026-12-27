@@ -7,7 +7,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response
 
 from starpulse.contracts.api.declared import REF
-from starpulse.intake import routes as intake_routes
+from starpulse.intake.receiving import routes as intake_routes
 from starpulse.views.adapters.inbound.api.answering import answer, reading
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 

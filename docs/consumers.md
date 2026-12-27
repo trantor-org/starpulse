@@ -85,7 +85,7 @@ def drain(inbox: Inbox, sink: sqlite3.Connection) -> int:
 ```
 
 `inbox` is a pull consumer's fetch: `JetStreamStream(url, "starpulse-events-<board>", ["events.>"]).subscribe("my-sink", ["events.>"])`
-from `starpulse.bridge.durable` gives one that blocks for the next message when `get` is called with `wait=True`, which a
+from `starpulse.bridge.following.durable` gives one that blocks for the next message when `get` is called with `wait=True`, which a
 resident reader does in a loop.
 
 - **Delivery is at least once.** A message the consumer did not ack within its `ack_wait` comes again, and one that

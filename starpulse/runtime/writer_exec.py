@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
-from starpulse.bridge.durable import relay_declaration
+from starpulse.bridge.following.durable import relay_declaration
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.location import database_url
 from starpulse.runtime.config import discover, load

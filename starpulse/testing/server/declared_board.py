@@ -15,7 +15,7 @@ from starpulse.actor.model.lane_order import unread
 from starpulse.board.adapters.holder_idle import started
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.bindings import policy_of, waits_of
-from starpulse.bridge.last_event import last_event_is
+from starpulse.bridge.subjects.last_event import last_event_is
 from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.api.dto.requests import CreateRequest, MilestoneCreateRequest, TaskPatchRequest
 from starpulse.contracts.api.dto.results import Created

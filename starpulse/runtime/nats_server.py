@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from starpulse.bridge.subscriptions import Rules
+    from starpulse.bridge.subjects.subscriptions import Rules
 lazy import httpx2
 
 lazy from starpulse.runtime import launch

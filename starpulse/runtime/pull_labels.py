@@ -4,7 +4,7 @@ from collections.abc import Callable, Collection, Sequence
 
 from starpulse.board.adapters.native import NativeBoard
 from starpulse.board.model.writes import TASK_ACTOR, Written
-from starpulse.intake.port import PermanentError
+from starpulse.intake.receiving.port import PermanentError
 
 __all__ = ["pull_labeller"]
 

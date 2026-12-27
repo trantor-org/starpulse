@@ -52,7 +52,7 @@ class ClaudeCode:
 
 
 def claude_code_of(raw: Any) -> ClaudeCode:
-    """The settings `raw` holds, which the intake rules accepted (`starpulse.intake.catalog.parse_claude_code`)."""
+    """The settings `raw` holds, which the intake rules accepted (`starpulse.intake.declaration.catalog.parse_claude_code`)."""
     return ClaudeCode(
         host=raw.get("host", ClaudeCode.host),
         key=raw.get("key"),

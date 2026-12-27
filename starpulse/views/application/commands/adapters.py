@@ -11,7 +11,7 @@ from starpulse.contracts.api.dto.errors import (
     NoAdapterStore,
     NotHere,
 )
-from starpulse.intake.configured import Adapters, InvalidSettings, Stored, UnknownAdapter
+from starpulse.intake.declaration.configured import Adapters, InvalidSettings, Stored, UnknownAdapter
 
 
 def _held(adapters: Adapters | None, refused: type[ApiError] = NoAdapterConfig) -> Adapters:

@@ -2,7 +2,6 @@
 each Task in the `BASIC` view or in `FULL`, which adds what the Task owns in as many reads for a page as for one."""
 
 from collections.abc import Callable
-from dataclasses import replace
 from typing import Any
 
 from pydantic import TypeAdapter
@@ -19,14 +18,14 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskStreamRequestV1,
     View,
 )
-from starpulse.contracts.requests.filters import Term
 from starpulse.event_log import session_tasks
+from starpulse.event_log.readmodel.changes import TASK_CHANGES, Outdated, outdated
 from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.event_log.stamps import iso
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.task_detail import incident_row, owned_fields
-from starpulse.views.application.queries.task_filter import filtered
+from starpulse.views.application.queries.task_filter import filtered, keeps
 
 #: The most Tasks each view answers at once, held low enough to stay inside the 50 ms budget, and how many when
 #: `pageSize` names none.
@@ -34,8 +33,6 @@ MAX_TASKS = {"BASIC": 250, "FULL": 5}
 _PAGE = 50
 #: A `pageToken`'s parts: the time and key the page ended on, and its filter.
 _TOKEN = TypeAdapter(tuple[float, str, str])
-#: The filter fields a Task that left the Board no longer meets, having moved lanes and dropped its links.
-_LEFT = ("state", "pull", "archived", "ended")
 
 #: What each Task keyed owns but its comments, as its record names it, with its `planRevisions` and `stateTimes`.
 Records = Callable[..., Any]
@@ -135,46 +132,30 @@ class TaskViews:
 
 
 class TaskChangesV1:
-    """What a stream of the Tasks `asked.filter` keeps sends for each change of the Board: a `TaskChangeV1`."""
+    """What a stream of the Tasks `asked.filter` keeps sends for each change of the Board: a `TaskChangeV1`, from what
+    the change carries alone, with no read of the store."""
 
     def __init__(self, asked: TaskStreamRequestV1, feed: BoardFeed) -> None:
-        self._feed, self._filter, self._narrowed = feed, asked.filter, bool(asked.filter)
+        self._feed, self._filter = feed, asked.filter
         self._selection()  # a filter the list refuses is refused before the stream opens
 
     def change(self, position: int, kind: str, data: dict) -> bytes | None:
-        """The `TaskChangeV1` at `position` as JSON, or None when the change is none of a Task the list holds."""
-        if kind not in ("task", "move") or not (uuid := self._feed.uuids([data["id"]]).get(data["id"])):
-            return None  # a Task with no row has no UUID to name it by
-        task = data["id"]
-        selection = self._selection()
-        if selection.ids is not None and task not in selection.ids:
+        """The `TaskChangeV1` at `position` as JSON: a Task's card, or none for the page to remove one the filter no
+        longer keeps; a move of a Task it keeps. None for any other change."""
+        if kind not in TASK_CHANGES:
             return None
-        # naming ids reaches archived Tasks too, which the list asked for holds only when it names them itself
-        narrowed = (selection.archived, selection.completed, selection.shelved, selection.ids)
-        live = all(each is None for each in narrowed) and not selection.reaches_archived
-        one = replace(selection, ids=[task], archived=False if live else selection.archived)
+        if outdated(kind, data):
+            raise Outdated
+        # a Task with no row or no UUID has nothing to name it by
+        if not (listed := data["listed"]) or not (uuid := listed["card"]["id"]):
+            return None
+        kept = keeps(self._selection(), listed, self._feed.roles.resting_end or "")
         if kind == "move":
-            if not self._feed.summary_count(one):
-                return None
-            return _change(position, uuid, to_json({"taskId": uuid} | self._moved(data)), b"null")
-        card = self._card(one)
-        if not card and self._narrowed and not self._left(one):
-            return None
-        return _change(position, uuid, b"null", card or b"null")
+            return _change(position, uuid, to_json({"taskId": uuid} | self._moved(data)), b"null") if kept else None
+        return _change(position, uuid, b"null", to_json(listed["card"]) if kept else b"null")
 
     def _selection(self) -> Selection:
         return filtered(self._filter, self._feed)
-
-    def _card(self, held: Selection) -> bytes:
-        cards, _ = self._feed.summary_rows(held, 1, shape=V1_LISTED)
-        return cards[0] if cards else b""
-
-    def _left(self, one: Selection) -> bool:
-        """Whether the filtered list held the Task that left the Board, archived or ended, found without the filters
-        leaving it unmeets."""
-        kept = [group for group in one.terms if all(term.field not in _LEFT for term in group)]
-        gone = [Term("archived", "=", True), Term("ended", "=", True)]
-        return bool(self._feed.summary_count(replace(one, archived=None, terms=[*kept, gone])))
 
     def _moved(self, data: dict) -> dict:
         """The move a `move` change holds, but the task it names."""

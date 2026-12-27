@@ -4,8 +4,8 @@ from collections.abc import Callable
 
 from starpulse.github.model import delivery as github
 from starpulse.github.model.keeps import KEEPS
-from starpulse.intake import routes
-from starpulse.intake.port import Delivery, Refusal
+from starpulse.intake.receiving import routes
+from starpulse.intake.receiving.port import Delivery, Refusal
 
 __all__ = ["GitHubRoute"]
 

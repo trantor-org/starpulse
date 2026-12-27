@@ -45,9 +45,9 @@ from starpulse.event_log.readmodel.copy_latest import copy_latest
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
-from starpulse.intake import session
-from starpulse.intake.catalog import CATALOG
-from starpulse.intake.configured import Adapters
+from starpulse.intake.declaration.catalog import CATALOG
+from starpulse.intake.declaration.configured import Adapters
+from starpulse.intake.telemetry import session
 from starpulse.pulls.adapters.outbound.card_prs import restater
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.grafana_notice import notice_webhook
@@ -65,7 +65,7 @@ from starpulse.views.application.commands import geometry, guard
 from starpulse.views.application.queries.jobs_read import read_job_names
 from starpulse.views.bin.blocks import ApiConfig
 from starpulse.views.ports.services import Collected, Services
-lazy from starpulse.bridge.board_changes import BoardChanges
+lazy from starpulse.bridge.publishing.board_changes import BoardChanges
 lazy from starpulse.cli import board_tools
 lazy from starpulse.cli.lane_mcp import mcp_app, served_fingerprint
 lazy from starpulse.event_log.event_log import EventLog, bound_wal, warm_in_append

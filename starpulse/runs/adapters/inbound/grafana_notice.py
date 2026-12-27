@@ -2,7 +2,7 @@
 
 Grafana's webhook contact point posts one notice per group, retrying until it gets a 2xx. The notice is saved as one
 `NOTICE_RECEIVED` event of the `alert-notice` machine, in the process that took the request, so no command starts per
-notice. The event keeps only the fields `intake.stored` declares, and its id is the digest of the body, so Grafana's redelivery appends nothing. A consumer outside StarPulse
+notice. The event keeps only the fields `intake.declaration.stored` declares, and its id is the digest of the body, so Grafana's redelivery appends nothing. A consumer outside StarPulse
 applies the project's rules to it.
 """
 
@@ -13,7 +13,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from starpulse.intake.declaration import project
-from starpulse.intake.stored import FIELDS
+from starpulse.intake.declaration.stored import FIELDS
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest

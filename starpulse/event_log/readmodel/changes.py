@@ -13,6 +13,18 @@ from typing import Protocol
 KEEP = 500
 
 Change = tuple[str, dict]
+#: The kinds of change that name a Task, each carrying it as a list shows it (`listed`), None for a Task with no row.
+TASK_CHANGES = ("task", "move")
+
+
+class Outdated(Exception):
+    """A Task change with no `listed`, stored by a writer older than its reader, which the reader cannot send."""
+
+
+def outdated(kind: str, data: dict) -> bool:
+    return kind in TASK_CHANGES and "listed" not in data
+
+
 #: What `attach` answers: the changes after the position, the queue of each one after those (a `None` on it: the
 #: connection was lost), and the call that ends it.
 Attached = tuple[list[Change], "queue.Queue", Callable[[], None]]

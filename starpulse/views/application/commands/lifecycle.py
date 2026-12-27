@@ -11,8 +11,8 @@ from starpulse.board.model.acceptance import open_sign_off
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.judge import ask_refusal
 from starpulse.board.model.writes import LaneRequest, Written, awaiting, requesting
-from starpulse.bridge.alert_rules import unpublished
-from starpulse.bridge.last_event import never_fires, readable
+from starpulse.bridge.subjects.alert_rules import unpublished
+from starpulse.bridge.subjects.last_event import never_fires, readable
 from starpulse.contracts.api.dto.errors import (
     AlreadyDone,
     Archived,

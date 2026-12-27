@@ -58,9 +58,9 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from starpulse.bridge.delivery import Event, Route, session_event
-from starpulse.bridge.subjects import GLOBAL_INCIDENTS, INCIDENT
-from starpulse.bridge.subscriptions import EXPLICIT
+from starpulse.bridge.following.delivery import Event, Route, session_event
+from starpulse.bridge.subjects.naming import GLOBAL_INCIDENTS, INCIDENT
+from starpulse.bridge.subjects.subscriptions import EXPLICIT
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import session_lines, session_tasks, start_requests

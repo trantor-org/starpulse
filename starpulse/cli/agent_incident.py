@@ -10,8 +10,8 @@ from typing import Any
 
 from nats.errors import Error as NatsError
 
-from starpulse.bridge.incident_publish import publish_incident
-from starpulse.bridge.subjects import token
+from starpulse.bridge.publishing.incident_publish import publish_incident
+from starpulse.bridge.subjects.naming import token
 from starpulse.cli import agent_wire
 from starpulse.cli.agent_subscribe import bridge
 from starpulse.cli.agent_tasks import record_call, writer
