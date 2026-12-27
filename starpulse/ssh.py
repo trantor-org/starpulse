@@ -1,7 +1,7 @@
 """A machine reached over one kept connection of the system `ssh` client.
 
-Each `SshConnection` has its own control socket, so it never reuses a connection another one's key opened. A key that is
-refused and a host `known_hosts` does not name fail at once.
+Each `SshConnection` has its own control socket, so it never reuses a connection another one's key opened, unless its
+caller names a `sockets` folder. A key that is refused and a host `known_hosts` does not name fail at once.
 """
 
 import shlex
@@ -39,17 +39,26 @@ def _disconnect(ssh: Sequence[str], host: str, sockets: str) -> None:
 
 
 class SshConnection:
-    """The connection to `route`'s machine, opened by its first command and kept; `options` adds `ssh` settings."""
+    """The connection to `route`'s machine, opened by its first command and kept; `options` adds `ssh` settings and
+    `forwards` its port forwarding arguments. `sockets` is the folder of the control socket, which the caller makes, so a
+    connection left open there is taken up; without one the folder is this connection's own."""
 
-    def __init__(self, route: SshRoute, options: Mapping[str, str] | None = None) -> None:
-        sockets = tempfile.mkdtemp(prefix="sp-ssh-")
+    def __init__(
+        self,
+        route: SshRoute,
+        options: Mapping[str, str] | None = None,
+        *,
+        forwards: Sequence[str] = (),
+        sockets: Path | None = None,
+    ) -> None:
+        folder = str(sockets or tempfile.mkdtemp(prefix="sp-ssh-"))
         settings = {
             "BatchMode": "yes",  # a refused key fails at once: nothing waits for a password
             "IdentitiesOnly": "yes",
             "LogLevel": "ERROR",
             "ControlMaster": "auto",
             "ControlPersist": "yes",
-            "ControlPath": f"{sockets}/%C",
+            "ControlPath": f"{folder}/%C",
             **({"UserKnownHostsFile": str(route.known_hosts)} if route.known_hosts else {}),
             **(options or {}),
         }
@@ -61,8 +70,9 @@ class SshConnection:
             "none",
             *(part for flag, value in address.items() if value for part in (flag, str(value))),
             *(f"-o{name}={value}" for name, value in settings.items()),
+            *forwards,
         ]
-        self._finalizer = weakref.finalize(self, _disconnect, self._ssh, route.host, sockets)
+        self._finalizer = weakref.finalize(self, _disconnect, self._ssh, route.host, folder)
 
     def command(self, script: str) -> list[str]:
         """The argv that runs `script` in `sh` on the machine."""
@@ -83,6 +93,11 @@ class SshConnection:
         if not ended:
             raise SshError(f"{self.host}: {errors.strip() or f'ssh exit {done.returncode}'}")
         return subprocess.CompletedProcess(done.args, done.returncode, done.stdout.decode(errors="replace"), errors)
+
+    def control(self, action: str) -> int:
+        """Ask the kept connection to `check` or `exit`, and answer `ssh`'s exit status."""
+        asked = [*self._ssh, "-O", action, "--", self.host]
+        return subprocess.run(asked, capture_output=True, check=False).returncode  # noqa: S603 - built here
 
     def disconnect(self) -> None:
         """End the kept connection; what it started on the machine loses its input."""

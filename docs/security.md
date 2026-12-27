@@ -6,6 +6,11 @@ unless it is a JSON request with no `Origin` or this server's own (`403`, `415`)
 unless it comes from a network the `writers` setting names (`403`). `PATCH /api/v1/tasks/{id}` is unauthenticated on the LAN: machine `writers` stop an
 agent's accident, not an adversary.
 
+A session on another machine reaches StarPulse through its account's [SSH connection](adapters.md), with no port
+published to that machine and no token. The connection opens the API and the telemetry intake on that machine's
+loopback only, so every user and process of that machine reaches them as a local caller, writes included. A server
+whose `GatewayPorts yes` would open them to its network is refused.
+
 The Claude Code receiver publishes which session moved, on which event and when; prompt, reply and tool text is
 never stored. For the session folds it also keeps, per Claude Code event, only counts, durations,
 token counts, a model, effort, tool, skill or decision name, the branch, and the ref a shell `git switch` or

@@ -140,6 +140,13 @@ connection it keeps. A Claude Code session is held in Claude Code's own backgrou
 session is a detached tmux session. An account names it with `adapter = "ssh"` ([settings](serving.md)); nothing starts
 a session through it yet.
 
+The same connection carries the way back. The adapter takes StarPulse's own addresses, each under the variable a session
+reads it from, opens each on the far machine's loopback, and gives the session the address there. The far port is the
+same across reconnections and restarts and differs between accounts, so two share a machine. Whichever command makes the
+connection again opens the way back again; until one does, a session there does not reach StarPulse.
+
 That machine needs an SSH server, `tmux` or `claude` on the `PATH` of a non-interactive SSH command, and, for Claude
 Code, the session's folder already trusted. StarPulse offers only the account's key and refuses a host that the
-`known_hosts` of the user it runs as does not name.
+`known_hosts` of the user it runs as does not name. Its SSH server must allow remote forwarding (`AllowTcpForwarding`
+`yes` or `remote`, `GatewayPorts` not `yes`), or every command of the account fails naming the setting. Set
+`ClientAliveInterval` there, so the port of a lost connection is freed for the next one.
