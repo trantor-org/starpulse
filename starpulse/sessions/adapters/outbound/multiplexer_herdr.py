@@ -1,14 +1,16 @@
 """The herdr multiplexer: an account's sessions and commands, reached through its herdr socket.
 
 Every call runs the `hc` program pointed at that socket. `hc` starts a herdr of its own when none answers there, so
-each call first asks the socket for its version itself. A command runs under the machine's `sh`, which puts standard
-error into the output in the order written: `hc exec` alone answers them apart.
+each call first asks the socket for its version itself. `hc exec` ends a program at 600 s, so a command runs in a
+terminal of its own, its input and output in files of a folder on the machine: a terminal has no limit, and a file holds
+the bytes as written, standard error in order with standard output.
 """
 
 import base64
 import hashlib
 import json
 import os
+import secrets
 import socket
 import subprocess
 from collections.abc import Sequence
@@ -18,12 +20,17 @@ from starpulse.sessions.ports.multiplexer import Completed, MultiplexerError
 
 #: Seconds herdr may take to answer, on top of a command's own run.
 _TIMEOUT_S = 30.0
-#: Seconds `hc exec` lets a command run; herdr accepts no more.
-_RUN_LIMIT_S = 600
+#: Seconds one wait on a running command lasts before it is asked for again.
+_CHECK_IN_S = 600
 #: The first herdr that runs a command without a terminal (`hc exec`).
 _OLDEST = (0, 1, 6)
-#: A program that is not there is reported apart, on standard error, before the two are merged.
-_MERGED = 'command -v "$0" >/dev/null || { echo "cannot run $0: not found" >&2; exit 127; }; exec "$0" "$@" 2>&1'
+#: Refuses a program that is not there before anything is made, then keeps the input in a folder of the command's own.
+_PREPARE = (
+    'command -v "$0" >/dev/null || { echo "cannot run $0: not found" >&2; exit 127; }; '
+    'made=$(mktemp -d) && cat >"$made/in" && echo "$made"'
+)
+#: The command takes this shell's place, so its terminal ends with the command's exit code or signal.
+_REDIRECTED = 'made=$0; exec "$@" <"$made/in" >"$made/out" 2>&1'
 
 
 def terminal_name(name: str) -> str:
@@ -56,11 +63,7 @@ class HerdrMultiplexer:
 
     def start(self, name: str, command: Sequence[str], cwd: PurePosixPath) -> None:
         terminal = terminal_name(name)
-        flags = ["--bg", "--json", "--rm", "--no-parent", "--no-notify"]
-        where = ["--name", terminal, "--cwd", str(cwd), *app_labels(terminal)]
-        done = self._hc("run", *flags, *where, "--", *command)
-        if done.returncode != 0:
-            raise MultiplexerError(f"herdr could not start {name}: {hc_error(done)[1]}")
+        self._open(name, terminal, command, cwd, "--rm", *app_labels(terminal))
 
     def running(self, name: str) -> bool:
         done = self._hc("get", "--json", terminal_name(name))
@@ -77,21 +80,56 @@ class HerdrMultiplexer:
             raise MultiplexerError(f"herdr could not close {name}: {error[1]}")
 
     def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:
-        flags = ["--json", "--cwd", str(cwd), "--timeout", str(_RUN_LIMIT_S), *(["-i"] if stdin is not None else [])]
-        wrapped = ["sh", "-c", _MERGED, *command]
-        done = self._hc("exec", *flags, "--", *wrapped, stdin=stdin or "", wait=_RUN_LIMIT_S + _TIMEOUT_S)
+        program = command[0]
+        made = self._exec(program, ["sh", "-c", _PREPARE, program], cwd, stdin or "").decode().strip()
+        terminal = f"starpulse-run-{secrets.token_hex(6)}"
+        try:
+            self._open(program, terminal, ["sh", "-c", _REDIRECTED, made, *command], cwd)
+            code = self._exit_code(program, terminal)
+            # read and removed from `/`: the command may have removed `cwd`
+            output = self._exec(program, ["cat", f"{made}/out"], PurePosixPath("/"))
+            return Completed(code, output.decode(errors="replace"))
+        finally:
+            self._hc("kill", terminal)  # still running only when the wait for it failed
+            self._hc("rm", terminal)
+            self._exec(program, ["rm", "-rf", made], PurePosixPath("/"))
+
+    def _open(self, name: str, terminal: str, command: Sequence[str], cwd: PurePosixPath, *flags: str) -> None:
+        where = ["--name", terminal, "--cwd", str(cwd)]
+        done = self._hc("run", "--bg", "--json", "--no-parent", "--no-notify", *flags, *where, "--", *command)
         if done.returncode != 0:
-            raise MultiplexerError(f"herdr could not run {command[0]}: {hc_error(done)[1]}")
+            raise MultiplexerError(f"herdr could not start {name}: {hc_error(done)[1]}")
+
+    def _exit_code(self, program: str, terminal: str) -> int:
+        """Wait for `terminal`'s program to end, however long it takes."""
+        while True:
+            flags = ["--json", "--timeout", str(_CHECK_IN_S)]
+            done = self._hc("wait", *flags, terminal, wait=_CHECK_IN_S + _TIMEOUT_S)
+            if done.returncode != 0:
+                raise MultiplexerError(f"herdr could not wait for {program}: {hc_error(done)[1]}")
+            result = json.loads(done.stdout)
+            if result["ended"]:
+                break
+        if result["signal"] is not None:
+            return -result["signal"]
+        if result["exit_code"] is None:
+            raise MultiplexerError(f"herdr lost {program} before it ended")
+        return result["exit_code"]
+
+    def _exec(self, program: str, helper: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> bytes:
+        """The standard output of `helper`, one of the short programs `program` needs around its run."""
+        flags = ["--json", "--cwd", str(cwd), *(["-i"] if stdin is not None else [])]
+        # `hc exec` ends a program after 60 s unless told otherwise
+        done = self._hc("exec", *flags, "--", *helper, stdin=stdin or "", wait=60 + _TIMEOUT_S)
+        if done.returncode != 0:
+            raise MultiplexerError(f"herdr could not run {program}: {hc_error(done)[1]}")
         result = json.loads(done.stdout)
-        if result["timed_out"]:
-            raise MultiplexerError(f"herdr ended {command[0]} at its limit of {_RUN_LIMIT_S} s")
         if result["truncated"]:
-            raise MultiplexerError(f"{command[0]} wrote more than herdr keeps of an output")
-        unrun = base64.b64decode(result["stderr"]).decode(errors="replace").strip()
-        if result["code"] == 127 and unrun:
-            raise MultiplexerError(unrun)
-        code = -result["signal"] if result["code"] is None else result["code"]
-        return Completed(code, base64.b64decode(result["stdout"]).decode(errors="replace"))
+            raise MultiplexerError(f"{program} wrote more than herdr keeps of an output")
+        if result["code"] != 0:
+            reason = base64.b64decode(result["stderr"]).decode(errors="replace").strip()
+            raise MultiplexerError(reason or f"herdr could not run {program}: {helper[0]} failed")
+        return base64.b64decode(result["stdout"])
 
     def _check_herdr(self) -> None:
         """Refuse a socket with no herdr behind it, or too old a herdr, without running `hc`."""
