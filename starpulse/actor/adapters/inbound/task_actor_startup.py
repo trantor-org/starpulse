@@ -93,6 +93,14 @@ class StartupMixin:
                 for agent in tasks:
                     self._index(agent, memories.get(agent["id"]))
                 self._read_pulls()
+                merged = sorted(  # a merge this first read finds changes no later comparison, so it is derived below
+                    {
+                        name
+                        for url, names in self._open.by_pr.items()
+                        if self._open.pull_states[url][0] == "MERGED"
+                        for name in names
+                    }
+                )
                 for agent in tasks:  # a turn open at the stop is open until a settle or an end is read
                     lanes = (self._feed.roles.working, self._feed.roles.attention)
                     ships = bool(agent.get("prs"))  # its holder's work holds its merge in any lane
@@ -116,6 +124,8 @@ class StartupMixin:
                         self._settle_busy_hold(agent["id"])  # a busy hold, which only an event ends, settles again
         for agent in tasks:
             self._arm_open(agent)
+        for name in merged:  # before `indexed`, after which the replay of missed events holds the lock
+            self._derive_merged(name)
         self.indexed.set()
         try:
             self.block_waiting([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.waiting])
@@ -198,6 +208,16 @@ class StartupMixin:
                 self._owner_ready(agent)
                 if self._memory.has(name, "ending"):  # the stop lost the bound on its next conversation
                     self._deadlines.arm(_LEASE + name, self._wall() + self._limits.attach_s)
+
+    def _derive_merged(self: TaskActor, name: str) -> None:
+        """Derive one task whose pull request is merged, in a hold of the lock of its own, as its merge webhook would."""
+        try:
+            self._yield()
+            with self._lock:
+                self._end_on_pulls([name])
+                self.touch(self._webhooks([name], "pull request merged at start"))
+        except Exception:  # one task's failure leaves the others their derivation
+            logger.exception("task actor: cannot derive %s on its merged pull request at start", name)
 
     @staticmethod
     def _follow_facts(log: EventLog, changes: queue.Queue, stop: StopEvent) -> None:
