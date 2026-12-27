@@ -8,6 +8,7 @@ from functools import cache
 from typing import Any
 from uuid import uuid7
 
+from pydantic_core import from_json
 from sqlalchemy import Connection, Table, bindparam, delete, func, insert, or_, select, update
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.sql import Insert
@@ -30,7 +31,7 @@ from starpulse.event_log.readmodel.upsert import upsert_changed
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.store.state_rows import END_STATE_IDS
-from starpulse.event_log.tables import milestones
+from starpulse.event_log.tables import from_stored, milestones
 from starpulse.event_log.tables import stored as stored_time
 
 log = logging.getLogger(__name__)
@@ -106,7 +107,42 @@ _TASK = f"{_WHOLE}{_ONE}"
 _LISTED = "IN (SELECT value FROM json_each(:keys))"
 #: `_TASK` of many tasks: one statement, stepping one row a Task, since each row stepped releases and retakes the GIL.
 _TASKS = f'{_WHOLE}{_FROM}"key" {_LISTED}'
-_TASKS_LEAN = f'{_LEAN}{_FROM}"key" {_LISTED}'
+#: The columns, by key, of what a Task owns: no lane, holder, link or pull request, which its card already holds.
+_OWNED = frozenset(
+    [
+        "id",
+        "uuid",
+        "kind",
+        "model",
+        "effort",
+        "impact",
+        "urgency",
+        "description",
+        "plan",
+        "notes",
+        "final_summary",
+        "references",
+        "documentation",
+        "modified_files",
+        "seed",
+        "caused_by",
+        "adr_needed",
+        "duplicate_search",
+        "duplicate_resolution",
+        "actor_memory",
+        "plan_revisions",
+        "state_times",
+    ]
+)
+_OWNED_TASKS = (
+    f"SELECT {fixed_sql.columns(tasks, *(column.name for column in tasks.c if column.key not in _OWNED))}, "
+    f'{dependency_needs(_ID)} AS "dependency_needs", {_CRITERIA_OF} AS "_criteria"{_FROM}"key" {_LISTED}'
+)
+#: The comments of many tasks and nothing else of them, each comment with its number.
+_COMMENTS_ALONE = (
+    f'SELECT "key", {_listing(comments, ("n", "at", "actor", "text", "created", "park_note"), '"n"')}'
+    f'{_FROM}"key" {_LISTED}'
+)
 _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindparam("uuid"))
 #: What a save runs, built once: building a statement costs more than running it, and a write pays it each time. A row
 #: folded under the key before its Task gave a UUID is replaced by the row under that UUID.
@@ -315,11 +351,34 @@ def load_at(db: Connection, task_id: str, *, with_comments: bool = True) -> tupl
     return _row(found), found["seq"]
 
 
-def load_many(db: Connection, ids: Collection[str], *, with_comments: bool = True) -> dict[str, Row]:
-    """`load` of each of `ids` some Task is stored under, spelled as stored, in one statement however many; without
-    `with_comments` no row lists or reads one."""
-    named = db.exec_driver_sql(_TASKS if with_comments else _TASKS_LEAN, {"keys": json.dumps(list(ids))}).mappings()
+def load_many(db: Connection, ids: Collection[str]) -> dict[str, Row]:
+    """`load` of each of `ids` some Task is stored under, spelled as stored, in one statement however many."""
+    named = db.exec_driver_sql(_TASKS, {"keys": json.dumps(list(ids))}).mappings()
     return {row["id"]: row for row in map(_row, named)}
+
+
+def load_owned(db: Connection, ids: Collection[str]) -> dict[str, Row]:
+    """What each Task stored under one of `ids` owns but its comments, as `load` spells it, in one statement however
+    many. A list read takes these columns alone: decoding a whole row costs several times as much."""
+    found = {}
+    for read in db.exec_driver_sql(_OWNED_TASKS, {"keys": json.dumps(list(ids))}).mappings():
+        row = fixed_sql.decode(tasks, read)
+        row["criteria"] = [fixed_sql.decode(criteria, item) for item in from_json(row.pop("_criteria"))]
+        row["dependency_needs"] = fixed_sql.loads(row["dependency_needs"])
+        row["uuid"] = row["uuid"] if UUID.fullmatch(row["uuid"]) else ""
+        found[row["id"]] = row
+    return found
+
+
+def comments_of(db: Connection, ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+    """The stored comments of each Task stored under one of `ids`, by that id, oldest first, in one statement however
+    many. A list read takes them alone: building each into a `Row` and its record costs far more than the read."""
+    found = {}
+    for key, listed in db.exec_driver_sql(_COMMENTS_ALONE, {"keys": json.dumps(list(ids))}):
+        found[key] = notes = from_json(listed)
+        for note in notes:
+            note["at"] = from_stored(note["at"])
+    return found
 
 
 def _row(read: Mapping[str, Any]) -> Row:

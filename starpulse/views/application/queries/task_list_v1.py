@@ -28,24 +28,26 @@ from starpulse.views.application.queries.page_tokens import page_place, page_tok
 from starpulse.views.application.queries.task_detail import incident_row, owned_fields
 from starpulse.views.application.queries.task_filter import filtered
 
-#: The most Tasks a page holds in each view, the largest that stays inside the 50 ms budget, and how many when
+#: The most Tasks each view answers at once, held low enough to stay inside the 50 ms budget, and how many when
 #: `pageSize` names none.
-MAX_PAGE = {"BASIC": 250, "FULL": 25}
+MAX_TASKS = {"BASIC": 250, "FULL": 5}
 _PAGE = 50
 #: A `pageToken`'s parts: the time and key the page ended on, and its filter.
 _TOKEN = TypeAdapter(tuple[float, str, str])
 #: The filter fields a Task that left the Board no longer meets, having moved lanes and dropped its links.
 _LEFT = ("state", "pull", "archived", "ended")
 
-#: The records of the Tasks keyed, each with its `planRevisions` and `stateTimes`, and its comments `with_comments`.
+#: What each Task keyed owns but its comments, as its record names it, with its `planRevisions` and `stateTimes`.
 Records = Callable[..., Any]
+#: The comments of the Tasks keyed, as a list serves them.
+Comments = Callable[..., Any]
 
 
 class TaskViews:
     """The Task reads of `/api/v1` over one server's feed, record reader and history."""
 
-    def __init__(self, feed: BoardFeed, records: Records, history: Engine) -> None:
-        self._feed, self._records, self._history = feed, records, history
+    def __init__(self, feed: BoardFeed, records: Records, comments: Comments, history: Engine) -> None:
+        self._feed, self._records, self._comments, self._history = feed, records, comments, history
 
     def page(
         self,
@@ -62,7 +64,7 @@ class TaskViews:
             if asked.pageToken:
                 after = page_place(asked.pageToken, asked.filter, _TOKEN)[:2]
             at = position()  # before the rows are read: a change after it is replayed, none is missed
-        size = min(asked.pageSize or _PAGE, MAX_PAGE[asked.view])
+        size = min(asked.pageSize or _PAGE, MAX_TASKS[asked.view])
         shape = V1_FIELDS if asked.view == "FULL" else V1_LISTED
         cards, following = self._feed.summary_rows(selection, size, after, phase=phase, shape=shape)
         rows(len(cards))
@@ -99,7 +101,8 @@ class TaskViews:
         """Each `BASIC` card with what its Task owns, and in a list its comments."""
         found = [from_json(card) for card in cards]
         keys = {card["key"]: card["id"] for card in found}
-        records = self._records(list(keys), with_comments=listed)
+        records = self._records(list(keys))
+        comments = self._comments(list(keys)) if listed else {}
         sessions = session_tasks.links_of(self._history, list(keys.values()))
         incidents = {key: held for key, record in records.items() if (held := incident_row(record, []))}
         fixes = self._feed.delivered_of({key: keys[key] for key in incidents}) if incidents else {}
@@ -118,6 +121,8 @@ class TaskViews:
                     "parkedKeys": stored,
                 }
             fields = owned_fields(record)
+            if listed:
+                fields["comments"] = comments[key]
             shape = TaskOwnedListedV1 if listed else TaskOwnedV1
             owned = shape.model_validate(
                 {name: fields[name] for name in shape.model_fields if name in fields}

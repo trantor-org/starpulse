@@ -54,7 +54,7 @@ __all__ = [
 ]
 
 SEARCH_LIMIT = 100
-#: The most tasks one `briefs` read takes, a page of the list's `FULL` view.
+#: The most tasks one `briefs` call takes.
 _BRIEFS_LIMIT = 25
 #: A brief's fields. Comments are not among them: with them a page does not fit one tool answer.
 _BRIEF = ("key", "title", "state", "description", "criteria")
@@ -111,24 +111,27 @@ def search(
 
 
 def briefs(base: str, ids: Sequence[str]) -> dict[str, Any]:
-    """The key, title, state, description and criteria of the tasks keyed `ids`, archived ones too, in one read. Left
+    """The key, title, state, description and criteria of the tasks keyed `ids`, archived ones too, in one call. Left
     out: a key that names no task."""
     keyed = " OR ".join(f"id={json.dumps(key, ensure_ascii=False)}" for key in ids)
-    query = urllib.parse.urlencode({"view": "FULL", "pageSize": _BRIEFS_LIMIT, "filter": keyed})
-    found = agent_wire.read_json(base, f"/api/v1/tasks?{query}")["tasks"]
+    found = _every(base, "/api/v1/tasks", "tasks", {"view": "FULL", "filter": keyed})
     return {"tasks": [{name: task[name] for name in _BRIEF} for task in found]}
 
 
-def _task_rows(base: str, task: str) -> list[dict[str, Any]]:
-    path = f"/api/v1/tasks/{urllib.parse.quote(task, safe='')}/rows"
-    rows: list[dict[str, Any]] = []
+def _every(base: str, path: str, name: str, query: Mapping[str, object]) -> list[dict[str, Any]]:
+    """The records under `name` of every page of the list `path` answers `query` with."""
+    records: list[dict[str, Any]] = []
     token = ""
+    while True:
+        page = agent_wire.read_json(base, f"{path}?{urllib.parse.urlencode({**query, 'pageToken': token})}")
+        records += page[name]
+        if not (token := page["nextPageToken"]):
+            return records
+
+
+def _task_rows(base: str, task: str) -> list[dict[str, Any]]:
     try:
-        while True:
-            page = agent_wire.read_json(base, f"{path}?{urllib.parse.urlencode({'pageSize': 250, 'pageToken': token})}")
-            rows += page["rows"]
-            if not (token := page["nextPageToken"]):
-                return rows
+        return _every(base, f"/api/v1/tasks/{urllib.parse.quote(task, safe='')}/rows", "rows", {"pageSize": 250})
     except agent_wire.CliError as missing:
         if missing.code != "not_found":
             raise
@@ -401,7 +404,7 @@ def tools(base: str, environ: Mapping[str, str], search_url: str | None = None) 
 
     named = {
         "board_briefs": _tool(
-            "The key, title, state, description and criteria of up to 25 tasks in one read, an archived task's too, "
+            "The key, title, state, description and criteria of up to 25 tasks in one call, an archived task's too, "
             "with no comments (`board_task` reads a task's). Left out: a key that names no task.\n"
             "HTTP: GET /api/v1/tasks",
             _Briefs,

@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import Any
 
 from starpulse.board.adapters.native_doc_index import DocIndex
-from starpulse.board.adapters.native_record import _front_of, _live_criteria, _record_from, _typed
+from starpulse.board.adapters.native_record import _front_of, _live_criteria, _owned_from, _record_from, _typed
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model.judge import Judge
 from starpulse.contracts.documents.doc_links import doc_id
@@ -126,19 +126,16 @@ def _documentation(owned: list[str], record: Mapping[str, Any]) -> list[str]:
     return [*owned, *(link for link in record["documentation"] if not doc_id(link))]
 
 
-def _served_many(
-    view: TaskView, docs: DocIndex, spelled: Mapping[str, str]
-) -> Callable[..., dict[str, dict[str, Any]]]:
-    """The records of many tasks, archived ones included, in as many statements for many as for one: each
-    `_served`'s without `start_criteria`, with the `planRevisions` and `stateTimes` its row keeps. Without
-    `with_comments` no record lists or reads one."""
+def _served_many(view: TaskView, docs: DocIndex) -> Callable[..., dict[str, dict[str, Any]]]:
+    """What many tasks own, archived ones included, in as many statements for many as for one: the fields of each's
+    record but its comments, with the `planRevisions` and `stateTimes` its row keeps."""
 
-    def read(tasks: Collection[str], /, *, with_comments: bool = True) -> dict[str, dict[str, Any]]:
-        rows = view.rows(tasks, with_comments=with_comments)
+    def read(tasks: Collection[str], /) -> dict[str, dict[str, Any]]:
+        rows = view.owned(tasks)
         owned = docs.owned_by([row["uuid"] for row in rows.values()])
         found = {}
         for task, row in rows.items():
-            record = _shown(_record_from(row, spelled))
+            record = _owned_from(row)
             record["documentation"] = _documentation(owned.get(row["uuid"], []), record)
             found[task] = record | {"planRevisions": row["plan_revisions"], "stateTimes": row["state_times"]}
         return found

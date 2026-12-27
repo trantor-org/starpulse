@@ -35,7 +35,7 @@ from starpulse.board.adapters.native_reads import (
 from starpulse.board.adapters.native_record import (
     _column_values,
     _Spelled,
-    comment_record,
+    listed_comment,
 )
 from starpulse.board.adapters.native_scan import (
     DEFAULT_PREFIX,
@@ -484,7 +484,7 @@ class NativeBoard:
         self._standing = _standing(replace(guard, names=roles.names()), view)
         self._read = _served(view, docs_index, spelled, roles.resting_end, archived=False, waiting=roles.meant(WAITING))
         self._read_archived = _served(view, docs_index, spelled, roles.resting_end, archived=True)
-        self._read_many = _served_many(view, docs_index, spelled)
+        self._read_owned = _served_many(view, docs_index)
         self._writer = reopening(completing(history.recorded(_writer(shelf, history, roles, gate))))
         self._assign = history.recorded(assign)
         cohort = bool(settings.get("cohort_milestone"))
@@ -590,17 +590,21 @@ class NativeBoard:
         record does not show the task is archived. Its `start_criteria` are always empty."""
         return self._read_archived(task)
 
-    def read_many(self, tasks: Collection[str], /, *, with_comments: bool = True) -> Mapping[str, Mapping[str, Any]]:
-        """The record of each of `tasks` the board holds, by id, read together."""
-        return self._read_many(tasks, with_comments=with_comments)
+    def read_owned(self, tasks: Collection[str], /) -> Mapping[str, Mapping[str, Any]]:
+        """What each of `tasks` the board holds owns but its comments, by id, read together."""
+        return self._read_owned(tasks)
+
+    def comments_of(self, tasks: Collection[str], /) -> Mapping[str, list[dict[str, Any]]]:
+        """The comments of each of `tasks` the board holds, by id, oldest first, as a list serves them, read together."""
+        return {task: [listed_comment(each) for each in held] for task, held in self._view.comments_of(tasks).items()}
 
     def comments_page(
         self, uuid: str, groups: list[list[Term]], after: int, limit: int, /
-    ) -> tuple[list[tuple[int, Mapping[str, Any]]], int]:
+    ) -> tuple[list[dict[str, Any]], int]:
         """The first `limit` comments past number `after` of the Task `uuid` that the terms of `groups` (`actor`) keep,
-        each with its number and as its record lists it, oldest first, and how many they keep."""
+        oldest first, as a list serves them, and how many they keep."""
         found, total = self._view.comments_page(uuid, groups, after, limit)
-        return [(item["n"], comment_record(item)) for item in found], total
+        return [listed_comment(each) for each in found], total
 
     def edit(
         self,
