@@ -41,6 +41,14 @@ def _windows(usage_file: str, now: float) -> dict[str, tuple[float, float]]:
     return {name: (used, resets) for name, (used, resets) in read.items() if resets > now}
 
 
+def usage(usage_file: str, now: float) -> dict[str, dict[str, float]]:
+    """Each window of `usage_file` not yet reset, as the status line names its values; empty when there is none."""
+    return {
+        name: {"used_percentage": used, "resets_at": resets}
+        for name, (used, resets) in _windows(usage_file, now).items()
+    }
+
+
 def with_room(accounts: Sequence[Account], now: float) -> list[Account]:
     """Those of `accounts` with every window under full, best first: one with every window under the preferred share,
     then the one whose week resets soonest, else as listed."""

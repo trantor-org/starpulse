@@ -1,6 +1,8 @@
 """The board and runtime resources of `/api/v1`, under AIP names.
 
 - `GET /api/v1/board`, `/doctor`, `/health` and `/harnesses`; `PATCH /api/v1/harnesses` changes what it names.
+- `GET /api/v1/accounts`: the accounts in settings with each one's state; `POST /api/v1/accounts/{name}:reconnect` tries
+  its route now.
 - `GET /api/v1/tasks`: a page of the tasks (`view`, `pageSize`, `pageToken`, `filter`); with `Accept: text/event-stream`
   and `from`, each change past that position to a task the filter keeps.
 - `GET /api/v1/tasks/{id}`: one task by UUID or key (`view`).
@@ -78,6 +80,7 @@ from starpulse.contracts.api.dto.v1 import (
     SessionV1,
     StarMapRequestV1,
 )
+from starpulse.contracts.api.dto.v1_accounts import AccountsV1, AccountV1
 from starpulse.contracts.api.dto.v1_action_runs import ActionRunListRequestV1, ActionRunListV1
 from starpulse.contracts.api.dto.v1_judge import TaskJudgeRequestV1, TaskVerdictV1
 from starpulse.contracts.api.dto.v1_records import AlertOwnerTaskListRequestV1
@@ -394,6 +397,19 @@ def ready(request: Request) -> ReadyReport:
     if not report.ready:
         raise NotReady(components=report.components, migration=report.migration).refused()
     return report
+
+
+@answers("v1_accounts")
+def accounts(request: Request) -> AccountsV1:
+    kept = seams(request).services.accounts
+    return AccountsV1.model_validate({"items": kept.records() if kept else []})
+
+
+def reconnect_account(request: Request) -> AccountV1:
+    kept, name = seams(request).services.accounts, request.path_params["name"]
+    if not kept or (record := kept.reconnect(name)) is None:
+        raise NotHere(noun="account", ref=name, known=kept.names() if kept else []).refused()
+    return AccountV1.model_validate(record)
 
 
 def _harnesses_body(kept: dict[str, Any]) -> HarnessesV1:
@@ -887,6 +903,17 @@ def routes(api: Api) -> list[ApiRoute]:
                 ),
             ),
         ),
+        ReadRoute(
+            "/v1/accounts",
+            accounts,
+            op=Op("The accounts in settings, each with its adapter, state and usage", BODIES["v1_accounts"]),
+        ),
+        WriteRoute(
+            "/v1/accounts/{name}:reconnect",
+            ("POST",),
+            returned("v1_account", reconnect_account),
+            op=Op("Try an account's route again now", BODIES["v1_account"], query=("requestId",)),
+        ),
         ReadRoute("/v1/harnesses", harnesses, op=Op("The harnesses and their windows", BODIES["v1_harnesses"])),
         WriteRoute(
             "/v1/harnesses",
@@ -930,8 +957,14 @@ def routes(api: Api) -> list[ApiRoute]:
                 "application/json",
                 query=("harness",),
                 required=("harness",),
-                optional_headers=(hook_rules.SESSION_HEADER,),
-                description="Records opened, active or settled from the hook's event and session id. For a hook that "
+                optional_headers=(
+                    hook_rules.SESSION_HEADER,
+                    hook_rules.INBOX_HEADER,
+                    hook_rules.INBOX_TOKEN_HEADER,
+                ),
+                description="A post carrying `X-Starpulse-Inbox-Token`, the token of the inbox socket "
+                "`X-Starpulse-Inbox` names, registers that inbox as the session's and records nothing else. Any other "
+                "post records opened, active or settled from the hook's event and session id. For a hook that "
                 "runs before a `board_take` call, the answer holds the tool input with the calling session and harness "
                 "added, unless `X-Starpulse-Session` names the session a launch already named. A body the server cannot read is counted and answered 200. A post reporting a session StarPulse "
                 "does not know is counted and answered 404, and opens none.",

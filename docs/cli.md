@@ -65,7 +65,7 @@ In Cursor's `hooks.json`:
 
 The built-in starter puts `session-hook "Start <task>"` on a launch's own `SessionStart` hook, which needs no
 registration: at `startup` it posts the line to the session's inbox, naming on stderr one it could not post, and reports
-`opened`.
+`opened`. A `curl` line beside it [registers the inbox](serving.md) with StarPulse.
 
 A harness whose hooks are of an HTTP kind posts the same input to
 [`POST /api/v1/sessions:hook`](endpoints/board.md) instead, which needs no command where the session runs.

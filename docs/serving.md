@@ -870,7 +870,7 @@ names stop matching.
 - `webhook_token_env` (text): The environment variable holding the bearer token `POST /intake/grafana` requires; the value is the name, never the token. With the `grafana` adapter on, each notice is saved as one `NOTICE_RECEIVED` event of the `alert-notice` machine, answered 202 with no command run; 503 when the log took nothing, so the sender retries. 404 when this is unset or the adapter is off.
 - `github_token_env` (text): The name of an environment variable holding a GitHub token. `serve` exports its value as `GITHUB_TOKEN` and `GH_TOKEN` before it starts any worker, so the GitHub reads and the child processes sign in with it; unset, or naming an unset variable, leaves both as they were. The value is the name, never the token.
 - `runs` (list of `[[runs]]` table): One instance of a runs adapter per `[[runs]]` table.
-- `accounts` (list of `[[accounts]]` table): Each harness's accounts. The built-in starter skips one that its usage file or a usage-limit stop says is full, takes one under 95% of every window before one over it, then the one whose week resets soonest, else the first listed, and the session records it. A harness with none listed launches as it is. Each account's session records and transcripts must be in the directories StarPulse reads.
+- `accounts` (list of `[[accounts]]` table): Each harness's accounts. The built-in starter skips one that its usage file or a usage-limit stop says is full, takes one under 95% of every window before one over it, then the one whose week resets soonest, else the first listed, and the session records it. A harness with none listed launches as it is. An account is down when a call on its route fails and the route then does not answer: the log holds the whole error once, `GET /api/v1/accounts` a short reason, and the built-in starter places no session on it, until a call on the route is good again or `POST /api/v1/accounts/{name}:reconnect` finds it back. Nothing retries it on a timer. Each account's session records and transcripts must be in the directories StarPulse reads.
 - `repos` (list of `[[repos]]` table): A repository whose merges apply through the parent's pin bump rather than a run of their own.
 - `ci` (`[ci]` table): Draws each task's pull-request CI as a sub-flow of these Board states.
 - `release` (`[release]` table): Releases Waiting tasks natively. With the table present, `serve` moves a Waiting task to Ready once every task it depends on is Done (see Release); with no `[release]` table it releases none. The board must edit tasks and draw `waiting` and `ready` lanes, else `serve` refuses to start.
@@ -1349,6 +1349,11 @@ A Claude Code launch also carries, on its command, HTTP hooks that post each pro
 StarPulse's address as the session's machine reaches it: the account's `starpulse_url`, else `STARPULSE_URL`, else
 `http://127.0.0.1:<port>` from the `port` key, which a `--port` flag does not change. The hooks send
 `X-Starpulse-Session`, filled from `STARPULSE_LAUNCH`, so a `board_take` call keeps its input.
+
+At that start, each prompt and each turn end a Claude Code session's hooks also run one `curl` line, which posts the
+hook's input with the session's inbox socket and token to
+[`POST /api/v1/sessions:hook`](endpoints/board.md), where StarPulse keeps them for a wake. The session's machine needs
+`curl`. The token reaches `curl` on a here-document and the input on stdin, so no command line holds either.
 
 With the built-in starter, a rule of the policy decides each start the task actor makes: the scheduler's pick, the Start
 button, a task moved back to In Progress and a resume. A start waits among the stored start requests until there is room

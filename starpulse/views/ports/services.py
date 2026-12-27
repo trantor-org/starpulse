@@ -19,6 +19,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
     from starpulse.scheduler.adapters.remote import Remote
     from starpulse.scheduler.adapters.runtime import Runtime
+    from starpulse.sessions.ports.accounts import AccountDirectory
     from starpulse.sessions.ports.harness import SessionRestarts
     from starpulse.views.ports.signal_folds import SignalFoldReader
 
@@ -37,6 +38,8 @@ class Services:
     harnesses: Harnesses | None = None
     harness_settings: HarnessSettings | None = None
     """The harness config `PATCH /api/v1/harnesses` keeps over `harnesses`; None refuses the PATCH."""
+    accounts: AccountDirectory | None = None
+    """The accounts `GET /api/v1/accounts` answers and `:reconnect` tries."""
     harness: str = DEFAULT_HARNESS
     """The board's one harness (doc-2511 D9), named on each session a task answers: a pin records no harness of its own."""
     sessions: Callable[[str | None], list[dict[str, Any]]] | None = None
@@ -45,6 +48,8 @@ class Services:
     """Publishes what a session says of itself: `(session, event, at, blocked)`; raises `Unavailable` while the stream does not answer."""
     collect_messages: Callable[[str], Collected] | None = None
     """The messages waiting for a session; raises `Unavailable` as `report_session` does."""
+    register_inbox: Callable[[str, str, str, str], None] | None = None
+    """Keeps the inbox a session's hook posted: `(session, socket, token, cwd)`."""
     ask_start: Callable[..., None] | None = None
     """Hands the task actor a task's session start in the harness the page picked; the actor launches it."""
     ask_link: Callable[[Mapping[str, Any], str], tuple[str, dict[str, Any]] | None] | None = None

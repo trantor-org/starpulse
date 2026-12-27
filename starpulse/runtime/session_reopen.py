@@ -2,24 +2,22 @@
 
 import os
 from collections.abc import Callable
-from functools import cache
 from pathlib import Path
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.event_log import start_requests
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
+from starpulse.runtime import buckets
 from starpulse.runtime.config import Config
-from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
-from starpulse.sessions.adapters.outbound.multiplexer_herdr import HerdrMultiplexer
-from starpulse.sessions.adapters.outbound.multiplexer_ssh import SshMultiplexer
+from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, AccountStates
+from starpulse.sessions.adapters.outbound.account_routes import account_routes as routed
 from starpulse.sessions.adapters.outbound.registry import directory
 from starpulse.sessions.adapters.outbound.restarts import terminal_reopen
 from starpulse.sessions.adapters.outbound.terminal_herdr import HerdrTerminal
 from starpulse.sessions.adapters.outbound.terminal_plain import PlainTerminal
 from starpulse.sessions.adapters.outbound.terminal_tmux import TmuxTerminal
-from starpulse.sessions.ports.harness import Account, SessionHarness
-from starpulse.sessions.ports.multiplexer import Multiplexer
+from starpulse.sessions.ports.harness import SessionHarness
 from starpulse.sessions.ports.notify import Registration
 
 #: The terminal adapter each value of the config's `terminal` names.
@@ -31,25 +29,10 @@ def served(config: Config) -> str:
     return os.environ.get("STARPULSE_URL") or f"http://127.0.0.1:{config.port}"
 
 
-@cache
-def _ssh(
-    harness: str, host: str, user: str, port: int | None, key: str, env: tuple[tuple[str, str], ...]
-) -> Multiplexer:
-    """One per machine a process reaches, so each keeps one connection."""
-    return SshMultiplexer(host, user=user, port=port, key=Path(key) if key else None, harness=harness, env=dict(env))
-
-
-def _adapter(account: Account) -> Multiplexer:
-    if account.adapter == "herdr":
-        return HerdrMultiplexer(Path(account.socket_path))
-    env = tuple(sorted(account.env.items()))
-    return _ssh(account.harness, account.ssh_host, account.ssh_user, account.ssh_port, account.ssh_key, env)
-
-
 def account_routes(config: Config) -> AccountRoutes:
     """Each account's multiplexer adapter, as `config` names it."""
-    adapters = {(each.harness, each.name): _adapter(each) for each in config.accounts if each.adapter}
-    return AccountRoutes(adapters, config.terminal_written)
+    states = AccountStates(buckets.state(config))
+    return routed(config.accounts, config.terminal_written, states)
 
 
 def gone_ender(

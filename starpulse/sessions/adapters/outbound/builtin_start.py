@@ -58,6 +58,7 @@ def scheduler_starter(
     running: Callable[[], Mapping[str, str]] = dict,
     server: str = SERVED,
     routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
+    down: Callable[[str], Mapping[str, str]] = lambda harness: {},
 ) -> Callable[..., str]:
     """A start no operator asked for by hand: the service `url` names, else the built-in starter."""
     return starter(url, by="scheduler") or builtin_starter(
@@ -74,6 +75,7 @@ def scheduler_starter(
         running=running,
         server=server,
         routes=routes,
+        down=down,
     )
 
 
@@ -83,6 +85,7 @@ def _next_account(
     held: Callable[[str], Collection[str]],
     allow_full: Callable[[], bool],
     routes: AccountRoutes,
+    down: Callable[[str], Mapping[str, str]],
     sessions: Mapping[str, int],
 ) -> Account | None:
     named = [account for account in accounts if account.harness == adapter.name]
@@ -91,9 +94,14 @@ def _next_account(
         raise StartFailedError(f"no {adapter.name} account names a multiplexer adapter, so none starts a session")
     if not mine:
         return None
-    capped = {a.name: a.session_limit for a in mine if a.session_limit and sessions.get(a.name, 0) >= a.session_limit}
+    unreached = down(adapter.name)
+    capped = {
+        a.name: a.session_limit
+        for a in mine
+        if a.name not in unreached and a.session_limit and sessions.get(a.name, 0) >= a.session_limit
+    }
     stopped = held(adapter.name)
-    usable = [account for account in mine if account.name not in stopped and account.name not in capped]
+    usable = [a for a in mine if a.name not in stopped and a.name not in capped and a.name not in unreached]
     free = next(iter(adapter.accounts_with_room(usable)), None)
     if free is None and usable and allow_full():
         free = usable[0]  # full by its usage, not refusing: a stopped one stays refused
@@ -102,8 +110,9 @@ def _next_account(
             f"account {name} is full, {sessions[name]} of its {limit} sessions are live"
             for name, limit in capped.items()
         ]
-        if len(capped) < len(mine):
-            why.append("the rest are full" if capped else "each is full")
+        why += [f"account {a.name} is down: {unreached[a.name]}" for a in mine if a.name in unreached]
+        if len(why) < len(mine):
+            why.append("the rest are full" if why else "each is full")
         raise StartFailedError(f"no {adapter.name} account has room: {'; '.join(why)}")
     return free
 
@@ -150,6 +159,7 @@ def builtin_starter(
     running: Callable[[], Mapping[str, str]] = dict,
     server: str = SERVED,
     routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
+    down: Callable[[str], Mapping[str, str]] = lambda harness: {},
 ) -> Callable[..., str]:
     """Start a task's session in `terminal`, in the workspace a rule made for it else `cwd`, and answer the new session's
     id. The session's row in `log`'s store names its task from the start. A start this config can make is opened through
@@ -160,7 +170,8 @@ def builtin_starter(
 
     With `accounts` of the adapter's harness, the session runs on the best one the adapter reports room on that `held`
     does not name, and its row names it. With none, `allow_full` takes a full one `held` does not name,
-    else `StartFailedError`. An account with a `session_limit` takes no start while `running`, each task holding a
+    else `StartFailedError`. An account `down` names, as its route does not answer, takes no start at all.
+    An account with a `session_limit` takes no start while `running`, each task holding a
     session slot to its account, names it that many times, whatever `allow_full` says.
     The session reaches StarPulse at its account's `starpulse_url`, else at `server`.
     A terminal that opens nothing by itself, a missing program the terminal or the adapter needs, a session the adapter
@@ -213,7 +224,9 @@ def builtin_starter(
             raise StartFailedError(f"{adapter.name} cannot start a session: it has no launch ability")
         known = harnesses.harnesses.get(adapter.name) if harnesses else None
         counted = running if any(a.session_limit for a in accounts) else dict
-        account = _claim_account(task, partial(_next_account, adapter, accounts, held, allow_full, routes), counted)
+        account = _claim_account(
+            task, partial(_next_account, adapter, accounts, held, allow_full, routes, down), counted
+        )
         opened = partial(open_session, task, verb, known, model, effort, account)
         try:
             if routes.of(account) is None:

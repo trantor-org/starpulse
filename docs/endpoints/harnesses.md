@@ -1,6 +1,13 @@
 # Harnesses endpoints
 
 ```text
+GET /api/v1/accounts
+                   {items: each `[[accounts]]` row with its adapter, reach, meter, limit, live sessions, usage, abilities
+                   and `state`, `up` or `down` with `downReason` and `downSince`}
+POST /api/v1/accounts/{name}:reconnect
+                   Try the account's route now and answer the account, up or still down; an account no adapter reaches is
+                   marked up; 404 for a name settings do not list
+
 GET /api/v1/harnesses
                    {tiers, harnesses} as the last PATCH set them, else from the config's `harnesses_file`, both empty with
                    no file; each harness names its `runEfforts`, and `etag` covers the tiers and harnesses

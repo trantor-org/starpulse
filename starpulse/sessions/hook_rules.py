@@ -2,11 +2,15 @@
 the headers a session's hooks and tool calls name themselves with, and the command a terminal opens a session with."""
 
 import json
+import shlex
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 #: The header naming the id a launch gave its session; empty in a session a person opened.
 SESSION_HEADER = "X-Starpulse-Session"
+#: The headers a hook posting a session's inbox carries: its socket, and the token the socket takes.
+INBOX_HEADER = "X-Starpulse-Inbox"
+INBOX_TOKEN_HEADER = "X-Starpulse-Inbox-Token"
 #: The tool server's request headers and the launch variables that fill them.
 TOOL_HEADERS = {
     "X-Starpulse-Task": "STARPULSE_TASK",
@@ -33,14 +37,32 @@ def claude_code_hook(server: str) -> dict[str, Any]:
     }
 
 
-def claude_code_flags(server: str, on_start: Mapping[str, Any], env: Mapping[str, str]) -> list[str]:
+def claude_code_inbox_hook(server: str) -> dict[str, Any]:
+    """Claude Code's command hook posting its input, with the session's inbox socket and token, to the StarPulse at
+    `server`. `curl` reads the input on stdin and the token from a here-document, so no command line holds either."""
+    url = shlex.quote(f"{server}/api/v1/sessions:hook?harness=claude-code")
+    # `-q` ignores a curlrc, which could trace the headers, and no proxy is handed the token. Exit 1 never blocks a turn.
+    command = (
+        '[ -n "$CLAUDE_CODE_MESSAGING_SOCKET" ] && [ -n "$CLAUDE_CODE_MESSAGING_TOKEN" ] || exit 0\n'
+        "curl -q -sSf --noproxy '*' -m 10 -o /dev/null -H 'Content-Type: application/json' -H @/dev/fd/3 "
+        f"--data-binary @- {url} 3<<END || exit 1\n"
+        f"{INBOX_HEADER}: $CLAUDE_CODE_MESSAGING_SOCKET\n"
+        f"{INBOX_TOKEN_HEADER}: $CLAUDE_CODE_MESSAGING_TOKEN\n"
+        "END"
+    )
+    return {"type": "command", "command": command, "timeout": 15}
+
+
+def claude_code_flags(
+    server: str, on_start: Mapping[str, Any], env: Mapping[str, str], on_turn: Sequence[Mapping[str, Any]] = ()
+) -> list[str]:
     """The flags that report a Claude Code session to the StarPulse at `server` and give it its tools, its settings
-    also holding the `on_start` hooks and `env`."""
+    also holding the `on_start` hooks, the `on_turn` hooks of each prompt and turn end, and `env`."""
     post = claude_code_hook(server)
     hooks = {
         **on_start,
-        "UserPromptSubmit": [{"hooks": [post]}],
-        "Stop": [{"hooks": [post]}],
+        "UserPromptSubmit": [{"hooks": [post, *on_turn]}],
+        "Stop": [{"hooks": [post, *on_turn]}],
         "PreToolUse": [{"matcher": "mcp__starpulse__board_take", "hooks": [post]}],
     }
     tools = {"mcpServers": {"starpulse": claude_code_tool_server(f"{server}/mcp")}}

@@ -63,6 +63,7 @@ from starpulse.runtime.session_delivery import session_gone
 from starpulse.runtime.session_reopen import TERMINALS, account_routes, reopener, served
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
+from starpulse.sessions.adapters.outbound.account_routes import AccountStates
 from starpulse.sessions.adapters.outbound.builtin_start import builtin_starter, scheduler_starter
 from starpulse.sessions.adapters.outbound.host import HarnessHost
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
@@ -295,12 +296,18 @@ def _scheduler_start(
         account_sessions(log, feed, harness.name),
         served(config),
         account_routes(config),
+        _down(config),
     )
 
 
 def _held(config: Config) -> Callable[[str], set[str]]:
     """The accounts of a harness that a usage-limit stop still holds as full."""
     return lambda harness: usage_limits.held(buckets.state(config), harness)
+
+
+def _down(config: Config) -> Callable[[str], dict[str, str]]:
+    """The accounts of a harness whose route does not answer, to the reason."""
+    return lambda harness: AccountStates(buckets.state(config)).down(harness)
 
 
 def _launcher(
@@ -345,6 +352,7 @@ def _resumer(
         running=account_sessions(log, feed, harness.name),
         server=served(config),
         routes=account_routes(config),
+        down=_down(config),
     )
     if not config.start_sessions:
         start = _no_session

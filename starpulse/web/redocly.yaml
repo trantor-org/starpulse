@@ -18,7 +18,7 @@ rules:
   # `kept`: the times the approved `/api/v1` design names without `On`.
   v1/time-ends-on:
     severity: error
-    kept: [active, at, started, until]
+    kept: [active, at, downSince, started, until]
   v1/actor-ends-by: error
   # `unpaged`: reads that answer an array and are no paged list in that design.
   v1/paged-list:
@@ -26,6 +26,7 @@ rules:
     unpaged:
       - /api/v1/board
       - /api/v1/doctor
+      - /api/v1/accounts
       - /api/v1/harnesses
       - /api/v1/roles
       - /api/v1/taskKinds
