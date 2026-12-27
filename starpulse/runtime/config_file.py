@@ -1,5 +1,6 @@
 """Finding the config file and reading `[bridge]` from it alone, which loads none of the config model."""
 
+import shlex
 import tomllib
 from pathlib import Path
 
@@ -24,7 +25,8 @@ def settings_file(directory: Path) -> Path | None:
         return path.resolve()
     if (directory / _ROOT_FILE).is_file():
         root = directory.absolute()
-        link = f"mkdir -p {root / PROJECT_DIRECTORY} && ln -s ../{_ROOT_FILE} {root / SETTINGS}"
+        folder, linked = (shlex.quote(str(root / name)) for name in (PROJECT_DIRECTORY, SETTINGS))
+        link = f"mkdir -p {folder} && ln -s ../{_ROOT_FILE} {linked}"
         raise SettingsMovedError(
             f"{root / _ROOT_FILE} is not read: StarPulse reads {SETTINGS} now. In a branch cut before the project "
             "moved the file, rebase onto the branch that has it. Otherwise move it there and rewrite its relative "
