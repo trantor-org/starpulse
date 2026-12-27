@@ -1,5 +1,6 @@
 """The Pulls context's start, from the collaborators `starpulse worker pulls` and `contexts` hand it."""
 
+import logging
 import os
 import threading
 import time
@@ -91,6 +92,8 @@ lazy from starpulse.views.application.commands.starts import answer_start
 _MERGEABLE_TIMEOUT = 10.0
 #: The terminal adapter each value of the config's `terminal` names.
 _TERMINALS = {"tmux": TmuxTerminal, "plain": PlainTerminal, "herdr": HerdrTerminal}
+
+logger = logging.getLogger(__name__)
 
 
 def _then(first: Callable[[], None], second: Callable[[], None]) -> Callable[[], None]:
@@ -205,16 +208,25 @@ def _incident_publisher(config: Config) -> Callable[[str, bytes], None]:
 
 def _answer_publisher(config: Config, feed: BoardFeed) -> Callable[[str, dict[str, Any]], None]:
     """Publishes a link, start or session-end answer on its subject as the bridge would, now: the bridge reaches it behind every other
-    event, after the asker stopped waiting. The bridge's own publish of it is then dropped as a duplicate."""
+    event, after the asker stopped waiting. The bridge's own publish of it is then dropped as a duplicate. It is sent on
+    a thread of its own: the connection it opens would hold the next ask behind it."""
 
-    def publish(event_id: str, fields: dict[str, Any]) -> None:
+    def send(event_id: str, fields: dict[str, Any]) -> None:
         from starpulse.bridge.publishing.incident_publish import publish_direct  # noqa: PLC0415 - the NATS client loads only for an answer
         from starpulse.event_log.event_log import Entry  # noqa: PLC0415 - the event log opens the database stack
 
         board = config.bridge.board
         entry = Entry(0, machine_events.STREAM, event_id, fields, fields["time"])
         if subject := subject_for(board, entry, lambda key: feed.uuid_of(key) or key):
-            publish_direct(config.bridge.port, subject, payload(entry), event_id, headers_for(board, subject, entry))
+            try:
+                publish_direct(
+                    config.bridge.port, subject, payload(entry), event_id, headers_for(board, subject, entry)
+                )
+            except Exception:
+                logger.warning("task actor: %s was not sent ahead of the bridge", event_id, exc_info=True)
+
+    def publish(event_id: str, fields: dict[str, Any]) -> None:
+        threading.Thread(target=send, args=(event_id, fields), name="actor-answer").start()
 
     return publish
 
@@ -505,7 +517,7 @@ def start_delivery(
             latest=lambda subject, since: last_event_is(log.engine, subject, since),
             started=lambda task: started(log.engine, task),
             cite=cite_by_ref(TaskLinks(log.engine), feed.relinked),
-            answer_link=lambda ask: answer_link(
+            answer_link=lambda ask, relink: answer_link(
                 ask,
                 feed,
                 ReadModel(log.engine),
@@ -518,6 +530,7 @@ def start_delivery(
                     PullLinks(feed),
                 ),
                 identity.current().live,
+                relink,
             ),
             answer_start=lambda ask: answer_start(
                 ask,

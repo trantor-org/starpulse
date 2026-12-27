@@ -16,7 +16,7 @@ if TYPE_CHECKING:  # annotation only
 class DispatchMixin:
     def _init_dispatch(
         self,
-        answer_link: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None,
+        answer_link: Callable[..., tuple[str, str, dict[str, Any]]] | None,
         answer_start: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None,
         answered: Callable[[str, dict[str, Any]], None],
     ) -> None:
@@ -28,7 +28,14 @@ class DispatchMixin:
         """A session's `deliver` asked for a link (a `link-requested` entry's fields): write it only when the session named
         holds the task named, and publish `link-written`, or `link-refused` with its reason and no link, on the task's topic
         (`task.<uuid>.link-written`), naming the ask's `request`. Nothing is answered without a log or a writer."""
-        self._publish_answer(ask, self._answer_link, link_events.MACHINE)
+        if (answer := self._answer_link) is None:
+            return
+        moved: list[str] = []
+        try:
+            self._publish_answer(ask, partial(answer, relink=moved.append), link_events.MACHINE)
+        finally:  # after the answer and off this thread: neither this asker nor the next waits for the task's redraw
+            for task in moved:  # a lane of its own: the task's own lane can hold a board hook for a minute
+                self.queued(f"redraw:{task}", partial(self._feed.relinked, task))
 
     def start_requested(self: TaskActor, ask: Mapping[str, Any]) -> None:
         """A hand-started session's start command sent a start intent (a `start-requested` entry's fields): adopt the

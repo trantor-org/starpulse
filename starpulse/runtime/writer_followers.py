@@ -14,6 +14,7 @@ from starpulse.runs.application.queries.run_deltas import RunDeltas
 from starpulse.scheduler.adapters.remote import follow_status
 from starpulse.sessions.ports.harness import SessionHarness
 from starpulse.sessions.states import SessionChanges, SessionStates
+from starpulse.views.application.queries.jobs_read import JobRows
 
 
 def feed_followers(state: Bucket, harnesses: Mapping[str, SessionHarness]) -> Followers:
@@ -23,8 +24,8 @@ def feed_followers(state: Bucket, harnesses: Mapping[str, SessionHarness]) -> Fo
     def pulls(feed: BoardFeed, log: EventLog, stop: StopEvent) -> None:
         PullsProjected(state, feed).follow(stop)
 
-    def runs(feed: BoardFeed, log: EventLog, stop: StopEvent) -> None:
-        RunDeltas(feed, log).follow(stop)  # each run event the Run History takes, as a change of its job
+    def runs(feed: BoardFeed, log: EventLog, stop: StopEvent, stored: threading.Event | None) -> None:
+        RunDeltas(feed, log, JobRows(feed, stored)).follow(stop)  # each run event, as the row of its job
         errors = (stop, feed.errors_changed, "runs: the errors were not read", run_errors.ROWS)
         threading.Thread(target=log.run_on_wake, args=errors, name="run-errors", daemon=True).start()
 

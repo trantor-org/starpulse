@@ -236,6 +236,7 @@ def serve_page(
         if kept_harnesses
         else Remote(log, state)
     )
+    answers = link_events.Answers(log, stop)
     services = Services(
         machines=MachineStore(log.engine),
         forge_machines=host.forge_machines,
@@ -250,8 +251,8 @@ def serve_page(
         report_session=session.publisher(f"nats://127.0.0.1:{config.bridge.port}"),
         collect_messages=host.collector(config, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))),
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
-        ask_link=partial(link_events.ask, log) if config.task_actor else None,
-        ask_take=partial(start_intents.ask, log) if config.task_actor else None,
+        ask_link=answers.ask if config.task_actor else None,
+        ask_take=partial(start_intents.ask, answers) if config.task_actor else None,
         record_phase=lambda machine, event, task: machine_events.publish(
             machine, event, actor="agent", task=task, log=log
         ),

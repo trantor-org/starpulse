@@ -199,7 +199,7 @@ class TaskActor(
         latest: Callable[[str, float], bool] | None = None,
         latest_sha: Callable[[str], str | None] | None = None,
         cite: Callable[[str, str, Sequence[str]], None] = lambda _task, _uuid, _refs: None,
-        answer_link: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
+        answer_link: Callable[..., tuple[str, str, dict[str, Any]]] | None = None,
         answer_start: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
         answered: Callable[[str, dict[str, Any]], None] = lambda _event_id, _fields: None,
         alive: Callable[[str], bool] = lambda _task: False,

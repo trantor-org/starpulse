@@ -40,10 +40,11 @@ class WriterStore(LaneRecorder, Protocol):
 class Followers(NamedTuple):
     """What the producers above the Board announce to the feed, each a start `(feed, log, stop)` that `runtime` passes in as
     no context imports the others: the pull request projection, the runs projection with each opt-in worker's liveness,
-    the scheduler's status, and each harness session's state."""
+    the scheduler's status, and each harness session's state. `runs` also takes a standby writer's `go`, unset while what
+    it publishes is not stored."""
 
     pulls: Callable[[BoardFeed, EventLog, StopEvent], object]
-    runs: Callable[[BoardFeed, EventLog, StopEvent], object]
+    runs: Callable[[BoardFeed, EventLog, StopEvent, threading.Event | None], object]
     scheduler: Callable[[BoardFeed, EventLog, StopEvent], object]
     sessions: Callable[[BoardFeed, EventLog, StopEvent], object]
 
@@ -111,7 +112,7 @@ def start(
 
         threading.Thread(target=take_over, name="board-take-over", daemon=True).start()
     followers.pulls(feed, log, stop)  # the pull requests, which the cards draw
-    followers.runs(feed, log, stop)  # the runs and their errors
+    followers.runs(feed, log, stop, go)  # the runs and their errors
     followers.scheduler(feed, log, stop)  # the scheduler status
     followers.sessions(feed, log, stop)  # each session state a harness event changed
     if ready is not None:

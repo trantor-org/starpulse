@@ -1774,7 +1774,7 @@ describe("openStream", () => {
       }
     });
 
-    it("is live from the first health event, and any of its streams ending drops the connection, which reads the board again at once", async () => {
+    it("is live from the first health event, and any of its streams ending drops the connection, which reads the board and jobs again at once", async () => {
       for (const field of ["health", "tasks", "jobs"]) {
         const links: string[] = [];
         const { s, stream } = await open(READ, { link: (l) => void links.push(l) });
@@ -1785,7 +1785,8 @@ describe("openStream", () => {
         s.end(field);
         await vi.advanceTimersByTimeAsync(GRACE_MS);
 
-        expect([field, s.reads(), links]).toEqual([field, 2, ["live", "retrying"]]);
+        // the jobs are read anew, never followed on from the old position, so a change dropped on the way is in the read
+        expect([field, s.reads(), s.jobSignals.length, links]).toEqual([field, 2, 2, ["live", "retrying"]]);
         stream.close();
       }
     });

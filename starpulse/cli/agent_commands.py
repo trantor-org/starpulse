@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import string
 import subprocess
 import tempfile
@@ -19,6 +20,8 @@ from starpulse.runtime.config_file import settings_file
 
 #: What a caller does for a step the project has not mapped.
 FALLBACK = "AGENTS.md"
+#: The `[project.commands]` step an operator ask runs on its `{question}`, to show what may already answer it.
+ASK_SEARCH = "ask-search"
 
 #: Where a repository keeps its pull request template, in the order GitHub looks.
 PR_TEMPLATES = (
@@ -119,9 +122,12 @@ def _ran(
     env: Mapping[str, str] | None,
     pending: int | None,
     answer_within: float | None,
+    *,
+    kill: bool = False,
 ) -> dict[str, Any]:
     """Run `argv` in `directory` as `name` and report its exit, with the end of what it wrote. A step with a `pending`
-    exit that is still running after `answer_within` seconds is reported pending with no exit, and left running."""
+    exit that is still running after `answer_within` seconds is reported pending with no exit, and left running; with
+    `kill`, one still running then is killed and reported with no exit."""
     started = time.monotonic()
     # a file, not a pipe: a pipe is read until every child the step left behind has closed it
     with tempfile.TemporaryFile() as written:
@@ -137,8 +143,10 @@ def _ran(
         except OSError as exc:
             raise CliError("unavailable", f"{argv[0]} cannot run: {exc.strerror or exc}") from exc
         try:
-            code = process.wait(None if pending is None else answer_within)
+            code = process.wait(answer_within if kill or pending is not None else None)
         except subprocess.TimeoutExpired:
+            if kill:
+                process.kill()
             threading.Thread(target=process.wait, daemon=True).start()  # reaps it when it ends
             code = None
         report = {
@@ -179,6 +187,27 @@ def run(
     filled = _Values(named, lambda key: "task" if key == "task" else f"args.{key}")
     argv = [*project.prefix, *_argv(project.commands[name], filled, extra)]
     return _ran(name, argv, directory, env, project.pending.get(name), answer_within)
+
+
+def ask_search(directory: Path, question: str, env: Mapping[str, str], within: float) -> str:
+    """What the reply to an operator ask adds: the output of the project's `ask-search` step on `question`, or the
+    command to run by hand when it fails or outlasts `within` seconds. Empty when the project maps no such step."""
+    try:
+        project = load_project(directory)
+        if not (template := project.commands.get(ASK_SEARCH)):
+            return ""
+        filled = _Values({"worktree": str(directory.resolve()), "question": question}, lambda key: f"{{{key}}}")
+        argv = _argv(template, filled, ())
+    except CliError as exc:
+        return f"\n\n{ASK_SEARCH} did not run: {exc}"
+    env = {**env, "WORKSPACE": str(directory)}
+    try:
+        report = _ran(ASK_SEARCH, [*project.prefix, *argv], directory, env, None, within, kill=True)
+        if report["ok"]:
+            return f"\n\n{ASK_SEARCH} on your question (if a line already answers it, board_withdraw_ask):\n{report['output']}"
+    except CliError:  # a program that cannot run is named for the rerun as a failed one is
+        pass
+    return f"\n\n{ASK_SEARCH} failed; the ask is recorded. Run `{shlex.join(argv)}` before ending the turn."
 
 
 def load_project(directory: Path) -> Project:

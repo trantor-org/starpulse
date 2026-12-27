@@ -16,7 +16,7 @@ from starpulse.contracts.events.adapter_records import ChangeRef
 from starpulse.event_log import link_events
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.pulls.ports.forge import Changes, PullMissing, StandingReads
-from starpulse.views.application.commands.guard import EDIT_LOCK, held_task, not_held, with_request
+from starpulse.views.application.commands.guard import EDIT_LOCK, held_fields, held_task, not_held, with_request
 lazy from starpulse.sessions.identity import conversation
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack, and moves imports the scheduler
@@ -123,7 +123,7 @@ def _link(link: StoredLink, handle: str, forges: Forges) -> dict[str, Any]:
 
 def _require_holder(feed: BoardFeed, handle: str, session: str, harness: str) -> None:
     """Raises `LinkRefused` for a session that does not hold `handle`."""
-    if (task_row := held_task(feed, handle)) is None:
+    if (task_row := held_fields(feed, handle)) is None:  # the holder alone: no card is built or move judged
         raise LinkRefused("unknown-task", not_held(feed, handle).model.model_dump(by_alias=True, exclude_unset=True))
     holder = str(task_row.get("assignee") or "")
     if holder and holder == session:
@@ -154,7 +154,7 @@ class _Named(NamedTuple):
 
 def _task(tasks: ReadModel, token: str) -> _Named:
     """The UUID and handle of the task `token` names; raises `LinkRefused` for none or for one with no UUID."""
-    if (found := tasks.task(token)) is None:
+    if (found := tasks.stub(token)) is None:
         raise LinkRefused("unknown-task", {"error": f"{token} is not on the board"})
     handle = str(found["id"])
     if not (uuid := str(found["uuid"])):
@@ -173,6 +173,7 @@ def _release(
     pulls: StoredPulls,
     reads: StandingReads,
     live: Live,
+    relink: Callable[[str], None],
 ) -> bool:
     """Whether the `delivers` link of `named` was taken off the task of UUID `owner` for the task `asker`: only when the
     pull request's head branch names `asker` and no running session holds the owner, which so cannot remove it itself."""
@@ -186,7 +187,7 @@ def _release(
         return False
     if links.remove(owner, "delivers", _text(named), who) is not None:
         logger.info("%s's delivers link of %s moves to %s, asked by %s", handle, _text(named), asker, who)
-        feed.relinked(handle)
+        relink(handle)
     return True
 
 
@@ -200,6 +201,7 @@ def write_link(
     forges: Forges,
     reads: StandingReads,
     live: Live,
+    relink: Callable[[str], None],
 ) -> dict[str, Any]:
     """The link `request` asks for the task `token` names, written now or already stored; raises `LinkRefused`."""
     uuid, handle = _task(tasks, token)
@@ -212,7 +214,7 @@ def write_link(
             try:
                 link, written = links.put(uuid, request.role, ref, who)
             except DeliveredElsewhere as other:
-                if not _release(other.task, handle, named, who, feed, tasks, links, pulls, reads, live):
+                if not _release(other.task, handle, named, who, feed, tasks, links, pulls, reads, live, relink):
                     raise
                 link, written = links.put(uuid, request.role, ref, who)
     except DeliveredElsewhere as other:
@@ -225,7 +227,7 @@ def write_link(
         }
         raise LinkRefused("delivered-elsewhere", body) from None
     if written:
-        feed.relinked(handle)
+        relink(handle)
     return _link(link, handle, forges)
 
 
@@ -236,6 +238,7 @@ def remove_link(
     tasks: ReadModel,
     links: TaskLinks,
     forges: Forges,
+    relink: Callable[[str], None],
 ) -> dict[str, Any]:
     """Remove the link `request` names from the task `token` names, as its holder asked; raises `LinkRefused`."""
     uuid, handle = _task(tasks, token)
@@ -245,7 +248,7 @@ def remove_link(
         removed = links.remove(uuid, request.role, ref, who)
     if removed is None:
         raise LinkRefused("no-such-link", {"error": f"{handle} has no {request.role} link to {ref}", "ref": ref})
-    feed.relinked(handle)
+    relink(handle)
     return _link(removed, handle, forges)
 
 
@@ -258,18 +261,20 @@ def answer_link(
     forges: Forges,
     reads: StandingReads,
     live: Live,
+    relink: Callable[[str], None],
 ) -> tuple[str, str, dict[str, Any]]:
     """The answer to the link ask `ask` (a `link-requested` entry's fields): the event it is published as, the task key it
-    is published under and its data, naming the `request`."""
+    is published under and its data, naming the `request`. `relink` takes each task whose links changed, for
+    the caller to tell the feed (`BoardFeed.relinked`)."""
     token = str(ask["task"])
     try:
         request = LinkAsk.model_validate(
             {key: ask[key] for key in ("role", "ref", "url", "session", "harness") if key in ask}
         )
         if ask.get("event") == link_events.UNREQUESTED:
-            link = remove_link(request, token, feed, tasks, links, forges)
+            link = remove_link(request, token, feed, tasks, links, forges, relink)
             return link_events.REMOVED, link["handle"], {**link, "request": ask["request"]}
-        link = write_link(request, token, feed, tasks, links, pulls, forges, reads, live)
+        link = write_link(request, token, feed, tasks, links, pulls, forges, reads, live, relink)
     except (LinkRefused, ValidationError) as fault:
         refused = (
             fault
