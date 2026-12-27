@@ -46,6 +46,7 @@ __all__ = [
     "JudgeTaskWrite",
     "KeepSpendNorm",
     "KeepFailedRun",
+    "KeepSettledSpend",
     "MarkSession",
     "OpenRun",
     "PatchHarnessConfig",
@@ -506,6 +507,31 @@ class AddSpend(Write):
     id: str
     steps: list[dict[str, Any]]
     ran: dict[str, Any] | None
+
+
+_KEEP_SETTLED = (
+    "INSERT INTO settled_spend (id, task_id, settled_on, profile, ratio, wte, steps, steps_ratio, wps_ratio) "
+    "SELECT :id, id, :settled_on, :profile, :ratio, :wte, :steps, :steps_ratio, :wps_ratio "
+    'FROM tasks WHERE "key" = :task ON CONFLICT (task_id) DO UPDATE SET settled_on = excluded.settled_on, '
+    "profile = excluded.profile, ratio = excluded.ratio, wte = excluded.wte, steps = excluded.steps, "
+    "steps_ratio = excluded.steps_ratio, wps_ratio = excluded.wps_ratio"
+)
+
+
+class KeepSettledSpend(Write):
+    """Keep each of `rows`, the figures a task (its key) finished with, as its `settled_spend` row, and drop the rows
+    settled before `forget_before`. A key no task has keeps nothing."""
+
+    name: ClassVar[str] = "keep_settled_spend"
+    repeatable: ClassVar[bool] = True
+    rows: list[dict[str, Any]]
+    forget_before: str | None = None
+
+    def apply(self, db: Connection) -> None:
+        for row in self.rows:
+            db.exec_driver_sql(_KEEP_SETTLED, {"id": str(uuid.uuid7()), **row})
+        if self.forget_before is not None:
+            db.exec_driver_sql("DELETE FROM settled_spend WHERE settled_on < ?", (self.forget_before,))
 
 
 class PutTaskLink(Write):

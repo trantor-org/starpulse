@@ -202,7 +202,6 @@ def serve_page(
     )
     host.follow_board(config, base, board, feed, log, stop)  # after `attach`, which a swap does again
     feed.ready.set()
-    # what the workers keep in the key-value buckets is applied as each change is pushed, so no request waits for it
     state = host.state_bucket(config)
     child_cpu.keep_process(state, "api")
     pulls = StoredPulls(log.engine)  # read at each request: the pulls worker writes them
@@ -213,12 +212,10 @@ def serve_page(
     # `starpulse worker contexts` keeps them current, so no fold runs in this process
     signal_folds = SignalFolds(
         log,
-        state,
         feed.titled,
         phase_machine=feed.phase_machine,
         counted_once_since=config.analytics.counted_once_since,
     )
-    signal_folds.follow(stop)
     warm_in_append()  # the first push of a notice or event would otherwise load the config and open the history inside its request
     host.announce(port)
 
