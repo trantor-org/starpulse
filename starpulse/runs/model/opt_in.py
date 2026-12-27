@@ -78,7 +78,8 @@ class Liveness:
         )
 
     def follow(self, changed: Callable[[], None], stop: StopEvent) -> None:
-        """Call `changed` when the announced process exits and when a worker announces itself, on threads until `stop`."""
+        """Call `changed` when the announced process exits and when a worker announces itself, on threads until `stop`.
+        One that raises is called again."""
         watching: set[int] = set()
 
         def announced() -> None:
@@ -99,7 +100,6 @@ class Liveness:
                 watch.wait()
             finally:
                 watch.close()
-            if not stop.is_set():
-                changed()
+            kept.retried(changed, self._key, stop)
 
         kept.follow(self._state, self._key, announced, stop)  # calls `announced` once now too

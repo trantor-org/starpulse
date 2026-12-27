@@ -50,19 +50,20 @@ class Publisher:
             raise RuntimeError("this publisher has no Run History to append run events to")
         return self._record(event_id, entry)
 
-    def report(self, instance: str, error: str | None, kind: Kind = "read") -> None:
-        """Keep `error` as why `instance` cannot be read, or with None that it can, when it changed. A store that cannot
-        be written is tried again on the next report."""
+    def report(self, instance: str, error: str | None, kind: Kind = "read") -> bool:
+        """Keep `error` as why `instance` cannot be read, or with None that it can, when it changed; false when the store
+        could not be written, so the next report tries again."""
         with self._lock:
             key = (instance, kind)
             if key in self._kept and self._kept[key] == error:
-                return
+                return True
             try:
                 writer_client.write(self._engine, PutRunError(instance=instance, kind=kind, error=error))
             except Exception:
                 logger.warning("runs: the error was not kept", exc_info=True)
-            else:
-                self._kept[key] = error
+                return False
+            self._kept[key] = error
+            return True
 
     def follow_worker(self, instance: str, liveness: Liveness, stop: StopEvent) -> None:
         """Keep why `instance`'s opt-in worker is down, from the moment its process exits until one runs again."""
@@ -70,7 +71,8 @@ class Publisher:
 
         def write() -> None:
             with writing:
-                self.report(instance, liveness.problem(), "stopped")
+                if not self.report(instance, liveness.problem(), "stopped"):
+                    raise RuntimeError(f"why the {instance} worker is down was not kept")  # `follow` calls again
 
         liveness.follow(write, stop)
 
