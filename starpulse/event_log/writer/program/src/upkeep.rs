@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use rusqlite::{Transaction, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use starpulse_events::Kept;
 use uuid::Uuid;
 
 use crate::events;
@@ -28,22 +27,6 @@ impl DeclareMachines {
             for state in states {
                 events::declare_state(transaction, &id, state)?;
             }
-        }
-        Ok(())
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct CopyMachineRows {
-    machine: String,
-    rows: BTreeMap<String, Option<Kept>>,
-}
-
-impl CopyMachineRows {
-    pub(crate) fn apply(&self, transaction: &Transaction) -> Result<(), Stop> {
-        for (task, kept) in &self.rows {
-            starpulse_events::copy(transaction, &self.machine, task, kept.clone())?;
         }
         Ok(())
     }

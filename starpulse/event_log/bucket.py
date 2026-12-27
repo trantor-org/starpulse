@@ -3,14 +3,12 @@
 It imports no context, so a context of any tier types its keys against the port.
 """
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Mapping
 from typing import Protocol
 
 __all__ = [
     "GITHUB",
     "GITHUB_READS",
-    "LATEST",
-    "LATEST_TTL_S",
     "LEDGERS",
     "LEDGERS_TTL_S",
     "SAVED",
@@ -31,11 +29,6 @@ SAVED_TTL_S = 3600.0
 #: session resumed within that time finds the ledger it ended with.
 LEDGERS = "ledgers"
 LEDGERS_TTL_S = 30 * 24 * 3600.0
-
-#: The bucket holding each latest-value machine row (`event_log.latest`) under `<machine>.<task>`: the harness session's, rewritten on
-#: each of its events. A key expires `LATEST_TTL_S` after its last put, as the retention prune drops a finished task's rows.
-LATEST = "latest"
-LATEST_TTL_S = 30 * 24 * 3600.0
 
 #: The bucket holding the GitHub adapter's cursors: `redelivery`, the start of the last finished redelivery pass.
 GITHUB = "github"
@@ -74,25 +67,11 @@ class Bucket(Protocol):
         lost. Raises `stream.Unavailable`."""
         ...
 
-    def entries(self, keys: str = ">", since: float | None = None) -> dict[str, bytes]:
-        """Every key the bucket holds now that `keys` (a subject filter: `name.>`, a key) matches, to its value; with
-        `since` (epoch seconds), only a key last written at or after it, which the server finds without reading the rest."""
+    def entries(self, keys: str = ">") -> dict[str, bytes]:
+        """Every key the bucket holds now that `keys` (a subject filter: `name.>`, a key) matches, to its value."""
         ...
 
-    def position(self) -> int:
-        """The number of the last write the bucket took: what a later `watch` names as `after`."""
-        ...
-
-    def watch(
-        self,
-        handle: Callable[[Changes], None],
-        stop: Stop,
-        keys: str = ">",
-        after: int | None = None,
-        held: Collection[str] = (),
-    ) -> None:
+    def watch(self, handle: Callable[[Changes], None], stop: Stop, keys: str = ">") -> None:
         """Hand `handle` the entries `keys` matches as one change set, then each later change of them as its own, until
-        `stop`. A watch that loses the server starts again, so `handle` gets those entries again as a whole. With `after`,
-        a `position`, the caller already holds them as they were then, the keys `held`: the first set is only what was
-        written after it."""
+        `stop`. A watch that loses the server starts again, so `handle` gets those entries again as a whole."""
         ...

@@ -187,8 +187,8 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
                 answering.join()  # a scrape accepted before the stop gets its answer
         except (OSError, ValueError) as exc:
             parser.exit(1, f"{path}: {exc}\n")
-        # A reload waits for this process to exit, and interpreter shutdown would first collect its whole heap (2 s, over half
-        # of it the `latest` rows): everything is stopped by now, so freeze it out of that collection.
+        # A reload waits for this process to exit, and interpreter shutdown would first collect its whole heap: everything is
+        # stopped by now, so freeze it out of that collection.
         gc.freeze()
         return None
     if args.context == "scheduler":

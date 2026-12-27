@@ -20,7 +20,7 @@ use crate::refusal::Invalid;
 use crate::roles::PutRoles;
 use crate::task_lists::{PutTaskKinds, PutTaskTypes};
 use crate::task_write::TaskWrite;
-use crate::upkeep::{CopyMachineRows, DeclareMachines, Prune, PutGeometry, SettleOutbox};
+use crate::upkeep::{DeclareMachines, Prune, PutGeometry, SettleOutbox};
 use crate::workspaces::{EndWorkspace, KeepWorkspace};
 use crate::{adapters, create, events, harness, history, links, preferences, runs, scheduler};
 
@@ -78,7 +78,6 @@ pub(crate) enum Write {
     PutTaskKinds(PutTaskKinds),
     PutTaskTypes(PutTaskTypes),
     DeclareMachines(DeclareMachines),
-    CopyMachineRows(CopyMachineRows),
     PutGeometry(PutGeometry),
     SettleOutbox(SettleOutbox),
     Prune(Prune),
@@ -186,7 +185,6 @@ impl Write {
             "retire_policy" => typed(record).map(Self::RetirePolicy),
             "put_roles" => typed(record).map(Self::PutRoles),
             "declare_machines" => typed(record).map(Self::DeclareMachines),
-            "copy_machine_rows" => typed(record).map(Self::CopyMachineRows),
             "put_geometry" => typed(record).map(Self::PutGeometry),
             "prune" => typed(record).map(Self::Prune),
             _ => Err(format!("no write is called {write:?}")),
@@ -342,7 +340,6 @@ impl Write {
             Self::PutTaskKinds(record) => return record.apply(transaction),
             Self::PutTaskTypes(record) => return record.apply(transaction),
             Self::DeclareMachines(record) => record.apply(transaction),
-            Self::CopyMachineRows(record) => record.apply(transaction),
             Self::PutGeometry(record) => record.apply(transaction),
             Self::SettleOutbox(record) => record.apply(transaction),
             Self::Prune(record) => return record.apply(transaction),

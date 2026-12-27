@@ -3,12 +3,10 @@
 from functools import cache
 from typing import Any
 
-from starpulse.bridge.publishing.bucket import JetStreamBucket
+from starpulse.bridge.publishing.bucket import JetStreamBucket, drop
 from starpulse.event_log.bucket import (
     GITHUB,
     GITHUB_READS,
-    LATEST,
-    LATEST_TTL_S,
     LEDGERS,
     LEDGERS_TTL_S,
     SAVED,
@@ -40,14 +38,9 @@ def ledgers(config: Any) -> Bucket:
     return JetStreamBucket(url(config), LEDGERS, ttl=LEDGERS_TTL_S)
 
 
-def latest(config: Any) -> Bucket:
-    """The `latest` bucket, one connection for every caller in this process."""
-    return _latest(url(config))
-
-
-@cache
-def _latest(at: str) -> Bucket:
-    return JetStreamBucket(at, LATEST, ttl=LATEST_TTL_S)
+def drop_latest(config: Any) -> None:
+    """Delete the `latest` bucket an earlier release held session rows in; `machine_tasks` holds them."""
+    drop(url(config), "latest")
 
 
 def github(config: Any) -> Bucket:

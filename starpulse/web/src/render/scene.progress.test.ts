@@ -211,7 +211,7 @@ describe("the In Progress level", () => {
   });
 
   describe("the qa sun", () => {
-    const LENSES = ["ux", "ui", "code", "simplify", "contract"];
+    const LENSES = ["ux", "ui", "code", "simplify", "contract", "skill"];
     const qa = (id: string, round: number) => ({
       id,
       phase: "qa",

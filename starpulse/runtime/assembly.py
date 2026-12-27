@@ -18,7 +18,6 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.writes import ENGINE_WRITERS, TASK_ACTOR
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import latest
 from starpulse.event_log.event_log import EventLog, Followed, Sent, rebuild_in_append, write_in_append
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.readmodel.read_model import ReadModel
@@ -292,7 +291,7 @@ def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> H
 
 def write_history_with_events(configured: Path | None) -> None:
     """Have this process write each machine event's history rows and place it on its task's machine row in the
-    transaction that appends it (the store's writer does both for a process that routes to it), and keep the latest rows of the harness machine in the `latest` bucket the config names.
+    transaction that appends it (the store's writer does both for a process that routes to it).
 
     `configured` is the `--config` it was started with. The config and the store are read at its first such append, or at `warm_in_append`, which the API calls once its store is open."""
 
@@ -314,28 +313,20 @@ def write_history_with_events(configured: Path | None) -> None:
             except DBAPIError:
                 raise
             except Exception:
-                logger.warning("the latest bucket did not place %s; its history rows are kept", event_id, exc_info=True)
+                logger.warning("no machine row placed %s; its history rows are kept", event_id, exc_info=True)
 
         def sent(fields: Mapping[str, Any]) -> Sent:
             edge, count = history.state_only(fields)
 
             def after(new: bool) -> None:
                 if new:
-                    count()  # first: the history row is committed whether or not the bucket places it
-                    placer.place_latest(history.engine, fields)
+                    count()
 
             return Sent(board.keys, edge, after)
 
         return Followed(write, sent)
 
     write_in_append(machine_events.STREAM, build)
-    latest.use(lambda: _latest_bucket(configured))
-
-
-def _latest_bucket(configured: Path | None) -> Any:
-    from starpulse.runtime import buckets
-
-    return buckets.latest(load(discover(configured)))
 
 
 def intake_metrics(config: Any) -> Callable[[], str]:
