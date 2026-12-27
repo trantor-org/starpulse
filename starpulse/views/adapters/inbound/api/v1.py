@@ -338,7 +338,10 @@ def task_spend_list(request: Request) -> TaskSpendListV1:
         raise Unimplemented(error="this server collects no harness telemetry").refused()
     after = page_place(asked.pageToken, asked.filter, _TASK_SPEND_TOKEN)[:2] if asked.pageToken else None
     paged = partial(_paged, order=_completion_order, after=after, size=asked.pageSize, text=asked.filter)
-    rows, total, token = task_spend_rows(api.history.finished_spend, folds, groups, paged, api.clock())
+    history = api.history
+    rows, total, token = task_spend_rows(
+        history.finished_spend, history.settled_figures, folds, groups, paged, api.clock()
+    )
     return TaskSpendListV1.model_validate({"items": rows, "nextPageToken": token, "totalSize": total})
 
 

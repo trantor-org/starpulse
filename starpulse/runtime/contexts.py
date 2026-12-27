@@ -243,7 +243,6 @@ def default_starters(
         state = buckets.state(config)
         folds = SignalFolds(
             log,
-            state,
             feed.titled,
             phase_machine=feed.phase_machine,
             counted_once_since=config.analytics.counted_once_since,

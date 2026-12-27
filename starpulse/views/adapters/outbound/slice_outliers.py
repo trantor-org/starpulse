@@ -1,7 +1,7 @@
 """The figures of each settled task with a norm, and the size goals on `/metrics`.
 
-A task's figures are kept as one entry of the `state` bucket's `OUTLIERS` map when it settles, and forgotten once a later
-settle is `WINDOW_S` past it. `GET /api/v1/taskSpend` reads the map; no metric names a task.
+A task's figures are kept as its `settled_spend` row when it settles, and dropped once a later settle is `WINDOW_S` past
+it. `GET /api/v1/taskSpend` reads the rows; no metric names a task.
 `starpulse_size_goal_wte{size}` is each `[analytics] size_goal_wte`.
 """
 
@@ -9,27 +9,28 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from prometheus_client import CollectorRegistry, Gauge, generate_latest
+from sqlalchemy import Engine, select
 
 from starpulse.event_log import kept
 from starpulse.event_log.bucket import Bucket
+from starpulse.event_log.tables import settled_spend, stored
+from starpulse.event_log.writer import client
+from starpulse.event_log.writer.writes import KeepSettledSpend
 from starpulse.history.model.spend import Weight
 
-__all__ = ["OUTLIERS", "WINDOW_S", "forget_before", "goal_exposition", "keep", "record"]
+__all__ = ["WINDOW_S", "goal_exposition", "keep", "record", "take_in_map"]
 
-#: The map each settled task with a norm is kept in, by task: its `SliceMetrics._weighed` record.
-OUTLIERS = "slice_metrics.settled"
-#: How long a settled task stays in the map, in seconds.
+#: The `state` bucket map the release before kept each settled task in, by task: a `record`.
+_MAP = "slice_metrics.settled"
+#: How long a settled task keeps its row, in seconds.
 WINDOW_S = 30 * 86_400.0
+_FIGURES = ("profile", "ratio", "wte", "steps", "steps_ratio", "wps_ratio")
 
 
-def record(at: float, title: str, cell: tuple[str, str, str], weight: Weight) -> dict[str, Any]:
-    """The entry of a task that settled `at` with `weight`, `cell` its (profile, kind, size)."""
-    profile, kind, size = cell
+def record(at: float, profile: str, weight: Weight) -> dict[str, Any]:
+    """The figures of a task that settled `at` with `weight`, most of its spend on `profile`."""
     return {
         "at": at,
-        "title": title,
-        "kind": kind,
-        "size": size,
         "profile": profile,
         "ratio": weight.norm_ratio,
         "wte": weight.wte,
@@ -39,16 +40,25 @@ def record(at: float, title: str, cell: tuple[str, str, str], weight: Weight) ->
     }
 
 
-def keep(state: Bucket, task: str, record: Mapping[str, Any]) -> None:
-    """Keep `record` (its `at` the settle's time) as `task`'s entry."""
-    kept.keep_entry(state, OUTLIERS, task, dict(record))
+def keep(engine: Engine, records: Mapping[str, Mapping[str, Any]], forget_before: float | None = None) -> None:
+    """Keep each of `records` (its `at` the settle's time) as its task's row, and drop the rows settled before
+    `forget_before`."""
+    rows = [
+        {"task": task, "settled_on": stored(held["at"])} | {name: held[name] for name in _FIGURES}
+        for task, held in records.items()
+    ]
+    before = None if forget_before is None else stored(forget_before)
+    client.write(engine, KeepSettledSpend(rows=rows, forget_before=before))
 
 
-def forget_before(state: Bucket, at: float) -> None:
-    """Drop each entry that settled before `at`."""
-    for task, record in kept.load_map(state, OUTLIERS).items():
-        if record["at"] < at:
-            kept.keep_entry(state, OUTLIERS, task, None)
+def take_in_map(engine: Engine, state: Bucket) -> None:
+    """While the table is empty, take in the rows the release before kept in `state`, so a first start lists each task
+    with the figures it settled with."""
+    with engine.connect() as db:
+        if db.execute(select(settled_spend.c.id).limit(1)).first():
+            return
+    if held := kept.load_map(state, _MAP):
+        keep(engine, held)
 
 
 def goal_exposition(goals: Iterable[tuple[int, float]]) -> str:

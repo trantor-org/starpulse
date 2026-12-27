@@ -19,6 +19,7 @@ use crate::notes::{CommentTask, RememberTask};
 use crate::policies::{PutPolicy, RetirePolicy};
 use crate::refusal::Invalid;
 use crate::roles::PutRoles;
+use crate::settled::KeepSettledSpend;
 use crate::task_lists::{PutTaskKinds, PutTaskTypes};
 use crate::task_write::TaskWrite;
 use crate::upkeep::{DeclareMachines, Prune, PutGeometry, SettleOutbox};
@@ -62,6 +63,7 @@ pub(crate) enum Write {
     MarkSession(starpulse_sessions::Mark),
     AddSpend(starpulse_sessions::Spend),
     KeepSpendNorm(KeepSpendNorm),
+    KeepSettledSpend(KeepSettledSpend),
     PutTaskLink(links::Put),
     RemoveTaskLink(links::Remove),
     CreateMilestone(Box<CreateMilestone>),
@@ -170,6 +172,7 @@ impl Write {
             "mark_session" => typed(record).map(Self::MarkSession),
             "add_spend" => typed(record).map(Self::AddSpend),
             "keep_spend_norm" => typed(record).map(Self::KeepSpendNorm),
+            "keep_settled_spend" => typed(record).map(Self::KeepSettledSpend),
             "put_task_link" => typed(record).map(Self::PutTaskLink),
             "remove_task_link" => typed(record).map(Self::RemoveTaskLink),
             "create_milestone" => typed(record).map(Self::CreateMilestone),
@@ -323,6 +326,7 @@ impl Write {
             Self::AddSpend(record) => {
                 return starpulse_sessions::spend(transaction, record).map(Value::Bool);
             }
+            Self::KeepSettledSpend(record) => record.apply(transaction),
             Self::PutTaskLink(record) => return links::put(transaction, record),
             Self::RemoveTaskLink(record) => return links::remove(transaction, record),
             Self::CreateMilestone(record) => {

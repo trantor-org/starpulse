@@ -646,6 +646,23 @@ run_errors = Table(
     UniqueConstraint("instance", "kind"),
 )
 
+#: The figures each task with a norm finished with, one row per task, kept for 30 days: the task spend list reads them.
+#: `profile` is the model and effort that did most of its spend, "" for none.
+settled_spend = Table(
+    "settled_spend",
+    metadata,
+    uuid_id(),
+    Column("task_id", String, task_key(), nullable=False),
+    Column("settled_on", UtcDateTime, nullable=False),
+    Column("profile", String, nullable=False),
+    Column("ratio", Float, nullable=False),
+    Column("wte", Float, nullable=False),
+    Column("steps", Integer, nullable=False),
+    Column("steps_ratio", Float),
+    Column("wps_ratio", Float),
+    UniqueConstraint("task_id"),
+)
+
 #: A task's workspace, one row for the folder its sessions work in: kept when one session replaces another, and stamped
 #: `removed_on` rather than deleted when it is removed, until a new one replaces it.
 workspaces = Table(

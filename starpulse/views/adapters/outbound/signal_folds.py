@@ -8,7 +8,6 @@ gained to the skill series (`skill_cost`), which this process serves on its `/me
 The ledger holds what it counted, so an export folds into the series once whatever the order it is delivered in.
 """
 
-import json
 import logging
 import threading
 import time
@@ -17,7 +16,7 @@ from dataclasses import replace
 from typing import Any
 
 from starpulse.event_log import kept, session_tasks
-from starpulse.event_log.bucket import Bucket, Changes
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.tables import machine_events
@@ -29,7 +28,7 @@ from starpulse.history.adapters.outbound.session_ledger import SPENT, Counting
 from starpulse.history.model import cells, spend
 from starpulse.history.model.spend import Weight
 from starpulse.history.model.steps import session_increase
-from starpulse.views.adapters.outbound import skill_cost, slice_outliers, spend_norms
+from starpulse.views.adapters.outbound import skill_cost, spend_norms
 from starpulse.views.ports.signal_folds import Spend
 
 __all__ = ["SignalFolds", "SpendNorm", "counting"]
@@ -156,7 +155,6 @@ class SignalFolds:
     def __init__(
         self,
         events: EventLog,
-        state: Bucket,
         titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]] | None = None,
         phase_machine: str | None = None,
         counted_once_since: float | None = None,
@@ -167,32 +165,6 @@ class SignalFolds:
         )
         self._titled = titled  # the board's tasks, by id
         self._engine = events.engine
-        self._state = state
-        self._settled: Mapping[str, Mapping[str, Any]] = {}  # the `slice_outliers.OUTLIERS` map, by task
-
-    def follow(self, stop: StopEvent) -> None:
-        """Hold the figures of each settled task (`slice_outliers`), as they are now and at each change, until `stop`: a
-        read does not fetch them, so a reader that does not follow has none."""
-        keys = f"{slice_outliers.OUTLIERS}.>"
-        try:  # held before the first request, which the watch's replay may not be
-            self._take_settled(self._state.entries(keys))
-        except Exception:
-            logger.warning("StarPulse: %s was not read", slice_outliers.OUTLIERS, exc_info=True)
-        self._state.watch(self._take_settled, stop, keys)
-
-    def settled(self) -> Mapping[str, Mapping[str, Any]]:
-        """Each settled task's figures as it settled (`slice_outliers.record`), by task."""
-        return self._settled
-
-    def _take_settled(self, changes: Changes) -> None:
-        settled = dict(self._settled)
-        for key, value in changes.items():
-            task = kept.entry_of(slice_outliers.OUTLIERS, key)
-            if value is None:
-                settled.pop(task, None)
-            else:
-                settled[task] = json.loads(value)
-        self._settled = settled  # swapped whole, so a read on another thread sees one map
 
     def task_spend(self, task: str, since: float, before: float | None = None) -> Spend:
         """`tasks_spend` of `task` alone."""

@@ -1,11 +1,10 @@
-"""The rows of `GET /api/v1/taskSpend`: one per completed task with its spend against the norm. A task the settled map
-holds shows the figures it settled with; any other is weighed as the task's own spend read weighs it."""
+"""The rows of `GET /api/v1/taskSpend`: one per completed task with its spend against the norm. A task with a
+`settled_spend` row shows the figures it settled with; any other is weighed as the task's own spend read weighs it."""
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from starpulse.contracts.requests.filters import Term, holds
+from starpulse.contracts.requests.filters import Term
 from starpulse.history.model.spend import PEER_HOURS, Weight
 
 if TYPE_CHECKING:  # annotation only
@@ -15,7 +14,8 @@ __all__ = ["task_spend_rows"]
 
 
 def task_spend_rows(
-    finished: Callable[[Sequence[Sequence[Term]], Collection[str] | None], list[dict[str, Any]]],
+    finished: Callable[[Sequence[Sequence[Term]]], list[dict[str, Any]]],
+    settled: Callable[[Collection[str]], Mapping[str, Mapping[str, Any]]],
     folds: SignalFoldReader,
     groups: Sequence[Sequence[Term]],
     paged: Callable[[list[dict[str, Any]]], tuple[list[dict[str, Any]], str]],
@@ -23,34 +23,19 @@ def task_spend_rows(
 ) -> tuple[list[dict[str, Any]], int, str]:
     """The rows `paged` takes of those that meet `groups` (every group, by any one of its terms), oldest completion first;
     how many meet them in all; and `paged`'s token. A `normRatio` term is met by a task's settled ratio alone, so no task
-    is weighed to filter: only an answered row the settled map lacks is."""
-    stored = [group for group in groups if all(term.field == "completedOn" for term in group)]
-    ratio_groups = [group for group in groups if all(term.field == "normRatio" for term in group)]
-    mixed_groups = [group for group in groups if group not in stored and group not in ratio_groups]
-    settled = folds.settled()
-    keys = [key for key, record in settled.items() if _meets(ratio_groups, record)] if ratio_groups else None
-    found = finished(stored, keys)
-    if mixed_groups:
-        found = [row for row in found if _meets(mixed_groups, settled.get(row["key"]), row["completedOn"])]
+    is weighed to filter: only an answered row with no settled figures is."""
+    found = finished(groups)
     rows, token = paged(found)
-    return _figured(folds, rows, settled, now), len(found), token
-
-
-def _meets(
-    groups: Sequence[Sequence[Term]], record: Mapping[str, Any] | None, completed_on: datetime | None = None
-) -> bool:
-    """Whether a task with the settled `record`, completed `completed_on`, meets every group by any one of its terms."""
-    ratio = record and record["ratio"]
-    return all(any(holds(term, completed_on if term.field == "completedOn" else ratio) for term in g) for g in groups)
+    return _figured(folds, rows, settled([row["taskId"] for row in rows]), now), len(found), token
 
 
 def _figured(
     folds: SignalFoldReader, tasks: list[dict[str, Any]], settled: Mapping[str, Mapping[str, Any]], now: float
 ) -> list[dict[str, Any]]:
-    unsettled = [task["key"] for task in tasks if task["key"] not in settled]
+    unsettled = [task["key"] for task in tasks if task["taskId"] not in settled]
     weights = folds.weigh_many(unsettled, now - PEER_HOURS * 3600) if unsettled else {}
     return [
-        _settled_row(task, record) if (record := settled.get(task["key"])) else _row(task, weights[task["key"]])
+        _settled_row(task, record) if (record := settled.get(task["taskId"])) else _row(task, weights[task["key"]])
         for task in tasks
     ]
 
