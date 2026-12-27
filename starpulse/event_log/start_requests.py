@@ -209,7 +209,8 @@ def _rows(state: Bucket) -> dict[str, dict[str, Any]]:
 
 
 def failed(state: Bucket) -> dict[str, str]:
-    """Each task whose start the scheduler could not make, with the reason; the task actor parks it and takes it back."""
+    """Each task whose start could not be made, with the reason; the task actor keeps it as a failed run and takes it back
+    once the task is out of the lanes that wait on it."""
     return {task: row["reason"] for task, row in _rows(state).items() if isinstance(row.get("reason"), str)}
 
 
@@ -219,13 +220,24 @@ def board_faults(state: Bucket) -> frozenset[str]:
 
 
 def fail(state: Bucket, task: str, reason: str, board_fault: bool = False) -> None:
-    """Hand the task actor a start that failed, so it parks the task with `reason`: in Waiting on the next deploy for a
-    `board_fault`, else in Needs attention."""
+    """Hand the task actor a start that failed with `reason`: for a `board_fault` it parks the task in Waiting on the next
+    deploy, else it keeps the failure as a run a policy's rule reacts to."""
     kept.keep_entry(state, FAILED, task, {"reason": reason, "board_fault": board_fault})
 
 
+def unkept(state: Bucket) -> frozenset[str]:
+    """The tasks of `failed` whose failure is not yet kept as a run."""
+    return frozenset(task for task, row in _rows(state).items() if not row.get("kept"))
+
+
+def mark_kept(state: Bucket, task: str) -> None:
+    """Note that the failed start of `task` is kept as a run, until a new failure replaces it."""
+    if row := _rows(state).get(task):
+        kept.keep_entry(state, FAILED, task, row | {"kept": True})
+
+
 def forgive(state: Bucket, task: str) -> None:
-    """Take a failed start back: the task actor parked the task, or it no longer needs one."""
+    """Take a failed start back: the task moved for it, or it no longer needs one."""
     kept.keep_entry(state, FAILED, task, None)
 
 

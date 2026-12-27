@@ -14,7 +14,7 @@ from starpulse.event_log.tables import action_runs
 
 __all__ = ["ACTOR_FAULT", "ActionRuns"]
 
-#: The kind of the failed run that keeps a task actor fault which moved no task.
+#: The kind of the failed run that keeps a task actor fault.
 ACTOR_FAULT = "actor_fault"
 
 #: The column each field of a filter compares.

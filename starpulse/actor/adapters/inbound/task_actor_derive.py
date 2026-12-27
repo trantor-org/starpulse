@@ -79,10 +79,6 @@ class _Choice(Enum):
     ROOM = "room"  # a release waits for room for its session
 
 
-def _choice(moved: bool) -> _Choice:
-    return _Choice.MOVED if moved else _Choice.HELD
-
-
 class _Row(NamedTuple):
     """A request or a lane move that holds: its fact, the edge it fires and what the fact holds."""
 
@@ -224,7 +220,8 @@ class DeriveMixin:
                     if not moved:
                         self._owner_ready(agent)
             except Exception as error:
-                moved = self._fault(agent, "derive", error)
+                self._fault(agent, "derive", error)
+                moved = False
             finally:
                 self._timed_derive(agent["state"], this.hooked, self._clock() - started)
             self._feed.repin()
@@ -253,8 +250,7 @@ class DeriveMixin:
             self._note_hold(agent, reasons, FLAGGED)
         waits = self._waits.get(agent["state"], {})
         # an ended session's lease is recorded first: the lane it ended in decides whether the task keeps its holder
-        if self._care_for_session(agent, [fact for fact in waits if fact == "session_ended"]):
-            return True
+        self._care_for_session(agent, [fact for fact in waits if fact == "session_ended"])
         requests = _FREEZES if frozen else _REQUEST_ROWS  # a frozen task keeps its lane
         choice = self._carry_requests(agent, [fact for fact in requests if fact in waits], waits, observed, digest)
         if choice is None:
@@ -264,10 +260,10 @@ class DeriveMixin:
         # `session_open` cleans up one visit to a lane, which a move ends, and withdraws the start that a release waiting
         # for room is waiting on
         done = {"session_ended"} | ({"session_open"} if choice in (_Choice.MOVED, _Choice.ROOM) else set())
-        faulted = self._care_for_session(agent, [fact for fact in waits if fact in SESSION_FACTS - done])
+        self._care_for_session(agent, [fact for fact in waits if fact in SESSION_FACTS - done])
         if choice is None and agent["state"] == self._feed.roles.working:
             self._log_unready(agent)
-        return choice is _Choice.MOVED or faulted
+        return choice is _Choice.MOVED
 
     def _carry_requests(
         self: TaskActor,
@@ -295,14 +291,16 @@ class DeriveMixin:
         try:
             held, ask_fields = self._held(fact, agent)
         except Exception as error:
-            return _choice(self._fault(agent, f"fact {fact}", error))
+            self._fault(agent, f"fact {fact}", error)
+            return _Choice.HELD
         if held is None:
             return None
         if fact == "move_requested":
             event = f"{event}:{derivation.requested_lane(self._port, agent)}"  # the edge's own id, in the lookup and the History
             target = self._moves.get((agent["state"], event))
         if target is None or (self._is_closed(target) and event != "ARCHIVE"):
-            return _choice(self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target)))
+            self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
+            return _Choice.HELD
         if self._bars(name, agent["state"], target, event):
             return None
         choice = self._move(agent, _Row(fact, event, target, *held, ask_fields, False), observed, digest)
@@ -344,7 +342,7 @@ class DeriveMixin:
             and not agent.get("frozen")
             and (released := self._drop_ended_waits(agent, digest)) is not None
         ):
-            return _choice(released)
+            return _Choice.MOVED if released else _Choice.HELD
         placed = self._memory.of(name).get("placed")
         now = self._placing(agent) if placed else ()
         if placed == [agent["state"]]:
@@ -386,7 +384,8 @@ class DeriveMixin:
                 review_passes=lambda fact, held: self._review_passes(agent, fact, held[0][1], unmet),
             )
         except Exception as error:
-            return _choice(self._fault(agent, f"fact {reading[0]}", error))
+            self._fault(agent, f"fact {reading[0]}", error)
+            return _Choice.HELD
         if pick is not None:
             return self._take(agent, pick, waits[pick.fact], observed, digest)
         if unmet and agent["state"] in (roles.working, roles.ready):  # a merged Ready task has no other way to close
@@ -416,7 +415,8 @@ class DeriveMixin:
         target = self._feed.roles.review
         if self._tell_refusal(agent["id"], verdict.output):
             return None
-        return _choice(self._fault_refused(agent, target, verdict))
+        self._fault_refused(agent, target, verdict)
+        return _Choice.HELD
 
     def _lifts_ask(self: TaskActor, agent: dict[str, Any], fact: str) -> bool:
         """Whether the move of `fact` lifts an ask of the actor's own, or one its subject made moot."""
@@ -432,7 +432,8 @@ class DeriveMixin:
         """Write the move the order picked, holding a release out of Waiting until there is room for its session."""
         name, roles, fact, target = agent["id"], self._feed.roles, pick.fact, pick.target
         if target is None or self._is_closed(target):
-            return _choice(self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target)))
+            self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
+            return _Choice.HELD
         (evidence, comment), ask_fields = pick.held
         released = target == roles.working and agent["state"] == roles.waiting
         reserved = released and fact not in _OWN_ENTRIES  # only this pass's own reservation is its to give back
@@ -580,25 +581,22 @@ class DeriveMixin:
             if heard := self._session_of(name):
                 self._memory.keep(name, lost_answered=heard.seq)
         if fact in _START_FACTS:  # the start's failure is answered: the scheduler's record of it is taken back
-            failure = self._start_failures.pop(name, None)
-            if fact == "start_failed" and failure is not None and failure.unstarted:
-                self._keep_start_ask(name, row.comment)
+            self._start_failures.pop(name, None)
             if self._state is not None:
                 start_requests.forgive(self._state, name)
         if fact == "operator_pushback" and not self._wake_holder(name, "FEEDBACK", row.evidence):
             logger.warning("task actor: the log refused the feedback wake of %s: its holder was not told", name)
 
-    def _care_for_session(self: TaskActor, agent: dict[str, Any], facts: list[str]) -> bool:
-        """Carry out each of the session rows `facts` that holds, in order. Say whether a fact that failed moved the
-        task."""
+    def _care_for_session(self: TaskActor, agent: dict[str, Any], facts: list[str]) -> None:
+        """Carry out each of the session rows `facts` that holds, in order, stopping at one that fails."""
         for fact in facts:
             try:
                 held = FACTS[fact](self._port, agent)
             except Exception as error:
-                return self._fault(agent, f"fact {fact}", error)
+                self._fault(agent, f"fact {fact}", error)
+                return
             if held is not None:
                 self._session_row(fact, agent, held[0])
-        return False
 
     def _drop_ended_waits(self: TaskActor, agent: dict[str, Any], digest: str) -> bool | None:
         """Release a Waiting task from a wait that can never end, with no ask: the dependency is dropped. None while every

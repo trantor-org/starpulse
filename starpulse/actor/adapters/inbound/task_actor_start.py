@@ -13,6 +13,7 @@ from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model.writes import Raced, locked
+from starpulse.contracts.tasks import operator_ask
 from starpulse.event_log import lane_events, start_requests, usage_limits
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.stream import Unavailable
@@ -20,6 +21,8 @@ from starpulse.event_log.stream import Unavailable
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
     from starpulse.event_log.event_log import Entry
+    from starpulse.pulls.model.hooks import Said
+lazy from starpulse.contracts.tasks.operator_ask import unasked
 lazy from starpulse.sessions.capacity import HEADROOM
 
 _POLICY = "policy"  # a policy's `launch` asked for a session: the actor starts it
@@ -293,13 +296,32 @@ class StartMixin:
             if agent is not None and agent["state"] in (roles.working, roles.review):
                 self._release_holder(name, agent["state"], None)
 
-    def policy_move(self: TaskActor, name: str, source: str, target: str, event: str, wake: bool) -> bool:
+    def policy_move(
+        self: TaskActor, name: str, source: str, target: str, event: str, wake: bool, said: Said | None = None
+    ) -> bool:
         """A policy's board `event` moving `name` from `source` to `target`, made by the one write as any move of the
         actor's is; of these, only a send-back out of Review tells the holder, and with `wake` False no session is told
-        of the move. Say whether the task moved."""
+        of the move. The write carries what `said` gives: a task that keeps its lane gets only the comment, and one
+        moved to the attention state gets its stuck mark. Say whether the task moved, or its comment was written."""
+        comment, ask, failed = said or ("", None, "")
+        if ask and not comment and target == self._feed.roles.attention:
+            comment = operator_ask.render(ask)  # as any park with an ask comments it
 
         with self._lock, nullcontext() if wake else lane_events.quieted():
-            reviewed = self._feed.roles.has("review", source)
+            if comment and target == source:
+                written = self._apply(name, {}, comment, again=lambda: None)
+                if written.transient:  # as a move's: the moment stays unacked, and its retry writes again
+                    raise Raced(written.output)
+                return written.ok
+            stuck: dict[str, Any] = {}
+            # a start that never came is moot once the holder works; no other failure's mark lifts without an answer
+            unstarted = failed in derivation.START_FAULTS and failed != derivation.RESTART_FAULT
+            if comment and target == self._feed.roles.attention:
+                lifted_by = ["work"] if unstarted else []
+                stuck = {"stuck": {"ask": ask or unasked(comment), "lifted_by": lifted_by}}
+            # a failure's park sends nothing back to the holder
+            parked = bool(failed) and target == self._feed.roles.attention
+            reviewed = self._feed.roles.has("review", source) and not parked
             if reviewed:  # read as the entry is recorded: the send-back's work floor
                 self._memory.keep(name, sent_back=True)
             moved = False
@@ -307,9 +329,10 @@ class StartMixin:
                 moved = self._write(
                     name,
                     target,
-                    "",
+                    comment,
                     self._clock(),
                     source,
+                    ask_fields=stuck,
                     effects=[
                         e
                         for e in effects_of(self._feed.roles, source, "", target)
@@ -322,6 +345,8 @@ class StartMixin:
             finally:  # a refused or raised move sends nothing back
                 if reviewed and not moved:
                     self._memory.keep(name, sent_back=None)
+            if moved and failed in derivation.START_FAULTS:
+                self._started_failed(name, comment, unstarted)
             return moved
 
     def policy_start(self: TaskActor, name: str, prompt: str, holder: str = "") -> None:

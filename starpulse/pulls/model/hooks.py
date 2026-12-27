@@ -1,12 +1,23 @@
 """The hook points a task's Events raise and the bindings a hook point matches."""
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
+from starpulse.contracts.tasks.operator_ask import OperatorAsk
 from starpulse.contracts.tasks.task_events import TaskFields
 from starpulse.machine_engine.model.state_roles import StateRoles
 
-__all__ = ["BOARD", "TEARDOWN", "Edges", "changes_raised", "edges_of", "matches", "task_hooks", "transition"]
+__all__ = [
+    "BOARD",
+    "TEARDOWN",
+    "Edges",
+    "Said",
+    "changes_raised",
+    "edges_of",
+    "matches",
+    "task_hooks",
+    "transition",
+]
 
 BOARD = "board"
 #: The Task changes raised with no field of that name: `task_hooks` raises each from its Event, `TEARDOWN` aside.
@@ -17,6 +28,15 @@ TEARDOWN = {"point": "task_change", "field": "teardown", "value": True}
 Edges = Mapping[tuple[str, str], Sequence[str]]
 #: A criterion Event's kind as the task field it changes.
 _CRITERIA = {"ac": "acceptanceCriteria", "dod": "definitionOfDone"}
+
+
+class Said(NamedTuple):
+    """What a policy's board move writes with it: the comment, the ask of a move into the attention state, and the kind
+    of the failed action the moment reports."""
+
+    comment: str = ""
+    ask: OperatorAsk | None = None
+    failed: str = ""
 
 
 def edges_of(machine: Mapping[str, Any]) -> Edges:

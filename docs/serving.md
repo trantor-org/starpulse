@@ -1599,14 +1599,14 @@ task waits is no lost session.
 A move from Waiting to Ready, Review or the working lane otherwise makes the task actor wake the task itself: a Review or working-lane task gets
 its session from the session-start service, which reuses the live one or starts one on the task's profile. For the working lane, a start's return does not prove a session
 started: when `[session] attach_s` (300 s, the start bound) passes with no `SESSION_STARTED` and no session at work, the actor resumes the task again, whatever work is left (a start that fails because the board did
-not answer, timed out, is still starting or did not record the claim is answered the same way; any other failure parks the task instead). A session ending its turn asks `POST /v1/hooks/turn-end`: when its task In Progress has no park, operator ask, delivery or
+not answer, timed out, is still starting or did not record the claim is answered the same way; any other failure is a failed start, below). A session ending its turn asks `POST /v1/hooks/turn-end`: when its task In Progress has no park, operator ask, delivery or
 background work of that session, the stop is refused once at the task's progress (a phase or submachine event, a new pull request head, or a criterion resolved), and a second such stop moves the task to Needs attention with its session kept. A stop whose settle will close the task (every criterion checked, a final summary, no delivery ever started, no operator ask) is not refused. The actor sends no reminder at a turn's end; its silence check still nudges a holder it has not heard from for `[session] silence_s` (600 seconds), for a turn that died without stopping. A wait on a pull request's checks holds off that nudge, and counts as something awaited at a turn's end, only for the hour its result events have to arrive, counted from when the server first saw the pending head. A session that sends nothing for 20 minutes (or `silence_s`, when longer) after its nudge, or after the wake that carries the operator's answer, with no wait holding, has its task moved to Needs attention with its session kept (a session stopped on a usage limit waits in place); the reason says how long it has been idle and what it was last waiting on. The phase limit (`phase_s`) is the last resort for what neither rule catches.
 A settle (the harness machine's `SESSION_SETTLED`, from the session's Stop hook, which carries the turn's `background_tasks`) is judged by the actor: a settle that lists a running background task,
 whose holder's transcript shows a command moved to the background and not yet exited (a settle's list may be lost, or
 never sent), or that leaves a delivery or lens running is a wait, and the next settle decides. An idle holder is woken in place only when the event it awaited has ended, or an answer or a move brought its task back: the wake carries the time and its next step (the recorded Review refusal, else its open phase
 and state, then each open criterion; the time keeps a step that is due again from reading as words the session already received). Only a dispatched session that never
-starts gets one `resume` restart, once Sessions has room for it, before its task moves to Needs attention. A wake that finds no live session resumes the holder instead; a resume the
-session-start service refuses moves the task to Needs attention at once. A Needs attention task with no live session, whether its holder ended, it entered the lane with none or the actor found it so at start, is resumed with `quiet=1`: the
+starts gets one `resume` restart, once Sessions has room for it, before it is a failed start. A wake that finds no live session resumes the holder instead; a resume the
+session-start service refuses is a failed start at once. A Needs attention task with no live session, whether its holder ended, it entered the lane with none or the actor found it so at start, is resumed with `quiet=1`: the
 session-start service reopens its conversation and gives the session nothing to read, and the lane and question stay. The one thing a parked session is then sent is a question the board itself raised: the actor posts it to the running session's inbox once per stay in the lane, for the agent to write in its chat. It is resumed this way once until a turn settles in it; a holder that ends before that stays ended, the task says so in a comment, and a host boot gives the resume back. The built-in starter refuses `quiet`. A holder that settled while the task actor was down is treated as settling when the actor has indexed its tasks,
 unless a later harness event for the task shows it started again.
 On a board that declares a `phase_machine`, two parks bound a phase whatever its holder does. A task still In Progress, unfrozen and with no park of its holder's own in flight, whose phase machine
@@ -1618,13 +1618,19 @@ no move is attempted and the task keeps its lane: the live holder of an In Progr
 missing item and pull request head (a comment on the task, its saved reason and the `in-progress` machine event
 `REVIEW_REFUSED`, with the reason and, with an own pull request, its `head` in its data, so `task.<id>.review_refused` on
 the NATS bridge), and with no live session the task moves to Needs attention with the reason. A move the board refuses
-anyway is a fault: the task goes to Needs attention with the refusal and no other lane is tried (the move's other effects
+anyway is a fault (below) and no other lane is tried (the move's other effects
 run only after a move lands). A move from Review back to the working lane runs the board's `returned` command the same way, so a board can wake the session that delivered a pull request that turned draft or conflicting. A move to an archived lane runs the board's `archived` command once the same way, so a board can close the pull requests the archived task leaves open. A move to Done runs the board's `closed` command once the same way, so a board can file what follows the close, such as a
 check that waits on time after the merge. A command that exits nonzero is logged; the move stands.
 
-A task the board itself strands, rather than one waiting on an operator's choice, goes to Needs attention with the failure as its reason, and the actor files no task and carries on with the others. The stranding cases are a start the scheduler could not make, a session that no
-session can resume, a session that keeps ending after its one resume, a holder's nudge that fails, and a task that left
-Waiting with no session started. The ask of a park for no progress, a refused stop repeated, a holder silent after its one nudge or a session that keeps ending after its one resume, gives way to a wait: an unfinished dependency or an incident join moves the task to Waiting and drops the ask, and a task whose criteria now close it with no pull request moves to Done and drops it too, while an ask a session or the operator raised keeps waiting for its answer. A session's end is no second loss when it is the stop of a restart: each restart route keeps a checkpoint for the task before it stops the holder, and withdraws it when the stop fails. The `Restart checkpoint` comment is the resumed session's handover and no program reads it, so a later comment changes nothing. From the kept checkpoint until the resumed session starts, the actor starts no session of its own for the task, a policy's `launch` included, and a start that fails parks nothing; a checkpoint whose stop is never heard holds a resume only for the 300-second start bound. Neither does a start that fails while the task's holder runs and is at work. The ask of a task parked for a session that could not start is cleared, and the task returns to the working lane, as soon as its holder reports work (a prompt or a tool use; a dispatch alone is none). A dispatch whose session reports no start within the 300-second start bound is restarted once, then reported as never started; a session that sent an OTel record since the dispatch is at work, as one that claims its task mid-turn reports no start, and gets neither. A resume or restart the board or the session-start service did not answer (`did not
+A start a task needed and could not have is kept as a failed action run of no policy, whose `reason` says why, and the
+actor parks no task for it: a policy's rule on the run's `failed_action` moves the task and words the reason and the
+question (see [Policies](endpoints/policies.md)), and with no rule the run is all there is. The kinds are `start_fault`
+(a start the scheduler could not make), `release_fault` (a task that left Waiting with no session started),
+`resume_fault` (a session no session can resume), `dispatch_fault` (a dispatch that never started) and `restart_fault`
+(a restart that did not resume).
+
+A task the board itself strands for a session that keeps ending after its one resume, or a holder's nudge that fails,
+goes to Needs attention with the failure as its reason. The actor files no task and carries on with the others. The ask of a park for no progress, a refused stop repeated, a holder silent after its one nudge or a session that keeps ending after its one resume, gives way to a wait: an unfinished dependency or an incident join moves the task to Waiting and drops the ask, and a task whose criteria now close it with no pull request moves to Done and drops it too, while an ask a session or the operator raised keeps waiting for its answer. A session's end is no second loss when it is the stop of a restart: each restart route keeps a checkpoint for the task before it stops the holder, and withdraws it when the stop fails. The `Restart checkpoint` comment is the resumed session's handover and no program reads it, so a later comment changes nothing. From the kept checkpoint until the resumed session starts, the actor starts no session of its own for the task, a policy's `launch` included, and a start that fails is no failed run; a checkpoint whose stop is never heard holds a resume only for the 300-second start bound. Neither is one that fails while the task's holder runs and is at work. The ask of a task parked for a session that could not start, a failed restart's excepted, is cleared, and the task returns to the working lane, as soon as its holder reports work (a prompt or a tool use; a dispatch alone is none). A dispatch whose session reports no start within the 300-second start bound is restarted once, then a failed start; a session that sent an OTel record since the dispatch is at work, as one that claims its task mid-turn reports no start, and gets neither. A resume or restart the board or the session-start service did not answer (`did not
 answer`, `timed out`) strands nothing: it runs again once the 300-second start bound has passed, unless a session started
 meanwhile.
 
@@ -1635,15 +1641,16 @@ Definition of Done item of a task (`definition_of_done` in its record) is such a
 for an unchecked item is tried again. The actor also keeps the comment's text of a refusal, hold or flag
 on the task as its saved reason: `refused` in its memory, with `hold` set beside it for a hold or flag. The Task reads answer it as `blockedReason`, and
 the restart handover and the idle nudge read a refusal from it, not from the comments. A refusal clears when the move lands, the task changes lane or its
-record is repaired, a hold or flag on the first pass that finds none. A refused move goes to Needs attention through the same `ACTOR_FAULT` event as the faults below.
+record is repaired, a hold or flag on the first pass that finds none. A refused move is a fault, as those below.
 A step that raises (a fact read, a comment read), a move with no route or into a closed
 lane, and a write the board refuses (a locked database is not a fault)
-park the task in Needs attention through the `ACTOR_FAULT` event, legal from every open lane and written only by
-`starpulse/task-actor`. The reason opens `Task actor fault: <step>: <error>` and the log line at ERROR names the task, step and error;
-the line under it tells the operator to fix the cause and move the task back to In Progress.
-A task already in Needs attention keeps its lane and gets both lines ahead of its earlier text. The board draws an `actor error`
-chip on the card of a task whose reason opens so. A fault is written once and never retried on a clock or health event; a
-failed board write of it is logged and counted in `starpulse_task_actor_refusals_total`. A fault whose lane the machine draws no event into its attention state from (the event is `ACTOR_FAULT` when the machine names it, else the first one into the attention role's state), a refused fault write, and a refused park into Needs attention leave the task in its lane and keep a failed action run of kind `actor_fault`, naming no policy, with the failure as its `reason`. The task page lists those runs in the `task-actor` fold under Activity. The `/metrics` of the process running the task actor carries:
+are faults. Each is kept as a failed action run of kind `actor_fault`, naming no policy, with `<step>: <error>` as its
+`reason`, and the log line at ERROR names the task, step and error. The actor moves no task for one: a rule on
+`failed_action` `actor_fault` does, by posting the `ACTOR_FAULT` event with the reason it words. With no such rule, or
+where its move is refused or the lane has no such edge, the task keeps its lane. A rule that writes a reason opening
+`Task actor fault:` draws the `actor error` chip on the card, and a task already in Needs attention gets the reason as a
+comment. A fault is kept once per lane and error and never retried on a clock or health event; a failed board write of it
+is logged and counted in `starpulse_task_actor_refusals_total`. The task page lists those runs in the `task-actor` fold under Activity. The `/metrics` of the process running the task actor carries:
 
 - `starpulse_task_actor_refusals_total{reason}`: refused writes, one series per guard rule that refused, keyed by the
   rule's `key` (a slug of its reason), and `other` for a refusal no rule made (a hook, a store error).
@@ -1768,9 +1775,11 @@ the machines it holds a session in (`N machines holding <task>`); closing its ca
 
 `starpulse init [--dir DIR] [--harness claude-code|cursor] [--workspace none|harness|commands]` scaffolds a first
 install: `starpulse.toml` (`harness`, `terminal`, a `[workspace]` table, a native `[board]` with a `[board.actor]` table,
-a `[scheduler]` table) and the `agent` adapter's row, whose password it reads from `STARPULSE_TOKEN`,  and `board.yaml` (five States, every role
-declared; a created Task waits in Backlog, which `POST /api/v1/tasks/{id}:start` takes a session from, and the task actor
-pins it). It never writes a token.
+a `[scheduler]` table) and the `agent` adapter's row, whose password it reads from `STARPULSE_TOKEN`, and `board.yaml`
+(the lanes Backlog, In Progress, Needs attention, Review and Done; a created Task waits in Backlog, which
+`POST /api/v1/tasks/{id}:start` takes a session from, and the task actor pins it). The policy it applies moves a task to
+Needs attention when a session could not be started or the task actor faulted; `RESUME` takes it back to In Progress. It
+never writes a token.
 
 The harness defaults to the first on `PATH` of `claude` (`claude-code`) and `cursor-agent` (`cursor`), else
 `claude-code`; `terminal` to `tmux`, else `herdr` (its `hc`), else `plain`. Each missing program is named on stderr, and

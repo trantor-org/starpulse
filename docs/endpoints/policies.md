@@ -45,8 +45,14 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    condition reads `pull_request` runs when the condition holds over all of them, and merges only those
                    it also holds for when judged as the only one, pinned to the head judged. A `post_event` that moves a task out of Review tells its
                    holder, unless it says `wake_holder: false`, which tells no session of the move.
+                   A `post_event` may carry `reason`, the comment the move writes (the comment alone where the event
+                   keeps the task's lane), and `ask`, `{happened, blocker, options, question}` with two to five
+                   options, the question a move into Needs attention asks. In each text `{task}` is the task's key and
+                   `{reason}` the failed action's reason. A failure's move into Needs attention tells no session.
                    An action that fails on a task raises the `task_change` of `failed_action`, whose value is
-                   the action's kind, and is not taken again.
+                   the action's kind, and is not taken again. The task actor's own failed runs raise it too:
+                   `actor_fault`, `start_fault`, `release_fault`, `resume_fault`, `dispatch_fault` and
+                   `restart_fault`.
                    `add_criterion` adds an unchecked acceptance criterion, `{text, proof?, machine?, event?}`:
                    `text` is one line, and `proof` is `word` (the default), `sign-off`, or `event` with a `machine` and
                    one of its `event`s.
@@ -73,6 +79,6 @@ DELETE /api/v1/policies/{name}, POST /api/v1/policies/{name}:undelete
 GET /api/v1/actionRuns
                    `{items, nextPageToken, totalSize}`: the runs of policy actions, newest first, each `{id, taskId,
                    kind, policy, policyVersion, rule, outcome, reason, startedOn, endedOn}`; `policy`, `policyVersion` and `rule` are
-                   null for a run of no policy, such as an `actor_fault` run the task actor kept; `outcome` is `waiting`, `done` or `failed`. `pageSize` (50 by default, 250 at most), `pageToken` and `filter`, which compares
+                   null for a run of no policy, such as an `actor_fault` or `start_fault` run the task actor kept; `outcome` is `waiting`, `done` or `failed`. `pageSize` (50 by default, 250 at most), `pageToken` and `filter`, which compares
                    `taskId` (a key or an id), `policy`, `rule`, `kind`, `outcome` and `startedOn`
 ```

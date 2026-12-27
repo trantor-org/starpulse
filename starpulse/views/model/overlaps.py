@@ -63,8 +63,9 @@ def _one_moment(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
         return False
     if one["point"] == "condition":
         return one["lane"] == other["lane"]
-    if one["point"] == "task_change" and one["field"] != other["field"]:  # one edit changes several fields
-        return True
+    if one["point"] == "task_change" and one["field"] != other["field"]:
+        # one edit changes several fields; a failed action is a moment of its own
+        return "failed_action" not in (one["field"], other["field"])
     return all(one[key] == other[key] for key in one.keys() & other.keys())
 
 

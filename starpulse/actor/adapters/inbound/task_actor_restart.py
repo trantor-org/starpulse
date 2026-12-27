@@ -4,7 +4,6 @@ from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import _RESTARTED, _STARTED, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.model.acceptance import resolved
@@ -122,7 +121,7 @@ class RestartMixin:
             self._withdraw_restart_checkpoint(name)
             agent = self._feed.task(name, lean=True)
             if agent is not None and "start_failed" in self._waits.get(agent["state"], {}):
-                self._fail_start(name, why, "could not be restarted", *shared.HAND_START_ASK)
+                self._fail_start(name, why, "could not be restarted", fault=derivation.RESTART_FAULT)
                 return
         self._not_restarted(name, holder, why)
 
@@ -269,9 +268,8 @@ class RestartMixin:
                             name,
                             why,
                             "could not be resumed",
-                            *shared.HAND_START_ASK,
-                            getattr(error, "board_fault", False),
-                            unstarted=True,
+                            board_fault=getattr(error, "board_fault", False),
+                            fault=derivation.RESUME_FAULT,
                         )
             return False
         return True

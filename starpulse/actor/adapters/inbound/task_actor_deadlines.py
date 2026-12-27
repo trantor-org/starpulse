@@ -111,8 +111,7 @@ class DeadlinesMixin:
                     name,
                     derivation.unstarted_why(session, self._limits.attach_s),
                     "dispatch never started",
-                    *shared.HAND_START_ASK,
-                    unstarted=True,
+                    fault=derivation.DISPATCH_FAULT,
                 )
                 return
         self._send_restart(name)

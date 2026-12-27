@@ -188,12 +188,26 @@ class RemoveWorkspaceAction(_Request):
     kind: Literal["remove_workspace"]
 
 
+class ActionAsk(_Request):
+    """What a board move by a policy asks the operator. `{task}` in a text is the task's key, `{reason}` the reason of the
+    failed action the moment reports."""
+
+    happened: Text
+    blocker: Text
+    options: Annotated[list[Text], Field(min_length=2, max_length=5)]
+    question: Text
+
+
 class PostEventAction(_Request):
     kind: Literal["post_event"]
     machine: Text
     event: Text
     wake_holder: bool = True
     """False for a board move out of Review that neither messages, resumes nor starts the task's holder."""
+    reason: Text | None = None
+    """The comment a board move writes, `{task}` and `{reason}` filled as in `ask`."""
+    ask: ActionAsk | None = None
+    """What a board move into the attention state asks; without one, the reason is what happened."""
 
 
 class SetTaskFieldAction(_Request):

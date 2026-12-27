@@ -5,6 +5,7 @@ from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING
 
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, _lint_record, logger
+from starpulse.actor.model import derivation
 from starpulse.actor.model.effects import CLOSE_MILESTONE, PIN_ASSIGNEE, RELEASE_HOLDER, REQUEST_START, TELL_HOLDER
 from starpulse.board.adapters.milestone_machine import CLOSED, MILESTONE
 from starpulse.event_log import events as machine_events
@@ -204,7 +205,5 @@ class EffectsMixin:
                 name,
                 f"no session could be started for it: {error}",
                 "left Waiting but no session started",
-                "Start a session on it?",
-                ("start it by hand", "rescope the task"),
-                unstarted=True,
+                fault=derivation.RELEASE_FAULT,
             )

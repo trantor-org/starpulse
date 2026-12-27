@@ -1,17 +1,13 @@
-"""What the one write does with a failed action: the task goes to Needs attention with the failure, or the failure is kept."""
+"""What the task actor does with its own failure: it is kept as a failed action run, which a policy's rule reacts to."""
 
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import PASS, logger
-from starpulse.actor.model.derivation import FAULT, FAULT_NEXT
-from starpulse.board.model.writes import moved_by
 from starpulse.event_log.store.action_runs import ACTOR_FAULT, ActionRuns
 from starpulse.event_log.stream import Unavailable
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-
-lazy from starpulse.contracts.tasks.operator_ask import unasked
 
 
 class FaultsMixin:
@@ -27,24 +23,23 @@ class FaultsMixin:
             f"{lane} has no move for {event}" if target is None else f"{event} moves {lane} to {target}, a closed lane"
         )
 
-    def _fault(self: TaskActor, agent: dict[str, Any], step: str, error: object) -> bool:
-        """Move the task, naming the failed `step` and `error`, to Needs attention through its fault event, and say whether it
-        moved now; with no such move the machine allows, the failure is kept (`_unmoved`) and the task keeps its lane.
-        A fault is written once: not again on another trigger, and a board write of it that fails is logged and counted
-        only. A bus gone under a stopping actor is the stop's, not the task's: the next start derives it."""
+    def _fault(self: TaskActor, agent: dict[str, Any], step: str, error: object) -> None:
+        """Keep the failed `step` and `error` of the task as a failed run of kind `actor_fault`; a rule moves it. A fault
+        is kept once: not again on another trigger. A bus gone under a stopping actor is the stop's, not the task's: the
+        next start derives it."""
         name, lane = agent["id"], agent["state"]
         if (this := PASS.get()) is not None:
             this.held = True  # the pass is cut short: a hold it did not reach still stands
         if self._cut_by_stop(error):
             logger.warning("task actor: %s at %s is left for the next start: %s", name, step, error)
-            return False
+            return
         fault = f"{step}: {error}"
         if self._memory.of(name).get("fault") == [lane, fault]:
-            return False
+            return
         self._memory.keep(name, fault=[lane, fault])
         self._unreserve(name)
         logger.error("task actor: fault on %s at %s: %s", name, step, error)
-        return self._write_fault(agent, fault)
+        self._keep_failure(name, ACTOR_FAULT, fault)
 
     def _fault_event(self: TaskActor, lane: str) -> str | None:
         """The event that moves a task of `lane` to Needs attention for a fault: `ACTOR_FAULT` when the machine names it
@@ -65,39 +60,12 @@ class FaultsMixin:
             None,
         )
 
-    def _unmoved(self: TaskActor, name: str, reason: str) -> None:
-        """Keep the failure of `name` as a failed action run of no policy when no move to Needs attention carries it;
-        the task keeps its lane. A run the store refuses is logged only, as the fault already is."""
+    def _keep_failure(self: TaskActor, name: str, kind: str, reason: str) -> None:
+        """Keep a failure of `name` that no policy's action made as a failed run of `kind`. A run the store refuses is
+        logged only, as the failure already is."""
         if self._log is None:
             return
         try:
-            ActionRuns(self._log.engine).fail(name, ACTOR_FAULT, reason)
+            ActionRuns(self._log.engine).fail(name, kind, reason)
         except Exception:
             logger.warning("task actor: the failure of %s was not kept", name, exc_info=True)
-
-    def _write_fault(self: TaskActor, agent: dict[str, Any], fault: str) -> bool:
-        """Move the task to Needs attention through its fault event with `fault` as its reason, and say whether it moved;
-        a machine with no such move leaves the task and keeps the failure. A task already there keeps its lane and its
-        stored ask, and gets the reason as a comment."""
-        name, lane = agent["id"], agent["state"]
-        event = self._fault_event(lane)
-        if event is None:
-            self._unmoved(name, fault)
-            return False
-        reason = f"{FAULT} {fault}"
-        target = self._moves[(lane, event)]
-        changes: dict[str, Any] = {}
-        if target != lane:
-            changes["status"] = target
-            if target == self._feed.roles.attention:
-                changes["stuck"] = {"ask": unasked(f"{reason}\n{FAULT_NEXT}"), "lifted_by": []}
-        with moved_by(event):
-            written = self._apply(name, changes, f"{reason}\n{FAULT_NEXT}")
-        if not written.ok:
-            logger.warning("task actor: the fault of %s was not written: %s", name, written.output)
-            self._refused_by(written)
-            self._unmoved(name, f"{fault}: not written: {written.output}")
-            return False
-        if target != lane:
-            self._memory.keep(name, fault=None)
-        return target != lane
