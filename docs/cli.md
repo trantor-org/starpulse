@@ -4,7 +4,7 @@ The `starpulse` command runs and maintains the server: `init`, `serve`, `worker`
 `import-history`, `machines`, `migrate`, `backup`, `prune`, `openapi`, `tables`, `restart-needed`, `wait-ready`, `help`
 and `skills`. `session` and `session-hook` are a session's own calls. It has no verb that reads or writes the board.
 An agent, a hook or a worker reaches the board through the MCP tools of the lane server (`board_task`, `board_edit`,
-`board_park`, `board_search`, `command_run` and the rest) or, in Python, through `starpulse.cli.agent_wire`.
+`board_park`, `board_search`, `command_run` and the rest).
 
 ```sh
 starpulse help --agent        # the verb manifest: verbs, arguments, output keys and exit codes, as JSON
@@ -65,6 +65,9 @@ In Cursor's `hooks.json`:
 The built-in starter puts `session-hook "Start <task>"` on a launch's own `SessionStart` hook, which needs no
 registration: at `startup` it posts the line to the session's inbox, naming on stderr one it could not post, and reports
 `opened`.
+
+A harness whose hooks are of an HTTP kind posts the same input to
+[`POST /api/v1/sessions:hook`](endpoints/board.md) instead, which needs no command where the session runs.
 
 ## Running one worker
 
@@ -134,6 +137,10 @@ task in a lane answers with that lane's name, sends `notifications/tools/list_ch
 worktree's `.claude/settings.local.json` `permissions.deny` so the harness's own tools (`Agent`, `Bash`, `Edit`, …) are the
 lane's `tools` and no more. A lane that declares no tools denies nothing. A denial the
 operator wrote stays: the server replaces only the denials it added, which it records in `.claude/lane_scope.json` (git-ignored, like `settings.local.json`).
+
+For a caller whose account has a multiplexer adapter, the server asks that adapter whether the worktree folder exists
+and writes both files there, staged before either is replaced; a caller with none is scoped on the server's own disk.
+When the adapter cannot write them, the old scope stays and the exit's answer says the scope was not written.
 
 Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
 `/api/openapi` (`board_tasks`, `board_task`, `board_scheduler`, `board_create`, `board_batch`, `board_edit`, `board_doc`,

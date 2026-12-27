@@ -1,19 +1,23 @@
 """Every harness's sessions, keyed by task, as `/api/v1/sessions` and the page's stream read them, and what a session
-itself calls: `:report` and `:collect`."""
+itself calls: `:report` and `:collect`, and what its harness's hooks post to `/api/v1/sessions:hook`."""
 
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from pydantic import TypeAdapter, ValidationError
+from pydantic_core import from_json
 from starlette.requests import Request
 
-from starpulse.contracts.api.dto.errors import SessionsUnavailable
-from starpulse.contracts.api.dto.v1_sessions import SessionMessagesV1, SessionReportV1
+from starpulse.contracts.api.dto.errors import SessionsUnavailable, UnknownSession, Unprocessable
+from starpulse.contracts.api.dto.v1_sessions import SessionHookAnswerV1, SessionMessagesV1, SessionReportV1
+from starpulse.event_log import session_tasks
 from starpulse.event_log.stream import Unavailable
-from starpulse.views.adapters.inbound.api.answering import seams
+from starpulse.sessions import hook_rules
+from starpulse.views.adapters.inbound.api.answering import query, seams
 from starpulse.views.adapters.inbound.api.tasks import history_key
-from starpulse.views.adapters.inbound.api.writing import model_body
+from starpulse.views.adapters.inbound.api.writing import model_body, whole
+from starpulse.views.adapters.outbound import hook_posts
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
@@ -47,6 +51,42 @@ def collect(request: Request) -> tuple[SessionMessagesV1, Callable[[], None]]:
     """The messages waiting for the session, and the call that marks them delivered, for once the answer is sent."""
     messages, delivered = _or_refused(seams(request).services.collect_messages, request.path_params["id"])
     return SessionMessagesV1.model_validate({"messages": messages}), delivered
+
+
+def hook(request: Request) -> SessionHookAnswerV1:
+    """Do what a harness's hook input asks: name the calling session on a take about to run, else report its turn. A body
+    that cannot be read is counted and answered empty, so a hook never fails the harness's turn."""
+    if not (harness := query(request).get("harness", [""])[-1]):
+        raise Unprocessable(error="harness names the harness's adapter").refused()
+    try:
+        payload = from_json(whole(request))
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict) or not isinstance(event := payload.get("hook_event_name"), str):
+        return _unreadable()
+    if event in hook_rules.BEFORE_TOOL:
+        return SessionHookAnswerV1(hook_rules.take_answer(payload) or {})
+    match event:
+        case "Stop":
+            reported = hook_rules.turn_end(payload)
+        case "UserPromptSubmit":
+            reported = "opened"
+        case _:
+            return SessionHookAnswerV1({})
+    if not isinstance(session := payload.get("session_id"), str) or not session:
+        return _unreadable()
+    api = seams(request)
+    if session_tasks.harness_bound(api.feed.engine, session) != harness:
+        hook_posts.unrecorded("unknown_session")
+        raise UnknownSession(session=session).refused()
+    blocked = payload.get("stop_hook_active") is True
+    _or_refused(api.services.report_session, session, reported, datetime.now(UTC), blocked)
+    return SessionHookAnswerV1({})
+
+
+def _unreadable() -> SessionHookAnswerV1:
+    hook_posts.unrecorded("unreadable")
+    return SessionHookAnswerV1({})
 
 
 def _or_refused[T](service: Callable[..., T] | None, *given: object) -> T:

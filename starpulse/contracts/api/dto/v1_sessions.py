@@ -1,8 +1,8 @@
 """What a session sends to report in, and the messages it collects."""
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, RootModel
 
 from starpulse.contracts.api._base import RequestId, _Request
 from starpulse.contracts.requests.refusals import Sent as _Api
@@ -39,3 +39,7 @@ class SessionMessagesV1(_Api):
     """The messages that waited for a session, oldest first."""
 
     messages: list[SessionMessageV1]
+
+
+class SessionHookAnswerV1(RootModel[dict[str, Any]]):
+    """The hook answer the harness reads, empty when the post asks for none."""
