@@ -12,8 +12,10 @@ type Spend = tuple[
 
 
 class SignalFoldReader(Protocol):
-    """What `SignalFolds` gives the routes: each task's phase rows with its cell's stored medians and its labels, for
-    many tasks in one read."""
+    """What `SignalFolds` gives the routes: one task's spend reply as the database assembles it, and each task's phase
+    rows with its cell's stored medians and its labels, for many tasks in one read."""
+
+    def spend_reply(self, task: str, since: float, named: Mapping[str, Any]) -> str: ...
 
     def tasks_spend(
         self, tasks: Collection[str], since: float, *, named: Mapping[str, Mapping[str, Any]] | None = None

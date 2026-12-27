@@ -1,5 +1,6 @@
 """Finding the config file and reading `[bridge]` from it alone, which loads none of the config model."""
 
+import os
 import shlex
 import tomllib
 from pathlib import Path
@@ -11,6 +12,8 @@ from starpulse.runtime.nats_server import DEFAULT_BOARD, DEFAULT_PORT, Bridge
 SETTINGS = Path(PROJECT_DIRECTORY) / "starpulse.toml"
 #: Where the release before kept it, looked for only to refuse it.
 _ROOT_FILE = "starpulse.toml"
+#: What each variable that sets a setting starts with.
+PREFIX = "STARPULSE_CONFIG_"
 
 
 class SettingsMovedError(ValueError):
@@ -53,15 +56,26 @@ def discover(path: Path | None) -> Path | None:
     return path.resolve() if path.parent.name == PROJECT_DIRECTORY else path
 
 
+def variable(*path: str) -> str:
+    """The environment variable of the setting at `path`, its tables then its key."""
+    return PREFIX + "_".join(path).upper()
+
+
+def from_environment(*path: str) -> str | None:
+    """What the variable of the setting at `path` says; None when it is unset or empty, which leaves the file to say."""
+    return os.environ.get(variable(*path)) or None
+
+
 def bridge_settings(path: Path | None) -> Bridge:
-    """The `port`, `board` and `sessions_dir` of `[bridge]` in `path`, else their defaults. The rest of the file is not
-    validated, which a caller on a hot path (a session's turn end) accepts for the time the config model costs.
+    """The `port`, `board` and `sessions_dir` of `[bridge]`, each from its variable, else `path`, else its default. The
+    rest of the file is not validated, which a caller on a hot path (a session's turn end) accepts for the time the config model costs.
     Raises `OSError` or `ValueError` when the file cannot be read or parsed."""
     table = tomllib.loads(path.read_text()).get("bridge", {}) if path else {}
     if not isinstance(table, dict):
         raise ValueError(f"{path}: bridge is not a table")
+    port = from_environment("bridge", "port")
     return Bridge(
-        port=table.get("port", DEFAULT_PORT),
-        board=table.get("board", DEFAULT_BOARD),
-        sessions_dir=table.get("sessions_dir"),
+        port=int(port) if port else table.get("port", DEFAULT_PORT),
+        board=from_environment("bridge", "board") or table.get("board", DEFAULT_BOARD),
+        sessions_dir=from_environment("bridge", "sessions_dir") or table.get("sessions_dir"),
     )

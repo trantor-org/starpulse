@@ -22,8 +22,9 @@ from starpulse.board.adapters.holder_idle import HolderUnreachable, waiting
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.acceptance import open_criteria, resolved
 from starpulse.board.model.writes import LaneRequest
+from starpulse.contracts.tasks.operator_ask import chat_line
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import session_activity, session_tasks, start_requests, usage_limits
+from starpulse.event_log import session_activity, session_lines, session_tasks, start_requests, usage_limits
 from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.incident_scope import finders as finders_of
 from starpulse.history.model.liveness import Waits, held
@@ -93,6 +94,7 @@ class HolderIdleMixin:
         with. A frozen or finished task's are dropped, as are a former holder's while another session runs the task or
         it is not worked or reviewed. A restart under way is waited out, and a start that failed keeps them for the
         next."""
+        self._take_back_question(name)
         if self._state is None or (row := start_requests.handed_of(self._state, name)) is None:
             return  # sent with a start made since this call was queued
         with self._lock:
@@ -270,6 +272,38 @@ class HolderIdleMixin:
             name, _HELD_ANSWER, (answer["evidence"], answer["ask"])
         ):
             self._queue(name, partial(self._follow_answer, name, answer["evidence"]))
+
+    def _tell_question(self: TaskActor, name: str) -> None:
+        """Send the board's open question on `name` to its running session, once per stay in Needs attention, for the
+        agent to write in its chat. With no running session it goes to the one reopened."""
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+        if self._log is None or agent is None or agent.get("frozen") or agent["state"] != self._feed.roles.attention:
+            return
+        if not (agent.get("stuck") and (ask := derivation.unanswered(agent))):
+            return  # no question of the board's: its holder is not read
+        # only a session known to run: the bridge passes an ended one's line as its prompt
+        if not (holder := self._holder(name)) or self._port.alive(name) is not True:
+            return
+        line = chat_line(name, ask)
+        asked = [derivation.entered(agent), line]
+        with self._lock:  # one send, and no other write of the memory lost
+            if self._memory.of(name).get("asked") != asked and session_lines.publish(self._log, holder, line):
+                self._memory.keep(name, asked=asked, question_turn=True)
+
+    def _take_back_question(self: TaskActor, name: str) -> None:
+        """Take the question out of the lines the bridge handed back for an ended session, whatever became of the task
+        since: a start that carried it would pass it as a prompt. One still open is sent again."""
+        if self._state is None or (row := start_requests.handed_of(self._state, name)) is None:
+            return
+        with self._lock:
+            if not (asked := self._memory.of(name).get("asked")):
+                return
+            if not (found := {subject: text for subject, text in row["lines"].items() if text == asked[1]}):
+                return
+            start_requests.handed_sent(self._state, name, found)
+            self._memory.keep(name, asked=[None, asked[1]])  # unsent, and still known if handed back again
+        self.queued(name, partial(self._tell_question, name))
 
     def _holder(self: TaskActor, name: str) -> str:
         return str((self._read(name) or {}).get("assignee") or "")
@@ -489,8 +523,9 @@ class HolderIdleMixin:
             and agent["state"] == self._feed.roles.attention
             and not derivation.held_answer(agent)  # an answered holder has its answer to act on
         ):
-            # reopened to be there for the operator's answer, not to work: it is given nothing to read
+            # reopened to be there for the operator's answer, not to work: its start gives it nothing to read
             self._resumer(name, quiet="1")
+            self.queued(name, partial(self._tell_question, name))
             return
         if self._send_answer(name, self._resumer):
             return
@@ -501,6 +536,7 @@ class HolderIdleMixin:
             logger.warning("task actor: %s is given no new session: %s cannot be watched", name, holder)
             return
         refusal = refusal_of(self._memory.of(name))  # an unheld task's resume is told why its Review move was refused
+        self._take_back_question(name)
         handed = None if self._state is None else start_requests.handed_of(self._state, name)
         lines = handed["lines"] if handed else {}
         text = " ".join([*([_refusal_step(refusal)] if refusal else []), *lines.values()])

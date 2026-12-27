@@ -1,12 +1,13 @@
 """Regenerate the settings reference in `docs/serving.md`: `python -m starpulse.runtime.config_reference`.
 
-The reference is rendered from the JSON Schema of `config_model.ConfigFile` and replaces what sits between the
+The reference, with the variable of each one-value setting, is rendered from the JSON Schema of `config_model.ConfigFile` and replaces what sits between the
 `config-reference` markers; the doc's narrative around it is hand-written. CI regenerates it and fails on a diff.
 """
 
 import re
 from pathlib import Path
 
+from starpulse.runtime.config_env import settings
 from starpulse.runtime.config_model import ConfigFile
 
 DOC = Path(__file__).resolve().parents[2] / "docs" / "serving.md"
@@ -68,13 +69,32 @@ def _section(schema: dict, defs: dict) -> str:
     return f"#### {schema['title']}\n\n" + "\n".join(entries)
 
 
+_VARIABLES = """#### Environment variables
+
+Each setting that holds one value is also read from its variable, which wins over the file. Write a switch as `true` or
+`false`; an empty variable counts as unset. A relative `tls_cert`, `tls_key`, `harnesses_file` or `[board]` `path`,
+`machine` or `alert_rules` is read from the config file's folder, or with no file from the working directory. A variable
+adds its table when the file has none, so `STARPULSE_CONFIG_RELEASE_SETTLE` alone turns release on, and a
+`STARPULSE_CONFIG_BOARD_ACTOR_` variable turns the task actor on. A variable reaches only the process it is set for and
+that process's children. Lists, tables of rows such as `[board.default_profiles]`, and `[project]` are set in the file
+only. A `STARPULSE_CONFIG_` variable that names no setting is logged as the config loads and ignored."""
+
+
+def _variables() -> str:
+    lines = [
+        f"- `{name}`: `{path[-1]}`" + (f" under `[{'.'.join(path[:-1])}]`" if path[:-1] else "")
+        for name, (path, _) in settings().items()
+    ]
+    return f"{_VARIABLES}\n\n" + "\n".join(lines)
+
+
 def reference() -> str:
-    """The settings reference: the top-level keys, then each table `starpulse.toml` takes."""
+    """The settings reference: the top-level keys, each table `starpulse.toml` takes, then each setting's variable."""
     schema = ConfigFile.model_json_schema()
     defs = schema.pop("$defs")
     tables = sorted(defs.values(), key=lambda table: table["title"].lstrip("["))
     sections = [_section(schema, defs), *(_section(table, defs) for table in tables)]
-    return "\n\n".join(sections)
+    return "\n\n".join([*sections, _variables()])
 
 
 def render(text: str) -> str:

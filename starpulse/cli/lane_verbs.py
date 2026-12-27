@@ -182,8 +182,9 @@ def verb_tools(held: bool) -> list[ApiTool]:
         _verb(
             "board_ask",
             "Park the task for the operator with one question only they can answer; the board stores it as the task's "
-            "ask and the task actor moves the task to Needs attention. Call it before ending the turn that asks; a "
-            "wait that needs no operator is board_park. Its holder's ask on a task already in Needs attention replaces "
+            "ask and the task actor moves the task to Needs attention. Call it before ending the turn that asks, and "
+            "before that turn ends write the question in the chat, with what happened and the options; a wait that "
+            "needs no operator is board_park. Its holder's ask on a task already in Needs attention replaces "
             "the stored one, which the operator no longer sees. When the operator's reply, in any session, settles the "
             "ask with nothing left to ask, call board_answer before other work, and park in that same turn when the "
             "answer means waiting; any other reply records nothing. Example: "

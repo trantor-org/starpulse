@@ -552,38 +552,53 @@ def closes(facts: TaskFacts, agent: Agent) -> bool:
 
 def closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] | None:
     """The closed pull requests and the question when every pull request the task cites has ended and none merged:
-    its delivery is gone, and the operator picks a redelivery or the archive."""
+    the operator picks a redelivery or the archive. A replacement the board knows of is why they closed."""
     proved = proof_prs(facts, agent)
     records = [facts.record(url) for url in proved]
     if not records or any(not record or record["state"] != "CLOSED" for record in records):
         return None
+    replaced = _successors(facts, agent)
     return _pull_proof(facts, agent, proved), attention_ask(
-        f"Every pull request the task cites closed unmerged: {', '.join(proved)}",
-        "its delivery is gone",
+        f"Every pull request the task cites closed without merging: {', '.join(proved)}",
+        f"a later merged pull request replaced it: {', '.join(replaced)}"
+        if replaced
+        else "nothing of the task's work has merged",
         ("redeliver it on a new pull request", "archive the task"),
         "Redeliver or archive?",
     )
 
 
 def superseded(facts: TaskFacts, agent: Agent) -> bool:
-    """Whether each of the task's own pull requests has a successor: a later one in the same repository, on main,
-    delivered by a task this one depends on or one citing the closed one, whatever lane or archive it has reached."""
-    urls = facts.own_prs(agent)
-    for url in urls:
+    """Whether each of the task's own pull requests has a successor (`_successors`)."""
+    return bool(_successors(facts, agent))
+
+
+def _successors(facts: TaskFacts, agent: Agent) -> list[str]:
+    """The successor of each of the task's own pull requests: a later one in the same repository, on main, delivered
+    by a task this one depends on or one citing the closed one, whatever lane or archive it has reached. Empty when
+    any has none."""
+    found: list[str] = []
+    for url in facts.own_prs(agent):
         if not (closed := facts.record(url)):
-            return False
+            return []
         linked = {*agent["dependencies"], *facts.citers(closed["repo"], closed["number"])} - {agent["id"]}
-        if not any(
-            (record := facts.record(delivered))
-            and record["state"] == "MERGED"
-            and record["repo"] == closed["repo"]
-            and record["number"] > closed["number"]
-            and facts.landed(record)
-            for name in linked
-            for delivered in facts.delivered(name)
-        ):
-            return False
-    return bool(urls)
+        successor = next(
+            (
+                delivered
+                for name in linked
+                for delivered in facts.delivered(name)
+                if (record := facts.record(delivered))
+                and record["state"] == "MERGED"
+                and record["repo"] == closed["repo"]
+                and record["number"] > closed["number"]
+                and facts.landed(record)
+            ),
+            None,
+        )
+        if successor is None:
+            return []
+        found.append(successor)
+    return found
 
 
 def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] | None:

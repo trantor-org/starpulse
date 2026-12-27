@@ -957,6 +957,86 @@ names stop matching.
 - `make` (list of text): `commands` only, required: the argv that makes a task's folder, run with no shell in the project; `{id}` is the task's key and `{title}` its title. The last line it prints is the folder's absolute path.
 - `remove` (list of text): `commands` only, required: the argv that removes the folder of an ended task; `{id}` is its key and `{folder}` the folder `make` printed.
 
+#### Environment variables
+
+Each setting that holds one value is also read from its variable, which wins over the file. Write a switch as `true` or
+`false`; an empty variable counts as unset. A relative `tls_cert`, `tls_key`, `harnesses_file` or `[board]` `path`,
+`machine` or `alert_rules` is read from the config file's folder, or with no file from the working directory. A variable
+adds its table when the file has none, so `STARPULSE_CONFIG_RELEASE_SETTLE` alone turns release on, and a
+`STARPULSE_CONFIG_BOARD_ACTOR_` variable turns the task actor on. A variable reaches only the process it is set for and
+that process's children. Lists, tables of rows such as `[board.default_profiles]`, and `[project]` are set in the file
+only. A `STARPULSE_CONFIG_` variable that names no setting is logged as the config loads and ignored.
+
+- `STARPULSE_CONFIG_DATABASE_URL`: `database_url`
+- `STARPULSE_CONFIG_WORKER_MEMORY_WRITER_SOFT_MB`: `soft_mb` under `[worker_memory.writer]`
+- `STARPULSE_CONFIG_WORKER_MEMORY_WRITER_HARD_MB`: `hard_mb` under `[worker_memory.writer]`
+- `STARPULSE_CONFIG_WORKER_MEMORY_API_SOFT_MB`: `soft_mb` under `[worker_memory.api]`
+- `STARPULSE_CONFIG_WORKER_MEMORY_API_HARD_MB`: `hard_mb` under `[worker_memory.api]`
+- `STARPULSE_CONFIG_WORKER_MEMORY_CONTEXTS_SOFT_MB`: `soft_mb` under `[worker_memory.contexts]`
+- `STARPULSE_CONFIG_WORKER_MEMORY_CONTEXTS_HARD_MB`: `hard_mb` under `[worker_memory.contexts]`
+- `STARPULSE_CONFIG_HOST`: `host`
+- `STARPULSE_CONFIG_PORT`: `port`
+- `STARPULSE_CONFIG_TLS_CERT`: `tls_cert`
+- `STARPULSE_CONFIG_TLS_KEY`: `tls_key`
+- `STARPULSE_CONFIG_SESSION_START_URL`: `session_start_url`
+- `STARPULSE_CONFIG_TERMINAL`: `terminal`
+- `STARPULSE_CONFIG_FARO_URL`: `faro_url`
+- `STARPULSE_CONFIG_TASK_SEARCH_URL`: `task_search_url`
+- `STARPULSE_CONFIG_START_SESSIONS`: `start_sessions`
+- `STARPULSE_CONFIG_START_STORED_ADAPTERS`: `start_stored_adapters`
+- `STARPULSE_CONFIG_OVERLAPPING_RULES`: `overlapping_rules`
+- `STARPULSE_CONFIG_ALERT_OWNER_PREFIX`: `alert_owner_prefix`
+- `STARPULSE_CONFIG_HARNESS`: `harness`
+- `STARPULSE_CONFIG_HARNESSES_FILE`: `harnesses_file`
+- `STARPULSE_CONFIG_PULL_REQUESTS`: `pull_requests`
+- `STARPULSE_CONFIG_WEBHOOK_TOKEN_ENV`: `webhook_token_env`
+- `STARPULSE_CONFIG_GITHUB_TOKEN_ENV`: `github_token_env`
+- `STARPULSE_CONFIG_RELEASE_SETTLE`: `settle` under `[release]`
+- `STARPULSE_CONFIG_RELEASE_REPO`: `repo` under `[release]`
+- `STARPULSE_CONFIG_ACCOUNT_ROOM_ALERT`: `account_room_alert`
+- `STARPULSE_CONFIG_BOARD_FAULT_DEPLOY`: `board_fault_deploy`
+- `STARPULSE_CONFIG_SESSION_SILENCE_S`: `silence_s` under `[session]`
+- `STARPULSE_CONFIG_SESSION_ATTACH_S`: `attach_s` under `[session]`
+- `STARPULSE_CONFIG_SESSION_PHASE_S`: `phase_s` under `[session]`
+- `STARPULSE_CONFIG_SESSION_PHASE_RESUMES`: `phase_resumes` under `[session]`
+- `STARPULSE_CONFIG_WORKSPACE_KIND`: `kind` under `[workspace]`
+- `STARPULSE_CONFIG_BRIDGE_PORT`: `port` under `[bridge]`
+- `STARPULSE_CONFIG_BRIDGE_STORE_DIR`: `store_dir` under `[bridge]`
+- `STARPULSE_CONFIG_BRIDGE_SESSIONS_DIR`: `sessions_dir` under `[bridge]`
+- `STARPULSE_CONFIG_BRIDGE_BOARD`: `board` under `[bridge]`
+- `STARPULSE_CONFIG_BRIDGE_MCP_LISTEN_PORT`: `mcp_listen_port` under `[bridge]`
+- `STARPULSE_CONFIG_BRIDGE_GITHUB_LISTEN_PORT`: `github_listen_port` under `[bridge]`
+- `STARPULSE_CONFIG_BRIDGE_CONTEXTS_METRICS_PORT`: `contexts_metrics_port` under `[bridge]`
+- `STARPULSE_CONFIG_BOARD_PATH`: `path` under `[board]`
+- `STARPULSE_CONFIG_BOARD_MACHINE`: `machine` under `[board]`
+- `STARPULSE_CONFIG_BOARD_ALERT_RULES`: `alert_rules` under `[board]`
+- `STARPULSE_CONFIG_BOARD_TIMEZONE`: `timezone` under `[board]`
+- `STARPULSE_CONFIG_BOARD_TRANSCRIPTS`: `transcripts` under `[board]`
+- `STARPULSE_CONFIG_BOARD_COMPLETE_DONE`: `complete_done` under `[board]`
+- `STARPULSE_CONFIG_BOARD_COHORT_MILESTONE`: `cohort_milestone` under `[board]`
+- `STARPULSE_CONFIG_BOARD_COMPLETE_KEEP_LABELS`: `complete_keep_labels` under `[board]`
+- `STARPULSE_CONFIG_BOARD_PHASE_MACHINE`: `phase_machine` under `[board]`
+- `STARPULSE_CONFIG_BOARD_DELIVERY_PHASE`: `delivery_phase` under `[board]`
+- `STARPULSE_CONFIG_BOARD_ACTOR_REPO`: `repo` under `[board.actor]`
+- `STARPULSE_CONFIG_BOARD_ACTOR_MERGE_LABEL`: `merge_label` under `[board.actor]`
+- `STARPULSE_CONFIG_BOARD_ACTOR_OWNER_SOURCE`: `owner_source` under `[board.actor]`
+- `STARPULSE_CONFIG_SCHEDULER_LANE`: `lane` under `[scheduler]`
+- `STARPULSE_CONFIG_SCHEDULER_REVIEW_LANE`: `review_lane` under `[scheduler]`
+- `STARPULSE_CONFIG_SCHEDULER_LIMITS_CPU`: `cpu` under `[scheduler.limits]`
+- `STARPULSE_CONFIG_SCHEDULER_LIMITS_MEMORY`: `memory` under `[scheduler.limits]`
+- `STARPULSE_CONFIG_SCHEDULER_LIMITS_SESSIONS`: `sessions` under `[scheduler.limits]`
+- `STARPULSE_CONFIG_SCHEDULER_LIMITS_REVIEW`: `review` under `[scheduler.limits]`
+- `STARPULSE_CONFIG_ANALYTICS_COMPLETION_SKILL`: `completion_skill` under `[analytics]`
+- `STARPULSE_CONFIG_ANALYTICS_COMPLETION_CALL`: `completion_call` under `[analytics]`
+- `STARPULSE_CONFIG_ANALYTICS_COMMAND_RUNNER`: `command_runner` under `[analytics]`
+- `STARPULSE_CONFIG_ANALYTICS_EVAL_ATTRIBUTE`: `eval_attribute` under `[analytics]`
+- `STARPULSE_CONFIG_ANALYTICS_DEFAULT_REPO`: `default_repo` under `[analytics]`
+- `STARPULSE_CONFIG_ANALYTICS_COUNTED_ONCE_SINCE`: `counted_once_since` under `[analytics]`
+- `STARPULSE_CONFIG_ANALYTICS_LABELLER_URL`: `url` under `[analytics.labeller]`
+- `STARPULSE_CONFIG_ANALYTICS_LABELLER_MODEL`: `model` under `[analytics.labeller]`
+- `STARPULSE_CONFIG_ANALYTICS_LABELLER_INSTRUCTIONS`: `instructions` under `[analytics.labeller]`
+- `STARPULSE_CONFIG_ANALYTICS_LABELLER_TIMEOUT`: `timeout` under `[analytics.labeller]`
+
 <!-- config-reference:end -->
 
 ## Tracing
@@ -1432,7 +1512,7 @@ The facts:
 - `deps_done_unasked`: `deps_done` holds, the task has at least one dependency, it stores no ask, and a dependency reached `Done` after the task entered the lane. It resumes a Needs
   attention task, so one parked there on a blocker since Done is not stranded.
 - `deps_unresolved`: a dependency is not Done, or a task in the attention lane answered `wait` has an unmet event or milestone Start Criterion and has not left the lane with that answer. The move on a criterion drops the listed dependencies, none of which holds the task. On an answered question the move drops the stored ask; an unanswered one holds a task in a lane that outranks the target.
-- While a turn is open the actor holds every move it derives into the attention lane, the operator's own apart, and derives the task again when a settle or the session's end closes the turn. A turn a blocking Stop hook never lets end holds nothing: its task parks, once more than five settles in a row each say a hook kept the turn going; a settle that does not say so starts the count again. A task in the attention lane with an unanswered question stays there while its holder works: only the operator's answer or move takes it out. The one exception is the ask of a start that failed: once the holder is at work it needs no answer, so the actor clears it and moves the task to In Progress.
+- While a turn is open the actor holds every move it derives into the attention lane, the operator's own apart, and derives the task again when a settle or the session's end closes the turn. A turn a blocking Stop hook never lets end holds nothing: its task parks, once more than five settles in a row each say a hook kept the turn going; a settle that does not say so starts the count again. A task in the attention lane with an unanswered question stays there while its holder works: only the operator's answer or move takes it out. The one exception is the ask of a start that failed: once the holder is at work it needs no answer, so the actor clears it and moves the task to In Progress. The turn in which the holder is sent that question is not work: it runs until a settle no hook continued, or the session's end, closes it.
 - `answer_recorded`: the task's `operator_answer` criterion is met by a recorded answer (`board_answer`; its citation is not checked against any transcript), and its
   comments read. A `wait` answer never holds it. A section the task already left the attention lane with holds it no more, so an operator's drag back
   stays; a new ask or a new answer holds it again. After the move the actor wakes a holder whose session still runs or cannot be read, and asks for a session through the `resume` start for a holder that ended, unless an open incident
@@ -1523,7 +1603,7 @@ never sent), or that leaves a delivery or lens running is a wait, and the next s
 and state, then each open criterion; the time keeps a step that is due again from reading as words the session already received). Only a dispatched session that never
 starts gets one `resume` restart, once Sessions has room for it, before its task moves to Needs attention. A wake that finds no live session resumes the holder instead; a resume the
 session-start service refuses moves the task to Needs attention at once. A Needs attention task with no live session, whether its holder ended, it entered the lane with none or the actor found it so at start, is resumed with `quiet=1`: the
-session-start service reopens its conversation and gives the session nothing to read, and the lane and question stay. It is resumed this way once until a turn settles in it; a holder that ends before that stays ended, the task says so in a comment, and a host boot gives the resume back. The built-in starter refuses `quiet`. A holder that settled while the task actor was down is treated as settling when the actor has indexed its tasks,
+session-start service reopens its conversation and gives the session nothing to read, and the lane and question stay. The one thing a parked session is then sent is a question the board itself raised: the actor posts it to the running session's inbox once per stay in the lane, for the agent to write in its chat. It is resumed this way once until a turn settles in it; a holder that ends before that stays ended, the task says so in a comment, and a host boot gives the resume back. The built-in starter refuses `quiet`. A holder that settled while the task actor was down is treated as settling when the actor has indexed its tasks,
 unless a later harness event for the task shows it started again.
 On a board that declares a `phase_machine`, two parks bound a phase whatever its holder does. A task still In Progress, unfrozen and with no park of its holder's own in flight, whose phase machine
 has had no phase-final event (a move to another state; a wake's self-loop is none) for `[session] phase_s` (6 hours) since that move or the start of its working visit moves to Needs attention naming the phase and
