@@ -60,6 +60,7 @@ __all__ = [
     "PutSchedulerSettings",
     "PutSchedulerStatus",
     "PutTaskKinds",
+    "PutAnsweredTaskLink",
     "PutTaskLink",
     "PutTaskTypes",
     "PutUiPreferences",
@@ -549,6 +550,24 @@ class PutTaskLink(Write):
 
     def resent(self, answer: Any) -> Any:
         return {**answer, "written": True} if "written" in answer else answer
+
+
+class PutAnsweredTaskLink(Write):
+    """`link` and, when this write stores it, `answer`, the event that says so, in one transaction. The answer is
+    `link`'s with `queued`: whether `answer` was queued, None when the link was not stored here and no event appended."""
+
+    name: ClassVar[str] = "put_answered_task_link"
+    repeatable: ClassVar[bool] = True
+    link: PutTaskLink
+    answer: AppendEvent
+
+    def resent(self, answer: Any) -> Any:
+        """A stored link with this write's own requester and time is the first send's, whose event it queued."""
+        if "elsewhere" in answer:
+            return answer
+        stored = datetime.fromisoformat(answer["at"]).replace(tzinfo=UTC).timestamp()
+        own = answer["requested_by"] == self.link.requested_by and abs(stored - self.link.at) < 0.001
+        return {**self.link.resent(answer), "queued": True if own else answer["queued"]}
 
 
 class RemoveTaskLink(Write):

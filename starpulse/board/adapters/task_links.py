@@ -7,7 +7,7 @@ write is lost. The Board's Rust rules make every write, in the store's writer or
 
 import json
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,14 +45,24 @@ class TaskLinks:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def put(self, task: str, role: str, ref: str, requested_by: str) -> tuple[StoredLink, bool]:
+    def put(
+        self,
+        task: str,
+        role: str,
+        ref: str,
+        requested_by: str,
+        answered: Callable[[PutTaskLink, StoredLink], Mapping[str, Any] | None] | None = None,
+    ) -> tuple[StoredLink, bool]:
         """Store `ref` as a `role` link of the task with UUID `task`: the link and whether this call wrote it.
 
         A link already stored, also by a request racing this one, is returned unwritten. A `delivers` link of a pull request another task delivers raises
-        `DeliveredElsewhere`."""
+        `DeliveredElsewhere`. `answered` may make the write itself, with the event that answers for the link as it
+        would be stored; on its None the write is made here."""
         at = time.time()
         write = PutTaskLink(task=task, role=role, ref=ref, requested_by=requested_by, at=at)
-        made = self._saved(write, _starpulse_board.put_link)
+        made = answered(write, StoredLink(task, role, ref, requested_by, at)) if answered else None
+        if made is None:
+            made = self._saved(write, _starpulse_board.put_link)
         if "elsewhere" in made:
             raise DeliveredElsewhere(made["elsewhere"])
         held = at if made["written"] else _epoch(made["at"])

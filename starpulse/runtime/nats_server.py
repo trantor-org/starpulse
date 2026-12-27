@@ -53,8 +53,6 @@ DEFAULT_PORT = 4222
 DEFAULT_STORE = "starpulse-nats"
 #: The `<board>` of the subjects the bridge publishes when `[bridge] board` names none.
 DEFAULT_BOARD = "default"
-#: The command that resumes an ended session when none is configured; the session id and the events follow it.
-DEFAULT_RESUME = ("claude", "--bg", "--resume")
 #: The child's name in `serve`'s children, which its log lines and the closure name it by.
 CHILD = "nats"
 #: Seconds a started server must stay up before it counts as listening: one that dies sooner refused its port or store.
@@ -85,8 +83,9 @@ class Bridge:
     board: str = DEFAULT_BOARD
     subscriptions: Mapping[str, Rules] = field(default_factory=dict)
     """The subjects a session of each task kind subscribes to, by event: `[bridge.subscriptions.<kind>]`."""
-    resume: tuple[str, ...] = DEFAULT_RESUME
-    """The command that resumes an ended session; the session id and the events follow it."""
+    resume: tuple[str, ...] = ()
+    """The command that resumes an ended session; the session id and the events follow it. Empty reopens it in the
+    board's terminal."""
     sessions_dir: str | None = None
     """Where session inboxes are registered, instead of beside the config: `[bridge] sessions_dir`."""
     incident_requires: Mapping[str, tuple[str, ...]] = field(default_factory=dict)

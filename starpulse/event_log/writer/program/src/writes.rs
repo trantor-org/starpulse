@@ -65,6 +65,7 @@ pub(crate) enum Write {
     KeepSpendNorm(KeepSpendNorm),
     KeepSettledSpend(KeepSettledSpend),
     PutTaskLink(links::Put),
+    PutAnsweredTaskLink(Box<AnsweredLink>),
     RemoveTaskLink(links::Remove),
     CreateMilestone(Box<CreateMilestone>),
     UpdateMilestone(Box<UpdateMilestone>),
@@ -174,6 +175,7 @@ impl Write {
             "keep_spend_norm" => typed(record).map(Self::KeepSpendNorm),
             "keep_settled_spend" => typed(record).map(Self::KeepSettledSpend),
             "put_task_link" => typed(record).map(Self::PutTaskLink),
+            "put_answered_task_link" => typed(record).map(Self::PutAnsweredTaskLink),
             "remove_task_link" => typed(record).map(Self::RemoveTaskLink),
             "create_milestone" => typed(record).map(Self::CreateMilestone),
             "update_milestone" => typed(record).map(Self::UpdateMilestone),
@@ -296,17 +298,7 @@ impl Write {
                 &record.kind,
                 record.error.as_deref(),
             ),
-            Self::AppendEvent(record) => {
-                return events::append(
-                    transaction,
-                    machines,
-                    &record.stream,
-                    &record.event_id,
-                    &record.fields,
-                    record.task_keys.as_deref(),
-                    record.edge.as_ref(),
-                );
-            }
+            Self::AppendEvent(record) => return record.apply(transaction, machines),
             Self::RecordLane(record) => {
                 return history::lane(
                     transaction,
@@ -328,6 +320,7 @@ impl Write {
             }
             Self::KeepSettledSpend(record) => record.apply(transaction),
             Self::PutTaskLink(record) => return links::put(transaction, record),
+            Self::PutAnsweredTaskLink(record) => return record.apply(transaction, machines),
             Self::RemoveTaskLink(record) => return links::remove(transaction, record),
             Self::CreateMilestone(record) => {
                 return record.apply(transaction, &mut events::Placing(machines));
@@ -493,6 +486,40 @@ pub(crate) struct AppendEvent {
     /// The `(from, to)` a state-only machine's event took, which its caller reads where the writer cannot.
     #[serde(default)]
     edge: Option<(String, String)>,
+}
+
+/// A link and the event that says it was stored, appended only by the write that stores it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AnsweredLink {
+    link: links::Put,
+    answer: AppendEvent,
+}
+
+impl AnsweredLink {
+    fn apply(&self, transaction: &Transaction, machines: &mut Machines) -> Result<Value, Stop> {
+        let mut made = links::put(transaction, &self.link)?;
+        made["queued"] = if made["written"] == true {
+            self.answer.apply(transaction, machines)?[1].take()
+        } else {
+            Value::Null
+        };
+        Ok(made)
+    }
+}
+
+impl AppendEvent {
+    fn apply(&self, transaction: &Transaction, machines: &mut Machines) -> Result<Value, Stop> {
+        events::append(
+            transaction,
+            machines,
+            &self.stream,
+            &self.event_id,
+            &self.fields,
+            self.task_keys.as_deref(),
+            self.edge.as_ref(),
+        )
+    }
 }
 
 #[derive(Deserialize)]

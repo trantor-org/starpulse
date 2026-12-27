@@ -60,6 +60,7 @@ from starpulse.runtime.capacity import account_sessions, follow_room, session_ca
 from starpulse.runtime.config import Config
 from starpulse.runtime.incident_owner import owner_creator
 from starpulse.runtime.session_delivery import session_gone
+from starpulse.runtime.session_reopen import TERMINALS, reopener, served
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.sessions.adapters.outbound.builtin_start import builtin_starter, scheduler_starter
@@ -67,9 +68,6 @@ from starpulse.sessions.adapters.outbound.host import HarnessHost
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
 from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts, account_env
 from starpulse.sessions.adapters.outbound.session_start import DeferredSession, starter
-from starpulse.sessions.adapters.outbound.terminal_herdr import HerdrTerminal
-from starpulse.sessions.adapters.outbound.terminal_plain import PlainTerminal
-from starpulse.sessions.adapters.outbound.terminal_tmux import TmuxTerminal
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
@@ -90,9 +88,6 @@ lazy from starpulse.views.application.commands.links import answer_link
 lazy from starpulse.views.application.commands.starts import answer_start
 
 _MERGEABLE_TIMEOUT = 10.0
-#: The terminal adapter each value of the config's `terminal` names.
-_TERMINALS = {"tmux": TmuxTerminal, "plain": PlainTerminal, "herdr": HerdrTerminal}
-
 logger = logging.getLogger(__name__)
 
 
@@ -268,11 +263,6 @@ def _no_session(task: str, **_: object) -> str:
     raise StartFailedError(f"this config starts no session (start_sessions = false), so {task} was not started")
 
 
-def _served(config: Config) -> str:
-    """StarPulse's address for a session on this machine: `STARPULSE_URL`, else the config's `port`."""
-    return os.environ.get("STARPULSE_URL") or f"http://127.0.0.1:{config.port}"
-
-
 def _scheduler_start(
     config: Config,
     harness: SessionHarness,
@@ -281,7 +271,7 @@ def _scheduler_start(
     log: EventLog,
     rules: Callable[[str, Callable[[], str]], str] | None,
 ) -> Callable[..., str]:
-    terminal = _TERMINALS[config.terminal]()
+    terminal = TERMINALS[config.terminal]()
     return scheduler_starter(
         config.session_start_url,
         project_folder(base),
@@ -295,7 +285,7 @@ def _scheduler_start(
         log,
         rules,
         account_sessions(log, feed, harness.name),
-        _served(config),
+        served(config),
     )
 
 
@@ -336,7 +326,7 @@ def _resumer(
         project_folder(base),
         harness,
         config.harnesses,
-        terminal=_TERMINALS[config.terminal](),
+        terminal=TERMINALS[config.terminal](),
         accounts=config.accounts,
         woken=_woken(config),
         held=_held(config),
@@ -344,7 +334,7 @@ def _resumer(
         log=log,
         rules=rules,
         running=account_sessions(log, feed, harness.name),
-        server=_served(config),
+        server=served(config),
     )
     if not config.start_sessions:
         start = _no_session
@@ -428,6 +418,7 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) ->
             bridge.resume if config.start_sessions else (),
             lambda session, lines: None,
             env_of=account_env(log.engine, harness.name, config.accounts),
+            reopen=reopener(config, harness, log, base),
         ),
         others=_other_ids(config, harness),
         can_watch=_watchable(config, harness, partial(session_tasks.harness_bound, log.engine)),
@@ -524,7 +515,7 @@ def start_delivery(
             latest=lambda subject, since: last_event_is(log.engine, subject, since),
             started=lambda task: started(log.engine, task),
             cite=cite_by_ref(TaskLinks(log.engine), feed.relinked),
-            answer_link=lambda ask, relink: answer_link(
+            answer_link=lambda ask, relink, beside: answer_link(
                 ask,
                 feed,
                 ReadModel(log.engine),
@@ -538,6 +529,7 @@ def start_delivery(
                 ),
                 identity.current().live,
                 relink,
+                beside,
             ),
             answer_start=lambda ask: answer_start(
                 ask,
@@ -617,6 +609,7 @@ def start_delivery(
                 config.bridge.resume,
                 prompts=bool(config.session_start_url),
                 env_of=account_env(log.engine, harness.name, config.accounts),
+                reopen=reopener(config, harness, log, base or Path.cwd()),
             )
             if config.start_sessions
             else None,

@@ -80,9 +80,11 @@ from starpulse.event_log.writer.writes import (
     AppendEvent,
     PatchHarnessConfig,
     PatchUiPreferences,
+    PutAnsweredTaskLink,
     PutHarnessConfig,
     PutSchedulerSettings,
     PutSchedulerStatus,
+    PutTaskLink,
     PutUiPreferences,
     SetHarness,
     SetLimits,
@@ -626,6 +628,22 @@ class EventLog:
         cursor, new = answer
         self.followed(sent, new, key)
         return (cursor,)
+
+    def publish_beside(
+        self, stream: str, fields: Mapping[str, Any], event_id: str, link: PutTaskLink
+    ) -> Mapping[str, Any] | None:
+        """Have the store's writer store `link` and, when that stores it, append the event, in one transaction: the
+        writer's `put_answered_task_link` answer. None, with nothing written, when this process appends the event itself
+        or no writer holds the store. Raises as `writer_client.send` does."""
+        database = self.engine.url.database
+        if not writer_client.routes(database) or (sent := self.told(stream, fields, event_id)) is None:
+            return None
+        answer = AppendEvent.of(stream, event_id, dict(fields), sent.keys, sent.edge)
+        if (made := writer_client.send(database, PutAnsweredTaskLink(link=link, answer=answer))) is None:
+            return None
+        if made.get("queued") is not None:
+            self.followed(sent, made["queued"], event_id)
+        return made
 
     def told(self, stream: str, fields: Mapping[str, Any], key: str) -> Sent | None:
         """What this process tells the store's writer beside an event of `stream` it sends; None when this process

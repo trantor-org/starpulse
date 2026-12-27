@@ -111,6 +111,11 @@ class SessionHarness(Protocol):
         and tool server on the command."""
         ...
 
+    def reopen(self, session: str, line: Path, server: str) -> list[str] | None:
+        """The command that reopens the ended conversation `session` and hands it the text of the file `line` through its
+        inbox, removing the file; `server` is as `launch` takes it. None where the harness reopens none."""
+        ...
+
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
         """What the session holding a task is doing, `{"state": "unknown"}` when the holder is no running session."""
         ...
@@ -182,9 +187,10 @@ class SessionHarness(Protocol):
         refresh: Callable[[Registration], bool] | None = None,
         *,
         env_of: Callable[[str], Mapping[str, str]],
+        reopen: Callable[[Registration, str], bool] | None = None,
     ) -> Notifier:
         """The notifier that posts to a live session's inbox, else runs `resume` to wake it, in the environment `env_of`
-        adds for that session; `delivered` hears each delivery. `refresh` runs before a post to a live session and says
+        adds for that session, or `reopen` when `resume` is empty; `delivered` hears each delivery. `refresh` runs before a post to a live session and says
         whether it replaced the session's process."""
         ...
 

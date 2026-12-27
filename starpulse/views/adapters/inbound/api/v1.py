@@ -42,7 +42,7 @@
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from functools import partial
 from operator import attrgetter
@@ -552,6 +552,9 @@ def routes(api: Api) -> list[ApiRoute]:
         with feed.pinned_rows():
             return _views(api).one(task, "BASIC")
 
+    def views(tasks: Sequence[str]) -> list[bytes]:
+        return _views(api).cards(tasks)
+
     def create(request: Request) -> Answer:
         return create_task_v1(client(request), whole(request), into, view)
 
@@ -559,10 +562,10 @@ def routes(api: Api) -> list[ApiRoute]:
         return judge_write(client(request), whole(request), api.board)
 
     def batch_create(request: Request) -> Answer:
-        return batch_create_v1(client(request), whole(request), into, view)
+        return batch_create_v1(client(request), whole(request), into, views)
 
     def batch_update(request: Request) -> Answer:
-        return batch_update_v1(client(request), whole(request), onto, view)
+        return batch_update_v1(client(request), whole(request), onto, views)
 
     def edit(request: Request) -> Answer:
         with pin(feed.engine), pin(api.history.engine):  # its reads check out one connection between them

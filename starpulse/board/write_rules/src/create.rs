@@ -1096,9 +1096,10 @@ pub fn raise(
     changed: &[String],
     events: Vec<(i64, &str, Value)>,
 ) -> rusqlite::Result<()> {
-    // a row for every time a version was written
+    // every write of a version adds a row: one of each policy's holds its document
     let documents = db.query_map(
-        "SELECT v.document FROM policies p JOIN policy_versions v ON v.policy_id = p.id AND v.hash = p.hash",
+        "SELECT v.document FROM policies p JOIN policy_versions v ON v.id = \
+         (SELECT w.id FROM policy_versions w WHERE w.hash = p.hash AND w.policy_id = p.id LIMIT 1)",
         bound![],
         |row| row.get::<String>(0),
     )?;

@@ -31,7 +31,7 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.runtime.config import Config
 from starpulse.runtime.hold import BOOT_ENV
 from starpulse.runtime.readiness import stamp
-lazy from starpulse.runtime import board_figures
+lazy from starpulse.runtime import board_figures, session_reopen
 lazy from starpulse.runtime import session_reports as reports
 lazy from starpulse.sessions.adapters.outbound.restarts import account_env
 
@@ -339,13 +339,19 @@ def default_starters(
 
         heard = served_tools.heard(config.bridge.mcp_listen_port, state)
         refresh = harness.refresh_with(
-            lambda: served_tools.since(state), held_by, harness.end_with(config.bridge.restart), heard
+            lambda: served_tools.since(state),
+            held_by,
+            session_reopen.stale_restart(
+                config, harness, state, lambda: built[1] if (built := shared.peek()) else None
+            ),
+            heard,
         )
         notifier = harness.notifier(
             config.bridge.resume if config.start_sessions else (),
             wakes,
             refresh,
             env_of=account_env(log.engine, harness.name, config.accounts),
+            reopen=session_reopen.reopener(config, harness, log, base),
         )
         registry = Registry(directory(base, config.bridge.sessions_dir))
         events = None

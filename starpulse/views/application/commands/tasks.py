@@ -803,10 +803,10 @@ def _waits(spec: CreateRequest, task: str, feed: BoardFeed) -> dict[str, Any]:
     ready, waiting = roles.meant(READY), roles.meant(WAITING)
     if waiting is None or (spec.status and roles.key_of(spec.status) != ready):
         return {}
-    task_row = held_task(feed, task, lean=True)
-    if task_row is None or task_row["state"] not in (ready, waiting):
+    fields = held_fields(feed, task)
+    if fields is None or fields["state"] not in (ready, waiting):
         return {}
-    unfinished = open_dependencies(feed, task_row)
+    unfinished = open_dependencies(feed, fields)
     return {"lane": waiting, "waitsOn": unfinished} if unfinished else {}
 
 

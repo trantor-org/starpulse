@@ -1,7 +1,7 @@
 """What a harness's hook input says of its session, as `starpulse session-hook` and the hook route both read it, and
-the headers a session's hooks and tool calls name themselves with."""
+the headers a session's hooks and tool calls name themselves with, and the command a terminal opens a session with."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 #: The header naming the id a launch gave its session; empty in a session a person opened.
@@ -18,6 +18,21 @@ def claude_code_tool_server(url: str) -> dict[str, Any]:
     """Claude Code's entry for the tool server at `url`, its headers filled from the launch variables."""
     headers = {name: f"${{{variable}:-}}" for name, variable in TOOL_HEADERS.items()}
     return {"type": "http", "url": url, "headers": headers}
+
+
+# Names the id the board issued (`$0`) to the launched process and its telemetry, apart from the id its harness uses
+_ISSUE_ID = (
+    'export STARPULSE_LAUNCH="$0" '
+    'OTEL_RESOURCE_ATTRIBUTES="${OTEL_RESOURCE_ATTRIBUTES:+$OTEL_RESOURCE_ATTRIBUTES,}starpulse.session=$0"; '
+    'exec "$@"'
+)
+
+
+def issued(session: str, command: Sequence[str], env: Mapping[str, str]) -> list[str]:
+    """The command a terminal runs for `command`: it names the issued id `session` to the process and adds the account's
+    `env`. A shell in the terminal appends to what it inherits there, which under tmux is the server's environment."""
+    account = ["env", *(f"{name}={value}" for name, value in env.items())] if env else []
+    return ["sh", "-c", _ISSUE_ID, session, *account, *command]
 
 
 #: Each harness's event before a tool call, and the field of its input that names the session.

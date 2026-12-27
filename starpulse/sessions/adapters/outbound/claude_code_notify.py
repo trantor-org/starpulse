@@ -51,14 +51,19 @@ def post_inbox(sock: str, token: str, text: str) -> None:
 
 
 def resume_with(
-    command: Sequence[str], why: str = "event", env_of: Callable[[str], Mapping[str, str]] = lambda session: {}
+    command: Sequence[str],
+    why: str = "event",
+    env_of: Callable[[str], Mapping[str, str]] = lambda session: {},
+    reopen: Callable[[Registration, str], bool] | None = None,
 ) -> Callable[[Registration, str], bool]:
     """Resume by running `command` with the session id and the prompt appended, in the session's directory.
 
     `{session}` and `{cwd}` in an element of `command` are replaced by the session's id and directory, and `{why}` by
     `why`; a session whose directory is gone is not resumed. The command takes what `env_of` names for the session on
-    top of this process's environment.
+    top of this process's environment. An empty `command` resumes through `reopen`, and with none resumes nothing.
     """
+    if not command:
+        return reopen or (lambda registration, prompt: False)
 
     def resume(registration: Registration, prompt: str) -> bool:
         if not Path(registration.cwd).is_dir():
