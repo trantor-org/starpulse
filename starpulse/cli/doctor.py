@@ -152,7 +152,9 @@ def _rules(policies: list[dict[str, Any]] | str | None, config: Config | str) ->
         return []
     abilities = {ability for harness in config.session_harnesses().values() for ability in harness.abilities}
     # a session-start service opens sessions itself, so `terminal` is unused beside it
-    manual = config.terminal == "plain" and not config.session_start_url
+    # an account's adapter opens sessions too, whatever the terminal is
+    adapted = any(account.adapter for account in config.accounts)
+    manual = config.terminal == "plain" and not config.session_start_url and not adapted
     found = []
     for policy in (p for p in policies if p["on"] and not p.get("missing")):
         for binding in policy["bindings"]:

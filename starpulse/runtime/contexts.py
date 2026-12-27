@@ -189,14 +189,14 @@ def default_starters(
 
     def scheduler(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge.subjects.account_room import account_room
-        from starpulse.runtime import buckets
+        from starpulse.runtime import buckets, session_reopen
         from starpulse.runtime.assembly import scheduler_board
         from starpulse.scheduler.bin import scheduler_worker
 
         return scheduler_worker.start(
             config, path, base, log, own, load=load,
             worker_board=lambda *_: scheduler_board(config, base, log, own),
-            delivered=own_pull_merged, rooms=account_room, state=buckets.state(config),
+            delivered=own_pull_merged, rooms=account_room, ends=session_reopen.gone_ender, state=buckets.state(config),
         )  # fmt: skip
 
     def runs(own: threading.Event) -> Callable[[], None]:

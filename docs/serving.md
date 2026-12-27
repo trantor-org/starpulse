@@ -855,7 +855,7 @@ names stop matching.
 - `tls_cert` (text): The TLS certificate, relative to this file's directory; set with `tls_key`, else both unset.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
 - `session_start_url` (text): The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: the task actor and the scheduler use the built-in starter, and the Start route answers 404. A Resume carrying `answer` and `reopen` must reopen the Claude Code session `reopen` with `answer` as its user's own prompt (an argument of `claude --resume`), or refuse the start; a service that ignores them drops the prompt.
-- `terminal` (`"tmux"` or `"plain"` or `"herdr"`, default `"tmux"`): Where the built-in starter opens a session, apart from the harness that runs in it. `tmux`: a detached tmux session. `herdr`: a herdr terminal (`hc`). `plain`: a terminal a person sits at, so the built-in starter opens nothing by itself and refuses each start and resume the server asks of it; a `[bridge]` command still runs. Unused when `session_start_url` is set.
+- `terminal` (`"tmux"` or `"plain"` or `"herdr"`, default `"tmux"`): Where the built-in starter opens a session, apart from the harness that runs in it. `tmux`: a detached tmux session. `herdr`: a herdr terminal (`hc`). `plain`: a terminal a person sits at, so the built-in starter opens nothing by itself and refuses each start and resume the server asks of it; a `[bridge]` command still runs. Unused when `session_start_url` is set. An `[[accounts]]` row that names an `adapter` opens its sessions through it instead; one that names none runs here while the file writes this key or no account names an adapter, and otherwise starts none.
 - `faro_url` (text): The Grafana Faro collector the page sends its web vitals and its own timings to: an absolute URL, or a path on the page's own origin that a proxy forwards. Unset: the page sends nothing.
 - `task_search_url` (text): The task search the `board_search` tool asks (`POST <url>/tasks/search`); unset: the tool is not listed.
 - `start_sessions` (true or false, default `true`): false: this server starts and resumes no session, through `session_start_url` or the built-in starter. Set it on a copy of another server's store, whose held tasks it would otherwise resume.
@@ -900,7 +900,7 @@ names stop matching.
 - `name` (text, required): What a session's row records as its account.
 - `env` (table): The environment variables a session's process takes to run on this account, such as the harness's configuration directory; never a secret, as they show in the process list.
 - `usage_file` (text, default `""`): The file the account's status line writes with the JSON Claude Code hands it, whose `rate_limits` say each window's use and reset; a relative path is from beside this file. An account at 99% of a window takes no session until it resets; unset or missing, the account counts as one with room. Cursor reads none.
-- `adapter` (`"herdr"` or `"ssh"`): The multiplexer adapter that reaches this account's machine.
+- `adapter` (`"herdr"` or `"ssh"`): The multiplexer adapter that reaches this account's machine: the built-in starter opens, watches and closes the account's sessions through it.
 - `socket_path` (text, default `""`): herdr's socket, which the `herdr` adapter needs; a relative path is from beside this file.
 - `ssh_host` (text, default `""`): The machine to reach over SSH, which the `ssh` adapter needs.
 - `ssh_user` (text, default `""`): The user to sign in as over SSH.
@@ -1356,6 +1356,12 @@ The session opens in the workspace, else in the config directory, and the `harne
 A failed workspace records `WORKSPACE_FAILED` and launches nothing. With no `launch` rule no session starts, and the
 task says so as any failed start does. The Start button waits for room here. A start through `session_start_url` records
 no `launch` fact, follows no launch rule and, from the Start button, waits for no room.
+
+An `[[accounts]]` row that names an `adapter` (`herdr` or `ssh`) is started through it instead of the `terminal`: the
+session is opened on that account's machine as `starpulse-<task>`, whether it still runs is asked of the adapter, and
+the lane that runs `[bridge] end` also closes it through the adapter once it is settled. A row that names none still runs
+in the `terminal` while the file writes that key or no account names an adapter; otherwise the starter opens nothing on
+it, and a session a person opens there takes tasks.
 
 The built-in starter starts only the configured
 `harness`: with another one selected it refuses the start, naming `session_start_url`, and ignores `mode`. A board whose

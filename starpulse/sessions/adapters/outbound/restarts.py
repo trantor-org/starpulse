@@ -4,16 +4,18 @@ import logging
 import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from sqlalchemy import Engine
 
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.event_log import session_tasks
 from starpulse.sessions import hook_rules
+from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
 from starpulse.sessions.adapters.outbound.claude_code_notify import resume_with
 from starpulse.sessions.identity import running_session
 from starpulse.sessions.ports.harness import Account, RunningSession, SessionHarness
+from starpulse.sessions.ports.multiplexer import MultiplexerError
 from starpulse.sessions.ports.notify import Registration
 from starpulse.sessions.ports.session import SessionRefused
 from starpulse.sessions.ports.terminal import Terminal
@@ -52,26 +54,33 @@ def terminal_reopen(
     accounts: Sequence[Account],
     server: str,
     lines: Path,
+    routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
 ) -> Callable[[Registration, str], bool]:
-    """A resume that reopens the session's conversation in `terminal`, in its folder and on the account its row records,
-    and has `line`, kept in `lines` until then, handed to its inbox; False when nothing opened. The session reaches
-    StarPulse at its account's `starpulse_url`, else at `server`."""
+    """A resume that reopens the session's conversation through its account's adapter, else in `terminal`, in its folder
+    and on the account its row records, and has `line`, kept in `lines` until then, handed to its inbox; False when
+    nothing opened, as on an account `routes` does not launch. The session reaches StarPulse at its account's
+    `starpulse_url`, else at `server`."""
     account_of = _account_of(engine, harness.name, accounts)
+    listed = any(account.harness == harness.name for account in accounts)  # a harness with none runs in the terminal
 
     def reopen(registration: Registration, line: str) -> bool:
         session, folder = registration.session, Path(registration.cwd)
-        if not folder.is_dir():
-            return False
         account = account_of(session)
+        route = routes.of(account)
+        # an adapter's folder is on the agents' machine, where this one cannot look
+        if not route and not (terminal.automatic and (not listed or routes.launches(account)) and folder.is_dir()):
+            return False
         reached = (account.starpulse_url if account else "") or server
-        name = session_tasks.task_of(engine, session) or session[:8]
+        name = f"starpulse-{session_tasks.task_of(engine, session) or session[:8]}"
         try:
             if not (command := harness.reopen(session, _kept(lines, session, line), reached.rstrip("/"))):
                 return False
-            terminal.start(
-                f"starpulse-{name}", hook_rules.issued(session, command, account.env if account else {}), folder
-            )
-        except (StartFailedError, OSError) as exc:  # a terminal that is not installed raises `OSError`
+            issued = hook_rules.issued(session, command, account.env if account else {})
+            if route:
+                route.start(name, issued, PurePosixPath(folder))
+            else:
+                terminal.start(name, issued, folder)
+        except (StartFailedError, MultiplexerError, OSError) as exc:  # a terminal that is not installed: `OSError`
             logger.warning("cannot reopen session %s: %s", session, exc)
             return False
         return True

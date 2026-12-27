@@ -60,7 +60,7 @@ from starpulse.runtime.capacity import account_sessions, follow_room, session_ca
 from starpulse.runtime.config import Config
 from starpulse.runtime.incident_owner import owner_creator
 from starpulse.runtime.session_delivery import session_gone
-from starpulse.runtime.session_reopen import TERMINALS, reopener, served
+from starpulse.runtime.session_reopen import TERMINALS, account_routes, reopener, served
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.sessions.adapters.outbound.builtin_start import builtin_starter, scheduler_starter
@@ -180,14 +180,22 @@ def background_active_at(harness: SessionHarness, feed: BoardFeed) -> Callable[[
 
 
 def _holder_running(
-    harness: SessionHarness, read: Callable[[str], Any] | None, continuation: Callable[[str], str]
+    harness: SessionHarness,
+    read: Callable[[str], Any] | None,
+    continuation: Callable[[str], str],
+    opened: Callable[[str], bool | None] = lambda session: None,
 ) -> Callable[[str], bool]:
-    """Whether the session holding a task has a running process, under the stored holder's id or its `continuation`: read
-    by the harness the task's session runs on, and no command."""
+    """Whether the session holding a task still runs: as `opened` says for one opened through an account's adapter, else
+    whether it has a running process, under the stored holder's id or its `continuation`, read by the harness the task's
+    session runs on, and no command."""
 
     def running(task: str) -> bool:
         holder = str(((read(task) if read else None) or {}).get("assignee") or "")
-        return bool(holder) and identity.running_id(harness, holder, continuation(task)) is not None
+        if not holder:
+            return False
+        if (up := opened(holder)) is not None:
+            return up
+        return identity.running_id(harness, holder, continuation(task)) is not None
 
     return running
 
@@ -286,6 +294,7 @@ def _scheduler_start(
         rules,
         account_sessions(log, feed, harness.name),
         served(config),
+        account_routes(config),
     )
 
 
@@ -335,6 +344,7 @@ def _resumer(
         rules=rules,
         running=account_sessions(log, feed, harness.name),
         server=served(config),
+        routes=account_routes(config),
     )
     if not config.start_sessions:
         start = _no_session
@@ -487,6 +497,7 @@ def start_delivery(
     if config.task_actor:
         edit, judge = archiving(board, feed.roles)
         harness = config.session_harness()
+        routes = account_routes(config)
         rules = policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd())
         launched = rules.launch if rules else None  # how the built-in starter opens a session
         # the board's resume, and the start `POST /api/v1/tasks/{id}:start` hands over, which names its own harness and verb
@@ -544,10 +555,10 @@ def start_delivery(
             memories=feed.actor_memories,
             idle=IN_PROCESS,
             resume=resume,
-            end=harness.end_with(config.bridge.end),
-            session_gone=session_gone(harness),
+            end=routes.ender(log.engine, harness.end_with(config.bridge.end)),
+            session_gone=routes.gone(log.engine, session_gone(harness)),
             end_lanes=frozenset(config.bridge.end_lanes),
-            alive=_holder_running(harness, board.read, feed.continuation),
+            alive=_holder_running(harness, board.read, feed.continuation, partial(routes.running, log.engine)),
             background_at=background_active_at(harness, feed),
             live=live,
             main_green=_main_green(config, pins, reads_kept),

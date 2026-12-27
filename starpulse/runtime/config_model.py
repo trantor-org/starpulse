@@ -212,7 +212,11 @@ class AccountFile(_Table):
     )
 
     adapter: Literal["herdr", "ssh"] | None = Field(
-        default=None, description="The multiplexer adapter that reaches this account's machine."
+        default=None,
+        description=(
+            "The multiplexer adapter that reaches this account's machine: the built-in starter opens, watches and closes "
+            "the account's sessions through it."
+        ),
     )
     socket_path: str = Field(
         default="",
@@ -700,7 +704,9 @@ class ConfigFile(_Table):
             "Where the built-in starter opens a session, apart from the harness that runs in it. `tmux`: a detached tmux "
             "session. `herdr`: a herdr terminal (`hc`). `plain`: a terminal a person sits at, so the built-in starter "
             "opens nothing by itself and refuses each start and resume the server asks of it; a `[bridge]` command "
-            "still runs. Unused when `session_start_url` is set."
+            "still runs. Unused when `session_start_url` is set. An `[[accounts]]` row that names an `adapter` opens its "
+            "sessions through it instead; one that names none runs here while the file writes this key or no account "
+            "names an adapter, and otherwise starts none."
         ),
     )
     faro_url: Text | None = Field(

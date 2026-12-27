@@ -137,8 +137,8 @@ A change the adapter does not observe leaves no event, and the kit cannot see it
 The SSH multiplexer adapter starts, watches and closes a session on an account's machine and runs a command there,
 with the account's host, user, port and key (`ssh`'s own default for a user, port or key left unset), over one
 connection it keeps. A Claude Code session is held in Claude Code's own background mode (`claude --bg`); any other
-session is a detached tmux session. An account names it with `adapter = "ssh"` ([settings](serving.md)); nothing starts
-a session through it yet.
+session is a detached tmux session. An account names it with `adapter = "ssh"` ([settings](serving.md)), and the
+built-in starter opens, watches and closes that account's sessions through it.
 
 The same connection carries the way back. The adapter takes StarPulse's own addresses, each under the variable a session
 reads it from, opens each on the far machine's loopback, and gives the session the address there. The far port is the
