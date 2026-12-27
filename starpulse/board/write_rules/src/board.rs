@@ -7,8 +7,8 @@ use std::sync::LazyLock;
 
 use rusqlite::OptionalExtension;
 use serde_json::{Map, Value, json};
+use starpulse_engine::holder::CLAIMED;
 use starpulse_engine::{Row, Store, Value as Sql, bound};
-use starpulse_sessions::CLAIMED;
 
 use crate::guard::Config;
 use crate::pattern::Pattern;

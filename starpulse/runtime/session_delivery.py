@@ -213,11 +213,21 @@ def _passed(event: Event, head: Callable[[str, int], str | None] | None) -> bool
     return bool(stored) and stored != judged
 
 
-def _parked(event: Event, lane_of: Callable[[str], str | None] | None, working: str | None) -> bool:
-    parts = event.subject.split(".")
-    if lane_of is None or working is None or parts[-1] not in _HOLDER_WAKES or len(parts) < 5:
+def _held_answer(event: Event) -> bool:
+    try:
+        return bool(json.loads(event.body)["fields"]["data"].get("held_answer"))
+    except ValueError, KeyError, TypeError, AttributeError:
         return False
-    return lane_of(parts[-2]) not in (working, "unknown")
+
+
+def _parked(event: Event, lane_of: Callable[[str], str | None] | None, roles: StateRoles) -> bool:
+    parts = event.subject.split(".")
+    if lane_of is None or roles.working is None or parts[-1] not in _HOLDER_WAKES or len(parts) < 5:
+        return False
+    lane = lane_of(parts[-2])
+    if lane == roles.attention and _held_answer(event):
+        return False
+    return lane not in (roles.working, "unknown")
 
 
 def _unblocking(
@@ -448,7 +458,8 @@ def route(
     `lane_of` is a task's lane now: a `holder_resume` or
     `review_refused` for a task not In Progress (a restart redelivers a resume whose ack was lost after the task
     parked; a refusal queued behind a busy holder is moot once the repaired task moved to review) is acked with no
-    line. `open_pull` is whether a task has an open pull request: a topic incident heard only through a kind's `topics` is acked with
+    line, except the resume of an answer that left its sign-off open, whose task stays in Needs attention. `open_pull`
+    is whether a task has an open pull request: a topic incident heard only through a kind's `topics` is acked with
     no line unless one of those tasks is In Progress with one. A routed registration is copied to `registry.routed()`, which `forget_ended` clears, so one gone for any
     other cause, across a restart too, is put back from that copy while the harness still reports its session on the
     same socket, else logged once. `roles` are the board machine's, which say where a task is worked and where its work is finished. `frozen` is
@@ -520,7 +531,7 @@ def route(
                 if not _unasked(event)
                 and not _closed(event, closed)
                 and not _passed(event, head)
-                and not _parked(event, lane_of, stated.working)
+                and not _parked(event, lane_of, stated)
                 and not _idle_conflict(event, lane_of, stated.working)
                 and not _unblocking(event, lane_of, stated.working, open_pull)
                 and not _quieted(event, quiet or {}, own, harness, stated)

@@ -17,10 +17,10 @@ use crate::guard::{Config, Rules, Task, Verdict};
 use crate::loaded::{Cache, loaded};
 use crate::refusal::{Invalid, truthy};
 use crate::task_write::{TaskWrite, now};
+use starpulse_engine::holder::HELD_ELSEWHERE;
 use starpulse_engine::outbox::queue;
 use starpulse_engine::time::stored;
 use starpulse_engine::{Stop, Store, Value as Sql, bound, declare_state, machine_id, to_text};
-use starpulse_sessions::HELD_ELSEWHERE;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
