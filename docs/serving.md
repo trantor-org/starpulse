@@ -467,6 +467,24 @@ durations, garbage collections, process, page and stream gauges, and what it cou
 its views work, with nothing scraping it. Anything older than 30 days lives only in a metrics backend that reads
 `/metrics`, since StarPulse keeps no record of a Done task past 30 days, and its views show the last 24 hours.
 
+### Caller log
+
+The API process logs which client, at which version, called each `/api/v1` route, read or write:
+
+```text
+INFO:starpulse.views.adapters.outbound.caller_log:api caller: client=cli version=abc1234def route=PATCH /api/v1/tasks/{id}
+```
+
+- `client` is the `X-StarPulse-Client` header and `version` the `X-StarPulse-Client-Commit` header. One the request does
+  not send reads `unnamed`; one that is not 1 to 64 letters, digits, `.`, `_`, `+` or `-` reads `other`.
+- `route` is the method and path template. No query, body, id or other header reaches the line.
+- Each combination is logged at most once an hour, and again after the API process restarts. A line says the caller used
+  the route at some point in that hour, not how often.
+- At most 10,000 combinations are held, plus one overflow entry a route. While full, a further one reads
+  `client=overflow version=overflow`, so a route with such a line had callers the log does not name.
+- A request refused with a 503 because no worker thread is free never reaches its route, so it is not logged.
+- StarPulse keeps no copy: how far back the lines go is the log backend's retention.
+
 ## Event store
 
 `starpulse/event_log/store` writes a task's Events onto its row. It keeps no stream: a task's row in `tasks` is its
@@ -605,8 +623,8 @@ to its soft memory limit.
 
 ## Task History
 
-The native board appends every Task write to the Task's `task` stream (`board/task_history.py`) first; no task file is written. A verb reads its base from the History and appends with a compare-and-set at the head it read; one wrapper around the board's `writer`, `assign`, `edit`, `archive`, `restore`,
-`complete`, `retire` and `create` covers every entry path: the board tools, `POST /api/v1/tasks`, `POST /api/v1/tasks:batchUpdate`, `PATCH /api/v1/tasks/{id}`, the page, the
+The native board appends every Task write to the Task's `task` stream (`board/task_history.py`) first; no task file is written. A verb reads its base from the History and appends with a compare-and-set at the head it read; one wrapper around the board's `writer`, `assign`, `edit`, `archive`, `restore`
+and `create` covers every entry path: the board tools, `POST /api/v1/tasks`, `POST /api/v1/tasks:batchUpdate`, `PATCH /api/v1/tasks/{id}`, the page, the
 Scheduler and the task actor, which all call those verbs.
 
 - The Events are the intent the History's replay and the verb's result show: `TaskCreated`, `FieldsEdited` (own columns),
@@ -687,8 +705,6 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # uses 15 and 30 minutes.
 # [board.time_budgets.execute]
 # 3 = 20
-# complete_done = false     # true: a task landing in Done, and each Done task left in `tasks/` at start, is archived, which the reader and search still find
-# complete_keep_labels = "" # a regex: a Done task with a label that fully matches it stays on the board, Done and writable, where `complete_done` would archive it
 
 # Rules every task write must satisfy, whoever makes it: the agent CLI, the page or a workflow (see Board guards in
 # docs/public-surface.md for every primitive). Each is judged on the task as it will be after the write, by the actor
@@ -940,6 +956,10 @@ names stop matching.
 - `domains` (table of list of text or table of list of text): How the page groups this instance's workflows: each domain is a list of workflow names, or a table of process name to workflow list.
 - `start_url` (text): Where this instance's runner starts a run; the jobs page's Run in <runner> link opens it.
 - `commit` (`[runs.commit]` table): The run parameters that carry what a run applies. Each key names a parameter; a key left out is a parameter this instance has none of.
+- `ssh_host` (text, default `""`): The machine whose timers the `systemd` adapter reads over SSH; unset reads this machine's.
+- `ssh_user` (text, default `""`): The user to sign in as over SSH.
+- `ssh_port` (whole number, 1 or more): The machine's SSH port.
+- `ssh_key` (text, default `""`): The file holding the SSH private key, never the key; a relative path is from beside this file.
 
 #### [session]
 
@@ -1015,9 +1035,7 @@ variable that names no setting is logged as the config loads and ignored.
 - `STARPULSE_CONFIG_BOARD_ALERT_RULES`: `alert_rules` under `[board]`
 - `STARPULSE_CONFIG_BOARD_TIMEZONE`: `timezone` under `[board]`
 - `STARPULSE_CONFIG_BOARD_TRANSCRIPTS`: `transcripts` under `[board]`
-- `STARPULSE_CONFIG_BOARD_COMPLETE_DONE`: `complete_done` under `[board]`
 - `STARPULSE_CONFIG_BOARD_COHORT_MILESTONE`: `cohort_milestone` under `[board]`
-- `STARPULSE_CONFIG_BOARD_COMPLETE_KEEP_LABELS`: `complete_keep_labels` under `[board]`
 - `STARPULSE_CONFIG_BOARD_PHASE_MACHINE`: `phase_machine` under `[board]`
 - `STARPULSE_CONFIG_BOARD_DELIVERY_PHASE`: `delivery_phase` under `[board]`
 - `STARPULSE_CONFIG_BOARD_ACTOR_REPO`: `repo` under `[board.actor]`
@@ -1782,30 +1800,50 @@ the machines it holds a session in (`N machines holding <task>`); closing its ca
 
 ## First install
 
-`starpulse init [--dir DIR] [--harness claude-code|cursor] [--workspace none|harness|commands]` scaffolds a first
-install: `starpulse.toml` (`harness`, `terminal`, a `[workspace]` table, a native `[board]` with a `[board.actor]` table,
-a `[scheduler]` table) and the `agent` adapter's row, whose password it reads from `STARPULSE_TOKEN`, and `board.yaml`
+`starpulse init [--dir DIR] [--harness claude-code|cursor] [--workspace none|harness|commands] [--account NAME ...]`
+scaffolds a first install: `starpulse.toml` (`harness`, `terminal`, a `[workspace]` table, a native `[board]` with a
+`[board.actor]` table, a `[scheduler]` table, an `[[accounts]]` table per account) and the `agent` adapter's row, whose
+password it reads from `STARPULSE_TOKEN`, and `board.yaml`
 (the lanes Backlog, In Progress, Needs attention, Review and Done; a created Task waits in Backlog, which
 `POST /api/v1/tasks/{id}:start` takes a session from, and the task actor pins it). The policy it applies moves a task to
 Needs attention when a session could not be started or the task actor faulted; `RESUME` takes it back to In Progress. It
 never writes a token.
 
-The harness defaults to the first on `PATH` of `claude` (`claude-code`) and `cursor-agent` (`cursor`), else
-`claude-code`; `terminal` to `tmux`, else `herdr` (its `hc`), else `plain`. Each missing program is named on stderr, and
-`init` still finishes. `--workspace commands` writes `.starpulse/workspace.sh`, whose `make` adds a git worktree beside
-the project on branch `task/<id>` and whose `remove` keeps one holding uncommitted work or a submodule commit no
-remote has. A worktree holds only committed files, so commit the harness settings files before a task starts.
+The harness defaults to the first account's, else the first on `PATH` of `claude` (`claude-code`) and `cursor-agent`
+(`cursor`), else `claude-code`; `terminal` to `tmux`, else `herdr` (its `hc`), else `plain`. With no account that names
+a multiplexer, each missing program is named on stderr, and `init` still finishes. `--workspace commands` writes
+`.starpulse/workspace.sh`, whose `make` adds a git worktree beside the project on branch `task/<id>` and whose `remove`
+keeps one holding uncommitted work or a submodule commit no remote has. The first run writes nothing, saying why on
+stderr and exiting 1, when a file it writes or the store exists.
 
-| Harness | Settings file | What `init` adds |
+At a terminal `init` asks for each account until a name is left empty. Each question is also a flag, and a flag that
+names none is refused. `--account NAME` opens an account and the flags after it describe it; the fields are those of
+[`[[accounts]]`](#accounts).
+
+| Flag | Account field | Asked of |
 | --- | --- | --- |
-| `claude-code` | `.claude/settings.json` | The telemetry `env`, the `Stop` and `board_take` hooks, `enabledMcpjsonServers` |
-| `claude-code` | `.mcp.json` | The `starpulse` tool server, at `$STARPULSE_URL`, else `http://127.0.0.1:8766` |
-| `cursor` | `.cursor/hooks.json` | The `board_take` hook |
-| `cursor` | `.cursor/mcp.json` | The `starpulse` tool server, at `http://127.0.0.1:8766` |
+| `--account` | `name` | every account |
+| `--account-harness` | `harness` | every account |
+| `--multiplexer` | `adapter` | every account |
+| `--socket-path` | `socket_path` | `herdr` |
+| `--ssh-host`, `--ssh-user`, `--ssh-port`, `--ssh-key` | `ssh_host`, `ssh_user`, `ssh_port`, `ssh_key` | `ssh` |
+| `--starpulse-url`, `--usage-meter`, `--session-limit` | `starpulse_url`, `usage_meter`, `session_limit` | every account |
 
-A settings file that exists is merged by key: a missing key is added, a list gains the entries it lacks, and the diff is
-printed before the write. `init` writes nothing, saying why on stderr and exiting 1, when a key holds another value than
-the addition (both are shown), a settings file is not JSON, or any other file it writes or the store exists.
+A Claude Code account's `env` also gets the variables that export its sessions' telemetry. Without an account a session
+StarPulse starts exports none, and `init` prints the table that keeps it.
+
+It is safe to run again: a run with the same answers, or none, changes no file, and one with another answer is refused,
+naming it. To change an account, edit its table. Every run then prints, from what the install holds:
+
+- For a `herdr` account, the compose file's `volumes:` line that shares herdr's socket.
+- For an `ssh` account, the public key line for that machine's `~/.ssh/authorized_keys`, and the `ssh` command that
+  accepts the machine's host key where StarPulse runs.
+- For a Claude Code account, the one line a session you open yourself takes: an alias of `claude` carrying the hooks,
+  the tool server and the telemetry. `init` writes no Claude Code settings file.
+
+For a Cursor account that names a multiplexer, each run adds the `board_take` hook to `~/.cursor/hooks.json` and the
+`starpulse` tool server to `~/.cursor/mcp.json` on the account's machine, and prints the diff. A missing key is added, a
+list gains the entries it lacks, and neither file is written when one holds another value or is not JSON.
 
 It also creates the store and applies the policy it writes to `policies/session-steps.json`, as
 `POST /api/v1/policies` would: its `roles` names the ready, waiting, working and review roles, and its rules make the

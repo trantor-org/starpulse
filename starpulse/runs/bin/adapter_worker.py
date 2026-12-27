@@ -48,7 +48,8 @@ def start(
     _, feed = worker_board(config, base, log, stop)
     publisher = Publisher(log.engine, partial(record, log))
     for instance, adapter in adapters:
-        adapter.follow(instance.url, publisher.runs(instance.name, feed), log)
+        reach = {"ssh": instance.ssh} if instance.ssh else {}  # only an adapter that reads over SSH takes one
+        adapter.follow(instance.url, publisher.runs(instance.name, feed), log, **reach)
         opt_in.announce(state, instance.name)
         ending = partial(_ending, state, instance.name)
         stop.listen(ending)

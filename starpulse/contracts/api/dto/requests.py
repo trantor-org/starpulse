@@ -132,7 +132,6 @@ class TaskPatchRequest(_Writer):
       not Done: 409; cited by an open pull request: into Ready. A session asks with `move_to`: `comment`, no `reason`;
     - `archived: true` alone archives, recording `reason` when given: an agent's archive of a task not Done only asks
       the task actor, and answers `requested: true`; `archived: false` alone unarchives;
-    - `completed: true` completes a Done task, `retired: true` retires a finished one to the history store;
     - `frozen: {"reason": ...}` asks to freeze in its lane, `frozen: null` to lift it: only the operator or the freezer may
       (anyone lifts an agent's freeze of a never-started task);
     - `assignee` is refused: `POST /api/v1/tasks/{id}:start` pins it.
@@ -150,8 +149,8 @@ class TaskPatchRequest(_Writer):
         None,
         description=(
             "The etag the caller read; 409 ABORTED when the record changed since. A field edit must send it (400 "
-            "without it). None is needed for `appendNotes`, `answer`, `approve`, `frozen`, `completed`, "
-            "`retired`, `archived`, reopening a Done task, a `comment` or `moveTo` with no `changes`, or a wait "
+            "without it). None is needed for `appendNotes`, `answer`, `approve`, `frozen`, "
+            "`archived`, reopening a Done task, a `comment` or `moveTo` with no `changes`, or a wait "
             "(`dependencies`, `ask` or `startCriteria`) named alone, with no `moveTo`, which parks the task on it."
         ),
     )
@@ -195,7 +194,7 @@ class TaskPatchRequest(_Writer):
             raise ValueError("an archive changes only `archived`: a task moves to Archived without a `status`")
         if self.reason is not None and "status" not in changes and not archives:
             raise ValueError("a reason goes only with a move to or from Done (name changes.status) or `archived: true`")
-        alone = [name for name in ("completed", "retired", "frozen", "archived") if name in changes]
+        alone = [name for name in ("frozen", "archived") if name in changes]
         beside = {"status"} if alone == ["archived"] and self.reason is not None else set()
         if alone and (self.comment or set(changes) - beside != {alone[0]}):
             reopen = "; a reopen also names `reason`" if alone == ["archived"] and "status" in changes else ""

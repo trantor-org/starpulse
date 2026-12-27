@@ -6,7 +6,6 @@ and appended to the task's History; no file is written.
 
 import hashlib
 import json
-import re
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -55,8 +54,10 @@ from starpulse.board.model.writes import (
     OPERATOR,
     TASK_ACTOR,
     Written,
+    checked_request,
     lane_request,
     noted,
+    wait_refusal,
 )
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import CARD_COLUMNS
@@ -201,7 +202,13 @@ def _made(
     write = history.edit_write(task, row, edit, enters)
 
     def draw() -> dict[str, Any]:
-        return made_edit(write.model_dump_json(), _held_record(shelf, row), _held_state(row))
+        held = _held_state(row)
+        if write.request is not None and write.request.get("etag") is not None:
+            held["etag"] = history.etag(task)
+        drawn = made_edit(write.model_dump_json(), _held_record(shelf, row), held)
+        if "refused" in drawn:
+            raise wait_refusal(drawn)
+        return drawn
 
     made = _checked(write, draw)
     if not audit and (written := history.edit_by_writer(write)) is not None:
@@ -227,7 +234,7 @@ def _made(
             lane=(shelf.final or "") if archived and enters else "",
         )
         write_steps.step("land")
-    return Written(True, f"Updated task {task}", warnings=warnings)
+    return Written(True, f"Updated task {task}", warnings=warnings, changed=tuple(made["changed"]))
 
 
 def _ruled(guard: Judge, made: Mapping[str, Any], edit: Mapping[str, Any], audit: bool) -> Written | None:
@@ -304,8 +311,7 @@ def _settled(
     enters: str = "",
     **change: Any,
 ) -> Written:
-    """The archive, retire, complete or restore of the task `row` names, made from `change` (an `EditTask`'s own
-    fields)."""
+    """The archive or restore of the task `row` names, made from `change` (an `EditTask`'s own fields)."""
     park = not change["archived"] and noted(str(row["id"])) is not None  # a task leaving the board takes no park note
     edit = {"actor": actor, "changes": {}, "noted": park, "ruleless": True, **change}
     written = _made(shelf, history, row, edit, guard, enters)
@@ -358,7 +364,7 @@ def _editor(
     that text. The `## Needs attention` section, the reason the lane's guard reads, is the stored ask's paragraph. `answer` is no field: the operator's answer meets
     the stored question's `operator_answer` criterion. `met` is no field either: what met each Acceptance Criterion it
     numbers, which is checked with it. `planReason` is no field either: a plan rewritten on a task
-    outside the `unstarted` lanes needs one, and the History records it. A completed task edited into a lane other than `done`
+    outside the `unstarted` lanes needs one, and the History records it. An archived Done task edited into a lane other than `done`
     leaves the archive.
     """
     spelled = shelf.spelled
@@ -369,6 +375,13 @@ def _editor(
     ) -> Written:
         try:
             edit_of = drawer(task, changes, comment, actor)
+            # the writer reads the task itself, so a `checking` edit of a lane the task keeps reads none of it here
+            if checked_request() is not None and not audit and not changes.get("status") and history.routed():
+                write = history.edit_write(task, None, edit_of({}))
+                if (written := history.edit_by_writer(write)) is not None:
+                    write_steps.step("land")
+                    shelf.view.release()
+                    return written
             written = _edited(shelf, history, task, edit_of, guard, audit=audit, over=over)
         except ValueError as refusal:  # raised before anything is written
             return Written(False, f"{task}: {refusal}")
@@ -528,25 +541,6 @@ def _archiver(shelf: _Shelf, history: TaskHistory, guard: Judge = _NO_RULES) -> 
     return archive
 
 
-def _retirer(shelf: _Shelf, history: TaskHistory, roles: StateRoles) -> Callable[..., Written]:
-    """A board writer that settles a finished task: a Done task is archived, keeping Done, and an archived one is left as it is.
-
-    An open task is refused. The task's rows stay where they are, so a retire moves no text."""
-
-    def retire(task: str, /) -> Written:
-        if (row := shelf.view.row(task)) is None:
-            return Written(False, f"{task} is not on the board")
-        if row["archived_on"] is None:
-            if not roles.has("done", row["state_key"]):
-                return Written(False, f"{task} is {row['state'] or 'without a status'}, neither Done nor archived")
-            written = _settled(shelf, history, row, OPERATOR, archived=True)
-            if not written.ok:
-                return written
-        return Written(True, f"Retired task {task}")
-
-    return retire
-
-
 def _restorer(
     shelf: _Shelf, history: TaskHistory, migrations: Mapping[str, str], guard: Judge
 ) -> Callable[..., Written]:
@@ -602,7 +596,7 @@ def _writer(
     shelf: _Shelf, history: TaskHistory, roles: StateRoles, guard: Judge = _NO_RULES
 ) -> Callable[[str, str, str], Written]:
     """A board writer that sets a task's status. A lane's status is the board's own spelling of it.
-    A move to `archived` is an archive, so `restore` finds it; a move out of Done returns a completed task to the board.
+    A move to `archived` is an archive, so `restore` finds it; a move out of Done returns an archived Done task to the board.
     """
     spelled = shelf.spelled
     archive = _archiver(shelf, history, guard)
@@ -627,7 +621,7 @@ def _reopener(
     shelf: _Shelf, history: TaskHistory, roles: StateRoles, guard: Judge = _NO_RULES
 ) -> Callable[..., Written]:
     """A board writer that returns a Done task to the working State, or to Ready when `ready`, in one write, `reason`
-    as the comment the Board machine's REOPEN requires, and a completed task off the archive; a task that is not
+    as the comment the Board machine's REOPEN requires, and an archived Done task off the archive; a task that is not
     Done is refused untouched."""
     working = shelf.spelled.get(roles.meant(WORKING) or "", "")
     ready_lane = shelf.spelled.get(roles.meant(READY) or "", "")
@@ -660,42 +654,6 @@ def _reopener(
         return _moved(written, landing)
 
     return reopen
-
-
-def _keeps(kept: re.Pattern[str], frontmatter: dict) -> bool:
-    return any(kept.fullmatch(label) for label in _strings(frontmatter.get("labels")))
-
-
-def _completer(
-    shelf: _Shelf, history: TaskHistory, roles: StateRoles, keep: object = None, guard: Judge = _NO_RULES
-) -> Callable[..., Written]:
-    """A board writer that archives a Done task's History, where the reader and the projection still find it.
-
-    The move enters the `completed` lane where the board has one; a board without it keeps the task in Done. A task
-    with a label that fully matches the regex `keep` stays on the board, Done and writable."""
-    kept = re.compile(str(keep)) if keep else None
-    swept = shelf.spelled.swept
-
-    def complete(task: str, /) -> Written:
-        if (row := shelf.view.row(task)) is None or row["archived"]:
-            return shelf.absent(task)
-        if row["archived_on"] is not None:
-            return Written(False, f"{task} is already completed")
-        frontmatter = shelf.front(row)
-        status = str(frontmatter.get("status") or "")
-        if not roles.has("done", shelf.spelled.key_of(status)):
-            return Written(False, f"{task} is {status or 'without a status'}, not Done")
-        if swept and (refusal := guard.frozen_refusal(frontmatter, frontmatter | {"status": swept}, OPERATOR)):
-            return Written(False, refusal)
-        if kept is not None and _keeps(kept, frontmatter):
-            return Written(False, f"{task} carries a label that keeps it on the board")
-        settled = _settled(shelf, history, row, OPERATOR, archived=True)
-        if not settled.ok:
-            return settled
-        written = Written(True, f"Completed task {task}")
-        return written if swept is None else _moved(written, swept)
-
-    return complete
 
 
 #: The details `_new_task` writes itself; any other detail is set as `edit` sets that field.

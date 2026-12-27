@@ -2,7 +2,7 @@
 task's open draws beside it, and the seams its writes are made on."""
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 from pydantic_core import from_json
@@ -127,9 +127,13 @@ def _docs(api: Api, entries: list[str]) -> list[TaskRecordDoc]:
     return [TaskRecordDoc(key=doc["id"], title=doc["title"], type=doc["type"]) for doc in api.board.doc_titles(ids)]
 
 
-def accepted_of(services: Services) -> Callable[[], Documents]:
-    """The machines a write's `event` proof may name."""
-    return lambda: accepted_machines(known_machines(services.documents, services.machines), services.forge_machines)
+def accepted_of(services: Services) -> Callable[..., Documents]:
+    """The machines a write's `event` proof may name; given their `names`, only those are read from the store."""
+
+    def accepted(names: Collection[str] | None = None) -> Documents:
+        return accepted_machines(known_machines(services.documents, services.machines, names), services.forge_machines)
+
+    return accepted
 
 
 def onto_of(api: Api) -> Onto:

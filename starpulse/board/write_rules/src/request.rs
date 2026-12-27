@@ -1,0 +1,353 @@
+//! What an API edit that keeps its task's lane asks to be checked over the task as it stands, so its caller reads
+//! nothing of the task first. A refusal is `{refused, ...}`, in the fields the caller's error takes.
+
+use std::fmt::Write as _;
+
+use rusqlite::{Connection, OptionalExtension};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::edit::{OPERATOR, asks};
+use crate::guard::TASK_ACTOR;
+
+/// The editable columns, criteria and dependencies of the task keyed `?1` as one JSON array, which the `etag` hashes;
+/// the read model's `EDITABLE_OF_KEY`.
+const EDITABLE: &str = r#"SELECT json_array("tasks"."title", "tasks"."type", "tasks"."priority", "tasks"."impact", "tasks"."urgency", "tasks"."tier", "tasks"."kind", "tasks"."size", "tasks"."model", "tasks"."effort", "tasks"."milestone_id", "tasks"."source", "tasks"."follows", "tasks"."caused_by", "tasks"."adr_needed", "tasks"."duplicate_search", "tasks"."duplicate_resolution", json(CASE WHEN NOT EXISTS (SELECT 1 FROM "task_waits" AS w WHERE w."task_id" = "tasks"."id" AND w."depends_on_task_id" IS NULL) THEN "tasks"."start_criteria" ELSE (SELECT json_group_array(json(entry) ORDER BY slot, kept, n) FROM (SELECT w."entry" AS entry, w."n" - row_number() OVER (ORDER BY w."n") + 1 AS slot, 0 AS kept, w."n" AS n FROM "task_waits" AS w WHERE w."task_id" = "tasks"."id" AND w."depends_on_task_id" IS NULL UNION ALL SELECT value, row_number() OVER (ORDER BY key) - 1, 1, key FROM json_each("tasks"."start_criteria"))) END), json("tasks"."ask"), json("tasks"."stuck"), "tasks"."description", "tasks"."plan", "tasks"."notes", "tasks"."final_summary", json("tasks"."labels"), json("tasks"."references"), json("tasks"."documentation"), json("tasks"."modified_files"), (SELECT json_group_array(json_array("kind", "n", "text", "checked", "evidence", "proof", "machine", "event")) FROM (SELECT "kind", "n", "text", "checked", "evidence", "proof", "machine", "event" FROM "task_criteria" WHERE "task_id" = "tasks"."id" ORDER BY "kind", "n")), (SELECT json_group_array(json_array("depends_on_task_id")) FROM (SELECT "depends_on_task_id" FROM "task_waits" WHERE "task_id" = "tasks"."id" AND "depends_on_task_id" IS NOT NULL ORDER BY "depends_on_task_id")), (SELECT json_group_array(target."key" || '#' || c."n" ORDER BY d."n", c."n") FROM "task_waits" AS d JOIN "tasks" AS target ON target."id" = d."depends_on_task_id" JOIN "task_wait_criteria" AS w ON w."task_wait_id" = d."id" JOIN "task_criteria" AS c ON c."id" = w."task_criterion_id" WHERE d."task_id" = "tasks"."id")) FROM "tasks" WHERE "tasks"."key" = ?1"#;
+
+/// The etag of the task keyed `key`, none for a task no row holds. It hashes the values written compactly, as the read
+/// model's `etag_of` does.
+pub(crate) fn etag(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+    let editable: Option<String> = db.query_row(EDITABLE, [key], |row| row.get(0)).optional()?;
+    Ok(editable.map(|editable| {
+        let values: Value = serde_json::from_str(&editable).unwrap_or_default();
+        let digest = Sha256::digest(values.to_string().as_bytes());
+        digest.iter().take(8).fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+    }))
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Request {
+    /// The etag the request was read at, none for an edit that compares none.
+    pub(crate) etag: Option<String>,
+    /// The session of an agent's write that carries no comment, and the note it leaves on a task another holds.
+    session: String,
+    note: String,
+    /// The key of the working lane.
+    pub(crate) working: String,
+    /// The stored ask the answer in hand names.
+    ask: Value,
+    /// The sign-off criterion the edit approves, `{n, text}`, and the words it was approved in.
+    approve: Option<Value>,
+    /// Whether the edit itself approves, which is the operator's alone, not an answer's words.
+    own_approval: bool,
+    said: Map<String, Value>,
+    /// The acceptance criteria as the request sends them.
+    criteria: Option<Vec<Value>>,
+    /// The `[machine, event]` of each event proof sent that no machine accepts.
+    unaccepted: Vec<(String, String)>,
+    /// The stop criteria a description the edit sends states.
+    pub(crate) stops: Option<Vec<Value>>,
+    /// Whether the phases of each kind or type, and `default`, hold no delivery phase.
+    no_pr: Map<String, Value>,
+    /// When the write was asked for, which stamps what it meets.
+    at: String,
+}
+
+/// The task as the store holds it, and as the checks read it.
+pub(crate) struct Standing<'a> {
+    pub(crate) task: &'a str,
+    pub(crate) actor: &'a str,
+    pub(crate) state: &'a str,
+    pub(crate) assignee: &'a str,
+    pub(crate) record: &'a Map<String, Value>,
+    /// The criteria rows of both checklists.
+    pub(crate) criteria: &'a [Value],
+}
+
+/// What the checks leave the edit to add.
+#[derive(Default)]
+pub(crate) struct Allowed {
+    pub(crate) note: Option<String>,
+    /// What met or struck each Acceptance Criterion it numbers.
+    pub(crate) met: Map<String, Value>,
+}
+
+impl Request {
+    /// The note a session that does not hold the working task leaves on it.
+    fn noted(&self, held: &Standing) -> Option<String> {
+        let other = !held.assignee.is_empty() && held.assignee != self.session;
+        (!self.session.is_empty() && other && held.state == self.working).then(|| self.note.clone())
+    }
+
+    /// What the edit of `held` may add, or why it is refused: the answer, then the proofs, the final summary and the
+    /// approval. `answer` is the operator's answer the edit records and `approves` whether the edit itself approves.
+    pub(crate) fn checked(&self, held: &Standing, answered: bool) -> Result<Allowed, Value> {
+        if let Some(read) = &self.approve
+            && self.own_approval
+            && held.actor != OPERATOR
+        {
+            return Err(
+                json!({ "refused": "proof", "task": held.task, "deed": "approval", "number": read["n"], "proof": "sign-off" }),
+            );
+        }
+        if answered && !self.ask.is_null() {
+            let stored = stored_asks(held.record);
+            if !stored.contains(&&self.ask) {
+                return Err(json!({ "refused": "stale_ask", "ask": stored }));
+            }
+        }
+        let old: Vec<Value> = held
+            .criteria
+            .iter()
+            .filter(|each| each["kind"] == "ac")
+            .cloned()
+            .collect();
+        let mut met = Map::new();
+        if let Some(sent) = &self.criteria {
+            let new = proven(&old, sent);
+            self.proofs(held, &old, sent, &new)?;
+            self.summary(held, &old, &new)?;
+            met = self.words_and_strikes(held.actor, &old, sent, &new);
+        }
+        self.approval(held, &old, &mut met)?;
+        Ok(Allowed {
+            note: self.noted(held),
+            met,
+        })
+    }
+
+    fn proofs(
+        &self,
+        held: &Standing,
+        old: &[Value],
+        sent: &[Value],
+        new: &[Value],
+    ) -> Result<(), Value> {
+        for item in sent {
+            let proof = proof_of(item);
+            if proof.0 != "event"
+                || old.iter().any(|was| proof_of(was) == proof)
+                || !self
+                    .unaccepted
+                    .iter()
+                    .any(|(machine, event)| *machine == proof.1 && *event == proof.2)
+            {
+                continue;
+            }
+            return Err(
+                json!({ "refused": "proof_unaccepted", "machine": proof.1, "event": proof.2 }),
+            );
+        }
+        if held.actor == TASK_ACTOR || unchanged(old, new) {
+            return Ok(());
+        }
+        match unmet_by(old, new, held.actor == OPERATOR) {
+            Some((deed, number, proof)) => Err(
+                json!({ "refused": "proof", "task": held.task, "deed": deed, "number": number, "proof": proof }),
+            ),
+            None => Ok(()),
+        }
+    }
+
+    fn summary(&self, held: &Standing, old: &[Value], new: &[Value]) -> Result<(), Value> {
+        let field = |name: &str| {
+            held.record
+                .get(name)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+        };
+        let no_pr = [field("kind"), &field("type").to_lowercase(), "default"]
+            .iter()
+            .find_map(|name| self.no_pr.get(*name))
+            == Some(&Value::Bool(true));
+        if no_pr
+            && field("finalSummary").trim().is_empty()
+            && new.iter().all(resolved)
+            && !old.iter().all(resolved)
+        {
+            return Err(json!({ "refused": "final_summary", "task": held.task }));
+        }
+        Ok(())
+    }
+
+    /// What met each word criterion the edit checks with words, and each event or sign-off one it strikes.
+    fn words_and_strikes(
+        &self,
+        actor: &str,
+        old: &[Value],
+        sent: &[Value],
+        new: &[Value],
+    ) -> Map<String, Value> {
+        let was = |item: &Value| old.iter().find(|was| was["n"] == item["n"]);
+        let writer = json!({ "by": actor, "at": self.at });
+        let mut met = Map::new();
+        for item in new {
+            if let Some(old) = was(item)
+                && struck(item)
+                && !proof_of(item).0.is_empty()
+                && item["text"] != old["text"]
+            {
+                met.insert(item["n"].to_string(), writer.clone());
+            }
+        }
+        for item in sent {
+            let words = item["evidence"]["words"].as_str().unwrap_or_default();
+            if let Some(old) = was(item)
+                && item["checked"] == true
+                && !struck(item)
+                && proof_of(old).0.is_empty()
+                && proof_of(item).0.is_empty()
+                && !words.is_empty()
+                && !(old["checked"] == true && evidence(old)["words"] == words)
+            {
+                let mut stamped = writer.clone();
+                stamped["words"] = json!(words);
+                met.insert(item["n"].to_string(), stamped);
+            }
+        }
+        met
+    }
+
+    fn approval(
+        &self,
+        held: &Standing,
+        old: &[Value],
+        met: &mut Map<String, Value>,
+    ) -> Result<(), Value> {
+        let Some(read) = &self.approve else {
+            return Ok(());
+        };
+        let found = old.iter().find(|item| {
+            item["n"] == read["n"] && item["text"] == read["text"] && proof_of(item).0 == "sign-off"
+        });
+        let Some(item) = found else {
+            return Err(json!({
+                "refused": "stale_approval",
+                "acceptanceCriteria": held.record.get("acceptanceCriteria"),
+            }));
+        };
+        if !resolved(item) {
+            let mut stamped = json!({ "by": OPERATOR, "at": self.at });
+            for (key, value) in &self.said {
+                stamped[key] = value.clone();
+            }
+            met.insert(item["n"].to_string(), stamped);
+        }
+        Ok(())
+    }
+}
+
+/// The asks the task stores, answered or not.
+fn stored_asks(record: &Map<String, Value>) -> Vec<&Value> {
+    let entries = record.get("startCriteria").and_then(Value::as_array);
+    let mut stored: Vec<&Value> = asks(entries.map_or(&[], Vec::as_slice)).collect();
+    stored.extend(record.get("ask").filter(|ask| !ask.is_null()));
+    stored
+}
+
+/// What proves `item`: the proof, machine and event, all empty for a word criterion.
+fn proof_of(item: &Value) -> (&str, &str, &str) {
+    let text = |key: &str| item[key].as_str().unwrap_or_default();
+    match text("proof") {
+        "" | "word" => ("", "", ""),
+        "event" => ("event", text("machine"), text("event")),
+        proof => (proof, "", ""),
+    }
+}
+
+/// What met or struck the stored `item`, which holds it as JSON text.
+fn evidence(item: &Value) -> Value {
+    serde_json::from_str(item["evidence"].as_str().unwrap_or_default()).unwrap_or_default()
+}
+
+/// The note after the struck span `item`'s text opens with, none for a text that opens with none.
+fn strike_note(item: &Value) -> Option<&str> {
+    let text = item["text"].as_str().unwrap_or_default().trim();
+    let (head, note) = text.strip_prefix("~~")?.split_once("~~")?;
+    (!head.trim().is_empty() && !note.contains("~~")).then(|| note.trim())
+}
+
+pub(crate) fn struck(item: &Value) -> bool {
+    strike_note(item).is_some()
+}
+
+fn resolved(item: &Value) -> bool {
+    item["checked"] == true || struck(item)
+}
+
+/// The `sent` criteria, each holding the proof it names, else that of the `old` one of its number.
+fn proven(old: &[Value], sent: &[Value]) -> Vec<Value> {
+    sent.iter()
+        .map(|item| {
+            let mut item = item.clone();
+            if item["proof"].as_str().unwrap_or_default().is_empty()
+                && let Some(was) = old.iter().find(|was| was["n"] == item["n"])
+            {
+                for key in ["proof", "machine", "event"] {
+                    item[key] = was[key].clone();
+                }
+            }
+            item
+        })
+        .collect()
+}
+
+/// Whether `new` lists the `old` criteria as they are.
+pub(crate) fn unchanged(old: &[Value], new: &[Value]) -> bool {
+    old.len() == new.len()
+        && old.iter().zip(new).all(|(was, now)| {
+            was["n"] == now["n"]
+                && was["text"] == now["text"]
+                && was["checked"] == now["checked"]
+                && proof_of(was) == proof_of(now)
+        })
+}
+
+/// Why the writer of the `new` criteria over the `old` ones meets one it may not, as the deed, number and proof. Only
+/// the operator checks a criterion the agent's word does not prove, or strikes or removes a sign-off; no one strikes
+/// with no reason.
+fn unmet_by(old: &[Value], new: &[Value], operator: bool) -> Option<(&'static str, Value, String)> {
+    if !operator {
+        for was in old.iter().filter(|was| proof_of(was).0 == "sign-off") {
+            let removed = ("removal", was["n"].clone(), "sign-off".to_owned());
+            let Some(now) = new.iter().find(|now| now["n"] == was["n"]) else {
+                return Some(removed);
+            };
+            if proof_of(now) != proof_of(was) {
+                return Some(removed);
+            }
+            if struck(now) && !struck(was) {
+                return Some(("strike", was["n"].clone(), "sign-off".to_owned()));
+            }
+        }
+    }
+    for item in new {
+        let was = old.iter().find(|was| was["n"] == item["n"]);
+        // the held proof first: a write that turns a criterion into a word one does not check it
+        let proof = [
+            was.map_or("", |was| proof_of(was).0),
+            proof_of(item).0,
+            "word",
+        ]
+        .into_iter()
+        .find(|proof| !proof.is_empty())
+        .unwrap_or("word");
+        let kept = was.is_some_and(|was| {
+            let same =
+                proof_of(was) == proof_of(item) && (was["text"] == item["text"] || struck(item));
+            was["checked"] == true && (proof_of(item).0.is_empty() || same)
+        });
+        if !operator && proof != "word" && item["checked"] == true && !kept {
+            return Some(("check", item["n"].clone(), proof.to_owned()));
+        }
+        if strike_note(item) == Some("") && was.is_none_or(|was| was["text"] != item["text"]) {
+            return Some(("no_reason", item["n"].clone(), proof.to_owned()));
+        }
+    }
+    None
+}

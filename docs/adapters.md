@@ -13,10 +13,8 @@ The `starpulse.board.NativeBoard` the server holds says:
   recognizes),
 - a `writer(task, status, actor)` for moves made on the page or by an agent (each task's `moves` may list the
   `writers` the machine declares per event), an `assign` for assignee changes, a `read`, `edit` and `archive` for the
-  full task record and guarded edits and archives, a `restore(task)` that returns an archived or retired task to
-  the board (`PATCH /api/v1/tasks/{id}` with `archived: false`), a `retire(task)` that keeps a finished
-  task in the history store instead (`PATCH /api/v1/tasks/{id}` with `retired: true`), a `complete(task)` that takes a
-  Done task out of the lanes (archived, where `read` and `edit` still find it), and a `create(title, details)`
+  full task record and guarded edits and archives, a `restore(task)` that returns an archived task to
+  the board (`PATCH /api/v1/tasks/{id}` with `archived: false`), and a `create(title, details)`
   that makes a task whole, in one write, in the board's starting lane or the lane a `status` detail names, with the
   details the page filled (description, priority, impact, urgency, labels, milestone, dependencies,
   acceptance criteria, type, references, documentation, Definition of Done) and answers with its id
@@ -39,12 +37,12 @@ view (priority, description, acceptance criteria, plan, notes and definition of 
 API and the `board_task` of a task as markdown. Nothing writes under the board's `tasks/`, `completed/` or
 `archive/tasks/`. An archive appends `Archived` after a reason is added to
 the task's comments; a restore returns the task to the board's tasks and never replaces a task there.
-A move, edit or reopen out of Done returns a completed task to its lane, and a restore does the same for a
+A move, edit or reopen out of Done returns an archived Done task to its lane, and a restore does the same for a
 task whose status already left Done, which the board would otherwise hold as archived.
 A task's state alone says it is archived: an archive moves a task that is not Done to the Board machine's final state, keeping the lane it left
 as `previous`, and a restore returns it there. A Done task that is archived keeps state Done; `archived_on` records the archive
 of both. A Board with no final State leaves an archived task in its lane: a task not Done with an archive time is archived
-there, and a restore returns it from that lane. A retire archives a finished Done task and leaves an archived one as it is, so the history store holds no copy of its text: the task's row stays in `tasks`.
+there, and a restore returns it from that lane. An archive keeps no copy of the task's text: its row stays in `tasks`.
 A new task numbers past every task the store holds, and a restore returns an archived task to the board without replacing one there.
 An import keeps a file a client held the same way, accepting the same text again and refusing other text under a
 kept number or a task still on the board.
@@ -98,8 +96,7 @@ matter's `title`, `type`, `status` (spelled as the board's lane), `priority`, `i
 key out), and the body's description, plan, notes, final summary, acceptance criteria and definition of done (an item
 with its `n` keeps it, one without takes the next after the highest `n` given, so a list given without numbers is
 numbered from 1). `appendNotes` adds a line to the end of the notes, a non-blank
-`comment` adds a comment, and `read` returns the comments as `{created, text}`, which an edit cannot set. `complete(task)`
-refuses a task that is not Done and archives one that is.
+`comment` adds a comment, and `read` returns the comments as `{created, text}`, which an edit cannot set.
 `starpulse.board.adapters.native_scan` is the one-shot scan of the legacy task files: no directory watch runs (the `interval` setting is retired). It puts every task in the team named by its `config.yml`'s
 `project_name` (a project that sets none is refused, so no task lands in a default team), takes
 the machine from the project's own statuses (any lane reaches any other, unless `machine` names a machine file

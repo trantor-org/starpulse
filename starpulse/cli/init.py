@@ -1,30 +1,34 @@
-"""`starpulse init`: scaffold a first install in a directory, then `starpulse serve` runs it.
+"""`starpulse init`: set up an install in a directory, which `starpulse serve` then runs. It can be run again.
 
-    starpulse init                        # the harness and terminal found on PATH, in the current directory
+    starpulse init                        # asks for the accounts at a terminal; without one, sets up none
+    starpulse init --account main --multiplexer ssh --ssh-host box --ssh-key ssh/main
     starpulse init --dir demo --harness cursor --workspace commands
     starpulse init --adapter github --github-organisation acme   # also writes the GitHub adapter's configuration row
 
-Writes `.starpulse/starpulse.toml` (the harness, the terminal, the `[workspace]` kind, a native `[board]`, a
-`[scheduler]` table and the `agent` adapter's row, whose password is read from `STARPULSE_TOKEN`), `board.yaml`,
-`.starpulse/board/` and
-`policies/session-steps.json`, whose rules make the workspace and launch the session of a start, nudge and resume
-sessions, stop a waiting task's session and wake it, end an ended task's, and archive a task an agent asked to
-archive. `--workspace commands` also writes the script its argvs run. It creates the store beside the settings file,
-stores the policy there and enables each `--adapter`.
+The first run writes `.starpulse/starpulse.toml` (the harness, the terminal, the `[workspace]` kind, a native
+`[board]`, a `[scheduler]` table, the `agent` adapter's row, whose password is read from `STARPULSE_TOKEN`, and one
+`[[accounts]]` table per account), `board.yaml`, `.starpulse/board/` and `policies/session-steps.json`, whose rules make
+the workspace and launch the session of a start, nudge and resume sessions, stop a waiting task's session and wake it,
+end an ended task's, and archive a task an agent asked to archive. `--workspace commands` also writes the script its
+argvs run. It creates the store beside the settings file, stores the policy there and enables each `--adapter`. It
+writes nothing when another of its files exists or an adapter's settings cannot run: it says which on stderr and exits
+1. It never writes a token.
 
-The harness's own settings files get StarPulse's hooks, tool server and telemetry export. One that exists is added to by
-key, after the diff is printed. It writes nothing when another of its files exists, a setting conflicts with an addition
-or an adapter's settings cannot run: it says which on stderr and exits 1. It never writes a token.
+A run again changes none of that, and is refused when an answer differs from what the install holds. Every run prints
+what to add outside StarPulse for each account, writes Cursor's two files on a Cursor account's machine, showing the
+change, and prints the line a session a person opens takes. No Claude Code settings file is written.
 """
 
 import argparse
 import json
 import sys
+import tomllib
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any, get_args
 
 import starpulse.event_log.migrate as migrations
-from starpulse.cli import harness_setup
+from starpulse.cli import harness_setup, init_accounts
 from starpulse.event_log.event_log import store_engine
 from starpulse.event_log.location import DEFAULT_FILE, PROJECT_DIRECTORY, database_url, sqlite_file
 from starpulse.event_log.store.policy_registry import PolicyRegistry
@@ -32,7 +36,9 @@ from starpulse.github.model.settings import GitHub
 from starpulse.harness.model.claude_code_config import OTLP_PORT
 from starpulse.intake.declaration.catalog import CATALOG
 from starpulse.intake.declaration.configured import Adapters
+from starpulse.runtime.config import AccountFile
 from starpulse.runtime.config_file import SETTINGS, from_environment, settings_file
+from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 from starpulse.sessions.workspace import WorkspaceKind
 
 CONFIG = """\
@@ -133,17 +139,157 @@ def _write_store(directory: Path, policy: str, adapters: dict[str, dict[str, Any
     engine.dispose()
 
 
-def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="starpulse init", description="scaffold a first StarPulse install")
-    parser.add_argument("--dir", type=Path, default=Path(), help="the directory to scaffold (default .)")
+def _refused(why: str) -> int:
+    print(f"starpulse init: {why}; nothing written", file=sys.stderr)
+    return 1
+
+
+def _port(adapters: Collection[str]) -> int:
+    # the shared receiver takes the exports only with both adapters; else the standalone `starpulse.runtime.claude_code`
+    return GitHub.port if {"github", "claude_code"} <= set(adapters) else OTLP_PORT
+
+
+def _enabled(directory: Path) -> dict[str, Any]:
+    """The settings of each adapter the store of the install in `directory` runs, by name."""
+    url = database_url(from_environment("database_url"), directory / PROJECT_DIRECTORY)
+    rows = Adapters(engine := store_engine(url), CATALOG).listing()
+    engine.dispose()
+    return {row.name: row.settings for row in rows if row.enabled}
+
+
+def _differences(
+    args: argparse.Namespace,
+    held: dict[str, Any],
+    accounts: list[AccountFile],
+    adapters: dict[str, dict[str, Any]],
+    rows: dict[str, Any],
+) -> list[str]:
+    """Each answer the install, its settings `held` and its adapter `rows`, does not hold."""
+    found = [f"{SETTINGS} {one}" for one in init_accounts.differences(held, accounts)]
+    if args.harness and args.harness != held.get("harness"):
+        found.append(f"{SETTINGS} holds another harness")
+    if args.workspace and args.workspace != held.get("workspace", {}).get("kind", "none"):
+        found.append(f"{SETTINGS} holds another workspace kind")
+    found += [
+        f"the store holds another {name} adapter row"
+        for name, settings in adapters.items()
+        if rows.get(name) != settings
+    ]
+    return found
+
+
+def _account_table(account: AccountFile, port: int) -> str:
+    """`account`'s table, a Claude Code account's with the variables that export its sessions' telemetry."""
+    address = account.starpulse_url or harness_setup.SERVER
+    env = harness_setup.telemetry(address, port) if account.harness == "claude-code" else {}
+    return init_accounts.table(account, env)
+
+
+def _say_no_account(harness: str, port: int) -> None:
+    """What a `harness` install with no account lacks, and the table that keeps it."""
+    reached = {"adapter": "ssh", "ssh_host": "your-machine"} if harness == "cursor" else {}
+    lost = (
+        f"Cursor's files are not written: they go to an account's machine. Add this to {SETTINGS}, then run "
+        "`starpulse init` again"
+        if harness == "cursor"
+        else f"a session StarPulse starts here exports no telemetry. To keep it, add this to {SETTINGS}"
+    )
+    table = _account_table(AccountFile.model_validate({"harness": harness, "name": "main", **reached}), port)
+    print(f"starpulse init: no account, so {lost}\n{table}", file=sys.stderr, end="")
+
+
+def _scaffold(
+    args: argparse.Namespace,
+    accounts: list[AccountFile],
+    harness: str,
+    adapters: dict[str, dict[str, Any]],
+    port: int,
+    store: Path,
+) -> int:
+    """Write the files and the store of a new install."""
+    terminal = harness_setup.found(harness_setup.TERMINALS) or "plain"
+    workspace = args.workspace or "none"
+    files = {args.dir / name: text for name, text in _files(harness, terminal, workspace).items()}
+    # a store left at the root is another install's: a new one beside it would start an empty board
+    existing = [str(path) for path in [*files, store, args.dir / DEFAULT_FILE] if path.exists()]
+    if existing:
+        return _refused(f"{', '.join(existing)} already exists")
+    for account in accounts:
+        files[args.dir / SETTINGS] += "\n" + _account_table(account, port)
+    for path, text in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    _write_store(args.dir / PROJECT_DIRECTORY, files[args.dir / POLICY], adapters)
+    secrets = ["STARPULSE_TOKEN", *([args.github_secret_env] if "github" in adapters else [])]
+    lacks = harness_setup.missing_for_commands(args.dir) if workspace == "commands" else []
+    if not any(account.adapter for account in accounts):  # else sessions run on the accounts' machines
+        print(f"{harness} in {terminal} (`harness` and `terminal` in {SETTINGS} change them)")
+        lacks = harness_setup.missing(harness, terminal) + lacks
+    for lack in lacks:
+        print(f"starpulse init: {lack}", file=sys.stderr)
+    written = ", ".join(str(path) for path in [*files, store])
+    print(f"wrote {written}; set {' and '.join(secrets)}, then run `starpulse serve`")
+    if not accounts:
+        _say_no_account(harness, port)
+    return 0
+
+
+#: The adapter that reaches an account's machine, its relative paths read from the folder given.
+RouteTo = Callable[[AccountFile, Path], Multiplexer]
+
+
+def _no_route(account: AccountFile, _folder: Path) -> Multiplexer:
+    raise MultiplexerError(f"this call wires no adapter to the machine of {account.name!r}")
+
+
+def _reach_cursor(account: AccountFile, folder: Path, route_to: RouteTo) -> int:
+    """Write Cursor's two files on `account`'s machine and show the change."""
+    if not account.adapter:
+        print(f"{account.name}: it names no multiplexer, so Cursor's files are not written")
+        return 0
+    try:
+        address = account.starpulse_url or harness_setup.SERVER
+        diff, conflicts = harness_setup.write_cursor(route_to(account, folder), address)
+    except MultiplexerError as exc:
+        conflicts, diff = [f"{exc}; add what is above, then run `starpulse init` again with the same answers"], ""
+    for conflict in conflicts:
+        print(f"starpulse init: {account.name}: {conflict}; Cursor's files are unchanged", file=sys.stderr)
+    if diff:
+        print(diff)
+    return 1 if conflicts else 0
+
+
+def _reach(accounts: list[AccountFile], harness: str, folder: Path, port: int, route_to: RouteTo) -> int:
+    """Print what each account needs added by hand and write what its machine takes; 1 when a machine took nothing."""
+    failed = 0
+    for account in accounts:
+        if account.adapter:
+            print(f"{account.name}: {harness_setup.way_in(account, folder)}")
+        if account.harness == "cursor":
+            failed |= _reach_cursor(account, folder, route_to)
+    opened = [account.starpulse_url for account in accounts if account.harness == "claude-code"]
+    if not accounts and harness == "claude-code":
+        opened = [""]
+    for address in dict.fromkeys(url or harness_setup.SERVER for url in opened):
+        print("For a Claude Code session you open yourself, add this line to your shell's startup file")
+        print(harness_setup.opened_line(address, port))
+    return failed
+
+
+def main(argv: list[str], route_to: RouteTo = _no_route) -> int:
+    parser = argparse.ArgumentParser(
+        prog="starpulse init", description="set up a StarPulse install; safe to run again", allow_abbrev=False
+    )
+    parser.add_argument("--dir", type=Path, default=Path(), help="the directory to set up (default .)")
     parser.add_argument(
-        "--harness", choices=sorted(harness_setup.HARNESSES), help="the harness to set up (default: the one found)"
+        "--harness",
+        choices=sorted(harness_setup.HARNESSES),
+        help="the board's harness (default: the first account's, else the one found)",
     )
     parser.add_argument(
         "--workspace",
         choices=get_args(WorkspaceKind),
-        default="none",
-        help="the folder a task's sessions work in: the harness's own, git worktree commands to edit, or none",
+        help="the folder a task's sessions work in: the harness's own, git worktree commands to edit, or none (default)",
     )
     parser.add_argument(
         "--adapter", action="append", default=[], choices=sorted(CATALOG), help="an adapter to enable; repeat for more"
@@ -157,52 +303,36 @@ def main(argv: list[str]) -> int:
         default="GITHUB_WEBHOOK_SECRET",
         help="the environment variable that holds the GitHub webhook secret (default %(default)s)",
     )
+    init_accounts.add_flags(parser)
     args = parser.parse_args(argv)
-    settings_file(args.dir)  # refuses settings left at the root, which a new file would replace with defaults
+    installed = settings_file(args.dir)  # refuses settings left at the root, else replaced with defaults
 
     chosen = _adapter_settings(args)
     for name, settings in chosen.items():
         try:
             CATALOG[name].parse(settings)
         except ValueError as exc:
-            print(f"starpulse init: {exc}; nothing written", file=sys.stderr)
-            return 1
-    # the shared receiver takes the exports only with both adapters; else the standalone `starpulse.runtime.claude_code`
-    port = GitHub.port if {"github", "claude_code"} <= chosen.keys() else OTLP_PORT
-    harness = args.harness or harness_setup.found(harness_setup.HARNESSES) or "claude-code"
-    terminal = harness_setup.found(harness_setup.TERMINALS) or "plain"
-    files = {args.dir / name: text for name, text in _files(harness, terminal, args.workspace).items()}
-    store = args.dir / PROJECT_DIRECTORY / DEFAULT_FILE
-    if named := from_environment("database_url"):
-        try:
-            store = sqlite_file(named)
-        except ValueError as exc:
-            print(f"starpulse init: {exc}; nothing written", file=sys.stderr)
-            return 1
-    # a store left at the root is another install's: a new one beside it would start an empty board
-    existing = [str(path) for path in [*files, store, args.dir / DEFAULT_FILE] if path.exists()]
-    if existing:
-        print(f"starpulse init: {', '.join(existing)} already exists; nothing written", file=sys.stderr)
-        return 1
-    added = harness_setup.additions(harness, port)
-    settings, diff, conflicts = harness_setup.merge(args.dir, added)
-    if conflicts:
-        for conflict in conflicts:
-            print(f"starpulse init: {conflict}; nothing written", file=sys.stderr)
-        return 1
-    if diff:
-        print(diff)
-    for path, text in (files | settings).items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-    _write_store(args.dir / PROJECT_DIRECTORY, files[args.dir / POLICY], chosen)
-    written = [*files, *settings, store]
-    secrets = ["STARPULSE_TOKEN", *([args.github_secret_env] if "github" in chosen else [])]
-    print(f"{harness} in {terminal} (`harness` and `terminal` in {SETTINGS} change them)")
-    for lack in harness_setup.missing(harness, terminal, args.workspace, args.dir):
-        print(f"starpulse init: {lack}", file=sys.stderr)
-    if args.workspace == "commands":
-        committed = " and ".join(str(args.dir / name) for name in added)
-        print(f"commit {committed} before starting a task: its worktree holds only committed files")
-    print(f"wrote {', '.join(str(path) for path in written)}; set {' and '.join(secrets)}, then run `starpulse serve`")
-    return 0
+            return _refused(str(exc))
+    found = args.harness or harness_setup.found(harness_setup.HARNESSES) or "claude-code"
+    try:
+        answers = args.accounts or (init_accounts.ask(found) if sys.stdin.isatty() else [])
+        accounts = init_accounts.read(answers, found)
+        named = from_environment("database_url")
+        store = sqlite_file(named) if named else args.dir / PROJECT_DIRECTORY / DEFAULT_FILE
+        # an install is its settings and its store; one of them alone is left for `_scaffold` to refuse
+        held = tomllib.loads(installed.read_text(encoding="utf-8")) if installed and store.exists() else None
+        kept = [AccountFile(**row) for row in (held or {}).get("accounts", [])]
+    except (ValueError, EOFError) as exc:
+        return _refused(str(exc))
+    folder = (args.dir / SETTINGS).resolve().parent  # as the server reads a relative path of the settings file
+    if held is None:
+        harness = args.harness or (accounts[0].harness if accounts else found)
+        port = _port(chosen)
+        if code := _scaffold(args, accounts, harness, chosen, port, store):
+            return code
+        return _reach(accounts, harness, folder, port, route_to)
+    rows = _enabled(args.dir)
+    if differences := _differences(args, held, accounts, chosen, rows):
+        return _refused(", ".join(differences))
+    print(f"{args.dir / SETTINGS} holds these answers already")
+    return _reach(kept, held.get("harness", found), folder, _port(rows), route_to)

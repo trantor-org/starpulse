@@ -120,8 +120,7 @@ GET /api/v1/tasks/{id}/record
                    of `/spend` beside it: the `FULL` view, the rows without the Board row, the moves' `items`, `milestone`
                    as `{title, description, specs}` (null for none), `docs` as `{key, title, type}` for each board doc the
                    Task or its milestone's specs name ([] for none) and `faults` as `{reason, startedOn}` for each task
-                   actor failure that moved no task, oldest first; its `spend` is never sent; 404 for a task the board does
-                   not hold
+                   actor failure that moved no task, oldest first; 404 for a task the board does not hold
 GET /api/v1/spend  What completed tasks spent: `{spend, nextPageToken, totalSize}`, one row `{taskId, kind, size,
                    completedOn, model, effort, steps, wte, firstSpendOn, sessions}` per task, model and effort, oldest
                    completion first; `sessions` counts those bound to the task by its completion. It takes `pageSize`

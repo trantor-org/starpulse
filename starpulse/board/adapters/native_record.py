@@ -54,24 +54,11 @@ _PROOFS = "criterion_proofs"
 
 
 class _Spelled(dict[str, str]):
-    """Each State key of a board by the status its files spell it as, and the key a status names.
-
-    `swept` is the retired name of the done State that a status of the board also spells, where a completed task enters."""
+    """Each State key of a board by the status its files spell it as, and the key a status names."""
 
     def __init__(self, roles: StateRoles, statuses: Iterable[str]) -> None:
-        listed = list(statuses)
-        super().__init__({key: status for status in listed if (key := roles.named_key(status))})
+        super().__init__({key: status for status in statuses if (key := roles.named_key(status))})
         self.key_of = roles.key_of
-        self.swept = next(
-            (
-                alias
-                for alias, key in roles.aliases.items()
-                if roles.resting_end is not None
-                and key == roles.resting_end
-                and any(status.casefold() == alias.casefold() for status in listed)
-            ),
-            None,
-        )
 
     @classmethod
     def verbatim(cls, status: str) -> _Spelled:

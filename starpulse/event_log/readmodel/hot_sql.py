@@ -633,6 +633,8 @@ def _timed(selection: Selection) -> bool:
 def _union(sides: list[str]) -> str:
     if not sides:
         return "0"
+    if len(sides) == 1:  # as a condition of its own it can walk its index in the list's order
+        return f"({sides[0]})"
     keys = " UNION ALL ".join(f"SELECT {_column('id')} FROM {_T} WHERE {side}" for side in sides)
     return f"{_column('id')} IN ({keys})"
 
@@ -711,6 +713,8 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
         where.append(_links_to("pull"))
         params["pull"] = selection.pull.lower()
     for n, group in enumerate(selection.terms):
+        if {term.value for term in group if term.field == "archived"} == {True, False}:
+            continue  # every Task meets it, and asking reads each row
         any_of = " OR ".join(_term(term, f"term{n}_{m}", params) for m, term in enumerate(group))
         where.append(f"({any_of})")
     return where, params

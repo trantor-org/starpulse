@@ -20,13 +20,14 @@ use crate::event_log::EventLog;
 use crate::guard::{Config, Task};
 use crate::loaded::Cache;
 use crate::refusal::{Invalid, truthy};
+use crate::request::{self, Allowed, Request, Standing, struck};
 use crate::rules::strip;
 use crate::save::{entering, judged, milestone_id, stale, update_row};
 use crate::task_write::{body_of, front_of, now, typed};
 use crate::waits::Waits;
 
 /// Who the pushback rule binds no more than it binds a `starpulse/` actor.
-const OPERATOR: &str = "operator";
+pub(crate) const OPERATOR: &str = "operator";
 const COMMENT_CAP: usize = 4000;
 /// What an archive's comment opens with; with no reason behind it, the rules read it and the task does not keep it.
 const ARCHIVED_PREFIX: &str = "Archived:";
@@ -85,9 +86,12 @@ const DEPENDENCY_ROWS: [(&str, &str); 3] = [
 )]
 pub struct EditTask {
     board: Config,
-    /// The task's key, and the row version the caller checked the edit against.
+    /// The task's key, and the row version the caller checked the edit against, none for one it read nothing of.
     task: String,
-    head: i64,
+    head: Option<i64>,
+    /// What an API edit that keeps its lane asks to be checked over the task as it stands.
+    #[serde(default)]
+    request: Option<Request>,
     actor: String,
     /// Who the row names as writer.
     by: String,
@@ -155,6 +159,9 @@ pub struct EditTask {
 #[serde(default)]
 struct Held {
     uuid: String,
+    version: i64,
+    /// The task's etag, which a process no writer serves reads for a preview.
+    etag: Option<String>,
     state: String,
     /// The label of the lane held.
     label: String,
@@ -185,6 +192,8 @@ struct Made {
     returned: Option<(String, String)>,
     /// The key and status of the lane a move enters.
     moved: Option<(String, String)>,
+    /// The checklist fields the edit changes.
+    lists: Vec<&'static str>,
 }
 
 /// The numbers as a refusal lists them.
@@ -231,17 +240,11 @@ fn proof_of(item: &Value) -> Map<String, Value> {
         .collect()
 }
 
-/// Whether a criterion's `text` opens with its one struck span, `~~text~~`, as `struck` in `model/acceptance.py` reads it.
-fn struck(text: &str) -> bool {
-    let parts: Vec<&str> = text.trim().split("~~").collect();
-    matches!(parts[..], ["", span, _] if !span.trim().is_empty())
-}
-
 /// Open each checked criterion of `new` that is not struck, holding nothing that met it, and give the comment listing
 /// them with what had; none when it opened none.
 fn opened(new: &mut [Value]) -> Option<String> {
     const HEAD: &str = "Reopening cleared these criteria:";
-    let closed = |item: &&mut Value| item["checked"] == true && !struck(text(item, "text"));
+    let closed = |item: &&mut Value| item["checked"] == true && !struck(item);
     let closed: Vec<&mut Value> = new.iter_mut().filter(closed).collect();
     let room = (COMMENT_CAP - HEAD.len())
         .checked_div(closed.len())?
@@ -335,8 +338,19 @@ impl EditTask {
         cache: &mut Cache,
     ) -> Result<Value, Stop> {
         let version = board::version(db, &self.task)?;
-        if version != Some(self.head) {
-            return Err(stale(&self.task, self.head, version));
+        if let Some(request) = &self.request
+            && request.etag.is_some()
+            && request.etag != request::etag(db, &self.task)?
+        {
+            return Ok(json!({ "refused": "stale_etag" }));
+        }
+        if self.request.is_some() && version.is_none() {
+            return Ok(json!({ "refused": "not_held" }));
+        }
+        if let Some(head) = self.head
+            && version != Some(head)
+        {
+            return Err(stale(&self.task, head, version));
         }
         let gone = || Stop::Malformed(format!("{} is not on the board", self.task));
         let uuid = board::found(db, &self.task)?.ok_or_else(gone)?;
@@ -345,17 +359,67 @@ impl EditTask {
         }
         let record = board::drawn(db, &self.board, &self.task)?.ok_or_else(gone)?;
         let held = held(db, uuid)?;
-        let made = self.made(&record, &held).map_err(refused)?;
-        let warnings = if self.judged_by_rules() {
+        let allowed = match self.allowed(&record, &held) {
+            Ok(allowed) => allowed,
+            Err(refusal) => return Ok(refusal),
+        };
+        let made = self.made(&record, &held, &allowed).map_err(refused)?;
+        // a request that changes nothing writes nothing, so no rule judges it
+        let idle = self.request.is_some() && made.events.is_empty();
+        let warnings = if self.judged_by_rules() && !idle {
             self.judge(db, cache, &record, &made.record)?
         } else {
             Vec::new()
         };
         let (version, declared) = self.save(db, &held, &made)?;
-        if self.phase {
+        let working = |request: &Request| held.state == request.working;
+        if self.phase || self.request.as_ref().is_some_and(working) {
             log.restate_phase(db, &self.task)?;
         }
-        Ok(json!({ "version": version, "warnings": warnings, "declared": declared }))
+        let mut answer = json!({ "version": version, "warnings": warnings, "declared": declared });
+        if self.request.is_some() {
+            answer["changed"] = json!(Self::changed(&record, &made));
+        }
+        Ok(answer)
+    }
+
+    /// What the request's checks leave the edit to add, or the refusal; an edit with no request adds what it names.
+    fn allowed(&self, record: &Map<String, Value>, held: &Held) -> Result<Allowed, Value> {
+        let mut allowed = match &self.request {
+            None => Allowed::default(),
+            Some(request) => {
+                if held.archived && self.board.done.as_ref() != Some(&held.state) {
+                    return Err(json!({ "refused": "not_held" }));
+                }
+                let standing = Standing {
+                    task: &self.task,
+                    actor: &self.actor,
+                    state: &held.state,
+                    assignee: &held.assignee,
+                    record,
+                    criteria: &held.criteria,
+                };
+                request.checked(&standing, self.answer.is_some())?
+            }
+        };
+        allowed.met.extend(self.met.clone());
+        Ok(allowed)
+    }
+
+    /// The record fields `made` changes.
+    fn changed<'a>(record: &Map<String, Value>, made: &'a Made) -> Vec<&'a str> {
+        let columns = COLUMNS.iter().chain(&DEPENDENCY_ROWS);
+        let mut changed: Vec<&str> = columns
+            .filter(|(_, column)| made.fields.contains_key(*column))
+            .map(|(field, _)| *field)
+            .collect();
+        changed.extend(made.lists.iter().copied());
+        if record.get("startCriteria") != made.record.get("startCriteria")
+            && !changed.contains(&"startCriteria")
+        {
+            changed.push("startCriteria");
+        }
+        changed
     }
 
     /// An archive is judged by its comment alone, and a retire, complete or return to the lane left by no rule.
@@ -400,11 +464,22 @@ impl EditTask {
     /// Why the task does not take the change.
     pub fn preview(&self, record: &Map<String, Value>, held: Value) -> Result<Value, String> {
         let held: Held = serde_json::from_value(held).map_err(|error| error.to_string())?;
-        let made = self.made(record, &held)?;
+        if let Some(request) = &self.request
+            && request.etag.is_some()
+            && request.etag != held.etag
+        {
+            return Ok(json!({ "refused": "stale_etag" }));
+        }
+        let allowed = match self.allowed(record, &held) {
+            Ok(allowed) => allowed,
+            Err(refusal) => return Ok(refusal),
+        };
+        let made = self.made(record, &held, &allowed)?;
         let (earlier, after) = Self::tasks(record, &made.record);
         Ok(json!({
             "events": made.events,
-            "judged": self.judged_by_rules(),
+            "judged": self.judged_by_rules() && !(self.request.is_some() && made.events.is_empty()),
+            "changed": Self::changed(record, &made),
             "earlier": { "front": earlier.front, "body": earlier.body },
             "after": { "front": after.front, "body": after.body },
             "typed": typed(&made.record),
@@ -412,7 +487,12 @@ impl EditTask {
     }
 
     /// The edit made on `record`, or why it is refused.
-    fn made(&self, record: &Map<String, Value>, held: &Held) -> Result<Made, String> {
+    fn made(
+        &self,
+        record: &Map<String, Value>,
+        held: &Held,
+        allowed: &Allowed,
+    ) -> Result<Made, String> {
         let mut made = Made {
             record: record.clone(),
             ..Made::default()
@@ -444,8 +524,8 @@ impl EditTask {
         self.set_freeze(record, &mut made);
         self.come_back(held, &mut made);
         self.set_lane(record, held, &mut made);
-        self.set_checklists(held, &mut made)?;
-        self.set_comments(record, &mut made)?;
+        self.set_checklists(held, &allowed.met, &mut made)?;
+        self.set_comments(record, allowed.note.as_ref(), &mut made)?;
         self.set_assignee(held, &mut made);
         if self.noted
             && let Some((_, payload)) = made
@@ -636,11 +716,13 @@ impl EditTask {
                     .insert(field.to_owned(), value.cloned().unwrap_or(Value::Null));
             }
         }
-        let entries = self
-            .changes
-            .get("startCriteria")
-            .and_then(Value::as_array)
-            .map(Vec::as_slice);
+        let stops = self.stops(record, &before);
+        let entries = stops.filter(|stops| !stops.is_empty()).or_else(|| {
+            self.changes
+                .get("startCriteria")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+        });
         let sent = entries.is_some() || ask.is_some();
         let mut stored = if sent {
             criteria::written(&before, entries, ask, now())?
@@ -693,7 +775,7 @@ impl EditTask {
         if self.withdraw_ask {
             stored = criteria::withdrawn(&stored);
         }
-        if self.clear_stops {
+        if self.clear_stops || stops.is_some_and(<[Value]>::is_empty) {
             stored = criteria::cleared_stops(&stored);
         }
         if stored != before {
@@ -701,6 +783,16 @@ impl EditTask {
                 .insert("startCriteria".to_owned(), Value::from(stored));
         }
         Ok(())
+    }
+
+    /// The stop criteria the request reads from a description it rewrites, none when they are the ones `before` holds.
+    fn stops(&self, record: &Map<String, Value>, before: &[Value]) -> Option<&[Value]> {
+        let stops = self.request.as_ref()?.stops.as_deref()?;
+        let described = self.changes.get("description")?;
+        let held = before
+            .iter()
+            .filter(|each| each["gate"] == "stop" && each["kind"] != "pushback");
+        (!same(record.get("description"), described) && !held.eq(stops)).then_some(stops)
     }
 
     /// Whether the edit takes the task out of Done into an open lane.
@@ -713,7 +805,12 @@ impl EditTask {
     }
 
     /// The criteria the edit leaves, numbered, and the events that take the held ones to them.
-    fn set_checklists(&self, held: &Held, made: &mut Made) -> Result<(), String> {
+    fn set_checklists(
+        &self,
+        held: &Held,
+        met_by: &Map<String, Value>,
+        made: &mut Made,
+    ) -> Result<(), String> {
         let (mut events, mut saved, mut relist) = (Vec::new(), Vec::new(), false);
         let mut listed = false;
         for (kind, field, heading) in CHECKLISTS {
@@ -724,8 +821,20 @@ impl EditTask {
                 .cloned()
                 .collect();
             let reopened = kind == "ac" && self.reopened(held);
-            let met = kind == "ac" && !self.met.is_empty();
-            let sent = match self.changes.get(field).and_then(Value::as_array) {
+            let met = kind == "ac" && !met_by.is_empty();
+            // a list a request sends back as it stands is no change to it
+            let changes = |sent: &&Vec<Value>| {
+                self.request.is_none()
+                    || met
+                    || reopened
+                    || !request::unchanged(&old, &rows_of(kind, sent, &old).0)
+            };
+            let sent = match self
+                .changes
+                .get(field)
+                .and_then(Value::as_array)
+                .filter(changes)
+            {
                 Some(sent) => sent,
                 None if met || reopened => &old,
                 None => {
@@ -751,8 +860,9 @@ impl EditTask {
             }
             let (mut new, given) = rows_of(kind, sent, &old);
             if kind == "ac" {
-                self.evidence(&old, &mut new, &given);
+                Self::evidence(met_by, &old, &mut new, &given);
             }
+            made.lists.push(field);
             // not among the record's comments, so no rule reads it as the reopen's reason
             if reopened && let Some(cleared) = opened(&mut new) {
                 made.events
@@ -827,7 +937,7 @@ impl EditTask {
                         });
                         // a criterion checked again keeps what this write says met it
                         let met =
-                            item["kind"] == "ac" && self.met.contains_key(&item["n"].to_string());
+                            item["kind"] == "ac" && met_by.contains_key(&item["n"].to_string());
                         if let Some(was) = unchanged.filter(|_| !met) {
                             item["evidence"] = was["evidence"].clone();
                         }
@@ -842,13 +952,13 @@ impl EditTask {
 
     /// What met or struck an Acceptance Criterion stays with it while it is resolved and reads and is proven as before,
     /// and `met` checks each it numbers, but for a struck one, holding what met or struck it.
-    fn evidence(&self, old: &[Value], new: &mut [Value], given: &[i64]) {
+    fn evidence(met_by: &Map<String, Value>, old: &[Value], new: &mut [Value], given: &[i64]) {
         for item in new {
             let Some(n) = item["n"].as_i64() else {
                 continue;
             };
             let was = old.iter().find(|was| was["n"] == n && !given.contains(&n));
-            let struck = struck(text(item, "text"));
+            let struck = struck(item);
             if let Some(was) = was
                 && (struck || item["checked"] == true)
                 && item["text"] == was["text"]
@@ -856,7 +966,7 @@ impl EditTask {
             {
                 item["evidence"] = was["evidence"].clone();
             }
-            if let Some(met) = self.met.get(&n.to_string()) {
+            if let Some(met) = met_by.get(&n.to_string()) {
                 if !struck {
                     item["checked"] = json!(true);
                 }
@@ -910,12 +1020,17 @@ impl EditTask {
             .count()
     }
 
-    fn set_comments(&self, record: &Map<String, Value>, made: &mut Made) -> Result<(), String> {
+    fn set_comments(
+        &self,
+        record: &Map<String, Value>,
+        note: Option<&String>,
+        made: &mut Made,
+    ) -> Result<(), String> {
         let mut held: Vec<String> = items(record, "comments")
             .iter()
             .filter_map(|held| held.as_str().map(str::to_owned))
             .collect();
-        for comment in &self.comments {
+        for comment in self.comments.iter().chain(note) {
             if self.archived.is_none() && !self.reopens && comment.chars().count() > COMMENT_CAP {
                 return Err(format!(
                     "a comment holds at most {COMMENT_CAP} characters: write the detail to a file and link its path in the comment"
@@ -974,11 +1089,11 @@ impl EditTask {
     fn save(&self, db: &Transaction, held: &Held, made: &Made) -> Result<(i64, bool), Stop> {
         let count = i64::try_from(made.events.len()).unwrap_or(0);
         if count == 0 {
-            return Ok((self.head, false));
+            return Ok((held.version, false));
         }
         let time = now();
         let at = stored(db, time)?;
-        let version = self.head + count;
+        let version = held.version + count;
         let mut columns: Vec<(&str, Sql)> = vec![
             ("version", Sql::Integer(version)),
             ("seq", Sql::Integer(newest(db)? + count)),
@@ -1052,7 +1167,7 @@ impl EditTask {
             .collect();
         names.sort();
         names.dedup();
-        let events = (self.head + 1..).zip(&made.events);
+        let events = (held.version + 1..).zip(&made.events);
         let events = events.map(|(at, (kind, payload))| (at, kind.as_str(), payload.clone()));
         raise(
             db,
@@ -1210,7 +1325,7 @@ fn waits(entries: &[Value]) -> impl Iterator<Item = &Value> {
 }
 
 /// The asks the `operator_answer` criteria hold, answered or not.
-fn asks(entries: &[Value]) -> impl Iterator<Item = &Value> {
+pub(crate) fn asks(entries: &[Value]) -> impl Iterator<Item = &Value> {
     entries
         .iter()
         .filter(|each| each["kind"] == "operator_answer")
@@ -1237,12 +1352,14 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
              t.state_times, t.archived_on IS NOT NULL, \
              (SELECT s.label FROM machine_states s WHERE s.id = t.state_id), \
              (SELECT s.key FROM machine_states s WHERE s.id = t.previous_id), \
-             (SELECT s.label FROM machine_states s WHERE s.id = t.previous_id) FROM tasks t WHERE t.id = ?1"
+             (SELECT s.label FROM machine_states s WHERE s.id = t.previous_id), t.version FROM tasks t WHERE t.id = ?1"
         ),
         [&uuid],
         |row| {
             Ok(Held {
                 uuid: String::new(),
+                version: row.get(10)?,
+                etag: None,
                 state: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
                 assignee: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
                 plan_revisions: row.get::<_, Option<i64>>(2)?.unwrap_or_default(),

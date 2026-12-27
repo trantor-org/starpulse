@@ -160,16 +160,12 @@ class Changes(_Described, total=False):
 
 @with_config(ConfigDict(extra="forbid"))
 class TaskEditsV1(Changes, total=False):
-    """What a `PATCH` of a task changes: an edit's fields, and the two states it sets once, which have no
-    etag. `DELETE` and `:undelete` archive and restore."""
-
-    completed: Literal[True]
-    retired: Literal[True]
+    """What a `PATCH` of a task changes: an edit's fields. `DELETE` and `:undelete` archive and restore."""
 
 
 @with_config(ConfigDict(extra="forbid"))
 class TaskChanges(TaskEditsV1, total=False):
-    """What a `PATCH` of a task changes: an edit's fields, and the three states it sets once, which have no etag."""
+    """What a `PATCH` of a task changes: an edit's fields, and the state it sets once, which has no etag."""
 
     archived: Annotated[
         StrictBool,

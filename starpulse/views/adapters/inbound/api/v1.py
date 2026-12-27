@@ -769,8 +769,8 @@ def routes(api: Api) -> list[ApiRoute]:
             ("PATCH",),
             encoded(edit, keyed=False),
             op=Op(
-                "Change the fields named of a task, over the etag read: edit, reopen, complete, retire, park, or "
-                "ask for a freeze or unfreeze",
+                "Change the fields named of a task, over the etag read: edit, reopen, park, or ask for a freeze or "
+                "unfreeze",
                 BODIES["v1_task_written"],
                 TaskPatchRequestV1,
                 status=("200", "202"),

@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from starpulse.board.model.commit_keys import CommitKeys
+from starpulse.ssh import SshRoute
 
 #: The most events one CloudEvents batch may hold.
 MAX_BATCH = 200
@@ -26,6 +27,8 @@ class RunsInstance:
     """The `[runs.commit]` table; none: the instance declares no such parameters."""
     start_url: str | None = None
     """The runner's own start page; none: the instance's jobs have no Run in link."""
+    ssh: SshRoute | None = None
+    """The machine the adapter reads over SSH; none: it reads where it runs. Only the systemd adapter takes one."""
 
 
 @dataclass(frozen=True)

@@ -70,6 +70,7 @@ from starpulse.views.adapters.inbound.api.writing import refuse, refuse_locked, 
 from starpulse.views.adapters.inbound.compression import Gzip
 from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
+from starpulse.views.adapters.outbound.caller_log import CallerLog
 from starpulse.views.application.commands.guard import write_refusal
 from starpulse.views.application.commands.settings import display_choices
 from starpulse.views.model import forwarded
@@ -203,8 +204,12 @@ def _light(scope: Scope) -> bool:
     )
 
 
+def _sent(scope: Scope, header: bytes) -> str:
+    return next((value.decode("latin-1") for key, value in scope["headers"] if key == header), "")
+
+
 def _client(scope: Scope) -> str:
-    return next((value.decode("latin-1") for key, value in scope["headers"] if key == b"x-starpulse-client"), "")
+    return _sent(scope, b"x-starpulse-client")
 
 
 def _is_stream(message: MutableMapping[str, Any]) -> bool:
@@ -378,10 +383,12 @@ class _Limited:
 class _Traced:
     """Opens a server span for each request of its route, from the request's arrival to the last byte sent, and gives
     it the queue (the wait for a worker thread), compute (the answer built) and write (the answer sent) it passed
-    through as children."""
+    through as children. A request for a `/api/v1` route is also recorded in the caller log."""
 
-    def __init__(self, app: ASGIApp, route: str, workers: CapacityLimiter, streams: _Streams) -> None:
-        self.app, self._route, self._workers, self._streams = app, route, workers, streams
+    def __init__(
+        self, app: ASGIApp, route: str, workers: CapacityLimiter, streams: _Streams, callers: CallerLog
+    ) -> None:
+        self.app, self._route, self._workers, self._streams, self._callers = app, route, workers, streams, callers
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         arrived = time.time_ns()
@@ -389,6 +396,9 @@ class _Traced:
         scope[RAN] = lambda: marks.setdefault("ran", time.time_ns())
         scope[ROUTE] = self._route
         method = scope["method"]
+        if versioned(self._route):
+            version = _sent(scope, b"x-starpulse-client-commit")
+            self._callers.record(operation_key(method, self._route), _client(scope), version)
         attributes = {
             "http.request.method": method,
             "http.route": self._route,
@@ -480,6 +490,7 @@ class PageApp:
         self._workers = CapacityLimiter(REQUEST_THREADS)
         self._reserve = CapacityLimiter(RESERVE_THREADS)
         self._inflight = _Inflight()
+        self._callers = CallerLog()
         self._frames = CapacityLimiter(
             math.inf
         )  # a stream's wait for its next frame is a thread the limit above counts
@@ -719,7 +730,9 @@ class PageApp:
         in the request-duration histogram, under `prefix` and its path template. A write under `/api` has the one write
         guard; the token-guarded intakes beside it answer to their own."""
         at = route.path
-        traced = Middleware(_Traced, route=prefix + at, workers=self._workers, streams=self._streams)
+        traced = Middleware(
+            _Traced, route=prefix + at, workers=self._workers, streams=self._streams, callers=self._callers
+        )
         match route:
             case ReadRoute(_, handler, params, op):
                 declared = op and op._replace(query=tuple(sorted(params)))

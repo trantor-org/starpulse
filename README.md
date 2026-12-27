@@ -113,7 +113,7 @@ uv tool install https://github.com/trantor-org/starpulse/releases/download/v<ver
 ## Quick start
 
 ```sh
-starpulse init                                  # scaffold .starpulse/starpulse.toml, board.yaml and .starpulse/board/
+starpulse init --account main                   # scaffold .starpulse/starpulse.toml, board.yaml and .starpulse/board/
 export STARPULSE_TOKEN=$(openssl rand -hex 16)  # producer token read by the scaffolded config
 starpulse serve                                 # open http://localhost:8766, then add a task on the page
 ```
@@ -126,10 +126,11 @@ session, resumes a lost one, moves a task to Needs attention when a session coul
 faulted, archives a task an agent asked to archive and, once a task has ended and its sessions have settled, stops them
 and removes its workspace. The policy, and the store's role, kind and type lists, are then yours to change through the API.
 
-It adds StarPulse's tool server and hooks to the harness's settings (`.claude/settings.json` and `.mcp.json`, or
-`.cursor/hooks.json` and `.cursor/mcp.json`), and for Claude Code its telemetry export. A settings file that exists
-keeps what it holds, and `init` prints the diff before writing it. A setting that conflicts with an addition is shown
-with both values and nothing is written, as when any other file `init` would write exists.
+At a terminal `init` asks for your accounts and how StarPulse reaches each; every answer is also a flag. It writes no
+Claude Code settings file: a session StarPulse starts takes its hooks and tools on its start command, and `init` prints
+the line a session you open takes. For a Cursor account it adds to `~/.cursor/hooks.json` and `~/.cursor/mcp.json` on
+that account's machine and shows the change. Run it again with the same answers and nothing changes; see
+[First install](docs/serving.md#first-install).
 
 `--workspace` chooses the folder a task's sessions work in: `none` (default), `harness`, or `commands`, which writes
 `.starpulse/workspace.sh`, a git worktree script to change as you like.
@@ -152,9 +153,10 @@ This project tracks work on a StarPulse board. Read and write the board through
 the `starpulse` MCP tools (`board_task`, `board_create`, `board_edit`); `starpulse help --agent` lists the process verbs.
 ```
 
-`starpulse init` registers the MCP server; `starpulse skills install` does not. A project set up by hand names it under
-`mcpServers` in `.mcp.json` and in `enabledMcpjsonServers` (see `docs/cli.md`); without that, an agent reads the board
-through `starpulse help --agent`'s process verbs.
+A session StarPulse starts has the MCP server, and a session you open takes it from the line `starpulse init` prints;
+`starpulse skills install` registers none. A project set up by hand names it under `mcpServers` in `.mcp.json` and in
+`enabledMcpjsonServers` (see `docs/cli.md`); without that, an agent reads the board through `starpulse help --agent`'s
+process verbs.
 
 The same verbs work by hand, and **New task** on the Kanban view writes to the same board.
 

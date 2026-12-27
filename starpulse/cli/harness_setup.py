@@ -1,29 +1,43 @@
-"""The harness and terminal `init` finds on this machine, and what it adds to the harness's own settings files.
+"""What `init` finds on this machine, writes on an account's machine and prints for its owner to add by hand.
 
-A settings file is merged by key, never by text: a key it lacks is added, a list gains the entries it lacks and a key
-held with another value is a conflict, so nothing its owner wrote is replaced.
+Claude Code's settings files are never written: a session StarPulse launches takes its hooks and tools on its start
+command, and one a person opens takes the line `opened_line` prints. Cursor takes both from two files in the account's
+home folder, written through its route and merged by key, never by text: a key a file lacks is added, a list gains the
+entries it lacks and a key held with another value is a conflict, so nothing its owner wrote is replaced.
 """
 
 import difflib
 import json
+import shlex
 import shutil
-from pathlib import Path
+import subprocess
+from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import urlsplit
 
-from starpulse.sessions.hook_rules import TOOL_HEADERS, claude_code_tool_server
+from starpulse.runtime.config import AccountFile
+from starpulse.sessions.hook_rules import SESSION_HEADER, TOOL_HEADERS, claude_code_flags
+from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
 #: The program each harness and terminal is found by on `PATH`, in the order `init` suggests them.
 HARNESSES = {"claude-code": "claude", "cursor": "cursor-agent"}
 TERMINALS = {"tmux": "tmux", "herdr": "hc"}
 
-_HOOK = {"type": "command", "command": "starpulse session-hook"}
-_SERVER = "http://127.0.0.1:8766"
+#: StarPulse's address for a session, unless its account names another.
+SERVER = "http://127.0.0.1:8766"
 _CLAUDE_CODE_TELEMETRY = {
     "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
     "OTEL_LOGS_EXPORTER": "otlp",
     "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
     "OTEL_LOG_TOOL_DETAILS": "1",
 }
+#: A file of the far home folder, `$1` from it: exit 3 when there is none.
+_READ = 'test -e "$HOME/$1" || exit 3; cat "$HOME/$1"'
+#: Standard input into that file, which keeps its mode and any link: it is written once the input is whole.
+_WRITE = (
+    'umask 077; mkdir -p "$(dirname "$HOME/$1")" && new="$HOME/$1.$$" && cat >"$new" && cat "$new" >"$HOME/$1"; '
+    'ended=$?; rm -f "$new"; exit "$ended"'
+)
 
 
 def found(programs: dict[str, str]) -> str | None:
@@ -31,8 +45,8 @@ def found(programs: dict[str, str]) -> str | None:
     return next((name for name, program in programs.items() if shutil.which(program)), None)
 
 
-def missing(harness: str, terminal: str, workspace: str, directory: Path) -> list[str]:
-    """What a `harness` in `terminal` with `workspace` in `directory` still lacks, one plain sentence each."""
+def missing(harness: str, terminal: str) -> list[str]:
+    """What a `harness` in `terminal` on this machine still lacks, one plain sentence each."""
     lacks = []
     if not found(HARNESSES):
         lacks.append(
@@ -42,36 +56,74 @@ def missing(harness: str, terminal: str, workspace: str, directory: Path) -> lis
         lacks.append(f"`{HARNESSES[harness]}` is not on PATH: install it before a {harness} session")
     if terminal == "plain":
         lacks.append('no terminal found: install tmux (`tmux`) or herdr (`hc`); "plain" starts no session by itself')
-    if not shutil.which("starpulse"):
-        lacks.append("`starpulse` is not on PATH, so the harness hooks cannot run it: install it, as its README says")
-    if workspace == "commands":
-        here = directory.resolve()
-        if not shutil.which("git"):
-            lacks.append("`git` is not on PATH, and the workspace commands make git worktrees")
-        elif not any((folder / ".git").exists() for folder in (here, *here.parents)):
-            lacks.append(f"{directory} is not in a git checkout, and the workspace commands make git worktrees")
     return lacks
 
 
-def additions(harness: str, receiver_port: int) -> dict[Path, dict[str, Any]]:
-    """What `harness` needs in each of its settings files: StarPulse's hooks and tool server, and for Claude Code the
-    telemetry export to `receiver_port`."""
-    if harness == "cursor":
-        headers = {name: f"${{env:{variable}}}" for name, variable in TOOL_HEADERS.items()}
-        hook = {"matcher": "MCP:board_take", "command": _HOOK["command"]}
-        return {
-            Path(".cursor") / "hooks.json": {"version": 1, "hooks": {"preToolUse": [hook]}},
-            Path(".cursor") / "mcp.json": {"mcpServers": {"starpulse": {"url": f"{_SERVER}/mcp", "headers": headers}}},
-        }
-    server = claude_code_tool_server(f"${{STARPULSE_URL:-{_SERVER}}}/mcp")
-    hooks = {
-        "Stop": [{"hooks": [{**_HOOK, "timeout": 45}]}],
-        "PreToolUse": [{"matcher": "mcp__starpulse__board_take", "hooks": [_HOOK]}],
-    }
-    env = {**_CLAUDE_CODE_TELEMETRY, "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{receiver_port}"}
+def missing_for_commands(directory: Path) -> list[str]:
+    """What the workspace commands `init` writes into `directory` still lack."""
+    here = directory.resolve()
+    if not shutil.which("git"):
+        return ["`git` is not on PATH, and the workspace commands make git worktrees"]
+    if not any((folder / ".git").exists() for folder in (here, *here.parents)):
+        return [f"{directory} is not in a git checkout, and the workspace commands make git worktrees"]
+    return []
+
+
+def telemetry(server: str, receiver_port: int) -> dict[str, str]:
+    """The variables that make a Claude Code session export to `receiver_port` of the machine `server` names."""
+    host = urlsplit(server).hostname or "127.0.0.1"
+    host = f"[{host}]" if ":" in host else host
+    return {**_CLAUDE_CODE_TELEMETRY, "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://{host}:{receiver_port}"}
+
+
+def opened_line(server: str, receiver_port: int) -> str:
+    """The one line that gives a Claude Code session a person opens StarPulse's hooks, tools and telemetry."""
+    command = ["claude", *claude_code_flags(server, {}, telemetry(server, receiver_port))]
+    return f"alias claude={shlex.quote(shlex.join(command))}"
+
+
+def way_in(account: AccountFile, folder: Path) -> str:
+    """What to add outside StarPulse's container so that it reaches `account`'s machine; `folder` is the settings'."""
+    if account.adapter == "herdr":
+        socket = (folder / Path(account.socket_path).expanduser()).resolve()
+        return (
+            "In the compose file, add this line under StarPulse's `volumes:`\n"
+            f"      - ${{XDG_RUNTIME_DIR}}/herdr-core/default.sock:{socket}"
+        )
+    user = account.ssh_user or "the user StarPulse signs in as"
+    address = f"{account.ssh_user}@{account.ssh_host}" if account.ssh_user else account.ssh_host
+    port = ["-p", str(account.ssh_port)] if account.ssh_port else []
+    key = (folder / Path(account.ssh_key).expanduser()).resolve() if account.ssh_key else None
+    signing = ["-i", str(key)] if key else []
+    return (
+        f"On {account.ssh_host}, add this line to ~/.ssh/authorized_keys of {user}\n"
+        f"      {_public_key(key)}\n"
+        "StarPulse refuses a machine it does not know. Where StarPulse runs, run this once and accept its key\n"
+        f"      {shlex.join(['ssh', *signing, *port, address, 'true'])}"
+    )
+
+
+def _public_key(key: Path | None) -> str:
+    if key is None:
+        return "(the public half of the key ssh uses; name the key file with `--ssh-key` to see it here)"
+    if (public := Path(f"{key}.pub")).is_file():
+        return public.read_text(encoding="utf-8").strip()
+    if not key.is_file():
+        return f"(no key at {key} yet: make one with `ssh-keygen -t ed25519 -N '' -f {shlex.quote(str(key))}`)"
+    read = subprocess.run(["ssh-keygen", "-y", "-P", "", "-f", str(key)], capture_output=True, text=True, check=False)
+    return read.stdout.strip() or f"(no public key could be read from {key}: {read.stderr.strip()})"
+
+
+def _cursor_files(server: str) -> dict[str, dict[str, Any]]:
+    headers = {name: f"${{env:{variable}}}" for name, variable in TOOL_HEADERS.items()}
+    # Cursor runs a hook only as a command: one `curl` posting its input, printing the answer StarPulse gives
+    post = (
+        f'curl -sSf -m 45 -H "Content-Type: application/json" -H "{SESSION_HEADER}: ${TOOL_HEADERS[SESSION_HEADER]}" '
+        f'--data-binary @- "{server}/api/v1/sessions:hook?harness=cursor"'
+    )
     return {
-        Path(".claude") / "settings.json": {"env": env, "hooks": hooks, "enabledMcpjsonServers": ["starpulse"]},
-        Path(".mcp.json"): {"mcpServers": {"starpulse": server}},
+        ".cursor/hooks.json": {"version": 1, "hooks": {"preToolUse": [{"matcher": "MCP:board_take", "command": post}]}},
+        ".cursor/mcp.json": {"mcpServers": {"starpulse": {"url": f"{server}/mcp", "headers": headers}}},
     }
 
 
@@ -88,32 +140,40 @@ def _merged(held: Any, added: Any, key: str, conflicts: list[str]) -> Any:
     return held
 
 
-def _text(settings: Any) -> str:
-    return json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
+def _far(route: Multiplexer, script: str, name: str, stdin: str | None = None) -> tuple[int, str]:
+    done = route.run(["sh", "-c", script, "sh", name], PurePosixPath("/"), stdin)
+    return done.exit_code, done.output
 
 
-def merge(directory: Path, added: dict[Path, dict[str, Any]]) -> tuple[dict[Path, str], str, list[str]]:
-    """The text of each settings file under `directory` that `added` changes, the diff of those that already exist and
-    each conflict. Writes nothing."""
+def write_cursor(route: Multiplexer, server: str) -> tuple[str, list[str]]:
+    """Add StarPulse to Cursor's two files in the home folder `route` reaches, and return the diff and each conflict.
+
+    A conflict in either file writes neither. Raises `MultiplexerError` when a file cannot be read or written.
+    """
     texts, shown, conflicts = {}, [], []
-    for name, addition in added.items():
-        path = directory / name
-        if not path.exists():
-            texts[path] = _text(addition)
-            continue
+    for name, addition in _cursor_files(server).items():
+        code, old = _far(route, _READ, name)
+        if code not in {0, 3}:
+            raise MultiplexerError(f"~/{name} could not be read: {old.strip()}")
         try:
-            old = path.read_text(encoding="utf-8")
-            held = json.loads(old)
+            if "\ufffd" in old:  # a route answers bytes that are not UTF-8 so, and a write would keep them wrong
+                raise ValueError("not UTF-8")
+            held = {} if code else json.loads(old)
         except ValueError as exc:
-            conflicts.append(f"{path} is not JSON ({exc})")
+            conflicts.append(f"~/{name} is not JSON ({exc})")
             continue
         clashes: list[str] = []
         merged = _merged(held, addition, "", clashes)
-        conflicts += [f"{path}: {clash}" for clash in clashes]
+        conflicts += [f"~/{name}: {clash}" for clash in clashes]
         if merged != held:
-            texts[path] = _text(merged)
-            diff = difflib.unified_diff(
-                old.splitlines(), texts[path].splitlines(), str(path), str(path), n=2, lineterm=""
-            )
+            texts[name] = json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
+            before = [] if code else old.splitlines()
+            diff = difflib.unified_diff(before, texts[name].splitlines(), f"~/{name}", f"~/{name}", n=2, lineterm="")
             shown.append("\n".join(diff))
-    return texts, "\n".join(shown), conflicts
+    if conflicts:
+        return "", conflicts
+    for name, text in texts.items():
+        code, output = _far(route, _WRITE, name, text)
+        if code:
+            raise MultiplexerError(f"~/{name} could not be written: {output.strip()}")
+    return "\n".join(shown), []

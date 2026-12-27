@@ -157,6 +157,7 @@ Index(
     tasks.c.state_id,
     tasks.c.entered_on,
     tasks.c.archived_on,
+    tasks.c.completed_on,
     sqlite_where=text("archived_on IS NOT NULL"),
 )
 #: The same order within each milestone, for one milestone's pages and count.

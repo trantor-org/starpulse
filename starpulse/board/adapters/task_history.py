@@ -26,6 +26,7 @@ from starpulse.board.model.writes import (
     Written,
     awaited,
     chain_depth,
+    checked_request,
     lane_request,
     moving_event,
     request_settled,
@@ -410,15 +411,16 @@ class TaskHistory:
         except (OSError, SQLAlchemyError, InvalidPayload) as error:
             raise Refused(f"{task}: its History could not be appended to: {error}") from error
 
-    def edit_write(self, task: str, row: Row, edit: Mapping[str, Any], enters: str = "") -> EditTask:
-        """The writer's record of the field edit `edit` (an `EditTask`'s own fields) over `row`. `enters` is the status
+    def edit_write(self, task: str, row: Row | None, edit: Mapping[str, Any], enters: str = "") -> EditTask:
+        """The writer's record of the field edit `edit` (an `EditTask`'s own fields) over `row`, or with none over the
+        task as the writer finds it. `enters` is the status
         of a lane the task enters that `edit` names no change to, as an archive's."""
         from starpulse.event_log.writer.writes import EditTask  # noqa: PLC0415 -- same
 
         board = self._board
         assert board is not None
         status = enters or edit["changes"].get("status")
-        moved = row if status is None else {**row, "state_key": self.key_of(status)}
+        moved = row if row is None or status is None else {**row, "state_key": self.key_of(status)}
         # an archive's comment is judged as the task leaving its lane, the task actor's by the rules too
         judged_as = {"audit": True, "leaving": True} if edit.get("archived") else {}
         # the request the write is made for is its task's, and a task leaving the board takes none
@@ -427,13 +429,14 @@ class TaskHistory:
         return EditTask(
             board={**board(), **judged_as},
             task=task,
-            head=row["version"],
+            head=None if row is None else row["version"],
             by=writer(),
             depth=str(chain_depth() or ""),
             events=_request_events() if own else [],
             event=moving_event(),
-            phase=self._writer.restates(row, moved),
+            phase=moved is not None and self._writer.restates(row, moved),
             waits=dict(awaited()),
+            request=None if (asked := checked_request()) is None else dict(asked),
             **edit,
         )
 
@@ -461,7 +464,22 @@ class TaskHistory:
             raise wait_refusal(sent)
         if sent.get("declared"):  # the board machine's held table lacks the state the writer declared for the move
             held_reads.drop(engine)
-        return Written(True, f"Updated task {task}", warnings=tuple(sent["warnings"]))
+        return Written(
+            True,
+            f"Updated task {task}",
+            warnings=tuple(sent["warnings"]),
+            changed=tuple(sent.get("changed", ())),
+        )
+
+    def etag(self, task: str) -> str | None:
+        """The `etag` of the task `task`, for a process no writer serves; None before the log's engine is known."""
+        if self._engine is None:
+            return None
+        from starpulse.event_log.readmodel import hot_sql  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+        with self._engine.connect() as db:
+            editable = db.exec_driver_sql(hot_sql.EDITABLE_OF_KEY, (task,)).scalar()
+        return None if editable is None else hot_sql.etag_of(editable)
 
     @staticmethod
     def _new(kind: str, payload: dict[str, Any], actor: str) -> NewEvent:

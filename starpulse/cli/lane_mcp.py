@@ -15,6 +15,7 @@ made again carries it and the server applies the write once; after an answer the
 """
 
 import asyncio
+import contextlib
 import functools
 import json
 import logging
@@ -575,30 +576,41 @@ class _Deliver(BaseModel):
 
 
 def command_tools(
-    root: Path | None, task: str | None, environ: Mapping[str, str] | None = None
+    root: Path | None, task: str | None, environ: Mapping[str, str] | None = None, route: Multiplexer | None = None
 ) -> dict[str, LocalTool]:
     """`command_run`, `command_show` and `deliver` for `root`, the session's folder, and its repository when it is in one;
-    `task` fills `{task}` when a call names none. A step runs in `environ`, its `WORKSPACE` the checkout it runs in."""
+    `task` fills `{task}` when a call names none. A step runs in `environ`, its `WORKSPACE` the checkout it runs in.
+    With `route`, `root` and each `cwd` are folders of the machine it reaches, where steps run with `environ` added."""
+
+    def session_root() -> Path | None:
+        """`root`, which on another machine is checked at each call, so a route that is down fails it by its reason."""
+        return None if route and root and not _is_session_folder(root, route) else root
 
     def answered(arguments: dict[str, Any], step: Callable[[Path], dict[str, Any]]) -> tuple[dict[str, Any], bool]:
         try:
-            if not (named := arguments.get("cwd") or root):
+            mine = session_root()
+            if not (named := arguments.get("cwd") or mine):
                 raise agent_wire.CliError("refused", "this session has no worktree: name the checkout in `cwd`")
             directory = Path(named)
             # the session's own folder passes; any other must be a git checkout, of the same repository
-            if not (root and directory.resolve() == root.resolve()) and (
-                not _repository(directory) or root and not _same_repository(directory, root)
+            own = mine and (directory == mine if route else directory.resolve() == mine.resolve())
+            if not own and (
+                route
+                and not directory.is_absolute()
+                or not _repository(directory, route)
+                or mine
+                and not _same_repository(directory, mine, route)
             ):
-                raise agent_wire.CliError("refused", f"cwd {directory} is no checkout of the repository at {root}")
+                raise agent_wire.CliError("refused", f"cwd {directory} is no checkout of the repository at {mine}")
             document = step(directory)
         except agent_wire.CliError as exc:
             return {"error": str(exc), "code": exc.code, **exc.extra}, True
         return document, document.get("ok") is False and not document["pending"]
 
     def again(arguments: dict[str, Any], name: str = "") -> bool:
-        directory = arguments.get("cwd") or root
         try:
-            return bool(directory) and agent_commands.may_call_again(Path(directory), name or arguments["name"])
+            directory = arguments.get("cwd") or session_root()
+            return bool(directory) and agent_commands.may_call_again(Path(directory), name or arguments["name"], route)
         except agent_wire.CliError:
             return False
 
@@ -613,19 +625,25 @@ def command_tools(
                 extra=arguments.get("extra", []),
                 env={**(os.environ if environ is None else environ), "WORKSPACE": str(directory)},
                 answer_within=ANSWER_WITHIN_S,
+                route=route,
             ),
         )
 
     def show(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         return answered(
-            arguments, lambda directory: agent_commands.show(directory, arguments["name"], arguments.get("cwd"))
+            arguments,
+            lambda directory: agent_commands.show(directory, arguments["name"], arguments.get("cwd"), route),
         )
 
     def deliver(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         named = {key: arguments[key] for key in ("message", "body", "worktree") if key in arguments}
         return run({**{k: v for k, v in arguments.items() if k in ("task", "cwd")}, "name": "deliver", "args": named})
 
-    template = found.relative_to(root).as_posix() if root and (found := agent_commands.pr_template(root)) else None
+    template = None
+    # a route that is down names none here; each step says why it is down
+    with contextlib.suppress(agent_wire.CliError):
+        if (mine := session_root()) and (found := agent_commands.pr_template(mine, route)):
+            template = found.relative_to(mine).as_posix()
     return {
         "command_run": LocalTool(
             "Run the argv `[project.commands]` maps `name` to, with no shell, and answer with its exit and the end of "
@@ -652,32 +670,39 @@ def command_tools(
     }
 
 
-def _git(directory: Path, *args: str) -> str:
-    """What `git -C directory` prints, empty when it fails."""
-    done = subprocess.run(["git", "-C", str(directory), *args], capture_output=True, text=True, check=False)
+def _git(directory: Path, *args: str, route: Multiplexer | None = None) -> str:
+    """What `git -C directory` prints, on `route`'s machine when it names one, empty when it fails."""
+    command = ["git", "-C", str(directory), *args]
+    if route:  # an adapter merges standard error into the output, so it is dropped there
+        ran = agent_commands.asked(route, ["sh", "-c", 'exec "$@" 2>/dev/null', "sh", *command])
+        return "" if ran.exit_code else ran.output.strip()
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
     return done.stdout.strip()
 
 
-def _is_session_folder(directory: Path) -> bool:
+def _is_session_folder(directory: Path, route: Multiplexer | None = None) -> bool:
     """Whether a header's `directory` can be its session's root: a folder holding a settings file, or the top of a git
-    checkout. Any other path is no root."""
-    return directory.is_absolute() and (
-        holds_settings(directory) or _git(directory, "rev-parse", "--show-toplevel") == str(directory.resolve())
-    )
+    checkout, on `route`'s machine when it names one. Any other path is no root."""
+    if not directory.is_absolute():
+        return False
+    if agent_commands.holds_project(directory, route) if route else holds_settings(directory):
+        return True
+    top = str(directory if route else directory.resolve())
+    return _git(directory, "rev-parse", "--show-toplevel", route=route) == top
 
 
-def _repository(directory: Path) -> str:
+def _repository(directory: Path, route: Multiplexer | None = None) -> str:
     """The git directory every worktree of `directory`'s repository shares; empty when it is in none."""
-    return _git(directory, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    return _git(directory, "rev-parse", "--path-format=absolute", "--git-common-dir", route=route)
 
 
-def _same_repository(directory: Path, root: Path) -> bool:
+def _same_repository(directory: Path, root: Path, route: Multiplexer | None = None) -> bool:
     """Whether two checkouts are of one repository: worktrees share a git directory, clones the URL `origin` resolves
     to, as a clone made from a rewritten URL stores it."""
-    if _repository(directory) == _repository(root):
+    if _repository(directory, route) == _repository(root, route):
         return True
-    origin = _git(directory, "remote", "get-url", "origin")
-    return bool(origin) and origin == _git(root, "remote", "get-url", "origin")
+    origin = _git(directory, "remote", "get-url", "origin", route=route)
+    return bool(origin) and origin == _git(root, "remote", "get-url", "origin", route=route)
 
 
 def exit_body(
@@ -790,6 +815,7 @@ def session_tools(
     search_url: str | None = None,
     lane_in: Callable[[str], str | None],
     route_of: Callable[[Caller], Multiplexer | None] = lambda caller: None,
+    address_of: Callable[[Caller], str] = lambda caller: "",
 ) -> LaneTools:
     """The tools of `caller`'s session against the service at `base`: the lane of the task it holds, and none of a lane's
     exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
@@ -798,8 +824,9 @@ def session_tools(
     that fingerprint, for every listening session to list its tools again, at the first read of a board after a caller was
     served the stopgap. `reads` holds what the server's other sessions already read, the task prefix, that document and
     the tools built from it; the lane and the checkout are the caller's own, read for it alone. `lane_in` answers a task's lane inside the
-    server's own process. `route_of` answers the adapter of the caller's account, which its worktree is scoped through;
-    a caller it names none for is scoped on this machine's disk."""
+    server's own process. `route_of` answers the adapter of the caller's account, which its worktree is scoped and its
+    command steps run through; a caller it names none for has both on this machine. `address_of` answers StarPulse's
+    address as that account's machine reaches it, `base` when it names none."""
     reads = reads or Reads()
     route, named = route_of(caller), caller.worktree
     if caller.worktree and not _is_session_folder(caller.worktree):
@@ -818,7 +845,12 @@ def session_tools(
     elif task is not None:
         task = keys.canonical(task)
     board = board_tools.tools(server, environ, search_url)
-    local = {**command_tools(root, task, environ), **board}
+    if route:  # the far machine has its own environment, so none of the service's goes with a step
+        folder = named if named and named.is_absolute() else None
+        step_env = step_environment(caller, address_of(caller) or base, {})
+    else:
+        folder, step_env = root, environ
+    local = {**command_tools(folder, task, step_env, route), **board}
 
     def read_document() -> Mapping[str, Any]:
         api = document()
@@ -868,7 +900,7 @@ def session_tools(
         api_names=lambda: (tool.name for tool in built(True, False)),
         etag=etag_in,
         ask_search=lambda question: (
-            agent_commands.ask_search(root, question, environ, ASK_SEARCH_SECONDS) if root else ""
+            agent_commands.ask_search(folder, question, step_env, ASK_SEARCH_SECONDS, route) if folder else ""
         ),
     )
 
