@@ -110,6 +110,7 @@ from starpulse.event_log import link_events
 from starpulse.event_log.pinned import pin
 from starpulse.event_log.store.action_runs import ActionRuns
 from starpulse.event_log.store.workspaces import WorkspaceRecords
+from starpulse.sessions import hook_rules
 from starpulse.views.adapters.inbound.api import (
     alert_owners,
     board,
@@ -932,9 +933,10 @@ def routes(api: Api) -> list[ApiRoute]:
                 "application/json",
                 query=("harness",),
                 required=("harness",),
+                optional_headers=(hook_rules.SESSION_HEADER,),
                 description="Records opened, active or settled from the hook's event and session id. For a hook that "
                 "runs before a `board_take` call, the answer holds the tool input with the calling session and harness "
-                "added. A body the server cannot read is counted and answered 200. A post reporting a session StarPulse "
+                "added, unless `X-Starpulse-Session` names the session a launch already named. A body the server cannot read is counted and answered 200. A post reporting a session StarPulse "
                 "does not know is counted and answered 404, and opens none.",
             ),
         ),

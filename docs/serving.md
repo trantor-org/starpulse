@@ -1308,7 +1308,7 @@ A session starts through `session_start_url` when the config sets it; the loop's
 unlike one an operator opened (an operator's start has no `by`, and the page's `POST /api/v1/tasks/{id}:start` body names `harness` with
 `mode` defaulting to `interactive`). With none, the built-in starter opens the harness's launch command in the terminal the
 `terminal` key names, apart from the harness. `tmux` (the default) runs
-`tmux new-session -d -s starpulse-<task> -c <folder> claude --session-id <uuid> --name <task> --settings <hook>` and
+`tmux new-session -d -s starpulse-<task> -c <folder> claude --session-id <uuid> --name <task> --mcp-config <tools> --settings <hooks>` and
 needs `tmux` and `claude` on `PATH`, so a board with no `[scheduler]` table and no `session_start_url` starts a task out of the
 box. `herdr` runs the same launch command in a herdr-core terminal through `hc`, which it needs on `PATH`, under the
 session's name in lower case; a server `hc` cannot reach fails the start. `plain` is a terminal a person sits at, so it
@@ -1318,6 +1318,12 @@ the built-in starter is refused, naming the key, while a `[bridge]` command stil
 `cursor-agent create-chat` makes, which the launch then resumes. The session is handed one line, `Start <task>`: Claude
 Code's through its inbox, posted by the `SessionStart` hook in `--settings` (`starpulse session-hook "Start <task>"`),
 which then reports `opened`; Cursor's on the launch command, its opening recorded by the starter.
+
+A Claude Code launch also carries, on its command, HTTP hooks that post each prompt, turn end and `board_take` call to
+`POST /api/v1/sessions:hook`, and the `starpulse` tool server; it writes no settings file of the harness. Both name
+StarPulse's address as the session's machine reaches it: the account's `starpulse_url`, else `STARPULSE_URL`, else
+`http://127.0.0.1:<port>` from the `port` key, which a `--port` flag does not change. The hooks send
+`X-Starpulse-Session`, filled from `STARPULSE_LAUNCH`, so a `board_take` call keeps its input.
 
 With the built-in starter, a rule of the policy decides each start the task actor makes: the scheduler's pick, the Start
 button, a task moved back to In Progress and a resume. A start waits among the stored start requests until there is room

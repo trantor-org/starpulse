@@ -55,7 +55,9 @@ class CursorAgentSessions:
         self._created[chat] = time.time()
         return chat
 
-    def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str) -> list[str]:
+    def launch(
+        self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str, server: str
+    ) -> list[str]:
         # --force skips the interactive allowlist stall in a non-interactive terminal. Cursor's model ids carry their
         # effort, so only the model of `agent` is passed.
         model = ["--model", agent[0]] if agent else []

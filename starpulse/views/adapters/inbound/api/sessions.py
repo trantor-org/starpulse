@@ -54,8 +54,9 @@ def collect(request: Request) -> tuple[SessionMessagesV1, Callable[[], None]]:
 
 
 def hook(request: Request) -> SessionHookAnswerV1:
-    """Do what a harness's hook input asks: name the calling session on a take about to run, else report its turn. A body
-    that cannot be read is counted and answered empty, so a hook never fails the harness's turn."""
+    """Do what a harness's hook input asks: name the calling session on a take about to run, else report its turn. A take
+    of a session its launch already named, by the header, keeps its input. A body that cannot be read is counted and
+    answered empty, so a hook never fails the harness's turn."""
     if not (harness := query(request).get("harness", [""])[-1]):
         raise Unprocessable(error="harness names the harness's adapter").refused()
     try:
@@ -65,7 +66,8 @@ def hook(request: Request) -> SessionHookAnswerV1:
     if not isinstance(payload, dict) or not isinstance(event := payload.get("hook_event_name"), str):
         return _unreadable()
     if event in hook_rules.BEFORE_TOOL:
-        return SessionHookAnswerV1(hook_rules.take_answer(payload) or {})
+        launched = request.headers.get(hook_rules.SESSION_HEADER)
+        return SessionHookAnswerV1((None if launched else hook_rules.take_answer(payload)) or {})
     match event:
         case "Stop":
             reported = hook_rules.turn_end(payload)

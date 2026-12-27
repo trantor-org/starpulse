@@ -152,7 +152,8 @@ class Op(NamedTuple):
     success with, `extra` the answers beside those, each a status, a media type and what the answer means,
     `description` what the route's document shows beyond its summary, `bare` the refusal a request naming nothing
     is answered on a board with no optional service, `writer` whether it takes the optional header naming who
-    writes, and `deprecated` whether a later change may remove the operation."""
+    writes, `deprecated` whether a later change may remove the operation, and `optional_headers` the request headers
+    the route takes without requiring."""
 
     summary: str
     body: Any = None
@@ -167,6 +168,7 @@ class Op(NamedTuple):
     bare: type[ApiError] | None = None
     writer: bool = False
     deprecated: bool = False
+    optional_headers: tuple[str, ...] = ()
 
 
 #: Pydantic leaves a bound on a number union under its own name; JSON Schema names it like this.
@@ -281,7 +283,10 @@ def parameters(path: str, op: Op) -> list[dict[str, Any]]:
     return (
         [path_parameter(name, path) for name in re.findall(r"\{(\w+)\}", path)]
         + [_query_parameter(n, op) for n in op.query]
-        + [{"name": n, "in": "header", "required": True, "schema": {"type": "string"}} for n in op.headers]
+        + [
+            {"name": n, "in": "header", "required": n in op.headers, "schema": {"type": "string"}}
+            for n in (*op.headers, *op.optional_headers)
+        ]
         + ([_WRITER_PARAMETER] if op.writer else [])
     )
 
