@@ -268,7 +268,7 @@ fn step(
 }
 
 /// Whether a session's event at `at` was exported late, so it moves nothing: a tool or skill use older than the newest
-/// turn end, or that or a turn end older than the session's end. `starpulse.contracts.signals.trails` is its twin, by
+/// turn end, or that or a turn end older than the session's end. `starpulse.contracts.sessions.signals.trails` is its twin, by
 /// which the bucket's row is folded.
 fn trails(before: &Agent, event: &str, at: f64) -> bool {
     let older = |names: &[&str]| {

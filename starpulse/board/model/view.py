@@ -5,9 +5,9 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
-from starpulse.contracts.classification import SHAPE
+from starpulse.contracts.tasks.classification import SHAPE
 from starpulse.machine_engine.model.phase import linked_phases, phase_of, waits
-lazy from starpulse.contracts.adapters import Move
+lazy from starpulse.contracts.policies.guards import Move
 
 __all__ = ["read_lane"]
 

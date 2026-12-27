@@ -32,7 +32,7 @@ from starpulse.contracts.api.dto.errors import (
     WriteOutcomeUnknown,
     relayed,
 )
-from starpulse.contracts.writer import HEADER, writing_as
+from starpulse.contracts.requests.writer import HEADER, writing_as
 from starpulse.views.adapters.inbound.api.answering import (
     ROUTE,
     answer,

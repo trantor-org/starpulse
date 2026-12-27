@@ -9,10 +9,10 @@ from pydantic import ValidationError
 
 from starpulse.board.adapters.task_links import DeliveredElsewhere, StoredLink, TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.contracts.adapters import ChangeRef
 from starpulse.contracts.api.dto.errors import InvalidBody, LinkUnconfirmed, NoTaskActor
 from starpulse.contracts.api.dto.requests import LinkAsk, LinkRole
 from starpulse.contracts.api.dto.v1_tasks import TaskLinkAnswerV1, TaskLinkRequestV1
+from starpulse.contracts.events.adapter_records import ChangeRef
 from starpulse.event_log import link_events
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.pulls.ports.forge import Changes, PullMissing, StandingReads

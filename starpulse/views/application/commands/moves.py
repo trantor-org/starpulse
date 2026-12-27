@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 from starpulse.board.model import start_criteria
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import AGENT, OPERATOR, Written
-from starpulse.contracts.adapters import Move
 from starpulse.contracts.api.dto.errors import (
     AlreadyHeld,
     CloseNotAllowed,
@@ -36,7 +35,8 @@ from starpulse.contracts.api.dto.requests import (
     TaskStartRequest,
 )
 from starpulse.contracts.api.dto.results import Dispatched, Started
-from starpulse.contracts.harness import Harness
+from starpulse.contracts.policies.guards import Move
+from starpulse.contracts.sessions.harness import Harness
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.machine_engine.model.runner import field_matches
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, WORKING

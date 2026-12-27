@@ -34,7 +34,7 @@ from starpulse.sessions.ports.session import SessionRefused
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-    from starpulse.contracts.operator_ask import Lift
+    from starpulse.contracts.tasks.operator_ask import Lift
     from starpulse.event_log.event_log import EventLog
 lazy from starpulse.sessions.identity import held_tasks, holds
 

@@ -6,10 +6,10 @@ from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringConstraints, with_config
 
-from starpulse.contracts.classification import Effort, Model, Size
-from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk, StuckMark
-from starpulse.contracts.routing import Level
-from starpulse.contracts.store_values import CriterionKind, Proof
+from starpulse.contracts.tasks.classification import Effort, Model, Size
+from starpulse.contracts.tasks.operator_ask import AnswerChoice, OperatorAsk, StuckMark
+from starpulse.contracts.tasks.routing import Level
+from starpulse.contracts.values.store_values import CriterionKind, Proof
 
 __all__ = [
     "PAYLOADS",

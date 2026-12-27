@@ -20,7 +20,7 @@ from nats.js.api import ConsumerConfig, DeliverPolicy
 from starpulse.bridge.durable import JetStreamStream, lag
 from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.bridge.subjects import GLOBAL_INCIDENTS
-from starpulse.contracts.adapters import REF_PATTERN
+from starpulse.contracts.events.adapter_records import REF_PATTERN
 from starpulse.event_log import incident_requests
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog

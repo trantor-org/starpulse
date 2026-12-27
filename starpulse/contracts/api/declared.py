@@ -76,7 +76,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskWrittenV1,
 )
 from starpulse.contracts.api.dto.v1_workspace import WorkspaceV1
-from starpulse.contracts.writer import HEADER
+from starpulse.contracts.requests.writer import HEADER
 
 #: Where a document keeps the schema of the model named.
 REF = "#/components/schemas/{model}"

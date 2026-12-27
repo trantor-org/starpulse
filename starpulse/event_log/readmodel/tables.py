@@ -20,8 +20,8 @@ from sqlalchemy import (
     text,
 )
 
-from starpulse.contracts.classification import ALLOWED, CHECKED
-from starpulse.contracts.store_values import CriterionKind, Proof
+from starpulse.contracts.tasks.classification import ALLOWED, CHECKED
+from starpulse.contracts.values.store_values import CriterionKind, Proof
 from starpulse.event_log.tables import (  # the read model keys tasks to milestones, so it shares their metadata
     UtcDateTime,
     machine_constraints,
@@ -59,18 +59,18 @@ tasks = Table(
     Column("milestone_id", String, ForeignKey("milestones.id", ondelete="SET NULL"), nullable=True),
     #: The `machine_states` row of the lane the Task held before its last lane change; null for a Task that never changed lane.
     Column("previous_id", String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED")),
-    #: The Task's classification (`starpulse.contracts.classification`); null until a create, an edit or a migration step sets it.
+    #: The Task's classification (`starpulse.contracts.tasks.classification`); null until a create, an edit or a migration step sets it.
     Column("kind", String, nullable=True),
     Column("size", Integer, nullable=True),
     Column("model", String, nullable=True),
     Column("effort", String, nullable=True),
-    #: The Task's Start Criteria (`starpulse.contracts.task_events.StartCriterion`), empty when nothing gates it.
+    #: The Task's Start Criteria (`starpulse.contracts.tasks.task_events.StartCriterion`), empty when nothing gates it.
     Column("start_criteria", JSON, nullable=False, server_default="[]"),
-    #: What the Task's park for the operator asks (`starpulse.contracts.operator_ask.OperatorAsk`); null until one does.
+    #: What the Task's park for the operator asks (`starpulse.contracts.tasks.operator_ask.OperatorAsk`); null until one does.
     Column("ask", JSON, nullable=True),
-    #: The mark of a Task the task actor gave up on (`starpulse.contracts.operator_ask.StuckMark`); null otherwise.
+    #: The mark of a Task the task actor gave up on (`starpulse.contracts.tasks.operator_ask.StuckMark`); null otherwise.
     Column("stuck", JSON, nullable=True),
-    #: The Task's routing data (`starpulse.contracts.routing`), null until a create, an edit or
+    #: The Task's routing data (`starpulse.contracts.tasks.routing`), null until a create, an edit or
     #: a migration step sets it. `frozen` is set by the freeze Events alone.
     Column("impact", String, nullable=True),
     Column("urgency", String, nullable=True),
@@ -78,7 +78,7 @@ tasks = Table(
     Column("source", String, nullable=True),
     Column("follows", String, nullable=True),
     Column("created_by", String, nullable=True),
-    #: Who last changed the row (`contracts.writer`), "" when no one is known.
+    #: Who last changed the row (`contracts.requests.writer`), "" when no one is known.
     Column("updated_by", String, nullable=False, server_default=""),
     Column("caused_by", String, nullable=True),
     Column("frozen", JSON, nullable=True),

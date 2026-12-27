@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from importlib import import_module
 
-from starpulse.contracts.harness import Harness
+from starpulse.contracts.sessions.harness import Harness
 from starpulse.sessions.ports.harness import SessionHarness
 
 #: The adapter a config that names none runs sessions in.

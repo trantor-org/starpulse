@@ -5,7 +5,7 @@ from datetime import datetime
 from pydantic import Field
 
 from starpulse.contracts.api._base import _Api, _Request
-from starpulse.contracts.store_values import ActionOutcome
+from starpulse.contracts.values.store_values import ActionOutcome
 
 __all__ = ["ActionRunListRequestV1", "ActionRunListV1", "ActionRunV1"]
 

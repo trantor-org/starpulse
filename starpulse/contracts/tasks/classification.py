@@ -9,8 +9,8 @@ import re
 from collections.abc import Iterable
 from typing import Literal, get_args
 
-from starpulse.contracts.routing import LEVELS
-from starpulse.contracts.tiers import OVERRIDE
+from starpulse.contracts.tasks.routing import LEVELS
+from starpulse.contracts.tasks.tiers import OVERRIDE
 
 Priority = Literal["urgent", "high", "medium", "low"]
 Size = Literal[1, 2, 3, 5, 8]

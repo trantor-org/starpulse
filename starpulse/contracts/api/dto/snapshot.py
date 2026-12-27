@@ -2,11 +2,11 @@
 
 from pydantic import Field
 
-from starpulse.contracts.adapters import Pool
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.cue import Cue, Pull
 from starpulse.contracts.api.dto.dag import DagBody, Domain
 from starpulse.contracts.api.dto.flow import FlowSnapshot, Settled
+from starpulse.contracts.events.adapter_records import Pool
 
 
 class Roles(_Api):

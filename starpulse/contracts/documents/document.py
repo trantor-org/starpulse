@@ -8,7 +8,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from starpulse.contracts.doc_types import DocType
+from starpulse.contracts.documents.doc_types import DocType
 
 __all__ = ["ALIASES", "EXTRA", "FORMS", "Document"]
 

@@ -73,10 +73,10 @@ from starpulse.contracts.api.dto.results import (
     Restored,
     Retired,
 )
-from starpulse.contracts.classification import SHAPE
-from starpulse.contracts.task_events import FrozenRequest
-from starpulse.contracts.tool_arguments import note_text
-from starpulse.contracts.writer import writer
+from starpulse.contracts.requests.tool_arguments import note_text
+from starpulse.contracts.requests.writer import writer
+from starpulse.contracts.tasks.classification import SHAPE
+from starpulse.contracts.tasks.task_events import FrozenRequest
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, WAITING, WORKING, StateRoles
 from starpulse.views.application.commands.create_filing import NEW_TASK, Filed, file_on_board
 from starpulse.views.application.commands.guard import (

@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import _starpulse_board
 from sqlalchemy import Connection, Engine, select
 
-from starpulse.contracts.store_values import PolicyEnd
-from starpulse.contracts.writer import writer
+from starpulse.contracts.requests.writer import writer
+from starpulse.contracts.values.store_values import PolicyEnd
 from starpulse.event_log.held import drop, forget
 from starpulse.event_log.held import held as held_read
 from starpulse.event_log.store.tables import policies, policy_versions

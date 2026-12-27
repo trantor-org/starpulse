@@ -15,8 +15,8 @@ from typing import Any
 from pydantic_core import from_json, to_json
 from sqlalchemy import JSON, Boolean, ColumnElement
 
-from starpulse.contracts.filters import Term
-from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
+from starpulse.contracts.requests.filters import Term
+from starpulse.contracts.tasks.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.event_log import latest
 from starpulse.event_log.readmodel.queries import (
     CARD,

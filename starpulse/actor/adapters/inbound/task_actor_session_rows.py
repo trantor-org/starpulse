@@ -10,7 +10,7 @@ from starpulse.actor.model.derivation import SessionEvent
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, STARTED
 from starpulse.board.model import start_criteria
-from starpulse.contracts.signals import QUIETED, trails
+from starpulse.contracts.sessions.signals import QUIETED, trails
 from starpulse.event_log import usage_limits
 from starpulse.harness.model.harness import WOKE
 from starpulse.history.adapters.outbound import sieve

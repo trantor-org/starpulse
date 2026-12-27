@@ -18,7 +18,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from starpulse.contracts.adapters import CloudEvent
+from starpulse.contracts.events.adapter_records import CloudEvent
 lazy from starpulse.bridge.ingest import Producer
 lazy from starpulse.runtime.config import discover, load
 

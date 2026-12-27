@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlalchemy import ColumnElement, Engine, and_, func, or_, select
 
-from starpulse.contracts.filters import Term
+from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import action_runs
 

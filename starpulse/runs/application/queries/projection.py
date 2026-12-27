@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts import RunEvent
-from starpulse.contracts.task_keys import TaskKeys
+from starpulse.contracts.tasks.task_keys import TaskKeys
 from starpulse.event_log.bucket import Bucket, Changes
 from starpulse.event_log.wake import StopEvent
 

@@ -31,6 +31,8 @@ class Verdict(BaseModel):
     unresolved: int = 0
     merge_commit: str = ""
     merged_at: str | None = None
+    #: Whether a bot merged it; None while nothing named who did.
+    merged_by_bot: bool | None = None
 
 
 def verdict_said(
@@ -45,7 +47,8 @@ def verdict_said(
     times = held if isinstance(held, Mapping) else dict.fromkeys(Verdict.model_fields, held)
     current = record["verdict"]
     said = {field: value for field, value in say(current).items() if at >= times.get(field, 0)}
-    merged = Verdict.model_validate(current | said).model_dump()
+    judged = Verdict.model_validate(current | said)
+    merged = judged.model_dump(exclude={"merged_by_bot"} if judged.merged_by_bot is None else None)
     stamped = times | dict.fromkeys(
         said, at
     )  # an answer of the value held still dates the field, so an older one cannot replace it

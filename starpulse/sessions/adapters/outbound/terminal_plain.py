@@ -4,7 +4,7 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from starpulse.contracts.adapters import StartFailedError
+from starpulse.contracts.events.adapter_records import StartFailedError
 
 #: Seconds a session has to end after it is asked to, before it is killed.
 _STOP_TIMEOUT_S = 10.0

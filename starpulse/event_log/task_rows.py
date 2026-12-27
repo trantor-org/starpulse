@@ -9,8 +9,8 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
-from starpulse.contracts.harness import Harness, HolderId
-from starpulse.contracts.store_values import CriterionKind, Effort, LinkRole, Proof, PullState
+from starpulse.contracts.sessions.harness import Harness, HolderId
+from starpulse.contracts.values.store_values import CriterionKind, Effort, LinkRole, Proof, PullState
 
 __all__ = [
     "CommentRow",

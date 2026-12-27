@@ -49,8 +49,8 @@ from pydantic import ValidationError
 
 from starpulse.board.model import write_steps
 from starpulse.board.model.adapter_types import module_name
-from starpulse.contracts.adapters import CloudEvent, LinkRequest, SessionEndRequest, StartIntent
-from starpulse.contracts.refusals import InvalidBody
+from starpulse.contracts.events.adapter_records import CloudEvent, LinkRequest, SessionEndRequest, StartIntent
+from starpulse.contracts.requests.refusals import InvalidBody
 from starpulse.event_log import link_events, session_end_requests, start_intents
 from starpulse.event_log.events import STREAM
 from starpulse.history.adapters.outbound import sieve

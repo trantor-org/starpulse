@@ -8,7 +8,7 @@ import _starpulse_events
 from pydantic_core import to_json
 from sqlalchemy import Connection, Engine, select
 
-from starpulse.contracts.adapters import MachineEvent, TaskKeys
+from starpulse.contracts.events.adapter_records import MachineEvent, TaskKeys
 from starpulse.event_log import latest
 from starpulse.event_log.events import STREAM
 from starpulse.event_log.readmodel.machine_fold import Placer, event_of

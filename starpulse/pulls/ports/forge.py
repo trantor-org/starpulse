@@ -5,7 +5,7 @@ that asks it, since the model sits below the ports."""
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
-from starpulse.contracts.pull_urls import Changes
+from starpulse.contracts.pulls.pull_urls import Changes
 from starpulse.pulls.model.pins import Commits
 from starpulse.pulls.model.verdicts import Standing, Verdicts
 

@@ -32,8 +32,8 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.markdown import ARCHIVED_PREFIX
 from starpulse.board.model.task_fields import FIELD_NAMES
 from starpulse.board.model.writes import TASK_ACTOR, Raced, Written, chain_depth, chained, locked
-from starpulse.contracts.adapters import StartFailedError
-from starpulse.contracts.pull_urls import pull_url
+from starpulse.contracts.events.adapter_records import StartFailedError
+from starpulse.contracts.pulls.pull_urls import pull_url
 from starpulse.event_log import changes, events, moments, series, session_tasks
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.readmodel import rows, task_uuid

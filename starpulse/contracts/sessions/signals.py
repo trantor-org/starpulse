@@ -9,8 +9,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from starpulse.contracts.harness import Harness
-from starpulse.contracts.task_keys import TaskKeys
+from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.tasks.task_keys import TaskKeys
 
 __all__ = ["CLAUDE_CODE", "QUIETED", "Signal", "claimed", "main_thread_source", "signal_of", "trails"]
 

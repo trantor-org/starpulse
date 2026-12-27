@@ -26,8 +26,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.board.adapters import item_uuid
 from starpulse.board.adapters.native_doc_index import ARCHIVE, DocIndex, Entry
 from starpulse.board.model.writes import Written
-from starpulse.contracts.doc_links import doc_id, doc_link, upcast
-from starpulse.contracts.doc_types import TYPES as _TYPES
+from starpulse.contracts.documents.doc_links import doc_id, doc_link, upcast
+from starpulse.contracts.documents.doc_types import TYPES as _TYPES
 from starpulse.event_log.tables import uuid_floor
 from starpulse.yaml_load import load_yaml
 

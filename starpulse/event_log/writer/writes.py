@@ -14,8 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_serializer
 from sqlalchemy import Connection, delete, insert, select
 from sqlalchemy.dialects import sqlite
 
-from starpulse.contracts.harness import Harness
-from starpulse.contracts.task_keys import TaskKeys
+from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.tasks.task_keys import TaskKeys
 from starpulse.event_log.settings import HarnessConfig, SchedulerSettings, UiPreferences
 from starpulse.event_log.tables import UtcDateTime, adapter_config, harness_config, scheduler_settings, ui_preferences
 

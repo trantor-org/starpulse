@@ -12,7 +12,7 @@ from starpulse.pulls.model import actor_faults
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
 
-lazy from starpulse.contracts.operator_ask import unasked
+lazy from starpulse.contracts.tasks.operator_ask import unasked
 
 
 class FaultsMixin:

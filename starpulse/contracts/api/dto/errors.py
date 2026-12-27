@@ -2,7 +2,7 @@
 # ty: ignore[incompatible-attribute-override, incompatible-mutable-override]
 """The bodies a route answers with when it refuses: one class per status, and under it one per cause. A cause states
 its `code` and typed fields, and renders `error` from them; nothing parses `error`. The base and the body a request
-model refuses are `contracts.refusals`, which every tier reads."""
+model refuses are `contracts.requests.refusals`, which every tier reads."""
 
 from typing import Any, ClassVar, Literal
 
@@ -10,9 +10,9 @@ from pydantic import Field
 from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Api
-from starpulse.contracts.refusals import ApiError, InvalidBody, Refusal, Unprocessable
-from starpulse.contracts.refusals import FieldFault as FieldFault
-from starpulse.contracts.store_values import Deed
+from starpulse.contracts.requests.refusals import ApiError, InvalidBody, Refusal, Unprocessable
+from starpulse.contracts.requests.refusals import FieldFault as FieldFault
+from starpulse.contracts.values.store_values import Deed
 
 _ADMIN_USAGE = (
     'admin takes any of {"autopilot": true|false, "harness": "<name>", "fullAccounts": true|false, '

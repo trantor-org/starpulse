@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlalchemy import Engine
 
-from starpulse.contracts.filters import Term
+from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.pinned import connected
 from starpulse.event_log.tables import from_stored, machine_events, session_tasks, stored, task_spend
 

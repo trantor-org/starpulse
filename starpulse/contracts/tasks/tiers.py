@@ -1,5 +1,5 @@
 """The tiers a Board task takes. It imports no model library, so a board load reads them without `pydantic`;
-`starpulse.contracts.adapters` re-exports them beside `BoardTask`."""
+`starpulse.contracts.events.adapter_records` re-exports them beside `BoardTask`."""
 
 from typing import Literal, get_args
 

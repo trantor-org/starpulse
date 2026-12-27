@@ -476,7 +476,7 @@ only record. The `EventStore` name stays because the board still speaks in Event
   UUID and a `TaskKeyed` Event before its `TaskCreated`, in memory only, so a created row is at version 2. A kind
   other than `task` is refused: a milestone swaps `milestones.version` in `stored_milestones`, a task link is its row
   in `task_links`, and a run appends nothing.
-- An append first validates each payload, strictly, against its type's model in `starpulse/contracts/task_events.py`
+- An append first validates each payload, strictly, against its type's model in `starpulse/contracts/tasks/task_events.py`
   and raises `InvalidPayload` naming the field, appending nothing; a type with no model is refused the same way. Every
   writer (the board's verbs, import, migrations) passes this check. `TaskHistory` turns the refusal into a failed board
   write.
@@ -1332,7 +1332,9 @@ requests read as `PR #N` in a closing comment, every other repository's as its U
 pull request adds a label of the same name to each task linking that pull request, and removing it removes the task's,
 each through the board's task editor as actor `starpulse/task-actor`. Every other label, and a pull request no task
 links, changes no task. With a `GITHUB_TOKEN` or `GH_TOKEN`, a delivery the pull request's current labels contradict, as
-a redelivered addition after a removal does, changes nothing. Unset, no label is mirrored.
+a redelivered addition after a removal does, changes nothing. Unset, no label is mirrored. A merge checks an open criterion that opens
+`Operator approved the render:` when a person made it, or a bot on a task carrying `merge_label`; any other bot merge,
+and one whose merger no delivery named, leaves it open.
 
 A session step happens only where a rule binds its fact: a condition hook on a lane, with a `post_event` action on
 `harness`. `settled_idle` (`NUDGE`, which also has the end of a turn refused), `session_silent` (`NUDGE`, a session

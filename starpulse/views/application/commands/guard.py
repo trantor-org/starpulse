@@ -46,7 +46,7 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.requests import (
     _Writer,
 )
-from starpulse.contracts.writer import name_writer, writer_name
+from starpulse.contracts.requests.writer import name_writer, writer_name
 from starpulse.machine_engine.model.state_roles import WORKING
 from starpulse.views.model.writers import DEFAULT_WRITERS
 

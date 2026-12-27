@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.bridge.intake import Intake
-from starpulse.contracts.signals import CLAUDE_CODE
+from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.event_log import claude_sessions, session_tasks
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent

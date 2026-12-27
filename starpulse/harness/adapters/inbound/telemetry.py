@@ -21,7 +21,7 @@ import re
 from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
-from starpulse.contracts.signals import CLAUDE_CODE, Signal, main_thread_source
+from starpulse.contracts.sessions.signals import CLAUDE_CODE, Signal, main_thread_source
 from starpulse.harness.adapters.inbound.otlp import (
     BRANCH,
     _attributes,

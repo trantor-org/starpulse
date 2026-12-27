@@ -26,7 +26,7 @@ from typing import ClassVar
 import jsonschema
 from pydantic import BaseModel
 
-from starpulse.contracts.adapters import SCHEMAS, Dag, MachineEvent, Pool, RunEvent, TaskKeys
+from starpulse.contracts.events.adapter_records import SCHEMAS, Dag, MachineEvent, Pool, RunEvent, TaskKeys
 from starpulse.event_log.readmodel.machine_fold import Placer
 from starpulse.runs.model import job_rows
 from starpulse.runs.model.rows import Rows, fold

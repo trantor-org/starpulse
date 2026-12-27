@@ -12,8 +12,8 @@ from collections.abc import Callable
 
 import httpx2
 
-from starpulse.contracts.adapters import StartFailedError
-from starpulse.contracts.harness import Harness
+from starpulse.contracts.events.adapter_records import StartFailedError
+from starpulse.contracts.sessions.harness import Harness
 
 #: Seconds to wait for an answer: longer than the service's own minute for the bridge.
 _TIMEOUT_S = 75.0

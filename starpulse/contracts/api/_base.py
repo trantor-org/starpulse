@@ -4,7 +4,7 @@ from typing import Annotated
 
 from pydantic import ConfigDict, Field
 
-from starpulse.contracts.refusals import Sent as _Api
+from starpulse.contracts.requests.refusals import Sent as _Api
 
 #: The most characters a `requestId` holds, in a body or a query.
 REQUEST_ID_MAX = 128

@@ -19,7 +19,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskStreamRequestV1,
     View,
 )
-from starpulse.contracts.filters import Term
+from starpulse.contracts.requests.filters import Term
 from starpulse.event_log import session_tasks
 from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.event_log.stamps import iso

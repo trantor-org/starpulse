@@ -25,10 +25,10 @@ from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import ADD_CRITERION, appended, evidence_of, proof_of, proven, worded
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.writes import OPERATOR
-from starpulse.contracts import routing
-from starpulse.contracts.classification import ALLOWED, SHAPE, settled
-from starpulse.contracts.doc_links import upcast
-from starpulse.contracts.tiers import OVERRIDE, derived_tier
+from starpulse.contracts.documents.doc_links import upcast
+from starpulse.contracts.tasks import routing
+from starpulse.contracts.tasks.classification import ALLOWED, SHAPE, settled
+from starpulse.contracts.tasks.tiers import OVERRIDE, derived_tier
 from starpulse.event_log.stamps import Stamp
 from starpulse.machine_engine.model.state_roles import StateRoles
 
@@ -429,7 +429,7 @@ def _start_criteria() -> Any:
     """The validator of a task's start criteria, built once: building it costs milliseconds a write cannot spare."""
     from pydantic import TypeAdapter  # noqa: PLC0415 -- loading a native board loads no pydantic
 
-    from starpulse.contracts.task_events import StartCriteria  # noqa: PLC0415
+    from starpulse.contracts.tasks.task_events import StartCriteria  # noqa: PLC0415
 
     return TypeAdapter(StartCriteria)
 
@@ -563,34 +563,34 @@ def _column_values(changes: Mapping[str, Any], spelled: Mapping[str, str]) -> di
 
 def _checked_ask(value: Any) -> Any:
     """`value` as an `OperatorAsk` when it is one, else a ValueError the edit refuses; a falsy one means no ask and stays."""
-    from starpulse.contracts.operator_ask import ASK  # noqa: PLC0415 -- loading a native board loads no pydantic
+    from starpulse.contracts.tasks.operator_ask import ASK  # noqa: PLC0415 -- loading a native board loads no pydantic
 
     return ASK.validate_python(value) if value else value
 
 
 def _checked_stuck(value: Any) -> Any:
     """`value` as a `StuckMark`, as `_checked_ask` reads an ask."""
-    from starpulse.contracts.operator_ask import STUCK_MARK  # noqa: PLC0415 -- loading a native board loads no pydantic
+    from starpulse.contracts.tasks.operator_ask import STUCK_MARK  # noqa: PLC0415 -- loading a native board loads no pydantic
 
     return STUCK_MARK.validate_python(value) if value else value
 
 
 def _pending(row: Mapping[str, Any]) -> Any:
     """The ask `row` puts to the operator, its stuck mark's first."""
-    from starpulse.contracts.operator_ask import pending  # noqa: PLC0415 -- loading a native board loads no pydantic
+    from starpulse.contracts.tasks.operator_ask import pending  # noqa: PLC0415 -- loading a native board loads no pydantic
 
     return pending(row["ask"], row["stuck"])
 
 
 def _asked(ask: Any) -> str:
     """The paragraph `ask` renders as, empty for none."""
-    from starpulse.contracts.operator_ask import render  # noqa: PLC0415 -- loading a native board loads no pydantic
+    from starpulse.contracts.tasks.operator_ask import render  # noqa: PLC0415 -- loading a native board loads no pydantic
 
     return render(ask) if ask else ""
 
 
 def _unasked(reason: str) -> Mapping[str, Any]:
-    from starpulse.contracts.operator_ask import unasked  # noqa: PLC0415 -- loading a native board loads no pydantic
+    from starpulse.contracts.tasks.operator_ask import unasked  # noqa: PLC0415 -- loading a native board loads no pydantic
 
     return unasked(reason)
 

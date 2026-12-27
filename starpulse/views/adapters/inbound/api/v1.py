@@ -103,8 +103,8 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskTakeRequestV1,
 )
 from starpulse.contracts.api.dto.v1_workspace import WorkspaceV1
-from starpulse.contracts.filters import Term, holds, parse_filter
-from starpulse.contracts.writer import HEADER as WRITER_HEADER
+from starpulse.contracts.requests.filters import Term, holds, parse_filter
+from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
 from starpulse.event_log import link_events
 from starpulse.event_log.pinned import pin
 from starpulse.event_log.store.action_runs import ActionRuns

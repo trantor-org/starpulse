@@ -241,7 +241,10 @@ class TaskActor(
         alert_prefix: str | None = None,
         limits: SessionLimits = DEFAULT_LIMITS,
         replaceable: Callable[[str], bool] = lambda session: True,
+        merge_label: str | None = None,
     ) -> None:
+        #: The label whose task a bot's merge still approves the render of (`[board.actor] merge_label`); None: none.
+        self._merge_label = merge_label
         #: The times and counts a session is held to (`[session]`).
         self._limits = limits
         #: Whether a session holding a task can be watched; one that cannot is never replaced.

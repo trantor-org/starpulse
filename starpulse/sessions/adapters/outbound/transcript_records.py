@@ -14,8 +14,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from starpulse.contracts.adapters import TaskKeys
-from starpulse.contracts.signals import CLAUDE_CODE, Signal, claimed
+from starpulse.contracts.events.adapter_records import TaskKeys
+from starpulse.contracts.sessions.signals import CLAUDE_CODE, Signal, claimed
 from starpulse.harness.model.activity import SHELLS, elide_heredocs
 from starpulse.harness.model.analytics import Analytics
 from starpulse.history.model.session_health import attributed

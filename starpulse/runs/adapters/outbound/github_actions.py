@@ -20,7 +20,7 @@ from urllib.parse import quote
 
 lazy import yaml
 
-from starpulse.contracts.adapters import RunEventsSink, RunStatus
+from starpulse.contracts.events.adapter_records import RunEventsSink, RunStatus
 from starpulse.runs.model import run_events
 lazy from starpulse.event_log.event_log import EventLog
 lazy from starpulse.event_log.wake import StopEvent

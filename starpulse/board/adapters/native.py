@@ -68,8 +68,8 @@ from starpulse.board.model.writes import (
     TASK_ACTOR,
     Written,
 )
-from starpulse.contracts.filters import Term
-from starpulse.contracts.task_keys import TaskKeys, native_keys
+from starpulse.contracts.requests.filters import Term
+from starpulse.contracts.tasks.task_keys import TaskKeys, native_keys
 from starpulse.event_log.store.task_lists import TaskLists
 from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, StateRoles

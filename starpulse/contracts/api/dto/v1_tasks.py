@@ -25,7 +25,7 @@ from starpulse.contracts.api.dto.task import Awaiting, Frozen
 from starpulse.contracts.api.dto.task_detail import NumberedCriterion
 from starpulse.contracts.api.dto.task_graph import PullRequestCard, StateTime
 from starpulse.contracts.api.dto.transitions import SpendPhase
-from starpulse.contracts.harness import Harness, HolderId, SessionId
+from starpulse.contracts.sessions.harness import Harness, HolderId, SessionId
 
 View = Literal["BASIC", "FULL"]
 #: The mark of a field the server sets: no write takes it.

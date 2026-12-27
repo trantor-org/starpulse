@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
-from starpulse.contracts.signals import Signal
+from starpulse.contracts.sessions.signals import Signal
 from starpulse.event_log import kept
 from starpulse.event_log.bucket import Bucket
 

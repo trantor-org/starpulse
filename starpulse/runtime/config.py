@@ -33,7 +33,7 @@ from starpulse.board.model.adapter_types import module_name
 from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.bridge.subscriptions import parse_rules
 from starpulse.cli.project import Project, ProjectError, parse_project
-from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.tasks.classification import ALLOWED
 from starpulse.event_log.location import database_url
 from starpulse.github.model.settings import GitHub, parse_github
 from starpulse.harness.model.analytics import Analytics, AnalyticsError, parse_analytics

@@ -4,7 +4,7 @@ one or a task's links change, so a list reads them with no pull store lookup."""
 from collections.abc import Callable, Collection, Iterable
 from typing import Any
 
-from starpulse.contracts.pull_urls import Changes, pull_at, pull_url
+from starpulse.contracts.pulls.pull_urls import Changes, pull_at, pull_url
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.verdict import card

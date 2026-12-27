@@ -20,7 +20,7 @@ from bisect import bisect_right
 from collections import Counter
 from typing import Any, NamedTuple
 
-from starpulse.contracts.signals import Signal
+from starpulse.contracts.sessions.signals import Signal
 from starpulse.history.model.spend import wte
 
 __all__ = ["NO_SKILL", "Owned", "owned_of", "profile_of_most", "profile_totals", "session_increase", "session_totals"]

@@ -10,7 +10,7 @@ from nats.errors import Error as NatsError
 
 from starpulse.bridge import ingest
 from starpulse.bridge.publisher import Unavailable, log_nats_error
-from starpulse.contracts.adapters import CloudEvent
+from starpulse.contracts.events.adapter_records import CloudEvent
 from starpulse.event_log import link_events, session_end_requests, start_intents
 
 __all__ = ["WAIT_S", "ask", "session_end"]

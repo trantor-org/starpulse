@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # annotation only: a native board loads no pydantic model
-    from starpulse.contracts.operator_ask import OperatorAsk
+    from starpulse.contracts.tasks.operator_ask import OperatorAsk
 
 __all__ = ["render"]
 

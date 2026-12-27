@@ -31,9 +31,9 @@ from starpulse.board.model.writes import (
     request_settled,
     wait_refusal,
 )
-from starpulse.contracts import routing
-from starpulse.contracts.classification import SHAPE, settled
-from starpulse.contracts.writer import writer
+from starpulse.contracts.requests.writer import writer
+from starpulse.contracts.tasks import routing
+from starpulse.contracts.tasks.classification import SHAPE, settled
 from starpulse.event_log import held as held_reads
 from starpulse.event_log import session_tasks
 from starpulse.event_log.pinned import writing

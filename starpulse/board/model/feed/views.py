@@ -17,10 +17,10 @@ from starpulse.board.model.feed.shared import (
     LINKED,
     SETTLED_WINDOW,
 )
-from starpulse.contracts.classification import SHAPE
-from starpulse.contracts.operator_ask import pause_reason, pending
-from starpulse.contracts.pull_urls import link_url
-from starpulse.contracts.tiers import derived_tier
+from starpulse.contracts.pulls.pull_urls import link_url
+from starpulse.contracts.tasks.classification import SHAPE
+from starpulse.contracts.tasks.operator_ask import pause_reason, pending
+from starpulse.contracts.tasks.tiers import derived_tier
 from starpulse.event_log.readmodel.hot_sql import Shape
 from starpulse.machine_engine.model.machine_ties import derive
 

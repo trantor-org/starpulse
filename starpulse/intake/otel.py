@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import Engine, Table
 
 from starpulse.bridge.intake import Intake, subject
-from starpulse.contracts.signals import CLAUDE_CODE
+from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.stream import Rejected, Unavailable
 from starpulse.event_log.wake import StopEvent

@@ -34,7 +34,7 @@ from typing import Any
 
 from starpulse.board.adapters.flow_aggregates import BOARD
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.contracts.adapters import StartFailedError
+from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.event_log import session_activity, start_requests
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog

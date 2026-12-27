@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING, Any
 
 import _starpulse_board
 
-from starpulse.contracts.store_values import ENTRY_WAITS
+from starpulse.contracts.values.store_values import ENTRY_WAITS
 
 if TYPE_CHECKING:  # annotation only: a native board loads no pydantic model
-    from starpulse.contracts.operator_ask import OperatorAnswer, OperatorAsk
+    from starpulse.contracts.tasks.operator_ask import OperatorAnswer, OperatorAsk
 
 __all__ = [
     "OPERATOR_ANSWER",

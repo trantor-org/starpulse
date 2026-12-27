@@ -18,7 +18,7 @@ from starpulse.contracts.api.dto.task_graph import (
     Worked,
 )
 from starpulse.contracts.api.dto.task_list import TaskFields
-from starpulse.contracts.harness import Harness, HolderId
+from starpulse.contracts.sessions.harness import Harness, HolderId
 
 
 class PullRequest(PullRequestCard):

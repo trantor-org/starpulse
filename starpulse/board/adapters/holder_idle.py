@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import psutil
 from sqlalchemy import Engine
 
-from starpulse.contracts.signals import CLAUDE_CODE
+from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.event_log import events, session_tasks
 from starpulse.event_log.events import STREAM as MACHINE_STREAM
 from starpulse.event_log.lane_events import STREAM as LANE_STREAM

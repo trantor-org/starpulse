@@ -18,9 +18,9 @@ from sqlalchemy import Connection, Engine, Integer, cast, func, or_, select, tup
 from starpulse.board.adapters import item_uuid, native_docs
 from starpulse.board.adapters.sql_filter import conditions
 from starpulse.board.model.writes import Written
-from starpulse.contracts.doc_links import upcast
-from starpulse.contracts.filters import Term
-from starpulse.contracts.writer import writer
+from starpulse.contracts.documents.doc_links import upcast
+from starpulse.contracts.requests.filters import Term
+from starpulse.contracts.requests.writer import writer
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.pinned import writing
 from starpulse.event_log.readmodel.queries import MILESTONE_COUNTS

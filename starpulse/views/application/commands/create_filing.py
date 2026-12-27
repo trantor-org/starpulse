@@ -19,7 +19,7 @@ from starpulse.contracts.api.dto.errors import (
     UnknownMilestone,
 )
 from starpulse.contracts.api.dto.requests import CreateRequest
-from starpulse.contracts.refusals import Refusal
+from starpulse.contracts.requests.refusals import Refusal
 from starpulse.views.application.commands.guard import Who, not_held
 
 if TYPE_CHECKING:

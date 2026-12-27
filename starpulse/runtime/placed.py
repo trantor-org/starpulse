@@ -24,10 +24,10 @@ from sqlalchemy.exc import IntegrityError
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
-from starpulse.contracts import routing
-from starpulse.contracts.adapters import BoardTask
-from starpulse.contracts.classification import ALLOWED, SHAPE, from_labels, settled
-from starpulse.contracts.task_keys import TaskKeys
+from starpulse.contracts.events.adapter_records import BoardTask
+from starpulse.contracts.tasks import routing
+from starpulse.contracts.tasks.classification import ALLOWED, SHAPE, from_labels, settled
+from starpulse.contracts.tasks.task_keys import TaskKeys
 from starpulse.event_log import machine_refs, outbox
 from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.held import forget

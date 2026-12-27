@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from starpulse.contracts.adapters import ChangeRef
+from starpulse.contracts.events.adapter_records import ChangeRef
 from starpulse.event_log.stamps import epoch_of
 from starpulse.machine_engine.adapters.machine_files import load_machine, packaged
 from starpulse.machine_engine.model.snapshot import describe

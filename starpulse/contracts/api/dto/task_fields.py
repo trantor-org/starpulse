@@ -16,15 +16,15 @@ from pydantic import (
     with_config,
 )
 
-from starpulse.contracts.classification import Effort, Model, Priority, Size
-from starpulse.contracts.doc_links import PATTERN, doc_link
-from starpulse.contracts.operator_ask import Approval, Lift, OperatorAnswer, OperatorAsk
-from starpulse.contracts.routing import Level, cause
-from starpulse.contracts.store_values import Proof
-from starpulse.contracts.task_events import FrozenRequest, StartCriteria
-from starpulse.contracts.task_keys import native_keys
-from starpulse.contracts.tiers import Override
-from starpulse.contracts.tool_arguments import Checkpoint
+from starpulse.contracts.documents.doc_links import PATTERN, doc_link
+from starpulse.contracts.requests.tool_arguments import Checkpoint
+from starpulse.contracts.tasks.classification import Effort, Model, Priority, Size
+from starpulse.contracts.tasks.operator_ask import Approval, Lift, OperatorAnswer, OperatorAsk
+from starpulse.contracts.tasks.routing import Level, cause
+from starpulse.contracts.tasks.task_events import FrozenRequest, StartCriteria
+from starpulse.contracts.tasks.task_keys import native_keys
+from starpulse.contracts.tasks.tiers import Override
+from starpulse.contracts.values.store_values import Proof
 
 #: One `documentation` entry: a doc id (doc-N) or a file path, never a command's JSON reply.
 DocLink = Annotated[

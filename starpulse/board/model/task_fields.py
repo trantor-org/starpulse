@@ -1,6 +1,6 @@
 """The names of a task's fields: the one a writer writes a field under, and the one the fold holds it by."""
 
-from starpulse.contracts.classification import SHAPE
+from starpulse.contracts.tasks.classification import SHAPE
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS
 
 __all__ = ["FIELD_NAMES", "RECORD_FIELDS"]

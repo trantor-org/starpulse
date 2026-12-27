@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import AwareDatetime, Field
 
 from starpulse.contracts.api._base import RequestId, _Request
-from starpulse.contracts.refusals import Sent as _Api
+from starpulse.contracts.requests.refusals import Sent as _Api
 
 #: What a session may say of itself.
 SessionReport = Literal["opened", "settled", "ended", "active"]
