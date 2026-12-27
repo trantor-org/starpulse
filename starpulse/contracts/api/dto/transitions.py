@@ -55,11 +55,3 @@ class SpendPhase(_Api):
         "null when there is a norm."
     )
     phase_above_norm: bool = Field(description="`wte` is over three times `phase_norm_wte`.")
-
-
-class Spend(_Api):
-    """The analytics spend route's body: each task's tokens by phase, oldest task first."""
-
-    now: float
-    window_s: float
-    spend: list[SpendPhase]

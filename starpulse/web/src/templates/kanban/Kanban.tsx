@@ -40,6 +40,7 @@ import {
   clearFilters,
   codeParts,
   dropAsks,
+  fetchSpend,
   fetchWhole,
   filtersActive,
   frozenNote,
@@ -95,6 +96,7 @@ import {
   type StackOpen,
   type StartStore,
   type Target,
+  type SpendPhase,
   type TaskWhole,
   type TaskRecord,
 } from "../../host/kanban";
@@ -773,7 +775,8 @@ function Modal({
   saved: (record: TaskRecord) => void;
 }) {
   // the snapshot's entry lacks the plan, notes, checks and the board's guards, and holds only some machine rows: the task's record read
-  // answers all of them, its moves, spend, milestone and docs at once. One read ahead draws at once; otherwise the entry draws until it lands
+  // answers all of them, its moves, milestone and docs at once. One read ahead draws at once; otherwise the entry draws until it lands.
+  // Spend is its own read, sent beside the record so neither waits on the other
   const [held] = useState(() => records.fresh(streamed.id, streamed.lane));
   // what the last read answered, and the lane it was asked in: its move verdicts are that lane's
   const [read, setRead] = useState<{ whole: TaskWhole; lane: string } | null>(() => {
@@ -781,6 +784,7 @@ function Modal({
     return whole ? { whole, lane: streamed.lane } : null;
   });
   const [record, setRecord] = useState<TaskRecord | null>(() => (read ? recordOf(read.whole.task, roles) : null));
+  const [spend, setSpend] = useState<SpendPhase[] | null>();
   // a read that fails is said, with a retry, rather than leaving the modal busy for good
   const [failed, setFailed] = useState<string | null>(null);
   const [reading, setReading] = useState(() => !held?.got);
@@ -802,7 +806,10 @@ function Modal({
       held && !usedHeld.current
         ? held.read.then((w) => (w || held.clicked ? w : fetchWhole(streamed.id)))
         : fetchWhole(streamed.id);
+    const spending = held && !usedHeld.current ? held.spend : fetchSpend(streamed.id);
     usedHeld.current = true;
+    // a failed re-read leaves what is drawn
+    void spending.then((read) => current && setSpend((had) => read ?? had ?? null));
     // a click's read serves the one modal it opened: a later open reads again, a failed one too
     if (held?.clicked) records.forget(streamed.id);
     void ahead.then((w) => {
@@ -812,7 +819,7 @@ function Modal({
       setReading(false);
       if (w) {
         readLane.current = streamed.lane;
-        setRead((had) => ({ whole: { ...w, spend: w.spend ?? had?.whole.spend ?? null }, lane: streamed.lane }));
+        setRead({ whole: w, lane: streamed.lane });
         const next = recordOf(w.task, { done, waiting });
         if (adopt) {
           recordRead.current = attempt;
@@ -851,7 +858,7 @@ function Modal({
       tasks={tasks}
       record={record}
       detail={read?.whole.task ?? null}
-      spend={read ? read.whole.spend : failed ? null : undefined}
+      spend={spend}
       reading={reading}
       linked={read?.whole}
       stack={stack}

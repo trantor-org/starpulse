@@ -40,7 +40,7 @@ from starpulse.views.model.machine_shape import record as shaped
 
 #: The most records a page holds in each view, the largest that stays inside the 50 ms budget, never above 250.
 MAX_SIZE = {
-    "docs": {"BASIC": 250, "FULL": 100},
+    "docs": {"BASIC": 100, "FULL": 100},
     "milestones": {"BASIC": 250, "FULL": 250},
     "machines": {"BASIC": 250, "FULL": 25},
     "policies": {"BASIC": 250, "FULL": 250},

@@ -245,7 +245,7 @@ describe("records read ahead", () => {
 
     cache.readAhead("TASK-1", undefined, "review");
 
-    expect(answer).toHaveBeenCalledTimes(2);
+    expect(answer).toHaveBeenCalledTimes(4); // each read ahead sends the record and the spend beside it
     expect(cache.fresh("TASK-1", "review")).toBeDefined();
   });
 });
@@ -826,12 +826,11 @@ describe("fetchWhole", () => {
 
     const whole = await fetchWhole("TASK-1", (async (url: string) => {
       asked.push(url);
-      return new Response(JSON.stringify({ task: v1Detail(detailOf({})), rows, spend: null }));
+      return new Response(JSON.stringify({ task: v1Detail(detailOf({})), rows }));
     }) as never);
 
     expect(asked).toEqual(["/api/v1/tasks/TASK-1/record"]);
     expect(whole).toMatchObject({
-      spend: null,
       rows: [
         { machine: "build", state: "green", at: 50, trail: [] },
         { machine: "ci", state: "passing", at: 40, trail: [{ ...step, at: 40 }] },

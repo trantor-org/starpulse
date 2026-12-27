@@ -22,7 +22,7 @@
   that session's row, else 409.
 - `DELETE /api/v1/tasks/{id}` (`reason`) archives a task and `POST :undelete` restores it, by whom the
   `X-StarPulse-Writer` header names; an agent's DELETE of one not Done asks the task actor and answers 202.
-- `GET /api/v1/tasks/{id}/record`: the `FULL` view, rows, moves, spend, milestone, linked docs and actor faults at
+- `GET /api/v1/tasks/{id}/record`: the `FULL` view, rows, moves, milestone, linked docs and actor faults at
   once, as a task's open draws.
 - `GET /api/v1/starMap?shape=<width over height>`: what the Star Map's first draw shows, in one answer.
 - `GET /api/v1/stream?from=<position>`: the health, each Task change past `from` and, with `sessions=true`, each session,
@@ -806,7 +806,7 @@ def routes(api: Api) -> list[ApiRoute]:
             "/v1/tasks/{id}/record",
             task_record_read,
             op=Op(
-                "What a task's open draws: its FULL view, rows, moves, spend, milestone, linked docs and actor faults",
+                "What a task's open draws: its FULL view, rows, moves, milestone, linked docs and actor faults",
                 BODIES["v1_task_record"],
             ),
         ),

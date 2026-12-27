@@ -289,10 +289,24 @@ _WINDOW_PLACED = (
     + f'FROM "{machine_tasks.name}" AS mt {_JOINS}LEFT JOIN {_T} ON {_column("uuid")} = mt."task_id" '
     + f'WHERE mt."active_on" >= :since AND {_DRAWN} AND ({_column("uuid")} IS NULL OR {_WINDOWED} IS NOT TRUE) '
 )
+#: The rows of `_WINDOW_PLACED` on every machine, by ids alone. The second arm reads
+#: `ix_machine_tasks_machine_state` and never the row, whose trail is stored before its `task_id`.
+_COUNTED = (
+    f'SELECT mt."machine_id", mt."state_id", mt."task_id" FROM {_T} CROSS JOIN "{machine_tasks.name}" AS mt '
+    f'ON mt."task_id" = {_column("uuid")} WHERE {_WINDOWED} '
+    'UNION ALL SELECT mt."machine_id", mt."state_id", mt."task_id" '
+    f'FROM {_STATES} AS s CROSS JOIN "{machine_tasks.name}" AS mt ON mt."machine_id" = s."machine_id" '
+    'AND mt."state_id" = s."id" AND mt."active_on" >= :since '
+    f'WHERE mt."task_id" IS NULL OR mt."task_id" NOT IN (SELECT {_column("uuid")} FROM {_T} WHERE {_WINDOWED})'
+)
 #: How many rows of `_WINDOW_PLACED` sit in each state of each machine bound as `:drawn`, as
-#: `(machine, state, count, runs)`, `runs` those of no Task.
+#: `(machine, state, count, runs)`, `runs` those of no Task. It counts by ids and names only the groups; the `+` keeps
+#: SQLite from seeking each task's rows once a drawn machine.
 WINDOW_COUNTS = (
-    f"SELECT machine, state, count(*), count(*) - count(uuid) FROM ({_WINDOW_PLACED}) GROUP BY machine, state"
+    'SELECT m."name", s."key", c.n, c.runs FROM (SELECT "machine_id", "state_id", count(*) AS n, '
+    f'count(*) - count("task_id") AS runs FROM ({_COUNTED}) WHERE +"machine_id" IN (SELECT "id" FROM "{machines.name}" '
+    'WHERE "name" IN (SELECT value FROM json_each(:drawn))) GROUP BY "machine_id", "state_id") AS c '
+    f'JOIN "{machines.name}" AS m ON m."id" = c."machine_id" LEFT JOIN {_STATES} AS s ON s."id" = c."state_id"'
 )
 #: A machine row as `/api/v1` sends it (`machine_rows.v1_rows`): its subject by `key`, its Task by id.
 _V1_MACHINE_ROW = "json_object({}, 'key', \"task\", 'taskId', uuid, 'activeOn', {})".format(
@@ -444,7 +458,12 @@ _EDITABLE = [
 def etag_of(editable: bytes) -> str:
     """The `etag` of the editable fields `editable` holds, a row of `EDITABLE`. It hashes the values, not their text:
     the Rust and Python writers space and escape the same JSON differently."""
-    return hashlib.sha256(to_json(from_json(editable))).hexdigest()[:16]
+    return etag_over(from_json(editable))
+
+
+def etag_over(values: Any) -> str:
+    """`etag_of` for editable values already in memory, which need no JSON round trip."""
+    return hashlib.sha256(to_json(values)).hexdigest()[:16]
 
 
 def _owned(table: str, columns: str, order: str, where: str = "") -> str:

@@ -44,7 +44,9 @@ def _standing(guard: Judge, view: TaskView) -> Callable[[str, Collection[str]], 
     together in one judgement, the verdicts shared by every reader thread: judging the rules is the read's largest cost. A machine
     trail a rule read is no part of the row, so each later read reads it again and judges anew once it has moved."""
 
-    versions: dict[str, tuple[tuple, dict, str, dict[str, dict[str, Any] | None], dict[tuple[str, str], list]]] = {}
+    versions: dict[
+        str, tuple[tuple, dict, str, dict[str, dict[str, Any] | None], dict[tuple[str, str], list], Any]
+    ] = {}
     judging = threading.Lock()
 
     def standing(task: str, lanes: Collection[str]) -> dict[str, dict[str, Any] | None]:
@@ -52,7 +54,10 @@ def _standing(guard: Judge, view: TaskView) -> Callable[[str, Collection[str]], 
             return {}
         with judging:
             held = versions.get(row["id"])
-            fields = json.dumps({key: value for key, value in row.items() if key not in _MOVING}, default=str)
+            if held is not None and held[5] is row:  # an unmoved row is the same object: nothing to encode
+                fields = held[0][1]
+            else:
+                fields = json.dumps({key: value for key, value in row.items() if key not in _MOVING}, default=str)
             rules = guard.rules()
             content = (rules, fields)
             if (
@@ -61,9 +66,11 @@ def _standing(guard: Judge, view: TaskView) -> Callable[[str, Collection[str]], 
                 or any(list(guard.trail_of(*key)) != steps for key, steps in held[4].items())
             ):
                 record = _record_from(row, {})
-                held = versions[row["id"]] = (content, _front_of(record) | _typed(record), "", {}, {})
+                held = versions[row["id"]] = (content, _front_of(record) | _typed(record), "", {}, {}, row)
                 if len(versions) > _STANDING_KEPT:
                     del versions[next(iter(versions))]
+            elif held[5] is not row:
+                held = versions[row["id"]] = (*held[:5], row)
             trails = held[4]
 
             def trail_of(machine: str, key: str) -> list:

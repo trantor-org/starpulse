@@ -43,6 +43,7 @@ export const KANBAN_READS = {
   taskRows: "/api/v1/tasks/{id}/rows",
   taskMoves: "/api/v1/tasks/{id}/moves",
   taskRecord: "/api/v1/tasks/{id}/record",
+  taskSpend: "/api/v1/tasks/{id}/spend",
   taskComments: "/api/v1/tasks/{id}/comments",
   milestones: "/api/v1/milestones",
   machines: "/api/v1/machines",

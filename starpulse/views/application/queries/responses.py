@@ -52,22 +52,12 @@ def spend_reports(
     return {task: task_spend(rows, labels, norms) for task, (rows, norms, labels) in read.items()}, None
 
 
-def spend_response(
-    telemetry: SignalFoldReader | None, task: str, now: float, named: Mapping[str, Mapping[str, Any]] | None = None
-) -> tuple[bytes, int]:
-    """The body and status of `task`'s spend (`spend_reports`); no telemetry is 501, and a database that cannot be read
-    503."""
-    reports, refused = spend_reports(telemetry, [task], now, named)
-    if refused:
-        return encode("error", {"error": refused}), 501 if telemetry is None else 503
-    return encode("spend", {"now": now, "window_s": PEER_HOURS * 3600, "spend": reports[task]}), 200
-
-
 def task_spend_body(
     telemetry: SignalFoldReader | None, task: str, now: float, named: Mapping[str, Any]
 ) -> tuple[bytes, int]:
     """The body and status of `GET /api/v1/tasks/{id}/spend` for `task`, whose kind, size and labels are `named`: the
-    database assembles the body. Refused as `spend_response` refuses."""
+    database assembles the body; no telemetry is
+    501, and a database that cannot be read 503."""
     if telemetry is None:
         return encode("error", {"error": _NO_TELEMETRY}), 501
     try:

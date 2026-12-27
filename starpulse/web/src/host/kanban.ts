@@ -10,7 +10,7 @@ import type { TaskRecord } from "../features/kanban/taskViewModel";
 import { NO_DERIVED, chainRole, columnsOf, layout, matchingLabels, stackOf, unheldShown } from "./derive";
 
 export type { HudState } from "../render/hud";
-export type { Pull, Roles } from "../api";
+export type { Pull, Roles, SpendPhase } from "../api";
 export { pageBuild } from "../api/pageBuild";
 export { taskWrites } from "../api/taskWrites";
 export { ArchiveDialog } from "../features/kanban/ArchiveConfirm";
@@ -78,6 +78,7 @@ export {
   DetailCache,
   fetchDetail,
   fetchRecord,
+  fetchSpend,
   fetchWhole,
   mergeRows,
   recordOf,

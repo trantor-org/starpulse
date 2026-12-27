@@ -25,7 +25,7 @@ import { sessionNickname } from "./nickname";
 import { asOperator, warnsOf } from "./move";
 import { SpendRail, plural } from "./spend";
 import { useKinds } from "./kinds";
-import type { Incident, Pull, Roles } from "../../api";
+import type { Incident, Pull, Roles, SpendPhase } from "../../api";
 import { waitedKey } from "../../api/pageStream";
 import {
   FIELD_VALUES,
@@ -97,7 +97,7 @@ export interface TaskViewProps {
   /** The task's Detail, once read: its revision count (how many times the plan was rewritten after work began, which the plan heading links to in Activity) and incident. */
   detail?: TaskDetail | null;
   /** The task's spend by phase: undefined until its read lands, null when it cannot be reported. */
-  spend?: TaskWhole["spend"];
+  spend?: SpendPhase[] | null;
   /** True while the task's record read is still unanswered. */
   reading?: boolean;
   /** What the record read answered beside the task: the milestone and docs the Docs rows open, and the actor faults Activity lists. */

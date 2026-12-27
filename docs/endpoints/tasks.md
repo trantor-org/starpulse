@@ -116,12 +116,12 @@ GET /api/v1/tasks/{id}/workspace
                    {kind, folder, madeOn, readyOn, removedOn}: the Task's workspace record, a removed one too; 404 for
                    a Task with none, as every Task has under `[workspace]` kind `none`
 GET /api/v1/tasks/{id}/record
-                   {task, rows, moves, spend, milestone, docs, faults}: what a Task's open draws, read at once: the `FULL`
-                   view, the rows without the Board row, the moves' `items`, the spend's `items` (null where that read would
-                   refuse), `milestone` as `{title, description, specs}` (null for none), `docs` as `{key, title, type}` for
-                   each board doc the Task or its milestone's specs name ([] for none) and `faults` as
-                   `{reason, startedOn}` for each task actor failure that moved no task, oldest first; 404 for a task the
-                   board does not hold
+                   {task, rows, moves, milestone, docs, faults}: what a Task's open draws but its spend, which the open asks
+                   of `/spend` beside it: the `FULL` view, the rows without the Board row, the moves' `items`, `milestone`
+                   as `{title, description, specs}` (null for none), `docs` as `{key, title, type}` for each board doc the
+                   Task or its milestone's specs name ([] for none) and `faults` as `{reason, startedOn}` for each task
+                   actor failure that moved no task, oldest first; its `spend` is never sent; 404 for a task the board does
+                   not hold
 GET /api/v1/spend  What completed tasks spent: `{spend, nextPageToken, totalSize}`, one row `{taskId, kind, size,
                    completedOn, model, effort, steps, wte, firstSpendOn, sessions}` per task, model and effort, oldest
                    completion first; `sessions` counts those bound to the task by its completion. It takes `pageSize`
@@ -135,7 +135,7 @@ GET /api/v1/alertOwnerTasks
 ```text
 GET /api/v1/docs, /api/v1/milestones
                    `{docs | milestones, nextPageToken, totalSize}`: `view` (`BASIC` by default; a single read's is `FULL`),
-                   `pageSize` (default 50; at most 250, or 100 `docs` in `FULL`), `pageToken` and `filter`, which compares a
+                   `pageSize` (default 50; at most 250, or 100 `docs`), `pageToken` and `filter`, which compares a
                    doc's `id` and `type` and a milestone's `id`, `archived` and `closed` with `=` or `!=`. The list keeps the
                    open records, closed milestones included, and reaches archived ones by an `archived` term or by naming
                    them by `id`. A milestone's `closedOn` is when its last open task ended, null while a task in it has

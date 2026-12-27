@@ -1,5 +1,6 @@
-"""The body of `GET /api/v1/tasks/{id}/record`: everything one open of a task draws, so it takes one round trip. Each member
-is what its own read answers, the milestone, docs and faults narrowed to the fields the task view draws."""
+"""The body of `GET /api/v1/tasks/{id}/record`: everything one open of a task draws but its spend, which the open asks of
+the task's spend read beside it. Each member is what its own read answers, the milestone, docs and faults narrowed to the
+fields the task view draws."""
 
 from datetime import datetime
 
@@ -41,9 +42,7 @@ class TaskRecordV1(_Api):
         ..., description="Its row on each machine but the Board's, each with its whole trail."
     )
     moves: list[GraphMove] = Field(..., description="The verdict on each column it may move to, judged now.")
-    spend: list[SpendPhaseV1] | None = Field(
-        ..., description="Its tokens by phase; null when this server cannot report it."
-    )
+    spend: list[SpendPhaseV1] | None = Field(None, description="Never sent: ask `GET /api/v1/tasks/{id}/spend`.")
     milestone: TaskRecordMilestone | None = Field(..., description="Null when it names none the board holds.")
     docs: list[TaskRecordDoc] = Field(
         ..., description="The docs named by its milestone's specs, then by its documentation, each once."

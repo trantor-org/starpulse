@@ -27,7 +27,7 @@ _durations = Histogram(
     registry=_registry,
 )
 #: The first-party clients that name themselves in `X-StarPulse-Client`; any other value reads `other`.
-CALLERS = frozenset({"web", "cli", "delivery", "agent-commands", "herdr", "probe", "search-index"})
+CALLERS = frozenset({"web", "cli", "delivery", "agent-commands", "herdr", "probe", "search-index", "rest-client"})
 
 
 def caller(client: str) -> str:

@@ -76,11 +76,25 @@ const ROWS = [
   },
 ];
 
-/** What a request asks for: `record TASK-N` for a task's whole record, else its URL. */
+/** What a request asks for: `record TASK-N` or `spend TASK-N` for a task's read, else its URL. */
 const asked = (url: string): string => {
-  const id = /^\/api\/v1\/tasks\/([^/?]+)\/record$/.exec(url)?.[1];
-  return id ? `record ${id}` : url;
+  const [, id, read] = /^\/api\/v1\/tasks\/([^/?]+)\/(record|spend)$/.exec(url) ?? [];
+  return id ? `${read} ${id}` : url;
 };
+const spent = (wte: number) => ({
+  task: "TASK-3",
+  phase: "implement",
+  steps: 1,
+  compactions: 0,
+  models: [],
+  background_models: [],
+  wte,
+  task_wte: wte,
+  norm_wte: null,
+  above_norm: false,
+  overcounted: false,
+  no_norm_reason: "no kind or size",
+});
 const reply = (body: object) => ({ ok: true, status: 200, json: async () => body });
 const whole = (over: object = {}, detail: object = {}) => wholeOf(detailOf(detail), { rows: ROWS, ...over });
 const recordReply = reply(whole());
@@ -121,7 +135,7 @@ afterEach(() => {
 });
 
 describe("opening a task's modal", () => {
-  it("draws the record from the task's own fields, and moves and spend from the read's members, never from record, moves, spend or lanePath of the task", async () => {
+  it("draws the record from the task's own fields, its moves from the read's members and its spend from its own read, never from record, moves, spend or lanePath of the task", async () => {
     const move = (allowed: boolean) => ({
       to: "review",
       allowed,
@@ -131,35 +145,18 @@ describe("opening a task's modal", () => {
       warnings: [],
       actors: [],
     });
-    const spend = (wte: number) => ({
-      task: "TASK-3",
-      phase: "implement",
-      steps: 1,
-      compactions: 0,
-      models: [],
-      background_models: [],
-      wte,
-      task_wte: wte,
-      norm_wte: null,
-      above_norm: false,
-      overcounted: false,
-      no_norm_reason: "no kind or size",
-    });
+    const held = whole(
+      { moves: [move(true)] },
+      {
+        record: { ...record, description: "the old record's description", notes: "the old record's notes" },
+        moves: [move(false)],
+        spend: [spent(777_000)],
+        lanePath: [{ at: 1, from: "nowhere", to: "elsewhere", by: "nobody" }],
+      },
+    );
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        reply(
-          whole(
-            { moves: [move(true)], spend: [spend(900)] },
-            {
-              record: { ...record, description: "the old record's description", notes: "the old record's notes" },
-              moves: [move(false)],
-              spend: [spend(777_000)],
-              lanePath: [{ at: 1, from: "nowhere", to: "elsewhere", by: "nobody" }],
-            },
-          ),
-        ),
-      ),
+      vi.fn(async (url: string) => reply(url.endsWith("/spend") ? { items: [spent(900)] } : held)),
     );
     act(() => cardOf("TASK-3").click());
     await settle();
@@ -172,12 +169,15 @@ describe("opening a task's modal", () => {
     expect(dialog()?.textContent).not.toContain("elsewhere");
   });
 
-  it("sends one request for the record, and none for its rows, moves, spend, milestone, docs or actor faults, and draws every section from it", async () => {
+  it("sends the record and spend reads together, none for rows, moves, milestone, docs or actor faults, and draws the record while spend is still out", async () => {
     const urls: string[] = [];
+    let answer!: (spend: ReturnType<typeof reply>) => void;
+    const spending = new Promise<ReturnType<typeof reply>>((done) => (answer = done));
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
         urls.push(url);
+        if (url.endsWith("/spend")) return spending;
         return reply(
           wholeOf(flatDetail({ ...record, milestone: "m-1", documentation: ["doc-2"] }, { planRevisions: 2 }), {
             rows: ROWS,
@@ -194,10 +194,22 @@ describe("opening a task's modal", () => {
     act(() => cardOf("TASK-3").click());
     await settle();
 
-    expect(urls).toEqual(["/api/v1/tasks/TASK-3/record"]);
+    expect(urls).toEqual(["/api/v1/tasks/TASK-3/record", "/api/v1/tasks/TASK-3/spend"]);
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
-    for (const text of ["revised 2×", "RED_PROVEN", "The milestone", "The spec", "A guide", "the host answered 502"])
+    for (const text of [
+      "revised 2×",
+      "RED_PROVEN",
+      "The milestone",
+      "The spec",
+      "A guide",
+      "the host answered 502",
+      "Reading spend…",
+    ])
       expect(dialog()?.textContent).toContain(text);
+
+    answer(reply({ items: [spent(900)] }));
+    await settle();
+    expect(dialog()?.textContent).toContain("900 WTE");
   });
 
   it("reads no task's record on a page load, a hover, a focus or a press, only once the click opens its modal", async () => {
@@ -235,7 +247,7 @@ describe("opening a task's modal", () => {
 
     act(() => el.click());
     await settle();
-    expect(taskReads().map(asked)).toEqual(["record TASK-1"]);
+    expect(taskReads().map(asked)).toEqual(["record TASK-1", "spend TASK-1"]);
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
   });
 
@@ -256,7 +268,7 @@ describe("opening a task's modal", () => {
     expect(dialog()?.getAttribute("aria-busy")).toBe("true");
   });
 
-  it("sends the record read on the click itself, before the modal draws", () => {
+  it("sends the record and spend reads on the click itself, before the modal draws", () => {
     const drawn: boolean[] = [];
     vi.stubGlobal(
       "fetch",
@@ -268,7 +280,7 @@ describe("opening a task's modal", () => {
 
     act(() => cardOf("TASK-3").click());
 
-    expect(drawn).toEqual([false]);
+    expect(drawn).toEqual([false, false]);
   });
 
   it("reads every row of a task whose view holds only some, adding a machine's later held moves to its read trail", async () => {
@@ -358,7 +370,7 @@ describe("opening a task's modal", () => {
 
     expect(dialog()?.textContent).toContain("the full record's notes");
     await settle();
-    expect(fetched).toEqual(["record TASK-1"]);
+    expect(fetched).toEqual(["record TASK-1", "spend TASK-1"]);
   });
 
   it("draws a record the boot read ahead at once, with no second request", async () => {
@@ -397,7 +409,7 @@ describe("opening a task's modal", () => {
     expect(dialog()?.getAttribute("aria-busy")).toBe("true");
     await settle();
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
-    expect(fetched).toEqual(["record TASK-2"]);
+    expect(fetched).toEqual(["record TASK-2", "spend TASK-2"]);
   });
 
   it("draws a record that landed after the modal rendered but before its effect ran, instead of staying busy for good", async () => {
@@ -407,6 +419,7 @@ describe("opening a task's modal", () => {
     const fresh = vi.spyOn(DetailCache.prototype, "fresh").mockImplementation(() => ({
       at: Date.now(),
       read: Promise.resolve(whole() as never),
+      spend: Promise.resolve(null),
       get got() {
         return (vi.mocked(TaskView).mock.calls.length > rendered ? whole() : undefined) as never;
       },
@@ -451,7 +464,7 @@ describe("opening a task's modal", () => {
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
     expect(dialog()?.querySelector("[role=alert]")).toBeNull();
     expect(dialog()?.textContent).toContain("the full record's notes");
-    expect(fetched).toEqual(["record TASK-2", "record TASK-2"]);
+    expect(fetched).toEqual(["record TASK-2", "spend TASK-2", "record TASK-2", "spend TASK-2"]);
   });
 
   it("shows the retry when the re-read of a task that changed lane fails, and judges its menu once it reads", async () => {
@@ -561,7 +574,7 @@ describe("opening a task's modal", () => {
     expect(dialog()?.querySelector("[role=alert]")).toBeNull();
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
     expect(dialog()?.textContent).toContain("the full record's notes");
-    expect(fetched).toEqual(["record TASK-1", "record TASK-1"]);
+    expect(fetched).toEqual(["record TASK-1", "spend TASK-1", "record TASK-1"]);
   });
 
   it("leaves the board's cards undrawn as the modal opens and closes", async () => {
