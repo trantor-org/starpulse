@@ -483,104 +483,66 @@ export function Card({
   );
 }
 
-type Rail = { machine: string; phase: boolean; i: number; states: PhaseAt["track"] };
-/** A station's place along its rail, in percent: the first at the left end, the last at the right, a lone one centred. */
+/** A station's place along the rail, in percent: the first at the left end, the last at the right, a lone one centred. */
 const along = (k: number, n: number) => (n > 1 ? (k / (n - 1)) * 100 : 50);
 
 /**
- * The phase track: the phase and any submachine the task is in, chained outermost first, over the live machine's states as stations, final ones
- * as hollow rings. The marker glides at one speed to each new step, a whole rail in 1.6 s, leaving a fading streak; a new machine's rail draws on
- * from the left while the one it replaces tears down under it. A skill phase machine's rail is the Star Map's phase colour and a submachine's its ray colour.
+ * The phase track: the phase the task is in and the skill it runs, over every phase as a station, the marker at this one. The marker
+ * glides at one speed to each new phase, a whole rail in 1.6 s, leaving a fading streak.
  */
 function PhaseTrack({ at, hot }: { at: PhaseAt; hot: boolean }) {
-  const machine = at.chain[at.chain.length - 1],
-    phase = at.chain.length === 1,
-    n = at.track.length;
-  const i = Math.max(
-    0,
-    at.track.findIndex((s) => s.id === at.state),
-  );
-  const cur: Rail = { machine, phase, i, states: at.track };
-  // the rail drawn last render: a new step streaks the glide to it, a new machine sends the old rail out
-  const [was, setWas] = useState(cur);
+  const n = at.track.length,
+    i = at.track.findIndex((s) => s.id === at.phase);
+  // the station drawn last render: a new phase streaks the glide to it
+  const [was, setWas] = useState(i);
   const [streak, setStreak] = useState<{ from: number; to: number; n: number } | null>(null);
-  const [leaving, setLeaving] = useState<Rail | null>(null);
   const [glide, setGlide] = useState(0.3);
-  if (was.machine !== machine || was.i !== i) {
-    setWas(cur);
-    if (was.machine !== machine) {
-      setStreak(null);
-      setLeaving(was);
-      setGlide(0.3);
-    } else {
-      const from = along(was.i, n),
-        to = along(i, n);
-      setStreak((s) => ({ from, to, n: (s?.n ?? 0) + 1 }));
-      setGlide(Math.max(0.25, (1.6 * Math.abs(to - from)) / 100));
-    }
+  if (was !== i) {
+    const from = along(was, n),
+      to = along(i, n);
+    setWas(i);
+    setStreak((s) => ({ from, to, n: (s?.n ?? 0) + 1 }));
+    setGlide(Math.max(0.25, (1.6 * Math.abs(to - from)) / 100));
   }
-  useEffect(() => {
-    if (!leaving) return;
-    const t = setTimeout(() => setLeaving(null), 650);
-    return () => clearTimeout(t);
-  }, [leaving]);
-  const rail = (r: Rail, cls: "on" | "out") => (
-    <div key={`${r.machine}-${cls}`} className={`trk ${cls}${r.phase ? " phase" : ""}`}>
-      <span className="ln" />
-      {r.states.map((s, j) => (
-        <span
-          key={s.id}
-          title={s.name}
-          className={`st${s.final ? " fin" : ""}${j < r.i ? " past" : ""}`}
-          style={{ left: `${along(j, r.states.length)}%`, "--k": j } as CSSProperties}
-        />
-      ))}
-      {cls === "on" && (
-        <>
-          {streak && (
-            <span
-              key={streak.n}
-              className={`sk${streak.to < streak.from ? " back" : ""}`}
-              style={{
-                left: `${Math.min(streak.from, streak.to)}%`,
-                width: `${Math.abs(streak.to - streak.from)}%`,
-                animationDuration: `${glide + 0.4}s`,
-              }}
-            />
-          )}
-          <span
-            className={`mk${hot ? " hot" : ""}`}
-            style={{ left: `${along(r.i, n)}%`, transitionDuration: `${glide}s` }}
-          />
-        </>
-      )}
-    </div>
-  );
+  const phase = at.phase.replace(/_/g, " "),
+    named = at.skill?.replace(/-/g, " ") === phase;
   return (
-    <div className="ph" title={`${at.chain.join(" › ")} · ${at.state.replace(/_/g, " ")}`}>
+    <div className="ph" title={at.skill && !named ? `${phase} · ${at.skill}` : phase}>
       <div className="chain">
-        {at.chain.map((m, k) => {
-          const named = k === 0 && m === at.skill,
-            cls = [k === at.chain.length - 1 && "cur", named && "skill"].filter(Boolean).join(" ");
-          return (
-            <Fragment key={m}>
-              {k > 0 && <span className="sep">›</span>}
-              <b className={cls || undefined} title={named ? "The skill this phase runs" : undefined}>
-                {m}
-              </b>
-            </Fragment>
-          );
-        })}
-        {at.skill && at.skill !== at.chain[0] && (
+        <b className={named ? "skill" : undefined} title={named ? "The skill this phase runs" : undefined}>
+          {phase}
+        </b>
+        {at.skill && !named && (
           <span className="s skill" title="The skill this phase runs">
             · {at.skill}
           </span>
         )}
-        <span className="s">· {at.state.replace(/_/g, " ")}</span>
       </div>
       <div className="rail">
-        {leaving && rail(leaving, "out")}
-        {rail(cur, "on")}
+        <span className="ln" />
+        {at.track.map((s, j) => (
+          <span
+            key={s.id}
+            title={s.name}
+            className={`st${j < i ? " past" : ""}`}
+            style={{ left: `${along(j, n)}%`, "--k": j } as CSSProperties}
+          />
+        ))}
+        {streak && (
+          <span
+            key={streak.n}
+            className={`sk${streak.to < streak.from ? " back" : ""}`}
+            style={{
+              left: `${Math.min(streak.from, streak.to)}%`,
+              width: `${Math.abs(streak.to - streak.from)}%`,
+              animationDuration: `${glide + 0.4}s`,
+            }}
+          />
+        )}
+        <span
+          className={`mk${hot ? " hot" : ""}`}
+          style={{ left: `${along(i, n)}%`, transitionDuration: `${glide}s` }}
+        />
       </div>
     </div>
   );
@@ -768,6 +730,7 @@ function Modal({
   stack,
   names,
   roles,
+  steps,
   marks,
   now,
   milestones,
@@ -790,6 +753,8 @@ function Modal({
   stack?: ReactNode;
   names: Record<string, string>;
   roles: Roles;
+  /** The step machines, which the page draws nowhere. */
+  steps?: string[];
   marks: Marks;
   now: number;
   milestones: string[];
@@ -875,9 +840,11 @@ function Modal({
   // the snapshot's moves leave the board's guards unjudged: the menu offers the verdicts read for this lane
   const task = read && read.lane === streamed.lane ? judgedBy(streamed, standingOf(read.whole.moves)) : streamed;
   const full = useMemo(() => {
-    const withRows = { ...task, machines: read ? mergeRows(read.whole.rows, task.machines) : task.machines };
+    // the record holds the task's row on every machine, the ones the page draws nowhere among them
+    const drawn = read?.whole.rows.filter((r) => !steps?.includes(r.machine));
+    const withRows = { ...task, machines: drawn ? mergeRows(drawn, task.machines) : task.machines };
     return record ? withRecordPulls(withRows, record, roles) : withRows;
-  }, [task, read, record, roles]);
+  }, [task, read, record, roles, steps]);
   return (
     <TaskView
       task={full}
@@ -1684,6 +1651,7 @@ function KanbanView({
           stack={taskStack && <StackList stack={taskStack} id={task.id} open={setOpen} />}
           names={hud.names}
           roles={roles}
+          steps={hud.tree?.steps}
           marks={marksOf(task.id)}
           now={now}
           milestones={milestones.map((o) => o.value).filter(Boolean)}
@@ -1731,6 +1699,7 @@ function KanbanView({
       setOpen,
       hud.cards,
       hud.names,
+      hud.tree?.steps,
       cards,
       roles,
       marksOf,

@@ -18,7 +18,6 @@ import {
   openName,
   opens,
   pathKey,
-  phaseOf,
   startPath,
   taskKicker,
   taskTraits,
@@ -123,15 +122,13 @@ export function renderer(
   let heldGo: Path | null = null;
   /** The In Progress level is read when it opens, not with the Star Map's first read: asked for once a path ends on the Board's working state. */
   let progressAsked = false;
-  /** The machines whose skill and step screens a level asked for. */
+  /** The machines whose screens a level asked for. */
   const sunsAsked = new Set<string>();
-  function askSuns(machine: string | null | undefined) {
-    if (!machine) return;
+  function askSuns(machine: string) {
     sunsAsked.add(machine);
     stream?.wantSuns(machine);
   }
-  /** Read what the level a path ends on draws: the phases from the In Progress level down, so Build and Deliver open with their suns read, and the
-   *  machine whose states it shows. */
+  /** Read what the level a path ends on draws: the phases of In Progress, or the machine whose states it shows. */
   function askLevel(p: Path) {
     if (!latest) return;
     const last = p[p.length - 1],
@@ -141,11 +138,11 @@ export function renderer(
       progressAsked = true;
       stream?.wantProgress();
     }
-    if (inProgress || phaseOf(p)) askSuns(tree.subs[roles.working ?? ""]?.[0]);
     if (inProgress || (last.kind === "state" && last.id === review?.state)) return;
     const flow = drawnFlow(tree.subs, last);
+    if (!flow) return;
     askSuns(flow);
-    if (flow && !tree.linked?.includes(flow)) askRows([flow]); // its own rows are what it draws, those of no open Task among them
+    askRows([flow]); // its own rows are what it draws, those of no open Task among them
   }
   /** The machines whose whole rows a level asked for: the first read holds the open Tasks' alone. */
   const rowsAsked = new Set<string>();
@@ -279,7 +276,6 @@ export function renderer(
         H,
         T,
         host: hostOf(path),
-        phase: phaseOf(path),
         ease: sized,
         scale: laidScale,
         measure: nameWidth,
@@ -836,7 +832,10 @@ export function renderer(
     const turn = ++detailTurn,
       rows = await fetchRows(id);
     const cell = panel.querySelector<HTMLElement>(".machines");
-    if (cell && turn === detailTurn) cell.innerHTML = rows ? machinesLine(rows) : "could not be read";
+    if (cell && turn === detailTurn)
+      cell.innerHTML = rows
+        ? machinesLine(rows.filter((r) => !S?.tree.steps?.includes(r.machine)))
+        : "could not be read";
   }
   function click(fx: number, fy: number) {
     const h = hover,
@@ -847,7 +846,7 @@ export function renderer(
     unopened = null;
     trailPanel = null;
     if (h.kind === "galaxy") {
-      const to = opens(sky.tree, path, h.o.id);
+      const to = opens(path, h.o.id);
       return to ? push(to, fx, fy) : void closePanel();
     }
     const found = named(h);

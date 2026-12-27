@@ -33,12 +33,11 @@ import { keep } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
 import { followEvents, type Ended, type Post } from "./subscribe";
 import { peekBootRead } from "../shared/bootRead";
-import { deriveTies } from "./ties";
+import { deriveTies, stepMachines } from "./ties";
 import { progressRead, runTotals, starRead, wholeRows, type Rounds, starMapRead, starMapUrl } from "./starReads";
 import { foldTaskChange } from "./taskChange";
 import { taskWrites } from "./taskWrites";
-import { phaseLinks } from "../render/levels";
-import { newestByTask } from "../render/sky";
+import { newestByTask, storedOf } from "../render/sky";
 
 /** One event of a page stream, which holds one of the three; the Star Map's sends no session. */
 type PageEvent = { health?: Health; task?: TaskChangeV1; session?: SessionV1 };
@@ -293,7 +292,7 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
     layout: read.board.layout,
     review: read.board.review ?? null,
     progress: null,
-    suns: { skills: {}, steps: {} },
+    suns: {},
     jobs: null,
     dags: [],
     tied: [],
@@ -376,9 +375,8 @@ function holdRows(held: Held, rows: GqlRow[]): boolean {
 }
 
 /**
- * Each card's phase, substate and side machine, from the rows held: a listed Task carries none of them. A Task in the
- * working lane takes them as the server's `phase_of` picks them, a skill its phase's own machine opens counted beside
- * those the phase machine does; one in any other lane has none.
+ * Each card's phase, when it entered it, when its rows last moved there and the machine it runs, from the rows held: a listed
+ * Task carries none of them. A Task in the working lane takes them as the server's `phase_of` picks them; one in any other lane has none.
  */
 function rephase(held: Held) {
   const inner = held.machines.find(
@@ -392,30 +390,37 @@ function rephase(held: Held) {
     if (!rows) indexed.set(machine, (rows = newestByTask(held.others.get(machine)?.values() ?? [])));
     return rows.get(task);
   };
-  const links = phaseLinks(
-    inner.submachines ?? [],
-    (name) => held.machines.find((m) => m.name === name)?.submachines ?? [],
-  ).filter((l) => l.machine !== inner.name);
+  const links = (inner.submachines ?? []).filter((l) => l.machine !== inner.name);
   for (const [id, card] of held.cards) {
     const working = card.state === held.roles.working,
-      row = working ? rowOf(inner.name, id) : undefined;
-    const holding = (among: typeof links) =>
-      among
-        .flatMap((link) => {
-          const at = rowOf(link.machine, id);
-          return at ? [{ link, at }] : [];
-        })
-        .sort((a, b) => (b.at.active ?? 0) - (a.at.active ?? 0))[0];
-    const found = working ? (holding(links.filter((l) => l.state === row?.state)) ?? holding(links)) : undefined;
+      row = working ? rowOf(inner.name, id) : undefined,
+      since = row?.active ?? 0;
+    const linked = links.flatMap((link) => {
+      const at = working && rowOf(link.machine, id);
+      return at ? [{ link, at, active: at.active ?? 0 }] : [];
+    });
+    const here = linked.filter(({ link }) => link.state === row?.state),
+      newest = (here.length ? here : linked).sort((a, b) => b.active - a.active)[0];
+    // the phase machine's row is the position: once it moved on in this stay, past every linked machine, they say nothing
+    const movedOn = !here.length && since >= (card.entered ?? 0) && since > (newest?.active ?? 0),
+      found = movedOn ? undefined : newest;
     const phase = found?.link.state ?? row?.state ?? null,
-      substate = found?.at.state ?? null,
+      own = row?.state === phase ? since : 0,
+      phaseActive = phase ? Math.max(found?.active ?? 0, own) : null,
+      // the first phase of a stay starts with it, before the phase machine records a move
+      phaseEntered = phase ? own || (row ? phaseActive : (card.entered ?? phaseActive)) : null,
       side = found?.link.machine ?? null;
-    const now = (card.stored ?? {}) as { phase?: string | null; substate?: string | null };
-    if ((now.phase ?? null) === phase && (now.substate ?? null) === substate && (card.skill?.name ?? null) === side)
+    const now = storedOf(card);
+    if (
+      (now.phase ?? null) === phase &&
+      (now.phaseActive ?? null) === phaseActive &&
+      (now.phaseEntered ?? null) === phaseEntered &&
+      (card.skill?.name ?? null) === side
+    )
       continue;
     held.cards.set(id, {
       ...card,
-      stored: { phase, substate },
+      stored: { phase, phaseActive, phaseEntered },
       skill: (side ? { name: side } : null) as RawTask["skill"],
     });
   }
@@ -475,17 +480,20 @@ function overlaid(held: Held, map: Held): Held {
 /** The snapshot the page draws from what is held, at `now`. */
 export function skyOf(held: Held, reading: boolean, now: number): Snapshot {
   rephase(held);
-  const flows = held.machines.map((machine) => ({
-    name: machine.name,
-    machine,
-    agents: [
-      ...(machine.name === "board"
-        ? held.cards
-        : (held.others.get(machine.name) ?? new Map<string, RawTask>())
-      ).values(),
-    ],
-    names: [] as string[],
-  }));
+  const steps = stepMachines(held.machines);
+  const flows = held.machines
+    .filter((m) => !steps.includes(m.name))
+    .map((machine) => ({
+      name: machine.name,
+      machine,
+      agents: [
+        ...(machine.name === "board"
+          ? held.cards
+          : (held.others.get(machine.name) ?? new Map<string, RawTask>())
+        ).values(),
+      ],
+      names: [] as string[],
+    }));
   const ties = deriveTies(flows);
   return {
     flows: flows.map((f) => (f.name === "board" ? f : { ...f, ...ties[f.name] })),
@@ -495,6 +503,7 @@ export function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     review: held.review,
     progress: held.progress,
     suns: held.suns,
+    steps,
     jobs: held.jobs,
     dags: held.dags,
     tied: held.tied,
@@ -570,7 +579,7 @@ export function openStream(
   /** Reads the whole rows of the machines asked for on the connection that is open, each once; null until a Star Map connection holds the board. */
   let readRowsNow: (() => void) | null = null;
   const rowsWanted = new Set<string>();
-  /** Reads the skill and step screens of the machines asked for on the connection that is open, each once; null until a Star Map connection holds the board. */
+  /** Reads the screens of the machines asked for on the connection that is open, each once; null until a Star Map connection holds the board. */
   let readSunsNow: (() => void) | null = null;
   const sunsWanted = new Set<string>();
   /** Counts each machine's rows on the connection that is open; null until a Star Map connection holds the board. */
@@ -967,15 +976,9 @@ export function openStream(
               (record) => {
                 if (over) return;
                 if (!record) return end();
-                const { skills = {}, steps = [] } = (record.geometry ?? {}) as {
-                  skills?: Suns["skills"];
-                  steps?: BoardLevel[];
-                };
+                const { steps = [] } = (record.geometry ?? {}) as { steps?: BoardLevel[] };
                 const { suns } = held!;
-                held!.suns = keep(suns, {
-                  skills: { ...suns.skills, ...skills },
-                  steps: { ...suns.steps, [machine]: steps },
-                });
+                held!.suns = keep(suns, { ...suns, [machine]: steps });
                 fold(held!.suns !== suns);
               },
               () => end(),

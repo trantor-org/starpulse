@@ -87,8 +87,8 @@ export type ClustersModel = {
   sectors: ClusterSector[];
 };
 
-/** A machine the page draws; `name` is the machine's key. */
-export type GraphMachine = Machine & { name: string };
+/** A machine the page draws; `name` is the machine's key, and `lenses` is set on the one whose rounds the In Progress level draws. */
+export type GraphMachine = Machine & { name: string; lenses?: true };
 
 export type JobsModel = {
   rows: JobRow[];
@@ -145,11 +145,8 @@ export type ProgressLayout = {
   edges: ProgressEdge[];
 };
 
-/** The screens below In Progress as the machine reads brought them, laid out as the Board is: each phase's skills by the phase, and each machine's steps by the machine. */
-export type Suns = {
-  skills: Record<string, BoardLevel[]>;
-  steps: Record<string, BoardLevel[]>;
-};
+/** The machine screens as the machine reads brought them, laid out as the Board is: each machine's steps by the machine. */
+export type Suns = Record<string, BoardLevel[]>;
 
 /** The In Progress level: empty when the Board declares no phase machine. */
 export type ProgressModel = {

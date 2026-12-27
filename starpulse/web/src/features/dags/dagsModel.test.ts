@@ -109,8 +109,18 @@ describe("a DAG's Board ties", () => {
       expect.objectContaining({
         kind: "launches",
         text: "triaging",
-        note: "launches triaging, which runs the triage-flow machine",
+        note: "launches triaging",
       }),
+    ]);
+  });
+
+  it("names the machine a launched skill runs only when the page draws that machine", () => {
+    const flows = [
+      ...data.flows,
+      { name: "triage-flow", machine: { states: [], transitions: [] } as unknown as Machine },
+    ];
+    expect(ties({ ...data, flows }, "runs/triage")).toEqual([
+      expect.objectContaining({ note: "launches triaging, which runs the triage-flow machine" }),
     ]);
   });
 

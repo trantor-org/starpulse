@@ -167,7 +167,10 @@ export function ties(data: DagData, name: string): Tie[] {
       out.push({
         kind: "launches",
         text: l.skill,
-        note: l.machine ? `launches ${l.skill}, which runs the ${l.machine} machine` : `launches ${l.skill}`,
+        // a step machine is no flow of the page, so the note does not name it
+        note: data.flows.some((o) => o.name === l.machine)
+          ? `launches ${l.skill}, which runs the ${l.machine} machine`
+          : `launches ${l.skill}`,
         color: "var(--agent)",
       });
   }

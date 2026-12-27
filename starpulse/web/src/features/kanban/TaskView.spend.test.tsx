@@ -20,7 +20,7 @@ const row = {
   no_norm_reason: "under 5 peers in kind × size",
 };
 
-/** The Spend section's boxes, without their text: every line has one fixed height, so equal boxes are an equal height. */
+/** The Spend section's boxes, without their text: equal boxes are an equal height until a grey line wraps. */
 const boxes = (host: Element) => {
   const spend = [...host.querySelectorAll(".tvrail section")].find(
     (s) => s.querySelector(".t")?.textContent === "Spend",
@@ -54,17 +54,19 @@ describe("the task view's Spend rail", () => {
     });
 
     expect(host.querySelector(".spend.skel")).toBeNull();
-    expect(pending.filter((c) => c === "spend-row")).toHaveLength(6);
+    expect(pending.filter((c) => c === "spend-row")).toHaveLength(4);
     expect(boxes(host)).toEqual(pending);
     act(() => root.unmount());
   });
 
-  it("fixes each Spend line's height, so a long line never wraps it taller", () => {
+  it("fixes the total line's height, and lets a phase's grey line wrap whole past its one-line height", () => {
     const rule = (selector: string) =>
       sheet.split("\n").find((line) => line.startsWith(`#kbm .tvrail ${selector} {`)) ?? "";
 
     expect(rule(".spend-total")).toMatch(/flex-wrap: nowrap; .*height: calc\(/);
-    expect(rule(".spend-row")).toMatch(/grid-template-rows: calc\([^;]+ 4px calc\(/);
-    expect(rule(".spend-row .sub")).toContain("white-space: nowrap");
+    expect(rule(".spend-row")).toMatch(/grid-template-rows: calc\([^;]+ 4px minmax\(calc\([^;]+, auto\);/);
+    expect(rule(".spend-row .sub")).toContain("overflow-wrap: anywhere");
+    expect(rule(".spend-row .sub")).not.toMatch(/nowrap|overflow: hidden|ellipsis/);
+    expect(rule(".spend-row .sub span")).toContain("white-space: nowrap"); // a model's name, which breaks at no hyphen
   });
 });

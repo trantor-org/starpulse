@@ -22,20 +22,8 @@ export interface Nudge {
   to: string;
 }
 
-export const ROLES = [
-  "ok",
-  "run",
-  "fail",
-  "danger",
-  "agent",
-  "hold",
-  "waits",
-  "ready",
-  "released",
-  "phase",
-  "submachine",
-] as const;
-/** The roles that must not be mistaken for each other on the Star Map; danger and submachine are derived and sit beside their parents. */
+export const ROLES = ["ok", "run", "fail", "danger", "agent", "hold", "waits", "ready", "released", "phase"] as const;
+/** The roles that must not be mistaken for each other on the Star Map; danger is derived and sits beside its parent. */
 export const DISTINCT = ["ok", "run", "fail", "agent", "hold", "waits", "ready", "released", "phase"] as const;
 const TARGET_HUE: Record<string, number> = {
   ok: 145,
@@ -101,19 +89,13 @@ export function build(p: Pack, n: Neutrals) {
   const t = neutrals(n, nudged);
   const against = [t.surface, t.bg0],
     ink = lch(t.ink);
-  const role = (k: string, col: Lch, pal: boolean) => {
-    t[k] = fit(k, col, against, 3, pal ? nudged : null);
+  for (const k of ROLES) {
+    t[k] = fit(k, resolve(p.r[k], p.c), against, 3, nudged);
     // Toward the ink's lightness and chroma but on the role's own hue: the ink is near grey, so its hue is noise.
     const base = lch(t[k]),
       toward: Lch = [ink[0], ink[1], base[2]];
     if (HI_ROLES.has(k)) t[`${k}-hi`] = hex(mixLch(base, toward, 0.55));
     t[`${k}-text`] = fit(`${k}-text`, mixLch(base, toward, 0.3), against, 4.5, null);
-  };
-  for (const k of ROLES.slice(0, -1)) role(k, resolve(p.r[k], p.c), true);
-  if (p.r.submachine) role("submachine", resolve(p.r.submachine, p.c), true);
-  else {
-    const [l, c, h] = lch(t.phase);
-    role("submachine", [l - 0.08, c * 0.55, h], false);
   }
   Object.assign(t, p.x);
   return { t, nudged };

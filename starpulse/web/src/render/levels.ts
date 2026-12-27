@@ -1,23 +1,11 @@
 // The page's level stack: Board, then a Board state's lifecycle system, then one
-// machine (and a machine's child), or a phase's skills and then one skill's steps.
+// machine (and a machine's child). In Progress stops at its phases.
 // Pure: which machines open where, the path to any of them, and where an old URL lands.
-import type { BoardPlace, Machine, Snapshot } from "../api";
+import type { BoardPlace, Snapshot } from "../api";
 
-/** `phase` is the skills of one phase of the In Progress machine; a `machine` is its states as suns, under a phase the steps of one of its skills. */
-export type Level =
-  { kind: "board" } | { kind: "state"; id: string } | { kind: "phase"; id: string } | { kind: "machine"; flow: string };
+/** A `machine` is its states as suns. */
+export type Level = { kind: "board" } | { kind: "state"; id: string } | { kind: "machine"; flow: string };
 export type Path = Level[];
-type Links = NonNullable<Machine["submachines"]>;
-/** Whether a link opens a skill that runs beside its state: the state's own machine names the exits that end it. */
-const isSkill = (link: Links[number]) => !Object.keys(link.exits ?? {}).length;
-
-/** The links of a phase machine, with the skills a phase's own machine opens added at that phase. */
-export const phaseLinks = (links: Links, linksOf: (machine: string) => Links): Links =>
-  links.flatMap((link) =>
-    isSkill(link)
-      ? [link]
-      : [link, ...linksOf(link.machine).flatMap((under) => (isSkill(under) ? [{ ...under, state: link.state }] : []))],
-  );
 /** A machine that opens under one state of another machine. */
 export interface Child {
   state: string;
@@ -37,12 +25,10 @@ export interface Tree {
   chains?: Record<string, string[]>;
   /** The Board state whose first machine is the one the server derives the rest from (the In Progress machine), if the snapshot names one. */
   ipState?: string;
-  /** The skills beside each phase of the In Progress machine, by the phase; a phase with none is left out. */
-  skills?: Record<string, string[]>;
-  /** Every machine a working task runs as a step of the In Progress machine: its phases' machines and their skills. */
+  /** The machines a phase of the In Progress machine opens: the In Progress level draws them, so none has a screen of its own. */
   linked?: string[];
-  /** The display names of the phases, and of the skills once their screen's layout is read. */
-  names?: Record<string, string>;
+  /** The step machines the page draws nowhere, by name. */
+  steps?: string[];
 }
 export const BOARD: Path = [{ kind: "board" }];
 
@@ -58,9 +44,15 @@ export const sunName = (sun: Pick<BoardPlace, "lines">) =>
  * under their states; every other lifecycle machine is a skill a delivery
  * session runs, so it joins the state of the Board's first sub-flow.
  */
-export function tree(snap: Pick<Snapshot, "graphs" | "flows" | "suns">): Tree {
+export function tree(snap: Pick<Snapshot, "graphs" | "flows" | "steps">): Tree {
   const board = snap.flows.find((f) => f.name === "board")?.machine;
-  const t: Tree = { states: board?.states.map((s) => s.id) ?? [], subs: {}, children: {}, sources: {} };
+  const t: Tree = {
+    states: board?.states.map((s) => s.id) ?? [],
+    subs: {},
+    children: {},
+    sources: {},
+    steps: snap.steps,
+  };
   for (const f of snap.flows) if (f.machine.source) t.sources![f.name] = f.machine.source;
   const inner = new Set<string>();
   for (const link of board?.submachines ?? []) {
@@ -69,7 +61,7 @@ export function tree(snap: Pick<Snapshot, "graphs" | "flows" | "suns">): Tree {
   }
   for (const f of snap.flows)
     for (const link of f.machine.submachines ?? [])
-      if (link.parent !== "board") {
+      if (link.parent !== "board" && !snap.steps?.includes(link.machine)) {
         (t.children[f.name] ??= []).push({ state: link.state, machine: link.machine, when: link.when });
         inner.add(link.machine);
       }
@@ -78,15 +70,7 @@ export function tree(snap: Pick<Snapshot, "graphs" | "flows" | "suns">): Tree {
   if (primary && ip && t.subs[primary]?.[0] === ip) {
     t.ipState = primary;
     t.chains = Object.fromEntries(snap.flows.flatMap((f) => (f.parent && f.chain ? [[f.name, f.chain]] : [])));
-    const machineOf = (name: string) => snap.flows.find((f) => f.name === name)?.machine;
-    t.skills = {};
-    const links = phaseLinks(machineOf(ip)?.submachines ?? [], (name) => machineOf(name)?.submachines ?? []);
-    for (const link of links) if (isSkill(link)) (t.skills[link.state] ??= []).push(link.machine);
-    t.linked = [...new Set(links.map((link) => link.machine))];
-    t.names = Object.fromEntries([
-      ...machineOf(ip)!.states.map((s) => [s.id, s.name]),
-      ...Object.values(snap.suns?.skills ?? {}).flatMap(([layout]) => layout.states.map((q) => [q.id, sunName(q)])),
-    ]);
+    t.linked = [...new Set((t.children[ip] ?? []).map((c) => c.machine))];
   }
   if (primary) for (const g of snap.graphs) if (g !== "board" && g !== "runs" && !inner.has(g)) t.subs[primary].push(g);
   return t;
@@ -100,23 +84,14 @@ export const taskKicker = (flow: string, state: string, source?: string): string
 export const hostOf = (path: Path): string | undefined =>
   path.find((l): l is Extract<Level, { kind: "state" }> => l.kind === "state")?.id;
 
-/** The phase whose skills a path runs through; undefined on every level outside a phase's screens. */
-export const phaseOf = (path: Path): string | undefined =>
-  path.find((l): l is Extract<Level, { kind: "phase" }> => l.kind === "phase")?.id;
-
-/** The level a click on the sun `id` opens from the last level of `path`; null for a sun that opens none: No Skill, a step, a phase with no skills. */
-export function opens(t: Tree, path: Path, id: string): Level | null {
-  const last = path[path.length - 1];
-  if (last.kind === "board") return { kind: "state", id };
-  if (last.kind === "state") return last.id === t.ipState && t.skills?.[id] ? { kind: "phase", id } : null;
-  if (last.kind === "phase") return t.skills?.[last.id]?.includes(id) ? { kind: "machine", flow: id } : null;
-  return null;
-}
+/** The level a click on the sun `id` opens from the last level of `path`: a Board state's; null for a phase or a step, which open none. */
+export const opens = (path: Path, id: string): Level | null =>
+  path[path.length - 1].kind === "board" ? { kind: "state", id } : null;
 
 /**
  * The path down to a machine, or null when no level holds it. A flow several Board states open is one level
  * under each, so `host` picks the (state, flow) pair; without it the first host that opens the flow answers.
- * A phase with skills and a skill are the screens a click on their suns opens, so each has one path.
+ * A machine a phase of In Progress opens is drawn on the In Progress level.
  */
 export function pathTo(t: Tree, flow: string, host?: string): Path | null {
   if (flow === "board" || flow === "runs") return BOARD;
@@ -124,16 +99,11 @@ export function pathTo(t: Tree, flow: string, host?: string): Path | null {
   const at = t.ipState,
     chain = t.chains?.[flow];
   if (at && (host === undefined || host === at)) {
-    const top: Path = [...BOARD, { kind: "state", id: at }],
-      phase = Object.keys(t.skills ?? {}).find((p) => t.skills![p].includes(flow));
-    if (t.subs[at][0] === flow) return top;
-    if (phase) return [...top, { kind: "phase", id: phase }, { kind: "machine", flow }];
+    const top: Path = [...BOARD, { kind: "state", id: at }];
+    if (t.subs[at][0] === flow || t.linked?.includes(flow)) return top;
     if (chain) {
       const above = chain.at(-1);
-      return [
-        ...((above && pathTo(t, above, at)) || top),
-        t.skills?.[flow] ? { kind: "phase", id: flow } : { kind: "machine", flow },
-      ];
+      return [...((above && pathTo(t, above, at)) || top), { kind: "machine", flow }];
     }
   }
   for (const [state, subs] of Object.entries(t.subs))
@@ -151,21 +121,20 @@ export function pathTo(t: Tree, flow: string, host?: string): Path | null {
 export const drawnFlow = (subs: Record<string, string[]>, l: Level): string | null =>
   l.kind === "machine" ? l.flow : l.kind === "state" ? (subs[l.id]?.[0] ?? null) : null;
 
-/** The name `?open=` reopens a machine or phase level by, or null where the name would open another one. */
+/** The name `?open=` reopens a machine level by, or null where the name would open another one. */
 export const openName = (t: Tree, path: Path): string | null => {
   const last = path[path.length - 1];
-  if (last.kind !== "machine" && last.kind !== "phase") return null;
-  return same(pathTo(t, levelKey(last)), path) ? levelKey(last) : null;
+  if (last.kind !== "machine") return null;
+  return same(pathTo(t, last.flow), path) ? last.flow : null;
 };
 
-const same = <T extends Path | Level>(a: T | null, b: T) => JSON.stringify(a) === JSON.stringify(b);
+const same = (a: Path | null, b: Path) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Whether every level of a path still exists; a cached path can outlive a machine or a Board state. */
 function valid(t: Tree, path: Path): boolean {
   if (path[0]?.kind !== "board") return false;
   const last = path[path.length - 1];
   if (last.kind === "machine" && same(pathTo(t, last.flow, hostOf(path)), path)) return true;
-  if (phaseOf(path)) return path.every((l, i) => !i || same(opens(t, path.slice(0, i), levelKey(l)), l));
   if (last.kind === "state") return path.length === 2 && t.states.includes(last.id);
   return false;
 }
@@ -173,8 +142,8 @@ function valid(t: Tree, path: Path): boolean {
 /**
  * Where the page opens. A retired per-graph URL (`/board`, `/runs`,
  * `/flow/<name>`, `/#sec-<name>`) opens the level that draws its graph; the
- * root opens the `machine` the address's query names (`levelParam`), else reopens the
- * path this browser last showed, else the Board.
+ * root opens the `machine` the address's query names (`levelParam`), the Board for one
+ * no level holds, else reopens the path this browser last showed, else the Board.
  */
 export function startPath(
   pathname: string,
@@ -188,8 +157,7 @@ export function startPath(
     /^\/flow\/([^/]+)$/.exec(pathname)?.[1] ??
     (pathname === "/" || pathname.endsWith(".html") ? /^#sec-(.+)$/.exec(hash)?.[1] : pathname.slice(1));
   if (name) return pathTo(t, decodeURIComponent(name)) ?? BOARD;
-  const named = machine ? pathTo(t, machine) : null;
-  if (named && named.length > 1) return named;
+  if (machine) return pathTo(t, machine) ?? BOARD;
   return cached && valid(t, cached) ? cached : BOARD;
 }
 

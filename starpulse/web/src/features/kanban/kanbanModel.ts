@@ -1,7 +1,7 @@
 // The Kanban view's cards and Interaction state: a Board task as a card, what the operator filters, folds and hides, and what a card says of
 // its session. The columns are the board's lanes, and `host/derive.ts` places the cards in them.
 import { KEEPS_DEFAULT, keptSince } from "../../shared/boardKeep";
-import { descend, type Sky } from "../../render/sky";
+import { storedOf, type Sky } from "../../render/sky";
 import { instant } from "../../api/instants";
 import { skillOf } from "../../render/skills";
 import { parksOf, waitedKey } from "../../api/pageStream";
@@ -59,7 +59,7 @@ export interface KanbanTask {
   definitionOfDone?: { n: number; text: string; checked: boolean }[];
   /** The lifecycle machine that last placed the task, the state it left it in and when (epoch seconds). */
   live: { machine: string; state: string; at: number; source?: string | null; skill?: string } | null;
-  /** The phase machine the task is in and its step, when it is in one: see `climb`. */
+  /** The phase a working task is in; null for one in none. */
   phase?: PhaseAt | null;
   /** The freeze the task actor holds the task in, who asked and why; absent or null when the task runs free. */
   frozen?: Frozen | null;
@@ -477,33 +477,28 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
         created: a.created ?? null,
         workableSince: a.workable_since ?? null,
         machines: sessions.get(a.id) ?? [],
-        phase: climb(sky, a.id),
+        phase: phaseIn(sky, a),
         ...(a.criteria ? { acceptanceCriteria: a.criteria } : {}),
         ...(a.definition_of_done ? { definitionOfDone: a.definition_of_done } : {}),
       };
     });
 }
 
-/** Where a task stands in its phase machines: the machines from its phase down to the one it is in, outermost first, that machine's step and when it took it, that machine's states in order, and the skill the phase runs. */
+/** The phase a task is in, when it entered it and when it last moved there (epoch seconds), every phase in order and the skill this one runs. */
 export interface PhaseAt {
-  chain: string[];
-  state: string;
+  phase: string;
+  entered: number;
   at: number;
   track: MachineState[];
   skill?: string;
 }
 
-/** The phase machine `id` is in and its step: from the step it holds in the In Progress machine (the Board's first sub-flow) down the submachine links declared on that step, each machine's newest session and never a machine already on the way down, so a newer row of a machine its step does not declare never stands in for the phase; a task whose row there names no phase with a row takes whichever phase holds its newest row; null for a task in no phase machine, the In Progress machine itself included. */
-export function climb(sky: Sky, id: string): PhaseAt | null {
-  const found = descend(sky.flows, id, sky.board.machine.submachines?.[0]?.machine ?? ""),
-    flow = found && sky.flows[found.machine];
-  return found && flow && found.chain.length
-    ? {
-        chain: found.chain,
-        state: found.row.state,
-        at: found.row.active ?? 0,
-        track: flow.machine.states,
-        skill: skillOf(sky.flows, found.chain[0]),
-      }
-    : null;
+/** The phase of the In Progress machine (the Board's first sub-flow) that `card` stores; null for one that stores none or no open phase of that machine. */
+export function phaseIn(sky: Sky, card: RawTask): PhaseAt | null {
+  const { phase, phaseActive, phaseEntered } = storedOf(card),
+    machine = sky.flows[sky.board.machine.submachines?.[0]?.machine ?? ""]?.machine,
+    track = machine?.states.filter((s) => !s.final) ?? [];
+  if (!phase || !track.some((s) => s.id === phase)) return null;
+  const skill = machine?.submachines?.find((l) => l.state === phase && l.skill)?.skill;
+  return { phase, entered: phaseEntered ?? 0, at: phaseActive ?? 0, track, ...(skill && { skill }) };
 }

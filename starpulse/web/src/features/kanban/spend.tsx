@@ -9,27 +9,46 @@ export function compactWte(wte: number): string {
   return String(Math.round(wte));
 }
 
-const PHASES = ["setup", "discovery", "implement", "qa", "deliver", "review_fix"];
-const PHASE_NAME: Record<string, string> = {
-  setup: "Setup",
-  discovery: "Discovery",
-  implement: "Implement",
-  qa: "QA",
-  deliver: "Deliver",
-  review_fix: "Review fix",
-};
+const PHASES = ["build", "qa", "deliver", "review_fix"];
+const PHASE_NAME: Record<string, string> = { build: "Build", qa: "QA", deliver: "Deliver", review_fix: "Review fix" };
+/** The parts of Build the spend read tells apart. */
+const BUILD = ["setup", "discovery", "implement"];
+
+/** The parts of Build as its one row. A model is a background one there only when no part ran on it otherwise. */
+function buildOf(parts: SpendPhase[]): SpendPhase {
+  const sum = (key: "steps" | "wte" | "compactions") => parts.reduce((n, r) => n + r[key], 0),
+    models = [...new Set(parts.flatMap((r) => r.models))],
+    own = parts.flatMap((r) => r.models.filter((m) => !r.background_models.includes(m)));
+  return {
+    ...parts[0],
+    phase: "build",
+    steps: sum("steps"),
+    wte: sum("wte"),
+    compactions: sum("compactions"),
+    sessions: parts.find((r) => r.sessions != null)?.sessions ?? null,
+    models,
+    background_models: models.filter((m) => !own.includes(m)),
+  };
+}
 
 /** The task's phases in lifecycle order. */
-export const phasesOf = (rows: SpendPhase[], task: string): SpendPhase[] =>
-  rows.filter((r) => r.task === task).sort((a, b) => PHASES.indexOf(a.phase) - PHASES.indexOf(b.phase));
+export function phasesOf(rows: SpendPhase[], task: string): SpendPhase[] {
+  const mine = rows.filter((r) => r.task === task),
+    parts = mine.filter((r) => BUILD.includes(r.phase));
+  return [...(parts.length ? [buildOf(parts)] : []), ...mine.filter((r) => !parts.includes(r))].sort(
+    (a, b) => PHASES.indexOf(a.phase) - PHASES.indexOf(b.phase),
+  );
+}
 
-/** `sonnet-5-5` from `claude-sonnet-5-5`: the vendor prefix says nothing in a narrow rail. */
-const shortModel = (model: string): string => model.replace(/^claude-/, "");
+/** Each model once, `haiku-4-5` for `claude-haiku-4-5-20251001`: the vendor prefix and the date say nothing in a narrow rail. */
+const shortModels = (models: string[]): string[] => [
+  ...new Set(models.map((m) => m.replace(/^claude-/, "").replace(/-\d{8}$/, ""))),
+];
 
 /** ` · sonnet-5-5 · background: haiku-5-5`: the models the work ran on, then the ones only the harness's background calls used, so the latter never read as the holder's or a lens's. */
 const models = (r: SpendPhase): string => {
-  const own = r.models.filter((m) => !r.background_models.includes(m)).map(shortModel);
-  const background = r.background_models.map(shortModel);
+  const own = shortModels(r.models.filter((m) => !r.background_models.includes(m)));
+  const background = shortModels(r.background_models).filter((m) => !own.includes(m));
   return [own.join(", "), background.length > 0 ? `background: ${background.join(", ")}` : ""]
     .filter(Boolean)
     .map((part) => ` · ${part}`)
@@ -39,7 +58,7 @@ const models = (r: SpendPhase): string => {
 /** `1 step`, `3 steps`. */
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** A phase's grey line: its steps, the sessions bound to the task (the read counts them on Setup alone), its compactions, then its models. */
+/** A phase's grey line: its steps, the sessions bound to the task (the read counts them on Build alone), its compactions, then its models. */
 const greyLine = (r: SpendPhase): string =>
   [
     plural(r.steps, "step"),
@@ -49,7 +68,7 @@ const greyLine = (r: SpendPhase): string =>
     .filter(Boolean)
     .join(" · ") + models(r);
 
-/** The Spend section's lines, the same in every state so the rail holds one height from its first frame: the total line, then a row per lifecycle phase, a ghost under each while the read is `pending`. */
+/** The Spend section's lines, the same in every state so the rail grows only by the grey lines that wrap: the total line, then a row per lifecycle phase, a ghost under each while the read is `pending`. */
 function SpendFrame({ head, rows = [], pending }: { head: ReactNode; rows?: SpendPhase[]; pending?: boolean }) {
   const top = Math.max(...rows.map((r) => r.wte), 1);
   return (
@@ -64,7 +83,12 @@ function SpendFrame({ head, rows = [], pending }: { head: ReactNode; rows?: Spen
             <span className="bar">{r && <i style={{ width: `${Math.max((r.wte / top) * 100, 2)}%` }} />}</span>
             <span className="v">{r ? compactWte(r.wte) : !pending && "—"}</span>
             <span className="sub" title={sub}>
-              {pending ? <i className="ghost" /> : sub}
+              {pending ? (
+                <i className="ghost" />
+              ) : (
+                // a hyphenated word is a model's name, kept whole when the line wraps
+                sub?.split(/([\w.]+-[\w.-]+)/).map((part, i) => (i % 2 ? <span key={i}>{part}</span> : part))
+              )}
             </span>
           </div>
         );

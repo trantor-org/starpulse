@@ -45,6 +45,7 @@ const machine = {
 const snap = laidOut({
   graphs: ["board"],
   flows: [{ name: "board", agents: [], machine }],
+  steps: ["drafting"],
   dags: [],
   domains: [],
   cues: [],
@@ -116,7 +117,7 @@ describe("the panel of a session run with no task", () => {
       ...snap,
       graphs: ["board", "harness"],
       flows: [...snap.flows, { name: "harness", parent: null, agents, machine: harness }],
-      suns: { skills: {}, steps: { harness: [layout] } },
+      suns: { harness: [layout] },
     } as unknown as Snapshot;
     const { renderer } = await import("./renderer");
     const { BOARD } = await import("./levels");
@@ -165,6 +166,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
       const rows = [
         { ...row, machine: "build", state: "merged", steps: 3 },
         { ...row, machine: "qa", state: "queued", steps: 0 },
+        { ...row, machine: "drafting", state: "start", steps: 2 }, // a step machine, which the page draws nowhere
       ];
       return Response.json({ position: 1, rows, nextPageToken: "" });
     });

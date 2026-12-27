@@ -77,6 +77,8 @@ export type Snapshot = With<With<WireSnapshot, "flows", FlowSnapshot[]>, "dags",
   review?: ReviewLevel | null;
   progress?: ProgressModel | null;
   suns?: Suns;
+  /** The step machines the page draws nowhere, by name (`stepMachines`). */
+  steps?: string[];
   milestones?: OutlineRow[] | null;
   sessions?: SessionV1[] | null;
   lanePaths?: Record<string, NonNullable<RawTask["trail"]>>;

@@ -76,8 +76,6 @@ export interface Sky {
   subs: Record<string, string[]>;
   /** Each Backlog task's latest session on a lifecycle machine: the machine it is in and the state that machine left it in. */
   latest: Record<string, { flow: string; state: string; at: number }>;
-  /** Each Board task's step: the deepest phase machine declared under its Board state that it holds a session in, and that machine's state, as the rows held place it; none for a task only a machine no link opens (the harness) has placed. */
-  steps: Record<string, { flow: string; state: string; at: number }>;
   /** Each open task's pull requests, by task id. */
   pulls: Record<string, Pull[]>;
   /** The tasks created or settled recently, which the day's arrivals and the task titles are read from. */
@@ -149,8 +147,10 @@ export function onMachine(sky: Pick<Sky, "flows" | "board" | "tree">, flow: stri
   });
 }
 
-export const storedOf = (a: RawTask) => (a.stored ?? {}) as { phase?: string | null; substate?: string | null };
-export const initialOf = (sky: Pick<Sky, "flows">, machine: string) =>
+/** A working card's phase, when it entered it and when its rows last moved there, epoch seconds, as the page stream reads them from the machine rows. */
+export const storedOf = (a: RawTask) =>
+  (a.stored ?? {}) as { phase?: string | null; phaseActive?: number | null; phaseEntered?: number | null };
+const initialOf = (sky: Pick<Sky, "flows">, machine: string) =>
   sky.flows[machine]?.machine.states.find((s) => s.initial)?.id;
 
 /** The phase a working task is in, an unknown or missing one the machine's first. */
@@ -167,26 +167,23 @@ export const working = (sky: Sky): RawTask[] =>
   sky.board.agents.filter((a) => a.state === sky.roles.working && !stale(sky, a));
 
 /**
- * The tasks a machine's screen draws. The In Progress machine draws every working task, a phase with skills the working tasks in it, and any other machine the In Progress one links the
- * working tasks that run it, in `phase` when its screen is under one; every other machine draws its own rows, as `onMachine` keeps them.
+ * The tasks a machine's screen draws. The In Progress machine draws every working task and a machine its phases open the
+ * working tasks that run it; every other machine draws its own rows, as `onMachine` keeps them.
  */
-export function drawnOn(sky: Sky, flow: string, host?: string, phase?: string): RawTask[] {
-  const { skills, linked, subs } = sky.tree;
+export function drawnOn(sky: Sky, flow: string, host?: string): RawTask[] {
+  const { linked, subs } = sky.tree;
   if (flow === subs[sky.roles.working ?? ""]?.[0]) return working(sky);
-  if (skills?.[flow]) return working(sky).filter((a) => phaseAt(sky, a) === flow);
-  if (linked?.includes(flow))
-    return working(sky).filter((a) => a.skill?.name === flow && (!phase || phaseAt(sky, a) === phase));
+  if (linked?.includes(flow)) return working(sky).filter((a) => a.skill?.name === flow);
   return onMachine(sky, flow, host);
 }
 
 /**
- * How many tasks the screen that search opens for `flow` draws; a skill's is under the first phase that has it. The page holds
- * a machine's runs only once its screen has read them, so until then the server's count of them stands in.
+ * How many tasks `flow` holds, as search counts them. The page holds a machine's runs only once its screen has read them,
+ * so until then the server's count of them stands in.
  */
 export function countOn(sky: Sky, flow: string, host?: string): number {
-  const { skills = {}, linked, subs } = sky.tree,
-    phase = Object.keys(skills).find((p) => skills[p].includes(flow)),
-    drawn = drawnOn(sky, flow, host, phase);
+  const { linked, subs } = sky.tree,
+    drawn = drawnOn(sky, flow, host);
   const drawsRuns =
     flow !== subs[sky.roles.working ?? ""]?.[0] &&
     !linked?.includes(flow) &&
@@ -241,16 +238,6 @@ function arrivals(board: FlowSnapshot, settled: Record<string, Settled>, since: 
   return out;
 }
 
-/** Each task's newest row in one machine, by task id, built once per machine: a card asks it of every machine, and a scan of the machine's rows for each of them is a product. */
-const newestIn = new WeakMap<FlowSnapshot, Map<string, RawTask>>();
-function newestRows(flow: FlowSnapshot): Map<string, RawTask> {
-  let rows = newestIn.get(flow);
-  if (!rows) {
-    newestIn.set(flow, (rows = newestByTask(flow.agents)));
-  }
-  return rows;
-}
-
 /** The newest of `agents` for each task they name. */
 export function newestByTask(agents: Iterable<RawTask>): Map<string, RawTask> {
   const rows = new Map<string, RawTask>();
@@ -259,33 +246,6 @@ export function newestByTask(agents: Iterable<RawTask>): Map<string, RawTask> {
     if (a.task != null && (!n || (a.active ?? 0) > (n.active ?? 0))) rows.set(a.task, a);
   }
   return rows;
-}
-
-/** A task's rows down the phase machines declared from `root`: its newest row in `root`, then in the newest machine linked on that row's state and so on down, never a machine already on the way or `root` again. `root` records only some phase moves, so a task whose row there names no phase with a row (or has none) takes whichever phase holds its newest row; null for a task with no row anywhere. */
-export function descend(
-  flows: Sky["flows"],
-  id: string,
-  root: string,
-): { chain: string[]; machine: string; row: RawTask } | null {
-  const newest = (machine: string) => (flows[machine] ? (newestRows(flows[machine]).get(id) ?? null) : null);
-  const chain: string[] = [];
-  const down = (from: string, at?: RawTask | null) => {
-    const links = (flows[from]?.machine.submachines ?? []).filter(
-      (l) => (!at || l.state === at.state) && l.machine !== root && !chain.includes(l.machine),
-    );
-    const inner = links.map((l) => ({ machine: l.machine, row: newest(l.machine) }));
-    return inner.reduce<(typeof inner)[number] | null>(
-      (n, c) => (c.row && (!n || (c.row.active ?? 0) > (n.row?.active ?? 0)) ? c : n),
-      null,
-    );
-  };
-  let machine = root,
-    row = newest(machine);
-  for (let next = down(machine, row) ?? down(machine); next?.row; next = down(machine, row)) {
-    ({ machine, row } = next);
-    chain.push(machine);
-  }
-  return row ? { chain, machine, row } : null;
 }
 
 export function merge(raw: Snapshot, since = midnight()): Sky {
@@ -303,7 +263,6 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
   // the writers the Star Map draws on a Board path are the ones that are no DAG; a DAG's own are on the DAGs view
   const actors = new Set([...(board.machine.dagActors ?? []), ...snap.dags.map((d) => d.name)]);
   const latest: Sky["latest"] = {},
-    steps: Sky["steps"] = {},
     active: Record<string, number> = {};
   // a Review task never moves on ci, so its card reads the ci machine only where a link opens it under Review
   const opensCi = (state: string) => !!board.machine.submachines?.some((l) => l.state === state && l.machine === "ci");
@@ -320,12 +279,6 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
           (active[a.task] === undefined || (a.active ?? 0) > active[a.task])
         )
           [active[a.task], latest[a.task]] = [a.active ?? 0, { flow: f.name, state: a.state, at: a.active ?? 0 }];
-  // a task's step is the deepest declared phase machine it is in under its Board state, never a machine no link opens (the harness session machine)
-  for (const a of board.agents) {
-    const root = board.machine.submachines?.find((l) => l.state === a.state)?.machine,
-      at = root && descend(flows, a.id, root);
-    if (at) steps[a.id] = { flow: at.machine, state: at.row.state, at: at.row.active ?? 0 };
-  }
   return {
     now: snap.now,
     flows,
@@ -354,7 +307,6 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     tree: t,
     subs: t.subs,
     latest,
-    steps,
     pulls: snap.pulls ?? {},
     settled: snap.settled,
     lanePaths: snap.lanePaths,

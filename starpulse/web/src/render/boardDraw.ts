@@ -81,7 +81,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       const hot = isHot("galaxy", g);
       body(g, hot);
       drawTrackRings(g, g.color);
-      sunLabel(g.text, g.x, g.y, hot, terminal(g) || !!io.scene!.suns); // a phase, skill or step sun's name and count read as plainly as a hot state's
+      sunLabel(g.text, g.x, g.y, hot, terminal(g) || !!io.scene!.suns); // a phase or step sun's name and count read as plainly as a hot state's
     }
   }
   /** Whether a tied writer ran at a Board move: it runs now, or its latest run ended about then (a move carries no actor). */

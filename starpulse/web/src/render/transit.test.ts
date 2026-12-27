@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-// the In Progress level and a skill's steps as the server lays them out
+// the In Progress level and a machine's states as the server lays them out
 import layouts from "./fixtures/progress-layout.json";
 import suns from "./fixtures/sun-layouts.json";
 import type { Snapshot } from "../api";
@@ -17,9 +17,10 @@ const FRAME = 1 / 60;
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 const link = (state: string, to: string) => ({ state, machine: to, exits: {}, when: "", parent: "" });
 
-/** In Progress, or with `skill` that skill's steps under Deliver, with one task on the sun `at`. */
-function level(at: string, skill?: "cr-triage"): Scene {
+/** In Progress, or with `flow` that machine's own screen, with one task on the sun `at`. */
+function level(at: string, flow?: "cr-triage"): Scene {
   const steps = suns.steps["cr-triage"][0].states.map((s) => s.id);
+  const row = { id: "PROJ-1", task: "PROJ-1", title: "t", state: at, model: "", labels: [] };
   const snap = {
     graphs: ["board"],
     dags: [],
@@ -28,7 +29,7 @@ function level(at: string, skill?: "cr-triage"): Scene {
     error: null,
     now: 0,
     progress: { layout: layouts },
-    suns,
+    suns: suns.steps,
     roles: { working: "in_progress" },
     flows: [
       {
@@ -40,8 +41,7 @@ function level(at: string, skill?: "cr-triage"): Scene {
             state: "in_progress",
             model: "",
             labels: [],
-            stored: skill ? { phase: "deliver", substate: at } : { phase: at, substate: null },
-            skill: skill ? { name: skill } : null,
+            stored: { phase: at },
           },
         ],
         machine: machine(["ready", "in_progress"], { submachines: [link("in_progress", "in-progress")] }),
@@ -50,18 +50,16 @@ function level(at: string, skill?: "cr-triage"): Scene {
         name: "in-progress",
         parent: null,
         agents: [],
-        machine: machine(["build", "qa", "deliver", "review_fix"], { submachines: [link("deliver", "cr-triage")] }),
+        machine: machine(["build", "qa", "deliver", "review_fix"]),
       },
-      { name: "cr-triage", agents: [], machine: machine(steps) },
+      { name: "cr-triage", agents: [row], machine: machine(steps) },
     ],
   } as unknown as Snapshot;
   const S = sky.merge(laidOut(snap)),
     moves = new sky.Moves();
   moves.observe(S, 0);
   const ctx = { S, moves, W: 1920, H: 1080, T: 0, scale: 100 };
-  return skill
-    ? sc.build({ ...ctx, phase: "deliver" }, { kind: "machine", flow: skill })
-    : sc.build(ctx, { kind: "state", id: "in_progress" });
+  return sc.build(ctx, flow ? { kind: "machine", flow } : { kind: "state", id: "in_progress" });
 }
 /** One frame: the renderer puts the dot on its orbit, then the glides place it. */
 function frame(scene: Scene, t: number) {

@@ -337,25 +337,16 @@ describe("the In Progress level", () => {
   });
 
   describe("the screens below it", () => {
-    const BUILD = [...IN_PROGRESS, { kind: "phase", id: "build" } as const],
-      AUDIT = [...BUILD, { kind: "machine", flow: "doc-audit" } as const];
+    const CI = [...IN_PROGRESS, { kind: "machine", flow: "ci" } as const];
     const screen = (...states: ReturnType<typeof place>[]) => [{ ...PROGRESS.layout[0], states, paths: [], edges: [] }];
-    /** The Board of `snap` whose build phase links the doc-audit skill, which TASK-1 runs, with both screens read. */
+    /** The Board of `snap` beside a ci machine of its own, with that machine's screen read. */
     const board = (): Snapshot => {
-      const sky = snap("in_progress:build") as Snapshot,
-        [top, phases] = sky.flows;
-      Object.assign(top.agents[0], {
-        skill: { name: "doc-audit" },
-        stored: { phase: "build", substate: "reading" },
-      });
-      phases.machine.submachines = [{ state: "build", machine: "doc-audit", exits: {}, when: "" }] as never;
+      const sky = snap("in_progress:build") as Snapshot;
       return {
         ...sky,
-        flows: [top, phases, { name: "doc-audit", agents: [], machine: machine(["start", "reading"]) }] as never,
-        suns: {
-          skills: { build: screen(place("no-skill", "No Skill", 250, 320), place("doc-audit", "Doc Audit", 750, 320)) },
-          steps: { "doc-audit": screen(place("start", "Start", 250, 320), place("reading", "Reading", 750, 320)) },
-        } as never,
+        graphs: [...sky.graphs, "ci"],
+        flows: [...sky.flows, { name: "ci", agents: [], machine: machine(["opened", "running"]) }] as never,
+        suns: { ci: screen(place("opened", "Opened", 250, 320), place("running", "Running", 750, 320)) } as never,
       };
     };
     const cv = () => document.getElementById("c") as HTMLCanvasElement;
@@ -369,24 +360,26 @@ describe("the In Progress level", () => {
       await vi.advanceTimersByTimeAsync(1500);
     }
 
-    it("opens Build from its sun and a skill's steps from the skill's, with the task on the sun it runs, and nothing from No Skill", async () => {
+    it("are none of its phases': a click on a phase's sun opens nothing", async () => {
       const { r, hud } = await open(board());
       r.go(IN_PROGRESS);
       await vi.advanceTimersByTimeAsync(1500);
-      expect(push.wantSuns).toHaveBeenCalledWith("in-progress"); // Build opens with its suns already asked for
 
-      await click("build");
-      expect(hud.get().path).toEqual(BUILD);
-      expect(dots()).toEqual([["TASK-1", "doc-audit", true]]);
+      for (const phase of ["build", "qa"]) {
+        await click(phase);
+        expect(hud.get().path).toEqual(IN_PROGRESS);
+      }
+      expect(push.wantSuns).not.toHaveBeenCalled();
+      r.stop();
+    });
 
-      await click("no-skill");
-      expect(hud.get().path).toEqual(BUILD);
-
-      await click("doc-audit");
-      expect(hud.get().path).toEqual(AUDIT);
-      expect(push.wantSuns).toHaveBeenCalledWith("doc-audit");
-      expect(dots()).toEqual([["TASK-1", "reading", true]]);
-      expect(location.search).toBe("?open=doc-audit"); // which opens this screen again
+    it("are a machine's own, read when it opens, at an address that opens it again", async () => {
+      const { r, hud } = await open(board());
+      r.go(CI);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(hud.get().path).toEqual(CI);
+      expect(push.wantSuns).toHaveBeenCalledWith("ci");
+      expect(location.search).toBe("?open=ci");
       r.stop();
     });
 
@@ -394,10 +387,10 @@ describe("the In Progress level", () => {
       ["Escape", () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))],
       ["right-click", () => cv().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))],
     ])("goes back one screen at a time on %s", async (_, press) => {
-      localStorage.setItem("fv.path", JSON.stringify(AUDIT));
+      localStorage.setItem("fv.path", JSON.stringify(CI));
       const { r, hud } = await open(board());
-      expect(hud.get().path).toEqual(AUDIT);
-      for (const above of [BUILD, IN_PROGRESS, BOARD]) {
+      expect(hud.get().path).toEqual(CI);
+      for (const above of [IN_PROGRESS, BOARD]) {
         press();
         await vi.advanceTimersByTimeAsync(1500);
         expect(hud.get().path).toEqual(above);

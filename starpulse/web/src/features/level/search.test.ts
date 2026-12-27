@@ -69,29 +69,6 @@ describe("the navigator search", () => {
     expect(hits.map((h) => h.sub)).toEqual(["In progress", "Review"]);
   });
 
-  it("opens a phase with skills, and a skill, on the screens their suns open", () => {
-    const phased: Tree = {
-      states: ["in_progress"],
-      subs: { in_progress: ["in-progress"] },
-      children: {
-        "in-progress": ["build", "qa", "doc-audit"].map((machine) => ({ state: machine, machine, when: "" })),
-      },
-      chains: { build: [], qa: [], "doc-audit": [] },
-      ipState: "in_progress",
-      skills: { build: ["doc-audit"] },
-    };
-    const last = (q: string) => {
-      const { target } = search(q, { ...sources, tree: phased, states: [] })[0];
-      return target.kind === "machine" ? target.path.slice(2) : null;
-    };
-    expect(last("build")).toEqual([{ kind: "phase", id: "build" }]);
-    expect(last("doc-audit")).toEqual([
-      { kind: "phase", id: "build" },
-      { kind: "machine", flow: "doc-audit" },
-    ]);
-    expect(last("qa")).toEqual([{ kind: "machine", flow: "qa" }]);
-  });
-
   it("returns nothing for a blank query", () => {
     expect(search("  ", sources)).toEqual([]);
   });

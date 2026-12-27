@@ -37,7 +37,7 @@ export let ACT = "",
   TRACE = "";
 /** A hop that is refused or fails. */
 export let OFF = "";
-/** A phase, a skill or a step. */
+/** A phase or a step. */
 export let PHASE = "";
 /** The pale core of a sun. */
 export let CORE = "";
