@@ -260,10 +260,9 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
     from starpulse.github.adapters.outbound.pin_reader import GitHub
     from starpulse.github.adapters.outbound.pull_store import GitHubPulls
     from starpulse.pulls.bin import pulls_worker
-    from starpulse.runtime import buckets
+    from starpulse.runtime import buckets, intake_receiver
     from starpulse.runtime.delivery_wiring import start_delivery
     from starpulse.runtime.hold import GITHUB_FD_ENV, announce_ready, go_event
-    from starpulse.runtime.intake_receiver import start as intake_receiver
     from starpulse.runtime.listen import handed_socket
     from starpulse.runtime.readiness import stamp
 
@@ -279,7 +278,8 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
         worker_board=worker_board,
         history_store=history_store,
         start_delivery=partial(start_delivery, base=path.parent if path else Path.cwd()),
-        intake_receiver=partial(intake_receiver, listening=handed_socket(GITHUB_FD_ENV)),
+        intake_receiver=partial(intake_receiver.start, listening=handed_socket(GITHUB_FD_ENV)),
+        intake_check=intake_receiver.check,
         pins_of=GitHub,
         pull_store=GitHubPulls,
         forge_fields=GitHubFields(),

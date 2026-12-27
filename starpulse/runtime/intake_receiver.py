@@ -56,7 +56,7 @@ from starpulse.runtime.listen import bound_to
 from starpulse.runtime.pull_labels import pull_labeller
 from starpulse.views.adapters.outbound.process_metrics import process_gauges
 
-__all__ = ["start"]
+__all__ = ["check", "start"]
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +74,14 @@ def until_stopped(client: Client, stopped: Callable[[], bool]) -> Client:
         return client(method, path, etag)
 
     return send
+
+
+def check(config: Any, events: EventLog) -> None:
+    """Raise `ValueError` where the config and this process's environment would keep the receiver from opening: no
+    `github` secret, or a producer's token unset. It opens nothing, so a standby worker asks before its predecessor ends."""
+    if config.github and not os.environ.get(config.github.secret_env):
+        raise ValueError(f"github: the environment variable {config.github.secret_env} holds no webhook secret")
+    _producers(config, events, {})
 
 
 def start(
@@ -98,8 +106,7 @@ def start(
     `github` adapter's secret in the environment. The receiver opens on a thread of its own, which tries again every
     `RETRY_S` while the NATS server does not answer or the address is taken,
     so the worker's other loops run meanwhile and a server that starts after the worker costs a wait, not a restart."""
-    if config.github and not os.environ.get(config.github.secret_env):
-        raise ValueError(f"github: the environment variable {config.github.secret_env} holds no webhook secret")
+    check(config, events)
     if not config.github:
         _retire(config, stop)
         if not (config.claude_code or config.producer_intakes):

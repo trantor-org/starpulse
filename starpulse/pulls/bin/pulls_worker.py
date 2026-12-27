@@ -160,10 +160,13 @@ def start(
     state: Bucket,
     saved: Bucket,
     intake_receiver: Callable[..., None] | None = None,
+    intake_check: Callable[[PullsConfig, EventLog], None] | None = None,
 ) -> Callable[[], None]:
     """Start the Delivery loops over `log`, each ending when `stop` is set, and return their reload. Raises
     `ValueError` as `worker_board` and `start_delivery` do. A standby start (`go`) folds its replica read-only, calls
-    `prepared`, and starts no loop and saves no record until `go` is set, so its predecessor's actor has ended first."""
+    `prepared`, and starts no loop and saves no record until `go` is set, so its predecessor's actor has ended first;
+    it raises `intake_check`'s `ValueError` before `prepared`, so a predecessor is not ended for a receiver that cannot
+    open."""
     loops: list[Delivery] = []
 
     def halt() -> None:
@@ -179,6 +182,8 @@ def start(
     # the pull request answers the pins read: the Board's checkpoint no longer holds them
     Projected(state, feed).restore()
     if go is not None:
+        if intake_check is not None:
+            intake_check(config, log)
         if prepared is not None:
             prepared()
         stop.listen(go.set)  # a stop during the wait ends it
@@ -235,6 +240,7 @@ def main(
     kept: Callable[[Bucket], None] | None = None,
     started: Callable[[Bucket], None] | None = None,
     intake_receiver: Callable[..., None] | None = None,
+    intake_check: Callable[[PullsConfig, EventLog], None] | None = None,
 ) -> None:
     """Run the Delivery worker; `runtime` passes the collaborators it builds, as no context imports it."""
     args = parser.parse_args(argv)
@@ -268,6 +274,7 @@ def main(
             state=state,
             saved=saved,
             intake_receiver=intake_receiver,
+            intake_check=intake_check,
             forge_fields=forge_fields,
         )
     except ValueError as exc:
