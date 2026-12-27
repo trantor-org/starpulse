@@ -59,6 +59,22 @@ def _merged_at(record: dict[str, Any] | None) -> float | None:
     return datetime.fromisoformat(said).timestamp()
 
 
+def _without_duplicates(records: Records, landed: Callable[[dict[str, Any]], bool]) -> Records:
+    """`records` less each closed unmerged one whose head branch, in its repository, another of them merged and landed."""
+    landed_branches = {
+        (record["repo"], record["verdict"].get("branch"))
+        for record in records.values()
+        if record and _merged_at(record) is not None and landed(record)
+    }
+    return {
+        url: record
+        for url, record in records.items()
+        if not (record and record.get("state") == "CLOSED")
+        or not (branch := record["verdict"].get("branch"))
+        or (record["repo"], branch) not in landed_branches
+    }
+
+
 def _merges(records: Records, landed: Callable[[dict[str, Any]], bool]) -> dict[str, Any] | None:
     merged = []
     for record in records.values():
@@ -112,6 +128,7 @@ def met(
     found: dict[int, dict[str, Any]] = {}
     # a pull request merged before the task last opened delivered an earlier opening: it can post nothing more
     records = {url: record for url, record in records.items() if (at := _merged_at(record)) is None or at >= since}
+    records = _without_duplicates(records, landed)
     for item in agent.get("criteria", ()):
         if not (by := _met_by(item)) or (
             item.get("proof") != "event" and not _approved(records, merge_label in agent.get("labels", ()))

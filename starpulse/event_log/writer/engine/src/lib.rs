@@ -1,6 +1,7 @@
-//! What the writer and the context crates share: the words of a refused write, why a write stopped, and a value, a
-//! time or a JSON value as a column holds it.
+//! What the writer and the context crates share: the words of a refused write, why a write stopped, who holds a task,
+//! and a value, a time or a JSON value as a column holds it.
 
+pub mod holder;
 mod json;
 pub mod outbox;
 pub mod refusal;

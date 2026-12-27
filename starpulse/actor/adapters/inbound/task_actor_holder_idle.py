@@ -104,10 +104,15 @@ class HolderIdleMixin:
 
     def _wake_answered(self: TaskActor, name: str) -> None:
         at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%H:%M:%S")  # tells two answers' wakes apart
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+        # delivery drops a parked task's resume, unless it says the answer left the task parked
+        held = {"held_answer": "true"} if agent and derivation.held_answer(agent) else {}
         if not self._wake_holder(
             name,
             HOLDER_RESUME,
             f"Operator answer recorded at {at}: read it with `board_task` of {name} and act on it",
+            **held,
         ):
             logger.warning("task actor: the log refused the answer wake of %s: its holder was not told", name)
             self._retry_later(name, lambda: self._wake_answered(name))  # until the log takes it, never again after

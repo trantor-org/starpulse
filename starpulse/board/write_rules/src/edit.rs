@@ -7,9 +7,9 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, Transaction};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use starpulse_engine::holder::{CLAIMED, hold};
 use starpulse_engine::time::stored;
 use starpulse_engine::{Stop, to_text};
-use starpulse_sessions::{CLAIMED, hold};
 
 use crate::board;
 use crate::create::{
