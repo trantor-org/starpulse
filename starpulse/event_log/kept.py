@@ -75,18 +75,20 @@ def swap_entry(bucket: Bucket, name: str, entry: str, change: Callable[[Any | No
     bucket.swap(key(name, entry), lambda raw: _dumped(change(None if raw is None else json.loads(raw))))
 
 
+def retried(changed: Callable[[], None], keys: str, stop: StopEvent) -> None:
+    """Call `changed`, for what the bucket holds under `keys`, until it returns or `stop` is set. One that raises is
+    logged and called again after `RETRY_DELAY`."""
+    while not stop.is_set():
+        try:
+            changed()
+            return
+        except Exception:
+            logger.exception("kept state: following %s failed; retrying", keys)
+            # adr-exempt: retry
+            stop.wait(RETRY_DELAY)
+
+
 def follow(bucket: Bucket, keys: str, changed: Callable[[], None], stop: StopEvent) -> None:
     """Call `changed` once for what the bucket holds under `keys` (a key, or `<name>.>` for a map), then at each change
-    of it, until `stop`. A `changed` that raises is logged and called again after `RETRY_DELAY`."""
-
-    def handle(_changes: object) -> None:
-        while not stop.is_set():
-            try:
-                changed()
-                return
-            except Exception:
-                logger.exception("kept state: following %s failed; retrying", keys)
-                # adr-exempt: retry
-                stop.wait(RETRY_DELAY)
-
-    bucket.watch(handle, stop, keys)
+    of it, until `stop`, as `retried` calls it."""
+    bucket.watch(lambda _changes: retried(changed, keys, stop), stop, keys)
