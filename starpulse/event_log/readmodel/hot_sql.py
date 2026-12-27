@@ -20,6 +20,7 @@ from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.event_log import latest
 from starpulse.event_log.readmodel.queries import (
     CARD,
+    claimed_sql,
     dependency_keys,
     dependency_marks,
     dependency_needs,
@@ -83,8 +84,9 @@ def done_params(done: str) -> dict[str, str]:
 
 
 def _column(field: str, table: str = _T) -> str:
-    """The stored column of the Task model's `field`, of the tasks table or the alias `table`."""
-    return f'{table}."{tasks.c[field].name}"'
+    """The stored column of the Task model's `field`, of the tasks table or the alias `table`; the recorded holder,
+    which no column stores, as its session row names it."""
+    return claimed_sql(table) if field == "assignee" else f'{table}."{tasks.c[field].name}"'
 
 
 #: Whether the Task has ended: archived, or in a state its machine marks as an end. The `ended` filter, `finished`

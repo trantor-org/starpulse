@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
-from starpulse.contracts.harness import Harness, SessionId
+from starpulse.contracts.harness import Harness, HolderId
 from starpulse.contracts.store_values import CriterionKind, Effort, LinkRole, Proof, PullState
 
 __all__ = [
@@ -88,7 +88,7 @@ class SessionTaskRow(_Row):
 
     id: str
     harness: Harness
-    session: SessionId
+    session: HolderId
     task_id: str
     at: AwareDatetime | None
     dispatch_name: str | None
@@ -105,6 +105,7 @@ class SessionTaskRow(_Row):
     account: str | None
     terminal: str | None
     harness_ids: list[str] | None
+    claimed_on: AwareDatetime | None
 
 
 class SpendRow(_Row):

@@ -215,6 +215,9 @@ def _made(
         if not judged.ok:
             return judged
         warnings = judged.warnings
+    claimed = next((payload["assignee"] for kind, payload in made["events"] if kind == "Claimed"), None)
+    if claimed and (other := history.elsewhere(task, claimed)):
+        return Written(False, f"{claimed} is bound to {other}: a session takes no second task")
     if not audit:
         history.append(
             task,

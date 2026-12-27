@@ -133,11 +133,20 @@ class DeadlinesMixin:
         entered = datetime.fromtimestamp(since, _FREEZE_ZONE).strftime("%Y-%m-%d %H:%M %Z")
         self._phase_fired[name] = due  # a park that does not land must not arm this past deadline again
         self._memory.keep(name, stuck=True)  # the bound holds in an open turn, so the park waits for none
-        self._fail_start(
-            name,
-            f"no phase-final event in {span} since it entered its {phase} phase at {entered}",
-            "stalled in its phase",
-        )
+        why = f"no phase-final event in {span} since it entered its {phase} phase at {entered}"
+        if lacking := self._phase_lacks(agent, phase):
+            why = f"{why}; {lacking}"
+        self._fail_start(name, why, "stalled in its phase")
+
+    def _phase_lacks(self: TaskActor, agent: dict[str, Any], phase: str) -> str | None:
+        """What `phase` still waits on: why the task's open pull requests are not ready, else the exit its own machine has
+        not reached; None for a phase no machine exits."""
+        if reasons := derivation.unready(self._port, agent):
+            return f"pull request not ready: {reasons}"
+        for link in self._links.get(self._feed.phase_machine or "", ()):
+            if link["state"] == phase:
+                return f"the {link['machine']} machine has not reached {' or '.join(link['exits'])}"
+        return None
 
     def _rearm(self: TaskActor, name: str, memory: Mapping[str, Any] | None) -> None:
         """Arm a task's deadline from its row at start, with no derive. One that passed while the actor was down fires at

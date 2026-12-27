@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 use rusqlite::OptionalExtension;
 use serde_json::{Map, Value, json};
 use starpulse_engine::{Row, Store, Value as Sql, bound};
+use starpulse_sessions::CLAIMED;
 
 use crate::guard::Config;
 use crate::pattern::Pattern;
@@ -184,7 +185,7 @@ const RECORD_TEXTS: [(&str, &str); 24] = [
     ("adrNeeded", "t.adr_needed"),
     ("duplicateSearch", "t.duplicate_search"),
     ("duplicateResolution", "t.duplicate_resolution"),
-    ("assignee", "t.assignee"),
+    ("assignee", CLAIMED),
     ("createdBy", "t.created_by"),
     ("description", "t.description"),
     ("plan", "t.plan"),
@@ -359,10 +360,11 @@ impl Board for Stored<'_> {
             "labels" | "references" | "documentation" => {
                 format!("EXISTS (SELECT 1 FROM json_each(t.\"{field}\") WHERE trim(value) = ?2)")
             }
-            "kind" | "size" | "source" | "type" | "title" | "follows" | "assignee" | "priority"
-            | "impact" | "urgency" | "tier" | "model" | "effort" => {
+            "kind" | "size" | "source" | "type" | "title" | "follows" | "priority" | "impact"
+            | "urgency" | "tier" | "model" | "effort" => {
                 format!("trim(CAST(t.\"{field}\" AS TEXT)) = ?2")
             }
+            "assignee" => format!("trim({CLAIMED}) = ?2"),
             _ => {
                 return self.read(|_| {
                     Err(rusqlite::Error::InvalidColumnName(format!(

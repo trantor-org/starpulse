@@ -90,11 +90,10 @@ pub struct Judged {
     verdicts: Vec<Option<(String, Verdict, Task)>>,
 }
 
-pub(crate) const TEXTS: [&str; 21] = [
+pub(crate) const TEXTS: [&str; 20] = [
     "title",
     "type",
     "priority",
-    "assignee",
     "kind",
     "model",
     "effort",
@@ -637,7 +636,9 @@ impl<D: Store, L: FilingLog<D> + ?Sized> Filing<'_, D, L> {
         self.db()
             .query_row(
                 "SELECT t.\"key\" FROM tasks t JOIN machine_states s ON s.id = t.state_id \
-                 WHERE t.archived_on IS NULL AND s.key = ?1 AND t.assignee IN (SELECT value FROM json_each(?2)) \
+                 WHERE t.archived_on IS NULL AND s.key = ?1 AND EXISTS (SELECT 1 FROM session_tasks c \
+                 WHERE c.task_id = t.id AND c.claimed_on IS NOT NULL \
+                 AND c.session IN (SELECT value FROM json_each(?2))) \
                  ORDER BY t.id LIMIT 1",
                 bound![working, to_text(&item.holding)],
                 |row| row.get(0),
@@ -870,6 +871,15 @@ fn insert(
         &format!("INSERT INTO tasks ({}) VALUES ({marks})", names.join(", ")),
         &values,
     )?;
+    // a task filed already held, as an import is, holds its session row
+    let holder = row.get("assignee").and_then(Value::as_str);
+    if let Some(holder) = holder.filter(|holder| !holder.is_empty()) {
+        db.execute(
+            "INSERT OR IGNORE INTO session_tasks (id, harness, session, task_id, at, state, claimed_on) \
+             VALUES (?1, 'claude-code', ?2, ?3, ?4, 'working', ?4)",
+            bound![Uuid::now_v7().to_string(), holder, uuid, stored(db, now)?],
+        )?;
+    }
     Ok(())
 }
 

@@ -9,7 +9,7 @@ first event, so whoever drives a start keeps the reason in the `state` bucket fi
 import json
 import logging
 import time
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 import _starpulse_sessions
@@ -22,6 +22,7 @@ from starpulse.event_log import kept
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.pinned import connected
 from starpulse.event_log.readmodel import task_uuid
+from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.tables import SESSION_LINKED, from_stored, session_tasks
 from starpulse.event_log.writer.client import send
@@ -33,11 +34,13 @@ __all__ = [
     "continuation",
     "continued_by",
     "counts",
+    "elsewhere",
     "links",
     "listed",
     "models",
     "newest_dispatch",
     "nudged",
+    "recorded",
     "released",
     "started",
     "taken",
@@ -140,6 +143,26 @@ def bind(
         return
     with engine.begin() as db:
         _starpulse_sessions.bind(db, change.model_dump_json())
+
+
+def recorded(db: Connection, appended: Iterable[StoredEvent]) -> None:
+    """Record on the session rows each claim and release `appended`, Events just folded onto their Tasks, make, in `db`."""
+    for event in appended:
+        edited, released_claim = event.type == "FieldsEdited", event.type == "Released"
+        fields = event.payload.get("changes") if edited else event.payload
+        named = fields.get("assignee") if isinstance(fields, Mapping) else None
+        session = "" if released_claim else named
+        if isinstance(session, str) and (session or edited or released_claim):
+            change = MarkSession(task=event.subject_id, nudged=None, claimed=session)
+            _starpulse_sessions.mark(db, change.model_dump_json())
+            if session and (other := elsewhere(db, event.subject_id, session)):
+                logger.warning("%s is bound to %s, so %s's claim is on no row", session, other, event.subject_id)
+
+
+def elsewhere(db: Connection, task: str, session: str) -> str | None:
+    """The key of a task other than `task` whose row names `session`, which so takes no second task; None for none."""
+    rows = (_row(db, harness.value, session) for harness in Harness)
+    return next((row.task for row in rows if row is not None and row.task != task), None)
 
 
 def nudged(engine: Engine, task: str, at: float) -> None:
@@ -298,6 +321,7 @@ def links(engine: Engine, task: str) -> list[dict[str, Any]]:
                 "reason": row.reason,
             }
             for row in db.execute(_LINKS, {"task": task})
+            if holder_id(row.session)  # a holder recorded by name is no session
         ]
 
 
@@ -307,6 +331,8 @@ def links_of(engine: Engine, tasks: Collection[str]) -> dict[str, list[dict[str,
     held: dict[str, list[dict[str, Any]]] = {}
     with connected(engine) as db:
         for row in db.exec_driver_sql(_LINKS_OF, {"tasks": json.dumps(list(tasks))}):
+            if not holder_id(row.session):  # a holder recorded by name is no session
+                continue
             link = {
                 "session": row.session,
                 "harness": row.harness,

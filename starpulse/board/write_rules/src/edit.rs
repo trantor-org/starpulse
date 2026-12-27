@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use starpulse_engine::time::stored;
 use starpulse_engine::{Stop, to_text};
+use starpulse_sessions::{CLAIMED, hold};
 
 use crate::board;
 use crate::create::{
@@ -930,12 +931,29 @@ impl EditTask {
             return;
         }
         made.record.insert("assignee".to_owned(), json!(assignee));
-        made.columns.insert("assignee".to_owned(), json!(assignee));
         made.events.push(if assignee.is_empty() {
             ("Released".to_owned(), json!({}))
         } else {
             ("Claimed".to_owned(), json!({ "assignee": assignee }))
         });
+    }
+
+    /// Record the claim or release `made` carries on the task's session rows.
+    fn hold_row(db: &Transaction, held: &Held, made: &Made) -> Result<(), Stop> {
+        let claim = made
+            .events
+            .iter()
+            .find(|(kind, _)| kind == "Claimed" || kind == "Released");
+        let Some((_, payload)) = claim else {
+            return Ok(());
+        };
+        let session = payload["assignee"].as_str().unwrap_or_default();
+        match hold(db, &held.uuid, session)? {
+            Some(other) => Err(refused(format!(
+                "{session} is bound to {other}: a session takes no second task"
+            ))),
+            None => Ok(()),
+        }
     }
 
     /// Save what `made` changes, and give the version the row reaches and whether a move declared its state.
@@ -995,6 +1013,7 @@ impl EditTask {
             )?;
         }
         Self::pinned(db, held, made, time, version, &mut columns)?;
+        Self::hold_row(db, held, made)?;
         update_row(db, &held.uuid, columns)?;
         Self::save_children(db, held, made)?;
         if let Some(criteria) = made.fields.get("start_criteria") {
@@ -1198,11 +1217,14 @@ fn recorded(text: &str, comments: &[String]) -> bool {
 
 fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
     let mut held = db.query_row(
-        "SELECT (SELECT s.key FROM machine_states s WHERE s.id = t.state_id), t.assignee, t.plan_revisions, t.state_id, \
-         unixepoch(substr(t.entered_on, 1, 19)) + CAST(substr(t.entered_on, 20) AS REAL), t.state_times, \
-         t.archived_on IS NOT NULL, (SELECT s.label FROM machine_states s WHERE s.id = t.state_id), \
-         (SELECT s.key FROM machine_states s WHERE s.id = t.previous_id), \
-         (SELECT s.label FROM machine_states s WHERE s.id = t.previous_id) FROM tasks t WHERE t.id = ?1",
+        &format!(
+            "SELECT (SELECT s.key FROM machine_states s WHERE s.id = t.state_id), {CLAIMED}, t.plan_revisions, \
+             t.state_id, unixepoch(substr(t.entered_on, 1, 19)) + CAST(substr(t.entered_on, 20) AS REAL), \
+             t.state_times, t.archived_on IS NOT NULL, \
+             (SELECT s.label FROM machine_states s WHERE s.id = t.state_id), \
+             (SELECT s.key FROM machine_states s WHERE s.id = t.previous_id), \
+             (SELECT s.label FROM machine_states s WHERE s.id = t.previous_id) FROM tasks t WHERE t.id = ?1"
+        ),
         [&uuid],
         |row| {
             Ok(Held {

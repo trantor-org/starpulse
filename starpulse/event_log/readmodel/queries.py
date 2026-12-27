@@ -39,16 +39,24 @@ ID, UUID = tasks.c.id.label("id"), tasks.c.uuid.label("uuid")
 
 def holder_sql(table: str) -> str:
     """The SQL of the session holding the Task of `table`, a row of the tasks table: its live session row's, empty with
-    none. A stored holder text with no session row of its own stands, as nothing but the text names that holder."""
-    rows = f'FROM "{session_tasks.name}" AS h WHERE h."task_id" = {table}."{tasks.c.uuid.name}"'
-    text = f'{table}."{tasks.c.assignee.name}"'
+    none."""
     return (
-        f"CASE WHEN {text} <> '' AND NOT EXISTS (SELECT 1 {rows} AND h.\"session\" = {text}) THEN {text} "
-        f"ELSE coalesce((SELECT h.\"session\" {rows} AND h.\"state\" <> 'ended'), '') END"
+        f'coalesce((SELECT h."session" FROM "{session_tasks.name}" AS h '
+        f'WHERE h."task_id" = {table}."{tasks.c.uuid.name}" AND h."state" <> \'ended\'), \'\')'
+    )
+
+
+def claimed_sql(table: str) -> str:
+    """The SQL of the session the Task of `table` records as its holder, which the task actor's next write compares
+    against: the one whose row its last claim marked, empty with none. A dispatch's row is live before its claim."""
+    return (
+        f'coalesce((SELECT c."session" FROM "{session_tasks.name}" AS c '
+        f'WHERE c."task_id" = {table}."{tasks.c.uuid.name}" AND c."claimed_on" IS NOT NULL), \'\')'
     )
 
 
 HOLDER = type_coerce(literal_column(holder_sql(f'"{tasks.name}"')), String).label("assignee")
+CLAIMED = type_coerce(literal_column(claimed_sql(f'"{tasks.name}"')), String).label("assignee")
 
 
 def dependency_keys(task: str) -> str:
