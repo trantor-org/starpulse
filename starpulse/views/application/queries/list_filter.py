@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from starpulse.contracts.api.dto.v1 import InvalidFilter
-from starpulse.contracts.filters import Term, holds, parse_filter
+from starpulse.contracts.requests.filters import Term, holds, parse_filter
 
 _EQUALS = ("=", "!=")
 _ARCHIVED = {"archived": _EQUALS}

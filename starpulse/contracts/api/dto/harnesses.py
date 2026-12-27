@@ -3,7 +3,7 @@
 from pydantic import AwareDatetime
 
 from starpulse.contracts.api._base import _Api, _Request
-from starpulse.contracts.harness import Harness
+from starpulse.contracts.sessions.harness import Harness
 
 
 class HarnessTier(_Api):

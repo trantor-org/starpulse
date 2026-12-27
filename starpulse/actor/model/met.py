@@ -1,6 +1,6 @@
 """What meets a task's open event criteria: every run of the criterion's machine the task delivers has posted the event
 since the task last opened. A merged pull request is read from its record; every other event from what the machine
-posted for the task. A render approval is met by the merge too."""
+posted for the task. A render approval is met by a merge too, unless a bot made it unasked."""
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
@@ -68,6 +68,13 @@ def _merges(records: Records, landed: Callable[[dict[str, Any]], bool]) -> dict[
     return {"by": PULLS, "at": _iso(max(merged)), "refs": list(records)} if merged else None
 
 
+def _approved(records: Records, asked: bool) -> bool:
+    """Whether every merge approves the render: a person made it, or a bot one the task `asked` for. A merge whose maker
+    nothing named approves nothing."""
+    allowed = (False, True) if asked else (False,)
+    return all(record is not None and record["verdict"].get("merged_by_bot") in allowed for record in records.values())
+
+
 def _posted_for_pulls(
     records: Records, trail: Sequence[Mapping[str, Any]], event: str, since: float
 ) -> dict[str, Any] | None:
@@ -96,15 +103,19 @@ def met(
     records: Records,
     since: float,
     landed: Callable[[dict[str, Any]], bool],
+    merge_label: str | None = None,
 ) -> dict[int, dict[str, Any]]:
     """What now meets each open event criterion and render approval of `agent`, by its number. `events` are the task's
     by machine, `records` the pull requests it waits for by page, `trail` what the pull request machine posted for it
-    and `landed` says whether a merge reached the default branch."""
+    and `landed` says whether a merge reached the default branch. A task labelled `merge_label` asked for a bot's
+    merge."""
     found: dict[int, dict[str, Any]] = {}
     # a pull request merged before the task last opened delivered an earlier opening: it can post nothing more
     records = {url: record for url, record in records.items() if (at := _merged_at(record)) is None or at >= since}
     for item in agent.get("criteria", ()):
-        if not (by := _met_by(item)):
+        if not (by := _met_by(item)) or (
+            item.get("proof") != "event" and not _approved(records, merge_label in agent.get("labels", ()))
+        ):
             continue
         machine, event = by
         if machine != PULLS:

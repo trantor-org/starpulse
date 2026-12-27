@@ -11,7 +11,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from starpulse.contracts.adapters import StartFailedError
+from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.event_log import cursor_sessions
 from starpulse.sessions.adapters.outbound import cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent_identity import CursorAgentIdentity

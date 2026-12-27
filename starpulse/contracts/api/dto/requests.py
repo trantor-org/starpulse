@@ -12,17 +12,17 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from starpulse.contracts.adapters import MAX_CITES, REF_PATTERN
 from starpulse.contracts.api._base import RequestId, _Request
 from starpulse.contracts.api.dto import legacy_ask, legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.task_fields import DocLink, TaskChanges, TaskEditsV1, Title, check_proof
-from starpulse.contracts.classification import Effort, Model, Priority, Size, refuse_shape
-from starpulse.contracts.doc_types import TYPES
-from starpulse.contracts.harness import Harness, SessionId, checked_session_ref
-from starpulse.contracts.routing import Level, cause
-from starpulse.contracts.store_values import Proof
-from starpulse.contracts.tiers import Override
+from starpulse.contracts.documents.doc_types import TYPES
+from starpulse.contracts.events.adapter_records import MAX_CITES, REF_PATTERN
+from starpulse.contracts.sessions.harness import Harness, SessionId, checked_session_ref
+from starpulse.contracts.tasks.classification import Effort, Model, Priority, Size, refuse_shape
+from starpulse.contracts.tasks.routing import Level, cause
+from starpulse.contracts.tasks.tiers import Override
+from starpulse.contracts.values.store_values import Proof
 
 #: The details a create takes besides its title, as one text value or a list of them. A create takes every one in its
 #: single write: a second write to finish a task is refused as not on the board until the next scan places the card.
@@ -434,7 +434,7 @@ class HarnessesRequest(_Request):
     harnesses: list[HarnessBodyRequest] | None = None
 
 
-#: A reference as `contracts.adapters.REF_PATTERN` writes it.
+#: A reference as `contracts.events.adapter_records.REF_PATTERN` writes it.
 RefText = Annotated[str, StringConstraints(pattern=REF_PATTERN)]
 
 

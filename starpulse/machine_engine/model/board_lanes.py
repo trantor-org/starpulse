@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # annotation only
     from starpulse.machine_engine.model.compiled import Writer
 
-lazy from starpulse.contracts.adapters import Move
+lazy from starpulse.contracts.policies.guards import Move
 
 __all__ = [
     "DEFAULT_STATUSES",

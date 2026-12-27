@@ -101,6 +101,10 @@ A file goes where its subject is. A subject's code, scripts, pipelines and host 
 named for its subject or its job. No folder is named `common`, `utils` or `helpers`. A vendor's name is a folder only
 inside a subject, for the code that talks to that vendor.
 The top level holds only the public modules the [Public surface](public-surface.md#public-surface) lists, each a facade over its feature.
+`contracts` has a folder for each thing its shapes describe: `tasks`, `documents`, `pulls`, `policies`, `events`,
+`sessions`, `requests` (what a caller sends and how it is refused) and `values` (the closed sets and base record other
+shapes share), with `api` for the wire bodies and `schemas` for the checked-in JSON Schemas.
+`python -m starpulse.contracts.schemas` regenerates every schema.
 `pnpm --dir starpulse/web run check` typechecks, lints, checks the format, tests and builds the page.
 Prettier formats the page's TypeScript at 120 columns (`starpulse/web/.prettierrc.json`), and
 `pnpm --dir starpulse/web exec prettier --write src/<file>` formats a file.

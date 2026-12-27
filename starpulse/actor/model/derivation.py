@@ -16,7 +16,7 @@ from starpulse.board.model.acceptance import RENDER_APPROVAL, open_sign_off, res
 from starpulse.board.model.acceptance import open_criteria as unresolved
 from starpulse.board.model.markdown import attention_ask, close_comment
 from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
-from starpulse.contracts.operator_ask import (
+from starpulse.contracts.tasks.operator_ask import (
     SPENT_NUDGE,
     SPENT_REFUSAL,
     SPENT_RESUME,

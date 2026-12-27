@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from starpulse.contracts.operator_ask import AUTOMATED_NOTICE, RESTART_CHECKPOINT
+from starpulse.contracts.tasks.operator_ask import AUTOMATED_NOTICE, RESTART_CHECKPOINT
 
 
 def refusal_of(memory: Mapping[str, Any]) -> str:

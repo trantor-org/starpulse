@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from starpulse.contracts.tool_arguments import NoArguments, ParkArguments, schema_of
+from starpulse.contracts.requests.tool_arguments import NoArguments, ParkArguments, schema_of
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 __all__ = ["ExitTool", "LaneSurface", "arguments_of", "lanes_of", "surface"]

@@ -12,7 +12,7 @@ from sqlalchemy import Connection, Table, bindparam, delete, func, insert, or_, 
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.sql import Insert
 
-from starpulse.contracts.store_values import ENTRY_WAITS
+from starpulse.contracts.values.store_values import ENTRY_WAITS
 from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import criterion_rows, task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED

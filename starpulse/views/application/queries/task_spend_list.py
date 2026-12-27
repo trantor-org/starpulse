@@ -5,7 +5,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from starpulse.contracts.filters import Term, holds
+from starpulse.contracts.requests.filters import Term, holds
 from starpulse.history.model.spend import PEER_HOURS, Weight
 
 if TYPE_CHECKING:  # annotation only

@@ -18,8 +18,8 @@ import _starpulse_board
 from sqlalchemy import Engine, Integer, bindparam, case, cast, column, func, or_, select, table, tuple_, update
 
 from starpulse.board.adapters.sql_filter import conditions
-from starpulse.contracts.filters import Term
-from starpulse.contracts.writer import writer
+from starpulse.contracts.requests.filters import Term
+from starpulse.contracts.requests.writer import writer
 from starpulse.event_log import events
 from starpulse.event_log.pinned import connected, writing
 from starpulse.event_log.tables import documents, milestones

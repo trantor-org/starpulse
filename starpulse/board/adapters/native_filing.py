@@ -17,7 +17,7 @@ from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import lane_writes
 from starpulse.board.model.judge import Judge
 from starpulse.board.model.writes import Written, chain_depth
-from starpulse.contracts.writer import writer
+from starpulse.contracts.requests.writer import writer
 from starpulse.event_log import held as held_reads
 from starpulse.event_log.pinned import writing
 from starpulse.event_log.readmodel.fold import apply

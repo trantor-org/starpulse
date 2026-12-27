@@ -2,7 +2,7 @@
 
 `scheduler_settings` and `ui_preferences` hold one row each; `harness_config` one row per harness. A column is a field
 of its model, a closed set of values a `Literal` or an enum, so the table refuses what the model does; the page's row
-is the exception, whose values `starpulse-contracts` judges and whose API types are in `contracts.preference_values`.
+is the exception, whose values `starpulse-contracts` judges and whose API types are in `contracts.values.preference_values`.
 """
 
 import json
@@ -23,8 +23,8 @@ from pydantic import (
     model_validator,
 )
 
-from starpulse.contracts.harness import Harness
-from starpulse.contracts.preference_values import (
+from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.values.preference_values import (
     SavedBg,
     SavedPack,
 )

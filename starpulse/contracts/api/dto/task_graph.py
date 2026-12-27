@@ -5,7 +5,6 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field, WithJsonSchema
 
-from starpulse.contracts.adapters import RuleBreak
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.machine import HeldNext
 from starpulse.contracts.api.dto.scheduler import (
@@ -21,8 +20,9 @@ from starpulse.contracts.api.dto.scheduler import (
     SchedulerSession,
     SchedulerSessionCap,
 )
-from starpulse.contracts.harness import Harness
-from starpulse.contracts.store_values import PullState
+from starpulse.contracts.policies.guards import RuleBreak
+from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.values.store_values import PullState
 
 
 class PullRequestCard(_Api):

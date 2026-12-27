@@ -15,7 +15,7 @@ from starpulse.bridge.subjects import token
 from starpulse.cli import agent_wire
 from starpulse.cli.agent_subscribe import bridge
 from starpulse.cli.agent_tasks import record_call, writer
-from starpulse.contracts.adapters import MAX_CITES, REF_PATTERN
+from starpulse.contracts.events.adapter_records import MAX_CITES, REF_PATTERN
 from starpulse.event_log.incident_scope import GLOBAL
 
 

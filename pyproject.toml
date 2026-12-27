@@ -269,7 +269,7 @@ id = "page-contract"
 name = "Only views and the runtime import the page contract"
 type = "forbidden"
 # The wire DTOs in `contracts.api` are the inbound adapter's published language: views maps features onto them and
-# encodes them, and the runtime drives them. Every other tier reads `contracts.adapters` and the rest of `contracts`.
+# encodes them, and the runtime drives them. Every other tier reads the rest of `contracts`.
 source_modules = [
     "starpulse.cli",
     "starpulse.actor", "starpulse.pulls", "starpulse.scheduler",
@@ -347,15 +347,14 @@ id = "context-adapters-private"
 name = "Only the runtime imports another context's adapters"
 type = "forbidden"
 # Direct imports only: a context reaching an adapter through `runtime` is allowed. `allowed_imports` is the rule's own
-# shape: the runtime, each context's use of its own adapters (a new context with adapters adds its line), and
-# `contracts.adapters`, a module of shapes. `ignored_imports` is the breaks still to fix. It only shrinks: a line whose
-# import is gone fails the check, and a new break is fixed, never listed.
+# shape: the runtime and each context's use of its own adapters (a new context with adapters adds its line).
+# `ignored_imports` is the breaks still to fix. It only shrinks: a line whose import is gone fails the check, and a new
+# break is fixed, never listed.
 source_modules = ["starpulse.*"]
 forbidden_modules = ["starpulse.*.adapters"]
 allow_indirect_imports = true
 allowed_imports = [
     "starpulse.runtime.** -> starpulse.*.adapters.**",
-    "starpulse.** -> starpulse.contracts.adapters",
     "starpulse.actor.** -> starpulse.actor.adapters.**",
     "starpulse.board -> starpulse.board.adapters.**",
     "starpulse.board.** -> starpulse.board.adapters.**",

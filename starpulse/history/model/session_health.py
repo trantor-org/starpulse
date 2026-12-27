@@ -12,8 +12,8 @@ its slice.
 
 from collections.abc import Iterator
 
-from starpulse.contracts.adapters import TaskKeys
-from starpulse.contracts.signals import Signal
+from starpulse.contracts.events.adapter_records import TaskKeys
+from starpulse.contracts.sessions.signals import Signal
 
 __all__ = ["attributed"]
 

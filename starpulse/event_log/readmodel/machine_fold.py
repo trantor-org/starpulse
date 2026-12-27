@@ -10,8 +10,8 @@ import _starpulse_events
 from pydantic import ValidationError
 from pydantic_core import from_json, to_json
 
-from starpulse.contracts.adapters import MachineEvent, TaskKeys
-from starpulse.contracts.signals import QUIETED, trails
+from starpulse.contracts.events.adapter_records import MachineEvent, TaskKeys
+from starpulse.contracts.sessions.signals import QUIETED, trails
 from starpulse.event_log.store.event_store import UUID
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.machine_engine.model.transitions import Table

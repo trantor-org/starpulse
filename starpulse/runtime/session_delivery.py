@@ -61,7 +61,7 @@ from typing import TYPE_CHECKING
 from starpulse.bridge.delivery import Event, Route, session_event
 from starpulse.bridge.subjects import GLOBAL_INCIDENTS, INCIDENT
 from starpulse.bridge.subscriptions import EXPLICIT
-from starpulse.contracts.signals import CLAUDE_CODE
+from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import session_tasks, start_requests
 from starpulse.event_log.bucket import Bucket

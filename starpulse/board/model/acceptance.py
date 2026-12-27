@@ -5,7 +5,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from starpulse.contracts.store_values import Deed
+from starpulse.contracts.values.store_values import Deed
 
 __all__ = [
     "ADD_CRITERION",

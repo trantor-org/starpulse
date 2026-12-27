@@ -9,8 +9,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
-from starpulse.contracts import routing
-from starpulse.contracts.classification import CHECKED, SHAPE, settled, split_profile
+from starpulse.contracts.tasks import routing
+from starpulse.contracts.tasks.classification import CHECKED, SHAPE, settled, split_profile
 from starpulse.event_log.stamps import utc
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.store.event_store import UUID
@@ -21,7 +21,7 @@ Row = dict[str, Any]
 TEXT_FIELDS = ("title", "type", "state", "milestone", "description", "plan", "notes", "final_summary")
 LIST_FIELDS = ("labels", "dependencies", "references", "documentation", "modified_files")
 #: The fields held as the value they name, or None while unset: the classification and the routing data, `frozen` among
-#: them (`starpulse.contracts.classification`, `starpulse.contracts.routing`).
+#: them (`starpulse.contracts.tasks.classification`, `starpulse.contracts.tasks.routing`).
 VALUE_FIELDS = (*SHAPE, "priority", *routing.FIELDS)
 OWN_FIELDS = TEXT_FIELDS + LIST_FIELDS
 #: The identity and actor fields, each by the record key it is read under.

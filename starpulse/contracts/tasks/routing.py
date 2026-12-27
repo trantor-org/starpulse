@@ -8,7 +8,7 @@ import re
 from collections.abc import Mapping
 from typing import Any, Literal, get_args
 
-from starpulse.contracts.tiers import OVERRIDE
+from starpulse.contracts.tasks.tiers import OVERRIDE
 
 Level = Literal["high", "medium", "low"]
 LEVELS: tuple[str, ...] = get_args(Level)

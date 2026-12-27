@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from starpulse.contracts.adapters import CloudEvent
+from starpulse.contracts.events.adapter_records import CloudEvent
 from starpulse.runs.model import run_events
 
 __all__ = ["DEFAULT_PORT", "DEPLOY", "GITHUB", "JOB", "ROUTES", "IntakeRoute"]

@@ -8,7 +8,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInf
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
 from pydantic_core import PydanticCustomError, core_schema
 
-from starpulse.contracts.refusals import FieldFault
+from starpulse.contracts.requests.refusals import FieldFault
 
 __all__ = [
     "OLD_LIST",

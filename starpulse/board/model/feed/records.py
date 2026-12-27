@@ -14,7 +14,7 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from sqlalchemy import Connection
 
     from starpulse.board.model.writes import Written
-    from starpulse.contracts.adapters import TaskKeys
+    from starpulse.contracts.events.adapter_records import TaskKeys
     from starpulse.event_log.event_log import EventLog
     from starpulse.event_log.readmodel.read_model import ReadModel
     from starpulse.machine_engine.model.state_roles import StateRoles

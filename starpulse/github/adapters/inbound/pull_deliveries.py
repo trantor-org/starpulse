@@ -125,7 +125,10 @@ def _merge(record: Record, pull: Mapping[str, Any], at: float) -> Record:
     shut = record["state"] == "CLOSED"  # `_state` ran first; an open pull request is not closed
     closed = {"closed": shut, "closedAt": pull["closed_at"] if shut else None}
     ci = detail["ci"] | {"merged": merged, "mergedAt": stamp} | closed
-    return {"mergedAt": stamp, "mergeSha": sha, "detail": detail | {"mergedAt": stamp, "mergeSha": sha, "ci": ci}}
+    # a push or a listing names no merger: the one a delivery named stands
+    merger = {"mergedByBot": pull["merged_by"]["type"] == "Bot"} if merged and pull.get("merged_by") else {}
+    delta = {"mergedAt": stamp, "mergeSha": sha, "detail": detail | {"mergedAt": stamp, "mergeSha": sha, "ci": ci}}
+    return delta | merger
 
 
 def apply_merge(

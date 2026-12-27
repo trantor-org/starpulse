@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.board.model.board_feed import BoardFeed
-    from starpulse.contracts.task_keys import TaskKeys
+    from starpulse.contracts.tasks.task_keys import TaskKeys
 
 
 class InstanceRuns:

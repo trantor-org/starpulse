@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from starpulse.contracts.adapters import Move
+from starpulse.contracts.policies.guards import Move
 from starpulse.event_log.incident_scope import INCIDENT_LABEL, finders
 from starpulse.event_log.stamps import Stamp
 

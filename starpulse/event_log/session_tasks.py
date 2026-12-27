@@ -17,7 +17,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import ColumnElement, Connection, Engine, bindparam, case, exists, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from starpulse.contracts.harness import Harness, SessionId, holder_id
+from starpulse.contracts.sessions.harness import Harness, SessionId, holder_id
 from starpulse.event_log import kept
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.pinned import connected

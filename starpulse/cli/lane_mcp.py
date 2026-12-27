@@ -44,7 +44,7 @@ from pydantic import BaseModel, Field, ValidationError
 from pydantic.json_schema import SkipJsonSchema
 from starlette.requests import Request
 
-from starpulse.contracts.tool_arguments import OLD_LIST, InvalidArguments, Text, schema_of
+from starpulse.contracts.requests.tool_arguments import OLD_LIST, InvalidArguments, Text, schema_of
 lazy from starpulse.board.model.lane_surface import arguments_of, lanes_of
 lazy from starpulse.cli import agent_commands, agent_wire, board_tools
 lazy from starpulse.cli.agent_tasks import start_criteria
@@ -52,7 +52,7 @@ lazy from starpulse.cli.lane_api import ApiTool, api_tools, missed, send, writer
 lazy from starpulse.cli.lane_scope import scope
 lazy from starpulse.cli.project import Project
 lazy from starpulse.cli.stopping import STOPPING
-lazy from starpulse.contracts.task_keys import native_keys
+lazy from starpulse.contracts.tasks.task_keys import native_keys
 lazy from starpulse.event_log.served_tools import fingerprint
 
 __all__ = [

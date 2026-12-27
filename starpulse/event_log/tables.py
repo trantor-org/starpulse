@@ -32,8 +32,8 @@ from sqlalchemy import (
     text,
 )
 
-from starpulse.contracts.doc_types import DocType
-from starpulse.contracts.store_values import (
+from starpulse.contracts.documents.doc_types import DocType
+from starpulse.contracts.values.store_values import (
     ActionOutcome,
     Effort,
     Harness,
@@ -158,7 +158,7 @@ def uuid_floor(at: float) -> str:
 
 
 def owners() -> tuple[Column, Column]:
-    """A record's `created_by` and `updated_by` (`contracts.writer`), each "" when no one is known."""
+    """A record's `created_by` and `updated_by` (`contracts.requests.writer`), each "" when no one is known."""
     return (
         Column("created_by", String, nullable=False, server_default=""),
         Column("updated_by", String, nullable=False, server_default=""),

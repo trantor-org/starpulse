@@ -15,8 +15,8 @@ from starpulse.board.adapters.until_events import follow_until_events
 from starpulse.bridge.account_room import account_room
 from starpulse.bridge.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects import headers_for, payload, subject_for
-from starpulse.contracts.adapters import StartFailedError
-from starpulse.contracts.harness import Harness
+from starpulse.contracts.events.adapter_records import StartFailedError
+from starpulse.contracts.sessions.harness import Harness
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import link_events, session_end_requests, session_tasks, start_intents, usage_limits
 from starpulse.event_log.bucket import Bucket
@@ -486,6 +486,7 @@ def start_delivery(
             config.release.settle if config.release else None,
             pins,
             config.board_repo,
+            merge_label=config.merge_label,
             latest=lambda subject, since: last_event_is(log.engine, subject, since),
             started=lambda task: started(log.engine, task),
             cite=cite_by_ref(TaskLinks(log.engine), feed.relinked),

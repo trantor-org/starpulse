@@ -15,19 +15,19 @@ import yaml
 from starpulse.board.adapters import project_machines
 from starpulse.board.model.bindings import Watches, waits_of
 from starpulse.board.model.claims import assignee_of
-from starpulse.contracts.classification import split_profile
-from starpulse.contracts.task_keys import DEFAULT_PREFIX, native_keys
-from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
+from starpulse.contracts.tasks.classification import split_profile
+from starpulse.contracts.tasks.task_keys import DEFAULT_PREFIX, native_keys
+from starpulse.contracts.tasks.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
 from starpulse.machine_engine.model.state_roles import ATTENTION, StateRoles
 from starpulse.yaml_load import load_yaml
-lazy from starpulse.contracts.adapters import BoardTask
-lazy from starpulse.contracts.operator_ask import pause_reason, pending
+lazy from starpulse.contracts.events.adapter_records import BoardTask
+lazy from starpulse.contracts.tasks.operator_ask import pause_reason, pending
 lazy from starpulse.machine_engine.model.compiled import compile_document
 lazy from starpulse.machine_engine.model.snapshot import describe
 
 if TYPE_CHECKING:
-    from starpulse.contracts.adapters import Move
+    from starpulse.contracts.policies.guards import Move
     from starpulse.machine_engine.model.compiled import Compiled
     from starpulse.machine_engine.model.workflow_names import Qualify
 

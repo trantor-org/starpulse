@@ -6,7 +6,7 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from starpulse.contracts.adapters import StartFailedError
+from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.sessions.ports.terminal import ReadsScreen, SendsText
 
 #: Seconds an `hc` call may take before its server counts as unreachable.

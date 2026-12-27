@@ -53,8 +53,8 @@ from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
-from starpulse.contracts.adapters import TaskKeys
-from starpulse.contracts.harness import Harness
+from starpulse.contracts.events.adapter_records import TaskKeys
+from starpulse.contracts.sessions.harness import Harness
 from starpulse.event_log import held as held_reads
 from starpulse.event_log.follower_wakes import WAKES
 from starpulse.event_log.lock_holders import log_holders_on_lock

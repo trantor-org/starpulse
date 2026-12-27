@@ -1,6 +1,6 @@
 """The task builder the kit's tests seed a board with, which `adapter_kit` exports."""
 
-from starpulse.contracts.adapters import BoardTask
+from starpulse.contracts.events.adapter_records import BoardTask
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES
 
 

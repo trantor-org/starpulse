@@ -11,8 +11,8 @@ from datetime import datetime
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.v1 import InvalidFilter
-from starpulse.contracts.filters import Term, parse_filter
-from starpulse.contracts.pull_urls import cited_pull
+from starpulse.contracts.pulls.pull_urls import cited_pull
+from starpulse.contracts.requests.filters import Term, parse_filter
 from starpulse.event_log.readmodel.hot_sql import Selection
 
 _EQUALS = ("=", "!=")

@@ -4,7 +4,7 @@ import re
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 if TYPE_CHECKING:
-    from starpulse.contracts.adapters import ChangeRef
+    from starpulse.contracts.events.adapter_records import ChangeRef
 
 __all__ = ["NO_FORGE", "Changes", "PullAt", "cited_pull", "link_url", "pull_at", "pull_url"]
 
@@ -74,7 +74,7 @@ def cited_pull(changes: Changes, text: str) -> PullAt | None:
 
 def pull_url(changes: Changes, repo: str, number: int | str) -> str:
     """The page of the pull request `number` of `repo` (`owner/name`)."""
-    from starpulse.contracts.adapters import ChangeRef  # noqa: PLC0415 -- loading a native board loads no pydantic
+    from starpulse.contracts.events.adapter_records import ChangeRef  # noqa: PLC0415 -- loading a native board loads no pydantic
 
     return changes.change_url(ChangeRef(adapter=changes.instance, id=f"{repo}:{number}"))
 
@@ -86,7 +86,7 @@ def link_url(changes: Changes, ref: str) -> str | None:
     instance, _, identity = rest.partition(":")
     if kind != "change":
         return None
-    from starpulse.contracts.adapters import ChangeRef  # noqa: PLC0415 -- same
+    from starpulse.contracts.events.adapter_records import ChangeRef  # noqa: PLC0415 -- same
 
     try:
         return changes.change_url(ChangeRef(adapter=instance, id=identity))

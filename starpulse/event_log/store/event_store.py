@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import IntegrityError
 
-from starpulse.contracts.writer import writer
+from starpulse.contracts.requests.writer import writer
 from starpulse.event_log import changes, moments
 from starpulse.event_log.pinned import connected
 lazy from starpulse.event_log.readmodel import rows
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
     from pydantic import JsonValue, TypeAdapter
 
-    from starpulse.contracts.refusals import InvalidBody
+    from starpulse.contracts.requests.refusals import InvalidBody
 
 #: An Event's payload: what its JSON column holds.
 type Payload = Mapping[str, JsonValue]
@@ -228,7 +228,7 @@ def _minted(subject_id: str, written: list[dict[str, Any]]) -> str | None:
 def _models() -> Mapping[str, TypeAdapter[Any]]:
     from pydantic import TypeAdapter
 
-    from starpulse.contracts.task_events import PAYLOADS
+    from starpulse.contracts.tasks.task_events import PAYLOADS
 
     return {type: TypeAdapter(model) for type, model in PAYLOADS.items()}
 
@@ -241,7 +241,7 @@ def _check(type: str, payload: Mapping[str, Any]) -> None:
     try:
         model.validate_python(dict(payload), strict=True)
     except ValidationError as error:
-        from starpulse.contracts.refusals import InvalidBody
+        from starpulse.contracts.requests.refusals import InvalidBody
 
         invalid = InvalidBody.of(error)
         raise InvalidPayload(

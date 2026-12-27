@@ -21,8 +21,8 @@ lazy from pydantic_core import to_json
 lazy from sqlalchemy import Engine
 
 from starpulse.cli import agent_wire
-from starpulse.contracts.adapters import MAX_CITES
-from starpulse.contracts.tool_arguments import Text
+from starpulse.contracts.events.adapter_records import MAX_CITES
+from starpulse.contracts.requests.tool_arguments import Text
 lazy from starpulse.board.adapters.native import task_keys
 lazy from starpulse.cli import agent_incident, agent_subscribe
 lazy from starpulse.cli.lane_mcp import LocalTool

@@ -35,7 +35,7 @@ from math import inf, isclose
 from statistics import median
 from typing import Any
 
-from starpulse.contracts.classification import TIMED_PHASES
+from starpulse.contracts.tasks.classification import TIMED_PHASES
 from starpulse.history.model.cells import MIN_N, cell_of, profile_of
 
 __all__ = [

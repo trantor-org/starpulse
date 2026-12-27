@@ -35,8 +35,8 @@ from starpulse.contracts.api.dto.errors import (
     WaitCycle,
 )
 from starpulse.contracts.api.dto.results import Parked
-from starpulse.contracts.operator_ask import OperatorAsk, render
-from starpulse.contracts.task_events import StartCriterion
+from starpulse.contracts.tasks.operator_ask import OperatorAsk, render
+from starpulse.contracts.tasks.task_events import StartCriterion
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, WORKING
 from starpulse.views.application.commands.guard import (
     Who,

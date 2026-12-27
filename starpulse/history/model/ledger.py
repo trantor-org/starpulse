@@ -32,7 +32,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict
 from typing import Any, NamedTuple
 
-from starpulse.contracts.signals import Signal, signal_of
+from starpulse.contracts.sessions.signals import Signal, signal_of
 from starpulse.history.model.steps import NO_SKILL, owned_of, profile_totals, session_totals
 from starpulse.history.model.traces import cases_of
 

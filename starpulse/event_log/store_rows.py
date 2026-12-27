@@ -7,7 +7,7 @@ its table declares, built from the model's own values.
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
-from starpulse.contracts.store_values import PolicyEnd
+from starpulse.contracts.values.store_values import PolicyEnd
 
 __all__ = [
     "EventOutboxRow",

@@ -27,7 +27,7 @@ from starpulse.contracts.api.dto.v1_records import (
     RecordsRequestV1,
 )
 from starpulse.contracts.api.dto.v1_tasks import CommentListRequestV1, CommentsV1
-from starpulse.contracts.filters import Term
+from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.store.machine_registry import active_versions
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion

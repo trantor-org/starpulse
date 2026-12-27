@@ -14,7 +14,7 @@ from typing import Any
 import _starpulse_board
 from sqlalchemy import Connection, Engine, select
 
-from starpulse.contracts.writer import writer
+from starpulse.contracts.requests.writer import writer
 from starpulse.event_log import events
 from starpulse.event_log import held as held_reads
 from starpulse.event_log.pinned import writing

@@ -24,7 +24,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
-from starpulse.contracts.adapters import RunEventsSink, RunStatus
+from starpulse.contracts.events.adapter_records import RunEventsSink, RunStatus
 from starpulse.event_log.stamps import epoch_of
 from starpulse.runs.model import run_events
 from starpulse.runs.model.rows import UNSETTLED

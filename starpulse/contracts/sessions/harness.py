@@ -5,7 +5,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, StringConstraints, TypeAdapter
 
-from starpulse.contracts.store_values import Harness
+from starpulse.contracts.values.store_values import Harness
 
 __all__ = ["Harness", "HolderId", "SessionId", "checked_session_ref", "holder_id", "session_ref"]
 

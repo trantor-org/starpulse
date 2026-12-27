@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from sqlalchemy import ColumnElement, not_, or_
 
-from starpulse.contracts.filters import Term
+from starpulse.contracts.requests.filters import Term
 
 #: The condition under which a row's `field` equals `value`.
 Columns = Mapping[str, Callable[[object], ColumnElement[bool]]]

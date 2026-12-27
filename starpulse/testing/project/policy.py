@@ -15,8 +15,8 @@ from starpulse.board.model import cells
 from starpulse.board.model.bindings import Policy, guards_of, policy_of
 from starpulse.board.model.judge import Judge, compiled, compiled_guards
 from starpulse.board.model.markdown import attention_ask
-from starpulse.contracts.operator_ask import render
-from starpulse.contracts.pull_urls import pull_at
+from starpulse.contracts.pulls.pull_urls import pull_at
+from starpulse.contracts.tasks.operator_ask import render
 from starpulse.runtime.forge_changes import FORGE_CHANGES
 
 __all__ = [

@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from typing import Any
 
-from starpulse.contracts.operator_ask import unasked
+from starpulse.contracts.tasks.operator_ask import unasked
 
 __all__ = ["UNTIL", "accepting", "typed"]
 

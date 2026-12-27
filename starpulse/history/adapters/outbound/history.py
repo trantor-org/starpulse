@@ -30,7 +30,7 @@ from sqlalchemy import (
 )
 from sqlalchemy import event as sa_event
 
-from starpulse.contracts.filters import Term
+from starpulse.contracts.requests.filters import Term
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import held as held_reads
 from starpulse.event_log import machine_refs

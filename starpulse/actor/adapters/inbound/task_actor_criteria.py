@@ -1,5 +1,5 @@
-"""The task actor meets each event criterion as its machine's events reach the task, and a render approval as the
-task's merge does."""
+"""The task actor meets each event criterion as its machine's events reach the task, and a render approval as a merge
+the operator made or asked for does."""
 
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +27,7 @@ class CriteriaMixin:
             {url: self._record(url) for url in agent["delivered"] or agent["prs"]},
             criteria.opened(events.get("board", ()), agent["created"], (roles.done, roles.final)),
             lambda record: landed(self._store, record),
+            self._merge_label,
         )
         if not found:
             return False

@@ -31,7 +31,7 @@ from starpulse.event_log import start_requests
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
 
-lazy from starpulse.contracts import operator_ask
+lazy from starpulse.contracts.tasks import operator_ask
 
 #: The touch causes that name a source; any other cause names a task or a subject, so its trigger is the source.
 _TOUCH_SOURCES = frozenset(

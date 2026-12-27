@@ -20,7 +20,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 from starpulse.actor.model import TaskTouched, Trigger
 from starpulse.actor.model.derivation import SESSION_SETTLED, SessionEvent
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, waiting
-from starpulse.contracts.pull_urls import pull_url
+from starpulse.contracts.pulls.pull_urls import pull_url
 from starpulse.event_log import changes as fact_streams
 from starpulse.event_log import readers
 from starpulse.event_log.wake import StopEvent

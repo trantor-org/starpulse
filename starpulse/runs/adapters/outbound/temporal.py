@@ -21,8 +21,8 @@ import urllib.parse
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from starpulse.contracts.adapters import RunEventsSink, RunStatus
-from starpulse.contracts.task_keys import TaskKeys
+from starpulse.contracts.events.adapter_records import RunEventsSink, RunStatus
+from starpulse.contracts.tasks.task_keys import TaskKeys
 from starpulse.runs.model import job_rows, run_events
 from starpulse.runs.model.rows import UNSETTLED
 lazy from starpulse.event_log.event_log import EventLog

@@ -157,10 +157,10 @@ class PullReadsMixin:
             or derivation.pr_closed_unmerged(self._port, agent)
         )
 
-    def _pull_state(self: TaskActor, url: str) -> tuple[str, str | None, bool, str, str, str, str, int, bool, bool]:
+    def _pull_state(self: TaskActor, url: str) -> tuple[Any, ...]:
         record = self._record(url)
         if record is None:
-            return "", None, False, "", "", "", "", 0, False, False
+            return "", None, False, "", "", "", "", 0, False, False, None
         verdict = record["verdict"]
         return (
             record["state"],
@@ -173,6 +173,7 @@ class PullReadsMixin:
             verdict["unresolved"],
             verdict["settled"],
             record["state"] == "MERGED" and landed(self._store, record),
+            verdict.get("merged_by_bot"),  # named after the merge when the delivery trails it
         )
 
     def _heads(self: TaskActor, agent: dict[str, Any]) -> dict[str, str]:
@@ -211,7 +212,7 @@ class PullReadsMixin:
         name = agent["id"]
         own = self._own_prs(agent)
         for url in own:
-            state, _, _, _, conflict, _, _, _, settled, _ = self._pull_state(url)
+            state, _, _, _, conflict, _, _, _, settled, *_ = self._pull_state(url)
             unjudged = self._unjudged(url) and not self.reads.unheard(url)  # an answer no event delivered ends no wait
             # a pending head, or a failure while a required check still runs, is a wait: its verdict is not settled
             if not state or state == "OPEN" and not settled and conflict != "conflicted" or unjudged:

@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from starpulse.contracts.task_events import TaskFields
+from starpulse.contracts.tasks.task_events import TaskFields
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 __all__ = ["BOARD", "TEARDOWN", "Edges", "changes_raised", "edges_of", "matches", "task_hooks", "transition"]

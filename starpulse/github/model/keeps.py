@@ -20,6 +20,7 @@ _PULL = _read(
     "pull_request.draft",
     "pull_request.merged",
     "pull_request.merged_at",
+    "pull_request.merged_by.type",
     "pull_request.merge_commit_sha",
     "pull_request.closed_at",
     "pull_request.created_at",

@@ -19,7 +19,7 @@ from typing import Any
 
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, Summary, generate_latest
 
-from starpulse.contracts.signals import Signal
+from starpulse.contracts.sessions.signals import Signal
 from starpulse.event_log import series
 from starpulse.history.adapters.outbound import skill_cases
 

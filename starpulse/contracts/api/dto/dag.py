@@ -4,9 +4,9 @@ from typing import Literal
 
 from pydantic import Field
 
-from starpulse.contracts.adapters import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.cue import Cue
+from starpulse.contracts.events.adapter_records import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
 
 
 class _Dag(_Api):

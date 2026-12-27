@@ -4,13 +4,13 @@ from typing import Any, Literal
 
 from pydantic import AwareDatetime, Field
 
-from starpulse.contracts.adapters import Move
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.machine import HeldNext
-from starpulse.contracts.classification import Size
-from starpulse.contracts.operator_ask import OperatorAsk, StuckMark
-from starpulse.contracts.store_values import Proof
-from starpulse.contracts.task_events import StartCriteria
+from starpulse.contracts.policies.guards import Move
+from starpulse.contracts.tasks.classification import Size
+from starpulse.contracts.tasks.operator_ask import OperatorAsk, StuckMark
+from starpulse.contracts.tasks.task_events import StartCriteria
+from starpulse.contracts.values.store_values import Proof
 
 #: One trail step: `[state, event, dt]`, the first two indexes into the flow's `names`, `dt` the milliseconds since the
 #: step before it (the epoch for the first). A third-party machine's step adds its entry's event_id, which names the

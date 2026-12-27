@@ -35,7 +35,7 @@ _FIELDS = (
     "fetchedAt",
 )
 #: `said` is kept under the `verdict` key of `github_pulls.fields`.
-_LATER = ("headRefName", "unresolvedThreads", "title", "rollup", "said")
+_LATER = ("headRefName", "unresolvedThreads", "title", "rollup", "said", "mergedByBot")
 
 
 def _of(repo: str, number: int) -> tuple[Any, Any]:

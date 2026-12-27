@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any, cast
 from zoneinfo import ZoneInfo
 
 from starpulse.board.model.cells import Budgets, Cells
-from starpulse.contracts.adapters import TaskKeys
-from starpulse.contracts.pull_urls import NO_FORGE, Changes
+from starpulse.contracts.events.adapter_records import TaskKeys
+from starpulse.contracts.pulls.pull_urls import NO_FORGE, Changes
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
 from starpulse.machine_engine.model.compiled import Writer

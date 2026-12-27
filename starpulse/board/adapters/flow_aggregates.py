@@ -41,7 +41,7 @@ from prometheus_client import Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.holder_idle import waiting
-from starpulse.contracts.classification import TIMED_PHASES, Size
+from starpulse.contracts.tasks.classification import TIMED_PHASES, Size
 from starpulse.event_log import events, kept, lane_events, readers, series, session_activity, session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog

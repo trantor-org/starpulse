@@ -23,12 +23,13 @@ const FIELDS: [&str; 11] = [
     "mergeSha",
     "fetchedAt",
 ];
-const LATER: [&str; 5] = [
+const LATER: [&str; 6] = [
     "headRefName",
     "unresolvedThreads",
     "title",
     "rollup",
     "said",
+    "mergedByBot",
 ];
 
 /// One pull request as the adapter reads it: its `fields` are every name of `FIELDS` and `LATER`, and `detail` its changed
@@ -274,11 +275,20 @@ pub fn checks_verdict(
 }
 
 /// The verdict record of `pull`: the one its events projected (`said`), else the one its fields seed. A merge is final.
+/// Who merged it is GitHub's fields' alone, and left out while nothing named them.
 ///
 /// # Errors
 ///
 /// Fails on a record whose state, thread count or draft flag does not read.
 pub fn verdict(state: &str, fields: &Map<String, Value>) -> Result<Value, Stop> {
+    let mut verdict = projected(state, fields)?;
+    if let Some(by_bot) = field(fields, "mergedByBot").as_bool() {
+        verdict["merged_by_bot"] = json!(by_bot);
+    }
+    Ok(verdict)
+}
+
+fn projected(state: &str, fields: &Map<String, Value>) -> Result<Value, Stop> {
     let said = field(fields, "said");
     if said.as_object().is_none_or(Map::is_empty) {
         return seeded(state, fields);

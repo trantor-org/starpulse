@@ -13,8 +13,8 @@ from starpulse.board.adapters.native_doc_index import DocIndex
 from starpulse.board.adapters.native_record import _front_of, _live_criteria, _record_from, _typed
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model.judge import Judge
-from starpulse.contracts.doc_links import doc_id
-lazy from starpulse.contracts.operator_ask import pending
+from starpulse.contracts.documents.doc_links import doc_id
+lazy from starpulse.contracts.tasks.operator_ask import pending
 
 #: How many tasks' standing verdicts `_standing` keeps, the oldest placed dropped first.
 _STANDING_KEPT = 512

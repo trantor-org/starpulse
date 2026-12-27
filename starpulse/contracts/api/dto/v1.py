@@ -26,7 +26,7 @@ from starpulse.contracts.api.dto.requests import HarnessesRequest
 from starpulse.contracts.api.dto.snapshot import Roles
 from starpulse.contracts.api.dto.task import Frozen
 from starpulse.contracts.api.dto.task_graph import SchedulerChange
-from starpulse.contracts.refusals import ApiError
+from starpulse.contracts.requests.refusals import ApiError
 
 
 class MethodNotAllowed(ApiError):

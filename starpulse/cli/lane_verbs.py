@@ -15,8 +15,8 @@ from pydantic_core import PydanticCustomError
 
 from starpulse.cli import agent_wire
 from starpulse.cli.lane_api import ApiTool
-from starpulse.contracts.operator_ask import AnswerChoice, Approval, OperatorAsk
-from starpulse.contracts.tool_arguments import Text, schema_of
+from starpulse.contracts.requests.tool_arguments import Text, schema_of
+from starpulse.contracts.tasks.operator_ask import AnswerChoice, Approval, OperatorAsk
 
 __all__ = ["verb_tools"]
 

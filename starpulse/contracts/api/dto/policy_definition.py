@@ -6,11 +6,11 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import AfterValidator, Field, JsonValue, StrictBool, StringConstraints, model_validator
 
-from starpulse.contracts.adapters import ADAPTER_MODELS
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.api.dto.requests import NewCriterion
-from starpulse.contracts.classification import Size
-from starpulse.contracts.task_events import StartCriteria
+from starpulse.contracts.policies.guards import ADAPTER_MODELS
+from starpulse.contracts.tasks.classification import Size
+from starpulse.contracts.tasks.task_events import StartCriteria
 
 Text = Annotated[str, Field(min_length=1)]
 

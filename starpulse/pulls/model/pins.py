@@ -15,7 +15,7 @@ from functools import cache
 from importlib import metadata
 from typing import Any, Protocol
 
-from starpulse.contracts.pull_urls import Changes, pull_url
+from starpulse.contracts.pulls.pull_urls import Changes, pull_url
 
 __all__ = ["Commits", "LiveBuild", "Pins", "Repo", "UnreadPins", "as_linked", "build_commit", "link", "running_commit"]
 

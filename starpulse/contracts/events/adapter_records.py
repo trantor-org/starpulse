@@ -4,7 +4,7 @@ An adapter is a producer of these records for StarPulse: a Backlog.md reader wri
 `BoardTask`s, a harness or git hook writes `MachineEvent`s, and a scheduler reader writes `Dag`s, each with its
 `ActiveRun`s, and the `Pool`s they run on.
 Each model is also published as a JSON Schema at its `SCHEMA_PATHS` entry, regenerated with
-`python -m starpulse.contracts`; `starpulse.runtime.adapter_kit` runs an adapter's output against them.
+`python -m starpulse.contracts.schemas`; `starpulse.runtime.adapter_kit` runs an adapter's output against them.
 """
 
 import uuid
@@ -14,13 +14,14 @@ from typing import Annotated, Any, Literal, Protocol, Self, get_args
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel, model_validator
 
-from starpulse.contracts.harness import Harness, SessionId
-from starpulse.contracts.store_values import RunStatus
-from starpulse.contracts.task_keys import TaskKeys
-from starpulse.contracts.tiers import DEFAULT_TIER, TIERS, Tier
+from starpulse.contracts.policies.guards import Move
+from starpulse.contracts.sessions.harness import Harness, SessionId
+from starpulse.contracts.tasks.task_keys import TaskKeys
+from starpulse.contracts.tasks.tiers import DEFAULT_TIER, TIERS, Tier
+from starpulse.contracts.values.record import Contract
+from starpulse.contracts.values.store_values import RunStatus
 
 __all__ = [
-    "ADAPTER_MODELS",
     "CONTRACTS",
     "DEFAULT_TIER",
     "TIERS",
@@ -37,7 +38,6 @@ __all__ = [
     "LaneEvent",
     "LinkRequest",
     "MachineEvent",
-    "Move",
     "PipelineEvent",
     "Pool",
     "PrunedTasks",
@@ -59,10 +59,6 @@ __all__ = [
 ]
 
 
-#: Each adapter to the models it reports, which a policy condition can name beside StarPulse's own.
-ADAPTER_MODELS: dict[str, tuple[str, ...]] = {"github": ("pull_request",)}
-
-
 class StartFailedError(Exception):
     """A runs adapter's start capability could not start the workflow; its message is the reason shown to the operator.
 
@@ -77,91 +73,7 @@ class StartFailedError(Exception):
         self.board_fault = board_fault
 
 
-class _Contract(BaseModel):
-    """A record StarPulse reads: unknown fields are an error, so a misspelt one is not silently lost."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
-
-
-class RuleBreak(_Contract):
-    """One board rule a move breaks: what it needs and the skill that produces it."""
-
-    reason: str = Field(description="What the broken rule needs.")
-    skill: str = Field(default="", description="The skill that produces what the rule needs; empty when none.")
-
-
-def _known(model: type[BaseModel], raw: dict[str, Any]) -> dict[str, Any]:
-    kept = {key: value for key, value in raw.items() if key in model.model_fields}
-    return (
-        {**kept, "warnings": [_known(RuleBreak, warning) for warning in kept["warnings"]]}
-        if "warnings" in kept
-        else kept
-    )
-
-
-class Verdict(_Contract):
-    """What a guard says to one actor about a move: allowed, or the reason and skill of the rule that refuses it."""
-
-    allowed: bool = Field(
-        description="False when a guard would refuse the move to this actor. Rules that ask about a pull request, another task, a link or the model and effort matrix are not checked, so true does not promise the write passes."
-    )
-    reason: str = Field(default="", description="What the refusing guard needs; empty when allowed.")
-    skill: str = Field(default="", description="The skill that produces what the guard needs; empty when allowed.")
-    warnings: tuple[RuleBreak, ...] = Field(
-        default=(),
-        description="The lane rules the move breaks that this actor is warned of and may still make, each with its skill.",
-    )
-
-
-class Move(_Contract):
-    """The verdict on moving a task to one column: allowed, or guarded by a declared rule."""
-
-    allowed: bool = Field(
-        description="False when a guard the board writer enforces would refuse the move. Rules that ask about a pull request, another task, a link or the model and effort matrix are not checked, so true does not promise the write passes."
-    )
-    reason: str = Field(
-        default="",
-        description="What the refusing guard needs; empty when the move is allowed, but for the archived move, which says how an agent requests it.",
-    )
-    skill: str = Field(default="", description="The skill that produces what the guard needs; empty when allowed.")
-    writers: tuple[str, ...] = Field(
-        default=(),
-        description="The actors the machine YAML declares for the event behind the move; empty when it declares none, "
-        "and then any actor may make it.",
-    )
-    actors: dict[str, Verdict] = Field(
-        default_factory=dict,
-        description="The verdict for an actor a guard treats apart from the rest, such as one it exempts or warns, by "
-        "actor; any other actor meets the move's own.",
-    )
-    warnings: tuple[RuleBreak, ...] = Field(
-        default=(), description="The lane rules the move breaks that the actor is warned of and may still make."
-    )
-
-    @classmethod
-    def read(cls, raw: dict[str, Any]) -> Move:
-        """A verdict from a server snapshot, dropping a field this client predates so a newer server never breaks it."""
-        known = _known(cls, raw)
-        actors = {actor: _known(Verdict, verdict) for actor, verdict in known.get("actors", {}).items()}
-        return cls.model_validate({**known, "actors": actors})
-
-    def permits(self, actor: str) -> bool:
-        """False when the machine declares writers for the event and `actor` is none of them."""
-        return not self.writers or actor in self.writers
-
-    def for_actor(self, actor: str) -> Move:
-        """The verdict as `actor` meets it: this move with the guard verdict kept for `actor`, or a refusal when `actor`
-        is not among its writers."""
-        move = self
-        if (own := self.actors.get(actor)) is not None:
-            move = self.model_copy(update=dict(own))
-        if move.permits(actor):
-            return move
-        reason = move.reason or f"made by {', '.join(move.writers)}, not {actor}"
-        return move.model_copy(update={"allowed": False, "reason": reason})
-
-
-class BoardTask(_Contract):
+class BoardTask(Contract):
     """One task on the board, as the latest observation of it."""
 
     id: str = Field(description="The task key, matching the adapter's declared `TaskKeys.key` (`PROJ-45`, `ENG-123`).")
@@ -267,7 +179,7 @@ class BoardTask(_Contract):
     )
 
 
-class MachineEvent(_Contract):
+class MachineEvent(Contract):
     """One event a lifecycle machine saw, keyed by the task or run it moved; the `machine:events` entry's fields."""
 
     event_id: str = Field(
@@ -328,7 +240,7 @@ class CloudEvent(BaseModel):
 LAST_OUTCOMES = 5
 
 
-class Step(_Contract):
+class Step(Contract):
     """One step of a DAG in its latest run."""
 
     name: str = Field(description="The step's name, unique within its DAG.")
@@ -352,7 +264,7 @@ class Step(_Contract):
     )
 
 
-class Rerun(_Contract):
+class Rerun(Contract):
     """What a DAG declares about a rerun of it: safe (all None), once per `key`, or repeating its effects."""
 
     key: str | None = Field(
@@ -370,7 +282,7 @@ class Rerun(_Contract):
         return self
 
 
-class Dag(_Contract):
+class Dag(Contract):
     """One DAG with its step graph and its latest run."""
 
     name: str = Field(description="The DAG's name, unique on its scheduler.")
@@ -411,7 +323,7 @@ class Dag(_Contract):
     )
 
 
-class RecentRun(_Contract):
+class RecentRun(Contract):
     """One run of a DAG within the last day, running or over, with the parameters it started with."""
 
     run_id: str = Field(alias="runId", description="The run's id.")
@@ -450,7 +362,7 @@ class RecentRun(_Contract):
     )
 
 
-class ActiveRun(_Contract):
+class ActiveRun(Contract):
     """One run of a DAG that is running or queued now."""
 
     run_id: str = Field(alias="runId", description="The run's id.")
@@ -491,7 +403,7 @@ class ActiveRun(_Contract):
     )
 
 
-class Pool(_Contract):
+class Pool(Contract):
     """One concurrency pool: the cap on the runs that may execute at once, and the runs holding or awaiting it."""
 
     name: str = Field(description="The pool's name, unique on its scheduler; a DAG's `pool` names it.")
@@ -515,7 +427,7 @@ class RunEventsSink(Protocol):
     def set_error(self, error: str | None) -> None: ...
 
 
-class RunEvent(_Contract):
+class RunEvent(Contract):
     """One workflow run, or one step of it, starting or ending, or a workflow declared or changed; the `runs:events`
     entry's fields. A run's or step's entry may add the facts a Jobs row draws, each when known; a workflow's entry names
     no run and adds the facts of the workflow."""
@@ -575,7 +487,7 @@ class RunEvent(_Contract):
         return self
 
 
-class LaneEvent(_Contract):
+class LaneEvent(Contract):
     """One task entering a Board lane; the `board:lanes` entry's fields. It never carries a title, a description, a
     holder or any session detail."""
 
@@ -613,7 +525,7 @@ class LaneEvent(_Contract):
     quiet: bool = Field(default=False, description="Whether the sessions holding the task are not told of the move.")
 
 
-class LinkRequest(_Contract):
+class LinkRequest(Contract):
     """A session's ask that the task actor link a pull request to its task; the `task:link-requests` entry's fields."""
 
     request: str = Field(min_length=1, description="The CloudEvent id of the ask, which the actor's answer names.")
@@ -638,7 +550,7 @@ class LinkRequest(_Contract):
     )
 
 
-class StartIntent(_Contract):
+class StartIntent(Contract):
     """A hand-started session's intent to take its task; the `task:intents` entry's fields."""
 
     request: str = Field(min_length=1, description="The CloudEvent id of the intent, which the actor's answer names.")
@@ -650,7 +562,7 @@ class StartIntent(_Contract):
     source: str = Field(default="", description="The producer that posted it through the CloudEvents ingest.")
 
 
-class SessionEndRequest(_Contract):
+class SessionEndRequest(Contract):
     """A signal that a task's session looks ready to end; the `task:session-ends` entry's fields."""
 
     request: str = Field(min_length=1, description="The CloudEvent id of the signal, which the actor's answer names.")
@@ -670,7 +582,7 @@ class SessionEndRequest(_Contract):
     source: str = Field(default="", description="The producer that posted it through the CloudEvents ingest.")
 
 
-class TaskMoment(_Contract):
+class TaskMoment(Contract):
     """A task Event raised for the policies bound to it; the `task:moments` entry's fields."""
 
     task: str = Field(
@@ -682,13 +594,13 @@ class TaskMoment(_Contract):
     version: int = Field(ge=1, description="The Event's version in its task's stream.")
 
 
-class PrunedTasks(_Contract):
+class PrunedTasks(Contract):
     """One batch of tasks the retention prune deleted; the `task:pruned` entry's fields. A run can write several."""
 
     tasks: list[str] = Field(min_length=1, description="The ids of the deleted tasks.")
 
 
-class _Ref(_Contract):
+class _Ref(Contract):
     """What names a thing another system owns: its kind, the configured adapter instance, and an id the core never parses."""
 
     adapter: str = Field(
@@ -738,7 +650,7 @@ class SessionRef(_Ref):
     kind: Literal["session"] = Field(default="session", description="The kind of thing named: a harness session.")
 
 
-class PipelineWorkflow(_Contract):
+class PipelineWorkflow(Contract):
     """One workflow of a pipeline."""
 
     name: str = Field(min_length=1, description="The workflow's name.")
@@ -747,7 +659,7 @@ class PipelineWorkflow(_Contract):
     )
 
 
-class PipelineEvent(_Contract):
+class PipelineEvent(Contract):
     """One CI pipeline's state change; the `runs:pipelines` entry's fields."""
 
     repository: str = Field(min_length=1, description="The repository as `owner/name`.")
@@ -758,7 +670,7 @@ class PipelineEvent(_Contract):
     workflows: list[PipelineWorkflow] = Field(description="Its workflows, by name.")
 
 
-class _Bridged(_Contract):
+class _Bridged(Contract):
     event_id: str = Field(min_length=1, description="The log entry's unique id, which a subscriber dedupes on.")
     at: float = Field(ge=0, allow_inf_nan=False, description="When the log took the entry, in epoch seconds.")
 
@@ -827,5 +739,5 @@ _OWNERS = {"board": "board", "lane-events": "board", "bridge-messages": "bridge"
     ("run-events", "runs", "pools", "pipeline-events"), "runs"
 )
 SCHEMA_PATHS: dict[str, Path] = {
-    name: Path(__file__).parents[1] / _OWNERS.get(name, "contracts/schemas") / f"{name}.schema.json" for name in SCHEMAS
+    name: Path(__file__).parents[2] / _OWNERS.get(name, "contracts/schemas") / f"{name}.schema.json" for name in SCHEMAS
 }

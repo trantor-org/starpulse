@@ -7,7 +7,6 @@ from uuid import UUID
 from pydantic import AliasChoices, AwareDatetime, ConfigDict, Field, JsonValue, StrictBool, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from starpulse.contracts.adapters import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
 from starpulse.contracts.api._base import RequestId, _Api, _Request
 from starpulse.contracts.api.dto.cue import Cue
 from starpulse.contracts.api.dto.dag import Domain, JobFacts, JobPhase
@@ -45,7 +44,8 @@ from starpulse.contracts.api.dto.policy_definition import (
 )
 from starpulse.contracts.api.dto.requests import DocDetails, DocEdits, MilestoneCreateRequest, MilestoneEdits, no_null
 from starpulse.contracts.api.dto.v1_tasks import RowFieldsV1, View
-from starpulse.contracts.task_events import StartCriteria
+from starpulse.contracts.events.adapter_records import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
+from starpulse.contracts.tasks.task_events import StartCriteria
 
 
 def _etag() -> Any:
