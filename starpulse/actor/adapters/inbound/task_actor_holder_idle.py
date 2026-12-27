@@ -374,22 +374,24 @@ class HolderIdleMixin:
         if held(Waits(call, background, pipeline), now, silence):
             return
         if spent:
-            self._park_silent(name, key, heard["at"], _last_wait(overdue, call, background))
+            self._park_silent(name, key, (heard["at"], nudged), _last_wait(overdue, call, background))
         else:
             self._send_nudge(name, "session_silent", lambda: self._count_nudge(name, key))
 
-    def _park_silent(self: TaskActor, name: str, key: tuple[Any, ...], heard_at: float, waited: str) -> None:
-        """Park the task whose holder stayed silent after its one nudge at progress `key`, last waiting on `waited`."""
+    def _park_silent(self: TaskActor, name: str, key: tuple[Any, ...], seen: tuple[float, float], waited: str) -> None:
+        """Park the task whose holder stayed silent after its one nudge at progress `key`, last waiting on `waited`; `seen`
+        is when it was last heard and last nudged."""
         if self._asking(name):
             return
+        heard_at, _ = seen
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            # read again: the holder may have been heard, moved on or progressed while its transcript was read
+            # read again: the holder may have been heard, nudged, moved on or progressed while its transcript was read
             if (
                 agent is None
                 or self._state is None
                 or agent["state"] != self._feed.roles.working
-                or session_activity.entry(self._state, name)["at"] != heard_at
+                or (session_activity.entry(self._state, name)["at"], self._memory.of(name).get("nudged") or 0.0) != seen
                 or self._nudge_key(agent) != key
                 or derivation.unmet(self._port, agent)
             ):
