@@ -221,6 +221,7 @@ class PolicyActions:
             EARLY_ENDS_METRIC, "Tasks that ended while a session of theirs was still working.", registry=self.registry
         )
         self._ends_seen: set[str] = set()  # by teardown key, so only an end's first moment can count it as early
+        self._waking: set[str] = set()  # wake runs being told, so a later moment wakes nobody twice
         self.decides_starts = decides_starts  # whether `launch` makes the board's starts, so each waits for room
 
     def launch(self, task: str, start: Callable[[], str]) -> str:
@@ -294,11 +295,11 @@ class PolicyActions:
         moment: Moment,
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool, Said], bool],
-        wakes: Callable[[str], None],
+        wakes: Callable[[str, Callable[[], None]], None],
     ) -> None:
         """Carry out the actions of the bindings the moment `entry`, resolved to `moment`, matches; `starts` is how a
         start is handed on, `moves` how a board event moves a task: (task, from state, to state, event, wake, said), and
-        `wakes` how a task's kept session is woken."""
+        `wakes` how a task's kept session is woken: (task, what ends the wake)."""
         running = self._policies_on()
         task, raised, pull = moment
         if not running.policies:
@@ -316,7 +317,10 @@ class PolicyActions:
         return self._policies_on().wakes
 
     def _sleep_and_wake(
-        self, task: Mapping[str, Any], starts: Callable[[str, str, str], None], wakes: Callable[[str], None]
+        self,
+        task: Mapping[str, Any],
+        starts: Callable[[str, str, str], None],
+        wakes: Callable[[str, Callable[[], None]], None],
     ) -> None:
         """Carry out `task`'s waiting `sleep` and `wake` runs. A sleep stops the task's sessions once none is working, and
         a wake waits for that stop."""
@@ -326,9 +330,9 @@ class PolicyActions:
             if self._working(uuid):
                 return
             self._end(sleeps, self._session({"kind": "stop"}, task, starts))
-        if due := runs.get("wake"):
-            wakes(task["id"])
-            self._end(due, None)
+        if due := [run for run in runs.get("wake", []) if run not in self._waking]:
+            wakes(task["id"], lambda: self._end(due, None))
+            self._waking.update(due)
 
     def _tear_down(
         self,

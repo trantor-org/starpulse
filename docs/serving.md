@@ -1784,7 +1784,8 @@ never writes a token.
 The harness defaults to the first on `PATH` of `claude` (`claude-code`) and `cursor-agent` (`cursor`), else
 `claude-code`; `terminal` to `tmux`, else `herdr` (its `hc`), else `plain`. Each missing program is named on stderr, and
 `init` still finishes. `--workspace commands` writes `.starpulse/workspace.sh`, whose `make` adds a git worktree beside
-the project on branch `task/<id>` and whose `remove` keeps one holding uncommitted work.
+the project on branch `task/<id>` and whose `remove` keeps one holding uncommitted work or a submodule commit no
+remote has. A worktree holds only committed files, so commit the harness settings files before a task starts.
 
 | Harness | Settings file | What `init` adds |
 | --- | --- | --- |

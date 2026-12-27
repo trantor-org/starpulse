@@ -467,8 +467,10 @@ _CALLERS = 256
 
 
 def caller_of(headers: Mapping[str, str]) -> Caller:
-    """The caller `headers` name: the ones `.mcp.json` fills from the environment the board launched the session with."""
-    task, worktree, session = ((headers.get(name) or "").strip() for name in _CALLER_HEADERS)
+    """The caller `headers` name: the ones `.mcp.json` fills from the environment the board launched the session with.
+    Cursor sends `${env:NAME}` as written when the variable is unset, which names nothing."""
+    sent = ((headers.get(name) or "").strip() for name in _CALLER_HEADERS)
+    task, worktree, session = ("" if value.startswith("${env:") else value for value in sent)
     return Caller(task or None, Path(worktree) if worktree else None, session)
 
 
