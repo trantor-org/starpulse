@@ -55,9 +55,9 @@ from starpulse.runtime.config_model import (
 )
 from starpulse.runtime.nats_server import DEFAULT_STORE, Bridge
 from starpulse.scheduler.model.config import Scheduler, SchedulerError, parse_scheduler
-from starpulse.sessions.adapters.outbound.registry import DIRECTORY
 from starpulse.sessions.harness import ADAPTERS, configured
 from starpulse.sessions.ports.harness import Account, SessionHarness
+from starpulse.sessions.ports.notify import DIRECTORY
 from starpulse.sessions.workspace import WorkspaceSettings
 
 _DEFAULTS = ConfigFile()

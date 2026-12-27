@@ -10,9 +10,8 @@ import os
 from dataclasses import asdict
 from pathlib import Path
 
-from starpulse.sessions.ports.notify import Registration
+from starpulse.sessions.ports.notify import DIRECTORY, Registration
 
-DIRECTORY = "starpulse-sessions"
 ROUTED = "routed"
 
 
@@ -44,7 +43,7 @@ class Registry:
     def keys(self) -> list[str]:
         return sorted(file.stem for file in self._directory.glob("*.json"))
 
-    def routed(self) -> "Registry":
+    def routed(self) -> Registry:
         """The copies delivery keeps of the registrations it routed, in a subdirectory `keys` never lists, so a
         running session's registration removed out of band is put back after a restart too."""
         return Registry(self._directory / ROUTED)
