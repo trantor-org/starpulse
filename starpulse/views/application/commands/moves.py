@@ -1,7 +1,7 @@
 """Move a task between lanes, dispatch a session to it and start a session on it."""
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model import start_criteria
@@ -185,6 +185,13 @@ def holding_refusal(feed: BoardFeed, task: str, session: str) -> Refusal | None:
     return SessionHolds(task=task, holds=others[0]).refused()
 
 
+def open_dependencies(feed: BoardFeed, task_row: Mapping[str, Any]) -> list[str]:
+    """The dependencies of `task_row` that are neither done nor archived, in their order."""
+    dependencies = task_row.get("dependencies", ())
+    finished = set(feed.finished(dependencies))
+    return [dependency for dependency in dependencies if dependency not in finished]
+
+
 def dispatch_task(
     task: str,
     session: str,
@@ -202,7 +209,8 @@ def dispatch_task(
     leaves a Needs attention or Review task where it is; this writes nothing. It refuses, 409, what the actor
     would leave: a task another session holds (unless `replaces`, the `base` assignee, names that holder, whom the
     caller found dead), a session that already holds another task In Progress, a frozen task, a task outside Ready,
-    Needs attention and In Progress (Review too for a `rebind`), and a session its harness cannot confirm live. A dispatch the event log did not append is a
+    Needs attention and In Progress (Review too for a `rebind`), a Ready task with open dependencies, which the task
+    actor moves to Waiting, and a session its harness cannot confirm live. A dispatch the event log did not append is a
     502, never a 202.
     """
     if dispatch is None:
@@ -221,6 +229,9 @@ def dispatch_task(
         *([roles.meant(REVIEW)] if rebind else []),
     ):
         raise NotDispatchable(task=task, state=task_row["state"]).refused()
+    if task_row["state"] == roles.meant(READY) and (unfinished := open_dependencies(feed, task_row)):
+        returns_to = roles.meant(WAITING)
+        raise StartBlocked(task=task, state=task_row["state"], open=unfinished, returns_to=returns_to).refused()
     if holder and holder != replaces and not holds(holder, session, feed.continuation(task)):
         raise AlreadyHeld(task=task, holder=holder).refused()
     if refused := holding_refusal(feed, task, session):
@@ -249,12 +260,9 @@ def _start_refusal(feed: BoardFeed, task: str, task_row: dict[str, Any], live: L
     if task_row["state"] not in (feed.roles.meant(READY), feed.roles.meant(WAITING)):
         return None
     waiting = task_row["state"] == feed.roles.meant(WAITING)
-    dependencies = task_row.get("dependencies", ())
-    finished = set(feed.finished(dependencies))
-    open_dependencies = [dependency for dependency in dependencies if dependency not in finished]
-    if open_dependencies:
+    if unfinished := open_dependencies(feed, task_row):
         returns_to = None if waiting else feed.roles.meant(WAITING)
-        return StartBlocked(task=task, state=task_row["state"], open=open_dependencies, returns_to=returns_to).refused()
+        return StartBlocked(task=task, state=task_row["state"], open=unfinished, returns_to=returns_to).refused()
     waits = start_criteria.subjects(task_row.get("start_criteria") or []) if waiting else ()
     if not waits:
         return None

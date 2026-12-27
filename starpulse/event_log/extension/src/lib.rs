@@ -23,11 +23,12 @@ fn parsed<'a, T: Deserialize<'a>>(text: &'a str) -> PyResult<T> {
     serde_json::from_str(text).map_err(|error| PyValueError::new_err(error.to_string()))
 }
 
-/// A machine the caller draws: `target(state, event)`, `sourced` and its `(state, machine)` `links`.
+/// A machine the caller draws: `target(state, event)`, `sourced`, its `(state, machine)` `links` and `finals` states.
 struct Table {
     machine: Py<PyAny>,
     sourced: bool,
     links: Vec<(String, String)>,
+    finals: Vec<String>,
 }
 
 impl Table {
@@ -35,6 +36,7 @@ impl Table {
         Ok(Self {
             sourced: machine.getattr("sourced")?.extract()?,
             links: machine.getattr("links")?.extract()?,
+            finals: machine.getattr("finals")?.extract()?,
             machine: machine.clone().unbind(),
         })
     }
@@ -57,6 +59,10 @@ impl Drawn for Table {
             .iter()
             .map(|(state, machine)| (state.as_str(), machine.as_str()))
             .collect()
+    }
+
+    fn terminal(&self, state: &str) -> bool {
+        self.finals.iter().any(|held| held == state)
     }
 }
 

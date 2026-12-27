@@ -353,7 +353,8 @@ def _set_checklist(task: str, frontmatter: dict, body: str, field: str, value: A
     held = _proved(frontmatter, _items(pattern, body))
     known = {item["n"] for item in held}
     if unknown := [item["n"] for item in value if "n" in item and item["n"] not in known]:
-        raise ValueError(f"{task} has no {heading} item #{unknown[0]}")
+        numbers = ", ".join(str(item["n"]) for item in held) or "none"
+        raise ValueError(f"{task} has no {heading} item #{unknown[0]}: it has {numbers}")
     following = max((item["n"] for item in value if "n" in item), default=0)
     listed = []
     for item in proven(held, value) if field == "acceptanceCriteria" else value:

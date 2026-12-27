@@ -74,6 +74,7 @@ class _Drawn:
         self._machine = machine
         self.sourced = bool(machine.get("source"))
         self.links = [(link["state"], link["machine"]) for link in machine.get("submachines", ())]
+        self.finals = [state["id"] for state in machine.get("states", ()) if state.get("final")]
 
     @cached_property
     def _table(self) -> Table:

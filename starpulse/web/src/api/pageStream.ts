@@ -395,15 +395,14 @@ function rephase(held: Held) {
     const working = card.state === held.roles.working,
       row = working ? rowOf(inner.name, id) : undefined,
       since = row?.active ?? 0;
+    // the phase machine's row names the phase, unless it finished with the task before this stay
+    const final = inner.states.find((s) => s.id === row?.state)?.final,
+      stands = row && !(final && since < (card.entered ?? 0)) ? row.state : null;
     const linked = links.flatMap((link) => {
-      const at = working && rowOf(link.machine, id);
+      const at = working && (!stands || link.state === stands) && rowOf(link.machine, id);
       return at ? [{ link, at, active: at.active ?? 0 }] : [];
     });
-    const here = linked.filter(({ link }) => link.state === row?.state),
-      newest = (here.length ? here : linked).sort((a, b) => b.active - a.active)[0];
-    // the phase machine's row is the position: once it moved on in this stay, past every linked machine, they say nothing
-    const movedOn = !here.length && since >= (card.entered ?? 0) && since > (newest?.active ?? 0),
-      found = movedOn ? undefined : newest;
+    const found = linked.sort((a, b) => b.active - a.active)[0];
     const phase = found?.link.state ?? row?.state ?? null,
       own = row?.state === phase ? since : 0,
       phaseActive = phase ? Math.max(found?.active ?? 0, own) : null,

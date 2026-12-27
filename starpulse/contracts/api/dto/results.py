@@ -58,9 +58,14 @@ class FreezeRequested(_Api):
 
 
 class Created(_Api):
-    """A create's answer: the new `task`, with what the create asked for beside it that could not be done."""
+    """A create's answer: the new `task`, where it goes when it was filed Ready on unfinished work, and what the create
+    asked for beside it that could not be done."""
 
     task: str
+    lane: str | None = Field(
+        None, description="The lane the task actor moves a task filed Ready on unfinished work to."
+    )
+    waitsOn: list[str] | None = Field(None, description="The unfinished dependencies it waits on there.")
     unblocked: dict[str, str] | None = Field(
         None, description="Each task `blocks` named that was not made to wait, and why."
     )

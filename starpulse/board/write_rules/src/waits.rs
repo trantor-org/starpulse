@@ -69,7 +69,8 @@ fn open_criterion(db: &Connection, need: &str) -> rusqlite::Result<Option<Value>
         .then(|| number.parse::<i64>().ok())
         .flatten()
         .filter(|numbered| *numbered > 0);
-    let checked: Option<bool> = match (numbered, board::found(db, name)?) {
+    let id = board::found(db, name)?;
+    let checked: Option<bool> = match (numbered, &id) {
         (Some(numbered), Some(id)) => db
             .query_row(
                 "SELECT checked FROM task_criteria WHERE task_id = ?1 AND kind = 'ac' AND n = ?2",
@@ -79,14 +80,23 @@ fn open_criterion(db: &Connection, need: &str) -> rusqlite::Result<Option<Value>
             .optional()?,
         _ => None,
     };
-    let code = match checked {
-        None => "no_criterion",
-        Some(true) => "criterion_checked",
-        Some(false) => return Ok(None),
-    };
-    Ok(Some(
-        json!({ "refused": code, "task": name, "number": number }),
-    ))
+    Ok(match checked {
+        None => Some(json!({
+            "refused": "no_criterion", "task": name, "number": number,
+            "numbers": criterion_numbers(db, id.as_deref())?,
+        })),
+        Some(true) => {
+            Some(json!({ "refused": "criterion_checked", "task": name, "number": number }))
+        }
+        Some(false) => None,
+    })
+}
+
+/// The numbers of the task's Acceptance Criteria, in order.
+fn criterion_numbers(db: &Connection, id: Option<&str>) -> rusqlite::Result<Vec<i64>> {
+    db.prepare("SELECT n FROM task_criteria WHERE task_id = ?1 AND kind = 'ac' ORDER BY n")?
+        .query_map(params![id], |row| row.get(0))?
+        .collect()
 }
 
 /// `value` as one subject token.

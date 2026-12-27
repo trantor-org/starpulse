@@ -178,7 +178,7 @@ def _open_criterion(feed: BoardFeed, need: str) -> None:
     criteria = (feed.task(name, lean=True) or {}).get("criteria", [])
     ticks = {criterion["n"]: criterion["checked"] for criterion in criteria}
     if not (number.isascii() and number.isdigit() and int(number) in ticks):
-        raise NoCriterion(task=name, number=number).refused()
+        raise NoCriterion(task=name, number=number, numbers=sorted(ticks)).refused()
     if ticks[int(number)]:
         raise CriterionChecked(task=name, number=number).refused()
 
@@ -256,8 +256,10 @@ def _refused_ask(ask: OperatorAsk, current: dict[str, Any]) -> None:
     if (broken := ask_refusal(ask, {"title": current.get("title")})) is not None:
         field, message = broken
         raise InvalidAsk(field=f"operator.{field}", message=message).refused()
-    if "signOff" in ask and not open_sign_off(current.get("acceptanceCriteria") or [], ask["signOff"]):
-        message = f"criterion {ask['signOff']} is no open sign-off criterion of the task"
+    criteria = current.get("acceptanceCriteria") or []
+    if "signOff" in ask and not open_sign_off(criteria, ask["signOff"]):
+        numbers = ", ".join(str(item["n"]) for item in criteria if open_sign_off(criteria, item["n"])) or "none"
+        message = f"criterion {ask['signOff']} is no open sign-off criterion of the task: its open ones are {numbers}"
         raise InvalidAsk(field="operator.signOff", message=message).refused()
     stored = current.get("ask")
     if not stored or _ask_key(stored) != _ask_key(ask):

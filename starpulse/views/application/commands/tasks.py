@@ -107,6 +107,7 @@ from starpulse.views.application.commands.moves import (
     done_hint,
     is_remote_control,
     move_refusal,
+    open_dependencies,
     started_refusal,
 )
 from starpulse.views.application.commands.replays import Replays, again_since
@@ -790,8 +791,23 @@ def _on_board(
             continue
         earlier = None if one.repeats is None else answers[one.repeats]
         replayed = one.filed is not None or (not isinstance(earlier, Refusal | None) and earlier.task == answer.task)
-        made.append(Created(task=answer.task) if replayed else _settled(one.spec, answer.task, into, answer.unblocked))
+        answered = Created(task=answer.task) if replayed else _settled(one.spec, answer.task, into, answer.unblocked)
+        made.append(answered.model_copy(update=_waits(one.spec, answer.task, feed)))
     return made
+
+
+def _waits(spec: CreateRequest, task: str, feed: BoardFeed) -> dict[str, Any]:
+    """The reply fields of `task`, filed for `spec`, that say the task actor moves it to Waiting and on what; none when
+    it was not filed Ready or nothing it depends on is open."""
+    roles = feed.roles
+    ready, waiting = roles.meant(READY), roles.meant(WAITING)
+    if waiting is None or (spec.status and roles.key_of(spec.status) != ready):
+        return {}
+    task_row = held_task(feed, task, lean=True)
+    if task_row is None or task_row["state"] not in (ready, waiting):
+        return {}
+    unfinished = open_dependencies(feed, task_row)
+    return {"lane": waiting, "waitsOn": unfinished} if unfinished else {}
 
 
 def _creates(

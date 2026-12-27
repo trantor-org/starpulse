@@ -1303,9 +1303,11 @@ class NoCriterion(Conflict):
     code: Literal["no_criterion"] = "no_criterion"
     task: str
     number: str
+    numbers: list[int]
 
     def _message(self) -> str:
-        return f"{self.task} has no criterion #{self.number} to wait for"
+        has = ", ".join(map(str, self.numbers)) or "none"
+        return f"{self.task} has no criterion #{self.number} to wait for: it has {has}"
 
 
 class CriterionChecked(Conflict):
