@@ -1,8 +1,10 @@
 """Machine rows as list resources: `GET /api/v1/tasks/{id}/rows` (every row of one task, the Board's lanes first, each with
 its whole trail) and `GET /api/v1/machines/{name}/rows` (the rows one machine, or with `-` every one but the Board's, holds, none with a trail)."""
 
+from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
+from functools import cache
 from operator import itemgetter
 from typing import Any
 
@@ -121,20 +123,21 @@ def _steps(
     """The steps `events` took on `machine` and those `stored` that the log lacks, oldest first. An event is a step when it
     changed the state, whatever the definition declares today, or the definition declares it from there; only a third
     party's step names its subject."""
-    table = Table(machine)
-    before, logged = table.initial, []
+    table, named = Table(machine), bool(machine.get("source"))
+    target_of = cache(table.target)  # a long trail repeats its moves: each (state, event) is placed once
+    before, logged, times = table.initial, [], defaultdict[str, list[float]](list)
     for event, state, at, event_id, actor in events:
-        target = table.target(before, event)
+        target = target_of(before, event)
         after = state or target or before
         if target is not None or after != before:
-            named = event_id if machine.get("source") else None
-            step = {"state": after, "event": event, "at": iso(at), "id": named, "by": actor}
+            step = {"state": after, "event": event, "at": iso(at), "id": event_id if named else None, "by": actor}
             logged.append((at.timestamp(), step))
+            times[event].append(at.timestamp())
         before = after
     unlogged = [
         (at, step)
         for step, at in ((step, epoch_of(str(step["at"]))) for step in stored)
-        if not any(step["event"] == other["event"] and abs(at - when) < 0.001 for when, other in logged)
+        if not any(abs(at - when) < 0.001 for when in times.get(str(step["event"]), ()))
     ]
     return [step for _, step in sorted(logged + unlogged, key=itemgetter(0))]
 

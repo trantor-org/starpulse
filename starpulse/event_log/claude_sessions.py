@@ -385,7 +385,8 @@ def _running(record: dict[str, Any]) -> bool:
 
 
 _PARSED: dict[Path, tuple[tuple[int, int], Any]] = {}
-_SNAPSHOTS: dict[Path, tuple[float, list[dict[str, Any]]]] = {}
+_SNAPSHOTS: dict[Path, tuple[float, list[dict[str, Any]], dict[str, list[int]]]] = {}
+"""Each directory's last read of its records: when, the records, and where among them each id they hold stands."""
 
 
 def _parsed(entry: Path) -> Any:
@@ -409,18 +410,35 @@ def _parsed(entry: Path) -> Any:
     return data
 
 
-def _records(sessions: Path) -> list[dict[str, Any]]:
-    """The parsed records of `sessions`, listed and stat-ed once per `SNAPSHOT_TTL_S`: one wake's holder lookups share a read."""
+def _indexed(records: list[dict[str, Any]]) -> dict[str, list[int]]:
+    """Where each id `record_of` may match stands among `records`."""
+    named: dict[str, list[int]] = {}
+    for at, record in enumerate(records):
+        bridge = record.get("bridgeSessionId")
+        for name in (record.get("sessionId"), bridge, bridge and _bridge_key(bridge)):
+            if name:
+                named.setdefault(str(name), []).append(at)
+    return named
+
+
+def _snapshot(sessions: Path) -> tuple[list[dict[str, Any]], dict[str, list[int]]]:
+    """The parsed records of `sessions` and their ids, listed and stat-ed once per `SNAPSHOT_TTL_S`: one wake's holder
+    lookups share a read."""
     taken = _SNAPSHOTS.get(sessions)
     if taken is not None and _clock() - taken[0] < SNAPSHOT_TTL_S:
-        return taken[1]
+        return taken[1], taken[2]
     entries = sorted(sessions.glob("*.json"))
     present = set(entries)
     for gone in [path for path in list(_PARSED) if path.parent == sessions and path not in present]:
         _PARSED.pop(gone, None)
     records = [data for data in map(_parsed, entries) if isinstance(data, dict)]
-    _SNAPSHOTS[sessions] = (_clock(), records)
-    return records
+    named = _indexed(records)
+    _SNAPSHOTS[sessions] = (_clock(), records, named)
+    return records, named
+
+
+def _records(sessions: Path) -> list[dict[str, Any]]:
+    return _snapshot(sessions)[0]
 
 
 def _running_records(sessions: Path, match: Callable[[dict[str, Any]], bool]) -> Iterator[dict[str, Any]]:
@@ -429,13 +447,21 @@ def _running_records(sessions: Path, match: Callable[[dict[str, Any]], bool]) ->
 
 
 def record_of(sessions: Path, session: str) -> dict[str, Any] | None:
-    def names(record: dict[str, Any]) -> bool:
+    """The record of the running process that `session` names: a session id, a bridge id or a Remote Control URL."""
+    if not session:
+        return None
+    records, named = _snapshot(sessions)
+    last = session.rstrip("/").rpartition("/")[2]
+    wanted = _bridge_key(session)
+    for at in sorted({at for name in (session, last, wanted) for at in named.get(name, ())}):
+        record = records[at]
         bridge = record.get("bridgeSessionId")
-        return session in (record.get("sessionId"), bridge) or bool(
-            bridge and (session.rstrip("/").endswith(f"/{bridge}") or _bridge_key(session) == _bridge_key(bridge))
+        names = session in (record.get("sessionId"), bridge) or bool(
+            bridge and (session.rstrip("/").endswith(f"/{bridge}") or wanted == _bridge_key(bridge))
         )
-
-    return next(_running_records(sessions, names), None) if session else None
+        if names and _running(record):
+            return record
+    return None
 
 
 def live_session(sessions: Path, session: str) -> bool:

@@ -803,14 +803,12 @@ export async function fetchRows(
   return read?.rows ? machinesOf(read.rows.filter((r) => r.steps)) : null;
 }
 
-/** Everything one open of a task draws, over `GET /api/v1/tasks/{id}/record`. */
+/** What one open of a task draws over `GET /api/v1/tasks/{id}/record`: everything but its spend, read beside it. */
 export interface TaskWhole {
   task: TaskDetail;
   rows: KanbanTask["machines"];
   /** The verdict on each column the task may move to. */
   moves: Judged[];
-  /** The task's spend by phase; null when the server cannot report it. */
-  spend: SpendPhase[] | null;
   milestone: MilestoneDoc | null;
   /** The docs the milestone's specs and the task's documentation name. */
   docs: DocSummary[];
@@ -819,11 +817,13 @@ export interface TaskWhole {
 }
 
 /** `TaskWhole` as the server answers it. */
-type WholeV1 = Omit<TaskWhole, "task" | "rows" | "spend"> & {
-  task: TaskDetailV1;
-  rows: RowV1[];
-  spend: SpendPhaseV1[] | null;
-};
+type WholeV1 = Omit<TaskWhole, "task" | "rows"> & { task: TaskDetailV1; rows: RowV1[] };
+
+/** The task's spend by phase, or null when the server cannot report it or as `fetchDetail` is. */
+export async function fetchSpend(id: string, fetcher: typeof apiFetch = apiFetch): Promise<SpendPhase[] | null> {
+  const read = await readTask<{ items?: SpendPhaseV1[] }>(KANBAN_READS.taskSpend, id, fetcher);
+  return read?.items ? spendOfV1(read.items) : null;
+}
 
 /** The task's whole record in one read, null as `fetchDetail` is, or undefined when the record request got no answer. index.html's early read asks the same. */
 export async function fetchWhole(
@@ -839,7 +839,6 @@ export async function fetchWhole(
     ...read,
     task: detailOfV1(read.task),
     rows: machinesOf(read.rows),
-    spend: read.spend && spendOfV1(read.spend),
   };
 }
 
@@ -942,6 +941,8 @@ export interface HeldDetail {
   lane?: string;
   read: Promise<TaskWhole | null | undefined>;
   got?: TaskWhole | null;
+  /** The task's spend read, sent beside `read`. */
+  spend: Promise<SpendPhase[] | null>;
   clicked?: boolean;
 }
 
@@ -956,10 +957,14 @@ export class DetailCache {
     private clock: () => number = Date.now,
   ) {}
 
-  /** Read `id`'s record ahead with `fetcher` in `lane`, unless a fresh read of it is already held for that lane. */
+  /**
+   * Read `id`'s record ahead with `fetcher` and its spend beside it, in `lane`, unless a fresh read of it is already held
+   * for that lane. `fetcher` answers the record only: the boot's is the answer index.html's head already holds.
+   */
   readAhead(id: string, fetcher: typeof apiFetch = this.fetcher, lane?: string): void {
     if (this.fresh(id, lane)) return;
-    const held: HeldDetail = { at: this.clock(), lane, read: fetchWhole(id, fetcher) };
+    const read = fetchWhole(id, fetcher);
+    const held: HeldDetail = { at: this.clock(), lane, read, spend: fetchSpend(id, this.fetcher) };
     void held.read.then((record) => {
       held.got = record;
     });

@@ -130,7 +130,7 @@ describe("the page's boot", () => {
     const held = boot(vi.fn());
 
     expect(feeds.calls).toHaveLength(1);
-    expect(asked).toEqual(["/api/v1/admin", "/api/v1/tasks/TASK-9/record"]);
+    expect(asked).toEqual(["/api/v1/admin", "/api/v1/tasks/TASK-9/record", "/api/v1/tasks/TASK-9/spend"]);
     expect(held.records.fresh("TASK-9")).toBeDefined();
   });
 
@@ -152,7 +152,7 @@ describe("the page's boot", () => {
     expect(await held.records.fresh("TASK-9")!.read).toMatchObject({ task: { title: "early" }, rows: [] });
     const { openComments } = await import("./features/kanban/taskViewModel");
     expect(await openComments("TASK-9")).toEqual([{ created: "2026-10-26T10:00:00.000Z", author: "Adin", text: "hi" }]);
-    expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/v1/admin"]);
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/v1/admin", "/api/v1/tasks/TASK-9/spend"]);
   });
 
   it("reads the settings every device shares once, and no record when the address names no task", async () => {

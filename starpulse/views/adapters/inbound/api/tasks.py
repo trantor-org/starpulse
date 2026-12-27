@@ -25,7 +25,7 @@ from starpulse.views.application.commands.machines import known_machines
 from starpulse.views.application.commands.policies import accepted_machines
 from starpulse.views.application.commands.tasks import Onto, task_record
 from starpulse.views.application.queries.machine_rows import trail_rows
-from starpulse.views.application.queries.responses import cited_pulls, spend_response, task_spend_body
+from starpulse.views.application.queries.responses import cited_pulls, task_spend_body
 from starpulse.views.application.queries.task_detail import move_rows
 from starpulse.views.model.machine_shape import Documents
 
@@ -110,11 +110,9 @@ def beside_task(api: Api, key: str, milestone: Mapping[str, Any] | None, documen
     """What a task's record holds beside the task keyed `key`, whose `milestone` record and `documentation` are these;
     a member its own read would refuse is empty."""
     held = TaskRecordMilestone(**milestone) if milestone else None
-    body, status = spend_response(api.services.telemetry, key, api.clock(), {key: api.feed.cell_fields(key)})
     return {
         "rows": trail_rows(key, api.feed),
         "moves": move_rows(api.feed.moves_of(key)),
-        "spend": from_json(body)["spend"] if status == 200 else None,
         "milestone": held,
         "docs": _docs(api, [*(held.specs if held else []), *documentation]),
         "faults": ActionRuns(api.history.engine).actor_faults(key),

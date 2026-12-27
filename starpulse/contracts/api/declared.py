@@ -26,7 +26,6 @@ from starpulse.contracts.api.dto.task_graph import (
     SchedulerChange,
 )
 from starpulse.contracts.api.dto.task_record import TaskRecordV1
-from starpulse.contracts.api.dto.transitions import Spend
 from starpulse.contracts.api.dto.v1 import (
     AdapterConfigsV1,
     AdapterConfigV1,
@@ -85,7 +84,6 @@ REF = "#/components/schemas/{model}"
 BODIES: dict[str, Any] = {
     "error": ApiError,
     "machine": MachineRecord | ApiError,
-    "spend": Spend | ApiError,
     "doctor": ContractReport,
     "ready": ReadyReport,
     "v1_board": BoardReadV1,
