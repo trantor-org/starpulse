@@ -1,5 +1,5 @@
 """Gzip for what the server writes to a page that accepts it: a body over `MIN_BYTES` and every stream event, by
-Starlette's `GZipMiddleware`, and the snapshot bodies and Task pages a read gzips itself (`Encoded`)."""
+Starlette's `GZipMiddleware`, and the snapshot bodies and list pages a read gzips itself (`Encoded`)."""
 
 import gzip
 from typing import NamedTuple
@@ -36,6 +36,11 @@ class Encoded(NamedTuple):
     @classmethod
     def of(cls, body: bytes) -> Encoded:
         return cls(body, gzip.compress(body, compresslevel=HELD_LEVEL, mtime=0) if len(body) > MIN_BYTES else None)
+
+    @classmethod
+    def if_accepted(cls, body: bytes, accept_encoding: str | None) -> Encoded:
+        """`body`, gzipped as `of` does only for a reader whose `Accept-Encoding` takes it."""
+        return cls.of(body) if accepts_gzip(accept_encoding) else cls(body, None)
 
 
 class Gzip(GZipMiddleware):

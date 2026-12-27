@@ -26,6 +26,8 @@ def doc_id(entry: str) -> str:
     """The id of the board doc `entry` names, empty for any other link: a bare id, a `doc-N — path` bullet, or a path
     to the doc's file in the board's `docs` or `archive/docs` folder, whose name opens with its id."""
     link = entry.strip()
+    if "doc-" not in link:  # neither pattern can match, and building the path cost a third of a milestone list's CPU
+        return ""
     found = _DOC_ID.match(link) or _BOARD_DOC.search(str(PurePosixPath(link)))
     return found.group(1) if found else ""
 

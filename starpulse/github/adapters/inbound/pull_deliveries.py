@@ -113,6 +113,11 @@ def head_moved(record: Record, pull: Mapping[str, Any], at: float) -> Record:
     return new_head(record, sha, at)
 
 
+def _merger(pull: Mapping[str, Any]) -> Record:
+    # a push or a listing names no merger: the one a delivery named stands
+    return {"mergedByBot": pull["merged_by"]["type"] == "Bot"} if pull.get("merged") and pull.get("merged_by") else {}
+
+
 def _merge(record: Record, pull: Mapping[str, Any], at: float) -> Record:
     merged = bool(pull.get("merged"))
     # A reduced reconcile body may name no merge time: the stored one stands.
@@ -125,10 +130,8 @@ def _merge(record: Record, pull: Mapping[str, Any], at: float) -> Record:
     shut = record["state"] == "CLOSED"  # `_state` ran first; an open pull request is not closed
     closed = {"closed": shut, "closedAt": pull["closed_at"] if shut else None}
     ci = detail["ci"] | {"merged": merged, "mergedAt": stamp} | closed
-    # a push or a listing names no merger: the one a delivery named stands
-    merger = {"mergedByBot": pull["merged_by"]["type"] == "Bot"} if merged and pull.get("merged_by") else {}
     delta = {"mergedAt": stamp, "mergeSha": sha, "detail": detail | {"mergedAt": stamp, "mergeSha": sha, "ci": ci}}
-    return delta | merger
+    return delta | _merger(pull)
 
 
 def apply_merge(
@@ -313,10 +316,10 @@ def apply(
         seen = (
             _detail(found, now).get("deliveredAt") if found else None
         )  # GitHub's clock only: `updatedAt` also takes machine events' own
-        if stamp and seen and epoch(stamp) < epoch(seen):
-            return (
-                None  # a delivery older than the last one applied, arriving late: it must not roll a newer field back
-            )
+        if found and stamp and seen and epoch(stamp) < epoch(seen):
+            # arriving late, it must not roll a newer field back; who merged never changes, so it is still recorded
+            merger = _merger(pull)
+            return found | merger if merger and found["state"] == "MERGED" else None
         record = found or opened(delivery.repository, pull["number"], pull["body"] or "", now)
         for delta in deltas if found else (*_OPENED, *deltas):
             record = record | delta(record, pull, now)

@@ -145,7 +145,7 @@ from starpulse.views.adapters.inbound.api.writing import (
     returned_then,
     whole,
 )
-from starpulse.views.adapters.inbound.compression import Encoded, accepts_gzip
+from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.judging import judge_write
 from starpulse.views.application.commands.links import ask_link_v1
@@ -224,8 +224,7 @@ def task_page(request: Request) -> Encoded:
     )
     # gzipped here at the fast level, not by the middleware at 6: a 250-Task page took 18 ms of CPU at 6 and 7 ms at 1,
     # for a body a fifth larger
-    accepted = accepts_gzip(request.headers.get("accept-encoding"))
-    return Encoded.of(page) if accepted else Encoded(page, None)
+    return Encoded.if_accepted(page, request.headers.get("accept-encoding"))
 
 
 def task_changes(request: Request) -> Response:

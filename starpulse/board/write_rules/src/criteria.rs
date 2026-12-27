@@ -8,6 +8,7 @@ use crate::refusal::{quoted, truthy};
 const EVENT: &str = "event";
 const PUSHBACK: &str = "pushback";
 const OPERATOR_ANSWER: &str = "operator_answer";
+const PAST_ANSWER: &str = "past_answer";
 
 fn text<'a>(entry: &'a Value, key: &str) -> &'a str {
     entry[key].as_str().unwrap_or_default()
@@ -22,12 +23,23 @@ fn unmet_answer(entry: &Value) -> bool {
     entry["kind"] == OPERATOR_ANSWER && !truthy(&entry["met"])
 }
 
+/// Whether the entry records an operator's answer, to the current ask or an earlier one.
 fn answered(entry: &Value) -> bool {
-    entry["kind"] == OPERATOR_ANSWER && truthy(&entry["met"])
+    entry["kind"] == PAST_ANSWER || (entry["kind"] == OPERATOR_ANSWER && truthy(&entry["met"]))
+}
+
+/// The answered criterion a new ask replaces, as the `past_answer` record kept after it: a kind of its own, so no
+/// reader of the current ask's answer meets an earlier one.
+fn past(entry: &Value, number: usize) -> Value {
+    let mut kept = entry.clone();
+    kept["id"] = json!(format!("past-answer-{number}"));
+    kept["kind"] = json!(PAST_ANSWER);
+    kept
 }
 
 /// What a write stores over `held`. `entries` replace the held ones of their own kind and gate, `[]` the event waits;
-/// an `ask` not already held unmet adds the unmet `operator_answer` criterion that replaces the earlier one.
+/// an `ask` not already held unmet adds the unmet `operator_answer` criterion that replaces the earlier one, an answered
+/// one being kept as a `past_answer`.
 pub fn written(
     held: &[Value],
     entries: Option<&[Value]>,
@@ -41,7 +53,7 @@ pub fn written(
     };
     replaced.retain(|(kind, _)| *kind != PUSHBACK);
     let entries = entries.unwrap_or_default();
-    // only `meet_answer` meets a question: a write carries an answered entry exactly as held
+    // only `meet_answer` records an answer: a write carries an answered entry exactly as held
     if entries
         .iter()
         .any(|each| answered(each) && !held.contains(each))
@@ -50,7 +62,7 @@ pub fn written(
             .any(|was| answered(was) && replaced.contains(&scope(was)) && !entries.contains(was))
     {
         return Err(
-            "only a recorded operator answer meets or changes an operator_answer criterion"
+            "only a recorded operator answer meets or changes an operator_answer criterion; send it and each past_answer as read"
                 .to_owned(),
         );
     }
@@ -66,6 +78,18 @@ pub fn written(
             .any(|each| unmet_answer(each) && &each["ask"] == ask)
     {
         added.retain(|each| each["kind"] != OPERATOR_ANSWER);
+        let earlier = held
+            .iter()
+            .filter(|each| each["kind"] == PAST_ANSWER)
+            .count();
+        let replacing = held
+            .iter()
+            .filter(|each| each["kind"] == OPERATOR_ANSWER && truthy(&each["met"]));
+        added.extend(
+            replacing
+                .zip(earlier + 1..)
+                .map(|(each, number)| past(each, number)),
+        );
         added.push(json!({
             "id": "operator-answer",
             "kind": OPERATOR_ANSWER,

@@ -1,6 +1,7 @@
 """A task's Start Criteria: the stored field naming the event subjects a Waiting task waits on, or an operator's answer.
 
-Each entry is `{id, kind, subject}`, `kind` the condition type (`event`, `operator_answer`, `check`, `pushback` or `milestone`), with an
+Each entry is `{id, kind, subject}`, `kind` the condition type (`event`, `operator_answer`, `check`, `pushback` or `milestone`,
+or `past_answer`, the record of an earlier ask's answer), with an
 optional `gate` (`start`, the default, or `stop`), `met`, `evidence`, `ask`, `commit`, `acceptMet` and `expectBy`. An `event` entry's `subject` is the event (`starpulse.<board>.<entity>.<id>.<event>`) the
 task actor waits on, and the first event of any of them clears the one wait they make; no command evaluates them. A `milestone`
 entry's `subject` is a milestone key: the task actor waits on it as `milestone:<key>`, met once the milestone holds
@@ -62,18 +63,19 @@ def expect_dates(entries: _Entries) -> list[str]:
 
 def authored(entries: _Entries) -> list[dict[str, Any]]:
     """The start-gate Start Criteria as the record serves them, `{id, kind, expr}`, `expr` the subject waited on, with the
-    `status` of one that holds a `met` state."""
+    `status` of one that holds a `met` state. A `past_answer` is history, not a criterion, so none is among them."""
     return [
         {"id": each["id"], "kind": each["kind"], "expr": each["subject"]}
         | ({"status": "met" if each["met"] else "unmet"} if "met" in each else {})
         for each in entries
-        if each.get("gate", "start") == "start"
+        if each.get("gate", "start") == "start" and each["kind"] != "past_answer"
     ]
 
 
 def written(held: _Entries, entries: _Entries | None, ask: OperatorAsk | None) -> list[dict[str, Any]]:
     """What a write stores over `held`. `entries` replace the held ones of their own kind and gate, `[]` the event
-    waits; an `ask` not already held unmet adds the unmet `operator_answer` criterion that replaces the earlier one."""
+    waits; an `ask` not already held unmet adds the unmet `operator_answer` criterion that replaces the earlier one,
+    an answered one being kept as a `past_answer`."""
     return json.loads(
         _starpulse_board.written(
             _sent(held), None if entries is None else _sent(entries), _sent(ask) if ask else None, time.time()

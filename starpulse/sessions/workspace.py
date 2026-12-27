@@ -15,8 +15,10 @@ if TYPE_CHECKING:  # a config load reads the settings alone, so it loads no stor
 
 __all__ = ["NO_WORKSPACE", "REASON_CAP", "Run", "WorkspaceKind", "WorkspaceSettings", "Workspaces", "command_run"]
 
-#: How long a command run for a policy or a workspace may take.
+#: How long a command run for a policy may take.
 _COMMAND_S = 60.0
+#: How long a `[workspace]` command may take: a new checkout's setup can compile for minutes.
+_WORKSPACE_COMMAND_S = 600.0
 #: How much of a failed command's output a logged reason keeps.
 REASON_CAP = 2000
 
@@ -38,13 +40,13 @@ class WorkspaceSettings(NamedTuple):
 NO_WORKSPACE = WorkspaceSettings()
 
 
-def command_run(cwd: Path | None) -> Run:
-    """A `Run` in `cwd` with no shell, which gives a command `_COMMAND_S` seconds."""
+def command_run(cwd: Path | None, limit: float = _COMMAND_S) -> Run:
+    """A `Run` in `cwd` with no shell, which gives a command `limit` seconds."""
 
     def ran(argv: Sequence[str]) -> tuple[str | None, str]:
         try:
             done = subprocess.run(
-                argv, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=_COMMAND_S, check=False
+                argv, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=limit, check=False
             )
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:  # ValueError: a NUL in an argument
             return str(exc)[:REASON_CAP], ""
@@ -62,13 +64,14 @@ def _filled(argv: Sequence[str], **values: str) -> list[str]:
 
 
 class Workspaces:
-    """Makes and removes the workspaces `records` keeps, as `settings` says, running the owner's commands with `run`."""
+    """Makes and removes the workspaces `records` keeps, as `settings` says, running the owner's commands in
+    `project`."""
 
-    def __init__(self, records: WorkspaceRecords, settings: WorkspaceSettings, project: Path, run: Run) -> None:
+    def __init__(self, records: WorkspaceRecords, settings: WorkspaceSettings, project: Path) -> None:
         self._records = records
         self._settings = settings
         self._project = project
-        self._run = run
+        self._run = command_run(project, _WORKSPACE_COMMAND_S)
 
     def read(self, task_id: str) -> dict[str, Any] | None:
         """The record of the task with UUID `task_id`, removed or not."""
