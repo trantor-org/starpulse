@@ -48,6 +48,8 @@ pub trait Drawn {
     fn sourced(&self) -> bool;
     /// Each `(state, machine)` a state of it links to the machine that opens under it.
     fn links(&self) -> Vec<(&str, &str)>;
+    /// Whether `state` is one the machine declares final.
+    fn terminal(&self, state: &str) -> bool;
 }
 
 /// What the caller alone knows of the machines it places on.
@@ -559,28 +561,21 @@ fn phase_of(
             held.push((state, machine, found));
         }
     }
-    // the links of the row's own state first, then all of them; the first of those equally new
-    let here = |state: &str| row.as_ref().is_some_and(|(at, _)| at == state);
-    let linked = held.iter().any(|(state, ..)| here(state));
+    // The phase machine's row names the phase, unless it finished with the task before this stay
+    let stands = row
+        .as_ref()
+        .filter(|(state, at)| !drawn.terminal(state) || at.as_str() >= entered);
     let newest = held
         .into_iter()
-        .filter(|(state, ..)| !linked || here(state))
+        .filter(|(state, ..)| stands.is_none_or(|(at, _)| at == state))
         .reduce(|best, next| if next.2.1 > best.2.1 { next } else { best });
-    // The phase machine's row is the position: once it moved on in this stay, past every step machine, they say nothing
-    let moved_on = !linked
-        && row.as_ref().is_some_and(|(_, at)| {
-            at.as_str() >= entered && newest.as_ref().is_none_or(|held| at > &held.2.1)
-        });
-    Ok(match newest.filter(|_| !moved_on) {
+    Ok(match newest {
         Some((phase, machine, (state, active))) => Some(Card {
             phase: phase.to_owned(),
             substate: Some(state),
             skill: Some(machine.to_owned()),
             // a phase entered again is newer than its step machine's row from the earlier stay
-            active: row
-                .as_ref()
-                .filter(|(at, _)| at == phase)
-                .map_or(active.clone(), |(_, when)| when.clone().max(active)),
+            active: stands.map_or(active.clone(), |(_, when)| when.clone().max(active)),
         }),
         None => row.map(|(state, active)| Card {
             phase: state,

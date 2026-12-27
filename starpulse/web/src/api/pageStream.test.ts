@@ -76,14 +76,17 @@ describe("the phase a working Task is in, from its machine rows", () => {
   });
 
   it.each([
-    ["in this stay", 0, "build"],
-    ["in an earlier one", 20, "deliver"],
-  ])("is the phase machine's own once it moved on past every linked machine %s", (_, entered, phase) => {
+    ["names the phase past a later write of a step machine", false, "build"],
+    ["leaves the step machine to name the phase once it finished before this stay", true, "deliver"],
+  ])("has the phase machine %s", (_, final, phase) => {
     const rows = [
-      { machine: "deliver", task: "T-1", state: "pushed", active: 5 },
       { machine: "in-progress", task: "T-1", state: "build", active: 9 },
+      { machine: "deliver", task: "T-1", state: "pushed", active: 25 },
     ];
-    expect(storedOf(drawn(rows, CASE_MACHINES, entered).cards["T-1"]).phase).toBe(phase);
+    const machines = CASE_MACHINES.map((m) =>
+      m.name === "in-progress" ? { ...m, states: m.states.map((s) => ({ ...s, final })) } : m,
+    );
+    expect(storedOf(drawn(rows, machines, 20).cards["T-1"]).phase).toBe(phase);
   });
 
   it("leaves the machines that hold a step of a phase out of what the page draws, and keeps the lenses' and a third party's", () => {

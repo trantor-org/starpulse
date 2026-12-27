@@ -187,6 +187,16 @@ struct Made {
     moved: Option<(String, String)>,
 }
 
+/// The numbers as a refusal lists them.
+fn number_list(numbers: impl Iterator<Item = i64>) -> String {
+    let numbers: Vec<String> = numbers.map(|n| n.to_string()).collect();
+    if numbers.is_empty() {
+        "none".to_owned()
+    } else {
+        numbers.join(", ")
+    }
+}
+
 fn refused(message: String) -> Stop {
     Invalid::new("edit_refused", message).into()
 }
@@ -730,7 +740,11 @@ impl EditTask {
                 .filter_map(number)
                 .find(|n| !old.iter().any(|held| number(held) == Some(*n)))
             {
-                return Err(format!("{} has no {heading} item #{unknown}", self.task));
+                let numbers = number_list(old.iter().filter_map(number));
+                return Err(format!(
+                    "{} has no {heading} item #{unknown}: it has {numbers}",
+                    self.task
+                ));
             }
             if kind == "dod" && sent.iter().any(|item| !proof_of(item).is_empty()) {
                 return Err("only an Acceptance Criterion names a proof".to_owned());

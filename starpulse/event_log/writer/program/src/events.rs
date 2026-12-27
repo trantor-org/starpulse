@@ -131,6 +131,10 @@ impl Drawn for Table {
             .map(|link| (link.state.as_str(), link.machine.as_str()))
             .collect()
     }
+
+    fn terminal(&self, state: &str) -> bool {
+        self.0.machine.ends(state)
+    }
 }
 
 /// The role key `working` is named by, as `StateRoles.meant`: NULL while no policy that is on names it.

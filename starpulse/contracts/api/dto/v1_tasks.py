@@ -256,6 +256,14 @@ class TaskWrittenV1(TaskSummaryV1):
     beside the task that could not be done."""
 
     warnings: list[str] = Field([], json_schema_extra=_SET)
+    lane: str | None = Field(
+        None,
+        description="The lane the task actor moves a task filed Ready on unfinished work to.",
+        json_schema_extra=_SET,
+    )
+    waitsOn: list[str] | None = Field(
+        None, description="The unfinished dependencies it waits on there.", json_schema_extra=_SET
+    )
     unblocked: dict[str, str] | None = Field(
         None, description="Each task `blocks` named that was not made to wait, and why.", json_schema_extra=_SET
     )
