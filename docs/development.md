@@ -8,6 +8,8 @@ uv run starpulse serve
 ```
 
 `uv run pytest` runs the suite with Python alone: every store a test opens is a SQLite file.
+A whole suite is for a person or the nightly job to run, never an agent: an agent runs only the test files it works on
+(`uv run pytest <test files>`), and the pull request's checks run the affected tests.
 `tests/e2e/` holds the tests that run an operator's entry point end to end;
 `addopts` deselects them, so no default, pull-request or nightly run pays their seconds, and
 `uv run pytest -m e2e` runs them. Each piece such a test composes keeps a fast integration test of its own.
@@ -100,7 +102,7 @@ it only shrinks, a line whose import is gone fails the check, and a new import i
 A file goes where its subject is. A subject's code, scripts, pipelines and host files share one folder. A folder is
 named for its subject or its job. No folder is named `common`, `utils` or `helpers`. A vendor's name is a folder only
 inside a subject, for the code that talks to that vendor.
-The top level holds only the public modules the [Public surface](public-surface.md#public-surface) lists, each a facade over its feature.
+The top level holds the context packages and the command line; no module is public to import ([Public surface](public-surface.md#public-surface)).
 `contracts` has a folder for each thing its shapes describe: `tasks`, `documents`, `pulls`, `policies`, `events`,
 `sessions`, `requests` (what a caller sends and how it is refused) and `values` (the closed sets and base record other
 shapes share), with `api` for the wire bodies and `schemas` for the checked-in JSON Schemas.

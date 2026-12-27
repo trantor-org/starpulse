@@ -107,6 +107,13 @@ whose states are those lanes and whose `writers` reserve a move to an actor, suc
 constructs no scan: each task is its History, the feed reads it from the History store's read model, and its writer
 lands the moves, so a restart has no saved Board or file fingerprints to resume.
 
+## Your own adapter
+
+An adapter of your own is a separate program. It runs as its own process and sends events by command
+(`starpulse event emit`) or by HTTP (an intake route that `GET /api/openapi` describes), and never imports StarPulse or
+its adapter kit ([Connect sources](sources.md#post-machine-events-as-cloudevents)). The rest of this section is about the
+adapters StarPulse ships.
+
 ## Run and workflow events
 
 A runs adapter reports the changes it observes, not whole workflow lists. Its sink (`RunEventsSink`) takes two kinds of event through `emit`, each a `RunEvent` without its `instance`, which the sink adds:
@@ -120,7 +127,7 @@ The systemd, Temporal, GitHub Actions and Woodpecker adapters emit this way. Git
 
 The Temporal adapter diffs each listing against what it last emitted and emits only the runs that changed. A step an active run no longer shows is finished as the run's status once the run is over and as `succeeded` before, since the server does not say how it ended, so a closed run's steps can show more than the whole-list report drew. The completion callback records a run's close under the same instance, workflow and run id, so it is one `runs` row; when the callback and the listing disagree (the callback reports a termination as `failed`, the listing as `aborted`), the one recorded later stands.
 
-`RunEventsAdapterKit` (`starpulse.runtime.adapter_kit`) checks an events adapter: `produce()` returns the events the adapter emitted on a scheduler fixture and `reported()` the whole-list `Dag` records the same fixture shows. The kit folds both to Jobs rows and fails an adapter whose events draw other rows than the report, and one whose scheduler shows a run that no event recorded, naming the run.
+StarPulse's own tests check each in-tree events adapter with `RunEventsAdapterKit`: `produce()` returns the events the adapter emitted on a scheduler fixture and `reported()` the whole-list `Dag` records the same fixture shows. The kit folds both to Jobs rows and fails an adapter whose events draw other rows than the report, and one whose scheduler shows a run that no event recorded, naming the run.
 
 A change the adapter does not observe leaves no event, and the kit cannot see it: a `failure` known only on a later reading, or a run that starts and ends between two readings and is replaced by a later run (the systemd and GitHub Actions adapters read each timer's or workflow's latest run only). Known gaps of the in-tree adapters:
 

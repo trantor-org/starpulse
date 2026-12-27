@@ -3,45 +3,42 @@
 ## Public surface
 
 What a release keeps compatible; a minor `0.y` release may break it, and its notes say so. Everything else in the package is
-internal and can change in any release.
+internal and can change in any release. StarPulse's Python modules are internal: a program reaches StarPulse through
+what this page lists, and imports none of them.
 
-- The `starpulse` command line: its verbs, their JSON output and their exit codes ([each verb](cli.md)).
-- `starpulse import-history`, and the JSON Lines it reads: one `{event_id, task, lane, time}` object per line ([format](cli.md#importing-a-boards-history)).
-- `starpulse migrate --revision --config FILE`, which prints one JSON line, `{store, revision}`, the schema revision the store records (null for a store that is missing or never migrated), reading the store only ([cli](cli.md)).
-- The documented entry point `python -m starpulse`, the `starpulse` command line above.
-- The documented entry point `python -m starpulse.views.adapters.inbound.fastapi_document`, which writes the OpenAPI
-  document of every JSON route, not tracked, to `starpulse/schemas/openapi.json` in a source checkout.
-- The documented entry point `python -m starpulse.event_log.schema_document FILE`, which writes the tables the table
-  models declare to `FILE` as JSON, `{name, columns, fks}` each, with no store open. Which tables exist is internal.
-- The documented entry point `python -m starpulse.runtime.claude_code`, which receives Claude Code's OTLP log
-  exports and hooks.
-- `starpulse reload`, which signals `serve`; the config key `reload_port` and the `claude_code` setting `port` load with a
-  deprecation warning until release 0.7.0.
-- The `spend` field of `GET /api/v1/tasks/{id}/record` (`SpendPhaseV1` in the OpenAPI document): the task's tokens by phase with the
-  weighted total and norm flag (see [Connect sources](sources.md#report-each-tasks-spend-by-phase)).
-- Task search by meaning is not a StarPulse surface: the `board_search` tool reads the task search at `task_search_url`, and is not listed without one. The task list's `completedOn >=` filter keeps the tasks completed at or after an instant; the `doneWithinDays` filter is removed, as are `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`, `criteria` and `sessionActivity` from a listed task, each still on `GET /api/v1/tasks/{id}`.
-- The board machine's `mainLine` and `tiers` in the `Machine` record of the OpenAPI document: `tiers` is a list of
-  tiers, each a list of state ids, that the Star Map draws left to right, one grid cell per tier with a tier's states
-  stacked in its cell. A tier of one state beside another such tier sits high or low by its state id, so the state
-  keeps its side when a neighbouring tier or state is added or removed. A state no tier names is drawn with the tier at
-  the mean of the tiers its transitions join it to, stacked in that tier or in a tier of its own right after it,
-  whichever lets the sun draw larger; one with no transition to a state a tier names takes a tier of its own after the
-  last. An id no state has is ignored, and a machine with no `tiers` (or an empty list) draws the Board's own columns,
-  as before. The Star Map draws one row unless a second row makes the sun more than 5% larger, and keeps each state's
-  footprint the same whatever it holds.
-- The config file's keys, among them
+- **Command line.** The `starpulse` command: its verbs, their JSON output and their exit codes ([each verb](cli.md)).
+  They include `starpulse import-history` and the JSON Lines it reads, one `{event_id, task, lane, time}` object per
+  line ([format](cli.md#importing-a-boards-history)); `starpulse migrate --revision --config FILE`, which prints one JSON
+  line, `{store, revision}`, the schema revision the store records (null for a store that is missing or never migrated),
+  reading the store only; `starpulse openapi`, which prints the HTTP API's description; `starpulse tables`, which prints
+  the tables the store declares as JSON, `{name, columns, fks}` each, with no store open (which tables exist is
+  internal); `starpulse restart-needed OLD NEW`; `starpulse wait-ready`; and `starpulse reload`, which signals `serve`.
+- **HTTP API.** Every operation `GET /api/openapi` describes, as a whole: the `/api/v1` routes and the intake routes
+  ([endpoints](endpoints/)). From version 1.0.0 an operation is removed or renamed only after a release marked it
+  deprecated; before 1.0.0 a minor release may remove one.
+- **Agent tools.** The MCP tools StarPulse serves to the sessions that work a board, their arguments and their answers
+  ([Serving a lane's tools](cli.md#serving-a-lanes-tools-to-the-session-that-holds-it)).
+- **Events.** The events StarPulse publishes and the ones it takes in, with the JSON Schema file of each record
+  ([Build a consumer](consumers.md), [Connect sources](sources.md)).
+- **Machine and policy formats.** The machine YAML with its JSON Schema (`machine.schema.json`, and
+  [its keys](#machine-format)) and the policy document ([Policies endpoints](endpoints/policies.md)).
+- **Configuration file.** The config file's keys, among them
   `start_stored_adapters` (false serves a store without starting its stored adapters or binding their ports, for a copy of
   another server's store), the `[analytics]` table's `roots`, `injected_openings`, `operator_tools`, `claims`,
   `completion_skill`, `completion_call`, `command_runner`, `commands`, `eval_attribute`, `ladder`, `phases`, `default_repo`, the `[analytics.weights]` table, the optional `[analytics.labeller]` table's `url`, `model`, `instructions`,
   `criteria` and `timeout` ([Config file](serving.md#config-file)), `[project]`'s `always_load`, the names of the tools
-  the MCP server marks to load up front ([cli.md](cli.md)),
-  and the machine YAML with its JSON Schema (`machine.schema.json`).
+  the MCP server marks to load up front ([cli.md](cli.md)).
+- **Metrics endpoint.** The series `GET /metrics` serves and their labels ([metrics](#metrics-endpoint)).
+
+The config key `reload_port` and the `claude_code` setting `port` load with a deprecation warning until release 0.7.0.
+
+### Machine format
+
 - A machine state's optional `label` (the name a person reads, the id when absent) and `aliases` (names retired from the state that
   history still holds), which the `machine_lanes` board tool returns.
 - A machine state's optional `role` key: the key of a role on the owner's list ([`/api/v1/roles`](endpoints/machines.md),
   seeded with `ready`, `waiting`, `working`, `review`, `attention` and `done`), which a machine write refuses when the list
-  lacks it. Each is optional and a role no state declares answers none; a state flagged `initial` has that role already, and one flagged `final` has it unless it declares a role. `Compiled.roles` maps every state id to its role (`None` when it declares none) and
-  `role_of(compiled, state)` answers it, raising `KeyError` for a state the machine lacks. StarPulse code reads roles,
+  lacks it. Each is optional and a role no state declares answers none; a state flagged `initial` has that role already, and one flagged `final` has it unless it declares a role. StarPulse code reads roles,
   never a deployment's state names. The snapshot serves it as the `role` of each `Machine.states` entry in
   the OpenAPI document (`null` when none), and the Kanban draws it on each column header. A state the machine's `rests`
   names ends the lifecycle though an event leaves it, so it is served as `final`.
@@ -53,12 +50,23 @@ internal and can change in any release.
   a phase state without one takes the skill of its `submachines` link. The snapshot serves all three keys on the state.
 - A machine state's optional `waits` key: a map from a fact kind (`merged_finished`, `finished`, `pr_closed_unmerged`, `pr_ready`, `sign_off_owed`, `proof_awaited`, `pr_failing`, `pr_draft`, `pr_conflicting`, `deps_done`,
   `deps_done_with_pr`, `deps_done_unasked`, `deps_unresolved`, `answer_recorded`, `owner_stale`, `criteria_met` or `overdue`) to the event that leaves the state when that fact holds. The loader refuses an
-  unknown fact kind and an event that is not a transition out of the declaring state, naming the state and event, and
-  exposes the declared map as `Compiled.waits` (`{state id: {fact kind: event}}`; a child flow's states carry their
-  `<state>_<child state>` id). Declaring `waits` fires nothing by itself: the board hands the Board machine's map
-to the server as `NativeBoard.waits`, and the task actor (`[board.actor]`, [Task actor](serving.md#task-actor)) fires the event
+  unknown fact kind and an event that is not a transition out of the declaring state, naming the state and event.
+  Declaring `waits` fires nothing by itself: the task actor (`[board.actor]`, [Task actor](serving.md#task-actor)) fires the event
 of the first fact that holds in its own fixed order, where a declared entry names that fact's event and
-`pr_failing`, `pr_draft` and `pr_conflicting` move a task only where declared. The actor's series, on the `/metrics` of the process that runs it, are
+`pr_failing`, `pr_draft` and `pr_conflicting` move a task only where declared.
+- The board machine's `mainLine` and `tiers` in the `Machine` record of the OpenAPI document: `tiers` is a list of
+  tiers, each a list of state ids, that the Star Map draws left to right, one grid cell per tier with a tier's states
+  stacked in its cell. A tier of one state beside another such tier sits high or low by its state id, so the state
+  keeps its side when a neighbouring tier or state is added or removed. A state no tier names is drawn with the tier at
+  the mean of the tiers its transitions join it to, stacked in that tier or in a tier of its own right after it,
+  whichever lets the sun draw larger; one with no transition to a state a tier names takes a tier of its own after the
+  last. An id no state has is ignored, and a machine with no `tiers` (or an empty list) draws the Board's own columns,
+  as before. The Star Map draws one row unless a second row makes the sun more than 5% larger, and keeps each state's
+  footprint the same whatever it holds.
+
+### Metrics endpoint
+
+The task actor's series, on the `/metrics` of the process that runs it, are
 `starpulse_task_actor_refusals_total`, `starpulse_task_actor_latency_seconds`, `starpulse_task_actor_projection_seconds`,
 `starpulse_task_actor_handoff_seconds`, `starpulse_task_merge_move_seconds`, `starpulse_task_park_release_seconds`, `starpulse_task_receipt_done_seconds`, `starpulse_task_actor_pin_held`,
 `starpulse_task_actor_recovery_finished` and `starpulse_task_actor_merged_review_waiting`.
@@ -104,50 +112,20 @@ switch was last written), `starpulse_autopilot_runs_total`, `starpulse_autopilot
 waiting for room) and `starpulse_autopilot_held_start_since_timestamp_seconds{verb}`
 (when the verb's oldest start held since the last capacity sample was first refused, else its oldest), and `starpulse_autopilot_sampled_timestamp_seconds` (the last capacity sample; no series before the first) read the store on each scrape.
 
-The modules an adapter may import. A context package exports exactly the names in its `__all__`; a `runtime` module
-is public for the names listed on its context package's page, `public-surface/<package>.md`; a new module is listed on that page, never here.
 
-### Moved in 0.y
+### Changes in 0.y
 
-Release 0.y deleted the top-level facade modules and the `_internal` package; a context's package is its public path. Update each import as the table says. `python -m starpulse.claude_code` is now `python -m starpulse.runtime.claude_code`. The `starpulse.board_feed` logger is now `starpulse.board.model.board_feed`. `python -m starpulse.mermaid_import` is `python -m starpulse.machine_engine.adapters.mermaid_import`.
+Release note: Python modules are no longer a public surface. An adapter or consumer that imports StarPulse has no
+compatibility promise: it runs as its own process and uses the command line, the HTTP API, the events and their schema
+files.
 
-`starpulse.github.adapters.outbound.facts` (`SUBJECT_PATHS`, `dig`) is deleted: a consumer that needs where a GitHub payload names its subject reads the payload itself.
+Release note: the routes outside `/api/v1` are removed, but `GET /api/openapi`, the two intake routes under `/intake`, `GET /metrics`, `GET /swagger` and the page and file routes ([Page and stream endpoints](endpoints/page.md)). A client reads and writes `/api/v1`, a refusal is AIP-193's alone, an edit takes the `etag` read in place of a `base`, and a Board file's `views` name `/api/v1` reads and filter them by `filter` fields.
 
-| Old path | New path |
-| --- | --- |
-| `starpulse.adapter_kit` (the kit) | `starpulse.runtime.adapter_kit` |
-| `starpulse.adapter_kit` (`WriteInstance`, `write_instance`) | `starpulse.runtime.write_instance` |
-| `starpulse.board_feed` | `starpulse.board` |
-| `starpulse.config` (`Config`, `ConfigError`, `load`, `runs_adapter`) | `starpulse.runtime.config` |
-| `starpulse.config` (`restarts_serve`) | `starpulse.runtime.closure` |
-| `starpulse.config` (`CommitKeys`) | `starpulse.board` |
-| `starpulse.config` (`RunsInstance`) | `starpulse.runs` |
-| `starpulse.conformance` | `starpulse.machine_engine` |
-| `starpulse.machine_definition` | `starpulse.machine_engine` |
-| `starpulse.mermaid_import` | `starpulse.machine_engine` |
-| `starpulse.snapshot` | `starpulse.machine_engine` |
-| `starpulse.flow_metrics` | `starpulse.history` |
-| `starpulse.metrics` | `starpulse.history` |
-| `starpulse.harnesses` | `starpulse.harness` |
-| `starpulse.otlp` | `starpulse.harness` |
-| `starpulse.harness_telemetry` | `starpulse.harness` |
-| `starpulse.claude_code` | `starpulse.runtime.claude_code` |
-| `starpulse._internal.*` | not public; use the context packages above |
+Release note: `POST /graphql` and its schema are removed. A client reads the REST resources that `GET /api/openapi` lists (`/api/v1/tasks`, `/api/v1/tasks/{id}`, `/api/v1/board`, `/api/v1/jobs`, `/api/v1/scheduler`, `/api/v1/health`) and follows changes by asking the same read with `Accept: text/event-stream`.
 
-Release note: the routes outside `/api/v1` are removed, but `GET /api/openapi`, the two intake routes under `/intake`, `GET /metrics`, `GET /swagger` and the page and file routes ([Page and stream endpoints](endpoints/page.md)). A client reads and writes `/api/v1`, a refusal is AIP-193's alone, `WriteInstance.edit` takes the `etag` read in place of a `base`, and a Board file's `views` name `/api/v1` reads and filter them by `filter` fields. `starpulse.cli.agent_wire.put` is removed and `put_keyed` is `send_keyed`, which sends with `post` unless told otherwise.
+Release note: task search by meaning is not a StarPulse surface: the `board_search` tool reads the task search at `task_search_url`, and is not listed without one; it no longer reads `MEMORY_SEARCH_URL`.
 
-Release note: `POST /graphql`, its schema `starpulse/schemas/tasks.graphql` and `starpulse.cli.agent_wire.graphql` are removed. A client reads the REST resources that `GET /api/openapi` lists (`/api/v1/tasks`, `/api/v1/tasks/{id}`, `/api/v1/board`, `/api/v1/jobs`, `/api/v1/scheduler`, `/api/v1/health`) and follows changes by asking the same read with `Accept: text/event-stream`.
-
-Release note: `board_search` has no built-in search address and no longer reads `MEMORY_SEARCH_URL`: set `task_search_url` in the config, or the tool is not listed.
-
-Release note: the in-memory events stream fake moved out of the event log package to `starpulse.testing.memory_stream`; an adapter test that imports the old path must change it.
-
-Release note: the board seam is gone and `native` is StarPulse's only board. `starpulse.board` no longer exports `Board`, `DEFAULT_TYPE` or the writer, reader, task, milestone and doc protocols (`MoveWriter`, `TaskEditor`, `DocCreator` and the rest); a consumer types against `NativeBoard`, whose methods keep each callable's name and signature. `starpulse.board.adapters.native.board(settings, base)` is `NativeBoard(settings, base)`, the seam module is now `starpulse.board.model.writes` and holds only `Written`, `LaneRequest` and the write constants, and `Config.board_type` is deleted. The adapter kit's `refusing` is `NullBoard`, a board that holds no tasks. The admin record's `Board` schema in the OpenAPI document is now `BoardKeeps`, its fields unchanged. An adapter or consumer that implemented or built a `Board` must change it; no board type other than the native one has been supported since the `[board] type` key was deprecated.
-
-Release note: the `starpulse.testing` helpers moved into `starpulse.testing.bridge`, `.store`, `.server` and `.project` (see [the list](public-surface/testing.md)); `starpulse.testing` itself keeps `until` and `HANG_GUARD_S`, and a consumer that imports an old helper path must change it.
-
-Release note: the GitHub polling adapter moved from `starpulse.pulls.adapters.outbound.github` to `starpulse.github.adapters.outbound.github`; a consumer that imports the old path must change it.
-Release note: four modules left this list and are no longer public: the GitHub events port, the GitHub events and delivery models, and the views spend response. An adapter or consumer that imports one has no compatibility promise for it.
+Release note: the task list's `completedOn >=` filter keeps the tasks completed at or after an instant; the `doneWithinDays` filter is removed, as are `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`, `criteria` and `sessionActivity` from a listed task, each still on `GET /api/v1/tasks/{id}`.
 
 Release note: the board tools and CLI verbs call `/api/v1`, and a tool takes its fields: a list takes `filter`,
 `pageSize` and `pageToken`; `board_edit` sends the `etag` it read in place of `base`; `move_to` is `moveTo` and
@@ -269,7 +247,7 @@ operator's. The write's `board:lanes` row carries all three.
 
 Every task, doc, milestone, machine and policy row holds `created_by` and `updated_by`: `operator`, `<harness>:<session>`, a
 workflow's actor name, or `anonymous`. A task write names its writer in its body, as above; every other write names it in the
-`X-StarPulse-Writer` header (`operator` or `<harness>:<session>`), which the page and `agent_wire` send, and a request without it
+`X-StarPulse-Writer` header (`operator` or `<harness>:<session>`), which the page and the command line send, and a request without it
 is recorded `anonymous`. A write no request makes (an import, a scan, the task actor's own) leaves `updated_by` empty, and
 `created_by` empty unless it passes one, as a policy's filed task does. A row older than these columns holds neither.
 
@@ -295,7 +273,7 @@ A task's pull request link is keyed by the task's UUID (`task_links`, events `li
 `ref`. The task actor writes it only for the session that holds the task, and answers `link-written` or `link-refused` on
 `starpulse.<board>.task.<uuid>.<event>`, naming the request. A refusal carries its `reason`: `not-holder`, `unrecognised-url`,
 `unknown-adapter`, `delivered-elsewhere`, `pull-missing`, `pull-merged`, `pull-unreadable`, `unknown-task`, `links-moved`, `no-such-link` or `invalid-request`. A pull request GitHub does not know is refused `pull-missing`, and a merged one asked for as `delivers` is refused `pull-merged`: a merged one is linked only as `cites` (the pull store answers; GitHub is read for a pull request the store lacks, and a failed read is `pull-unreadable`). A link already stored for a pull request that may still be linked is answered
-`link-written` and writes nothing. A `delivers` ask for a pull request another task delivers is refused `delivered-elsewhere`, unless the pull request's head branch names the asking task and no running session holds the other one: its link is then removed and the asking task's written. `starpulse.bridge.publishing.link_ask.ask` publishes an ask and waits for its answer. The holder removes a link the same way with a `link-unrequested` CloudEvent of the same data (`link_ask.unlink`), answered `link-removed`, or `link-refused` with `no-such-link` for a link the task lacks.
+`link-written` and writes nothing. A `delivers` ask for a pull request another task delivers is refused `delivered-elsewhere`, unless the pull request's head branch names the asking task and no running session holds the other one: its link is then removed and the asking task's written. The holder removes a link the same way with a `link-unrequested` CloudEvent of the same data, answered `link-removed`, or `link-refused` with `no-such-link` for a link the task lacks.
 
 A hand-started session takes its task the same way: the project's start command publishes a `start-requested` CloudEvent
 whose data names the `task` and the `session` (its harness id), which the ingest appends to `task:intents`. The task
@@ -303,8 +281,7 @@ actor adopts the session as the task's holder once the harness confirms it live,
 longer confirms, and answers `start-adopted` on `starpulse.<board>.task.<uuid>.<event>`, naming the request. It answers
 `start-refused` with an `error` when a live session holds the task, the task is frozen or unknown, the harness does not
 confirm the session, or the board refuses the write that makes the session the holder; `start-adopted` means the task
-already names it. A resent intent is adopted once the holder's session ended. `starpulse.bridge.publishing.link_ask.start`
-publishes an intent and waits for its answer.
+already names it. A resent intent is adopted once the holder's session ended.
 
 Whether a task's session ends is the task actor's decision. The program that finds a session that looks ready to end
 publishes a `session-end-requested` CloudEvent to the bridge's ingest, which appends it to `task:session-ends`
@@ -319,10 +296,9 @@ The task actor answers on `starpulse.<board>.task.<uuid>.<event>`, naming the `r
 is unknown or is frozen, one that is mid-turn, and one the operator wrote to under 30 minutes ago; the last answer also
 carries `until`, the epoch seconds at which that window ends. The actor arms no timer for it: the sender signals again.
 A signal appended while the actor was down gets no answer, and no answer means keep.
-`starpulse.bridge.publishing.link_ask.session_end` publishes a signal and waits for its answer.
 
 ## Versioning
 
-StarPulse is versioned `0.y.z` until its interfaces settle: a minor version can break the config file, the adapter
-contract or the command line, and a patch release never does. Each release is a
+StarPulse is versioned `0.y.z` until its interfaces settle: a minor version can break the config file, the HTTP API,
+the events or the command line, and a patch release never does. Each release is a
 [GitHub Release](https://github.com/trantor-org/starpulse/releases) whose notes list the pull requests it contains.

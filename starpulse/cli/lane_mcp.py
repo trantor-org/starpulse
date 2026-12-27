@@ -26,7 +26,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Hashable, Iterable, Mapping, Sequence
 from concurrent.futures import Future
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple, cast
 
 import anyio.to_thread
@@ -45,11 +45,12 @@ from pydantic.json_schema import SkipJsonSchema
 from starlette.requests import Request
 
 from starpulse.contracts.requests.tool_arguments import OLD_LIST, InvalidArguments, Text, schema_of
+from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 lazy from starpulse.board.model.lane_surface import arguments_of, lanes_of
 lazy from starpulse.cli import agent_commands, agent_wire, board_tools
 lazy from starpulse.cli.agent_tasks import start_criteria
 lazy from starpulse.cli.lane_api import ApiTool, api_tools, missed, send, writer_of
-lazy from starpulse.cli.lane_scope import scope
+lazy from starpulse.cli.lane_scope import scope, scope_through
 lazy from starpulse.cli.project import Project
 lazy from starpulse.cli.stopping import STOPPING
 lazy from starpulse.contracts.tasks.task_keys import native_keys
@@ -158,7 +159,7 @@ class LaneTools:
                 "This session holds no task: it is served the board's reads and writes, and no lane's exit tools. "
                 "Park a task on another task with `board_edit` of `dependencies` as the only change, no `etag` or `moveTo`."
             )
-        return self._entered(self._scope())
+        return self._entered(*self._scope())
 
     def listed(self) -> list[tuple[str, str, Mapping[str, Any]]]:
         """The name, description and input schema of each tool the held lane serves."""
@@ -202,19 +203,23 @@ class LaneTools:
                 return frozenset()
         return named
 
-    def _scope(self) -> str | None:
-        """Scope the harness's tools to the task's lane and return it; a lane that cannot be read leaves the scope as it was."""
+    def _scope(self) -> tuple[str | None, str]:
+        """Scope the harness's tools to the task's lane: the lane, and what to tell the session when its scope was not
+        written. A lane that cannot be read leaves the scope as it was."""
         # read inside the lock, so a call that read an earlier lane never writes its tools after a later one's
         with self._scoping:
             if lane := self._lane_of():
-                self._scoped(self._lanes().get(lane, {}).get("tools", []))
-        return lane
+                try:
+                    self._scoped(self._lanes().get(lane, {}).get("tools", []))
+                except MultiplexerError as exc:
+                    return lane, f" {self._task}'s tool scope was not written, so the tools are as they were: {exc}"
+        return lane, ""
 
-    def _entered(self, lane: str | None) -> str:
+    def _entered(self, lane: str | None, unwritten: str) -> str:
         """What the session is told on holding `lane`: where its task is."""
         if not lane:
             return f"{self._task}'s lane could not be read, so this server lists no exit tools and leaves the tools as they were."
-        return f"{self._task} is now in {lane}."
+        return f"{self._task} is now in {lane}.{unwritten}"
 
     def _exits(self, lane: str | None) -> list[dict[str, Any]]:
         return self._lanes().get(lane, {}).get("exits", []) if lane else []
@@ -256,16 +261,16 @@ class LaneTools:
         ):  # the request model refused it
             return self._invalid(name, faults, name, list(tool.schema.get("properties", {}))), True, False
         text = body if isinstance(body, str) else json.dumps(body)
-        if status >= 400 or tool.method.lower() == "get" or not self._moved_from(lane):
+        if status >= 400 or tool.method.lower() == "get" or (unwritten := self._moved_from(lane)) is None:
             return text, status >= 400, False
-        return text, False, True
+        return text + unwritten, False, True
 
-    def _moved_from(self, lane: str | None) -> bool:
-        """Whether the task now reads as in another lane than `lane`, which rescopes the harness's tools."""
+    def _moved_from(self, lane: str | None) -> str | None:
+        """None while the task does not read as in another lane than `lane`. A move rescopes the harness's tools and
+        answers what `_scope` has to tell of it."""
         if not (now := self._lane_of()) or now == lane:
-            return False
-        self._scope()
-        return True
+            return None
+        return self._scope()[1]
 
     def _api_send(self, tool: ApiTool, sent: dict[str, Any]) -> tuple[int, Any]:
         """`send`, keyed when `tool` takes a `requestId` and the caller named none."""
@@ -346,7 +351,7 @@ class LaneTools:
             return json.dumps({"ok": False, "reason": reason, "skill": skill}), True, False
         if "moveTo" in body:  # the task actor makes the move later, so the lane read now is the one it leaves
             return f"Asked the task actor to move {self._task} to {body['moveTo']}.", False, False
-        return self._entered(self._scope()), False, True
+        return self._entered(*self._scope()), False, True
 
 
 class _LaneTool(Tool):
@@ -776,6 +781,7 @@ def session_tools(
     document: Callable[[], Mapping[str, Any]],
     search_url: str | None = None,
     lane_in: Callable[[str], str | None],
+    route_of: Callable[[Caller], Multiplexer | None] = lambda caller: None,
 ) -> LaneTools:
     """The tools of `caller`'s session against the service at `base`: the lane of the task it holds, and none of a lane's
     exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
@@ -784,8 +790,10 @@ def session_tools(
     that fingerprint, for every listening session to list its tools again, at the first read of a board after a caller was
     served the stopgap. `reads` holds what the server's other sessions already read, the task prefix, that document and
     the tools built from it; the lane and the checkout are the caller's own, read for it alone. `lane_in` answers a task's lane inside the
-    server's own process."""
+    server's own process. `route_of` answers the adapter of the caller's account, which its worktree is scoped through;
+    a caller it names none for is scoped on this machine's disk."""
     reads = reads or Reads()
+    route, named = route_of(caller), caller.worktree
     if caller.worktree and not _is_session_folder(caller.worktree):
         caller = caller._replace(worktree=None)
     environ = step_environment(caller, base, service)
@@ -831,13 +839,20 @@ def session_tools(
         return found["etag"]
 
     writer = {"actor": "agent", **writer_of(environ)}
+
+    def scoped(allowed: list[str]) -> None:
+        if route and named and named.is_absolute():
+            scope_through(route, PurePosixPath(named), allowed)
+        elif not route and root:
+            scope(root, allowed)
+
     return LaneTools(
         task,
         lanes,
         lambda: lane_of(lane_in, task, reads.cut_off) if task else None,
         # only an exit tool writes through this, and a session on no task is listed none
         lambda body: agent_wire.patch(server, f"/api/v1/tasks/{task}", {**body, **writer}),
-        (lambda allowed: scope(root, allowed)) if root else (lambda allowed: None),
+        scoped,
         lane_api,
         lambda tool, arguments: send(server, tool, arguments, environ),
         local,

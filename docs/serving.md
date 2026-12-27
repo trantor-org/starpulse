@@ -131,7 +131,7 @@ counts only the contexts this restart started (each stamp holds `STARPULSE_RESTA
 `serve` publishes `starpulse.<board>.serve.crashed` (`{restarted, at, worker, code}`) when a worker exits non-zero soon
 after it started. Both go straight to the bridge's NATS server, so the board stream keeps them without the bridge
 context, and a publish the NATS child is not yet up for is tried once a second for a minute. Each also carries `unit`, the systemd invocation `serve` runs under (`INVOCATION_ID`), so
-`starpulse.runtime.serve_events.await_event`, which reads the first of a start at or after a given time, kept or still to
+`starpulse wait-ready`, which reads the first of a start at or after a given time, kept or still to
 come, can take only the live unit's events and pass over another `serve` publishing on the same server and board.
 
 ### The NATS server

@@ -37,6 +37,7 @@
   filter keeps as it stands and then as its state changes.
 - `POST /api/v1/sessions/{id}:report` records what a session says of itself, 202 once the event stream holds it, and
   `:collect` answers the messages waiting for it and marks them delivered.
+- `POST /api/v1/sessions:hook?harness=` takes a harness's hook input as it wrote it (`sessions.hook`).
 - `GET /api/v1/alertOwnerTasks` (`pageSize`, `pageToken`): the open tasks that answer an alert.
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
 """
@@ -915,6 +916,22 @@ def routes(api: Api) -> list[ApiRoute]:
             ("POST",),
             recorded(sessions.report),
             op=Op("Record what a session says of itself", request=SessionReportV1, status=("202",)),
+        ),
+        WriteRoute(
+            "/v1/sessions:hook",
+            ("POST",),
+            returned("v1_session_hook", sessions.hook, keyed=False),
+            op=Op(
+                "A harness posts one hook input, as the harness wrote it",
+                BODIES["v1_session_hook"],
+                "application/json",
+                query=("harness",),
+                required=("harness",),
+                description="Records opened, active or settled from the hook's event and session id. For a hook that "
+                "runs before a `board_take` call, the answer holds the tool input with the calling session and harness "
+                "added. A body the server cannot read is counted and answered 200. A post reporting a session StarPulse "
+                "does not know is counted and answered 404, and opens none.",
+            ),
         ),
         WriteRoute(
             "/v1/sessions/{id}:collect",

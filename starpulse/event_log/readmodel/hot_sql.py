@@ -673,7 +673,8 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
     if selection.ended_since is not None:
         params["ended"] = stored(selection.ended_since)
     if selection.label is not None:
-        where.append(_HELD_IN["labels"].format("(:label)"))
+        held = _HELD_IN["labels"].format("(:label)")
+        where.append(_prefiltered(held, [selection.label], "label", params))
         params["label"] = selection.label
     if selection.milestone is not None:
         where.append(f'{_column("milestone_id")} = (SELECT "id" FROM "milestones" WHERE "key" = :milestone)')
@@ -696,11 +697,25 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
     return where, params
 
 
+def _stored_as_is(text: str) -> bool:
+    """Whether a stored JSON list holds `text` unescaped, so it can be matched against the column's own text."""
+    return text.isascii() and text.isprintable() and not {'"', "\\"} & set(text)
+
+
+def _prefiltered(held: str, labels: Collection[str], name: str, params: dict[str, Any]) -> str:
+    """`held`, asked only of a Task whose labels' text names one of `labels`: that is far cheaper than parsing it."""
+    if not labels or not all(map(_stored_as_is, labels)):
+        return held
+    params.update({f"{name}_{n}": f'"{label}"' for n, label in enumerate(labels)})
+    named = " OR ".join(f"instr({_column('labels')}, :{name}_{n}) > 0" for n in range(len(labels)))
+    return f"(({named}) AND {held})"
+
+
 def _holds_text(q: str, name: str) -> str:
     """Whether the Task's key, title or a label holds `q`, lower-cased and bound as `name`."""
     held = f"instr({_lowered('{}', q)}, :{name}) > 0"
     labelled = f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE {held.format('value')})"
-    if q.isascii() and not {'"', "\\"} & set(q):  # the list's text holds such a needle as it is: parse only a hit
+    if _stored_as_is(q):  # the list's text holds such a needle as it is: parse only a hit
         labelled = f"{held.format(_column('labels'))} AND {labelled}"
     return f"({held.format(_column('id'))} OR {held.format(_column('title'))} OR {labelled})"
 
@@ -762,6 +777,8 @@ def _term(term: Term, name: str, params: dict[str, Any]) -> str:
         return _holds_text(value, name) if field == "q" else _links_to(name)
     params[name] = to_json(list(value)).decode()
     held = _HELD_IN[field].format(f"(SELECT value FROM json_each(:{name}))")
+    if field == "labels":
+        held = _prefiltered(held, value, name, params)
     return f"({held}) IS NOT TRUE" if op == "!=" else held  # a Task holding none of the field meets `!=`
 
 

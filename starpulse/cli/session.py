@@ -38,6 +38,7 @@ from typing import Any
 from urllib.parse import quote
 
 from starpulse.cli import agent_wire
+from starpulse.sessions import hook_rules
 lazy from starpulse.bridge.following import inbox
 lazy from starpulse.cli import agent_cli
 lazy from starpulse.cli.agent_tasks import record_call
@@ -50,8 +51,6 @@ _ANSWER_WAIT_S = 8.0
 _TAKE_WAIT_S = 15.0
 #: The variable each harness gives its own shell with the session's id, and that harness's name.
 _SHELL_SESSION = (("CLAUDE_CODE_SESSION_ID", "claude-code"), ("CURSOR_CONVERSATION_ID", "cursor"))
-#: Each harness's event before a tool call, and the field of its input that names the session.
-_BEFORE_TOOL = {"PreToolUse": ("session_id", "claude-code"), "preToolUse": ("conversation_id", "cursor")}
 
 
 def _post(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -104,22 +103,6 @@ def take(args: argparse.Namespace, environ: Mapping[str, str]) -> Any:
     return reply
 
 
-def _named_take(payload: Mapping[str, Any], environ: Mapping[str, str]) -> dict[str, Any] | None:
-    """What the hook writes before a tool call: the take's input with the calling session in it, else nothing."""
-    event = str(payload.get("hook_event_name"))
-    field, harness = _BEFORE_TOOL[event]
-    session, asked = payload.get(field), payload.get("tool_input")
-    # the board's launch names its sessions to the tools itself, by the id it issued
-    if not session or environ.get("STARPULSE_LAUNCH") or not isinstance(asked, dict):
-        return None
-    if not str(payload.get("tool_name")).endswith(("__board_take", ":board_take")):
-        return None
-    updated = {**asked, "session": session, "harness": harness}
-    if event == "preToolUse":
-        return {"permission": "allow", "updated_input": updated}  # Cursor's answer must name a permission
-    return {"hookSpecificOutput": {"hookEventName": event, "updatedInput": updated}}
-
-
 def hook(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
     """Name the calling session on a take about to run. Else report what the hook's input names, again until StarPulse
     answers or `_RESEND_FOR_S` passed: a turn's end, or, for a session the built-in starter launched with its line as
@@ -130,8 +113,9 @@ def hook(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
         return 0
     if not isinstance(payload, dict):
         return 0
-    if payload.get("hook_event_name") in _BEFORE_TOOL:
-        if written := _named_take(payload, environ):
+    if payload.get("hook_event_name") in hook_rules.BEFORE_TOOL:
+        # the board's launch names its sessions to the tools itself, by the id it issued
+        if not environ.get("STARPULSE_LAUNCH") and (written := hook_rules.take_answer(payload)):
             print(json.dumps(written))
         return 0
     if not payload.get("session_id"):
@@ -139,9 +123,7 @@ def hook(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
     session = str(payload["session_id"])
     match payload.get("hook_event_name"):
         case "Stop":
-            jobs = payload.get("background_tasks") or ()
-            running = any(isinstance(job, dict) and job.get("status") == "running" for job in jobs)
-            event = "active" if running else "settled"
+            event = hook_rules.turn_end(payload)
         case "SessionStart" if argv and payload.get("source") == "startup":
             event = "opened"
             if not inbox.post_own(environ, argv[0]):
