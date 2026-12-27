@@ -3,6 +3,16 @@
   "on": true,
   "bindings": [
     {
+      "name": "make-workspace-when-room-is-found",
+      "hook": { "point": "transition", "machine": "launch", "event": "ROOM_FOUND" },
+      "action": { "kind": "make_workspace" }
+    },
+    {
+      "name": "launch-when-the-workspace-is-ready",
+      "hook": { "point": "transition", "machine": "launch", "event": "WORKSPACE_READY" },
+      "action": { "kind": "launch" }
+    },
+    {
       "name": "stop-sessions-of-an-ended-task",
       "hook": { "point": "task_change", "field": "teardown" },
       "action": { "kind": "stop" }

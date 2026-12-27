@@ -6,9 +6,9 @@
 
 Writes `starpulse.toml` (the harness, the terminal, the `[workspace]` kind, a native `[board]`, a `[scheduler]` table and
 a `[[producers]]` entry whose token is read from `STARPULSE_TOKEN`), `board.yaml`, `.starpulse/board/` and
-`policies/session-steps.json`, whose rules nudge and resume sessions, stop a waiting task's session and wake it, and end
-an ended task's; it starts no task. `--workspace commands` also writes the script its argvs run. It creates the store
-beside `starpulse.toml`, stores the policy there and enables each `--adapter`.
+`policies/session-steps.json`, whose rules make the workspace and launch the session of a start, nudge and resume
+sessions, stop a waiting task's session and wake it, and end an ended task's. `--workspace commands` also writes the
+script its argvs run. It creates the store beside `starpulse.toml`, stores the policy there and enables each `--adapter`.
 
 The harness's own settings files get StarPulse's hooks, tool server and telemetry export. One that exists is added to by
 key, after the diff is printed. It writes nothing when another of its files exists, a setting conflicts with an addition

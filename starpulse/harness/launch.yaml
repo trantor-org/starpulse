@@ -1,5 +1,6 @@
-# The facts of a task's launch, each one a policy rule can trigger on. The built-in starter records them; the session's
-# own start is the harness machine's SESSION_STARTED. A start asked again begins the chain over, from any state.
+# The facts of a task's launch, each one a policy rule can trigger on. The task actor records them as the built-in starter
+# opens a session; the session's own start is the harness machine's SESSION_STARTED. A start asked again begins the chain
+# over, from any state.
 name: launch
 type: machine
 states:
@@ -19,14 +20,10 @@ events:
     - {from: [idle, asked, admitted, ready, failed], to: failed}
 writers:
   START_ASKED:
-    - {actor: claude-code, trigger: "the built-in starter, before it picks an account for a start it can make"}
-    - {actor: cursor, trigger: "the built-in starter, before it picks an account for a start it can make"}
+    - {actor: starpulse/task-actor, trigger: "a built-in start that passed the starter's checks"}
   ROOM_FOUND:
-    - {actor: claude-code, trigger: "the built-in starter, once it has picked the account"}
-    - {actor: cursor, trigger: "the built-in starter, once it has picked the account"}
+    - {actor: starpulse/task-actor, trigger: "a built-in start with an account picked, right after START_ASKED"}
   WORKSPACE_READY:
-    - {actor: claude-code, trigger: "the built-in starter, once the task's workspace is there"}
-    - {actor: cursor, trigger: "the built-in starter, once the task's workspace is there"}
+    - {actor: starpulse/task-actor, trigger: "a make_workspace rule made the task's workspace"}
   WORKSPACE_FAILED:
-    - {actor: claude-code, trigger: "the built-in starter, when the task's workspace could not be made"}
-    - {actor: cursor, trigger: "the built-in starter, when the task's workspace could not be made"}
+    - {actor: starpulse/task-actor, trigger: "a make_workspace rule could not make the task's workspace"}

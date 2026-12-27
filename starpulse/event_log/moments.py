@@ -13,8 +13,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import Connection
 from sqlalchemy.exc import OperationalError
 
-from starpulse.event_log.events import MOVES_STREAM
-from starpulse.event_log.readers import MOMENTS
+from starpulse.event_log.readers import DURABLE, MOMENTS
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.wake import StopEvent
 
@@ -50,11 +49,11 @@ def raise_events(db: Connection, rows: Sequence[Mapping[str, Any]]) -> None:
 
 
 def follow(handle: Callable[[Entry, Callable[[], None]], None], log: EventLog, stop: StopEvent) -> threading.Thread:
-    """Call `handle` with each moment, in the order raised, on a thread until `stop`, and an `ack` that `handle` or what
-    it queues calls once every action of the moment is taken. A moment not acked is delivered again after a restart, so
-    it is acted on at least once.
+    """Call `handle` with each moment and policy write, in the order queued, on a thread until `stop`, and an `ack` that
+    `handle` or what it queues calls once every action of the entry is taken. An entry not acked is delivered again after
+    a restart, so it is acted on at least once.
     """
-    reader = log.read(MOMENTS, [STREAM, MOVES_STREAM])
+    reader = log.read(MOMENTS, DURABLE[MOMENTS])
     thread = threading.Thread(
         target=reader.run_acked, args=(handle, stop, (OperationalError,)), name="policy-moments", daemon=True
     )

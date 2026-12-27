@@ -1246,11 +1246,16 @@ the built-in starter is refused, naming the key, while a `[bridge]` command stil
 Code's through its inbox, posted by the `SessionStart` hook in `--settings` (`starpulse session-hook "Start <task>"`),
 which then reports `opened`; Cursor's on the launch command, its opening recorded by the starter.
 
-A built-in launch records facts a policy rule binds to with a `transition` hook: the `launch` machine's `START_ASKED`,
-`ROOM_FOUND` and, where `[workspace]` sets a kind, `WORKSPACE_READY` or `WORKSPACE_FAILED`, then the `harness`
-machine's `SESSION_STARTED`. The workspace is made before the launch and the session opens in its folder, else in the
-config directory; a failed one records its reason and launches nothing. A start the config cannot make records no
-fact, and one through `session_start_url` records none of the `launch` ones.
+With the built-in starter, a rule of the policy decides each start the task actor makes: the scheduler's pick, the Start
+button, a task moved back to In Progress and a resume. A start waits among the stored start requests until there is room
+under the scheduler's session limit. The `launch` machine then records `START_ASKED`, `ROOM_FOUND` and, once a
+`make_workspace` rule has run, `WORKSPACE_READY`. A `make_workspace` or `launch` rule on one of these, by a `transition`
+hook, runs as it is recorded and leaves an action run; the scaffolded policy makes the workspace on `ROOM_FOUND` and
+launches on `WORKSPACE_READY`. A start the config cannot make records nothing.
+The session opens in the workspace, else in the config directory, and the `harness` machine records `SESSION_STARTED`.
+A failed workspace records `WORKSPACE_FAILED` and launches nothing. With no `launch` rule no session starts, and the
+task says so as any failed start does. The Start button waits for room here. A start through `session_start_url` records
+no `launch` fact, follows no launch rule and, from the Start button, waits for no room.
 
 The built-in starter starts only the configured
 `harness`: with another one selected it refuses the start, naming `session_start_url`, and ignores `mode`. A board whose
@@ -1699,9 +1704,10 @@ printed before the write. `init` writes nothing, saying why on stderr and exitin
 the addition (both are shown), a settings file is not JSON, or any other file it writes or the store exists.
 
 It also creates the store and applies the policy it writes to `policies/session-steps.json`, as
-`POST /api/v1/policies` would: its `roles` names the ready, waiting, working and review roles, and its rules nudge a
-settled or silent session, resume a lost one, stop a waiting task's session once it has settled and wake it when the
-task returns to work or review, and, once a task has ended and its sessions have settled, stop them and remove its
-workspace. The scaffolded board has no waiting State, so the two waiting rules act once you draw one with
-`role: waiting`. It starts no task. It is then the owner's: `PATCH` and `DELETE /api/v1/policies/session-steps`
+`POST /api/v1/policies` would: its `roles` names the ready, waiting, working and review roles, and its rules make the
+workspace and launch the session of a start that found room, nudge a settled or silent session, resume a lost one,
+stop a waiting task's session once it has settled and wake it when the task returns to work or review, and, once a task
+has ended and its sessions have settled, stop them and remove its workspace. The scaffolded board has no waiting State,
+so the two waiting rules act once you draw one with `role: waiting`. The scheduler, which alone starts a task unasked,
+is off until it is switched on. It is then the owner's: `PATCH` and `DELETE /api/v1/policies/session-steps`
 change or remove it. The store's migrations seed the role, kind and type lists, which are the owner's to apply through the API too.
