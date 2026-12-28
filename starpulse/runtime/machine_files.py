@@ -22,9 +22,9 @@ from pathlib import Path
 
 import yaml
 
+from starpulse.agent_tools.board.board_tools import validate
+from starpulse.agent_tools.client import api_client
 from starpulse.board.adapters.project_machines import directory
-from starpulse.cli import agent_wire
-from starpulse.cli.board_tools import validate
 from starpulse.event_log.database.opening import database_url
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.machines.machine_store import MachineStore
@@ -86,7 +86,7 @@ def export_definitions(config: Config, base: Path, out: Path) -> list[Path]:
 def _validate(paths: Sequence[Path], config: Path | None) -> int:
     try:
         found = validate(paths, discover(config))
-    except agent_wire.CliError as exc:
+    except api_client.CliError as exc:
         print(exc, file=sys.stderr)
         return REFUSED
     for machine in found["machines"]:

@@ -23,6 +23,7 @@ from pydantic import (
     model_validator,
 )
 
+from starpulse.contracts.sessions.account_pick import AccountRule
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.values.preference_values import (
     SavedBg,
@@ -44,6 +45,10 @@ class SchedulerSettings(_Row):
     enabled: StrictBool = False
     enabled_on: AwareDatetime | None = Field(default=None, description="When `enabled` last changed.")
     full_accounts: StrictBool = False
+    account_rule: AccountRule = AccountRule.CLOSEST_REFRESH
+    account_high_water_percent: Annotated[StrictInt, Field(ge=1, le=100)] = 95
+    account_target: str = Field(default="", description="An account's name, empty for none.")
+    account_turn: str = Field(default="", description="The account round robin took last.")
     harness: Harness = Harness.CLAUDE_CODE
     session_cap_claude_code: Annotated[StrictInt, Field(gt=0)] | None = None
     session_cap_cursor: Annotated[StrictInt, Field(gt=0)] | None = None

@@ -22,16 +22,17 @@ def _sent(document: object) -> str:
     return json.dumps(document, default=str)
 
 
-def ask_refusal(ask: Mapping[str, Any]) -> tuple[str, str] | None:
-    """The field of `ask` the crate refuses, with why; None when the ask stands."""
-    return _starpulse_board.ask_refusal(json.dumps(ask, default=str))
-
-
 def made_edit(write: str, record: Mapping[str, Any], held: Mapping[str, Any]) -> dict[str, Any]:
     """The crate's edit `write` (the writer's `edit_task` record) makes on a task's `record` and `held` state: the
     `events` it appends, and the task `earlier`, `after` and `typed` as the rules judge it. A change the task does not
     take raises ValueError."""
     return json.loads(_starpulse_board.made_edit(write, _sent(dict(record)), _sent(dict(held))))
+
+
+def park_plan(db: object, write: str, record: Mapping[str, Any], held: Mapping[str, Any]) -> dict[str, Any]:
+    """The park of the edit `write` (the writer's `edit_task` record), planned over a task's `record` and `held` state
+    and the store `db` reads the rest of: the `changes`, `comment` and `events` it adds, or `{refused, ...}`."""
+    return json.loads(_starpulse_board.park_plan(db, write, _sent(dict(record)), _sent(dict(held))))
 
 
 def compiled_guards(guards: Sequence[Mapping[str, Any]]) -> _starpulse_board.Rules:

@@ -25,6 +25,8 @@ _HOLDER: TypeAdapter[str] = TypeAdapter(HolderId)
 
 def holder_id(name: str | None) -> str | None:
     """`name` as a `HolderId`, else None: no holder, or a name that is no session's id, as a `tmux:` terminal's."""
+    if not name:  # a refusal builds a `ValidationError`, which costs more than the check, and most links replace none
+        return None
     try:
         return _HOLDER.validate_python(name)
     except ValueError:

@@ -1,4 +1,4 @@
-//! A machine event's history rows and a task's lane moves. The writer and Python (`history/extension`) both write them
+//! A machine event's history rows and a task's lane moves. The writer and Python (`history/verdicts`) both write them
 //! through here: the caller's `Store` runs each statement on its own connection, so this crate opens no store.
 
 use std::rc::Rc;

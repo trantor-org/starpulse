@@ -5,7 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.cli.harness_setup import telemetry
+from starpulse.cli.setup.harness_setup import telemetry
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.state.bucket import Bucket

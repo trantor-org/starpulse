@@ -2,6 +2,8 @@
 
 - `GET /api/v1/admin`: every setting the Admin view governs; `PATCH` changes any of them, naming only the fields that
   change, and answers them all.
+- `GET /api/v1/accountPick`: which account takes the next session; `PATCH` changes it (422 for a rule that is none of
+  the four, or a manual target that names no account).
 - `GET /api/v1/admin/adapters` and `/{name}`: every adapter the server knows, enabled or not, with its settings (404 for
   a name that is no adapter here).
 - `PATCH /api/v1/admin/adapters/{name}`: enable, disable or configure one: `enabled`, `settings` or both
@@ -18,13 +20,14 @@ from starlette.requests import Request
 
 from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.adapters import AdapterConfig, AdapterDocument
-from starpulse.contracts.api.dto.admin import Admin
+from starpulse.contracts.api.dto.admin import AccountPick, Admin
 from starpulse.contracts.api.dto.errors import NoAdapterConfig, NoScheduler
-from starpulse.contracts.api.dto.v1 import AdapterConfigsV1, AdapterConfigV1, AdminV1
+from starpulse.contracts.api.dto.v1 import AccountPickV1, AdapterConfigsV1, AdapterConfigV1, AdminV1
 from starpulse.views.adapters.inbound.api.answering import answers, client, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import etagged, model_body, returned, whole
 from starpulse.views.application.commands.adapters import adapter_record, adapters_list, put_adapter
+from starpulse.views.application.commands.settings import account_pick, put_account_pick
 from starpulse.views.application.commands.settings import admin as admin_command
 
 if TYPE_CHECKING:  # annotation only
@@ -49,6 +52,15 @@ def status_v1(request: Request) -> AdminV1:
     return _admin_v1(_read(request))
 
 
+def _account_pick_v1(record: AccountPick) -> AccountPickV1:
+    return etagged(AccountPickV1, record.model_dump(), exclude={"etag"})
+
+
+@answers("v1_account_pick")
+def account_pick_v1(request: Request) -> AccountPickV1:
+    return _account_pick_v1(account_pick(seams(request).services.scheduler))
+
+
 @answers("v1_adapters")
 def adapters_v1(request: Request) -> AdapterConfigsV1:
     listed = adapters_list(seams(request).services.adapters)
@@ -66,6 +78,10 @@ def routes(api: Api) -> list[ApiRoute]:
     def change(request: Request) -> Admin:
         zone = api.feed.zone.key
         return admin_command(client(request), "PUT", whole(request), services.scheduler, services.display, zone)
+
+    def pick(request: Request) -> AccountPickV1:
+        sent = model_body(request, AccountPick)
+        return _account_pick_v1(put_account_pick(sent, services.scheduler, services.account_names))
 
     def configure(request: Request) -> AdapterConfig:
         return put_adapter(model_body(request, AdapterDocument), request.path_params["name"], services.adapters)
@@ -86,6 +102,11 @@ def routes(api: Api) -> list[ApiRoute]:
                 bare=NoScheduler,
                 description="Admin's settings: autopilot, the scheduler's harness, quiet hours and limits, pauses, theme and prefs",
             ),
+        ),
+        ReadRoute(
+            "/v1/accountPick",
+            account_pick_v1,
+            op=Op("Which account takes the next session", BODIES["v1_account_pick"], bare=NoScheduler),
         ),
         ReadRoute(
             "/v1/admin/adapters",
@@ -110,6 +131,17 @@ def routes(api: Api) -> list[ApiRoute]:
                 "Update admin settings",
                 BODIES["v1_admin"],
                 Admin,
+                query=("requestId",),
+            ),
+        ),
+        WriteRoute(
+            "/v1/accountPick",
+            ("PATCH",),
+            returned("v1_account_pick", pick),
+            op=Op(
+                "Change which account takes the next session, naming only what changes",
+                BODIES["v1_account_pick"],
+                AccountPick,
                 query=("requestId",),
                 description="Change any of Admin's settings, naming only those; it answers them all",
             ),

@@ -29,7 +29,7 @@ pub(crate) fn etag(db: &Connection, key: &str) -> rusqlite::Result<Option<String
     }))
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Request {
     /// The etag the request was read at, none for an edit that compares none.
@@ -54,6 +54,8 @@ pub struct Request {
     pub(crate) stops: Option<Vec<Value>>,
     /// Whether the phases of each kind or type, and `default`, hold no delivery phase.
     no_pr: Map<String, Value>,
+    /// Whether the Start Criteria the edit writes are the caller's own list, so a wait it leaves out is dropped.
+    pub(crate) lists_waits: bool,
     /// When the write was asked for, which stamps what it meets.
     at: String,
 }
@@ -75,6 +77,8 @@ pub(crate) struct Allowed {
     pub(crate) note: Option<String>,
     /// What met or struck each Acceptance Criterion it numbers.
     pub(crate) met: Map<String, Value>,
+    /// The kinds of wait the task holds that the list of Start Criteria sent leaves out.
+    pub(crate) drop_waits: Vec<String>,
 }
 
 impl Request {
@@ -119,6 +123,7 @@ impl Request {
         Ok(Allowed {
             note: self.noted(held),
             met,
+            drop_waits: Vec::new(),
         })
     }
 
@@ -241,6 +246,28 @@ impl Request {
         }
         Ok(())
     }
+}
+
+/// The kinds of wait `record` holds that the Start Criteria `sent` leave out. A list of pushbacks only declares them,
+/// so it removes nothing.
+pub(crate) fn omitted_waits(record: &Map<String, Value>, sent: &Value) -> Vec<String> {
+    let sent = sent.as_array().map_or(&[][..], Vec::as_slice);
+    if !sent.is_empty() && sent.iter().all(|each| each["kind"] == "pushback") {
+        return Vec::new();
+    }
+    let held = record.get("startCriteria").and_then(Value::as_array);
+    let mut omitted: Vec<String> = held
+        .into_iter()
+        .flatten()
+        .filter_map(|each| each["kind"].as_str())
+        .filter(|kind| {
+            ["event", "milestone"].contains(kind) && !sent.iter().any(|each| each["kind"] == *kind)
+        })
+        .map(str::to_owned)
+        .collect();
+    omitted.sort();
+    omitted.dedup();
+    omitted
 }
 
 /// The asks the task stores, answered or not.

@@ -99,13 +99,9 @@ def placed_events(
     else:
         changes = {name: value for name, value in columns.items() if name != "state" and held[name] != value}
         events = [("FieldsEdited", {"changes": changes})] if changes else []
-        if held["state"] != task.lane:
-            events.append(
-                (
-                    "Transitioned",
-                    {"from": held["state"], "to": task.lane, "state_key": roles.keyed(task.lane)},
-                )
-            )
+        key = roles.keyed(task.lane)
+        if roles.keyed(held["state"]) != key:  # the row holds a lane's label, the record its id
+            events.append(("Transitioned", {"from": held["state"], "to": task.lane, "state_key": key}))
         if held["archived_on"] is not None and task.settled != "archived":
             events.append(("Rehydrated", {}))
     events += _criteria(task, [] if held is None else held["criteria"])

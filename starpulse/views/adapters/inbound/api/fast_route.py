@@ -74,7 +74,7 @@ def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
         )
         extra["requestBody"] = {"required": method != "DELETE", "content": {media: {"schema": schema}}}
     return {
-        # the lane's board tools are keyed by these names (`cli/lane_api.py`)
+        # the lane's board tools are keyed by these names (`agent_tools/serving/openapi_tools.py`)
         "operation_id": f"{method.lower()}_{re.sub(r'\W+', '_', path).strip('_')}",
         "summary": op.summary,
         "description": op.description or None,

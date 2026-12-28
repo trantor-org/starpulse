@@ -27,6 +27,7 @@ from starpulse.contracts.api.dto.task_graph import (
 )
 from starpulse.contracts.api.dto.task_record import TaskRecordV1
 from starpulse.contracts.api.dto.v1 import (
+    AccountPickV1,
     AdapterConfigsV1,
     AdapterConfigV1,
     AdminV1,
@@ -92,6 +93,7 @@ BODIES: dict[str, Any] = {
     "v1_star_map": StarMapV1,
     "v1_kanban": KanbanV1,
     "v1_admin": AdminV1,
+    "v1_account_pick": AccountPickV1,
     "v1_adapter": AdapterConfigV1,
     "v1_adapters": AdapterConfigsV1,
     "v1_incident": Accepted,
@@ -217,6 +219,7 @@ TAGS = {
         "sessions": ("Sessions", "Each harness's sessions and their states"),
         "harnesses": ("Harnesses", "The harnesses and their windows"),
         "accounts": ("Accounts", "The harness accounts and their reconnection"),
+        "accountPick": ("Account pick", "Which account takes the next session"),
         "scheduler": ("Scheduler", "The scheduler's status"),
     },
     "Activity and cost": {

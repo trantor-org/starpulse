@@ -495,6 +495,7 @@ describe("openStream", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -641,6 +642,75 @@ describe("openStream", () => {
     expect([lanes(skies[0]), lanes(skies.at(-1)!)]).toEqual([["TASK-1:ready"], ["TASK-1:ready", "TASK-9:done"]]);
     stream.close();
     keepBootRead(Promise.resolve(undefined));
+  });
+
+  /** A browser's window and document, which the test signals on: the network's return and the page being shown or hidden. */
+  function browser() {
+    const events = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    vi.stubGlobal("addEventListener", events.addEventListener.bind(events));
+    vi.stubGlobal("document", events);
+    const signal = async (type: "online" | "visibilitychange", visibility = "visible") => {
+      events.visibilityState = visibility;
+      events.dispatchEvent(new Event(type));
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    return { signal };
+  }
+
+  it("starts a new connection when a dropped page's network returns, giving up the read left hanging", async () => {
+    const { signal } = browser();
+    const s = server();
+    const reads: AbortSignal[] = [];
+    const post = (url: string, init?: RequestInit) => {
+      if (url === "/api/v1/kanban") reads.push(init!.signal!);
+      return s.post(url, init);
+    };
+    const stream = openStream({ snapshot: () => {}, live: () => {} }, post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+    s.control.hang = true;
+    s.end("tasks");
+    await vi.advanceTimersByTimeAsync(10);
+
+    s.control.hang = false;
+    await signal("online");
+
+    expect(reads.map((read) => read.aborted)).toEqual([false, true, false]);
+    stream.close();
+  });
+
+  it("starts a new connection at once when a dropped page is shown again, and none while the page is live", async () => {
+    const { signal } = browser();
+    const s = server();
+    const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post, undefined, "kanban");
+    const connect = async () => {
+      s.push("health", HEALTH);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    const shownAndOnline = async () => {
+      await signal("visibilitychange");
+      await signal("online");
+      return s.models.length;
+    };
+    await vi.advanceTimersByTimeAsync(0);
+    await connect();
+    const live = await shownAndOnline();
+
+    s.control.down = true;
+    s.end("tasks");
+    await vi.advanceTimersByTimeAsync(2 * RETRY_CAP_MS); // the next retry is now RETRY_CAP_MS away
+    s.control.down = false;
+    await signal("visibilitychange", "hidden");
+    const hidden = s.models.length;
+    await signal("visibilitychange");
+    const again = s.models.length;
+    await connect();
+    const back = await shownAndOnline();
+    await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
+
+    expect([live, hidden, again, back, s.models.length]).toEqual([1, 1, 2, 2, 2]);
+    stream.close();
   });
 
   it("takes the health, task changes and sessions off the Kanban's one stream", async () => {

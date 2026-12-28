@@ -54,6 +54,18 @@ Windows = Mapping[str, Mapping[str, float]]
 
 
 @dataclass(frozen=True)
+class AccountUsage:
+    """What a harness reports of an account's usage; an account it reports nothing of reads as unused."""
+
+    #: The used percentage of the account's fullest window.
+    used: float = 0.0
+    #: Whether the account takes no session until a window resets.
+    full: bool = False
+    #: When its weekly window resets, as an epoch.
+    resets: float = math.inf
+
+
+@dataclass(frozen=True)
 class RunningSession:
     """The running process of a session: its local id, pid, working directory and why it cannot be cut off now, empty
     when it is idle. `since` is when it took that status, never (`inf`) where the host does not say."""
@@ -98,9 +110,9 @@ class SessionHarness(Protocol):
     skills_dir: str
     """Where the harness discovers skills, relative to a project or the home directory."""
 
-    def accounts_with_room(self, accounts: Sequence[Account], usage: Mapping[str, Windows]) -> Sequence[Account]:
-        """Those of `accounts` with room for a session by `usage`, each meter's, the one to take first; `accounts` as
-        listed where the harness reports no room."""
+    def account_usage(self, account: Account, usage: Mapping[str, Windows]) -> AccountUsage:
+        """`account`'s usage by `usage`, each meter's posted windows; a harness that reports no room reads each as
+        unused."""
         ...
 
     def identity(self) -> SessionIdentity:

@@ -1033,7 +1033,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "starpulse-events-extension"
+name = "starpulse-events-verdicts"
 version = "0.1.0"
 dependencies = [
  "pyo3",
@@ -1075,7 +1075,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "starpulse-history-extension"
+name = "starpulse-history-verdicts"
 version = "0.1.0"
 dependencies = [
  "pyo3",
@@ -1113,7 +1113,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "starpulse-machine-extension"
+name = "starpulse-machine-verdicts"
 version = "0.1.0"
 dependencies = [
  "pyo3",
@@ -1156,7 +1156,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "starpulse-runs-binding"
+name = "starpulse-runs-verdicts"
 version = "0.1.0"
 dependencies = [
  "pyo3",
@@ -1195,7 +1195,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "starpulse-sessions-extension"
+name = "starpulse-sessions-verdicts"
 version = "0.1.0"
 dependencies = [
  "pyo3",

@@ -54,6 +54,7 @@ from starpulse.contracts.values.store_values import PolicyEnd
 from starpulse.event_log.machines.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, StateRef
 from starpulse.event_log.store.state_rows import rows_of
+from starpulse.harness.model.harness import SESSION_MACHINES
 from starpulse.intake.declaration.catalog import CATALOG
 from starpulse.pulls.model.hooks import BOARD, changes_raised
 from starpulse.views.application.commands.guard import PATCH_LOCK, checked
@@ -206,9 +207,9 @@ def _compiles(bindings: list[Binding], stored: list[dict[str, Any]]) -> None:
 
 
 def accepted_machines(known: Documents, forge_machines: Mapping[str, Mapping[str, Any]]) -> Documents:
-    """The machines StarPulse accepts events for: the `known` ones beside those it ships, the milestone's and the
-    `forge_machines`."""
-    return {**_declared({**forge_machines, **MILESTONE_MACHINES}), **known}
+    """The machines StarPulse accepts events for: the `known` ones beside those it ships, the milestone's, a launch's
+    and the `forge_machines`."""
+    return {**_declared({**forge_machines, **MILESTONE_MACHINES, **SESSION_MACHINES}), **known}
 
 
 def bound(

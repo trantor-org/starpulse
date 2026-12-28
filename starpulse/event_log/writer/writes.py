@@ -129,7 +129,8 @@ def scheduler_row(db: Connection) -> SchedulerSettings:
 
 class PutSchedulerSettings(Write):
     """Keep each of `changes`, a field of `SchedulerSettings`, leaving the others as they are. The writer takes only the
-    switch and the full accounts (`enabled`, `enabled_on`, `full_accounts`); every other field has a write of its own."""
+    switch, the full accounts and the account pick (`enabled*`, `full_accounts`, `account_*`); every other field has a
+    write of its own."""
 
     name: ClassVar[str] = "put_scheduler_settings"
     repeatable: ClassVar[bool] = True
@@ -351,6 +352,9 @@ class EditTask(Write):
     waits: dict[str, list[str]] = {}
     #: What an API edit that keeps its lane asks the writer to check, its refusals `{refused, ...}`. Sent only when set.
     request: dict[str, Any] | None = Field(default=None, exclude_if=lambda unset: unset is None)
+    #: A park the writer judges and plans over the task, answering what the task was before it in `parked`, its
+    #: refusals `{refused, ...}`. Sent only when set.
+    park: dict[str, Any] | None = Field(default=None, exclude_if=lambda unset: unset is None)
 
 
 class WriteTogether(Write):

@@ -102,6 +102,7 @@ class LaneRequest(NamedTuple):
 _REQUESTING: ContextVar[LaneRequest | None] = ContextVar("lane_request", default=None)
 _CHECKING: ContextVar[Mapping[str, Any] | None] = ContextVar("checked_request", default=None)
 _AWAITING: ContextVar[tuple[Mapping[str, list[str]], Callable[[dict[str, Any]], Exception]]] = ContextVar("awaited")
+_PARKING: ContextVar[Mapping[str, Any] | None] = ContextVar("park", default=None)
 _SETTLING: ContextVar[int | None] = ContextVar("lane_request_settled", default=None)
 _NOTING: ContextVar[tuple[str, str] | None] = ContextVar("park_note", default=None)
 _HANDING: ContextVar[list[LaneRequest] | None] = ContextVar("handed", default=None)
@@ -156,10 +157,30 @@ def handing() -> Generator[list[LaneRequest]]:
 
 
 @contextmanager
-def requesting(request: LaneRequest) -> Generator[None]:
-    """Make the write inside the `request` it records."""
+def parking(park: Mapping[str, Any]) -> Generator[None]:
+    """Make the edit inside the `park` the store's writer judges and plans over the task as it stands."""
+    token = _PARKING.set(park)
+    try:
+        yield
+    finally:
+        _PARKING.reset(token)
+
+
+def park_request() -> Mapping[str, Any] | None:
+    """The park `parking` names, None outside one."""
+    return _PARKING.get()
+
+
+def hand(request: LaneRequest) -> None:
+    """Gather `request`, which a write made of the task actor, for the enclosing `handing`."""
     if (handed := _HANDING.get()) is not None:
         handed.append(request)
+
+
+@contextmanager
+def requesting(request: LaneRequest) -> Generator[None]:
+    """Make the write inside the `request` it records."""
+    hand(request)
     token = _REQUESTING.set(request)
     try:
         yield
@@ -232,6 +253,8 @@ class Written(NamedTuple):
     """When the write put the task there, in epoch seconds; set with `lane`."""
     changed: tuple[str, ...] = ()
     """The record fields a `checking` edit changed."""
+    parked: Mapping[str, Any] | None = None
+    """What a parked task was before the write, its `state`, `assignee` and `dependencies`; unset for any other write."""
     uuid: str = ""
     """The UUID a create minted for the item it stored; empty for any other write."""
     lint: bool = False

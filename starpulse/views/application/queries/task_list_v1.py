@@ -38,13 +38,16 @@ _TOKEN = TypeAdapter(tuple[float, str, str])
 Records = Callable[..., Any]
 #: The comments of the Tasks keyed, as a list serves them.
 Comments = Callable[..., Any]
+#: What the one Task keyed owns, as `Records` names it, with its `sessions`.
+Owned = Callable[[str], Any]
 
 
 class TaskViews:
-    """The Task reads of `/api/v1` over one server's feed, record reader and history."""
+    """The Task reads of `/api/v1` over one server's feed, record readers and history."""
 
-    def __init__(self, feed: BoardFeed, records: Records, comments: Comments, history: Engine) -> None:
+    def __init__(self, feed: BoardFeed, records: Records, comments: Comments, history: Engine, owned: Owned) -> None:
         self._feed, self._records, self._comments, self._history = feed, records, comments, history
+        self._owned = owned
 
     def page(
         self,
@@ -86,7 +89,10 @@ class TaskViews:
     def full(self, key: str, record: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """The `FULL` Task `one` answers, unencoded, for a read that puts it in a larger answer; such a read that holds
         the fields of the Task's `record` passes them, and no record is read."""
-        records = self._records if record is None else lambda _: {key: record}
+
+        def records(_: list[str]) -> dict[str, Any]:
+            return {key: self._owned(key) if record is None else record}
+
         return self._full([self._card(key)], records, listed=False)[0]
 
     def cards(self, keys: Sequence[str]) -> list[bytes]:
@@ -109,7 +115,9 @@ class TaskViews:
         keys = {card["key"]: card["id"] for card in found}
         records = read(list(keys))
         comments = self._comments(list(keys)) if listed else {}
-        sessions = session_tasks.links_of(self._history, list(keys.values()))
+        sessions = {keys[key]: record["sessions"] for key, record in records.items() if "sessions" in record}
+        if without := [task for task in keys.values() if task not in sessions]:
+            sessions |= session_tasks.links_of(self._history, without)
         incidents = {key: held for key, record in records.items() if (held := incident_row(record, []))}
         fixes = self._feed.delivered_of({key: keys[key] for key in incidents}) if incidents else {}
         parked = [each["key"] for held in incidents.values() for each in held["parked"]]

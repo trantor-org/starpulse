@@ -99,18 +99,18 @@ binding = "PyO3"
 py-limited-api = "auto"
 debug = false
 
-# How a machine event is placed and folded (starpulse/event_log/extension over event_log/write_rules).
+# How a machine event is placed and folded (starpulse/event_log/verdicts over event_log/write_rules).
 [[tool.setuptools-rust.ext-modules]]
 target = "_starpulse_events"
-path = "starpulse/event_log/extension/Cargo.toml"
+path = "starpulse/event_log/verdicts/Cargo.toml"
 binding = "PyO3"
 py-limited-api = "auto"
 debug = false
 
-# History's write rules (starpulse/history/extension over history/write_rules), for the rows Python writes.
+# History's write rules (starpulse/history/verdicts over history/write_rules), for the rows Python writes.
 [[tool.setuptools-rust.ext-modules]]
 target = "_starpulse_history"
-path = "starpulse/history/extension/Cargo.toml"
+path = "starpulse/history/verdicts/Cargo.toml"
 binding = "PyO3"
 py-limited-api = "auto"
 debug = false
@@ -123,10 +123,10 @@ binding = "PyO3"
 py-limited-api = "auto"
 debug = false
 
-# The machine rules (starpulse/machine_engine/extension over machine_engine/rules), for every machine Python reads.
+# The machine rules (starpulse/machine_engine/verdicts over machine_engine/write_rules), for every machine Python reads.
 [[tool.setuptools-rust.ext-modules]]
 target = "_starpulse_machines"
-path = "starpulse/machine_engine/extension/Cargo.toml"
+path = "starpulse/machine_engine/verdicts/Cargo.toml"
 binding = "PyO3"
 py-limited-api = "auto"
 debug = false
@@ -139,10 +139,10 @@ binding = "PyO3"
 py-limited-api = "auto"
 debug = false
 
-# The Run History's fold (starpulse/runs/binding over runs/write_rules), for Python's own run writes.
+# The Run History's fold (starpulse/runs/verdicts over runs/write_rules), for Python's own run writes.
 [[tool.setuptools-rust.ext-modules]]
 target = "_starpulse_runs"
-path = "starpulse/runs/binding/Cargo.toml"
+path = "starpulse/runs/verdicts/Cargo.toml"
 binding = "PyO3"
 py-limited-api = "auto"
 debug = false
@@ -155,10 +155,10 @@ binding = "PyO3"
 py-limited-api = "auto"
 debug = false
 
-# Sessions' write rules (starpulse/sessions/extension over sessions/write_rules), for Python's bind and spend writes.
+# Sessions' write rules (starpulse/sessions/verdicts over sessions/write_rules), for Python's bind and spend writes.
 [[tool.setuptools-rust.ext-modules]]
 target = "_starpulse_sessions"
-path = "starpulse/sessions/extension/Cargo.toml"
+path = "starpulse/sessions/verdicts/Cargo.toml"
 binding = "PyO3"
 py-limited-api = "auto"
 debug = false
@@ -180,17 +180,17 @@ where = ["."]
 include = ["starpulse*"]
 # A crate's folder inside a context is a Cargo crate, not a package: its compiled module is the extension above. A new
 # crate folder name needs a pattern here and in `exclude-package-data`.
-exclude = ["starpulse.*.verdicts*", "starpulse.*.write_rules*", "starpulse.*.extension*", "starpulse.*.binding*", "starpulse.*.engine*", "starpulse.*.program*", "starpulse.*.rules*"]
+exclude = ["starpulse.*.verdicts*", "starpulse.*.write_rules*", "starpulse.*.engine*", "starpulse.*.program*"]
 
 # The built page, the machine schema and the shipped move rules are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
-starpulse = ["release-commit", "static/**/*", "contracts/schemas/*.schema.json", "bridge/publishing/*.schema.json", "machine_engine/*.schema.json", "board/*.schema.json", "board/*.yaml", "actor/*.yaml", "actor/model/*.json", "harness/*.yaml", "pulls/*.yaml", "runs/*.schema.json", "skills/**/*", "cli/scaffold/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
+starpulse = ["release-commit", "static/**/*", "contracts/schemas/*.schema.json", "bridge/publishing/*.schema.json", "machine_engine/*.schema.json", "board/*.schema.json", "board/*.yaml", "actor/*.yaml", "actor/model/*.json", "harness/*.yaml", "pulls/*.yaml", "runs/*.schema.json", "skills/**/*", "cli/setup/scaffold/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
 
 [tool.setuptools.exclude-package-data]
 # the web build writes it into `schemas/`, and include-package-data would ship it: `schemas` is a namespace package
 "starpulse.schemas" = ["openapi.json*"]
 # a crate's sources sit inside its context's package, so include-package-data would ship them beside the modules
-"*" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*", "extension/*", "extension/**/*", "binding/*", "binding/**/*", "engine/*", "engine/**/*", "program/*", "program/**/*", "rules/*", "rules/**/*"]
+"*" = ["verdicts/*", "verdicts/**/*", "write_rules/*", "write_rules/**/*", "engine/*", "engine/**/*", "program/*", "program/**/*"]
 
 # A consumer installs this package from its directory, non-editable, at one version. uv rebuilds such an install only
 # when a cache key changes and defaults to pyproject.toml alone, so a bump to a newer source left an installed copy
@@ -213,7 +213,7 @@ cache-keys = [
     { file = "starpulse/pulls/*.yaml" },
     { file = "starpulse/runs/*.schema.json" },
     { file = "starpulse/skills/**/*" },
-    { file = "starpulse/cli/scaffold/**/*" },
+    { file = "starpulse/cli/setup/scaffold/**/*" },
     { file = "Cargo.toml" },
     { file = "Cargo.lock" },
     { file = "starpulse/**/Cargo.toml" },
@@ -241,6 +241,8 @@ layers = [
     "starpulse.runtime",
     "starpulse.views",
     "starpulse.cli",
+    # the tools agent sessions call, which the commands read and which never read a command
+    "starpulse.agent_tools",
     # the task actor reads the producers and no producer reads it
     "starpulse.actor",
     # the forge adapter drives Pulls, and only the composition roots and Runs read it (contract `github-adapter-private`)
@@ -262,6 +264,8 @@ layers = [
 # The two composition roots share one root config loader, and a client that reads one table of it, which sit in `runtime`. Runs' GitHub Actions reader shares
 # the forge adapter's REST transport.
 ignore_imports = [
+    "starpulse.agent_tools.** -> starpulse.runtime.config",
+    "starpulse.agent_tools.** -> starpulse.runtime.config_file",
     "starpulse.cli.** -> starpulse.runtime.config",
     "starpulse.cli.** -> starpulse.runtime.config_file",
     "starpulse.runs.adapters.outbound.github_actions -> starpulse.github.adapters.outbound.rest",
@@ -274,7 +278,7 @@ type = "forbidden"
 # The wire DTOs in `contracts.api` are the inbound adapter's published language: views maps features onto them and
 # encodes them, and the runtime drives them. Every other tier reads the rest of `contracts`.
 source_modules = [
-    "starpulse.cli",
+    "starpulse.cli", "starpulse.agent_tools",
     "starpulse.actor", "starpulse.pulls", "starpulse.scheduler",
     "starpulse.board", "starpulse.runs", "starpulse.harness",
     "starpulse.history",
@@ -416,15 +420,16 @@ ignored_imports = [
     "starpulse.bridge.following.inbox -> starpulse.sessions.adapters.outbound.claude_code_notify",
     "starpulse.bridge.following.inbox -> starpulse.sessions.adapters.outbound.registry",
     "starpulse.bridge.subjects.account_room -> starpulse.board.adapters.until_events",
+    # agent_tools
+    "starpulse.agent_tools.board.board_tools -> starpulse.board.adapters.native",
+    "starpulse.agent_tools.board.board_tools -> starpulse.machine_engine.adapters.machine_files",
+    "starpulse.agent_tools.board.board_tools -> starpulse.machine_engine.adapters.mermaid_import",
+    "starpulse.agent_tools.board.board_tools -> starpulse.sessions.adapters.outbound.transcript_records",
     # cli
-    "starpulse.cli.agent_cli -> starpulse.actor.adapters.inbound.task_actor",
-    "starpulse.cli.agent_cli -> starpulse.board.adapters.project_machines",
-    "starpulse.cli.agent_cli -> starpulse.machine_engine.adapters.machine_files",
-    "starpulse.cli.board_tools -> starpulse.board.adapters.native",
-    "starpulse.cli.board_tools -> starpulse.machine_engine.adapters.machine_files",
-    "starpulse.cli.board_tools -> starpulse.machine_engine.adapters.mermaid_import",
-    "starpulse.cli.board_tools -> starpulse.sessions.adapters.outbound.transcript_records",
-    "starpulse.cli.skill_install -> starpulse.machine_engine.adapters.machine_files",
+    "starpulse.cli.ops.verbs -> starpulse.actor.adapters.inbound.task_actor",
+    "starpulse.cli.ops.verbs -> starpulse.board.adapters.project_machines",
+    "starpulse.cli.ops.verbs -> starpulse.machine_engine.adapters.machine_files",
+    "starpulse.cli.setup.skill_install -> starpulse.machine_engine.adapters.machine_files",
     # event_log
     "starpulse.event_log.machines.machine_store -> starpulse.machine_engine.adapters.machine_files",
     # github

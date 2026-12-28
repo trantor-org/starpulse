@@ -26,6 +26,7 @@ from starpulse.board.adapters.native_filing import Filing
 from starpulse.board.adapters.native_proposed import Proposals
 from starpulse.board.adapters.native_reads import (
     _archived_from,
+    _full,
     _opened,
     _served,
     _served_many,
@@ -459,6 +460,7 @@ class NativeBoard:
         self._read_archived = _served(view, docs_index, spelled, roles.resting_end, archived=True)
         self._read_owned = _served_many(view, docs_index)
         self._opened, self._doc_titles = _opened(stored), docs_index.titled
+        self._full = _full(stored)
         self._writer = reopening(history.recorded(_writer(shelf, history, roles, gate)))
         self._assign = history.recorded(assign)
         cohort = bool(settings.get("cohort_milestone"))
@@ -574,6 +576,11 @@ class NativeBoard:
         """What one open of `task` draws that its card lacks, read by one statement: the fields of its record a `FULL`
         view takes, and its milestone's title, description and specs, None for none; None for a task with no History."""
         return self._opened(task)
+
+    def read_full(self, task: str, /) -> Mapping[str, Any] | None:
+        """What the `FULL` view of `task` adds to its card, read by one statement: the fields of its record the view
+        takes and its `sessions`; None for a task with no History."""
+        return self._full(task)
 
     def doc_titles(self, docs: Sequence[str]) -> list[dict[str, str]]:
         """The `id`, `title` and `type` of the doc each of `docs` names, in that order and none for an id naming none,

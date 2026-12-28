@@ -19,16 +19,20 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.board.model import lane_writes
 from starpulse.board.model.acceptance import evidence_of, proof_of
 from starpulse.board.model.cells import keyed
+from starpulse.board.model.judge import park_plan
 from starpulse.board.model.task_fields import RECORD_FIELDS as _OWN
 from starpulse.board.model.writes import (
     OPERATOR,
     TASK_ACTOR,
+    LaneRequest,
     Written,
     awaited,
     chain_depth,
     checked_request,
+    hand,
     lane_request,
     moving_event,
+    park_request,
     request_settled,
     wait_refusal,
 )
@@ -437,8 +441,33 @@ class TaskHistory:
             phase=moved is not None and self._writer.restates(row, moved),
             waits=dict(awaited()),
             request=None if (asked := checked_request()) is None else dict(asked),
+            park=None if (park := park_request()) is None else dict(park),
             **edit,
         )
+
+    def parked(
+        self, write: EditTask, record: Mapping[str, Any], held: Mapping[str, Any]
+    ) -> tuple[EditTask, Mapping[str, Any]]:
+        """`write` with what its park adds, planned here over the `record` and `held` state read for a process no writer
+        serves, and what the task was before it."""
+        engine = self._engine
+        assert engine is not None
+        with engine.connect() as db:
+            planned = park_plan(db, write.model_dump_json(), record, held)
+        if "refused" in planned:
+            raise wait_refusal(planned)
+        if requested := planned["before"].get("requested"):
+            hand(LaneRequest(**requested))
+        added = {
+            "park": None,
+            "ruleless": False,
+            "changes": {**write.changes, **planned["changes"]},
+            "comments": [planned["comment"], *write.comments],
+            "events": [*write.events, *planned["events"]],
+            "drop_waits": [*write.drop_waits, *planned["drop_waits"]],
+            "withdraw_ask": planned["withdraw_ask"],
+        }
+        return write.model_copy(update=added), planned["before"]
 
     def edit_by_writer(self, write: EditTask) -> Written | None:
         """Have the store's writer build and judge `write`: its verdict, or None when no writer holds the store. A task
@@ -464,11 +493,14 @@ class TaskHistory:
             raise wait_refusal(sent)
         if sent.get("declared"):  # the board machine's held table lacks the state the writer declared for the move
             held_reads.drop(engine)
+        if requested := (parked := sent.get("parked") or {}).get("requested"):
+            hand(LaneRequest(**requested))
         return Written(
             True,
             f"Updated task {task}",
             warnings=tuple(sent["warnings"]),
             changed=tuple(sent.get("changed", ())),
+            parked=parked or None,
         )
 
     def etag(self, task: str) -> str | None:

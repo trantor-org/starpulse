@@ -3,7 +3,7 @@ only the runtime may name."""
 
 from pathlib import Path
 
-from starpulse.cli import init as cli_init
+from starpulse.cli.setup import init as cli_init
 from starpulse.runtime.config import AccountFile
 from starpulse.sessions.adapters.outbound.multiplexer_herdr import HerdrMultiplexer
 from starpulse.sessions.adapters.outbound.multiplexer_ssh import SshMultiplexer

@@ -865,7 +865,7 @@ load, naming the key. Delete the line and have the harness's status line post us
 - `webhook_token_env` (text): The environment variable holding the bearer token `POST /intake/grafana` requires; the value is the name, never the token. With the `grafana` adapter on, each notice is saved as one `NOTICE_RECEIVED` event of the `alert-notice` machine, answered 202 with no command run; 503 when the log took nothing, so the sender retries. 404 when this is unset or the adapter is off.
 - `github_token_env` (text): The name of an environment variable holding a GitHub token. `serve` exports its value as `GITHUB_TOKEN` and `GH_TOKEN` before it starts any worker, so the GitHub reads and the child processes sign in with it; unset, or naming an unset variable, leaves both as they were. The value is the name, never the token.
 - `runs` (list of `[[runs]]` table): One instance of a runs adapter per `[[runs]]` table.
-- `accounts` (list of `[[accounts]]` table): Each harness's accounts. The built-in starter skips one that its posted usage or a usage-limit stop says is full, takes one under 95% of every window before one over it, then the one whose week resets soonest, else the first listed, and the session records it. A harness with none listed launches as it is. An account is down when a call on its route fails and the route then does not answer: the log holds the whole error once, `GET /api/v1/accounts` a short reason, and the built-in starter places no session on it, until a call on the route is good again or `POST /api/v1/accounts/{name}:reconnect` finds it back. Nothing retries it on a timer. Each account's session records and transcripts must be in the directories StarPulse reads.
+- `accounts` (list of `[[accounts]]` table): Each harness's accounts. The built-in starter takes one by the stored [account pick](#account-pick), and the session records it. A harness with none listed launches as it is. An account is down when a call on its route fails and the route then does not answer: the log holds the whole error once, `GET /api/v1/accounts` a short reason, and the built-in starter places no session on it, until a call on the route is good again or `POST /api/v1/accounts/{name}:reconnect` finds it back. Nothing retries it on a timer. Each account's session records and transcripts must be in the directories StarPulse reads.
 - `repos` (list of `[[repos]]` table): A repository whose merges apply through the parent's pin bump rather than a run of their own.
 - `ci` (`[ci]` table): Draws each task's pull-request CI as a sub-flow of these Board states.
 - `release` (`[release]` table): Releases Waiting tasks natively. With the table present, `serve` moves a Waiting task to Ready once every task it depends on is Done (see Release); with no `[release]` table it releases none. The board must edit tasks and draw `waiting` and `ready` lanes, else `serve` refuses to start.
@@ -1218,6 +1218,25 @@ override on every pass and a save wakes it, so a new cap takes effect with no re
 lowered cap continue and the admission loop starts nothing new until the count falls under it. The cap bounds only
 autopilot admissions: an ad hoc start (`POST /api/v1/tasks/{id}:start`) goes through past it. The override survives a restart. The
 sampler's full/free log lines still read the configured limit.
+
+### Account pick
+
+Which of a harness's `[[accounts]]` takes the next session the built-in starter starts is one stored choice, kept in the
+history store beside the scheduler's settings. `GET /api/v1/accountPick` answers `rule`, `highWaterPercent` and `target`,
+and `PATCH` changes what it names:
+
+- `closestRefresh`, the default: among accounts with room, one under 95% of every window goes before one over it, then
+  the one whose week resets soonest, else the first listed.
+- `highWater`: the first listed account with room under `highWaterPercent` (1 to 100, default 95), else the first listed
+  with room.
+- `roundRobin`: each account in turn, in listed order, skipping one that takes no session.
+- `manualTarget`: `target`, and no other. When it cannot take the session the start is refused.
+
+An account is full when a window of its posted usage is at 99%, a usage-limit stop still holds it, or its `session_limit`
+is reached. Admin's `fullAccounts` lets one that is full by its posted usage take a session: under `manualTarget` the
+target, else one only when no account has room. An account that is down takes none under any rule, whatever
+`fullAccounts` says. A `rule` that is none of the four, a mark out of range, a manual target that names no account or a
+`target` that names none is a 422 that changes nothing. A session already running keeps its account.
 
 ### Capacity limits
 

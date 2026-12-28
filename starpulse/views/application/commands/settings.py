@@ -2,13 +2,14 @@
 
 import functools
 import logging
+from collections.abc import Collection
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ValidationError
 
 from starpulse.board.adapters.display_settings import DisplaySettings
-from starpulse.contracts.api.dto.admin import Admin, BoardKeeps, Prefs, Theme
+from starpulse.contracts.api.dto.admin import AccountPick, Admin, BoardKeeps, Prefs, Theme
 from starpulse.contracts.api.dto.errors import (
     AdminUsage,
     HarnessesUsage,
@@ -21,6 +22,7 @@ from starpulse.contracts.api.dto.errors import (
 )
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.requests import HarnessesRequest
+from starpulse.contracts.sessions.account_pick import AccountRule
 from starpulse.event_log.state.settings import PreferencesRefused, UiPreferences
 from starpulse.event_log.writer.client import WriteInvalid
 from starpulse.harness.adapters.outbound.harness_settings import CannotStart, HarnessSettings
@@ -212,3 +214,29 @@ def put_harnesses(
         except ValueError as exc:
             raise InvalidSetting(error=str(exc)).refused() from exc
     return Harnesses.model_validate(store.current().as_json())
+
+
+def account_pick(runtime: Runtime | Remote | None) -> AccountPick:
+    if runtime is None:
+        raise NoScheduler().refused()
+    kept = runtime.account_pick.get()
+    return AccountPick(rule=kept.rule, highWaterPercent=kept.high_water_percent, target=kept.target)
+
+
+def put_account_pick(request: AccountPick, runtime: Runtime | Remote | None, names: Collection[str]) -> AccountPick:
+    """Keep what `request` names; a manual target, or a target it names, that is none of `names` raises a 422."""
+    if runtime is None:
+        raise NoScheduler().refused()
+    kept = account_pick(runtime)
+    named = request.model_fields_set
+    rule = request.rule if "rule" in named else kept.rule
+    target = request.target if "target" in named else kept.target
+    if target not in names and (rule is AccountRule.MANUAL_TARGET or ("target" in named and target)):
+        fault = {"type": "value_error", "loc": ("target",), "msg": f"{target!r} names no account", "input": target}
+        raise InvalidBody(detail=[fault], model=AccountPick.__name__).refused()
+    runtime.set_account_pick(
+        rule=rule if "rule" in named else None,
+        high_water_percent=request.highWaterPercent if "highWaterPercent" in named else None,
+        target=target if "target" in named else None,
+    )
+    return account_pick(runtime)

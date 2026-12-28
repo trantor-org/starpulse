@@ -11,7 +11,7 @@ from pydantic.alias_generators import to_camel
 
 from starpulse.contracts.api._base import RequestId, _Api, _Request
 from starpulse.contracts.api.dto.adapters import AdapterConfig
-from starpulse.contracts.api.dto.admin import Admin
+from starpulse.contracts.api.dto.admin import AccountPick, Admin
 from starpulse.contracts.api.dto.errors import REFUSED, BadRequest, DeadlineExceeded, Gone, Unavailable
 from starpulse.contracts.api.dto.harnesses import (
     HarnessBody,
@@ -245,6 +245,12 @@ class HarnessesRequestV1(HarnessesRequest):
 
 class AdminV1(Admin):
     """Every setting the Admin view governs."""
+
+    etag: str = Field("", description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
+
+
+class AccountPickV1(AccountPick):
+    """Which account takes the next session."""
 
     etag: str = Field("", description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
 

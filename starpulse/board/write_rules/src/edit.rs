@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use starpulse_engine::holder::{CLAIMED, hold};
 use starpulse_engine::time::stored;
-use starpulse_engine::{Stop, to_text};
+use starpulse_engine::{Stop, Store, to_text};
 
 use crate::board;
 use crate::create::{
@@ -19,8 +19,9 @@ use crate::criteria;
 use crate::event_log::EventLog;
 use crate::guard::{Config, Task};
 use crate::loaded::Cache;
+use crate::park::{Halt, Park};
 use crate::refusal::{Invalid, truthy};
-use crate::request::{self, Allowed, Request, Standing, struck};
+use crate::request::{self, Allowed, Request, Standing, omitted_waits, struck};
 use crate::rules::strip;
 use crate::save::{entering, judged, milestone_id, stale, update_row};
 use crate::task_write::{body_of, front_of, now, typed};
@@ -78,7 +79,7 @@ const DEPENDENCY_ROWS: [(&str, &str); 3] = [
     ("dependencyKinds", "dependency_kinds"),
 ];
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -152,6 +153,9 @@ pub struct EditTask {
     phase: bool,
     #[serde(default)]
     waits: Waits,
+    /// A park the write judges and plans over the task as it stands, adding what it writes to the edit.
+    #[serde(default)]
+    park: Option<Park>,
 }
 
 /// What the store holds of the task beyond the record the rules read.
@@ -337,6 +341,9 @@ impl EditTask {
         log: &mut dyn EventLog,
         cache: &mut Cache,
     ) -> Result<Value, Stop> {
+        if self.park.is_some() {
+            return self.parked(db, log, cache);
+        }
         let version = board::version(db, &self.task)?;
         if let Some(request) = &self.request
             && request.etag.is_some()
@@ -383,6 +390,71 @@ impl EditTask {
         Ok(answer)
     }
 
+    /// The park of the edit, planned for a process no writer serves over the `record` and `held` state it read and the
+    /// store `db`, or `{refused, ...}`.
+    ///
+    /// # Errors
+    ///
+    /// The store failed, or the edit names no park.
+    pub fn plan(
+        &self,
+        db: &dyn Store,
+        record: &Map<String, Value>,
+        held: Value,
+    ) -> Result<Value, Stop> {
+        let held: Held =
+            serde_json::from_value(held).map_err(|error| Stop::Malformed(error.to_string()))?;
+        let Some(park) = &self.park else {
+            return Err(Stop::Malformed("the edit names no park".to_owned()));
+        };
+        match park.planned(db, &self.task, record, &held.state, &held.assignee) {
+            Ok(planned) => Ok(json!(planned)),
+            Err(Halt::Refused(refusal)) => Ok(refusal),
+            Err(Halt::Failed(stop)) => Err(stop),
+        }
+    }
+
+    /// Plan the park over the task as it stands and make the edit it adds up to, answering as `apply` does with
+    /// `parked`, what the task was before; or `{refused, ...}`.
+    fn parked(
+        &self,
+        db: &Transaction,
+        log: &mut dyn EventLog,
+        cache: &mut Cache,
+    ) -> Result<Value, Stop> {
+        let Some(park) = &self.park else {
+            return Err(Stop::Malformed("the edit names no park".to_owned()));
+        };
+        let not_held = || Ok(json!({ "refused": "not_held" }));
+        let Some(uuid) = board::found(db, &self.task)? else {
+            return not_held();
+        };
+        let Some(record) = board::drawn(db, &self.board, &self.task)? else {
+            return not_held();
+        };
+        let held = held(db, uuid)?;
+        if held.archived && self.board.done.as_ref() != Some(&held.state) {
+            return not_held();
+        }
+        let planned = match park.planned(db, &self.task, &record, &held.state, &held.assignee) {
+            Ok(planned) => planned,
+            Err(Halt::Refused(refusal)) => return Ok(refusal),
+            Err(Halt::Failed(stop)) => return Err(stop),
+        };
+        let mut edit = self.clone();
+        edit.park = None;
+        edit.phase = planned.phase;
+        edit.changes.extend(planned.changes);
+        edit.comments.insert(0, planned.comment);
+        edit.events.extend(planned.events);
+        edit.drop_waits.extend(planned.drop_waits);
+        edit.withdraw_ask = planned.withdraw_ask;
+        edit.ruleless = false;
+        let mut answer = edit.apply(db, log, cache)?;
+        answer["parked"] = planned.before;
+        Ok(answer)
+    }
+
     /// What the request's checks leave the edit to add, or the refusal; an edit with no request adds what it names.
     fn allowed(&self, record: &Map<String, Value>, held: &Held) -> Result<Allowed, Value> {
         let mut allowed = match &self.request {
@@ -403,6 +475,14 @@ impl EditTask {
             }
         };
         allowed.met.extend(self.met.clone());
+        if self
+            .request
+            .as_ref()
+            .is_some_and(|request| request.lists_waits)
+            && let Some(sent) = self.changes.get("startCriteria")
+        {
+            allowed.drop_waits = omitted_waits(record, sent);
+        }
         Ok(allowed)
     }
 
@@ -505,7 +585,7 @@ impl EditTask {
             ..Made::default()
         };
         self.set_columns(record, held, &mut made)?;
-        self.set_start_criteria(record, held, &mut made)?;
+        self.set_start_criteria(record, held, &allowed.drop_waits, &mut made)?;
         // a task leaving the board, or returning to the lane it left, enters no lane
         if self.archived.is_none() || self.target().is_some() {
             self.enter(record, &mut made);
@@ -706,6 +786,7 @@ impl EditTask {
         &self,
         record: &Map<String, Value>,
         held: &Held,
+        omitted: &[String],
         made: &mut Made,
     ) -> Result<(), String> {
         let before = items(record, "startCriteria").to_vec();
@@ -723,12 +804,18 @@ impl EditTask {
             }
         }
         let stops = self.stops(record, &before);
-        let entries = stops.filter(|stops| !stops.is_empty()).or_else(|| {
-            self.changes
-                .get("startCriteria")
-                .and_then(Value::as_array)
-                .map(Vec::as_slice)
+        let listed = self
+            .changes
+            .get("startCriteria")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice);
+        // a rewritten description restates the stop criteria; a pushback the same edit declares stays beside them
+        let restated = stops.filter(|stops| !stops.is_empty()).map(|stops| {
+            let pushbacks = listed.into_iter().flatten();
+            let pushbacks = pushbacks.filter(|each| each["kind"] == "pushback");
+            stops.iter().chain(pushbacks).cloned().collect::<Vec<_>>()
         });
+        let entries = restated.as_deref().or(listed);
         let sent = entries.is_some() || ask.is_some();
         let mut stored = if sent {
             criteria::written(&before, entries, ask, now())?
@@ -739,6 +826,7 @@ impl EditTask {
             !self
                 .drop_waits
                 .iter()
+                .chain(omitted)
                 .any(|kind| each["kind"] == *kind.as_str())
         });
         let gated: Vec<&str> = waits(&before).map(|each| text(each, "id")).collect();

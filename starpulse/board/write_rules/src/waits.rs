@@ -1,9 +1,10 @@
-//! What a park or a dependency edit reads of the rest of the store (`views/application/commands/lifecycle.py`,
-//! `bridge/subjects/last_event.py`), judged again in the write's own transaction, where nothing else can change under it.
+//! What a park or a dependency edit reads of the rest of the store, judged in the write's own transaction, where nothing
+//! else can change under it.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use starpulse_engine::{Store, bound};
 
 use crate::board;
 use crate::create::{held, open, route, unknown};
@@ -17,9 +18,8 @@ const PULL_EVENTS: [&str; 4] = [
 const JOB_ENDS: [&str; 2] = ["succeeded", "failed"];
 
 /// What the write makes its task wait on.
-#[derive(Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-#[derive(Default)]
 pub(crate) struct Waits {
     /// The tasks a park waits on, and the `TASK-N#K` criteria it waits for.
     tasks: Vec<String>,
@@ -31,13 +31,28 @@ pub(crate) struct Waits {
 }
 
 impl Waits {
+    /// The waits of a park: on tasks and the criteria of `needs`, or on events.
+    pub(crate) fn of_park(tasks: Vec<String>, needs: Vec<String>, events: Vec<String>) -> Self {
+        Self {
+            tasks,
+            needs,
+            events,
+            depends: Vec::new(),
+        }
+    }
+
     /// Why the store as it stands refuses these waits of the task `key`, as `{refused, ...}`; none while it takes them.
-    pub(crate) fn refusal(&self, db: &Connection, key: &str) -> rusqlite::Result<Option<Value>> {
+    pub(crate) fn refusal(&self, db: &dyn Store, key: &str) -> rusqlite::Result<Option<Value>> {
+        // the task may be named by its id or an alias, and a dependency chain leads to keys
+        let target = held(db, key)?.map_or_else(|| key.to_owned(), |task| task.key);
         for name in &self.tasks {
+            if name.to_lowercase() == key.to_lowercase() {
+                return Ok(Some(json!({ "refused": "self_wait", "task": key })));
+            }
             if let Err(code) = open(held(db, name)?) {
                 return Ok(Some(json!({ "refused": code, "task": name })));
             }
-            if let Some(mut chain) = route(db, name, key)? {
+            if let Some(mut chain) = route(db, name, &target)? {
                 chain.insert(0, key.to_owned());
                 return Ok(Some(
                     json!({ "refused": "wait_cycle", "task": key, "on": name, "chain": chain }),
@@ -61,7 +76,7 @@ impl Waits {
 }
 
 /// Why the need `TASK-N#K` names no criterion still to be checked.
-fn open_criterion(db: &Connection, need: &str) -> rusqlite::Result<Option<Value>> {
+fn open_criterion(db: &dyn Store, need: &str) -> rusqlite::Result<Option<Value>> {
     let (name, number) = need.split_once('#').unwrap_or((need, ""));
     let numbered = number
         .bytes()
@@ -74,7 +89,7 @@ fn open_criterion(db: &Connection, need: &str) -> rusqlite::Result<Option<Value>
         (Some(numbered), Some(id)) => db
             .query_row(
                 "SELECT checked FROM task_criteria WHERE task_id = ?1 AND kind = 'ac' AND n = ?2",
-                params![id, numbered],
+                bound![id, numbered],
                 |row| row.get(0),
             )
             .optional()?,
@@ -93,10 +108,12 @@ fn open_criterion(db: &Connection, need: &str) -> rusqlite::Result<Option<Value>
 }
 
 /// The numbers of the task's Acceptance Criteria, in order.
-fn criterion_numbers(db: &Connection, id: Option<&str>) -> rusqlite::Result<Vec<i64>> {
-    db.prepare("SELECT n FROM task_criteria WHERE task_id = ?1 AND kind = 'ac' ORDER BY n")?
-        .query_map(params![id], |row| row.get(0))?
-        .collect()
+fn criterion_numbers(db: &dyn Store, id: Option<&str>) -> rusqlite::Result<Vec<i64>> {
+    db.query_map(
+        "SELECT n FROM task_criteria WHERE task_id = ?1 AND kind = 'ac' ORDER BY n",
+        bound![id.map(str::to_owned)],
+        |row| row.get(0),
+    )
 }
 
 /// `value` as one subject token.
@@ -128,30 +145,57 @@ fn wait_key(entity: &str, run: &str) -> String {
         .collect()
 }
 
+/// Whether `subject` is `starpulse.<board>.<entity>.<id>.<event>` of an entity whose latest event can be read, or a
+/// pull request's `starpulse.<board>.pr.<n>.checks.<state>`.
+pub(crate) fn readable(subject: &str) -> bool {
+    let parts: Vec<&str> = subject.split('.').collect();
+    if !matches!(parts.len(), 5 | 6)
+        || parts[0] != "starpulse"
+        || !["alert", "deploy", "job", "pr"].contains(&parts[2])
+        || parts.iter().any(|part| part.is_empty())
+    {
+        return false;
+    }
+    if parts[2] != "pr" {
+        return parts.len() == 5;
+    }
+    parts[3].chars().all(char::is_numeric) && (parts.len() == 5 || parts[4] == "checks")
+}
+
+/// `subject` as a wait on it is matched.
+pub(crate) fn subject_key(subject: &str) -> String {
+    let mut parts: Vec<String> = subject.split('.').map(str::to_owned).collect();
+    if parts.len() == 5 && parts[2] == "alert" {
+        parts[3] = wait_key("alert", &parts[3]);
+    }
+    parts.join(".")
+}
+
 /// Whether `entity` has recorded an event of the run a subject spells `run`; the events store the name untokenized.
-fn recorded(db: &Connection, entity: &str, run: &str) -> rusqlite::Result<bool> {
+fn recorded(db: &dyn Store, entity: &str, run: &str) -> rusqlite::Result<bool> {
     let sought = wait_key(entity, run);
-    let mut runs = db.prepare_cached(
+    let runs = db.query_map(
         "SELECT run FROM machine_events WHERE machine_id = (SELECT id FROM machines WHERE name = ?1) \
          AND run IS NOT NULL GROUP BY run ORDER BY max(seq) DESC",
+        bound![entity],
+        |row| row.get::<String>(0),
     )?;
-    let mut rows = runs.query([entity])?;
-    while let Some(row) = rows.next()? {
-        let name: String = row.get(0)?;
-        if wait_key(entity, &token(&name)) == sought {
-            return Ok(true);
-        }
+    if runs
+        .iter()
+        .any(|name| wait_key(entity, &token(name)) == sought)
+    {
+        return Ok(true);
     }
     db.query_row(
         "SELECT EXISTS (SELECT 1 FROM machine_events WHERE machine_id = (SELECT id FROM machines WHERE name = ?1) \
          AND run = ?2)",
-        [entity, run],
+        bound![entity, run],
         |row| row.get(0),
     )
 }
 
 /// Why a wait on the readable `subject` (`starpulse.<board>.<entity>.<run>.<event>`) may never release.
-fn never_fires(db: &Connection, subject: &str) -> rusqlite::Result<Option<String>> {
+fn never_fires(db: &dyn Store, subject: &str) -> rusqlite::Result<Option<String>> {
     let mut parts = subject.splitn(5, '.').skip(2);
     let (Some(entity), Some(run), Some(event)) = (parts.next(), parts.next(), parts.next()) else {
         return Ok(None); // the caller refuses a subject of any other shape
@@ -165,7 +209,7 @@ fn never_fires(db: &Connection, subject: &str) -> rusqlite::Result<Option<String
         // a subject names no repository, so two that hold the number leave no row the one it means
         let held: i64 = db.query_row(
             "SELECT count(*) FROM (SELECT 1 FROM pull_requests WHERE number = CAST(?1 AS INTEGER) LIMIT 2)",
-            [run],
+            bound![run],
             |row| row.get(0),
         )?;
         return Ok((held != 1).then(|| {

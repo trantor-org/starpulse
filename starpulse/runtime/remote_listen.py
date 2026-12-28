@@ -23,8 +23,10 @@ from starpulse.contracts.requests.writer import CLOUD
 from starpulse.machine_engine.model.board_lanes import status_key
 from starpulse.runtime import launch
 from starpulse.runtime.hold import watch_supervisor
-lazy from starpulse.cli import agent_wire, board_tools, lane_api
-lazy from starpulse.cli.lane_mcp import LaneTools, Reads, lane_server
+lazy from starpulse.agent_tools.board import board_tools
+lazy from starpulse.agent_tools.client import api_client
+lazy from starpulse.agent_tools.serving import openapi_tools
+lazy from starpulse.agent_tools.serving.mcp_server import LaneTools, Reads, lane_server
 
 CHILD = "remote-mcp"
 TOKEN_ENV = "STARPULSE_REMOTE_MCP_TOKEN"
@@ -63,7 +65,7 @@ def command(port: int, served: Sequence[Any], tls: object, search_url: str | Non
     return [launch.interpreter(), "-m", __name__, "--port", str(port), "--api", api, *search]
 
 
-def _served(tool: lane_api.ApiTool) -> lane_api.ApiTool:
+def _served(tool: openapi_tools.ApiTool) -> openapi_tools.ApiTool:
     """`tool` as a cloud session is listed it."""
     if tool.method == "GET":
         return tool
@@ -71,11 +73,11 @@ def _served(tool: lane_api.ApiTool) -> lane_api.ApiTool:
     return replace(tool, schema={**tool.schema, "properties": properties})
 
 
-def _entry_refusal(server: agent_wire.Server, status: str) -> str:
+def _entry_refusal(server: api_client.Server, status: str) -> str:
     """Why a cloud session may not file a task into `status`, else "": it files into a State the Board machine's initial
     State enters, the working one aside."""
-    machine = agent_wire.read_json(server, "/api/v1/machines/board")
-    working = agent_wire.read_json(server, "/api/v1/board")["roles"]["working"]
+    machine = api_client.read_json(server, "/api/v1/machines/board")
+    working = api_client.read_json(server, "/api/v1/board")["roles"]["working"]
     initial = [state["id"] for state in machine["states"] if state.get("initial")]  # a list: a `from` may be one
     entered = {move["to"] for move in machine["transitions"] if move["from"] in initial} - {working}
     states = [state for state in machine["states"] if state["id"] in entered]
@@ -86,20 +88,20 @@ def _entry_refusal(server: agent_wire.Server, status: str) -> str:
     return f"a cloud session files a task into {lanes}, not {status}"
 
 
-def _tools(server: agent_wire.Server, environ: Mapping[str, str], search_url: str | None) -> LaneTools:
+def _tools(server: api_client.Server, environ: Mapping[str, str], search_url: str | None) -> LaneTools:
     reads = Reads()
     local = board_tools.tools(server, environ, search_url)
 
-    def every() -> dict[str, lane_api.ApiTool]:
-        document = reads.once("document", lambda: agent_wire.read_json(server, "/api/openapi"))
-        return {tool.name: tool for tool in lane_api.api_tools(document, True, held=False) if tool.name in _TOOLS}
+    def every() -> dict[str, openapi_tools.ApiTool]:
+        document = reads.once("document", lambda: api_client.read_json(server, "/api/openapi"))
+        return {tool.name: tool for tool in openapi_tools.api_tools(document, True, held=False) if tool.name in _TOOLS}
 
-    def send(tool: lane_api.ApiTool, arguments: dict[str, Any]) -> tuple[int, Any]:
+    def send(tool: openapi_tools.ApiTool, arguments: dict[str, Any]) -> tuple[int, Any]:
         status = arguments.get("status") if tool.name == "board_create" else None
         if status and (refused := _entry_refusal(server, status)):
             return 403, {"error": refused}
         # the whole tool, whose body names the harness the served schema leaves out
-        return lane_api.send(server, every()[tool.name], arguments, environ)
+        return openapi_tools.send(server, every()[tool.name], arguments, environ)
 
     return LaneTools(
         None,
@@ -134,7 +136,7 @@ def app(api: str, token: str, *, search_url: str | None, environ: Mapping[str, s
     token when it asks for one."""
     own = {name: environ[name] for name in ("STARPULSE_TOKEN",) if name in environ}
     writing = {**own, "STARPULSE_HARNESS": CLOUD}
-    tools = _tools(agent_wire.server_url(api, writing), writing, search_url)
+    tools = _tools(api_client.server_url(api, writing), writing, search_url)
     served = lane_server(tools, "").http_app(path="/mcp", stateless_http=True, host_origin_protection=False)
     served.add_middleware(_Bearer, token=token)
     return served

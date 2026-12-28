@@ -27,7 +27,7 @@ use starpulse_board::roles::PutRoles;
 use starpulse_board::rules::Board;
 use starpulse_board::task_lists::{PutTaskKinds, PutTaskTypes};
 use starpulse_board::workspaces::{EndWorkspace, KeepWorkspace};
-use starpulse_board::{ask_rules, criteria, entry, links, sections};
+use starpulse_board::{criteria, entry, links, sections};
 use starpulse_engine::{Stop, Store};
 
 use crate::store::{Caller, carried, stopped};
@@ -262,6 +262,20 @@ impl<'py> FilingLog<Caller<'_, 'py>> for Told<'_, 'py> {
     }
 }
 
+/// The park of the `EditTask` `write`, planned over the `record` and `held` state its caller read and the store it reads
+/// the rest of on `connection`, as JSON; `{refused, ...}` for one the task does not take.
+#[pyfunction]
+fn park_plan(
+    connection: &Bound<'_, PyAny>,
+    write: &str,
+    record: &str,
+    held: &str,
+) -> PyResult<String> {
+    let write: EditTask = parsed(write)?;
+    let planned = write.plan(&Caller(connection), &parsed(record)?, parsed(held)?);
+    spelled(&planned.map_err(stopped)?)
+}
+
 /// The writer's `create_tasks` record `write` filed on the caller's `connection`, inside its transaction, under its
 /// board's `rules`: the answer of each task, as JSON.
 #[pyfunction]
@@ -332,12 +346,6 @@ fn meet_answer(held: &str, answer: &str) -> PyResult<String> {
     let met = criteria::meet_answer(&parsed::<Vec<Value>>(held)?, &parsed(answer)?)
         .map_err(PyValueError::new_err)?;
     spelled(&met)
-}
-
-/// The field and reason of the rule a park's `ask` breaks, else None.
-#[pyfunction]
-fn ask_refusal(ask: &str) -> PyResult<Option<(&'static str, &'static str)>> {
-    ask_rules::refusal(&parsed(ask)?).map_err(PyValueError::new_err)
 }
 
 #[pyfunction]
@@ -494,6 +502,7 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(entered, module)?,
         wrap_pyfunction!(text_searches, module)?,
         wrap_pyfunction!(made_edit, module)?,
+        wrap_pyfunction!(park_plan, module)?,
         wrap_pyfunction!(create_tasks, module)?,
         wrap_pyfunction!(default_cell, module)?,
         wrap_pyfunction!(frozen_refusal, module)?,
@@ -502,7 +511,6 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(cleared_stops, module)?,
         wrap_pyfunction!(withdrawn, module)?,
         wrap_pyfunction!(meet_answer, module)?,
-        wrap_pyfunction!(ask_refusal, module)?,
         wrap_pyfunction!(section_items, module)?,
         wrap_pyfunction!(next_milestone, module)?,
         wrap_pyfunction!(create_milestone, module)?,

@@ -312,7 +312,7 @@ fn refused(code: &str, mut detail: Value) -> Refusal {
 
 /// A row as a create's checks read it.
 pub(crate) struct Held {
-    key: String,
+    pub(crate) key: String,
     lane: Option<String>,
     archived_on: bool,
     archived: bool,

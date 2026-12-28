@@ -115,7 +115,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
     write_history_with_events(args.config)
     if args.context == "api":
         gc.disable()  # what a boot allocates lives on, so collecting while it does only costs 0.5 s of a reload
-        from starpulse.cli import doctor
+        from starpulse.cli.ops import doctor
         from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
         from starpulse.runtime import buckets, capacity, listen, sched, wiring
         from starpulse.runtime.assembly import assemble, documents, follow_board
