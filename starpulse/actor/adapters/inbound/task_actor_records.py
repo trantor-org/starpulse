@@ -160,9 +160,11 @@ class RecordsMixin:
                 events.append(TaskTouched(name, Trigger.ON_SUBSTATE_CHANGE, "record"))
             if before is None or before[0] != now[0]:
                 working = self._feed.roles.working
-                # the launch, revive or release resume of a move in waits for room across the record change telling of it
+                # the launch, revive or release resume of a move in waits for room across the record change telling of it;
+                # a release is `admitted` until its rule's wake makes it `release_due`
                 verb = self._waiting_verb(name)
-                owed = verb in (_LAUNCH, "revive") or self._memory.has(name, "release_due")
+                admitted = verb == "resume" and self._memory.has(name, "admitted")
+                owed = verb in (_LAUNCH, "revive") or admitted or self._memory.has(name, "release_due")
                 # the scheduler may read a task's move into Ready before this actor does: that move keeps its pick
                 keeps = now[0] == working and (owed or verb == _ASK)  # an asked start waits for its move into work only
                 # an entry older than the ask is heard late: the asker saw that lane, so it withdraws nothing
