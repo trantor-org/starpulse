@@ -614,8 +614,10 @@ folds them again, and only a migration changes them. Nothing rebuilds a row, and
   `task_comments` holds one row per comment, unique by task UUID and position, so a new comment
   writes one row; a fold does not load a Task's comments. The JSON `comments` column on
   `tasks` is frozen, kept for the release before it, and a later release drops it. A new Task field is a read-model change, not a deployment's declaration.
-- Partial indexes `WHERE archived_on IS NULL` (`ix_tasks_live_{id,state,milestone,assignee}`) keep the live set small
-  whatever the archive holds. `ix_tasks_seq` serves the delta read. `ix_tasks_dependents`
+- Partial indexes `WHERE archived_on IS NULL` (`ix_tasks_live_{id,state,milestone,assignee}`) keep the archive out of the
+  live reads. Unarchived Done tasks are in that set and SQLite's counts say most Tasks are, so a live read and a list
+  filtered `ended=false` wrap the predicate in `unlikely`: left to choose, SQLite scans the table and reads every Done
+  row. `ix_tasks_seq` serves the delta read. `ix_tasks_dependents`
   covers `(id, dependencies)` for rows listing a dependency, so restating a folded Task's dependents reads it rather
   than scanning every row's long text.
 - `ReadModel(engine)` is the query surface: `task(id)`, `snapshot(done, since)` (the live set: unarchived Tasks
@@ -1644,7 +1646,7 @@ set, a park on an alert subject no declared rule publishes is refused and writes
 one spells alike. The key names a Grafana alerting provisioning file (`groups[].rules[].title`), from beside the config; a
 named file that does not exist is refused at load, and unset accepts any rule name. A subject the log cannot answer is
 refused at the park, as is one whose alert, deploy component or job has never recorded an event, or whose pull request the pull store does not hold:
-it may never release. So is a park on the
+it may never release. The first `.firing` of a rule that `alert_rules` declares is accepted, though the rule has recorded no event. A park is also refused on the
 merge of the parked task's own pull request, or of one it cites that would be its own once its word criteria are met:
 that task belongs in Review. A restart rebuilds the index from the records.
 
@@ -1720,7 +1722,9 @@ question (see [Policies](endpoints/policies.md)), and with no rule the run is al
 A task the board itself strands for a session that keeps ending after its one resume, or a holder's nudge that fails,
 goes to Needs attention with the failure as its reason. The actor files no task and carries on with the others. The ask of a park for no progress, a refused stop repeated, a holder silent after its one nudge or a session that keeps ending after its one resume, gives way to a wait: an unfinished dependency or an incident join moves the task to Waiting and drops the ask, and a task whose criteria now close it with no pull request moves to Done and drops it too, while an ask a session or the operator raised keeps waiting for its answer. A session's end is no second loss when it is the stop of a restart: each restart route keeps a checkpoint for the task before it stops the holder, and withdraws it when the stop fails. The `Restart checkpoint` comment is the resumed session's handover and no program reads it, so a later comment changes nothing. From the kept checkpoint until the resumed session starts, the actor starts no session of its own for the task, a policy's `launch` included, and a start that fails is no failed run; a checkpoint whose stop is never heard holds a resume only for the 300-second start bound. Neither is one that fails while the task's holder runs and is at work. A restart whose `[bridge] resume` command is still running at its 120-second limit has not failed: the restart's start bound parks the task only when by then no `SESSION_STARTED` was heard and no session is live. The ask of a task parked for a session that could not start, a failed restart included, is cleared, and the task returns to the working lane, as soon as its holder reports work (a prompt or a tool use; a dispatch alone is none); a task parked from Review then goes back by the Review rules, once its holder stops. A dispatch whose session reports no start within the 300-second start bound is restarted once, then a failed start; a session that sent an OTel record since the dispatch is at work, as one that claims its task mid-turn reports no start, and gets neither. A resume or restart the board or the session-start service did not answer (`did not
 answer`, `timed out`) strands nothing: it runs again once the 300-second start bound has passed, unless a session started
-meanwhile.
+meanwhile. Neither does one refused because an earlier start is under way: its terminal's name is live, or the systemd
+unit that makes its workspace still runs. A resume of a task whose bound session runs opens no second one: the built-in
+starter sends that session the resume's lines.
 
 A write the board refuses is logged and counted, and is not retried until the task's facts change or a policy is
 written; a restart alone retries no refused move. A refused Board phase exit is not marked sent, so the next start sends

@@ -230,15 +230,19 @@ CARD = (
 CARD_COLUMNS = frozenset(column.name for column in CARD)
 
 
+def unarchived() -> ColumnElement[bool]:
+    """Whether the Task is unarchived. SQLite's counts say most Tasks are, so left alone it scans the table; `unlikely`
+    keeps it on the partial indexes, which reject a finished Task without reading its row."""
+    return func.unlikely(tasks.c.archived_on.is_(None))
+
+
 def live(done: str, since: float | BindParameter[Any]) -> ColumnElement[bool]:
     """The live Tasks: unarchived, and either outside the done lanes or changed at or after `since`.
 
     The partial index `ix_tasks_live_set` on `(state_id, updated_on)` serves it, so a Done Task
     changed before `since` costs the read nothing.
     """
-    return and_(
-        tasks.c.archived_on.is_(None), or_(tasks.c.state_id.is_not(state_named(done)), tasks.c.updated_on >= since)
-    )
+    return and_(unarchived(), or_(tasks.c.state_id.is_not(state_named(done)), tasks.c.updated_on >= since))
 
 
 #: Whether the Task's state is one its machine marks as an end, final or resting.
@@ -247,7 +251,7 @@ _AT_END = literal_column(f'coalesce("{tasks.name}"."state_id" IN ({END_STATE_IDS
 
 def is_open() -> ColumnElement[bool]:
     """Whether the Task is open: unarchived, and in no state that ends it."""
-    return and_(tasks.c.archived_on.is_(None), ~_AT_END)
+    return and_(unarchived(), ~_AT_END)
 
 
 def delivered_by_open(ref: ColumnElement[str]) -> ColumnElement[bool]:
@@ -267,9 +271,9 @@ def open_task(done: str) -> ColumnElement[bool]:
 
 _FINISHED = tasks.c.state_id == state_named(bindparam("finished"))
 
-#: A milestone's unarchived tasks and its tasks in the lane the parameter `finished` names, archived or not (a Done task
-#: keeps its state when archived), as the JSON array `[total, finished]`: one seek of the milestone's tasks answers
-#: both. A column of a `select` over `milestones`, built once.
+#: A milestone's unarchived tasks and its tasks in the lane the parameter `finished` names (a Done task holds no archive
+#: time), as the JSON array `[total, finished]`: one seek of the milestone's tasks answers both. A column of a `select`
+#: over `milestones`, built once.
 MILESTONE_COUNTS = (
     select(func.json_array(func.count(), func.coalesce(func.sum(case((_FINISHED, 1), else_=0)), 0)))
     .where(tasks.c.milestone_id == milestones.c.id, or_(tasks.c.archived_on.is_(None), _FINISHED))
@@ -281,7 +285,7 @@ MILESTONE_COUNTS = (
 def held_tasks(finished: bool = False) -> Select[Any, Any, str]:
     """The key and State of each open Task (`is_open`); with `finished`, of each unarchived one, ended ones of any age
     included, which is every Task a machine change must still find a State for."""
-    kept = tasks.c.archived_on.is_(None) if finished else is_open()
+    kept = unarchived() if finished else is_open()
     return select(tasks.c.id.label("task"), STATE, STATE_KEY).where(kept)
 
 

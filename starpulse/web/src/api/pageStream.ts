@@ -718,7 +718,8 @@ export function openStream(
     readJobsNow = readProgressNow = readRowsNow = readSunsNow = readCountsNow = null;
     readTraceNow = null;
     const name = view;
-    const asked = { jobs: jobsWanted || name === "star-map" };
+    const onStarMap = name === "star-map";
+    const asked = { jobs: jobsWanted || onStarMap };
     let read: Read;
     /** The reads the Kanban's cards draw ahead of, asked once they show. */
     let later: Awaited<ReturnType<ReturnType<typeof kanbanReads>["first"]>>["later"] | null = null;
@@ -734,8 +735,8 @@ export function openStream(
     const late = new Promise<never>((_, fail) => limit.addEventListener("abort", () => fail(limit.reason)));
     late.catch(() => {});
     /** The reads the Star Map's load waits on wait their turn, the head's counted among them. */
-    const load = name === "star-map" ? inTurn(post, ended) : post;
-    if (name === "star-map") Object.values(early?.urls ?? {}).forEach((read) => holdPlace(Promise.race([read, late])));
+    const load = onStarMap ? inTurn(post, ended) : post;
+    if (onStarMap) Object.values(early?.urls ?? {}).forEach((read) => holdPlace(Promise.race([read, late])));
     /** Set once the whole read is in: what is read after that is asked for on its own. */
     let loaded = false;
     /** A read asked after the first, under a limit of its own. */

@@ -36,10 +36,16 @@ VERBS = ("resume", "revive", "restart", "launch", "policy", "pick", "limit", "as
 
 #: Matches how a start refused for want of an account says so: the built-in starter's words and a start service's.
 NO_ACCOUNT = r"no (?:\S+ )?account has room"
-#: A start held up rather than failed: no room for it yet, or the task's session still coming up.
+#: Matches how herdr, tmux and the SSH adapter refuse a session's name that is live, and systemd the unit of a workspace
+#: still being made.
+_UNDER_WAY = (
+    r"a live terminal is already named|duplicate session: |starpulse-\S+ is already running"
+    r"|was already loaded or has a fragment file"
+)
+#: A start held up rather than failed: no room for it yet, an earlier one under way or its session still coming up.
 _HELD_UP = (
     rf"{NO_ACCOUNT}|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
-    r"|has no \S.* yet|is not a session its harness confirms live"
+    rf"|has no \S.* yet|is not a session its harness confirms live|{_UNDER_WAY}"
 )
 _HELD = re.compile(_HELD_UP, re.IGNORECASE)
 _TRANSIENT = re.compile(rf"did not answer|timed out|{_HELD_UP}", re.IGNORECASE)
@@ -245,7 +251,7 @@ def forgive(state: Bucket, task: str) -> None:
 
 def transient(text: str) -> bool:
     """Whether `text` names the board or the session-start service not answering or timing out, no room for the
-    process, the task's first start still under way, a started session whose claim a locked store dropped, or a
+    process, an earlier start of the task still under way, a started session whose claim a locked store dropped, or a
     pane whose harness has not yet confirmed its id live (a fresh Cursor pane's conversation id, or any session the
     board's own live check has not caught up to): the next start may pass, so neither the scheduler nor the task
     actor parks the task on it, and the scheduler keeps retrying the one task rather than moving to the next Ready

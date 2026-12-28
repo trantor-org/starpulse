@@ -287,7 +287,7 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
 
 def _archive_state(row: Row, event: StoredEvent, states: StateIndex) -> bool:
     """A Task's state alone says it is archived: an archived Task outside Done enters the final state, keeping its lane as
-    `previous`, and a `Rehydrated` Task there returns to that lane. A Done Task that was archived keeps its state."""
+    `previous`, and a `Rehydrated` Task there returns to that lane. An `Archived` of a Done Task leaves its state."""
     state = states.resolve(None, row["state"])
     role = states.role_of(state)
     if event.type == "Rehydrated" and role == Role.FINAL and row["previous"]:
@@ -351,9 +351,10 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
                 # keeps it in Waiting (the park edit already cleared any other), for the task actor to ask again
                 row["ask"] = row["stuck"] = None
     if states is not None:  # derived like the keys, never stored: the state says a Task is archived
-        role = states.role_of(row["state_id"])
-        row["archived"] = role == Role.FINAL or (  # a Board with no final state leaves an archived Task in its lane
-            not states.done(row["state_id"]) and row["archived_on"] is not None and states.final_label() is None
+        if states.done(row["state_id"]):  # a finished Task holds no archive time, whatever its History archived
+            row["archived_on"] = None
+        row["archived"] = states.role_of(row["state_id"]) == Role.FINAL or (
+            row["archived_on"] is not None and states.final_label() is None  # no final state: it stays in its lane
         )
     row["version"] = event.version
     row["updated_on"] = utc(event.at)

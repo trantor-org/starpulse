@@ -93,9 +93,11 @@ def _column(field: str, table: str = _T) -> str:
 #: Whether the Task has ended: archived, or in a state its machine marks as an end. The `ended` filter, `finished`
 #: and the dependency test read this.
 _ENDED = f"({_column('archived_on')} IS NOT NULL OR coalesce({_column('state_id')} IN ({END_STATE_IDS}), 0))"
-#: Whether the Task is open, `_ENDED` turned over: `queries.is_open`. Its `archived_on IS NULL` term is what lets the
-#: partial indexes serve a read of open Tasks.
-_OPEN = f"{_column('archived_on')} IS NULL AND NOT coalesce({_column('state_id')} IN ({END_STATE_IDS}), 0)"
+#: Whether the Task is unarchived, `queries.unarchived`. SQLite's counts say most Tasks are, so left alone it scans the
+#: table; `unlikely` keeps it on the partial indexes, which reject a finished Task without reading its row.
+_UNARCHIVED = f"unlikely({_column('archived_on')} IS NULL)"
+#: Whether the Task is open, `_ENDED` turned over: `queries.is_open`.
+_OPEN = f"{_UNARCHIVED} AND NOT coalesce({_column('state_id')} IN ({END_STATE_IDS}), 0)"
 #: `_ENDED` of the Task a dependency names, joined as `target`.
 _TARGET_ENDED = f'(target."archived_on" IS NOT NULL OR coalesce(target."state_id" IN ({END_STATE_IDS}), 0))'
 
@@ -137,7 +139,7 @@ _UNBLOCKED = (
 )
 #: The live Tasks: unarchived, and either outside the done lanes or changed at or after the bound `since`. The partial
 #: index `ix_tasks_live_set` on `(state_id, updated_on)` serves it.
-_LIVE = f'{_T}."archived_on" IS NULL AND (({_T}."state_id" IS NOT {_DONE}) OR {_T}."updated_on" >= :since)'
+_LIVE = f'{_UNARCHIVED} AND (({_T}."state_id" IS NOT {_DONE}) OR {_T}."updated_on" >= :since)'
 
 _READY = f'SELECT {_column("id")} FROM {_T} WHERE {_OPEN} AND {_T}."state_id" = {_state_id("state")} AND {_UNBLOCKED}'
 _READY_ONE = f"{_READY} AND {_column('id')} = :only ORDER BY {_column('id')}"
@@ -571,7 +573,7 @@ CardRow = namedtuple(
 _REMEMBERED = ("awaited", "resume_held", "slot_wanted", "refused")
 
 
-def _card_row(shape: Shape) -> tuple[str, list[str]]:
+def card_row(shape: Shape) -> tuple[str, list[str]]:
     """A card's JSON object of `shape` and the columns of its Task: its `id` and the row parts the feed draws the rest
     of its fields from, as `CardRow` names them."""
     values = {name: _OBJECTS[name](sub or ()) if name in _OBJECTS else _PLAIN[name] for _, name, sub in shape}
@@ -656,7 +658,7 @@ def _timed_sides(selection: Selection) -> list[str]:
         kept = f"{_column('archived_on')} IS NOT NULL AND {_column('archived_on')} >= :shelved"
         return [] if selection.archived is False else [kept]
     changed = f"{_column('updated_on')} >= :completed"
-    live = f"{_column('archived_on')} IS NULL AND {_column('state_id')} = {_DONE} AND {changed}"
+    live = f"{_UNARCHIVED} AND {_column('state_id')} = {_DONE} AND {changed}"
     gone = f"{_column('archived_on')} IS NOT NULL AND {changed}"
     return {True: [gone], False: [live], None: [live, gone]}[selection.archived]
 
@@ -666,7 +668,7 @@ def _ended_sides() -> list[str]:
     archived, changed = _column("archived_on"), _column("updated_on")
     return [
         f"{archived} IS NOT NULL AND {archived} >= :ended",
-        f"{archived} IS NULL AND {_column('state_id')} = {_DONE} AND {changed} >= :ended AND {changed} < :since "
+        f"{_UNARCHIVED} AND {_column('state_id')} = {_DONE} AND {changed} >= :ended AND {changed} < :since "
         f"AND {_column('completed_on')} >= :ended",
     ]
 
@@ -682,7 +684,8 @@ def _scope(selection: Selection) -> str:
         return f"{_column('archived_on')} IS NOT NULL"
     if selection.archived is None and (selection.ids is not None or selection.reaches_archived):
         return "1"
-    return f"{_column('archived_on')} IS NULL"
+    unfinished = any(all(term.field == "ended" and not term.value for term in group) for group in selection.terms)
+    return _UNARCHIVED if unfinished and selection.ids is None else f"{_column('archived_on')} IS NULL"
 
 
 def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
@@ -851,7 +854,7 @@ def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) ->
             params["after_at"] = stored(after[0])
         where.append(past)
         params["after"] = after[1]
-    card, columns = _card_row(tuple(field for field in shape if field[1] != "etag"))
+    card, columns = card_row(tuple(field for field in shape if field[1] != "etag"))
     hashed = any(name == "etag" for _, name, _ in shape)
     editable = f"CAST(group_concat({EDITABLE}, char(30)) AS BLOB)" if hashed else "NULL"
     keys = f"SELECT {_column('id')} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order} LIMIT :limit"
@@ -872,7 +875,7 @@ def every(shape: Shape, selection: Selection) -> tuple[str, dict[str, Any]]:
     order = _column("id")
     if selection.newest_first:
         order = f"{_column('archived_on' if selection.by_archival else 'updated_on')} DESC, {order}"
-    card, _ = _card_row(shape)
+    card, _ = card_row(shape)
     profile = f"json_array({_column('kind')}, {_column('size')}, {_column('model')})"
     return (
         f"SELECT CAST(group_concat({card}, char(30) ORDER BY {order}) AS BLOB), json_group_array({profile} ORDER BY {order}) "

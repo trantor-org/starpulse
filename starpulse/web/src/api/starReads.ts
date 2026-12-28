@@ -52,7 +52,7 @@ function archivedToday(
 /**
  * The Board as the Star Map draws it; throws when a read is refused. `read` is its first picture: the open Tasks, their
  * machine rows, every machine and the Board, which index.html's head asks by the same URLs. `later`, called once that
- * picture is handed over, adds the Tasks finished and archived since `since`, then calls `jobs` and reads the milestones,
+ * picture is handed over, adds the Tasks finished and archived since `since`, then calls `jobs()` and reads the milestones,
  * so the jobs are asked between the two.
  */
 export async function starRead(

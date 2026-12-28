@@ -26,6 +26,7 @@ from starpulse.board.model.writes import (
     TASK_ACTOR,
     LaneRequest,
     Written,
+    answer_task,
     awaited,
     chain_depth,
     checked_request,
@@ -34,6 +35,7 @@ from starpulse.board.model.writes import (
     moving_event,
     park_request,
     request_settled,
+    task_asked,
     wait_refusal,
 )
 from starpulse.contracts.requests.writer import writer
@@ -161,8 +163,14 @@ def _comment_by_writer(engine: Engine, task: str, texts: Sequence[str], actor: s
 
     if not client.routes(engine.url.database):
         return None
-    write = CommentTask(task=task, texts=list(texts), actor=actor, by=writer(), depth=str(chain_depth() or ""))
-    return client.send(engine.url.database, write)
+    write = CommentTask(
+        task=task, texts=list(texts), actor=actor, by=writer(), depth=str(chain_depth() or ""), card=task_asked()
+    )
+    sent = client.send(engine.url.database, write)
+    if not isinstance(sent, dict):
+        return sent
+    answer_task(sent["card"])
+    return True
 
 
 class TaskHistory:
@@ -445,6 +453,7 @@ class TaskHistory:
             request=request,
             moving=moving,
             park=None if (park := park_request()) is None else dict(park),
+            card=task_asked(),
             **edit,
         )
 
@@ -535,6 +544,7 @@ class TaskHistory:
             held_reads.drop(engine)
         if requested := (parked := sent.get("parked") or {}).get("requested"):
             hand(LaneRequest(**requested))
+        answer_task(sent.get("card"))
         return Written(
             True,
             f"Updated task {task}",

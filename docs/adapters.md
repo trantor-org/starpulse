@@ -37,12 +37,10 @@ view (priority, description, acceptance criteria, plan, notes and definition of 
 API and the `board_task` of a task as markdown. Nothing writes under the board's `tasks/`, `completed/` or
 `archive/tasks/`. An archive appends `Archived` after a reason is added to
 the task's comments; a restore returns the task to the board's tasks and never replaces a task there.
-A move, edit or reopen out of Done returns an archived Done task to its lane, and a restore does the same for a
-task whose status already left Done, which the board would otherwise hold as archived.
 A task's state alone says it is archived: an archive moves a task that is not Done to the Board machine's final state, keeping the lane it left
-as `previous`, and a restore returns it there. An archive of a Done task is refused until it is reopened. A Done task that holds an archive time keeps
-state Done. `archived_on` records each archive. A Board with no final State leaves an archived task in its lane: a task not Done with an archive time is archived
-there, and a restore returns it from that lane. An archive keeps no copy of the task's text: its row stays in `tasks`.
+as `previous`, and a restore returns it there. An archive of a Done task is refused until it is reopened. A Done task holds no archive time, whether
+its History archived it while Done or before it got there. `archived_on` records when a task was archived. A Board with no final State leaves an
+archived task in its lane: a task not Done with an archive time is archived there, and a restore returns it from that lane. An archive keeps no copy of the task's text: its row stays in `tasks`.
 A new task numbers past every task the store holds, and a restore returns an archived task to the board without replacing one there.
 An import keeps a file a client held the same way, accepting the same text again and refusing other text under a
 kept number or a task still on the board.

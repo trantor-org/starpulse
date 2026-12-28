@@ -171,6 +171,12 @@ pub(crate) fn subject_key(subject: &str) -> String {
     parts.join(".")
 }
 
+/// Whether the readable `subject` is an alert rule's firing.
+pub(crate) fn is_firing(subject: &str) -> bool {
+    let parts: Vec<&str> = subject.split('.').collect();
+    parts[2] == "alert" && parts[4] == "firing"
+}
+
 /// Whether `entity` has recorded an event of the run a subject spells `run`; the events store the name untokenized.
 fn recorded(db: &dyn Store, entity: &str, run: &str) -> rusqlite::Result<bool> {
     let sought = wait_key(entity, run);

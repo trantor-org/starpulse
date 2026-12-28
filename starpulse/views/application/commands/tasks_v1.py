@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 from pydantic_core import to_json
 
 from starpulse.board.adapters.native_together import Unmade
-from starpulse.board.model.writes import AGENT, OPERATOR, handing
+from starpulse.board.model.writes import AGENT, OPERATOR, answering, handing
 from starpulse.contracts.api.dto.errors import Refusal, SkillConflict, Unprocessable
 from starpulse.contracts.api.dto.requests import TaskPatchRequest
 from starpulse.contracts.api.dto.results import Created, Parked
@@ -22,7 +22,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     CreateRequestV1,
     TaskPatchRequestV1,
 )
-from starpulse.machine_engine.model.state_roles import WAITING
+from starpulse.machine_engine.model.state_roles import ATTENTION, WAITING
 from starpulse.views.application.commands.guard import (
     checked,
     current_etag,
@@ -154,8 +154,11 @@ def edit_task_v1(request: TaskPatchRequestV1, task: str, onto: Onto, view: View)
         return 202 if pending else 200, {"warnings": warnings} if warnings else {}
 
     def edited() -> Answer:
-        status, beside = _EDIT_WRITES.run(request.requestId, written)
-        return Answer(status, _beside(view(task), beside))
+        with answering(onto.feed.roles.meant(ATTENTION) or "") as cards:
+            status, beside = _EDIT_WRITES.run(request.requestId, written)
+        # no card: no writer serves this process, or an earlier send made the write
+        card = onto.feed.answered_task(cards[-1]) if cards else view(task)
+        return Answer(status, _beside(card, beside))
 
     return _EDITS.run(request.requestId, edited)
 

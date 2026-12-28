@@ -147,8 +147,11 @@ tasks = Table(
     Index("ix_tasks_source", "source"),
     #: The tasks that follow one, so reading a task's followers costs no scan of every Task.
     Index("ix_tasks_follows", "follows", sqlite_where=text("follows IS NOT NULL")),
-    #: A create's check for an open task of its title.
-    Index("ix_tasks_live_title", "title", "uuid", sqlite_where=text("archived_on IS NULL")),
+    #: A create's check for an open task of its title. A search counts the unarchived Tasks, finished ones among them,
+    #: from it alone: it holds the columns a search matches, and `archived_on`, without which SQLite reads the row.
+    Index(
+        "ix_tasks_live_title", "title", "uuid", "id", "labels", "archived_on", sqlite_where=text("archived_on IS NULL")
+    ),
     #: No query reads it now; the next migration of `tasks` may drop it.
     Index("ix_tasks_cell", "id", "kind", "size", "labels"),
     #: The list of settled spend counts and orders its tasks from here.

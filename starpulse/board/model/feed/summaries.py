@@ -12,7 +12,7 @@ from starpulse.board.model.feed.views import ViewMethods, _project, assigned
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.readmodel.changes import Change, outdated
-from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Selection, Shape
+from starpulse.event_log.readmodel.hot_sql import CARD_JSON, CardRow, Selection, Shape
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.board.model.cells import Budgets, Cells
@@ -108,6 +108,13 @@ class SummaryMethods(ViewMethods):
             )  # read once: it walks the machine's states, and a page holds hundreds of rows
             held = tuple(name for _, name, _ in shape if name in _HELD | _DRAWN)
             return self._with_held(rows, lane, held), following
+
+    def answered_task(self, answer: Mapping[str, Any]) -> bytes:
+        """The Task the store's writer answered a write with (`{card, row, etag}`), in `V1_FIELDS` as `summary_rows`
+        gives it, reading nothing."""
+        card = b'%s,"etag":"%s"}' % (answer["card"][:-1].encode(), answer["etag"].encode())
+        held = tuple(name for _, name, _ in V1_FIELDS if name in _HELD | _DRAWN)
+        return self._with_held([CardRow(card, *answer["row"])], self._roles.meant(Role.WORKING), held)[0]
 
     def _with_held(self, rows: Sequence[Any], working: str | None, names: tuple[str, ...]) -> list[bytes]:
         """Each row's card with the held fields `names` added."""

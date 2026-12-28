@@ -96,7 +96,11 @@ container. A command in it stops, naming the folder, when its user cannot write 
 harness settings, it runs `init`, `serve`, a task create and a dispatch through a published port, until the dispatched
 session is linked to the task. It also runs `compose.yaml` on a folder by the test's own user, which must not be root,
 and so needs Docker Compose. It needs `git`, `pnpm`, `uv`, a Rust toolchain, a Docker daemon and the network (the
-build downloads the image's parts). Each run tags its image for itself and removes it. A pull request's `build` check needs no Docker: it builds the page and the package
+build downloads the image's parts). It builds the image once, and the tests run against it at the same time. Each run
+tags its image for itself and removes it, save under a name `FIRST_INSTALL_IMAGE` gives, which it leaves in place.
+With `KEPT_CARGO_TARGET` set, a build of a new checkout keeps each crate whose sources `CARGO_TARGET_DIR` was built
+from: set it only where no hand-run `cargo` writes that directory.
+A pull request's `build` check needs no Docker: it builds the page and the package
 (`ci/run.sh wheel DIR`). `ci/run.sh build` runs after a merge that changes what the image takes, and in the nightly full
 run.
 `uv run lint-imports` checks the tiers in `pyproject.toml`, top to bottom: the entrypoints (`runtime`, `views`, `cli`), the
