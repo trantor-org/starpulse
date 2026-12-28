@@ -105,6 +105,9 @@ class Host:
     #: the accounts `/api/v1/accounts` answers and the routes that reach them, over the config, the log and the feed
     #: (`runtime.capacity`)
     account_seams: Callable[[Any, Any, Any], tuple[AccountDirectory, SessionRoutes]]
+    #: what a session's posted inbox does, over the config, the base folder, those routes, the call that keeps the inbox
+    #: and the call that reports the session (`runtime.capacity`)
+    inbox_registration: Callable[..., Callable[[str, str, str, str], None]]
     probes: Any
     static: Path
     listen_fd_env: str
@@ -243,6 +246,7 @@ def serve_page(
     )
     answers = link_events.Answers(log, stop)
     accounts, routes = host.account_seams(config, log, feed)
+    report_session = session.publisher(f"nats://127.0.0.1:{config.bridge.port}")
     services = Services(
         machines=MachineStore(log.engine),
         forge_machines=host.forge_machines,
@@ -255,9 +259,11 @@ def serve_page(
         harness=config.harness,
         accounts=accounts,
         sessions=SessionStates(log.engine, config.session_harnesses()).rows,
-        report_session=session.publisher(f"nats://127.0.0.1:{config.bridge.port}"),
+        report_session=report_session,
         collect_messages=host.collector(config, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))),
-        register_inbox=partial(inbox.record, path, config.bridge),
+        register_inbox=host.inbox_registration(
+            config, base, routes, partial(inbox.record, path, config.bridge), report_session
+        ),
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
         ask_link=answers.ask if config.task_actor else None,
         ask_take=partial(start_intents.ask, answers) if config.task_actor else None,

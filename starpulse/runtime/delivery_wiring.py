@@ -297,6 +297,7 @@ def _scheduler_start(
         served(config),
         account_routes(config),
         _down(config),
+        lines=directory(base, config.bridge.sessions_dir),
     )
 
 
@@ -353,6 +354,7 @@ def _resumer(
         server=served(config),
         routes=account_routes(config),
         down=_down(config),
+        lines=directory(base, config.bridge.sessions_dir),
     )
     if not config.start_sessions:
         start = _no_session
@@ -429,6 +431,7 @@ def _policy_session(
 def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) -> HarnessHost:
     """The host a policy's session actions run on: the harness's inbox, its freeze and its stop."""
     bridge = config.bridge
+    routes = account_routes(config).sessions(log.engine, harness.name, config.accounts, starts=config.start_sessions)
     return HarnessHost(
         harness,
         Registry(directory(base, bridge.sessions_dir)),
@@ -437,7 +440,9 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) ->
             lambda session, lines: None,
             env_of=account_env(log.engine, harness.name, config.accounts),
             reopen=reopener(config, harness, log, base),
+            routes=routes,
         ),
+        routes=routes,
         others=_other_ids(config, harness),
         can_watch=_watchable(config, harness, partial(session_tasks.harness_bound, log.engine)),
         queue=partial(session_lines.publish, log),

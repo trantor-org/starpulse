@@ -1,6 +1,7 @@
 """What the server asks of the accounts sessions run on: each one's state, and the route a session was opened through."""
 
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any, Protocol
 
 from sqlalchemy import Engine
@@ -39,4 +40,8 @@ class SessionRoutes(Protocol):
 
     def address_of(self, engine: Engine, session: str, accounts: Sequence[Account]) -> str:
         """StarPulse's address as the machine of `session`'s account reaches it; "" when that account names none."""
+        ...
+
+    def hand_line(self, folder: Path, session: str, socket: str, token: str) -> bool:
+        """Write the first line `folder` holds for `session` into the inbox it registered; True when one was."""
         ...

@@ -2,8 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from starpulse.actor.adapters.inbound.task_actor_shared import _STOPPED
-from starpulse.actor.model import derivation
+from starpulse.actor.model import derivation, session_memory
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.harness.model.harness import WOKE
 
@@ -89,7 +88,10 @@ class QueriesMixin:
         return bool(trail) and trail[-1]["event"] in WOKE and trail[-1]["at"] > closed
 
     def _mid_turn(
-        self: TaskActor, name: str, woken: frozenset[str] = WOKE, passed: frozenset[str] = frozenset({_STOPPED})
+        self: TaskActor,
+        name: str,
+        woken: frozenset[str] = WOKE,
+        passed: frozenset[str] = frozenset({session_memory.STOPPED}),
     ) -> bool:
         # a stop apart, as `follow_holder_idle` reads it: a reply exported mid-turn stops too, and a real end settles
         # the newest by event time: a start may be stored after a later-timed settle

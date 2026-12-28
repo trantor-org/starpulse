@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from functools import cache
+from functools import cache, partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -24,11 +24,18 @@ from starpulse.event_log import kept, session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
-from starpulse.sessions.adapters.outbound import claude_code_usage
+from starpulse.sessions import hook_rules
+from starpulse.sessions.adapters.outbound import claude_code_usage, held_lines
 from starpulse.sessions.adapters.outbound.multiplexer_herdr import HerdrMultiplexer
 from starpulse.sessions.adapters.outbound.multiplexer_ssh import SshMultiplexer
 from starpulse.sessions.ports.harness import Account
-from starpulse.sessions.ports.multiplexer import Completed, Multiplexer, MultiplexerError
+from starpulse.sessions.ports.multiplexer import (
+    THIS_MACHINE,
+    Completed,
+    Multiplexer,
+    MultiplexerError,
+    SessionReach,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +43,11 @@ _DOWN = "accounts.down"
 #: A name nothing is started under, so asking whether it runs only tries the route.
 _PROBE = "starpulse-route"
 _REASON_LIMIT = 160
+
+
+def session_name(engine: Engine, session: str) -> str:
+    """The name `session`'s process is opened and closed under, on its account's machine as in a terminal."""
+    return f"starpulse-{session_tasks.task_of(engine, session) or session[:8]}"
 
 
 @dataclass(frozen=True)
@@ -90,6 +102,10 @@ class AccountRoutes:
         key = self.opened(engine, session)
         return next((a.starpulse_url for a in accounts if (a.harness, a.name) == key), "")
 
+    def hand_line(self, folder: Path, session: str, socket: str, token: str) -> bool:
+        """Write the first line `folder` holds for `session` into the inbox it registered."""
+        return held_lines.hand(folder, self.adapters, session, socket, token)
+
     def running(self, engine: Engine, session: str) -> bool | None:
         """Whether `session` still runs, as the adapter it was opened through says; None for one opened through none. An
         adapter that cannot tell counts it as running, so no live session is replaced."""
@@ -104,9 +120,30 @@ class AccountRoutes:
             logger.warning("cannot tell whether session %s runs: %s", session, error)
             return True
 
+    def sessions(self, engine: Engine, harness: str, accounts: Sequence[Account], *, starts: bool) -> SessionReach:
+        """What reaches each session of `harness` on the machine of the account its row records, which starts one there
+        only where `starts`."""
+        if not self.adapters:
+            return THIS_MACHINE
+        named = {account.name: account for account in accounts if account.harness == harness}
+
+        def of(session: str) -> Multiplexer | None:
+            return self.adapters.get((harness, session_tasks.account_of(engine, harness, session)))
+
+        def start(session: str, command: Sequence[str], cwd: PurePosixPath) -> bool:
+            account = named.get(session_tasks.account_of(engine, harness, session))
+            if not (starts and (route := self.of(account))):
+                return False
+            opening = hook_rules.issued(session, command, self.env(account))
+            route.start(session_name(engine, session), opening, cwd)
+            return True
+
+        return SessionReach(of, partial(self.running, engine), start)
+
     def gone(self, engine: Engine, local: Callable[[str], bool]) -> Callable[[str], bool]:
         """Whether a session no longer runs: its adapter's answer, else `local`'s."""
-        return lambda session: local(session) if (up := self.running(engine, session)) is None else not up
+        reach = SessionReach(running=partial(self.running, engine))
+        return lambda session: not reach.runs(session, lambda each: not local(each))
 
     def ender(
         self, engine: Engine, command: Callable[[str, str], bool] | None, *, idle_only: bool = True

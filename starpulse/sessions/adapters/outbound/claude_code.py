@@ -20,6 +20,7 @@ from starpulse.sessions.adapters.outbound import claude_code_notify, claude_code
 from starpulse.sessions.adapters.outbound.cgroup_freeze import CgroupFreezer
 from starpulse.sessions.adapters.outbound.claude_code_identity import ClaudeCodeIdentity
 from starpulse.sessions.ports.harness import Ability, Account, RunningSession
+from starpulse.sessions.ports.multiplexer import THIS_MACHINE, SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -64,24 +65,35 @@ class ClaudeCodeSessions:
         return str(uuid4())  # `claude --session-id` takes the id the caller mints
 
     def launch(
-        self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str, server: str
+        self,
+        task: str,
+        verb: str,
+        agent: tuple[str, str | None] | None,
+        session: str,
+        server: str,
+        hold: Callable[[str], None] | None = None,
     ) -> list[str]:
         # The line comes through the inbox, from the session's own start hook: a prompt on the command reads as typed.
         *command, line = self._launch(task, verb, agent, session)
+        if hold:
+            hold(line)
         # `startup` alone: a `/clear`, a compaction or a resume would hand it the line again
-        return [*command, *self._reporting("startup", [line], server)]
+        return [*command, *self._reporting("startup", None if hold else [line], server)]
 
-    def reopen(self, session: str, line: Path, server: str) -> list[str]:
-        return ["claude", "--resume", session, *self._reporting("resume", ["--resumed", str(line)], server)]
+    def reopen(self, session: str, line: Path | None, server: str) -> list[str]:
+        handed = ["--resumed", str(line)] if line else None
+        return ["claude", "--resume", session, *self._reporting("resume", handed, server)]
 
-    def _reporting(self, source: str, handed: list[str], server: str) -> list[str]:
+    def _reporting(self, source: str, handed: list[str] | None, server: str) -> list[str]:
         """The flags that report a session to the StarPulse at `server` and give it its tools; a `SessionStart` of
-        `source` runs `session-hook` with `handed`. That start, each prompt and each turn end post the session's
-        inbox."""
-        say = shlex.join([sys.executable, "-I", "-m", "starpulse", "session-hook", *handed])
-        hook = {"type": "command", "command": say, "timeout": 45}
+        `source` runs `session-hook` with `handed`, when given. That start, each prompt and each turn end post the
+        session's inbox."""
+        hooks = []
+        if handed is not None:
+            say = shlex.join([sys.executable, "-I", "-m", "starpulse", "session-hook", *handed])
+            hooks.append({"type": "command", "command": say, "timeout": 45})
         inbox = hook_rules.claude_code_inbox_hook(server)
-        start = {"SessionStart": [{"matcher": source, "hooks": [hook, inbox]}]}
+        start = {"SessionStart": [{"matcher": source, "hooks": [*hooks, inbox]}]}
         return hook_rules.claude_code_flags(server, start, {}, [inbox])
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
@@ -166,6 +178,7 @@ class ClaudeCodeSessions:
         *,
         env_of: Callable[[str], Mapping[str, str]],
         reopen: Callable[[Registration, str], bool] | None = None,
+        routes: SessionReach = THIS_MACHINE,
     ) -> claude_code_notify.ClaudeCodeNotifier:
         return claude_code_notify.ClaudeCodeNotifier(
             post=claude_code_notify.post_inbox,
@@ -174,6 +187,7 @@ class ClaudeCodeSessions:
             now=time.monotonic,
             delivered=delivered,
             refresh=refresh,
+            routes=routes,
         )
 
     def refresh_with(

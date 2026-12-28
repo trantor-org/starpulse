@@ -402,7 +402,6 @@ ignored_imports = [
     "starpulse.actor.adapters.inbound.task_actor_restart -> starpulse.pulls.adapters.outbound.pull_requests",
     "starpulse.actor.adapters.inbound.task_actor_session_rows -> starpulse.board.adapters.holder_idle",
     "starpulse.actor.adapters.inbound.task_actor_session_rows -> starpulse.history.adapters.outbound.sieve",
-    "starpulse.actor.adapters.inbound.task_actor_shared -> starpulse.board.adapters.holder_idle",
     "starpulse.actor.adapters.inbound.task_actor_start -> starpulse.board.adapters.holder_idle",
     "starpulse.actor.adapters.inbound.task_actor_startup -> starpulse.board.adapters.holder_idle",
     "starpulse.actor.adapters.inbound.task_actor_until_event -> starpulse.pulls.adapters.outbound.pull_requests",

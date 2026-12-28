@@ -27,6 +27,7 @@ from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import HARNESS
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.sessions import hook_rules
+from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
 from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.sessions.ports.harness import Account, SessionHarness
@@ -59,6 +60,7 @@ def scheduler_starter(
     server: str = SERVED,
     routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
     down: Callable[[str], Mapping[str, str]] = lambda harness: {},
+    lines: Path | None = None,
 ) -> Callable[..., str]:
     """A start no operator asked for by hand: the service `url` names, else the built-in starter."""
     return starter(url, by="scheduler") or builtin_starter(
@@ -76,6 +78,7 @@ def scheduler_starter(
         server=server,
         routes=routes,
         down=down,
+        lines=lines,
     )
 
 
@@ -160,13 +163,15 @@ def builtin_starter(
     server: str = SERVED,
     routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
     down: Callable[[str], Mapping[str, str]] = lambda harness: {},
+    lines: Path | None = None,
 ) -> Callable[..., str]:
     """Start a task's session in `terminal`, in the workspace a rule made for it else `cwd`, and answer the new session's
     id. The session's row in `log`'s store names its task from the start. A start this config can make is opened through
     `rules`, which records the launch's facts and opens it only as the policy's rules on them say.
 
     An account `routes` maps to a multiplexer adapter is opened through it, and `terminal` and this machine's programs
-    are not asked; one `routes` does not launch is never picked.
+    are not asked; one `routes` does not launch is never picked. The first line of a session opened through one is held
+    in `lines` until it registers its inbox.
 
     With `accounts` of the adapter's harness, the session runs on the best one the adapter reports room on that `held`
     does not name, and its row names it. With none, `allow_full` takes a full one `held` does not name,
@@ -251,9 +256,19 @@ def builtin_starter(
         try:
             session = adapter.new_session(_run_through(route, env) if route else here, opens_in)
             agent = known.agents().get((model or "", effort)) if known else None
-            launch = adapter.launch(task, verb, agent, session, routes.reached(account, server))
+            hold = (
+                partial(held_lines.hold, lines, adapter.name, account.name, session)
+                if account and route and lines
+                else None
+            )
+            launch = adapter.launch(task, verb, agent, session, routes.reached(account, server), hold)
             if route:
-                route.start(name, hook_rules.issued(session, launch, routes.env(account)), PurePosixPath(opens_in))
+                try:
+                    route.start(name, hook_rules.issued(session, launch, routes.env(account)), PurePosixPath(opens_in))
+                except MultiplexerError:
+                    if lines:
+                        held_lines.drop(lines, session)
+                    raise
             elif which(launch[0]) is None:
                 raise StartFailedError(f"the built-in starter needs {launch[0]} on PATH")
             else:

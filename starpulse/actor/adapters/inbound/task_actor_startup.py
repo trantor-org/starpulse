@@ -9,16 +9,10 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
-from starpulse.actor.adapters.inbound.task_actor_shared import (
-    _AT_WORK,
-    _LEASE,
-    _RESTARTED,
-    _STOPPED,
-    logger,
-    one_pass,
-)
+from starpulse.actor.adapters.inbound.task_actor_shared import _LEASE, _RESTARTED, logger, one_pass
 from starpulse.actor.model import TaskTouched, Trigger
 from starpulse.actor.model.derivation import SESSION_SETTLED, SessionEvent
+from starpulse.actor.model.session_memory import AT_WORK, STOPPED
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, waiting
 from starpulse.contracts.pulls.pull_urls import pull_url
 from starpulse.event_log import changes as fact_streams
@@ -105,7 +99,7 @@ class StartupMixin:
                     lanes = (self._feed.roles.working, self._feed.roles.attention)
                     ships = bool(agent.get("prs"))  # its holder's work holds its merge in any lane
                     mid = (agent["state"] in lanes or ships) and self._mid_turn(
-                        agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED})
+                        agent["id"], AT_WORK, frozenset({STOPPED, DISPATCHED})
                     )
                     self._memory.keep(agent["id"], turn_open=True if mid else None)
                     if ships and agent["state"] != self._feed.roles.working:
@@ -119,7 +113,7 @@ class StartupMixin:
                     for agent in tasks:
                         if agent["state"] != self._feed.roles.working:
                             continue
-                        working = self._mid_turn(agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED}))
+                        working = self._mid_turn(agent["id"], AT_WORK, frozenset({STOPPED, DISPATCHED}))
                         self._memory.keep(agent["id"], at_work=True if working else None)
                         self._settle_busy_hold(agent["id"])  # a busy hold, which only an event ends, settles again
         for agent in tasks:

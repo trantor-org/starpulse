@@ -9,9 +9,7 @@ from typing import Any
 
 from starpulse.actor.adapters.inbound.task_actor_index import View
 from starpulse.actor.model import derivation
-from starpulse.board.adapters.holder_idle import DISPATCHED
 from starpulse.board.model.writes import Written
-from starpulse.harness.model.harness import WOKE
 
 #: The wiring module's name: log records and their queries keep it wherever a concern lives.
 logger = logging.getLogger("starpulse.actor.adapters.inbound.task_actor")
@@ -110,8 +108,6 @@ _LEASE = "lease:"
 _RETRY = "retry:"
 #: The prefix of the deadline key that runs again a closed-lane end whose reap failed (hc unreachable).
 _REAP = "reap:"
-_STOPPED = "SESSION_STOPPED"
-_AT_WORK = WOKE - {DISPATCHED}  # the events a session itself reports while it works: a dispatch is only sent to one
 #: The longest a delivery run lasts: its gates and push are bounded at three hours, and marking the PR ready follows.
 RUN_MAX_S = 4 * 3600.0
 _LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its session

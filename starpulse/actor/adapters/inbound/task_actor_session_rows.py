@@ -4,33 +4,21 @@ from contextlib import nullcontext
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _RETRY, _STOPPED, _run_left, logger
-from starpulse.actor.model import TaskTouched, Trigger, derivation
-from starpulse.actor.model.derivation import SessionEvent
+from starpulse.actor.adapters.inbound.task_actor_shared import _RETRY, _run_left, logger
+from starpulse.actor.model import TaskTouched, Trigger, derivation, session_memory
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
-from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, STARTED
+from starpulse.actor.model.session_memory import BLOCKED_STOPS, ROW_EVENTS, STARTED
+from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model import start_criteria
-from starpulse.contracts.sessions.signals import QUIETED, trails
 from starpulse.event_log import usage_limits
-from starpulse.harness.model.harness import WOKE
 from starpulse.history.adapters.outbound import sieve
 lazy from starpulse.sessions.identity import conversation, holds
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
 
-#: Settles in a row that each say a hook kept their turn going, above which the task is parked.
-_BLOCKED_STOPS = 5
-_SETTLED = "SESSION_SETTLED"
 _LANE_ENTERED = "LANE_ENTERED"  # the board moved the task into `lane`: not a harness event, the follower's other source
 _HOST_BOOTED = "HOST_BOOTED"  # the host booted at `at`: the task's session was lost to it, no fault of the task's
-#: The harness events that become a task's newest session event, and so touch it.
-_ROW_EVENTS = frozenset(
-    {derivation.SESSION_SETTLED, derivation.SESSION_ENDED, derivation.SESSION_REPLACED, derivation.SESSION_DISPATCHED}
-)
-_PROMPTED = frozenset({STARTED, "SESSION_DISPATCHED", "SESSION_ENDED"})  # each begins or closes a turn
-_TURN_OVER = frozenset({_SETTLED, "SESSION_ENDED"})  # a stop alone is none: a reply exported mid-turn stops too
-_RESTATING = _AT_WORK - {STARTED}  # a tool or skill use: of a session at work in an open turn, it says nothing new
 
 
 class SessionRowsMixin:
@@ -43,54 +31,21 @@ class SessionRowsMixin:
         end is a loss of its own. An end of a `session` other than the holder leaves the holder's start its slot. A settle
         that is `blocked`, its turn kept going by a hook, counts towards the park; any other resets the count."""
         at = self._wall() if at is None else at
-        if self._unheard(name, event, at):
+        # read without the lock so the many events that change nothing never queue behind it
+        if session_memory.unheard(self._memory.of(name), event, at):
             sieve.count("harness", "unheard", sieve.DROPPED)
             return
         sieve.count("harness", "unheard", sieve.KEPT)
         with self._lock, self._memory.batched():
             kept = self._memory.of(name)
-            if event in _AT_WORK and at < kept.get("quiet", 0.0):
+            move = session_memory.moved(kept, event, at, blocked=blocked, ends=self._end is not None)
+            if move is None:
                 return
-            changes: dict[str, Any] = {}
-            # A reopened session's first start is its launch, given nothing to read; the next is a prompt.
-            reopening = event == STARTED and kept.get("reopened") in (True, "unanswered")
-            if reopening:
-                changes["reopened"] = "started"
-            works = event in _AT_WORK and not reopening
-            if event in QUIETED or event == derivation.SESSION_ENDED:
-                changes["quiet"] = max(at, kept.get("quiet", at))
-            if event == _STOPPED and self._end is not None and "entered_end" in kept and "stop_end" not in kept:
-                changes["stop_end"] = (
-                    True  # the session an end kept busy stopped: the end is its turn's, as a settle is
-                )
+            if move.ends_closed:
                 self._queue(name, lambda: self._end_closed(name))
-            if event in WOKE and "slot_wanted" in kept:
-                changes["slot_wanted"] = None  # a holder seen working waits for no slot
-            if event != DISPATCHED:  # a session sent to the task says nothing of the one at work
-                changes["at_work"] = True if works else None
-            if (
-                event in _TURN_OVER
-            ):  # opens or closes the turn; the settle or end that closes one derives its task itself
-                changes["turn_open"] = None
-            elif works:
-                changes["turn_open"] = True
-            if event in _TURN_OVER and not blocked:
-                changes["question_turn"] = None
-            if event == _SETTLED:
-                changes["reopened"] = None  # a turn ran in it: its next end is a loss of its own
-            if event in _PROMPTED:
-                changes.update(settles=None, turns=kept.get("turns", 0) + 1)
-            elif event == _SETTLED:
-                settles = kept.get("settles", 0) + 1 if blocked else 0
-                changes["settles"] = None if settles > _BLOCKED_STOPS else settles or None
-                if settles > _BLOCKED_STOPS:
-                    turn = kept.get("turns", 0)
-                    self._queue(name, lambda: self._stop_looped(name, turn))
+            if (turn := move.looped) is not None:
+                self._queue(name, lambda: self._stop_looped(name, turn))
             if event == STARTED:  # a session began or took a prompt: the harness event a resume waits for
-                if "ending" in kept and (seen := self._session_of(name)):
-                    changes["lost_answered"] = seen.seq  # it answers the end held for it: no later read finds that lost
-                changes.update(resumed=None, release_due=None, revive=None, restarting=None, ending=None, stuck=None)
-                changes.update(lost=None, unreachable=None, resume_held=None)  # a session at work answers a held loss
                 self._sent(name)  # its slot stays held until the board counts it
                 owed = self._retries.owed.pop(name, None)  # before the withdrawal, which leaves a start still owed
                 self._stop_waiting(name)  # its process runs: no start waits
@@ -101,24 +56,13 @@ class SessionRowsMixin:
                     self._queue(name, lambda: self._send_handed(name))  # handed lines it owed, the start did not carry
                 if kept.get("answer_due"):  # asked again after the bound: the transcript may not show its prompt yet
                     self._retry_later(name, partial(self._submit_answer, name))
-            self._memory.keep(name, **changes)
-            if works and not kept.get("question_turn"):  # the turn on the board's own question is no work on it
+            self._memory.keep(name, **move.changes)
+            if move.works and not kept.get("question_turn"):  # the turn on the board's own question is no work on it
                 self._lift_start_ask(name)
         if event == derivation.SESSION_ENDED:
             holder = self._holder(name) if session else ""
             if not holder or holds(holder, session, self._feed.continuation(name)):
                 self._give_back(name)
-
-    def _unheard(self: TaskActor, name: str, event: str, at: float) -> bool:
-        """Whether harness `event` changes nothing of `name`'s session, read without the lock so the many that do not never
-        queue behind it: one exported late, or a tool or skill use of a session already at work in an open turn that
-        holds no slot wanted and no failed start. The first use after a stop changes `at_work`, so it is heard."""
-        kept = self._memory.of(name)
-        return trails(event, at, kept.get("quiet")) or (
-            event in _RESTATING
-            and bool(kept.get("at_work") and kept.get("turn_open"))
-            and not {"slot_wanted", "start_ask"} & kept.keys()
-        )
 
     def _lift_start_ask(self: TaskActor, name: str) -> None:
         """Clear the mark of a start that failed, now that the task's holder is at work: it needs no operator answer, and
@@ -144,7 +88,7 @@ class SessionRowsMixin:
         self._memory.keep(name, start_ask=None)
 
     def _stop_looped(self: TaskActor, name: str, turn: int) -> None:
-        """A turn's Stop hook blocked more than `_BLOCKED_STOPS` times in a row: the task, if still In Progress, goes to
+        """A turn's Stop hook blocked more than `BLOCKED_STOPS` times in a row: the task, if still In Progress, goes to
         Needs attention, as the session cannot end the turn the hook keeps resuming. A prompt since the count was met began
         another turn, which the blocked ones do not park."""
         with self._lock:
@@ -159,7 +103,7 @@ class SessionRowsMixin:
             self._memory.keep(name, stuck=True)
             self._fail_start(
                 name,
-                f"its Stop hook blocked the turn more than {_BLOCKED_STOPS} times in a row",
+                f"its Stop hook blocked the turn more than {BLOCKED_STOPS} times in a row",
                 "is stuck on a blocking Stop hook",
                 ask="Which hook blocks, and how do you clear it?",
             )
@@ -220,42 +164,38 @@ class SessionRowsMixin:
             return
         if event == _HOST_BOOTED:
             with self._lock:
-                self._memory.keep(name, booted=at)
+                self._memory.keep(name, **session_memory.booted(at))
             return
         if event in (STARTED, derivation.SESSION_SETTLED) and session:  # a settle too: a model switch moves a turn on
             self._adopt_started(name, session)
-        prev = None
-        if stamped and event in _ROW_EVENTS:  # only a row event is told from its repeat: no other takes the lock here
+        again = False  # the feed delivers it again
+        if stamped and event in ROW_EVENTS:  # only a row event is told from its repeat: no other takes the lock here
             with self._lock:
-                prev = self._memory.of(name).get("session_event")
-        again = prev and tuple(prev[:4]) == (event, session, at, rebind)  # the feed delivers it again
+                again = session_memory.repeated(self._memory.of(name), event, session, at, rebind)
         # A settle closes the turn and becomes the session event under one hold, so no derivation reads it half kept.
         with self._lock if event == derivation.SESSION_SETTLED else nullcontext():
-            if event != derivation.SESSION_REPLACED and not (
-                again and event in _ROW_EVENTS
-            ):  # its first delivery counted
+            if event != derivation.SESSION_REPLACED and not again:  # its first delivery counted
                 self.session_moved(name, event, at, session, blocked)
-            if event not in _ROW_EVENTS or not record:
+            if event not in ROW_EVENTS or not record:
                 return
             with self._lock, self._memory.batched():
-                kept = self._memory.of(name)
-                if event == derivation.SESSION_SETTLED:
-                    self._memory.keep(name, busy=None)  # a settle is its own turn's: an earlier one's busy hold is over
-                boot = kept.get("booted", 0.0) if event == derivation.SESSION_ENDED else 0.0
-                prev = kept.get("session_event")
-                if prev and again:
-                    heard = SessionEvent(*prev)
-                    heard = heard._replace(boot=boot or heard.boot)  # a boot since its first delivery ended it
-                else:
-                    heard = SessionEvent(event, session, at, rebind, (prev[4] if prev else 0) + 1, waiting, boot)
-                self._memory.keep(name, session_event=list(heard), **({"booted": None} if boot else {}))
-                if (
+                asleep = bool(
                     event == derivation.SESSION_ENDED
                     and self._wakes_by_rule()
                     and (agent := self._feed.task(name, lean=True))
                     and agent["state"] == self._feed.roles.waiting
-                ):
-                    self._memory.keep(name, lost_answered=heard.seq)  # a slept session's end is no loss: `wake` has it
+                )
+                changes = session_memory.recorded(
+                    self._memory.of(name),
+                    event,
+                    session,
+                    at,
+                    rebind=rebind,
+                    waiting=waiting,
+                    again=again,
+                    asleep=asleep,
+                )
+                self._memory.keep(name, **changes)
                 if event == derivation.SESSION_DISPATCHED and (
                     why := "no session"
                     if not session
@@ -268,9 +208,8 @@ class SessionRowsMixin:
                     self._end_closed(name)  # an archived task has no record to derive: the archive names its lane
                 # the board cannot read the task: the next change of it derives the settle
                 if event == derivation.SESSION_SETTLED and self._feed.task(name, lean=True) is None:
-                    self._unread_settles[name] = list(
-                        heard
-                    )  # no record to write it on yet: the board's read of it replays it
+                    # no record to write it on yet: the board's read of it replays it
+                    self._unread_settles[name] = changes["session_event"]
                 else:
                     self._unread_settles.pop(name, None)
                 if event == derivation.SESSION_SETTLED:

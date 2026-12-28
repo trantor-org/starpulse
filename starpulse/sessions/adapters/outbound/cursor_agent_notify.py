@@ -1,4 +1,4 @@
-"""Cursor Agent's notify capability: no inbox socket exists, so every event resumes the session.
+"""Cursor Agent's notify capability: no inbox socket exists, so every event resumes the session, on its account's machine.
 
 Cursor Agent opens no messaging socket a notifier could post to (unlike Claude Code), so this adapter's only path is
 the one Claude Code's own notifier falls back to: run a resume command with the event text as the session's next
@@ -10,7 +10,9 @@ import logging
 import os
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import PurePosixPath
 
+from starpulse.sessions.ports.multiplexer import SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 
 logger = logging.getLogger(__name__)
@@ -40,6 +42,22 @@ def resume_with(
         except OSError, subprocess.TimeoutExpired:
             return False
         return done.returncode == 0
+
+    return resume
+
+
+def resume_through(
+    routes: SessionReach, local: Callable[[Registration, str], bool]
+) -> Callable[[Registration, str], bool]:
+    """`local`, but a session on an account's machine is resumed there, as `routes` starts it; `MultiplexerError` when
+    that route is down or the session's name is still running."""
+
+    def resume(registration: Registration, prompt: str) -> bool:
+        session = registration.session
+        if not routes.of(session):
+            return local(registration, prompt)
+        command = ["cursor-agent", "--resume", session, "--force", prompt]
+        return routes.start(session, command, PurePosixPath(registration.cwd))
 
     return resume
 
