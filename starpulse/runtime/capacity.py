@@ -60,7 +60,7 @@ def session_capacity(
     def order() -> dict[str, tuple[Any, ...]]:
         return places(feed.scheduled_tasks(), policy)
 
-    return Capacity(state, limits, LocalProbe(), holders, room, order, log.holding)
+    return Capacity(state, limits, LocalProbe(config.cpu_excluded_groups), holders, room, order, log.holding)
 
 
 def account_sessions(log: EventLog, feed: BoardFeed, harness: str) -> Callable[[], dict[str, str]]:

@@ -238,7 +238,7 @@ def build(
 
     sampler = Sampler(
         policy.effective_limits,
-        probe or LocalProbe(),
+        probe or LocalProbe(policy.cpu_excluded_groups),
         sessions=lambda: sessions_held(
             feed.scheduled_tasks(), feed.roles.working, feed.ended_in(HARNESS.name, feed.roles.working)
         ),

@@ -48,15 +48,15 @@ class SessionReportV1(_Request):
 class SessionMessageV1(_Api):
     """A message that waited for a session."""
 
-    id: str
-    text: str
-    sentOn: AwareDatetime
+    id: str = Field(description="The message's id.")
+    text: str = Field(description="What it says to the session.")
+    sentOn: AwareDatetime = Field(description="When it was sent.")
 
 
 class SessionMessagesV1(_Api):
     """The messages that waited for a session, oldest first."""
 
-    messages: list[SessionMessageV1]
+    messages: list[SessionMessageV1] = Field(description="Each message that waited; empty when none did.")
 
 
 class SessionHookAnswerV1(RootModel[dict[str, Any]]):

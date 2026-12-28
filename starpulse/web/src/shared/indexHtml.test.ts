@@ -50,8 +50,8 @@ describe("index.html's first paint", () => {
 const OPEN = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
 const RELATIONS = "/api/v1/taskRelations?pageSize=1000&filter=done%3Dfalse";
 const MILESTONES = "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse";
-/** The one read the Kanban's first cards wait on. */
-const CARDS = ["/api/v1/kanban"];
+/** The reads the Kanban's first cards wait on, in the order the head sends them: three at once, then each as one answers. */
+const CARDS = [OPEN, "/api/v1/board", "/api/v1/machines/board", RELATIONS, MILESTONES];
 /** The reads of the Star Map's first picture the head sends at once, and the one it sends when one of them answers. */
 const STAR = [
   OPEN,
@@ -136,17 +136,20 @@ describe("index.html's early reads", () => {
     expect(page.indexOf("<!--starpulse:boot-->")).toBeLessThan(page.indexOf("<script>"));
   });
 
-  it("asks for the Kanban's first read alone while the bundle loads, and holds it under its URL for the stream", async () => {
+  it("asks for the Kanban's first cards while the bundle loads, three reads at once, each held under its URL for the stream", async () => {
     const { win, asked } = start("?view=kanban");
-    const read = await win.__earlyRead!.urls!["/api/v1/kanban"];
+    expect(asked).toEqual(CARDS.slice(0, 3).map((url) => ({ url })));
+    // all are held from the start, so the page's stream waits on each rather than asking again
+    expect([win.__earlyRead!.name, Object.keys(win.__earlyRead!.urls!)]).toEqual(["kanban", CARDS]);
+    const read = await win.__earlyRead!.urls![MILESTONES]!;
 
-    expect([win.__earlyRead!.name, read.ok, await read.json()]).toEqual(["kanban", true, "read /api/v1/kanban"]);
-    expect(Object.keys(win.__earlyRead!.urls!)).toEqual(CARDS);
+    expect([read.ok, await read.json()]).toEqual([true, `read ${MILESTONES}`]);
     expect(asked).toEqual(CARDS.map((url) => ({ url })));
   });
 
-  it("names the page and the served release's commit on each early read, the addressed task's too", () => {
-    const { named } = start("?view=kanban&task=TASK-1");
+  it("names the page and the served release's commit on each early read, the addressed task's too", async () => {
+    const { win, named } = start("?view=kanban&task=TASK-1");
+    await Promise.all(Object.values(win.__earlyRead!.urls!));
 
     expect(named).toHaveLength(CARDS.length + 2);
     for (const headers of named)
@@ -183,17 +186,20 @@ describe("index.html's early reads", () => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe(view);
-    expect(asked.map((a) => a.url)).toEqual(view === "kanban" ? CARDS : STAR);
+    expect(asked.map((a) => a.url)).toEqual(view === "kanban" ? CARDS.slice(0, 3) : STAR);
   });
 
   it.each([
     ["the address names Clusters", "?view=clusters", {}],
     ["the Admin opens on Clusters", "", { opensOn: "clusters" }],
-  ])("reads the Clusters view's lists beside the Kanban's first read when %s", (_, search, where) => {
+  ])("reads the Clusters view's lists ahead of the Kanban's other first reads when %s", async (_, search, where) => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe("kanban");
-    expect(asked.map((a) => a.url)).toEqual([OPEN, MILESTONES, RELATIONS, ...CARDS]);
+    expect(asked.map((a) => a.url)).toEqual([OPEN, MILESTONES, RELATIONS]);
+    await Promise.all(Object.values(win.__earlyRead!.urls!));
+    // a list both draw from is asked once
+    expect(asked.map((a) => a.url)).toEqual([OPEN, MILESTONES, RELATIONS, "/api/v1/board", "/api/v1/machines/board"]);
     expect(Object.keys(win.__earlyList!)).toEqual([OPEN, MILESTONES, RELATIONS]);
   });
 

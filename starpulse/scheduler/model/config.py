@@ -8,6 +8,7 @@ key left out keeps its default. A lane setting names a role the board's machine 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields
 from functools import partial
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.values.spelling import spelled
@@ -28,7 +29,7 @@ _MATRIX = {f"{i}/{u}": float((a + 1) * (b + 1)) for a, i in enumerate(LEVELS) fo
     "default": 4.0
 }
 
-_KEYS = {"lane", "review_lane", "limits"}
+_KEYS = {"lane", "review_lane", "limits", "cpu_excluded_groups"}
 
 
 #: The actor of the scheduler's own moves: a board machine may name it as a writer on any server, as the scheduler is built in.
@@ -60,6 +61,8 @@ class Scheduler:
         )
     )
     """Each dimension's limit: CPU and memory in percent, sessions as a count, review in points."""
+    cpu_excluded_groups: tuple[str, ...] = ()
+    """The control groups whose use the host CPU reading leaves out, as paths under `/sys/fs/cgroup`."""
 
     def with_overrides(
         self,
@@ -168,6 +171,19 @@ def _limits(raw: object, known: Mapping[str, float]) -> dict[str, float]:
     return {name: _number(value, name) for name, value in raw.items()}
 
 
+def _groups(raw: object) -> tuple[str, ...]:
+    """The control-group paths of `cpu_excluded_groups`, without outer slashes; one inside another would count twice."""
+    if not isinstance(raw, list) or not all(isinstance(group, str) for group in raw):
+        raise SchedulerError("scheduler cpu_excluded_groups must be a list of control-group paths")
+    paths = [PurePosixPath(group.strip("/")) for group in raw]
+    for at, path in enumerate(paths):
+        if not path.parts or ".." in path.parts or path.is_relative_to("sys/fs/cgroup"):
+            raise SchedulerError(f"scheduler cpu_excluded_groups: {raw[at]!r} must be a path below /sys/fs/cgroup")
+        if any(path.is_relative_to(other) for other in paths[:at] + paths[at + 1 :]):
+            raise SchedulerError(f"scheduler cpu_excluded_groups: {raw[at]!r} is listed twice or inside another")
+    return tuple(map(str, paths))
+
+
 def parse_scheduler(raw: object) -> Scheduler:
     """The `[scheduler]` table a config has, as policy; a config without one takes `Scheduler()` instead. Each refusal names the key to fix."""
     if not isinstance(raw, dict):
@@ -177,4 +193,5 @@ def parse_scheduler(raw: object) -> Scheduler:
     defaults = Scheduler()
     lane, review_lane = _lane(raw.get("lane"), "lane"), _lane(raw.get("review_lane"), "review_lane")
     limits = _limits(raw.get("limits", {}), defaults.limits)
-    return Scheduler(lane, review_lane, {**defaults.limits, **limits})
+    groups = _groups(raw.get("cpu_excluded_groups", []))
+    return Scheduler(lane, review_lane, {**defaults.limits, **limits}, groups)

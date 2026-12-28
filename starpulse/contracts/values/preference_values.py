@@ -38,30 +38,33 @@ class _Closed(BaseModel):
 
 
 class PackSource(_Closed):
-    label: str
+    label: str = Field(description="Where the pack came from, in words the page shows.")
 
 
 class Pack(_Closed):
     """A color pack as the page builds it: `c` the role colors, `r` each role's derivation (a color, or a mix of two derivations), `x` any extra tokens."""
 
-    name: str
-    vibe: str | None = None
-    src: PackSource | None = None
-    c: dict[str, str]
-    r: dict[str, JsonValue]
-    x: dict[str, str] | None = None
+    name: str = Field(description="The pack's name, as the page shows it.")
+    vibe: str | None = Field(None, description="A line on how the pack feels; null when it has none.")
+    src: PackSource | None = Field(None, description="Where it came from; null when that is not known.")
+    c: dict[str, str] = Field(description="Its palette: each color's name, to the color as `#rrggbb`.")
+    r: dict[str, JsonValue] = Field(
+        description="Each status role, such as `ok` or `fail`, to its color: a palette name, a `#rrggbb`, or a mix of two "
+        "of them and how far from the first to the second, 0 to 1."
+    )
+    x: dict[str, str] | None = Field(None, description="Any further page tokens it sets, by name; null for none.")
 
 
 class SavedPack(_Closed):
     """A color pack an operator imported."""
 
-    id: str
-    pack: Pack
+    id: str = Field(description="The id a theme's `pack` names it by.")
+    pack: Pack = Field(description="The pack itself.")
 
 
 class SavedBg(_Closed):
     """A background an operator imported; `n` is its neutral colors by name."""
 
-    id: str
-    name: str
-    n: dict[str, str]
+    id: str = Field(description="The id a theme's `background` names it by.")
+    name: str = Field(description="The background's name, as the page shows it.")
+    n: dict[str, str] = Field(description="Its neutral colors by name, such as `bg0` or `ink`, each as `#rrggbb`.")

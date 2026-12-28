@@ -44,8 +44,17 @@
       body.catch(function () {});
       return { ok: resp.ok, json: function () { return body; } };
     };
+    // At most three wait for an answer at once, as the page sends every read of its load (src/api/apiFetch.ts): the next goes, in the order asked, when one is answered.
+    var waiting = 0, turns = [];
+    var answered = function () { waiting--; if (turns.length) turns.shift()(); };
     var ask = function (url, signal) {
-      var answer = fetch(url, { headers: client, signal: signal }).then(parsed);
+      var send = function () {
+        waiting++;
+        var sent = fetch(url, { headers: client, signal: signal }).then(parsed);
+        sent.then(answered, answered);
+        return sent;
+      };
+      var answer = waiting < 3 ? send() : new Promise(function (go) { turns.push(function () { go(send()); }); });
       answer.catch(function () {});
       return answer;
     };
@@ -73,16 +82,13 @@
       page(milestones, milestones);
       page(relations, relations);
     }
-    // Each view's first draw: the Kanban's cards in one read, or the Star Map's open tasks (`starRead` in
-    // src/api/starReads.ts). Everything else is read once it is drawn.
-    if (name === "kanban") early("/api/v1/kanban");
-    else {
-      // at most three at once, as the page sends every read (src/api/apiFetch.ts): the Board's goes when one is answered
-      var first = [tasks, "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue", "/api/v1/machines?view=FULL&pageSize=25"];
-      var board = function () { return ask("/api/v1/board"); };
-      urls["/api/v1/board"] = Promise.race(first.map(function (url) { return early(url); })).then(board, board);
-      urls["/api/v1/board"].catch(function () {});
-    }
+    // Each view's first draw, of the open tasks: the Kanban's (`first` in src/api/kanbanReads.ts) or the Star Map's
+    // (`starRead` in src/api/starReads.ts). Everything else is read once it is drawn. The Kanban's two shortest go ahead
+    // of its lists, so the last two are answered within the time the open tasks take.
+    var first = name === "kanban"
+      ? [tasks, "/api/v1/board", "/api/v1/machines/board", relations, milestones]
+      : [tasks, "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue", "/api/v1/machines?view=FULL&pageSize=25", "/api/v1/board"];
+    first.forEach(function (url) { early(url); });
     // The Kanban's code is asked for now on its address, not once the entry script comes to it. The build writes its
     // chunks' names here (vite.config.ts).
     var kanbanCode = [/*starpulse:kanban-code*/];

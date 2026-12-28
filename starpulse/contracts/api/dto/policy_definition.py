@@ -2,7 +2,7 @@
 the engine provides. A write takes the document; a read answers it with the policy's `id` and `version`."""
 
 from collections.abc import Iterator
-from typing import Annotated, Literal, Self, get_args
+from typing import Annotated, Any, Literal, Self, get_args
 
 from pydantic import Field, JsonValue, StrictBool, StringConstraints, model_validator
 
@@ -19,40 +19,56 @@ Text = Annotated[str, Field(min_length=1)]
 class TransitionHook(_Request):
     """A move of `machine`, narrowed to an `event`, the state it leaves (`from`) and the state it enters (`to`), each by key."""
 
-    point: Literal["transition"]
-    machine: Text
-    event: Text | None = None
-    from_: Text | None = Field(None, alias="from")
-    to: Text | None = None
+    point: Literal["transition"] = Field(description="Always `transition`: the binding acts when something moves.")
+    machine: Text = Field(description="The machine whose moves it acts on.")
+    event: Text | None = Field(None, description="The one event it acts on; null for any.")
+    from_: Text | None = Field(None, alias="from", description="The key of the state the move leaves; null for any.")
+    to: Text | None = Field(None, description="The key of the state the move enters; null for any.")
 
 
 class TaskChangeHook(_Request):
     """A change of a task's `field`, narrowed to the new `value`."""
 
-    point: Literal["task_change"]
-    field: Text
-    value: JsonValue = None
+    point: Literal["task_change"] = Field(
+        description="Always `task_change`: the binding acts when a field of a task changes."
+    )
+    field: Text = Field(description="The task field it watches.")
+    value: JsonValue = Field(None, description="The new value it acts on; null for any.")
 
 
 class ConditionHook(_Request):
     """What becomes true while the task is in `lane` (a lane key): a `fact` the task actor derives by name, or with none,
     the binding's `condition` on the task's stored fields."""
 
-    point: Literal["condition"]
-    lane: Text
-    fact: Text | None = None
+    point: Literal["condition"] = Field(
+        description="Always `condition`: the binding acts when something becomes true of a task in a lane."
+    )
+    lane: Text = Field(description="The key of the lane the task is in.")
+    fact: Text | None = Field(
+        None,
+        description="The name of the fact the task actor works out about the task; null when the binding's `condition` "
+        "says what must be true.",
+    )
 
 
 class WriteHook(_Request):
     """A write that lands a task in a state of `to`, leaves it in one with `while_`, takes it from one in `from_`, or creates it
     (`create`); no key at all, or `write`, is every write. A state is a name, a label or a key."""
 
-    point: Literal["write"]
-    to: Text | list[Text] | None = None
-    from_: Text | list[Text] | None = Field(None, alias="from")
-    while_: StrictBool = Field(False, alias="while")
-    create: StrictBool = False
-    write: StrictBool = False
+    point: Literal["write"] = Field(description="Always `write`: the binding judges a write to a task before it lands.")
+    to: Text | list[Text] | None = Field(
+        None, description="The state or states a write must land the task in to be judged; null for any."
+    )
+    from_: Text | list[Text] | None = Field(
+        None,
+        alias="from",
+        description="The state or states a write must take the task from to be judged; null for any.",
+    )
+    while_: StrictBool = Field(
+        False, alias="while", description="Whether it also judges a write that leaves the task in a state of `to`."
+    )
+    create: StrictBool = Field(False, description="Whether it judges the write that creates a task.")
+    write: StrictBool = Field(False, description="Whether it judges every write.")
 
 
 #: What a clause can speak about: StarPulse's own models, then those its adapters report. An owner declares none.
@@ -70,19 +86,29 @@ class Clause(_Request):
     """One test of a stored field. `all_match` holds when the field is a non-empty list whose every item the regular
     expression `value` finds."""
 
-    subject: Literal[SUBJECTS]  # ty: ignore[invalid-type-form]
-    field: Text
-    op: Literal["is", "is_not", "in", "has", "all_match", "set", "unset"]
-    value: JsonValue = None
+    subject: Literal[SUBJECTS] = Field(description="Which record it tests.")  # ty: ignore[invalid-type-form]
+    field: Text = Field(description="The field of that record it tests.")
+    op: Literal["is", "is_not", "in", "has", "all_match", "set", "unset"] = Field(
+        description="The test: the field equals `value` (`is`) or does not (`is_not`), is one of the list `value` (`in`), "
+        "is a list holding `value` (`has`) or whose every item the pattern `value` finds (`all_match`), or has any value "
+        "(`set`) or none (`unset`)."
+    )
+    value: JsonValue = Field(None, description="What the field is tested against; null for `set` and `unset`.")
+
+
+#: What each key of a condition's group says.
+_ALL = "The blocks that must every one hold; null when the group is under another key."
+_ANY = "The blocks of which at least one must hold; null when the group is under another key."
+_NONE = "The blocks of which not one may hold; null when the group is under another key."
 
 
 class Condition(_Request):
     """A group of blocks, under exactly one of `all` (each holds), `any` (one or more holds) and `none` (no one holds); a
     block is a clause or another group."""
 
-    all_: list[Clause | Condition] | None = Field(None, alias="all")
-    any_: list[Clause | Condition] | None = Field(None, alias="any", min_length=1)
-    none_: list[Clause | Condition] | None = Field(None, alias="none", min_length=1)
+    all_: list[Clause | Condition] | None = Field(None, alias="all", description=_ALL)
+    any_: list[Clause | Condition] | None = Field(None, alias="any", min_length=1, description=_ANY)
+    none_: list[Clause | Condition] | None = Field(None, alias="none", min_length=1, description=_NONE)
 
     @model_validator(mode="after")  # noqa: V105 -- pydantic runs it
     def _one_group(self) -> Self:
@@ -110,8 +136,11 @@ WRITE_SUBJECTS = (
 class WriteClause(_Request):
     """One test a write rule makes of the task it leaves, the one it replaces or what the board holds about them."""
 
-    subject: Literal[WRITE_SUBJECTS]  # ty: ignore[invalid-type-form]
-    field: Text
+    subject: Literal[WRITE_SUBJECTS] = Field(  # ty: ignore[invalid-type-form]
+        description="Which record it tests: the task as the write leaves it (`task`), as it was before "
+        "(`task_before`), or one the board holds about them."
+    )
+    field: Text = Field(description="The field of that record it tests.")
     op: Literal[
         "is",
         "is_not",
@@ -127,16 +156,21 @@ class WriteClause(_Request):
         "no_more",
         "retained",
         "last_after",
-    ]
-    value: JsonValue = None
+    ] = Field(
+        description="The test. Beside those of a policy condition: the text finds the pattern (`matches`) or does not "
+        "(`no_match`), the list has that many items (`at_least`), the field is as it was before the write "
+        "(`unchanged`), has no more items than before (`no_more`) or still has each of them (`retained`), or one event "
+        "of a trail comes after another (`last_after`)."
+    )
+    value: JsonValue = Field(None, description="What the field is tested against; null for a test that takes none.")
 
 
 class WriteCondition(_Request):
     """A write rule's group of blocks, under exactly one of `all`, `any` and `none`."""
 
-    all_: list[WriteClause | WriteCondition] | None = Field(None, alias="all", min_length=1)
-    any_: list[WriteClause | WriteCondition] | None = Field(None, alias="any", min_length=1)
-    none_: list[WriteClause | WriteCondition] | None = Field(None, alias="none", min_length=1)
+    all_: list[WriteClause | WriteCondition] | None = Field(None, alias="all", min_length=1, description=_ALL)
+    any_: list[WriteClause | WriteCondition] | None = Field(None, alias="any", min_length=1, description=_ANY)
+    none_: list[WriteClause | WriteCondition] | None = Field(None, alias="none", min_length=1, description=_NONE)
 
     @model_validator(mode="after")  # noqa: V105 -- pydantic runs it
     def _one_group(self) -> Self:
@@ -154,51 +188,60 @@ class WriteCondition(_Request):
                 yield from block.clauses()
 
 
+def _kind(does: str) -> Any:
+    """The `kind` of an action that `does` this."""
+    return Field(description=f"Which action it is: this one {does}.")
+
+
 class MakeWorkspaceAction(_Request):
-    kind: Literal["make_workspace"]
+    kind: Literal["make_workspace"] = _kind("makes the folder the task's sessions work in, once until it is removed")
 
 
 class LaunchAction(_Request):
-    kind: Literal["launch"]
-    prompt: Text | None = None
+    kind: Literal["launch"] = _kind("starts a session for the task, or messages the one already running")
+    prompt: Text | None = Field(
+        None, description="The word or words put before the task's key in what the session is told; null for `Start`."
+    )
 
 
 class SendMessageAction(_Request):
-    kind: Literal["send_message"]
-    text: Text
+    kind: Literal["send_message"] = _kind("sends the task's session a message")
+    text: Text = Field(description="The message.")
 
 
 class SleepAction(_Request):
-    kind: Literal["sleep"]
+    kind: Literal["sleep"] = _kind("stops the task's sessions once none is working, and keeps their folder")
 
 
 class WakeAction(_Request):
-    kind: Literal["wake"]
+    kind: Literal["wake"] = _kind("goes on with the task's kept session, resuming it if it stopped")
 
 
 class FreezeAction(_Request):
-    kind: Literal["freeze"]
+    kind: Literal["freeze"] = _kind("halts the task's session where it is")
 
 
 class ThawAction(_Request):
-    kind: Literal["thaw"]
+    kind: Literal["thaw"] = _kind("lets a halted session go on")
 
 
 class StopAction(_Request):
-    kind: Literal["stop"]
+    kind: Literal["stop"] = _kind("ends each of the task's sessions that has not ended")
 
 
 class RemoveWorkspaceAction(_Request):
-    kind: Literal["remove_workspace"]
+    kind: Literal["remove_workspace"] = _kind("removes the task's folder once the task has ended and no session works")
 
 
 class ActionAskCase(_Request):
     """The texts of one case of an ask, each replacing the ask's own where it is given."""
 
-    happened: Text | None = None
-    blocker: Text | None = None
-    options: Annotated[list[Text], Field(min_length=2, max_length=5)] | None = None
-    question: Text | None = None
+    happened: Text | None = Field(None, description="What happened in this case; null keeps the ask's own text.")
+    blocker: Text | None = Field(None, description="What stops the work in this case; null keeps the ask's own text.")
+    options: Annotated[list[Text], Field(min_length=2, max_length=5)] | None = Field(
+        None, description="What the operator can choose in this case; null keeps the ask's own options."
+    )
+    question: Text | None = Field(None, description="The question in this case; null keeps the ask's own.")
 
 
 class ActionAsk(_Request):
@@ -207,60 +250,73 @@ class ActionAsk(_Request):
     (`sign_off_owed`, `open_criteria`), `{pulls}` and `{replacements}` (`closed_pulls`), `{days}`, `{sle}` and
     `{gate}` (`overdue`), and `{what}` (`failed_start`, `lost_again`)."""
 
-    happened: Text
-    blocker: Text
-    options: Annotated[list[Text], Field(min_length=2, max_length=5)]
-    question: Text
+    happened: Text = Field(description="What happened.")
+    blocker: Text = Field(description="What stops the work.")
+    options: Annotated[list[Text], Field(min_length=2, max_length=5)] = Field(
+        description="What the operator can choose, the recommendation first."
+    )
+    question: Text = Field(description="The one question only the operator can answer.")
     cases: dict[
         Literal[AskCase.REPLACED, AskCase.PARTLY_REPLACED, AskCase.OPEN_CRITERIA, AskCase.HOOK_BLOCKED], ActionAskCase
-    ] = Field(default_factory=dict)
-    """A watch's words for a case of its fact, over those above."""
+    ] = Field(
+        default_factory=dict,
+        description="Other words for one case of the fact a watch holds, by case; empty when it reads the same in all.",
+    )
 
 
 class PostEventAction(_Request):
-    kind: Literal["post_event"]
-    machine: Text
-    event: Text
-    wake_holder: bool = True
-    """False for a board move out of Review that neither messages, resumes nor starts the task's holder."""
-    reason: Text | None = None
-    """The comment a board move writes, `{task}` and `{reason}` filled as in `ask`."""
-    ask: ActionAsk | None = None
-    """What a board move into the attention state asks; without one, the reason is what happened."""
+    kind: Literal["post_event"] = _kind("sends a machine an event, which may move the task")
+    machine: Text = Field(description="The machine that takes the event.")
+    event: Text = Field(description="The event it is sent.")
+    wake_holder: bool = Field(
+        True,
+        description="False for a board move out of Review that neither messages, resumes nor starts the task's holder.",
+    )
+    reason: Text | None = Field(
+        None,
+        description="The comment a board move writes, `{task}` and `{reason}` filled as in `ask`; null writes none of "
+        "its own.",
+    )
+    ask: ActionAsk | None = Field(
+        None,
+        description="What a board move into the attention state asks the operator; null asks only what the moment found.",
+    )
 
 
 class SetTaskFieldAction(_Request):
-    kind: Literal["set_task_field"]
-    field: Text
-    value: JsonValue
+    kind: Literal["set_task_field"] = _kind("writes one field of the task")
+    field: Text = Field(description="The field it writes.")
+    value: JsonValue = Field(description="What it writes there; null clears the field.")
 
 
 class OpenIncidentAction(_Request):
-    kind: Literal["open_incident"]
-    type: Text
-    key: Text
+    kind: Literal["open_incident"] = _kind("opens an incident, or joins the open one of that name")
+    type: Text = Field(description="What the incident is about: the second part of its name `incident.<type>.<key>`.")
+    key: Text = Field(description="Which one it is: the last part of that name.")
 
 
 class PostPullRequestStatusAction(_Request):
-    kind: Literal["post_pull_request_status"]
-    context: Text
-    state: Literal["pending", "success", "failure"]
-    description: str | None = None
+    kind: Literal["post_pull_request_status"] = _kind("posts a status on the task's pull requests")
+    context: Text = Field(description="The status's name on the pull request.")
+    state: Literal["pending", "success", "failure"] = Field(description="What the status says.")
+    description: str | None = Field(None, description="A line shown beside it; null for none.")
 
 
 class ClosePullRequestsAction(_Request):
-    kind: Literal["close_pull_requests"]
-    drafts_only: StrictBool = False
-    comment: str | None = None
+    kind: Literal["close_pull_requests"] = _kind("closes the task's open pull requests")
+    drafts_only: StrictBool = Field(False, description="Whether it closes only the drafts among them.")
+    comment: str | None = Field(
+        None, description="What it writes on each one it closes, `{reason}` filled; null for nothing."
+    )
 
 
 class MergePullRequestsAction(_Request):
-    kind: Literal["merge_pull_requests"]
+    kind: Literal["merge_pull_requests"] = _kind("merges the task's pull requests")
 
 
 class RunCommandAction(_Request):
-    kind: Literal["run_command"]
-    command: list[str] = Field(min_length=1)
+    kind: Literal["run_command"] = _kind("runs a command")
+    command: list[str] = Field(min_length=1, description="The program and its arguments, each its own item.")
 
 
 class CreateTaskAction(_Request):
@@ -268,22 +324,24 @@ class CreateTaskAction(_Request):
     title, description, labels and Start Criteria subjects read as the milestone's key and title. With Start Criteria it parks
     in Waiting; `task_kind` is the task's `kind`."""
 
-    kind: Literal["create_task"]
-    title: Text
-    type: str | None = None
-    task_kind: str
-    size: Size
-    labels: list[Text] = Field(default_factory=list)
-    description: str = ""
+    kind: Literal["create_task"] = _kind("files a new task in the milestone")
+    title: Text = Field(description="The new task's title.")
+    type: str | None = Field(None, description="The new task's type, such as `bug`; null for the board's default.")
+    task_kind: str = Field(description="The new task's `kind`, such as `execute`.")
+    size: Size = Field(description="The new task's size in points.")
+    labels: list[Text] = Field(default_factory=list, description="The new task's labels; empty for none.")
+    description: str = Field("", description="The new task's brief, in Markdown; empty for none.")
     start_criteria: StartCriteria = Field(default_factory=list)
 
 
 class AddCriterionAction(NewCriterion):
     """Add this acceptance criterion, unchecked, to the moment's task, once."""
 
-    kind: Literal["add_criterion"]
+    kind: Literal["add_criterion"] = _kind("adds an acceptance criterion to the task, once")
     #: One line: a checklist item is read back as its first, which would never match the policy's text again.
-    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, pattern=r"^[^\r\n]+$")]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, pattern=r"^[^\r\n]+$")] = Field(
+        description="What the criterion says must be true, on one line."
+    )
 
 
 #: One action is one step: a trigger that needs two carries two rules.
@@ -317,9 +375,11 @@ ACTION_KINDS: tuple[str, ...] = tuple(
 class Refusal(_Request):
     """The outcome of a rule: the write is refused with `reason` (and `skill` to invoke) unless `unless_actor` made it."""
 
-    reason: Text
-    skill: str = ""
-    unless_actor: list[Text] = Field(default_factory=list)
+    reason: Text = Field(description="Why the write is refused, as its writer reads it.")
+    skill: str = Field("", description="The skill that puts it right; empty when none does.")
+    unless_actor: list[Text] = Field(
+        default_factory=list, description="The writers the rule never refuses; empty when it refuses every writer."
+    )
 
 
 #: The hook points a write takes.
@@ -354,11 +414,19 @@ class Binding(_Request):
 class EngineRoles(_Request):
     """A policy's `roles` section: the role key each meaning the engine acts on names."""
 
-    ready: Text | None = None
-    waiting: Text | None = None
-    working: Text | None = None
-    review: Text | None = None
-    attention: Text | None = None
+    ready: Text | None = Field(
+        None, description="The role of the state a task waits in to be picked up; null for none."
+    )
+    waiting: Text | None = Field(
+        None, description="The role of the state a task waits in on something else; null for none."
+    )
+    working: Text | None = Field(None, description="The role of the state a session works a task in; null for none.")
+    review: Text | None = Field(
+        None, description="The role of the state a task waits in on its pull request; null for none."
+    )
+    attention: Text | None = Field(
+        None, description="The role of the state a task waits in on a person; null for none."
+    )
 
 
 class PolicyDocument(_Request):

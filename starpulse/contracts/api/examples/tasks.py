@@ -97,6 +97,15 @@ _DETAIL = _SUMMARY | {
     },
 }
 _WRITTEN = _SUMMARY | {"warnings": []}
+_ARCHIVED = _SUMMARY | {
+    "state": Lane.ARCHIVED,
+    "previousLane": s.WORKING,
+    "assignee": "",
+    "enteredOn": s.UPDATED,
+    "workable": False,
+    "stateTime": {"seconds": 0.0, "stays": 0},
+    "archivedOn": s.UPDATED,
+}
 
 _ROW = s.ROW | {"trail": [{"state": "open", "event": "PR_OPENED", "occurredOn": s.ENTERED, "by": "github"}]}
 _MOVE = {
@@ -126,6 +135,8 @@ _PATCH: dict[str, Any] = {
     "changes": {"size": 5, "labels": ["api", "paging"]},
     "comment": "Sized up: the token needs a migration.",
 }
+
+OWN: dict[tuple[str, str], Any] = {("delete_api_v1_tasks_id", "200"): _ARCHIVED}
 
 BODIES: dict[str, Any] = {
     "TaskDetailV1": _DETAIL,

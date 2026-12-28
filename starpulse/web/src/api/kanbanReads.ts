@@ -1,8 +1,8 @@
-// The Kanban's reads: the one its first cards draw from, then the list and detail reads the page arranges into its
+// The Kanban's reads: the lists its first cards draw from, then the list and detail reads the page arranges into its
 // stacks, holds, outline and status lines behind them, and the reads a change of the Tasks stream calls for.
 import type {
+  BoardReadV1,
   GraphMachine,
-  KanbanV1,
   MachineRecord,
   MachinesV1,
   MilestoneV1,
@@ -12,16 +12,18 @@ import type {
   TaskKindListV1,
   TaskListedV1,
 } from ".";
-import type { GqlRow, GqlTask, Read } from "./pageStream";
+import type { GqlRow, GqlSettled, GqlTask, Read } from "./pageStream";
 import type { PageChange } from "./taskChange";
 import { keptSince, loadKeeps } from "../shared/boardKeep";
 import {
   PAGE_SIZE,
   cardOfV1,
-  finishedIn,
-  holdMilestones,
   listed,
+  listedRelations,
   listedRows,
+  milestoneKey,
+  milestoneKeys,
+  milestoneList,
   milestonesUrl,
   need,
   one,
@@ -32,13 +34,14 @@ import {
   type CardTask,
   type RowV1,
   UNFINISHED,
+  UNMET,
   RELATIONS_PATH,
+  waitsOf,
 } from "./v1";
 import { upper } from "../shared/upper";
 
 /** The paths the Kanban reads, each as the OpenAPI document names it (`src/tests/templateReads.test.ts`). */
 export const KANBAN_READS = {
-  kanban: "/api/v1/kanban",
   board: "/api/v1/board",
   health: "/api/v1/health",
   tasks: "/api/v1/tasks",
@@ -156,6 +159,13 @@ export function machineOf(record: MachineRecord): GraphMachine {
     launches: Object.fromEntries(launches.map(({ name: dag, ...launch }) => [dag, { machine: null, ...launch }])),
   } as unknown as GraphMachine;
 }
+
+/** What fills in behind the first cards. */
+type Later = Pick<Read, "milestones" | "sessions" | "kindPaths"> & {
+  rows: GqlRow[];
+  cards: GqlTask[];
+  settled: GqlSettled[];
+};
 
 /** One connection's Kanban reads over `ask`, holding the machines it has read. */
 export function kanbanReads(ask: Ask) {
@@ -289,118 +299,122 @@ export function kanbanReads(ask: Ask) {
   }
 
   /**
-   * The status machines' rows of the Tasks `ids` that have one, and the phase rows of the Tasks of `working`, from one
-   * read of every open Task's rows. That read leaves out a Done Task, so those of `done` have theirs read by name. A
-   * refused read drops the connection, rather than leave the status lines blank.
+   * The status machines' rows of the Tasks `ids` that have one, and the phase rows of the Tasks of `working`, from
+   * `every` open Task's rows. That read leaves out a Done Task, so those of `done` have theirs read by name. A refused
+   * read drops the connection, rather than leave the status lines blank.
    */
-  async function rows(ids: Set<string>, working: Set<string>, done: string[]): Promise<GqlRow[]> {
-    const [open, finished] = await Promise.all([
-      listedRows(ask, one(KANBAN_READS.rows, "-"), "open=true"),
-      named(done),
-    ]);
-    const found = [...open.items.filter((r) => status.includes(r.machine) && ids.has(r.id)), ...finished].filter(
+  async function rows(every: GqlRow[], ids: Set<string>, working: Set<string>, done: string[]): Promise<GqlRow[]> {
+    const finished = await named(done);
+    const found = [...every.filter((r) => status.includes(r.machine) && ids.has(r.id)), ...finished].filter(
       (r) => (r.steps ?? 0) > 0,
     );
-    return [
-      ...found.map((r) => ({ ...r, trail: [] })),
-      ...(await phaseRows(open.items.filter((r) => working.has(r.id)))),
-    ];
+    return [...found.map((r) => ({ ...r, trail: [] })), ...(await phaseRows(every.filter((r) => working.has(r.id))))];
   }
 
   /**
-   * The Board as the Kanban draws it, from one read; throws when it is refused. `later`, called once those cards show,
-   * adds the board's submachines and the phases' machines and rows, the status lines, the harness sessions, the
-   * milestones' counts, the task kinds, each card's ended dependencies and the Done cards a view keeps past a day,
-   * which fill in behind them.
+   * The Board as the Kanban first draws it, its open Tasks alone: the open Tasks, their unmet relations, the Board, its
+   * machine and the open milestones, which index.html's head asks by the same URLs. It throws when one but the
+   * milestones is refused. `later`, called once those cards show, adds the Tasks finished in the last day and the Done
+   * cards a view keeps past it, the board's submachines and the phases' machines and rows, the status lines, the
+   * harness sessions, the milestones' counts and the task kinds, which fill in behind them.
    */
   async function first(
     now: () => number,
     settings: () => Promise<unknown> | null = () => null,
-  ): Promise<{
-    read: Read;
-    later: () => Promise<Pick<Read, "milestones" | "sessions" | "kindPaths"> & { rows: GqlRow[]; cards: GqlTask[] }>;
-  }> {
-    const answered = await need<KanbanV1>(ask, KANBAN_READS.kanban);
-    const { view, roles } = answered,
-      done = roles.done;
+  ): Promise<{ read: Read; later: () => Promise<Later> }> {
+    const tasksOf = (path: string, filters: (string | null | undefined)[]) =>
+      listed<TaskListedV1>(ask, tasksUrl(path, filters), "tasks");
+    const everyOpen = tasksOf(KANBAN_READS.tasks, [UNFINISHED]),
+      held = need<BoardReadV1>(ask, KANBAN_READS.board),
+      machine = need<MachineRecord>(ask, one(KANBAN_READS.machine, "board")),
+      related = listedRelations(ask, UNMET),
+      keyed = milestoneList(ask);
+    // each is awaited below; one refused ahead of its turn is not unheard
+    for (const read of [everyOpen, related, held, machine]) read.catch(() => {});
+    const { taskPrefix, roles, views } = await held,
+      view = views.kanban,
+      path = view?.list.path ?? KANBAN_READS.tasks,
+      kept = view?.list.filter;
     status = view?.machines ?? STATUS_MACHINES;
+    // the head cannot know a View's own list, so a board that declares one has it read behind the whole one
+    const open = await (kept || path !== KANBAN_READS.tasks ? tasksOf(path, [kept, UNFINISHED]) : everyOpen);
+    const relations = await related;
     // without its machine the page would draw no card and call the Board live
-    if (!answered.machine) throw new Error("no answer: the board's machine");
-    hold(answered.machine);
-    holdMilestones(answered.milestones);
-    const cards = [...answered.tasks, ...answered.finishedTasks].map(cardOf);
+    hold(await machine);
+    // a refused milestone read leaves its name off the cards until `later` asks again
+    await milestoneKeys(ask, open.items, keyed).catch(() => {});
+    // the task list's own links are not read: the relations hold them
+    const waits = waitsOf(relations.items);
+    const cardsOf = (items: TaskListedV1[]) => items.map((t) => cardOf({ ...t, dependencies: waits.get(t.key) ?? [] }));
 
-    /**
-     * The first cards as the lists answer them, with every dependency, an ended task's too, which the one read leaves
-     * out; then the Done cards a view keeps past a day, which that read's day does not reach.
-     */
-    async function listedCards(): Promise<GqlTask[]> {
-      const held = await settings();
-      // taken after the read, so the two overlap rather than leave a gap
+    /** The Tasks finished in the last day, and the Done ones a view keeps longer. */
+    async function finished() {
+      const keeps = await settings();
+      // taken after the first read, so the two overlap rather than leave a gap
       const since = dayBefore(now());
-      const path = view?.list.path ?? KANBAN_READS.tasks;
-      const [open, finished] = await Promise.all(
-        [UNFINISHED, `completedOn >= "${held ? keptFrom(since, held) : since}"`].map((filter) =>
-          listed<TaskListedV1>(ask, tasksUrl(path, [view?.list.filter, filter]), "tasks"),
-        ),
-      );
-      const drawn = new Set(cards.map((t) => t.id));
-      // a Done Task no one archived is still on the Board, as a card
-      const kept = finishedIn(finished.items, drawn, done).filter((t) => !t.archivedOn);
-      const whole = [...open.items, ...finished.items].filter((t) => drawn.has(t.key));
-      await readMilestoneKeys(
-        ask,
-        [...whole, ...kept].map((t) => t.milestoneId),
-      );
-      return [...whole, ...kept].map(cardOf);
+      const { items } = await tasksOf(path, [kept, `completedOn >= "${keeps ? keptFrom(since, keeps) : since}"`]);
+      const done = items.filter((t) => t.state === roles.done);
+      return {
+        // a Done Task no one archived is still on the Board, as a card
+        cards: done.filter((t) => !t.archivedOn),
+        gone: done.filter((t) => t.archivedOn && (t.completedOn ?? 0) >= Date.parse(since) / 1000),
+      };
     }
 
-    async function later() {
-      const definitions = everyMachine(),
-        read = listedCards();
-      // a card in both reads takes the later one's copy, which is the one drawn
-      const all = read.then((found) => [...new Map([...cards, ...found].map((t) => [t.id, t])).values()]);
-      const [outline, lines, sessions, kinds, more] = await Promise.all([
-        all.then((found) =>
+    async function later(): Promise<Later> {
+      const day = finished(),
+        definitions = everyMachine(),
+        openRows = listedRows(ask, one(KANBAN_READS.rows, "-"), "open=true");
+      // a Task that finished between the two reads is drawn as the later one answers it
+      const all = day.then(({ cards }) => [...new Map([...open.items, ...cards].map((t) => [t.key, t])).values()]);
+      const keysRead = day.then(({ cards, gone }) =>
+        readMilestoneKeys(
+          ask,
+          [...open.items, ...cards, ...gone].map((t) => t.milestoneId),
+        )?.catch(() => {}),
+      );
+      const [outline, lines, sessions, kinds, found, { gone }] = await Promise.all([
+        Promise.all([all, keysRead]).then(([tasks]) =>
           milestones(
-            found.map((t) => ({ state: t.state, milestone: t.milestone?.key })),
-            done,
+            tasks.map((t) => ({ state: t.state, milestone: milestoneKey(t.milestoneId) })),
+            roles.done,
           ),
         ),
-        Promise.all([all, definitions]).then(([found]) =>
+        Promise.all([openRows, all, definitions]).then(([every, tasks]) =>
           rows(
-            new Set(found.map((t) => t.id)),
-            new Set(found.filter((t) => t.state === roles.working).map((t) => t.id)),
-            found.filter((t) => t.state === done).map((t) => t.id),
+            every.items,
+            new Set(tasks.map((t) => t.key)),
+            new Set(tasks.filter((t) => t.state === roles.working).map((t) => t.key)),
+            tasks.filter((t) => t.state === roles.done).map((t) => t.key),
           ),
         ),
         listed<SessionV1>(ask, `${KANBAN_READS.sessions}?pageSize=${PAGE_SIZE}`, "sessions"),
         ask<TaskKindListV1>(KANBAN_READS.kinds),
-        read,
+        all,
+        day,
       ]);
       return {
         milestones: outline ?? [],
         rows: lines,
         sessions: sessions.items,
         kindPaths: Object.fromEntries((kinds?.items ?? []).map((kind) => [upper(kind.key), kind.path])),
-        cards: more,
+        cards: cardsOf(found),
+        settled: gone.map((t) => settledOfV1(t, t.enteredOn)),
       };
     }
 
     return {
       read: {
         tasks: {
-          position: answered.position,
-          items: cards,
+          // the older of the two: a change one of them lacks is replayed, and one it holds folds to nothing
+          position: Math.min(open.position, relations.position),
+          items: cardsOf(open.items),
           milestoneDone: [],
           archivedToday: 0,
           machineTasks: [],
-          // off the board: counted, never drawn, so the read carries no words of theirs
-          settled: answered.archivedTasks.map((t) =>
-            settledOfV1({ ...t, title: "", model: null, effort: null, labels: [] }, t.enteredOn),
-          ),
+          settled: [],
         },
-        board: { taskPrefix: answered.taskPrefix, roles, machines: machines(), layout: [], review: null },
+        board: { taskPrefix, roles, machines: machines(), layout: [], review: null },
         milestones: null,
         sessions: null,
       },

@@ -39,7 +39,7 @@
             }
           ],
           "default": null,
-          "description": "The engine's own status for the run when it differs from `status`, shown as is.",
+          "description": "The engine's own status for the run when it differs from `status`, else null.",
           "title": "Raw"
         },
         "startedAt": {
@@ -205,7 +205,7 @@
             }
           ],
           "default": null,
-          "description": "The engine's own status for the run when it differs from `status`, shown as is.",
+          "description": "The engine's own status for the run when it differs from `status`, else null.",
           "title": "Raw"
         },
         "startedAt": {
@@ -399,7 +399,7 @@
             }
           ],
           "default": null,
-          "description": "The engine's own status for the step when it differs from `status`, shown as is.",
+          "description": "The engine's own status for the step when it differs from `status`, else null.",
           "title": "Raw"
         },
         "kind": {
@@ -502,7 +502,7 @@
         }
       ],
       "default": null,
-      "description": "The engine's own status for the run when it differs from `status`, shown as is.",
+      "description": "The engine's own status for the run when it differs from `status`, else null.",
       "title": "Raw"
     },
     "runId": {

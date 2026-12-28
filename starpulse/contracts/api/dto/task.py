@@ -56,8 +56,8 @@ class SessionActivity(_Api):
 class TaskCriterion(_Api):
     """One acceptance criterion of a Board task and whether it is checked."""
 
-    text: str
-    checked: bool
+    text: str = Field(description="What must be true, in words.")
+    checked: bool = Field(description="Whether it is met.")
 
 
 class CriterionPlace(_Api):
@@ -75,9 +75,13 @@ class CriterionEvidence(_Api):
     )
     at: str = Field(description="When it was met or struck, as ISO 8601 in UTC.")
     refs: list[str] = Field(default_factory=list, description="The event ids or merged pull request pages that met it.")
-    citation: str | None = Field(None, description="Where the operator wrote an approval given in words.")
+    citation: str | None = Field(
+        None, description="Where the operator wrote an approval given in words; null for none."
+    )
     words: str | None = Field(
-        None, description="The operator's own words of that approval, or what a word criterion was checked with."
+        None,
+        description="The operator's own words of that approval, or what a word criterion was checked with; null for "
+        "neither.",
     )
     to: CriterionPlace | None = Field(
         None,
@@ -88,12 +92,14 @@ class CriterionEvidence(_Api):
 class NumberedCriterion(TaskCriterion):
     """A checklist item with the number the board gave it, and what proves it."""
 
-    n: int
+    n: int = Field(description="Its number in the task's list, from 1: the 2 of `PROJ-45#2`.")
     proof: Proof = Field(
         ProofKind.WORD, description="What proves it: the agent's `word`, an `event` or the operator's `sign-off`."
     )
-    machine: str | None = Field(None, description="The machine of an `event` proof.")
-    event: str | None = Field(None, description="The event of that machine that meets an `event` proof.")
+    machine: str | None = Field(None, description="The machine of an `event` proof; null for any other proof.")
+    event: str | None = Field(
+        None, description="The event of that machine that meets an `event` proof; null for any other proof."
+    )
     evidence: CriterionEvidence | None = Field(
         None, description="What met or struck it; null while open, or checked by word with no evidence."
     )
@@ -117,9 +123,9 @@ class HeldSkill(_Api):
 class Frozen(_Api):
     """The freeze the task actor holds a task in: who asked, when and why."""
 
-    by: str
-    at: str
-    reason: str
+    by: str = Field(description="Who asked for the freeze; empty when nobody was recorded.")
+    at: str = Field(description="When it was frozen, as ISO 8601 text; empty when no time was kept.")
+    reason: str = Field(description="Why it was frozen; empty when no reason was given.")
 
 
 class RawTask(_Api):

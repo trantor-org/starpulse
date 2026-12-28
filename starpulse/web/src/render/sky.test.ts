@@ -90,7 +90,7 @@ const snap = (
       steps: [],
     },
   ],
-  domains: [{ name: "Board", dags: [{ name: "board-scheduler" }, { name: "worktree-reap" }] }],
+  domains: [{ name: "Board", dags: [{ name: "board-scheduler" }, { name: "host-cleanup-daily" }] }],
   cues: [{ dag: "apply-on-merge", event: "MERGED", state: "done", on: "each merge to main" }],
   settled: {},
   error: null,

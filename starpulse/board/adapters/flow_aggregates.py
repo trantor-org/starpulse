@@ -9,7 +9,8 @@ each task reaching done, per phase, its series for recently used models made at 
 `starpulse_task_phase_time_seconds` those seconds split by `time`: `silent`
 while its session's records left a silence (`session_activity.quiet`) with no job of it running in the background, else
 `working`. A task whose silences were not all kept observes no split. The silent time its pull request had no verdict on
-its checks is the phase `ci_wait`, never a work phase's. The jobs' intervals, from a settle that lists one
+its checks is the phase `ci_wait`, never a work phase's, and the rest of the time from a failed check to the next push
+the phase `red_checks`. The jobs' intervals, from a settle that lists one
 running to the session's next settle, end or replacement, are kept in the `state` bucket until the task is done.
 `starpulse_task_budget_total` counts each task at the move that first takes it from the working lane to review or done,
 `within` or `over` its kind and size's time budget by its working-lane seconds till then less that CI wait, or `none`
@@ -43,7 +44,7 @@ from prometheus_client import Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.holder_idle import waiting
-from starpulse.contracts.tasks.classification import CI_WAIT, TIMED_PHASES, Size
+from starpulse.contracts.tasks.classification import CI_WAIT, RED_CHECKS, TIMED_PHASES, Size
 from starpulse.contracts.values.task_values import EffortLevel
 from starpulse.event_log.log import events, lane_events
 from starpulse.event_log.log.event_log import Entry, EventLog
@@ -92,7 +93,8 @@ JOB_SECONDS_HELP = (
 PHASE_SECONDS_METRIC = "starpulse_task_phase_seconds"
 PHASE_SECONDS_HELP = (
     "In Progress seconds of a task per phase, observed when it reaches done, by size, effort and model; ci_wait is the "
-    "time its stopped session waited on its pull request's checks."
+    "time its stopped session waited on its pull request's checks, red_checks the rest of the time from a failed check to "
+    "the next push."
 )
 PHASE_TIME_METRIC = "starpulse_task_phase_time_seconds"
 PHASE_TIME_HELP = (
@@ -256,7 +258,7 @@ class FlowAggregates:
             buckets=PHASE_BOUNDS_S,
             registry=self.registry,
         )
-        for seeded in product((*TIMED_PHASES, CI_WAIT), map(str, get_args(Size)), _SEEDED_EFFORTS, models):
+        for seeded in product((*TIMED_PHASES, RED_CHECKS, CI_WAIT), map(str, get_args(Size)), _SEEDED_EFFORTS, models):
             self._phase_hist.labels(*seeded)
         self._split_hist = Histogram(
             PHASE_TIME_METRIC,

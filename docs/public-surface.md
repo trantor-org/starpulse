@@ -80,7 +80,8 @@ Done), all served at 0 before the first event, and `starpulse_board_open_tasks{l
 `starpulse_task_phase_seconds{phase,size,effort,model}` is a histogram observed once when a task reaches Done: the
 seconds it held the working lane since its last Done in each phase of the `[board] phase_machine` (`implement`, `qa`,
 `deliver`, `review_fix`; a resumed task continues in the phase it left), and in `ci_wait` instead the silent time
-(below) the task's pull request had no verdict on its checks, under the task's `size` and `effort`
+(below) the task's pull request had no verdict on its checks and in `red_checks` instead the rest of the time from a
+failed check to the next push (the `ci` machine's `failing`), under the task's `size` and `effort`
 fields and the `model` that spent most outside `qa`, each `unknown` when unrecorded. At start, each phase, declared size
 and `low`, `medium` and `high` effort is served at 0 for every model the main work of a session bound in the last 30 days
 ran on, so `increase()` counts its first task; any other series starts at its first task. A board naming no phase machine

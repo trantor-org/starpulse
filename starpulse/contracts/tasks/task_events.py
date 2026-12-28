@@ -4,7 +4,7 @@ import re
 from datetime import datetime
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
-from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringConstraints, with_config
+from pydantic import AfterValidator, ConfigDict, Field, JsonValue, StrictBool, StringConstraints, with_config
 
 from starpulse.contracts.tasks.classification import Effort, Model, Size
 from starpulse.contracts.tasks.lens_note import LensNote
@@ -88,39 +88,61 @@ class StartCriterion(TypedDict):
     `evidence`. `gate` is `start` (the default) or `stop`, a condition on which the work stops."""
 
     __pydantic_config__ = _STRICT  # type: ignore[misc]
-    id: Annotated[str, StringConstraints(min_length=1, max_length=200)]
-    kind: Literal[
-        CriteriaKind.EVENT,
-        CriteriaKind.OPERATOR_ANSWER,
-        CriteriaKind.PAST_ANSWER,
-        CriteriaKind.CHECK,
-        CriteriaKind.PUSHBACK,
-        CriteriaKind.MILESTONE,
-        CriteriaKind.REJECTED_FINDING,
+    id: Annotated[
+        str,
+        StringConstraints(min_length=1, max_length=200),
+        Field(description="What tells it from the task's other criteria."),
     ]
-    gate: NotRequired[Literal[Gate.START, Gate.STOP]]
-    subject: str
-    met: NotRequired[StrictBool]
-    evidence: NotRequired[str]
-    #: An answered question's session, the words and the choice they name.
-    session: NotRequired[str]
-    words: NotRequired[str]
-    choice: NotRequired[AnswerChoice]
-    #: Who rejected a `rejected_finding`.
-    by: NotRequired[str]
-    #: The ask whose question the criterion holds; text on a criterion written before the ask was stored typed.
-    ask: NotRequired[OperatorAsk | str]
-    #: The commit whose deploy the event confirms: a SHA, or a task key standing for its merge commit.
+    kind: Annotated[
+        Literal[
+            CriteriaKind.EVENT,
+            CriteriaKind.OPERATOR_ANSWER,
+            CriteriaKind.PAST_ANSWER,
+            CriteriaKind.CHECK,
+            CriteriaKind.PUSHBACK,
+            CriteriaKind.MILESTONE,
+            CriteriaKind.REJECTED_FINDING,
+        ],
+        Field(description="What sort of condition it is, which says how `subject` reads."),
+    ]
+    gate: NotRequired[
+        Annotated[
+            Literal[Gate.START, Gate.STOP],
+            Field(description="`start` when the work waits for it, `stop` when the work stops on it; absent: `start`."),
+        ]
+    ]
+    subject: Annotated[
+        str, Field(description="What it is about: an event, a question, a check, a milestone or a finding, by `kind`.")
+    ]
+    met: NotRequired[Annotated[StrictBool, Field(description="Whether it holds; absent until it does.")]]
+    evidence: NotRequired[Annotated[str, Field(description="What met it, or why a finding was rejected.")]]
+    session: NotRequired[Annotated[str, Field(description="The session that asked an answered question.")]]
+    words: NotRequired[Annotated[str, Field(description="The operator's answer, in their words.")]]
+    choice: NotRequired[Annotated[AnswerChoice, Field(description="What that answer chose.")]]
+    by: NotRequired[Annotated[str, Field(description="Who rejected a `rejected_finding`.")]]
+    ask: NotRequired[
+        Annotated[
+            OperatorAsk | str,
+            Field(description="The ask whose question it holds; text on one written before asks were stored in parts."),
+        ]
+    ]
     commit: NotRequired[
-        Annotated[str, StringConstraints(pattern=re.compile(r"^(?:[0-9a-f]{7,40}|[A-Za-z]+-\d+(?:\.\d+)*)$"))]
+        Annotated[
+            str,
+            StringConstraints(pattern=re.compile(r"^(?:[0-9a-f]{7,40}|[A-Za-z]+-\d+(?:\.\d+)*)$")),
+            Field(description="The commit whose deploy the event confirms: a SHA, or a task key for its merge commit."),
+        ]
     ]
-    #: Whether an event already heard when the task parks meets the criterion.
-    acceptMet: NotRequired[StrictBool]
-    #: When the event is expected, as ISO 8601 text.
-    expectBy: NotRequired[Annotated[str, AfterValidator(_expected)]]
-    #: A `pushback`'s declaration: whether resolving it needs a new commit, and when the board stored it.
-    needsCommit: NotRequired[StrictBool]
-    at: NotRequired[float]
+    acceptMet: NotRequired[
+        Annotated[StrictBool, Field(description="Whether an event already heard when the task parks meets it.")]
+    ]
+    expectBy: NotRequired[
+        Annotated[str, AfterValidator(_expected), Field(description="When the event is expected, as ISO 8601 text.")]
+    ]
+    needsCommit: NotRequired[
+        Annotated[StrictBool, Field(description="Whether resolving a `pushback` needs a new commit.")]
+    ]
+    at: NotRequired[Annotated[float, Field(description="When a `pushback` was stored, in epoch seconds.")]]
 
 
 def _consistent(entries: list[StartCriterion]) -> list[StartCriterion]:

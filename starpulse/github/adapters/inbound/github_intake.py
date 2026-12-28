@@ -3,8 +3,8 @@ consumers from `intake.github.>`, each as a durable consumer of its own.
 
 `verify` is the listener's `admit` (signature, event and repository allowlists); the consumers are the inbox consumers'
 handlers, one delivery at a time. The core owns what the queue did: a failed apply is delivered again after
-`retry.delay_s` and dead-lettered at `retry.attempts`, which is the old budget of ten attempts backing off to five
-minutes. A delivery about one pull request that no task links is dropped before any consumer reads it (`events` only forgets what `HeadChecks` read of
+`retry.delay_s` and dead-lettered at `retry.attempts`: 40 attempts, 30 seconds
+apart. A delivery about one pull request that no task links is dropped before any consumer reads it (`events` only forgets what `HeadChecks` read of
 its head): nothing is stored, retried or logged, and the pull request's next delivery after a task links it writes its record (the task actor's `pull_reader` reads one that
 gets none, and a policy that asks for its changed files reads those). A delivery waits no `SETTLE_S` window
 and merges with no burst, so each push reads its own paths, and a quota spent is an ordinary failed attempt, not a

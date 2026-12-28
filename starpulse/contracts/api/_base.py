@@ -4,7 +4,7 @@ import json
 from functools import cache
 from typing import Annotated, Any, Self
 
-from pydantic import AfterValidator, ConfigDict, Field, ValidationInfo
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo
 from pydantic_core import from_json, to_json
 
 from starpulse.contracts.requests.refusals import Sent as _Api
@@ -28,6 +28,11 @@ def board_value(field: str) -> AfterValidator:
         return value if board is None else board(field, value)
 
     return AfterValidator(spell)
+
+
+def _same(model: type[BaseModel], name: str, **settings: Any) -> Any:
+    """A field of these `settings` described as `model` describes its field `name`."""
+    return Field(**settings, description=model.model_fields[name].description)
 
 
 class _Request(_Api):

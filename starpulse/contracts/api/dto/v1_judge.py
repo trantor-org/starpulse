@@ -66,7 +66,7 @@ class TaskJudgeRequestV1(_Request):
 class TaskVerdictV1(_Api):
     """What the board's rules say of a proposed write."""
 
-    allowed: bool
+    allowed: bool = Field(description="Whether the board's rules would let the write through.")
     reason: str = Field(description="Why the write is refused, as the write itself answers; empty when allowed.")
     rule: str = Field(description="The refusing rule's stable name; empty when no rule refuses.")
     skill: str = Field(description="The skill that satisfies the refusing rule.")

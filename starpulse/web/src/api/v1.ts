@@ -1,5 +1,5 @@
 // The `/api/v1` answers as the page holds them. v1 names a task and a milestone by UUID; the page names both by key.
-import type { DependencyV1, KanbanTaskV1, MachineRowV1, MilestoneV1, TaskListedV1, TaskRelationV1, TaskRowV1 } from ".";
+import type { DependencyV1, MachineRowV1, MilestoneV1, TaskListedV1, TaskRelationV1, TaskRowV1 } from ".";
 import type { GqlRow, GqlSettled, GqlTask } from "./pageStream";
 
 /** The most a page of a v1 list holds. */
@@ -37,9 +37,31 @@ export async function listed<T>(ask: Ask, url: string, field: string) {
 export const RELATIONS_PATH = "/api/v1/taskRelations";
 
 /** Every relation between tasks `filter` keeps, over all its pages, and the stream position of the first. `index.html` spells
- * the Clusters view's filter encoded. */
+ * `UNMET` encoded. */
 export const listedRelations = (ask: Ask, filter: string) =>
   listed<TaskRelationV1>(ask, `${RELATIONS_PATH}?pageSize=1000&filter=${encodeURIComponent(filter)}`, "taskRelations");
+
+/** The `filter` that keeps the waits still holding a task back. */
+export const UNMET = "done=false";
+
+/** The waits of each task by key, in the order it lists them, as the `UNMET` relations name them. */
+export function waitsOf(relations: TaskRelationV1[]): Map<string, Wait[]> {
+  const waits = new Map<string, Wait[]>();
+  for (const { type, taskKey, relatedTaskKey, criterion, source } of relations) {
+    if (type !== "WAITS_ON") continue;
+    const wait: Wait = {
+      kind: source ? "INCIDENT" : "TASK",
+      taskKey: relatedTaskKey,
+      criterion,
+      source,
+      done: false,
+    };
+    const held = waits.get(taskKey);
+    if (held) held.push(wait);
+    else waits.set(taskKey, [wait]);
+  }
+  return waits;
+}
 
 /** The most rows a page of the v1 rows read holds. */
 const ROWS_PAGE = 500;
@@ -142,8 +164,11 @@ export const settledOfV1 = (
   labels,
 });
 
-/** A dependency of a listed Task, or the fields of one the Kanban's first read answers. */
-type Waited = Pick<DependencyV1, "kind"> & Partial<DependencyV1>;
+/** One link of a listed Task as its unmet relation names it. */
+export type Wait = Pick<DependencyV1, "kind" | "taskKey" | "criterion" | "source" | "done">;
+
+/** A dependency of a listed Task, or one its relation names, which holds no title or lane. */
+type Waited = Wait & Partial<DependencyV1>;
 
 /** One dependency as the page holds it:the task waited on by key, with the title and lane v1 carries beside it. */
 export const dependencyOfV1 = ({ kind, source, criterion, taskKey, taskTitle, taskState, done }: Waited) => ({
@@ -156,9 +181,8 @@ export const dependencyOfV1 = ({ kind, source, criterion, taskKey, taskTitle, ta
   state: taskState ?? null,
 });
 
-/** A task as a card draws one: the fields the Kanban's first read answers, and the rest of a listed one's where known. */
-export type CardTask = Omit<KanbanTaskV1, "dependencies"> &
-  Partial<Omit<TaskListedV1, keyof KanbanTaskV1>> & { dependencies?: Waited[] };
+/** A listed task as a card draws one, its links from its own answer or from its relations. */
+export type CardTask = Omit<TaskListedV1, "dependencies"> & { dependencies?: Waited[] };
 
 /** A listed task as the page's card holds it: the fields it draws and `uuid` for its sessions. */
 export function cardOfV1(task: CardTask): GqlTask {

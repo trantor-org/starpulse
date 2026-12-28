@@ -13,9 +13,9 @@ _Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 class LensNote(TypedDict):
     """One lens's note in one review round. StarPulse reads none of it."""
 
-    lens: _Text
-    round: Annotated[int, Field(ge=1)]
-    note: _Text
+    lens: Annotated[_Text, Field(description="The name of the review lens that wrote it.")]
+    round: Annotated[int, Field(ge=1, description="Which review round it ran in, from 1.")]
+    note: Annotated[_Text, Field(description="What the lens said, in short.")]
 
 
 def _noted_once(notes: list[LensNote]) -> list[LensNote]:

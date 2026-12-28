@@ -13,17 +13,32 @@ class Roles(_Api):
     """Which of the board's States play which part, as its machine declares them: a client reads these and never a
     State's name."""
 
-    initial: str | None = Field(default=None, description="Where a task starts.")
-    final: str | None = Field(default=None, description="Where a task is settled for good.")
-    done: str | None = Field(
-        default=None, description="Where the work is done: the first State the machine marks as an end."
+    initial: str | None = Field(default=None, description="Where a task starts; null when no State does this.")
+    final: str | None = Field(
+        default=None, description="Where a task is settled for good; null when no State does this."
     )
-    working: str | None = Field(default=None, description="Where a session works a task.")
-    ready: str | None = Field(default=None, description="Where a task waits to be picked up.")
-    waiting: str | None = Field(default=None, description="Where a task waits on its Start Criteria or dependencies.")
-    review: str | None = Field(default=None, description="Where a task waits on its pull request.")
-    verifying: str | None = Field(default=None, description="Where a merged task rests while its post-merge QA runs.")
-    attention: str | None = Field(default=None, description="Where a task waits on a person.")
+    done: str | None = Field(
+        default=None,
+        description="Where the work is done: the first State the machine marks as an end; null when it marks none.",
+    )
+    working: str | None = Field(default=None, description="Where a session works a task; null when no State does this.")
+    ready: str | None = Field(
+        default=None, description="Where a task waits to be picked up; null when no State does this."
+    )
+    waiting: str | None = Field(
+        default=None,
+        description="Where a task waits on its Start Criteria or dependencies; null when no State does this.",
+    )
+    review: str | None = Field(
+        default=None, description="Where a task waits on its pull request; null when no State does this."
+    )
+    verifying: str | None = Field(
+        default=None,
+        description="Where a merged task rests while its post-merge QA runs; null when no State does this.",
+    )
+    attention: str | None = Field(
+        default=None, description="Where a task waits on a person; null when no State does this."
+    )
     startable: list[str] = Field(default_factory=list, description="The States a session starts a task from.")
     lanes: list[str] = Field(
         default_factory=list,

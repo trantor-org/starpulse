@@ -35,20 +35,15 @@ function server(refusal: object) {
     seen.push(url);
     if (url.startsWith("/api/v1/stream?"))
       return (connects.push(Date.now()), Response.json(spelled(refusal), { status: 422 }));
-    if (url === "/api/v1/kanban")
+    if (url === "/api/v1/board")
       return Response.json(
         spelled({
-          position: 7,
           taskPrefix: "TASK",
           roles: { initial: "ready", final: "ready", startable: [], lanes: ["ready"] },
-          view: null,
-          machine: MACHINE,
-          tasks: [],
-          finishedTasks: [],
-          archivedTasks: [],
-          milestones: [],
+          views: {},
         }),
       );
+    if (url === "/api/v1/machines/board") return Response.json(spelled(MACHINE));
     if (url.startsWith("/api/v1/machines?")) return Response.json(spelled({ machines: [MACHINE], nextPageToken: "" }));
     return Response.json(
       spelled({
@@ -57,6 +52,7 @@ function server(refusal: object) {
         milestones: [],
         sessions: [],
         rows: [],
+        taskRelations: [],
         items: [],
         nextPageToken: "",
       }),
@@ -68,7 +64,7 @@ function server(refusal: object) {
     post,
     gaps,
     streams: () => seen.filter((u) => u.startsWith("/api/v1/stream?")).length,
-    reads: () => seen.filter((u) => u === "/api/v1/kanban").length,
+    reads: () => seen.filter((u) => u === "/api/v1/board").length,
   };
 }
 

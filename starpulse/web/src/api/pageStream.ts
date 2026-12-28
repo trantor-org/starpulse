@@ -758,9 +758,9 @@ export function openStream(
     const limit = AbortSignal.any([ended, AbortSignal.timeout(READ_TIMEOUT_MS)]);
     const late = new Promise<never>((_, fail) => limit.addEventListener("abort", () => fail(limit.reason)));
     late.catch(() => {});
-    /** The reads the Star Map's load waits on wait their turn, the head's counted among them. */
-    const load = onStarMap ? inTurn(post, ended) : post;
-    if (onStarMap) Object.values(early?.urls ?? {}).forEach((read) => holdPlace(Promise.race([read, late])));
+    /** The reads the load waits on wait their turn, the head's counted among them. */
+    const load = inTurn(post, ended);
+    Object.values(early?.urls ?? {}).forEach((read) => holdPlace(Promise.race([read, late])));
     /** Set once the whole read is in: what is read after that is asked for on its own. */
     let loaded = false;
     /** A read asked after the first, under a limit of its own. */
@@ -783,7 +783,7 @@ export function openStream(
       return read;
     };
     try {
-      let jobsRead = name === "kanban" ? startJobs() : null;
+      let jobsRead: ReturnType<typeof startJobs> = null;
       const ahead = early?.name === name ? early : undefined;
       // the first read shares its limit and takes the head's answers
       const ask: Ask = async <T>(url: string) => {
@@ -794,13 +794,15 @@ export function openStream(
       machines = kanbanReads(ask);
       if (name === "kanban") {
         kanban = machines;
-        ({ read, later } = await kanban.first(
+        const cards = kanban.first(
           () => Date.now() / 1000 + skew,
           () => {
             const settings = peekBootRead();
             return settings && Promise.race([settings, late]);
           },
-        ));
+        );
+        jobsRead = startJobs(); // behind the reads the first cards wait on
+        ({ read, later } = await cards);
       } else {
         const star = await starRead(ask, machines);
         if (over) return;
@@ -841,6 +843,7 @@ export function openStream(
         const rest = await later();
         holdCards(next, rest.cards);
         holdRows(next, rest.rows);
+        next.settled = Object.fromEntries(rest.settled.map((s) => [s.id, settledOf(s)]));
         next.milestones = rest.milestones;
         next.sessions = rest.sessions;
         next.kindPaths = rest.kindPaths;

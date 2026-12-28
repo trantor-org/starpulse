@@ -21,6 +21,8 @@ Size = Literal[1, 2, 3, 5, 8]
 TIMED_PHASES = ("implement", MachineState.QA, MachineState.DELIVER, MachineState.REVIEW_FIX)
 #: The phase of the In Progress time a task's stopped session waits on its pull request's checks: no work phase.
 CI_WAIT = "ci_wait"
+#: The phase of the rest of the In Progress time from a failed check of the pull request to its next push.
+RED_CHECKS = "red_checks"
 Model = Literal[ModelClass.STANDARD, ModelClass.DEEP]
 Effort = Literal[EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH, EffortLevel.XHIGH, EffortLevel.MAX]
 

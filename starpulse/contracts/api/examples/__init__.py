@@ -9,7 +9,7 @@ __all__ = ["add_examples"]
 
 _BODIES: dict[str, Any] = tasks.BODIES | records.BODIES | runtime.BODIES
 #: The bodies that differ from their schema's, by operation and by where the operation holds them.
-_OWN: dict[tuple[str, str], Any] = records.OWN | runtime.OWN
+_OWN: dict[tuple[str, str], Any] = tasks.OWN | records.OWN | runtime.OWN
 
 #: A path parameter's value, by the collection it names one of.
 _IDS = {
@@ -48,7 +48,7 @@ _QUERIES: dict[str, Any] = {
     "harness": "claude-code",
     "pageSize": "50",
     "pageToken": "cGFnZS0y",
-    "reason": "Replaced by a newer record",
+    "reason": samples.ARCHIVE_REASON,
     "requestId": "3b9f6a0e-58c4-4f1b-a2d7-9e1c0b7a6f42",
     "sessions": "true",
     "shape": "1.78",

@@ -28,7 +28,7 @@ refused.
 
 A definition the compiler refuses names its fault: not exactly one initial state, a transition naming an undeclared
 state, a state no route from the initial state reaches, a transition out of a final state, a non-final state with no
-outgoing transition, or a non-final state with no path to a final state.
+outgoing transition, a non-final state with no path to a final state, or two states whose names differ only by case.
 
 The crate in `machine_engine/write_rules` compiles and refuses a definition; this wraps its tables as a
 `runner.Machine`, so `machine_engine`'s paths, replay and guard replay run on it.
@@ -43,6 +43,7 @@ from typing import Any
 
 from _starpulse_machines import compiled
 
+from starpulse.contracts.values.spelling import clash
 from starpulse.contracts.values.state_values import MachineType, Role
 from starpulse.machine_engine.model.runner import Machine, State, Transition, machine_class
 
@@ -149,6 +150,8 @@ def compile_document(document: dict[str, Any], path: Path) -> Compiled:
     if "error" in answer:
         raise MachineDefinitionError(f"{path}: {answer['error']}", path)
     tables = answer["tables"]
+    if pair := clash(document["states"]):
+        raise MachineDefinitionError(f"{path}: states {pair[0]!r} and {pair[1]!r} differ only by case", path)
     states = _states(tables["states"])
     writers = {
         event: tuple(Writer(**writer) for writer in tables["writers"][event]) for event in document.get("writers", {})
