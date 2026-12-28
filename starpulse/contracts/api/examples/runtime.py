@@ -96,9 +96,13 @@ _ROLES = {
     "lanes": ["ready", s.WORKING, "review", "done"],
 }
 
+_ACCOUNT_PICK = {"rule": "highWater", "highWaterPercent": 90}
+
 BODIES: dict[str, Any] = {
     "AdminV1": _ADMIN | {"etag": s.ETAG},
     "Admin": {"sessionCap": 4, "cpuLimit": 80},
+    "AccountPickV1": _ACCOUNT_PICK | {"target": "", "etag": s.ETAG},
+    "AccountPick": _ACCOUNT_PICK,
     "AdapterConfigV1": _ADAPTER,
     "AdapterConfigsV1": {"items": [_ADAPTER], "total": 1},
     "AdapterDocument": {"enabled": True, "settings": {"repository": "example/app"}},

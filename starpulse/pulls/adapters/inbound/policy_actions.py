@@ -250,22 +250,24 @@ class PolicyActions:
         moment: Moment,
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool, Said], bool],
+        sleeps: Callable[[str, str], None],
         wakes: Callable[[str, Callable[[], None]], None],
     ) -> None:
         """Carry out the actions of the bindings the moment `entry`, resolved to `moment`, matches; `starts` is how a
-        start is handed on, `moves` how a board event moves a task: (task, from state, to state, event, wake, said), and
-        `wakes` how a task's kept session is woken: (task, what ends the wake)."""
+        start is handed on, `moves` how a board event moves a task: (task, from state, to state, event, wake, said),
+        `sleeps` hears which session is about to be stopped to sleep: (task, holder), and `wakes` how a task's kept
+        session is woken: (task, what ends the wake)."""
         running = self._policies_on()
         task, raised, pull = moment
         if not running.policies:
-            self._sleep_and_wake(task, starts, wakes)
+            self._sleep_and_wake(task, starts, sleeps, wakes)
             return
         depth = int(entry.fields.get("depth") or 0)  # the policy actions that led to this moment
         for index, hook in enumerate(raised):
             source = f"{entry.event_id}:{index}" if entry.stream == moments.STREAM else entry.event_id
             self._raise(source, hook, task, running, pull, starts, moves, depth)
         self._tear_down(task, running, starts, moves)
-        self._sleep_and_wake(task, starts, wakes)
+        self._sleep_and_wake(task, starts, sleeps, wakes)
 
     def wakes_by_rule(self) -> bool:
         """Whether a running policy sleeps or wakes a session, so the actor makes no release wake of its own."""
@@ -275,16 +277,18 @@ class PolicyActions:
         self,
         task: Mapping[str, Any],
         starts: Callable[[str, str, str], None],
+        sleeps: Callable[[str, str], None],
         wakes: Callable[[str, Callable[[], None]], None],
     ) -> None:
         """Carry out `task`'s waiting `sleep` and `wake` runs. A sleep stops the task's sessions once none is working, and
         a wake waits for that stop."""
         if not (uuid := task.get("uuid")) or not (runs := self._runs.waiting(uuid, *SETTLE_KINDS)):
             return
-        if sleeps := runs.get("sleep"):
+        if due_sleeps := runs.get("sleep"):
             if self._working(uuid):
                 return
-            self._end(sleeps, self._session({"kind": "stop"}, task, starts))
+            sleeps(task["id"], str(task.get("assignee") or ""))  # before the stop, whose end may be heard any time
+            self._end(due_sleeps, self._session({"kind": "stop"}, task, starts))
         if due := [run for run in runs.get("wake", []) if run not in self._waking]:
             wakes(task["id"], lambda: self._end(due, None))
             self._waking.update(due)

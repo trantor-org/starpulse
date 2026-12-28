@@ -1104,11 +1104,12 @@ def routes(api: Api) -> list[ApiRoute]:
             ("POST",),
             recorded(sessions.report_usage),
             op=Op(
-                "An account's status line posts the usage the harness handed it",
+                "Report account usage",
                 request="application/json",
                 status=("202",),
-                description="The body is the JSON a harness hands its status line, as it wrote it; for Claude Code its "
-                "`rate_limits` windows. Every account that names the same usage meter shows this usage.",
+                description="An account's status line posts the usage the harness handed it. The body is the JSON a "
+                "harness hands its status line, as it wrote it; for Claude Code its `rate_limits` windows. Every "
+                "account that names the same usage meter shows this usage.",
             ),
         ),
         ReadRoute(
