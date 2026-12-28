@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from starpulse.actor.model.derivation import FACTS, FIELDS
+from starpulse.actor.model.derivation import FACTS, REQUESTS
 from starpulse.board.model.bindings import rule_key, tokens
 from starpulse.machine_engine.model.state_roles import StateRoles
 
@@ -133,13 +133,14 @@ def unread(
     declared: Mapping[str, Mapping[str, str]], roles: StateRoles, machine: Mapping[str, Any]
 ) -> list[tuple[str, str]]:
     """The `(lane, fact)` rows of `declared` that the task actor never reads on the drawn board `machine`: an unknown
-    fact, or a row its own lane order already supplies."""
+    fact, a task field only a condition can test, or a row its own lane order already supplies."""
     supplied = watched({}, roles, moves_of(machine))
+    named = FACTS.keys() | REQUESTS
     return [
         (lane, fact)
         for lane, facts in declared.items()
         for fact, event in facts.items()
-        if not fact.startswith("{") and (fact not in FACTS | FIELDS or supplied.get(lane, {}).get(fact) == event)
+        if not fact.startswith("{") and (fact not in named or supplied.get(lane, {}).get(fact) == event)
     ]
 
 

@@ -33,7 +33,7 @@ if TYPE_CHECKING:  # annotation only
 _PAIRED = 8
 #: What a comment or a description write alone raises, which the view does not show: a fact reading one of these is
 #: derived on such a write.
-_COMMENTED = ("unused_answer", "owed_criteria", *(key for key in derivation.FIELDS if key.startswith("requests:")))
+_COMMENTED = ("unused_answer", "owed_criteria", *derivation.REQUESTS)
 
 
 def _reading(waits: Mapping[str, Mapping[str, str]], field: str) -> set[str]:

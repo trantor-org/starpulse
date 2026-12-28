@@ -1013,8 +1013,8 @@ def moot_question(facts: TaskFacts, agent: Agent) -> Held:
 
 
 def dependency_finished(facts: TaskFacts, agent: Agent) -> Held:
-    """That a dependency of the task reached Done after the task entered its lane: one already Done then, as on an
-    operator's move there, never held it."""
+    """That a dependency of the task changed lane after the task entered its own, reaching Done or not: one already Done
+    then, as on an operator's move there, never held it."""
     since = entered(agent)
     if not any((dep := facts.task(name)) and entered(dep) > since for name in agent["dependencies"]):
         return None
@@ -1646,3 +1646,5 @@ FIELDS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "owed_criteria": owed_criteria,
     "past_deadline": past_deadline,
 }
+#: The keys of `FIELDS` that are members of the list `requests`.
+REQUESTS = tuple(key for key in FIELDS if key.startswith("requests:"))

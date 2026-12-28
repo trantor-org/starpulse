@@ -11,7 +11,7 @@ from typing import Any
 
 from _starpulse_machines import Conditions
 
-from starpulse.actor.model.derivation import FACTS, FIELDS, Agent, Held, TaskFacts
+from starpulse.actor.model.derivation import FACTS, FIELDS, REQUESTS, Agent, Held, TaskFacts
 from starpulse.board.model.bindings import tokens
 from starpulse.board.model.task_fields import RECORD_FIELDS
 
@@ -46,7 +46,7 @@ def _worked_out(clause: Mapping[str, Any]) -> tuple[str, ...]:
     if clause["op"] == "has":
         key = f"requests:{clause['value']}"
         return (key,) if key in FIELDS else ()
-    return tuple(key for key in FIELDS if key.startswith("requests:"))
+    return REQUESTS
 
 
 def _judge(facts: TaskFacts, agent: Agent, rule: str) -> Held:

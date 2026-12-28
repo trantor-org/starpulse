@@ -32,7 +32,7 @@ _REFUSED = "remote port forwarding failed for listen port "
 #: Written to standard error for a way back the far machine bound on every interface.
 _WIDE = "starpulse-wide"
 #: How long a call that only starts, asks after or ends a session is given, as the herdr adapter gives its own; a command
-#: `run` is asked for takes as long as it takes.
+#: `run` is asked for takes as long as its caller's `timeout` allows.
 _ANSWER_S = 30.0
 
 
@@ -147,8 +147,10 @@ class SshMultiplexer:
             if stopped.exit_code:
                 raise MultiplexerError(f"{name} could not be closed: {stopped.output.strip()}")
 
-    def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:
-        return self._far(command, cwd, stdin=stdin)
+    def run(
+        self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None, timeout: float | None = None
+    ) -> Completed:
+        return self._far(command, cwd, stdin=stdin, wait=timeout)
 
     def disconnect(self) -> None:
         """End the kept connection; its sessions stay on the far machine."""

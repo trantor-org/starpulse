@@ -7,6 +7,7 @@ session's hooks post the inbox's address. One the route cannot write is kept for
 import json
 import logging
 import os
+import secrets
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from datetime import UTC, datetime
@@ -43,7 +44,7 @@ def drop(folder: Path, session: str) -> None:
 def hand(folder: Path, adapters: Mapping[tuple[str, str], Multiplexer], session: str, socket: str, token: str) -> bool:
     """Write the line held for `session` into the inbox on `socket` behind `token`; True when one was written."""
     kept = _kept(folder, session)
-    taken = kept.with_suffix(".handing")
+    taken = kept.with_suffix(f".{secrets.token_hex(4)}.handing")  # an overlapping registration claims under its own
     try:
         kept.rename(taken)  # one of two registrations arriving together hands it
     except FileNotFoundError:
