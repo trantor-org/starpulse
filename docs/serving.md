@@ -332,8 +332,9 @@ notifies the session's harness (`starpulse/sessions/ports/notify.py`). Claude Co
   and on its account, where the session's own start hook hands the prompt to its inbox. It does not resume the same
   session again for 120 s, until the new process shows in the sessions directory;
 - resumes no ended session of a task, one holding it or hearing its events as its former holder: it hands those lines
-  to the task actor (with `task_actor` and `start_sessions` on), which makes the one session start with them as its
-  prompt, unless another running session holds the task;
+  to the task actor (with `task_actor` and `start_sessions` on), which makes the one session start with them, unless
+  another running session holds the task. A session-start service takes them as its prompt; the
+  built-in starter puts them in the session's one line, after `Resume <task>`;
 - leaves the events unacknowledged when the session did not take them, so the server redelivers them after its ack wait.
 
 Before it notifies, the bridge drops the lane moves `[bridge] quiet_moves` names, by destination lane and writer (the
@@ -1917,8 +1918,9 @@ A run ends by checking each account that names a multiplexer, once StarPulse is 
 container, or beside `serve`); before that it says the accounts are not checked, so run `init` again after the start.
 For each it reaches the machine, starts a throwaway session in the folder a Task's session starts in, sees it report in,
 wakes it through its inbox, waits for its reply and closes it. A Claude Code account's session runs on Haiku, so a pass
-does not show the account can use another model. A Claude Code account that is signed out fails before any session is
-started. The check answers no question a session asks on its screen, so one in a folder Claude Code has not been told to
+does not show the account can use another model. A signed-out account fails before any session is
+started; a Cursor account that signs in by a `CURSOR_API_KEY` or `CURSOR_AUTH_TOKEN` variable, or its `_FILE` form, is
+not asked for its login. The check answers no question a session asks on its screen, so one in a folder Claude Code has not been told to
 trust fails at `report in`. A Cursor account's session reports nothing: it is started a second time as its wake while
 its machine asks StarPulse's health at the session's address, and no reply is awaited. A failure names the account and
 the step (`reach`, `login`, `start`, `report in`, `wake` or `close`) and `init` exits 1. It also fails two rows whose

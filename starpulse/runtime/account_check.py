@@ -14,6 +14,7 @@ from starpulse.bridge.following import inbox
 from starpulse.bridge.subjects.naming import token
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
+from starpulse.contracts.values.store_values import Harness
 from starpulse.event_log.database.location import project_folder
 from starpulse.runtime import session_reopen
 from starpulse.runtime.config import AccountFile, Config, load
@@ -33,10 +34,17 @@ REPLY_WITHIN_S = 120.0
 _AGENTS = {CLAUDE_CODE: ("haiku", None)}
 #: Seconds a `serve` that holds its port has to answer its first request.
 _ANSWER_WITHIN_S = 60.0
+#: What a harness that says it is signed out needs.
+_SIGNED_OUT = {
+    Harness.CLAUDE_CODE: "Claude Code is signed out on that machine: sign it in there with `claude auth login`",
+    Harness.CURSOR: "Cursor is signed out on that machine: sign it in there with `cursor-agent login`",
+}
 _NAME = "starpulse-check"
 #: The throwaway session's line, which a harness with no inbox takes as its prompt, and the wake it is sent.
 _VERB = "Reply with OK and do nothing else:"
 _WAKE = "StarPulse account check. Reply with OK and do nothing else."
+#: Seconds the account's machine has to say whether it has one of the programs an inbox needs.
+_PROBE_WITHIN_S = 30.0
 _INBOX_PROGRAM = "command -v python3 >/dev/null || command -v nc >/dev/null"
 
 
@@ -50,7 +58,7 @@ def check(settings: Path, accounts: Sequence[AccountFile]) -> list[str]:
     routed = [account for account in accounts if account.adapter]
     for account in accounts:
         if not account.adapter:
-            print(f"{account.name}: not checked: it names no multiplexer, so StarPulse starts nothing on it")
+            print(f"{account.name}: not checked: it names no multiplexer, and the check starts its session through one")
     if not routed:
         return []
     config = load(settings)
@@ -102,12 +110,12 @@ def _checked(
     env = routes.env(account)
     cwd = project_folder(settings.parent)
     try:
-        inbox_program = route.run(["sh", "-c", _INBOX_PROGRAM], PurePosixPath("/"))
+        inbox_program = route.run(["sh", "-c", _INBOX_PROGRAM], PurePosixPath("/"), timeout=_PROBE_WITHIN_S)
         login = harness.login(run_through(route, env), Path("/"))
     except MultiplexerError as error:
         raise _Failed("reach", error) from error
     if login is None:
-        raise _Failed("login", "Claude Code is signed out on that machine: sign it in there with `claude auth login`")
+        raise _Failed("login", _SIGNED_OUT[Harness(account.harness)])
     if login:
         logins.setdefault((account.harness, login), []).append(account)
     else:

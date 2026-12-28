@@ -646,6 +646,8 @@ def _kept(
     if not written.ok and held_fields(feed, task) is None:
         raise not_held(feed, task)
     taken(written)
+    if "status" in todo and not written.changed:  # a batch's write has not landed, so it names no change yet
+        writer_client.once_sent(partial(_record_landing, task, who, feed))
     named = {_APPEND_NOTES: "notes", _ANSWER: "startCriteria"}
     stored = [named.get(field, field) for field in todo if named.get(field, field) in written.changed]
     # an approval checks a criterion, and a rewritten description restates the stop criteria, with no such field sent

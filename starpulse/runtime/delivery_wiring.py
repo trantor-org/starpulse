@@ -102,13 +102,16 @@ def _then(first: Callable[[], None], second: Callable[[], None]) -> Callable[[],
     return both
 
 
+def _pull_reads(cursors: Cursors, token: str | None) -> PullReads:
+    return PullReads(connect_client(lambda: token, caller="delivery_wiring"), cursors)
+
+
 def _reader(cursors: Cursors | None, token: str | None) -> GitHubReader:
     """A head reader whose required set is the one the pull reads keep in `cursors`, so a merge spends no rules read; with
     no event log there is nothing kept, so it reads the rules itself."""
     if cursors is None:
         return GitHubReader(connect(token, caller="delivery_wiring"))
-    reads = PullReads(connect_client(lambda: token, caller="delivery_wiring"), cursors)
-    return KeptReader(connect(token, caller="delivery_wiring"), reads)
+    return KeptReader(connect(token, caller="delivery_wiring"), _pull_reads(cursors, token))
 
 
 def _main_green(config: Config, pins: GitHub, cursors: Cursors | None) -> MainGreen | None:
@@ -539,6 +542,7 @@ def policy_actions(
     pulls: PullStore,
     harness: SessionHarness,
     base: Path,
+    cursors: Cursors,
 ) -> PolicyActions | None:
     """What the task actor does for a policy's moment, over the log's policies; None for a start with no event log."""
     if log is None:
@@ -546,13 +550,15 @@ def policy_actions(
     from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions  # it opens the database stack
 
     routes, harnesses = account_routes(config), config.session_harnesses()
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    reads = _pull_reads(cursors, token) if token else None
     return PolicyActions(
         log,
         feed,
         edit,
         machines={**GITHUB_MACHINES, **SESSION_MACHINES, **feed.machines},
         pulls=pulls,
-        state=GitHubState(pulls),
+        state=GitHubState(pulls, reads),
         cwd=project_folder(base),
         forge=_forge(),
         sessions=_host(config, harness, base, log),
@@ -594,7 +600,7 @@ def start_delivery(
         edit, judge = archiving(board, feed.roles)
         harness = config.session_harness()
         routes = account_routes(config)
-        rules = policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd())
+        rules = policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd(), reads_kept)
         launched = rules.launch if rules else None  # how the built-in starter opens a session
         # the board's resume, and the start `POST /api/v1/tasks/{id}:start` hands over, which names its own harness and verb
         resume = _resumer(

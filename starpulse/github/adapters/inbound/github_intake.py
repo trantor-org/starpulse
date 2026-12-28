@@ -6,7 +6,7 @@ handlers, one delivery at a time. The core owns what the queue did: a failed app
 `retry.delay_s` and dead-lettered at `retry.attempts`, which is the old budget of ten attempts backing off to five
 minutes. A delivery about one pull request that no task links is dropped before any consumer reads it: nothing is
 stored, retried or logged, and the pull request's next delivery after a task links it writes its record (the task actor's `pull_reader` reads one that
-gets none). A delivery waits no `SETTLE_S` window
+gets none, and a policy that asks for its changed files reads those). A delivery waits no `SETTLE_S` window
 and merges with no burst, so each push reads its own paths, and a quota spent is an ordinary failed attempt, not a
 deferral.
 """

@@ -132,9 +132,11 @@ def _next_account(
 def run_through(route: Multiplexer, env: Mapping[str, str]) -> Callable[..., Any]:
     """`subprocess.run`'s shape for a harness's own command, run on the agents' machine with the account's `env`."""
 
-    def run(argv: Sequence[str], *, cwd: Path, **_: object) -> subprocess.CompletedProcess[str]:
+    def run(
+        argv: Sequence[str], *, cwd: Path, timeout: float | None = None, **_: object
+    ) -> subprocess.CompletedProcess[str]:
         added = ["env", *(f"{name}={value}" for name, value in env.items())] if env else []
-        done = route.run([*added, *argv], PurePosixPath(cwd))
+        done = route.run([*added, *argv], PurePosixPath(cwd), timeout=timeout)
         return subprocess.CompletedProcess(argv, done.exit_code, done.output, done.output)
 
     return run
@@ -222,7 +224,7 @@ def builtin_starter(
     A start with `leaving` moves the task off that account: it takes another, `to` when that names one, under a terminal
     name of its own, and its row's reason is `switch`.
     `mode` is accepted so the seam matches `session_start_url` and ignored. `verb` is the prompt's verb (`Start`,
-    `Resume`, or a policy's). `model` and `effort` pass `--model` and `--effort` as `harnesses` maps them; one it
+    `Resume`, or a policy's), and `text` what the session is told after it, in the same line. `model` and `effort` pass `--model` and `--effort` as `harnesses` maps them; one it
     does not offer passes neither.
     """
 
@@ -261,7 +263,7 @@ def builtin_starter(
         leaving: str | None = None,
         to: str | None = None,
     ) -> str:
-        _ = mode, text  # `text` is the session-start service's Resume message; the built-in launch takes none
+        _ = mode
         if quiet:  # every launch here is a new session on a prompt
             raise StartFailedError("the built-in starter cannot reopen a conversation; set session_start_url to do so")
         if harness not in (None, adapter.name):
@@ -284,7 +286,7 @@ def builtin_starter(
             partial(_next_account, adapter, pool, held, allow_full, routes, down, usage, choice, took),
             counted,
         )
-        opened = partial(open_session, task, verb, known, model, effort, account, leaving is not None)
+        opened = partial(open_session, task, verb, text or "", known, model, effort, account, leaving is not None)
         try:
             if routes.of(account) is None:
                 _check_terminal()
@@ -295,6 +297,7 @@ def builtin_starter(
     def open_session(
         task: str,
         verb: str,
+        text: str,
         known: Any,
         model: str | None,
         effort: str | None,
@@ -316,7 +319,7 @@ def builtin_starter(
                 if account and route and lines
                 else None
             )
-            launch = adapter.launch(task, verb, agent, session, routes.reached(account, server), hold, worktree)
+            launch = adapter.launch(task, verb, agent, session, routes.reached(account, server), hold, worktree, text)
             if route:
                 try:
                     route.start(name, hook_rules.issued(session, launch, routes.env(account)), PurePosixPath(opens_in))

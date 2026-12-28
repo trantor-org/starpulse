@@ -39,6 +39,7 @@ __all__ = [
     "KeptReader",
     "PullReads",
     "kept_required",
+    "read_files",
     "refresh",
     "settle_checks",
 ]
@@ -199,6 +200,23 @@ def _put(store: PullStore, record: dict[str, Any], **fields: Any) -> bool:
     return _amend(store, record, lambda current: {"detail": (current["detail"] or record["detail"]) | fields})
 
 
+def _list_files(store: PullStore, reads: PullReads, record: dict[str, Any]) -> None:
+    listed = [record["headRefOid"], record["baseRefName"]]  # a retarget changes the files with no new head
+    # None re-reads without the ETag: an older listing, which a 304 would leave unstamped for this head and base
+    held = record["detail"].get("files") if record["detail"].get("filesAt") == listed else None
+    reads.files(
+        record["repo"],
+        record["number"],
+        held,
+        lambda files, renamed: _put(store, record, files=files, renamedFrom=renamed, filesAt=listed),
+    )
+
+
+def read_files(store: PullStore, reads: PullReads, repository: str, number: int) -> None:
+    """Save the files the stored pull request changes, which a delivery dropped before a task linked it never read."""
+    _list_files(store, reads, _detailed(store, repository, number, time.time()))
+
+
 def _judged_checks(current: dict[str, Any], checks: list[dict[str, str]], state: str, at: float) -> dict[str, Any]:
     """The verdict a record holds, told what a read at `at` says of its head's checks: the task actor waits on the
     verdict, and no event follows a read. A record no event has judged holds none: its verdict is read off its fields."""
@@ -316,15 +334,7 @@ def refresh(
                 return  # a later push superseded this head: its own delivery reads the record's current one
             raise LookupError(f"{repository}#{pull['number']} does not hold the head and base this delivery names yet")
         _put(store, record, baseOid=pull["base"]["sha"], mergeBase=pull["base"]["sha"])
-        listed = [record["headRefOid"], record["baseRefName"]]  # a retarget changes the files with no new head
-        # None re-reads without the ETag: an older listing, which a 304 would leave unstamped for this head and base
-        held = record["detail"].get("files") if record["detail"].get("filesAt") == listed else None
-        reads.files(
-            repository,
-            pull["number"],
-            held,
-            lambda files, renamed: _put(store, record, files=files, renamedFrom=renamed, filesAt=listed),
-        )
+        _list_files(store, reads, record)
         reads.required(repository, record["baseRefName"], force=False)
         # a new head leaves the conflict verdict unknown until this answer: GitHub computes it on the first read
         closed: list[int] = []  # a pull request GitHub reports over will never be judged: no retry changes that
