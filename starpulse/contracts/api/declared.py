@@ -206,6 +206,7 @@ def models_of(annotation: Any) -> list[type[BaseModel]]:
 TAGS = {
     "Work": {
         "tasks": ("Tasks", "One task and every write that moves or edits tasks"),
+        "taskRelations": ("Task relations", "How tasks wait on and follow each other"),
         "incidents": ("Incidents", "Incident tasks, opened through the task actor"),
         "milestones": ("Milestones", "Milestones"),
         "docs": ("Docs", "Docs"),

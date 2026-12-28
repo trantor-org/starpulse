@@ -29,6 +29,7 @@ class Running(NamedTuple):
     conditions: Conditions
     numbers: dict[tuple[str, str], int]
     wakes: bool  # a binding sleeps or wakes, so the policies alone do both
+    has_wake_rule: bool  # a binding wakes, so a release's session is its to tell or start
 
 
 class Act(NamedTuple):
@@ -45,20 +46,21 @@ class Skip(NamedTuple):
 
 
 def compiled(policies: list[PolicyVersion]) -> Running:
-    conditions, numbers, wakes = Conditions(), {}, False
+    conditions, numbers, wakes, has_wake_rule = Conditions(), {}, False, False
     for policy in policies:
         name = policy.document["name"]
         for binding in policy.document["bindings"]:
             if "action" not in binding:
                 continue
             wakes = wakes or binding["action"]["kind"] in SETTLE_KINDS
+            has_wake_rule = has_wake_rule or binding["action"]["kind"] == "wake"
             try:  # a binding with no condition is an empty group, which holds
                 numbers[name, binding["name"]] = conditions.add(json.dumps(binding.get("condition") or {"all": []}))
             except ValueError as error:
                 logger.warning(
                     "policy %s binding %s never runs, its condition does not compile: %s", name, binding["name"], error
                 )
-    return Running(policies, conditions, numbers, wakes)
+    return Running(policies, conditions, numbers, wakes, has_wake_rule)
 
 
 def matching(running: Running, hook: Mapping[str, Any]) -> Iterator[tuple[PolicyVersion, dict[str, Any], int]]:

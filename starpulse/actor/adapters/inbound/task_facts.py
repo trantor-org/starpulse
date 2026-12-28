@@ -222,6 +222,9 @@ class ActorFacts:
     def idle_hooked(self) -> bool:
         return self._actor._idle is not None
 
+    def has_wake_rule(self) -> bool:
+        return self._actor._policy is not None and self._actor._policy.has_wake_rule()
+
     def awake(self, name: str) -> bool:
         return self._actor._woke(name)
 

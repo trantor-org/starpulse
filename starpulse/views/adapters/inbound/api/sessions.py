@@ -101,7 +101,7 @@ def hook(request: Request) -> SessionHookAnswerV1:
         return _unreadable()
     api = seams(request)
     ids = (request.headers.get(hook_rules.SESSION_HEADER) or "", session)
-    if mark := next(filter(None, map(api.services.switched, ids)), None):
+    if mark := next(filter(None, (_or_refused(api.services.switched, each) for each in ids)), None):
         # its task moved to another session: it takes no prompt, and its turns say nothing of the task
         refused = {"decision": "block", "reason": switched.refusal(mark)}
         return SessionHookAnswerV1(refused if event == "UserPromptSubmit" else {})

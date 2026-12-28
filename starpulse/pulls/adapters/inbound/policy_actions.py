@@ -274,6 +274,10 @@ class PolicyActions:
         """Whether a running policy sleeps or wakes a session, so the actor makes no release wake of its own."""
         return self._policies_on().wakes
 
+    def has_wake_rule(self) -> bool:
+        """Whether a running policy wakes a session, so a task's release from waiting is that rule's to answer."""
+        return self._policies_on().has_wake_rule
+
     def _sleep_and_wake(
         self,
         task: Mapping[str, Any],

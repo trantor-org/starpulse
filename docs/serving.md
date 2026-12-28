@@ -1675,7 +1675,8 @@ sessions once none is working and keeps the workspace, and `wake` reuses or resu
 the working lane, after a pending stop. A move into or out of the waiting lane is the `task_change` of `waiting`. While a
 running policy binds either action, the actor makes no release wake of its own, and the end of a session heard while its
 task waits is no lost session. Nor is the end of the session a `sleep` stopped, however late it is heard, unless that
-session started or took a prompt since.
+session started or took a prompt since. While a running policy binds `wake`, a task moved out of the waiting lane is no
+`settled_idle` holder to nudge for that move: the wake alone tells or starts its session.
 
 A move from Waiting to Ready, Review or the working lane otherwise makes the task actor wake the task itself: a Review or working-lane task gets
 its session from the session-start service, which reuses the live one or starts one on the task's profile. For the working lane, a start's return does not prove a session
