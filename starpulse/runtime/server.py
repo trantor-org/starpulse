@@ -168,7 +168,7 @@ def main(argv: list[str] | None = None) -> None:
                 serve_events.announce_crash(config.bridge.port, config.bridge.board, worker, code)
 
     # what a reload leaves running while it is unchanged: a restart of the NATS server kept every replacement waiting on
-    # JetStream's restore, and a session never reopens the listen stream a replaced `mcp-listen` child drops
+    # JetStream's restore, and replacing `mcp-listen` drops its open streams, the only ones the restart check can see
     keeps = {CHILD: runs_on(commands[CHILD])}
     if listen_port := config.bridge.mcp_listen_port:
         commands[mcp_listen.CHILD] = child = mcp_listen.command(listen_port)
@@ -192,7 +192,7 @@ def main(argv: list[str] | None = None) -> None:
         held=held,
         standby={"contexts", "pulls"},
         keeps=keeps,
-        # none reads the store: a session never reopens a stream `mcp-listen` drops, and GitHub waits 10 s for the listener
+        # none reads the store: `mcp-listen` holds the streams the restart check sees, and GitHub waits 10 s for the listener
         holds_through={CHILD, mcp_listen.CHILD, github_listen.CHILD},
         warm=180.0,  # the ceiling for the contexts worker (the pulls worker is quicker), which prepares in a few seconds beside the old one
         control=state_file(store),

@@ -143,6 +143,8 @@ tasks = Table(
     #: The tasks listing an alias, so reading the aliases or finding a task by one costs no scan of every Task.
     Index("ix_tasks_aliased", "id", "aliases", sqlite_where=text("aliases != '[]'")),
     Index("ix_tasks_source", "source"),
+    #: The tasks that follow one, so reading a task's followers costs no scan of every Task.
+    Index("ix_tasks_follows", "follows", sqlite_where=text("follows IS NOT NULL")),
     #: A create's check for an open task of its title.
     Index("ix_tasks_live_title", "title", "uuid", sqlite_where=text("archived_on IS NULL")),
     #: No query reads it now; the next migration of `tasks` may drop it.

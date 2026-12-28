@@ -1,4 +1,4 @@
-"""When the MCP tool set the service serves last changed: a session's process started before it never re-lists its tools."""
+"""When the MCP tool set the service serves last changed: what a session started before it may still not hold."""
 
 import hashlib
 import http.client

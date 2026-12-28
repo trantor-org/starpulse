@@ -6,7 +6,7 @@ socket written there, by a command its multiplexer adapter runs, and is never ty
 attests a sender in `bypassPermissions`, as Claude Code holds a peer message that attests none for approval. A session
 whose process has exited is resumed under the same session id with those lines as its next turn, so ten events on
 one pull request while it was away read as one line. A live session's `refresh` runs first: it asks to restart a
-process whose MCP tools predate the served set, which a running Claude Code client never re-lists. An accepted restart
+process started before the served MCP tools changed that holds no listen stream told of them. An accepted restart
 has not stopped that process yet, so nothing is posted and the events are delivered again, to the new one.
 A session resumed a moment ago and not yet visible in the sessions directory is not resumed again, which would fork it: its events wait for the next delivery.
 """

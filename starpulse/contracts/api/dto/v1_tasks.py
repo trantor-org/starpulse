@@ -441,6 +441,36 @@ class MachineTaskPageV1(_Api):
     totalSize: int
 
 
+class TaskRelationV1(_Api):
+    """How one task relates to another: it waits on it or follows it."""
+
+    type: Literal["WAITS_ON", "FOLLOWS"] = Field(..., description="How the first task relates to the other.")
+    taskId: UUID = Field(..., description="The task that waits or follows.")
+    taskKey: str
+    relatedTaskId: UUID = Field(..., description="The task it waits on or follows.")
+    relatedTaskKey: str
+    criterion: int | None = Field(..., description="The one acceptance criterion waited on; null for the whole task.")
+    source: str | None = Field(..., description="The incident that parked the task on the other; null for none.")
+    done: bool | None = Field(..., description="Whether the wait no longer holds the task back; null for `FOLLOWS`.")
+
+
+class TaskRelationsV1(_Api):
+    """One page of the relations between tasks, by the first task's key."""
+
+    taskRelations: list[TaskRelationV1]
+    nextPageToken: str = Field(description="Empty on the last page.")
+    totalSize: int
+    position: int = Field(..., description="The stream position the relations were read at.")
+
+
+class TaskRelationListRequestV1(_Request):
+    """The query of `GET /api/v1/taskRelations`."""
+
+    pageSize: int | None = Field(None, ge=1)
+    pageToken: str = ""
+    filter: str = ""
+
+
 class MachineTaskListRequestV1(_Request):
     """The query of `GET /api/v1/tasks/{id}/rows`."""
 

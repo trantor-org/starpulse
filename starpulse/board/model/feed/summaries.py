@@ -9,6 +9,7 @@ from pydantic_core import from_json, to_json
 
 from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.feed.views import ViewMethods, _project, assigned
+from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.readmodel.changes import Change, outdated
 from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Selection, Shape
 
@@ -162,6 +163,17 @@ class SummaryMethods(ViewMethods):
     def summary_count(self, selection: Selection) -> int:
         """How many Tasks `selection` keeps."""
         return self._read_model.count(self._roles.resting_end or "", selection)
+
+    def relations(
+        self, groups: Sequence[Sequence[Term]], after: tuple[str, str, str] | None, limit: int
+    ) -> list[dict[str, Any]]:
+        """At most `limit` Task relations `groups` keep that follow the place `after`, each under the response's field
+        names, with `done` as stored."""
+        return self._read_model.relations(groups, after, limit)
+
+    def relation_count(self, groups: Sequence[Sequence[Term]]) -> int:
+        """How many Task relations `groups` keep."""
+        return self._read_model.relation_count(groups)
 
     def etag(self, key: str) -> str | None:
         """The `etag` of the Task keyed `key`, None when no row holds it."""

@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Callable, Collection, Generator, Mapping
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
 from functools import cache
@@ -25,9 +25,10 @@ from sqlalchemy import (
     union_all,
 )
 
+from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.database.pinned import connected, pin
 from starpulse.event_log.machines import machine_refs
-from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
+from starpulse.event_log.readmodel import card_fields, hot_sql, queries, relations, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine_fold import agent_of, placed_agent, title_of
 from starpulse.event_log.readmodel.tables import comments, machine_tasks, tasks
@@ -339,6 +340,20 @@ class ReadModel:
         sql, bound = hot_sql.milestone_keys(selection)
         with self._selecting(selection) as db:
             return from_json(db.exec_driver_sql(sql, {**bound, **hot_sql.done_params(done)}).scalar_one())
+
+    def relations(
+        self, groups: Sequence[Sequence[Term]], after: tuple[str, str, str] | None, limit: int
+    ) -> list[dict[str, Any]]:
+        """A page of the relations `groups` keep, as `relations.page` answers them."""
+        sql, bound = relations.page(groups, after, limit)
+        with self._reading() as db:
+            return [dict(row) for row in db.exec_driver_sql(sql, bound).mappings()]
+
+    def relation_count(self, groups: Sequence[Sequence[Term]]) -> int:
+        """How many relations `groups` keep."""
+        sql, bound = relations.count(groups)
+        with self._reading() as db:
+            return db.exec_driver_sql(sql, bound).scalar_one()
 
     def etag(self, task_id: str) -> str | None:
         """The `etag` of the Task `task_id`, None when no row holds it."""

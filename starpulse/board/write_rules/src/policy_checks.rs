@@ -11,6 +11,7 @@ use starpulse_machine::Conditions;
 use crate::guard::Rules;
 use crate::overlaps::overlaps;
 use crate::policies::StateRef;
+use crate::refusal::repr;
 
 const BOARD: &str = "board";
 
@@ -39,6 +40,8 @@ pub struct Declared {
     requests: BTreeSet<String>,
     /// The events the task actor's lane order fires by itself, by the fact that fires each.
     lane_events: Map<String, Value>,
+    /// The caller holds no machine store: no role is checked, and its machines are the ones it declares alone.
+    storeless: bool,
 }
 
 /// What a policy that passes leaves to store and to say.
@@ -65,7 +68,13 @@ fn keys(db: &dyn Store, table: &str) -> Result<BTreeSet<String>, Halt> {
     Ok(found.into_iter().collect())
 }
 
-fn meant_once(db: &dyn Store, name: &str, document: &Value, others: &[&Value]) -> Result<(), Halt> {
+fn meant_once(
+    db: &dyn Store,
+    name: &str,
+    document: &Value,
+    others: &[&Value],
+    declared: &Declared,
+) -> Result<(), Halt> {
     let named: Vec<(&String, &str)> = document["roles"]
         .as_object()
         .into_iter()
@@ -75,11 +84,13 @@ fn meant_once(db: &dyn Store, name: &str, document: &Value, others: &[&Value]) -
     if named.is_empty() {
         return Ok(());
     }
-    let listed = keys(db, "roles")?;
-    if let Some((_, role)) = named.iter().find(|(_, key)| !listed.contains(*key)) {
-        return Err(Halt::Refused(
-            json!({"code": "policy_unknown_role", "role": role}),
-        ));
+    if !declared.storeless {
+        let listed = keys(db, "roles")?;
+        if let Some((_, role)) = named.iter().find(|(_, key)| !listed.contains(*key)) {
+            return Err(Halt::Refused(
+                json!({"code": "policy_unknown_role", "role": role}),
+            ));
+        }
     }
     for other in others.iter().filter(|other| other["name"] != name) {
         let taken = named
@@ -244,9 +255,7 @@ fn untestable(condition: &Value, requests: &BTreeSet<String>) -> Option<String> 
         ));
     }
     let value = &condition["value"];
-    let kind = value
-        .as_str()
-        .map_or_else(|| value.to_string(), str::to_owned);
+    let kind = value.as_str().map_or_else(|| repr(value), str::to_owned);
     (condition["field"] == "requests" && condition["op"] == "has" && !requests.contains(&kind))
         .then(|| format!("no request is a {kind}"))
 }
@@ -316,7 +325,8 @@ fn machines_named(binding: &Value) -> Vec<Named<'_>> {
     found
 }
 
-/// The document each machine of `names` runs under: the store's active version of it, else the caller's.
+/// The document each machine of `names` runs under: the store's active version of it where the caller holds the
+/// machine store, else the caller's.
 fn known(
     db: &dyn Store,
     names: &BTreeSet<&str>,
@@ -324,13 +334,17 @@ fn known(
 ) -> Result<Map<String, Value>, Halt> {
     let mut found = Map::new();
     for &name in names {
-        let held = db.query_map(
-            "SELECT v.document FROM machine_active a \
-             JOIN machine_versions v ON v.id = a.machine_version_id \
-             JOIN machines m ON m.id = a.machine_id WHERE m.name = ?1",
-            bound![name],
-            |row| row.get::<String>(0),
-        )?;
+        let held = if declared.storeless {
+            Vec::new()
+        } else {
+            db.query_map(
+                "SELECT v.document FROM machine_active a \
+                 JOIN machine_versions v ON v.id = a.machine_version_id \
+                 JOIN machines m ON m.id = a.machine_id WHERE m.name = ?1",
+                bound![name],
+                |row| row.get::<String>(0),
+            )?
+        };
         let document = match held.first() {
             Some(held) => Some(serde_json::from_str(held).map_err(malformed)?),
             None => declared.machines.get(name).cloned(),
@@ -355,6 +369,7 @@ fn resolved(
     db: &dyn Store,
     bindings: &[Value],
     known: &Map<String, Value>,
+    declared: &Declared,
 ) -> Result<Vec<StateRef>, Halt> {
     let mut found = Vec::new();
     for binding in bindings {
@@ -387,7 +402,7 @@ fn resolved(
                     "state": state,
                 })));
             }
-            for (end, state) in named.states {
+            for (end, state) in named.states.into_iter().filter(|_| !declared.storeless) {
                 let held = db.query_map(
                     "SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
                      WHERE m.name = ?1 AND s.\"key\" = ?2",
@@ -423,7 +438,7 @@ pub(crate) fn checked(
             json!({"code": "policy_unknown_adapter", "adapter": adapter}),
         ));
     }
-    meant_once(db, name, document, others)?;
+    meant_once(db, name, document, others, declared)?;
     let bindings = items(&document["bindings"]);
     listed_keys(db, bindings)?;
     once(bindings)?;
@@ -438,7 +453,7 @@ pub(crate) fn checked(
         .collect();
     drawn.insert(BOARD);
     let known = known(db, &drawn, declared)?;
-    let states = resolved(db, bindings, &known)?;
+    let states = resolved(db, bindings, &known, declared)?;
     let mut policies = vec![document];
     policies.extend(others.iter().filter(|other| other["name"] != name));
     let pairs: Vec<String> = overlaps(
