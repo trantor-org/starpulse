@@ -282,8 +282,9 @@ fn create_tasks(
 }
 
 #[pyfunction]
-fn default_cell(task: &str, matrix: &str) -> PyResult<String> {
-    spelled(&entry::default_cell(&parsed(task)?, &parsed(matrix)?))
+fn default_cell(task: &str, matrix: &str, render_approval: &str) -> PyResult<String> {
+    let (task, matrix) = (parsed(task)?, parsed(matrix)?);
+    spelled(&entry::default_cell(&task, &matrix, render_approval))
 }
 
 #[pyfunction]
@@ -333,10 +334,10 @@ fn meet_answer(held: &str, answer: &str) -> PyResult<String> {
     spelled(&met)
 }
 
-/// The field and reason of the first rule a park's `ask` breaks for `task`, else None.
+/// The field and reason of the rule a park's `ask` breaks, else None.
 #[pyfunction]
-fn ask_refusal(ask: &str, task: &str) -> PyResult<Option<(&'static str, &'static str)>> {
-    ask_rules::refusal(&parsed(ask)?, &parsed(task)?).map_err(PyValueError::new_err)
+fn ask_refusal(ask: &str) -> PyResult<Option<(&'static str, &'static str)>> {
+    ask_rules::refusal(&parsed(ask)?).map_err(PyValueError::new_err)
 }
 
 #[pyfunction]

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from zoneinfo import ZoneInfo
 
-from starpulse.board.model.cells import Budgets, Cells
+from starpulse.board.model.cells import Budgets, Cells, Matrix
 from starpulse.contracts.events.adapter_records import TaskKeys
 from starpulse.contracts.pulls.pull_urls import NO_FORGE, Changes
 from starpulse.event_log.wake import StopEvent
@@ -105,6 +105,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         delivery_phase: str | None = None,
         sequences: Mapping[str, Sequence[str]] | None = None,
         timezone: str = "UTC",
+        render_approval: str = "",
     ) -> None:
         #: Set by `stop`: every thread an adapter runs for this feed (`spawn`) waits on it.
         self.stopped = StopEvent()
@@ -133,7 +134,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         #: The phases a task of each kind or type goes through (`[sequences]`); none: no task is judged to ship no pull request.
         self._sequences = sequences or {}
         #: The profile a Task with none of its own draws, by its `kind` then `size` field (`[board.default_profiles]`).
-        self._default_profiles = default_profiles or {}
+        self._default_profiles = Matrix(default_profiles or {}, render_approval)
         #: The minutes a Task is meant to take in the working lane, by its `kind` then `size` field (`[board.time_budgets]`).
         self._time_budgets = time_budgets or {}
         #: Where a lane change the feed applies is kept (`HistoryStore`); None records nothing.
@@ -168,6 +169,8 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._keeps = keeps or (lambda: (Keep(),))
         #: The zone a view's day starts at midnight in (`[board] timezone`).
         self.zone = ZoneInfo(timezone)
+        #: The opening of the render approval criterion (`[board] render_approval`), which a merge meets.
+        self.render_approval = render_approval
         #: Each key a task was known by before, to the key it holds now.
         self._aliases: dict[str, str] = {}
         self._pulls: dict[str, list[dict]] = {}

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import yaml
 
 from starpulse.board.adapters import project_machines
-from starpulse.board.model.bindings import Watches, waits_of
+from starpulse.board.model.bindings import Watches, waits_of, words_of
 from starpulse.board.model.claims import assignee_of
 from starpulse.contracts.tasks.classification import split_profile
 from starpulse.contracts.tasks.task_keys import DEFAULT_PREFIX, native_keys
@@ -380,7 +380,7 @@ def project_board(
     rows = settings.get("policy_rows")
     if board_file and document is not None:  # the board reads one whenever `machine` is set
         compiled, drawn, cues = _machine(
-            board_file, config, Watches(waits_of(rows) if rows is not None else {}), document
+            board_file, config, Watches(waits_of(rows), words_of(rows)) if rows is not None else Watches({}), document
         )
     else:
         compiled, drawn, cues = None, board_machine(config.statuses), []

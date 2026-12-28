@@ -16,7 +16,7 @@ class CriteriaMixin:
         """Check each event criterion and render approval of `agent` now met, storing what met it; say whether one was.
         A task waits for every pull request it delivers, else for every one it cites, as another task's delivery may
         stand for its own."""
-        if agent.get("frozen") or not criteria.awaits(agent):
+        if agent.get("frozen") or not criteria.awaits(agent, approval=self._feed.render_approval):
             return False
         name, roles = agent["id"], self._feed.roles
         events = self._feed.task_events(name)
@@ -28,6 +28,7 @@ class CriteriaMixin:
             criteria.opened(events.get("board", ()), agent["created"], (roles.done, roles.final)),
             lambda record: landed(self._store, record),
             self._merge_label,
+            approval=self._feed.render_approval,
         )
         if not found:
             return False

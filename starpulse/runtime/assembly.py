@@ -195,6 +195,7 @@ def assemble(
         time_budgets=cast("Budgets", config.board.get("time_budgets", {})),
         changes=GitHubAdapter(),
         timezone=config.timezone,
+        render_approval=config.render_approval,
     )
     return board, feed
 

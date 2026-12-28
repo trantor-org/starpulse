@@ -156,7 +156,7 @@ refuses that actor. `GET /api/v1/tasks/{id}/moves` carries the board's guarded v
 
 `[[board.entry]]` declares what entering a lane does to a task, for every writer: `{ lane, set }` fills the fields the
 task holds none of, with `{ matrix = true }` (`model` and `effort` from `[board.default_profiles]` by the task's kind and
-size), before the lane's rules judge the write. A criterion opening `Operator approved the render:` lifts a `standard`
+size), before the lane's rules judge the write. A criterion opening with `[board] render_approval` lifts a `standard`
 cell to `deep`, `high`; an edit adding it in a lane with an entry effect re-fills a task still on its plain cell. A config file that still has `[[board.guards]]` or `[[board.rules]]` is
 refused at startup.
 

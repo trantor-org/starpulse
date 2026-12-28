@@ -7,7 +7,6 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from starpulse.actor.adapters.inbound.task_actor_shared import (
-    _FREEZE_ZONE,
     _STARTED,
     CATCHING,
     _lint_record,
@@ -671,7 +670,7 @@ class DeriveMixin:
                 "digest, or park a design question in Needs attention (`board_ask`)."
             )
         elif freezing:
-            at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%Y-%m-%d %H:%M")
+            at = datetime.fromtimestamp(self._wall(), self._feed.zone).strftime("%Y-%m-%d %H:%M")
             changes = {"frozen": {"by": who, "at": at, "reason": reason}}
             text = f"Frozen by {who}: {reason}"
         elif not frozen:

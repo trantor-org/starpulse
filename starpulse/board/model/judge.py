@@ -12,7 +12,7 @@ from typing import Any
 import _starpulse_board
 
 from starpulse.board.model.bindings import Policy, guards_of
-from starpulse.board.model.cells import Cells, Effect
+from starpulse.board.model.cells import Cells, Effect, render_approval_of
 from starpulse.board.model.writes import Written
 
 __all__ = ["Judge", "compiled", "compiled_guards", "unruled"]
@@ -22,9 +22,9 @@ def _sent(document: object) -> str:
     return json.dumps(document, default=str)
 
 
-def ask_refusal(ask: Mapping[str, Any], task: Mapping[str, Any]) -> tuple[str, str] | None:
-    """The field of `ask` the task's mode, kind or title refuses, with why; None when the ask stands."""
-    return _starpulse_board.ask_refusal(json.dumps(ask, default=str), _sent(dict(task)))
+def ask_refusal(ask: Mapping[str, Any]) -> tuple[str, str] | None:
+    """The field of `ask` the crate refuses, with why; None when the ask stands."""
+    return _starpulse_board.ask_refusal(json.dumps(ask, default=str))
 
 
 def made_edit(write: str, record: Mapping[str, Any], held: Mapping[str, Any]) -> dict[str, Any]:
@@ -141,6 +141,7 @@ class Judge:
             "ready": self.ready,
             "entry": [effect._asdict() for effect in self.effects],
             "matrix": self.matrix,
+            "render_approval": render_approval_of(self.matrix),
             "warn_actors": sorted(self.warn_actors),
         } | {name: True for name, on in (("audit", audit), ("leaving", leaving)) if on}
 

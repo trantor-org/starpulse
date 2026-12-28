@@ -191,14 +191,29 @@ class RemoveWorkspaceAction(_Request):
     kind: Literal["remove_workspace"]
 
 
+class ActionAskCase(_Request):
+    """The texts of one case of an ask, each replacing the ask's own where it is given."""
+
+    happened: Text | None = None
+    blocker: Text | None = None
+    options: Annotated[list[Text], Field(min_length=2, max_length=5)] | None = None
+    question: Text | None = None
+
+
 class ActionAsk(_Request):
     """What a board move by a policy asks the operator. `{task}` in a text is the task's key, `{reason}` the reason of the
-    failed action the moment reports."""
+    failed action the moment reports, or of the fact a watch holds. A watch also fills what its fact finds: `{criteria}`
+    (`sign_off_owed`, `open_criteria`), `{pulls}` and `{replacements}` (`pr_closed_unmerged`), `{days}`, `{sle}` and
+    `{gate}` (`overdue`), and `{what}` (`start_failed`, `session_lost_spent`)."""
 
     happened: Text
     blocker: Text
     options: Annotated[list[Text], Field(min_length=2, max_length=5)]
     question: Text
+    cases: dict[Literal["replaced", "partly_replaced", "open_criteria", "hook_blocked"], ActionAskCase] = Field(
+        default_factory=dict
+    )
+    """A watch's words for a case of its fact, over those above."""
 
 
 class PostEventAction(_Request):

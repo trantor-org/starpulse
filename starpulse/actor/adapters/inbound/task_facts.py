@@ -3,10 +3,12 @@ the actor's memory, and commands its effects, through the actor this adapter wra
 
 import logging
 from collections.abc import Collection, Mapping, Sequence
+from datetime import tzinfo
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import _STARTED, note_unsettled
 from starpulse.actor.model.derivation import SessionEvent, StartFailure
+from starpulse.board.model.bindings import said_by
 from starpulse.board.model.writes import HELD, LaneRequest
 from starpulse.event_log import session_tasks
 from starpulse.machine_engine.adapters.machine_files import DEFAULT_SLE
@@ -42,6 +44,15 @@ class ActorFacts:
 
     def now(self) -> float:
         return self._actor._wall()
+
+    def zone(self) -> tzinfo:
+        return self._actor._feed.zone
+
+    def render_approval(self) -> str:
+        return self._actor._feed.render_approval
+
+    def words(self, fact: str, lane: str) -> Mapping[str, Any]:
+        return said_by(getattr(self._actor._watches, "words", {}), lane, fact)
 
     def record(self, url: str) -> dict[str, Any] | None:
         return self._actor._record(url)

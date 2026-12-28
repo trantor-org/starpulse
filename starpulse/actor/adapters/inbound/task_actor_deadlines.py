@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import (
-    _FREEZE_ZONE,
     _LEASE,
     _PHASE,
     _REAP,
@@ -129,7 +128,7 @@ class DeadlinesMixin:
             return
         limit = self._limits.phase_s
         span = f"{limit / 3600:.0f} h" if limit % 3600 == 0 else f"{limit:.0f} s"
-        entered = datetime.fromtimestamp(since, _FREEZE_ZONE).strftime("%Y-%m-%d %H:%M %Z")
+        entered = datetime.fromtimestamp(since, self._feed.zone).strftime("%Y-%m-%d %H:%M %Z")
         self._phase_fired[name] = due  # a park that does not land must not arm this past deadline again
         self._memory.keep(name, stuck=True)  # the bound holds in an open turn, so the park waits for none
         why = f"no phase-final event in {span} since it entered its {phase} phase at {entered}"

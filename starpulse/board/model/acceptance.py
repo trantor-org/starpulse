@@ -7,7 +7,6 @@ from typing import Any
 
 __all__ = [
     "ADD_CRITERION",
-    "RENDER_APPROVAL",
     "appended",
     "counts_merge",
     "evidence_of",
@@ -23,10 +22,6 @@ __all__ = [
 #: The key of an edit that names one criterion to add, as `appended` does, to those the task holds as it is written.
 ADD_CRITERION = "addCriterion"
 
-#: The opening of the criterion a UI task carries for the operator's render approval: it lifts a `standard` default
-#: model to `deep` at effort `high`. Merging approves the render: the task actor checks an open one, in any open lane,
-#: Review and Needs attention included, once every pull request the task waits for has merged into the default branch.
-RENDER_APPROVAL = "Operator approved the render:"
 _STRIKE = "~~"
 _WORD, _EVENT, _SIGN_OFF = "word", "event", "sign-off"
 #: The fields of a criterion that say what proves it; a word criterion, the default, holds none.

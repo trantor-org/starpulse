@@ -142,7 +142,7 @@ class PullReadsMixin:
 
     def _own_prs(self: TaskActor, agent: dict[str, Any]) -> list[str]:
         # a cited pull request is the task's work only once its merge is all that is left
-        if agent["delivered"] or not agent["prs"] or derivation.owed(agent):
+        if agent["delivered"] or not agent["prs"] or derivation.owed(self._port, agent):
             return agent["delivered"]
         return self._feed.work_pulls(agent["id"], agent.get("criteria", ()))
 

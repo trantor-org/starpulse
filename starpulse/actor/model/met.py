@@ -6,7 +6,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from starpulse.board.model.acceptance import RENDER_APPROVAL, resolved, worded
+from starpulse.board.model.acceptance import resolved, worded
 
 __all__ = ["PULLS", "awaits", "met", "opened"]
 
@@ -18,21 +18,22 @@ _MERGED = "PR_MERGED"
 Events = Sequence[tuple[str, str | None, datetime, str, str | None]]
 
 
-def _met_by(item: Mapping[str, Any]) -> tuple[str, str] | None:
+def _met_by(item: Mapping[str, Any], approval: str) -> tuple[str, str] | None:
     """The machine and event that meet `item` while it is open, None for one they never meet."""
     if resolved(item):
         return None
     if item.get("proof") == "event":
         return item["machine"], item["event"]
     # merging approves the render; matched by the criterion's opening, as the board's Review guard does
-    if worded(item) and item["text"].lstrip().lower().startswith(RENDER_APPROVAL.lower()):
+    if approval and worded(item) and item["text"].lstrip().lower().startswith(approval.lower()):
         return PULLS, _MERGED
     return None
 
 
-def awaits(agent: Mapping[str, Any], machine: str | None = None) -> bool:
-    """Whether `agent` has an open criterion an event meets, of `machine` when it names one."""
-    return any((by := _met_by(item)) and machine in (None, by[0]) for item in agent.get("criteria", ()))
+def awaits(agent: Mapping[str, Any], machine: str | None = None, approval: str = "") -> bool:
+    """Whether `agent` has an open criterion an event meets, of `machine` when it names one; one opening with the
+    board's render `approval` phrase is met by a merge."""
+    return any((by := _met_by(item, approval)) and machine in (None, by[0]) for item in agent.get("criteria", ()))
 
 
 def opened(board: Events, created: float, closed: Collection[str | None]) -> float:
@@ -120,6 +121,7 @@ def met(
     since: float,
     landed: Callable[[dict[str, Any]], bool],
     merge_label: str | None = None,
+    approval: str = "",
 ) -> dict[int, dict[str, Any]]:
     """What now meets each open event criterion and render approval of `agent`, by its number. `events` are the task's
     by machine, `records` the pull requests it waits for by page, `trail` what the pull request machine posted for it
@@ -130,7 +132,7 @@ def met(
     records = {url: record for url, record in records.items() if (at := _merged_at(record)) is None or at >= since}
     records = _without_duplicates(records, landed)
     for item in agent.get("criteria", ()):
-        if not (by := _met_by(item)) or (
+        if not (by := _met_by(item, approval)) or (
             item.get("proof") != "event" and not _approved(records, merge_label in agent.get("labels", ()))
         ):
             continue
