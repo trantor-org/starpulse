@@ -131,9 +131,14 @@ class Workspaces:
     def _runner(self, route: Multiplexer | None) -> Run:
         return _route_run(route, self._project) if route else self._run
 
-    def _there(self, folder: str, route: Multiplexer | None) -> bool:
-        """Whether `folder` is a directory on the machine of `route`."""
-        return self._runner(route)(["test", "-d", folder])[0] is None if route else Path(folder).is_dir()
+    def _there(self, folder: str, route: Multiplexer | None) -> tuple[bool, str | None]:
+        """Whether `folder` is a directory on the machine of `route`, and why that machine could not say."""
+        if not route:
+            return Path(folder).is_dir(), None
+        # the answer is printed, so an exit that is not the folder's absence stays a failure
+        check = ["sh", "-c", 'test -d "$0" && echo there || echo absent', folder]
+        failed, printed = self._runner(route)(check)
+        return printed.splitlines()[-1:] == ["there"], failed
 
     def make(
         self,
@@ -152,16 +157,21 @@ class Workspaces:
         if kind == "none":
             return None
         live = held if held is not None and held["removedOn"] is None else None
-        if live and (not (kind == live["kind"] == "commands") or self._there(live["folder"], route)):
-            return None
+        if live:
+            if not (kind == live["kind"] == "commands"):
+                return None
+            there, failed = self._there(live["folder"], route)
+            if there or failed:
+                return failed
         folder = str(self._project)
         if kind == "commands":
             failed, printed = self._runner(route)(_filled(self._settings.make, id=task, title=title))
             if failed is not None:
                 return failed
             folder = next((line.strip() for line in reversed(printed.splitlines()) if line.strip()), "")
-            if not (Path(folder).is_absolute() and self._there(folder, route)):
-                return "the make command printed no folder"
+            there, failed = self._there(folder, route) if Path(folder).is_absolute() else (False, None)
+            if not there:
+                return failed or "the make command printed no folder"
         self._records.keep(task_id, kind, folder, replaces=live["folder"] if live else None, made_by=account)
         return None
 

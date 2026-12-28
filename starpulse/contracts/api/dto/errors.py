@@ -1505,7 +1505,8 @@ class TakeUnconfirmed(Unavailable):
 
 
 class SwitchUnconfirmed(Unavailable):
-    """A switch the task actor did not answer in time: the task may still be moving, so read its sessions first."""
+    """A switch the task actor did not answer in time. Unlike other `Unavailable` it carries no `Retry-After`: the
+    switch may have been made, so read the Task's sessions before asking again."""
 
     code: Literal["switch_unconfirmed"] = "switch_unconfirmed"
     task: str

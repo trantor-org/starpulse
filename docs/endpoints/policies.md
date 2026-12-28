@@ -59,8 +59,9 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    (`closed_pulls`), and `{days}`, `{sle}` and `{gate}` (`overdue`). `ask.cases` replaces texts
                    for one case: `replaced` (a later pull request replaced the closed ones), `partly_replaced` (only
                    some of them), `open_criteria` (a silent holder left criteria open) and `hook_blocked` (a Stop hook
-                   holds its turn). Such a row is read even where the order already supplies the fact, and there adds
-                   no move, so the overlap check leaves it out.
+                   holds its turn). Such a row is read even where the order already supplies the fact. Where the
+                   order makes the same move out of the row's lane, by the role a policy names for it, the row adds no
+                   move, so the overlap check leaves it out.
                    With no `ask`, the park says only what the fact found.
                    An action that fails on a task raises the `task_change` of `failed_action`, whose value is
                    the action's kind, and is not taken again. The task actor's own failed runs raise it too:

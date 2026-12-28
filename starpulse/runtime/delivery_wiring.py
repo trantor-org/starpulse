@@ -188,14 +188,15 @@ def _holder_running(
     read: Callable[[str], Any] | None,
     continuation: Callable[[str], str],
     opened: Callable[[str], bool | None] = lambda session: None,
+    left: Callable[[str], bool] = lambda session: False,
 ) -> Callable[[str], bool]:
-    """Whether the session holding a task still runs: `opened` says so for one opened through an account's adapter, or it
+    """Whether the session holding a task still runs: never one that `left` it, else `opened` says so for one opened through an account's adapter, or it
     has a running process here, under the stored holder's id or its `continuation`, read by the harness the task's
     session runs on, and no command."""
 
     def running(task: str) -> bool:
         holder = str(((read(task) if read else None) or {}).get("assignee") or "")
-        if not holder:
+        if not holder or left(holder):
             return False
         if opened(holder):
             return True
@@ -399,6 +400,7 @@ def _resumer(
     dispatch: Callable[..., bool],
     log: EventLog,
     rules: Rules | None = None,
+    left: Callable[[str], bool] = lambda session: False,
 ) -> Callable[..., None]:
     """The task actor's `Resume` of a task's session: the session-start service, or this for the built-in starter, reuses
     the live session, else one starts on the task's model, which the actor pins in place of a holder that is not running
@@ -452,7 +454,8 @@ def _resumer(
         if holder == session:
             return  # the start reused the holder's session
         continuation = feed.continuation(task) if holder else ""
-        if any(identity.current().live(each) for each in identity.conversation(holder, continuation)):
+        ids = identity.conversation(holder, continuation)
+        if not left(holder) and any(identity.current().live(each) for each in ids):
             if identity.holds(holder, harness.local_id(session), continuation):
                 return  # reused too, under its harness id
             raise StartFailedError(
@@ -613,6 +616,7 @@ def start_delivery(
             dispatcher(log, harness.local_id, others=_other_ids(config, harness), woken=_woken(config)),
             log,
             launched,
+            left=partial(switched.left, state),
         )
         actor = TaskActor(
             feed,
@@ -672,7 +676,13 @@ def start_delivery(
             end=routes.ender(log.engine, harness.end_with(config.bridge.end)),
             session_gone=switched.gone(state, routes.gone(log.engine, session_gone(harness))),
             end_lanes=frozenset(config.bridge.end_lanes),
-            alive=_holder_running(harness, board.read, feed.continuation, partial(routes.running, log.engine)),
+            alive=_holder_running(
+                harness,
+                board.read,
+                feed.continuation,
+                partial(routes.running, log.engine),
+                partial(switched.left, state),
+            ),
             background_at=background_active_at(harness, feed),
             live=live,
             main_green=_main_green(config, pins, reads_kept),
