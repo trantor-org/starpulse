@@ -18,7 +18,6 @@ import threading
 import time
 from collections.abc import AsyncIterator, Callable, Collection, MutableMapping
 from dataclasses import replace
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -827,8 +826,9 @@ def page_app(
     """The Page API over `feed`, serving the snapshot and deltas the Board writer stored (`snapshots`), and `mcp`, the
     agent sessions' MCP endpoint, at `/mcp`. Its streams hear of an account that goes down or comes back until `stop`."""
     services = replace(services, harnesses=services.harnesses or Harnesses((), {}))
-    if services.accounts:  # no wait: the writing thread is not held by a slow page
-        services.accounts.follow(partial(snapshots.announce, "accounts", {}, 0), stop or StopEvent())
+    # the rows are read here, so the follow calls again after a failed read; no wait, so a slow page holds no writer
+    if accounts := services.accounts:
+        accounts.follow(lambda: snapshots.announce("accounts", {"records": accounts.records()}, 0), stop or StopEvent())
 
     app: PageApp  # bound below: the gauge reads it when /metrics is scraped
     api = Api(

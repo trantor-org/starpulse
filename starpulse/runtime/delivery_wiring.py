@@ -26,6 +26,7 @@ from starpulse.event_log.database.location import project_folder
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.sessions import lines as session_lines
+from starpulse.event_log.sessions import switched
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.wake import StopEvent
@@ -83,6 +84,7 @@ lazy from starpulse.pulls.adapters.outbound.pulls import StoredPulls
 lazy from starpulse.sessions import identity
 lazy from starpulse.views.application.commands.links import answer_link
 lazy from starpulse.views.application.commands.starts import answer_start
+lazy from starpulse.views.application.commands.switches import answer_switch
 
 _MERGEABLE_TIMEOUT = 10.0
 logger = logging.getLogger(__name__)
@@ -330,21 +332,16 @@ def _launcher(
     return lambda task: start(task, harness=selected())
 
 
-def _resumer(
+def _builtin(
     config: Config,
     harness: SessionHarness,
     base: Path,
-    selected: Callable[[], str],
     feed: BoardFeed,
-    dispatch: Callable[..., bool],
     log: EventLog,
     rules: Rules | None = None,
-) -> Callable[..., None]:
-    """The task actor's `Resume` of a task's session: the session-start service reuses the live session, else starts one
-    on the task's model, which the actor pins in place of a holder that is not running (a task in the operator's lanes
-    stays there). No `by` marker: the board resumes it, no scheduler pick. The start `POST /api/v1/tasks/{id}:start`
-    handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and `verb`."""
-    start = starter(config.session_start_url) or builtin_starter(
+) -> Callable[..., str]:
+    """StarPulse's own starter of a task's session, on this board's accounts."""
+    return builtin_starter(
         project_folder(base),
         harness,
         config.harnesses,
@@ -364,6 +361,41 @@ def _resumer(
         choice=AccountPickSetting(log).get,
         took=AccountPickSetting(log).took,
     )
+
+
+def _switcher(
+    config: Config,
+    harness: SessionHarness,
+    base: Path,
+    feed: BoardFeed,
+    log: EventLog,
+    rules: Rules | None = None,
+) -> Callable[..., str]:
+    """The start a switch of account makes: StarPulse's own starter, as only it picks among the accounts."""
+    if config.start_sessions and not config.session_start_url:
+        return _builtin(config, harness, base, feed, log, rules)
+
+    def refused(task: str, **_: object) -> str:
+        raise StartFailedError(f"{task} cannot be switched: only StarPulse's own starter picks an account")
+
+    return refused
+
+
+def _resumer(
+    config: Config,
+    harness: SessionHarness,
+    base: Path,
+    selected: Callable[[], str],
+    feed: BoardFeed,
+    dispatch: Callable[..., bool],
+    log: EventLog,
+    rules: Rules | None = None,
+) -> Callable[..., None]:
+    """The task actor's `Resume` of a task's session: the session-start service reuses the live session, else starts one
+    on the task's model, which the actor pins in place of a holder that is not running (a task in the operator's lanes
+    stays there). No `by` marker: the board resumes it, no scheduler pick. The start `POST /api/v1/tasks/{id}:start`
+    handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and `verb`."""
+    start = starter(config.session_start_url) or _builtin(config, harness, base, feed, log, rules)
     if not config.start_sessions:
         start = _no_session
 
@@ -383,8 +415,7 @@ def _resumer(
             raise StartFailedError(
                 f"{task} is held by running session {holder}, so the session {session} started for it is unpinned"
             )
-        rebind = agent.get("state") in (feed.roles.attention, feed.roles.review)
-        if not dispatch(task, session, holder, rebind, query["harness"]):
+        if not dispatch(task, session, holder, feed.roles.rebinds(agent.get("state")), query["harness"]):
             raise StartFailedError(f"{task} is running at {session} but was not pinned")
 
     return resume
@@ -576,13 +607,24 @@ def start_delivery(
                 identity.current().live,
                 row_of=partial(session_tasks.task_of, log.engine),
             ),
+            answer_switch=partial(
+                answer_switch,
+                feed=feed,
+                dispatch=dispatcher(log, harness.local_id, partial(identity.harness_of, default=harness.name)),
+                started=lambda task: started(log.engine, task),
+                start=_switcher(config, harness, base or Path.cwd(), feed, log, launched),
+                opened=partial(session_tasks.opened_by, log.engine),
+                restore=partial(session_tasks.taken, log.engine),
+                close=partial(routes.close_switched, state, AccountStates(state)),
+                state=state,
+            ),
             latest_sha=lambda subject: last_event_sha(log.engine, subject),
             read=board.read,
             memories=feed.actor_memories,
             idle=IN_PROCESS,
             resume=resume,
             end=routes.ender(log.engine, harness.end_with(config.bridge.end)),
-            session_gone=routes.gone(log.engine, session_gone(harness)),
+            session_gone=switched.gone(state, routes.gone(log.engine, session_gone(harness))),
             end_lanes=frozenset(config.bridge.end_lanes),
             alive=_holder_running(harness, board.read, feed.continuation, partial(routes.running, log.engine)),
             background_at=background_active_at(harness, feed),
@@ -681,6 +723,7 @@ def start_delivery(
             replaying=actor.replaying,
         )
         follow_waiting(actor.capacity_changed, state, stop)
+        routes.follow_switched(state, AccountStates(state), stop)
         follow_handed(actor.events_handed, state, stop)
         follow_restarts(actor.restarts_asked, state, stop)
         follow_room(actor.capacity_changed, state, stop)

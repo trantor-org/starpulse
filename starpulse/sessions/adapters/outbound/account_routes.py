@@ -22,6 +22,7 @@ from sqlalchemy import Engine
 
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.sessions import switched
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state import kept
 from starpulse.event_log.state.bucket import Bucket
@@ -49,7 +50,10 @@ _REASON_LIMIT = 160
 
 
 def session_name(engine: Engine, session: str) -> str:
-    """The name `session`'s process is opened and closed under, on its account's machine as in a terminal."""
+    """The name `session`'s process is opened and closed under, on its account's machine as in a terminal: the one its
+    row recorded when an adapter opened it, else its task's."""
+    if row := session_tasks.opened_by(engine, session):
+        return row[2].partition(":")[2]
     return f"starpulse-{session_tasks.task_of(engine, session) or session[:8]}"
 
 
@@ -204,6 +208,25 @@ class AccountRoutes:
         """Whether a session no longer runs: its adapter's answer, else `local`'s."""
         reach = SessionReach(running=partial(self.running, engine))
         return lambda session: not reach.runs(session, lambda each: not local(each))
+
+    def close_switched(self, state: Bucket, states: AccountStates) -> None:
+        """Close each switched session whose account's route is not marked down. One that fails is tried at the next
+        change of the marks."""
+        down = states.marks()
+        for session, row in switched.unclosed(state).items():
+            adapter = self.adapters.get((row["harness"], row["account"]))
+            if adapter and f"{row['harness']}/{row['account']}" not in down:
+                try:
+                    adapter.close(row["terminal"].partition(":")[2])
+                except MultiplexerError as error:
+                    logger.warning("cannot close the session %s was switched from: %s", row["task"], error)
+                else:
+                    switched.closed(state, session)
+
+    def follow_switched(self, state: Bucket, states: AccountStates, stop: StopEvent) -> None:
+        """Close the switched sessions now and as each account comes back, until `stop`."""
+        if self.adapters:
+            states.follow(partial(self.close_switched, state, states), stop)
 
     def ender(
         self, engine: Engine, command: Callable[[str, str], bool] | None, *, idle_only: bool = True

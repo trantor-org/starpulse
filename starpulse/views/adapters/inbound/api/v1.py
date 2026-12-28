@@ -106,6 +106,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskSpendListV1,
     TaskSpendV1,
     TaskStreamRequestV1,
+    TaskSwitchRequestV1,
     TaskTakeRequestV1,
 )
 from starpulse.contracts.api.dto.v1_workspace import WorkspaceV1
@@ -162,6 +163,7 @@ from starpulse.views.application.commands.phases import finish_phase
 from starpulse.views.application.commands.restarts import ask_restart
 from starpulse.views.application.commands.settings import put_harnesses
 from starpulse.views.application.commands.starts import take_task
+from starpulse.views.application.commands.switches import switch_account
 from starpulse.views.application.commands.tasks import Into, located
 from starpulse.views.application.commands.tasks_v1 import (
     Answer,
@@ -606,6 +608,11 @@ def routes(api: Api) -> list[ApiRoute]:
         row = take_task(client(request), whole(request), task, services.ask_take, services.sessions)
         return SessionV1.model_validate(_named(row))
 
+    def switch_account_route(request: Request) -> SessionV1:
+        task = feed.locate(request.path_params["id"])[0]
+        row = switch_account(client(request), whole(request), task, feed, services.ask_switch, services.sessions)
+        return SessionV1.model_validate(_named(row))
+
     def start(request: Request) -> _Wrote:
         task = feed.locate(request.path_params["id"])[0]
         sent, harnesses = whole(request), services.harness_config()
@@ -677,6 +684,17 @@ def routes(api: Api) -> list[ApiRoute]:
                 BODIES["v1_task_take"],
                 TaskTakeRequestV1,
                 description="Give the task to a session a person opened, on its own report: refused while the task has a session",
+            ),
+        ),
+        WriteRoute(
+            "/v1/tasks/{id:path}:switchAccount",
+            ("POST",),
+            returned("v1_task_switch_account", switch_account_route),
+            op=Op(
+                "Switch task account",
+                BODIES["v1_task_switch_account"],
+                TaskSwitchRequestV1,
+                description="Restart the task's session on another account and answer the new session",
             ),
         ),
         WriteRoute(

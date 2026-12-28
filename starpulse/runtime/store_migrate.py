@@ -25,6 +25,7 @@ from typing import Any
 lazy from sqlalchemy import Engine
 lazy from sqlalchemy.engine import make_url
 
+lazy from starpulse.board.adapters import policy_store
 lazy from starpulse.event_log.database.migrate import downgrade, migrate, pending_marked, revision
 lazy from starpulse.event_log.database.migrate import settled as at_head
 lazy from starpulse.event_log.database.opening import database_url
@@ -92,7 +93,12 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         print(json.dumps({"store": shown, "revision": args.downgrade}))
         return 0
     try:
-        declared(config, base, stored=recorded(url) is not None and settled(url))
+        stored = recorded(url) is not None and settled(url)
+        # a store behind head is assembled from the Board file alone, which an install holding its board may not have
+        board_file = config.board.get("machine")
+        lacks_file = board_file is not None and not (base / str(board_file)).exists()
+        if stored or not (lacks_file and policy_store.active_board(url) is not None):
+            declared(config, base, stored=stored)
     except (OSError, ValueError) as exc:
         parser.error(f"the board does not assemble: {exc}")
     if args.check:

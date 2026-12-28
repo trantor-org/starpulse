@@ -84,6 +84,7 @@ from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.bindings import Watches
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import Written
+from starpulse.event_log.sessions import switched
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.deadlines import Deadlines
 from starpulse.event_log.wakes.wake import StopEvent
@@ -201,6 +202,7 @@ class TaskActor(
         cite: Callable[[str, str, Sequence[str]], None] = lambda _task, _uuid, _refs: None,
         answer_link: Callable[..., tuple[str, str, dict[str, Any]]] | None = None,
         answer_start: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
+        answer_switch: Callable[..., tuple[str, str, dict[str, Any]]] | None = None,
         answered: Callable[[str, dict[str, Any]], None] = lambda _event_id, _fields: None,
         alive: Callable[[str], bool] = lambda _task: False,
         live: LiveBuild | None = None,
@@ -282,7 +284,7 @@ class TaskActor(
         self._init_holder_idle(resume, background_at, log, requests)
         self._init_start(alive)
         self._init_owner(alert_prefix)
-        self._init_dispatch(answer_link, answer_start, answered)
+        self._init_dispatch(answer_link, answer_start, answer_switch, answered)
         self._init_incident(cite, publish, create)
         self._init_write(edit, judge, guards)
         self._store = store
@@ -391,6 +393,8 @@ class TaskActor(
         """Follow the feed, and the moments a policy binds to, on daemon threads until `stop` is set."""
         self._halted = stop
         self.close_cut_off_runs()  # before a moment or a waiting start is handed, so only a stopped run is open
+        if self._state is not None:
+            switched.recover(self._state)  # before a switch is heard, so only a stopped actor's marks are left
         thread = threading.Thread(target=self._run, args=(stop,), name="task-actor", daemon=True)
         thread.start()
         if self._policy is not None and self._log is not None:

@@ -811,11 +811,16 @@ describe("openStream", () => {
     vi.unstubAllGlobals();
   });
 
-  it("counts the milestones its cards name in one read, asked behind them", async () => {
-    const items = [{ ...task("TASK-1", "ready"), milestone: { key: "m-7" } }];
-    const s = server({ ...READ, tasks: { ...READ.tasks, items } });
+  it("counts the milestones its cards name in one read, asked behind them, from the newer copy of a card", async () => {
+    const s = server({ ...READ, tasks: { ...READ.tasks, items: [task("TASK-1", "ready")] } });
+    // TASK-1 joined the milestone between the first read and the list read behind it
+    const newer = summary({ ...task("TASK-1", "ready"), milestone: { key: "m-7" } });
+    const moved: typeof s.post = (url, init) =>
+      url.startsWith("/api/v1/tasks?") && !url.includes("completedOn")
+        ? Promise.resolve(Response.json(v1Tasks(7, [newer])))
+        : s.post(url, init);
     const skies: Snapshot[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, moved, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);

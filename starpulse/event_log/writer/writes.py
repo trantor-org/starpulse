@@ -726,13 +726,14 @@ class KeepFailedRun(Write):
 
 
 class KeepWorkspace(Write):
-    """Keep the workspace just made for a task; one not yet removed stays as it is."""
+    """Keep the workspace just made for a task; one not yet removed stays as it is, unless `replaces` is its folder."""
 
     name: ClassVar[str] = "keep_workspace"
     repeatable: ClassVar[bool] = True
     task_id: str
     kind: str
     folder: str
+    replaces: str | None = None
 
     def apply(self, db: Connection) -> None:
         _starpulse_board.keep_workspace(db, self.model_dump_json())

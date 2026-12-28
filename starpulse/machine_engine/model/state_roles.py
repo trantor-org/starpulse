@@ -214,6 +214,10 @@ class StateRoles:
         """Where a task waits on a person."""
         return self.meant("attention")
 
+    def rebinds(self, state: str | None) -> bool:
+        """Whether a dispatch to a task in `state` is a rebind: it leaves a parked or reviewed task where it is."""
+        return state in (self.attention, self.review)
+
     @property
     def startable(self) -> frozenset[str]:
         """The States a session starts a task from: the lanes that are not where a task is created, worked, verified or reviewed."""

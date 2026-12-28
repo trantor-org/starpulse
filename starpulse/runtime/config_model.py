@@ -520,8 +520,10 @@ class WorkspaceFile(_Table):
         description=(
             "The folder a task's sessions work in, made and removed by a policy's `make_workspace` and "
             "`remove_workspace`. `commands`: the owner's `make` and `remove` argvs, run in the project on the machine "
-            "of the session's account through its adapter, or on StarPulse's own for an account that names none. "
-            "`harness`: a session starts with its harness's own worktree option and `remove_workspace` asks the "
+            "of the session's account through its adapter, or on StarPulse's own for an account that names none; a "
+            "session on a machine that lacks the recorded folder runs `make` there and the record names the new one, "
+            "so a folder made on another machine stays when the task ends. `harness`: a session starts with its "
+            "harness's own worktree option and `remove_workspace` asks the "
             "harness to remove it; the record names the project's folder. Claude Code removes only the worktree of a "
             "background session, as the `ssh` adapter starts one, and keeps one with uncommitted or unpushed work; "
             "any other worktree stays until a person removes it, and the action records why. Cursor Agent removes "
@@ -534,7 +536,8 @@ class WorkspaceFile(_Table):
         default_factory=list,
         description=(
             "`commands` only, required: the argv that makes a task's folder, run with no shell in the project; `{id}` "
-            "is the task's key and `{title}` its title. The last line it prints is the folder's absolute path."
+            "is the task's key and `{title}` its title. The last line it prints is the folder's absolute path. It can "
+            "run again where the folder already exists, and then prints that folder."
         ),
     )
     remove: list[str] = Field(

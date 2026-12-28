@@ -362,11 +362,8 @@ class ReadModel:
             yield db
 
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
-        """The dependencies of each Task `ids` names, an id of any case (Task ids are upper case), archived Tasks included."""
-        wanted = {name for task in ids for name in (task, task.upper())}
-        return {
-            item["id"]: list(item["dependencies"] or []) for item in self._summaries(queries.dependencies_of(wanted))
-        }
+        """The dependencies of each Task `ids` names, an id of any case, archived Tasks included."""
+        return {item["id"]: list(item["dependencies"] or []) for item in self._summaries(queries.dependencies_of(ids))}
 
     def aliased(self) -> dict[str, str]:
         """The Task id behind each alias a Task lists, archived Tasks included, from `ix_tasks_aliased`: reading them off

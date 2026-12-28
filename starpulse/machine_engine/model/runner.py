@@ -47,14 +47,21 @@ def block_holds(group: Mapping[str, Any], facts: Mapping[str, Any]) -> bool:
 
 
 def bars(unless: Mapping[str, Any] | None, facts: Mapping[str, Any]) -> bool:
-    """Whether the clauses of `unless` that read only `facts` hold; a `none` group and a clause on another fact are
-    left to the board rules."""
-    judged = {
+    """Whether the clauses of `unless` that read only `facts` hold; at any depth, a `none` group and a clause on another
+    fact are left to the board rules."""
+    judged = _known(unless or {}, facts)
+    return judged is not None and block_holds(judged, facts)
+
+
+def _known(block: Mapping[str, Any], facts: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    if "field" in block:
+        return block if block["field"] in facts else None
+    groups = {
         group: kept
-        for group, blocks in (unless or {}).items()
-        if group != "none" and (kept := [block for block in blocks if block.get("field") in facts])
+        for group, blocks in block.items()
+        if group != "none" and (kept := [known for each in blocks if (known := _known(each, facts))])
     }
-    return bool(judged) and block_holds(judged, facts)
+    return groups or None
 
 
 def fields_read(block: Mapping[str, Any]) -> frozenset[str]:

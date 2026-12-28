@@ -57,21 +57,27 @@ impl Serialize for Guard {
 
 impl Guard {
     /// Whether the group holds on an event that carries `facts`.
-    #[must_use]
-    pub fn holds(&self, facts: &Map<String, Value>) -> bool {
+    ///
+    /// # Errors
+    ///
+    /// Why it could not be judged: a pattern that gave up.
+    pub fn holds(&self, facts: &Map<String, Value>) -> Result<bool, String> {
         let records = Value::Array(vec![Value::Object(facts.clone())]);
         let subjects = Map::from_iter([("event".to_owned(), records)]);
-        self.block.holds(&subjects).unwrap_or(false)
+        self.block.holds(&subjects)
     }
 }
 
 impl Transition {
+    /// A guard that could not be judged allows no move, whichever side it is on.
     fn allows(&self, facts: &Map<String, Value>) -> bool {
-        self.when.as_ref().is_none_or(|when| when.holds(facts))
+        self.when
+            .as_ref()
+            .is_none_or(|when| when.holds(facts) == Ok(true))
             && self
                 .unless
                 .as_ref()
-                .is_none_or(|unless| !unless.holds(facts))
+                .is_none_or(|unless| unless.holds(facts) == Ok(false))
     }
 }
 

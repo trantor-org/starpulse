@@ -18,6 +18,7 @@ from starpulse.contracts.api.dto.v1_sessions import (
     SessionReportV1,
 )
 from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.sessions import switched
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.sessions import hook_rules
 from starpulse.views.adapters.inbound.api.answering import query, seams
@@ -99,6 +100,11 @@ def hook(request: Request) -> SessionHookAnswerV1:
     if not isinstance(session := payload.get("session_id"), str) or not session:
         return _unreadable()
     api = seams(request)
+    ids = (request.headers.get(hook_rules.SESSION_HEADER) or "", session)
+    if mark := next(filter(None, map(api.services.switched, ids)), None):
+        # its task moved to another session: it takes no prompt, and its turns say nothing of the task
+        refused = {"decision": "block", "reason": switched.refusal(mark)}
+        return SessionHookAnswerV1(refused if event == "UserPromptSubmit" else {})
     if session_tasks.harness_bound(api.feed.engine, session) != harness:
         hook_posts.unrecorded("unknown_session")
         raise UnknownSession(session=session).refused()

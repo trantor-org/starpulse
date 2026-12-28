@@ -351,6 +351,18 @@ task, telling a running holder to stop work and end its turn. The holder's own p
 
 A resumed process has a new socket and token: it registers again by running `board_subscribe` for any subject.
 
+### Switching a Task to another account
+
+`POST /api/v1/tasks/{id}:switchAccount` starts a new session on another account for a Task, from the board and the
+pushed branch: no transcript is copied, and work the old session did not push stays on its machine. Switching a whole
+account is that request made once per Task. A refused switch leaves the Task with its old session.
+
+StarPulse closes the old session once its account's route answers, at the switch or when the account comes back. From
+the switch it refuses the old session's `deliver`, `command_run` and `command_show` calls, drops its subscriptions and,
+for Claude Code, blocks its prompts. A block reaches only a session that can reach StarPulse, so one cut off both ways
+runs on. Nothing stops a command already running, a `git push` run by hand or the old session's comments and edits on
+the board, and a new session on the same machine works in the same folder.
+
 ### Browser timings
 
 With [`faro_url`](#settings-reference) set, the page loads the Grafana Faro SDK after its Board has drawn and sends the web vitals and its own timings,
@@ -972,8 +984,8 @@ load, naming the key. Delete the line and have the harness's status line post us
 
 #### [workspace]
 
-- `kind` (`"harness"` or `"commands"` or `"none"`, default `"none"`): The folder a task's sessions work in, made and removed by a policy's `make_workspace` and `remove_workspace`. `commands`: the owner's `make` and `remove` argvs, run in the project on the machine of the session's account through its adapter, or on StarPulse's own for an account that names none. `harness`: a session starts with its harness's own worktree option and `remove_workspace` asks the harness to remove it; the record names the project's folder. Claude Code removes only the worktree of a background session, as the `ssh` adapter starts one, and keeps one with uncommitted or unpushed work; any other worktree stays until a person removes it, and the action records why. Cursor Agent removes none. `none`: no record, and no git or checkout is needed. A `make` or `remove` command run on StarPulse's machine has 10 minutes: one still running then is recorded as failed and the workspace record stays as it was. Only the command's own process is killed, so what it started may run on.
-- `make` (list of text): `commands` only, required: the argv that makes a task's folder, run with no shell in the project; `{id}` is the task's key and `{title}` its title. The last line it prints is the folder's absolute path.
+- `kind` (`"harness"` or `"commands"` or `"none"`, default `"none"`): The folder a task's sessions work in, made and removed by a policy's `make_workspace` and `remove_workspace`. `commands`: the owner's `make` and `remove` argvs, run in the project on the machine of the session's account through its adapter, or on StarPulse's own for an account that names none; a session on a machine that lacks the recorded folder runs `make` there and the record names the new one, so a folder made on another machine stays when the task ends. `harness`: a session starts with its harness's own worktree option and `remove_workspace` asks the harness to remove it; the record names the project's folder. Claude Code removes only the worktree of a background session, as the `ssh` adapter starts one, and keeps one with uncommitted or unpushed work; any other worktree stays until a person removes it, and the action records why. Cursor Agent removes none. `none`: no record, and no git or checkout is needed. A `make` or `remove` command run on StarPulse's machine has 10 minutes: one still running then is recorded as failed and the workspace record stays as it was. Only the command's own process is killed, so what it started may run on.
+- `make` (list of text): `commands` only, required: the argv that makes a task's folder, run with no shell in the project; `{id}` is the task's key and `{title}` its title. The last line it prints is the folder's absolute path. It can run again where the folder already exists, and then prints that folder.
 - `remove` (list of text): `commands` only, required: the argv that removes the folder of an ended task; `{id}` is its key and `{folder}` the folder `make` printed.
 
 #### Environment variables

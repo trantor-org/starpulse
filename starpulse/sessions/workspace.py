@@ -117,25 +117,30 @@ class Workspaces:
     def _runner(self, route: Multiplexer | None) -> Run:
         return _route_run(route, self._project) if route else self._run
 
+    def _there(self, folder: str, route: Multiplexer | None) -> bool:
+        """Whether `folder` is a directory on the machine of `route`."""
+        return self._runner(route)(["test", "-d", folder])[0] is None if route else Path(folder).is_dir()
+
     def make(self, task_id: str, task: str, title: str, route: Multiplexer | None = None) -> str | None:
         """Make the workspace of the task with UUID `task_id` and key `task`, unless it has one; why it failed, or
         None. The `make` command's `{id}` is the key and `{title}` the task's title, and the last line it prints is the
-        folder it made."""
+        folder it made. A `commands` workspace whose folder the machine lacks is made again there."""
         held = self._records.read(task_id)
         kind = self._settings.kind
-        if kind == "none" or (held is not None and held["removedOn"] is None):
+        if kind == "none":
+            return None
+        live = held if held is not None and held["removedOn"] is None else None
+        if live and (not (kind == live["kind"] == "commands") or self._there(live["folder"], route)):
             return None
         folder = str(self._project)
         if kind == "commands":
-            run = self._runner(route)
-            failed, printed = run(_filled(self._settings.make, id=task, title=title))
+            failed, printed = self._runner(route)(_filled(self._settings.make, id=task, title=title))
             if failed is not None:
                 return failed
             folder = next((line.strip() for line in reversed(printed.splitlines()) if line.strip()), "")
-            there = (lambda: run(["test", "-d", folder])[0] is None) if route else Path(folder).is_dir
-            if not (Path(folder).is_absolute() and there()):
+            if not (Path(folder).is_absolute() and self._there(folder, route)):
                 return "the make command printed no folder"
-        self._records.keep(task_id, kind, folder)
+        self._records.keep(task_id, kind, folder, replaces=live["folder"] if live else None)
         return None
 
     def remove(self, task_id: str, task: str, *, ended: bool, sessions: Sequence[HeldSession] = ()) -> str | None:
