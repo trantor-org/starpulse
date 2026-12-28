@@ -246,7 +246,7 @@ class Config:
     """The phases a task of each type goes through (`[sequences]`), with `default` for an unnamed type; no table: none."""
     awaits: tuple[str, ...] = ()
     board_fault_deploy: str | None = None
-    """The deploy component whose `applied` event releases a task whose start failed on a board fault (`board_fault_deploy`); none: it asks the operator."""
+    """The deploy component whose `applied` event releases a task whose start failed on a board fault (`board_fault_deploy`); none: kept as a failed run."""
     account_room_alert: str | None = None
     """The alert whose `firing` event stops the scheduler starting a task until its `resolved` (`account_room_alert`); none named: none waits."""
     """The machines whose unfinished placement of a task holds its settled session (`awaits`); none named: none."""

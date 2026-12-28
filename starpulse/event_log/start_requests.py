@@ -225,15 +225,17 @@ def fail(state: Bucket, task: str, reason: str, board_fault: bool = False) -> No
     kept.keep_entry(state, FAILED, task, {"reason": reason, "board_fault": board_fault})
 
 
-def unkept(state: Bucket) -> frozenset[str]:
-    """The tasks of `failed` whose failure is not yet kept as a run."""
-    return frozenset(task for task, row in _rows(state).items() if not row.get("kept"))
+def unkept(state: Bucket) -> dict[str, dict[str, Any]]:
+    """Each task of `failed` whose failure is not yet kept as a run, with that failure's row."""
+    return {task: row for task, row in _rows(state).items() if not row.get("kept")}
 
 
-def mark_kept(state: Bucket, task: str) -> None:
-    """Note that the failed start of `task` is kept as a run, until a new failure replaces it."""
-    if row := _rows(state).get(task):
-        kept.keep_entry(state, FAILED, task, row | {"kept": True})
+def mark_kept(state: Bucket, task: str, seen: dict[str, Any]) -> None:
+    """Note that the failure `seen` of `task` is kept as a run, until a new failure replaces it. One that replaced `seen`
+    since it was read stays unkept."""
+    kept.swap_entry(
+        state, FAILED, task, lambda row: seen | {"kept": True} if row in (seen, seen.get("reason")) else row
+    )
 
 
 def forgive(state: Bucket, task: str) -> None:

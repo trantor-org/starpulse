@@ -698,9 +698,9 @@ class HolderIdleMixin:
         the lanes that wait on it, or one whose task another session runs or whose holder carries on, is taken back."""
         if self._state is None:
             return
+        unkept = start_requests.unkept(self._state)  # read first: a newer failure then differs from the row seen here
         faults = start_requests.board_faults(self._state)
         failed = start_requests.failed(self._state)
-        unkept = start_requests.unkept(self._state)
         with self._lock:
             carried = set()
             for name, reason in failed.items():
@@ -717,18 +717,17 @@ class HolderIdleMixin:
                 if name in carried or agent is None or agent["state"] not in (roles.ready, roles.working, roles.review):
                     self._start_failures.pop(name, None)
                     start_requests.forgive(self._state, name)
-                elif name in unkept:
-                    start_requests.mark_kept(self._state, name)  # before the run, whose rule may take the failure back
-                    self._keep_start_fault(agent)
+                elif name in unkept and self._keep_start_fault(agent):
+                    start_requests.mark_kept(self._state, name, unkept[name])
 
-    def _keep_start_fault(self: TaskActor, agent: dict[str, Any]) -> None:
+    def _keep_start_fault(self: TaskActor, agent: dict[str, Any]) -> bool:
         """Keep the start failure of `agent` as a failed run of its kind, unless a deploy that fixes the board's own
-        fault is what it waits on."""
+        fault is what it waits on. False when the store refused the run."""
         name = agent["id"]
         failure = self._start_failures.get(name)
         if failure is None or (failure.board_fault and self._port.deploy_event()):
-            return
-        self._keep_failure(name, failure.fault, derivation.start_fault_reason(self._port, agent, failure))
+            return True
+        return self._keep_failure(name, failure.fault, derivation.start_fault_reason(self._port, agent, failure))
 
     def _comments(self: TaskActor, agent: dict[str, Any]) -> list[str] | None:
         """The texts of the task's comments, oldest first, None when the read fails."""
