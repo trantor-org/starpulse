@@ -11,6 +11,7 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import Connection, delete, insert, select, update
 
+from starpulse.contracts.values.spelling import spelled
 from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.machines.held import forget
 from starpulse.event_log.machines.held import held as held_read
@@ -196,15 +197,15 @@ def spelled_names(states: Mapping[str, Any]) -> dict[str, str]:
     """The key each of a document's `states` is named by, a key, a label or an alias, in any case."""
     names = {key.casefold(): key for key in states} | {spoken(key): key for key in states}
     for key, body in states.items():
-        for spelled in (*(body or {}).get("aliases", ()), (body or {}).get("label", key)):
-            names[spelled.casefold()] = key
+        for name in (*(body or {}).get("aliases", ()), (body or {}).get("label", key)):
+            names[name.casefold()] = key
     return names
 
 
 class StateTable(NamedTuple):
     """One machine's states as the fold reads them: the id of each key, the role of each id, the key each name (a label,
-    an alias or a key, in any case) names, the ids of the states marked as an end and of the Done one, and the role key
-    each meaning is named by."""
+    an alias or a key, in any case) names, the ids of the states marked as an end and of the Done one, the role key
+    each meaning is named by, and each retired name as declared."""
 
     ids: Mapping[str, str]
     roles: Mapping[str, str | None]
@@ -214,6 +215,7 @@ class StateTable(NamedTuple):
     ends: frozenset[str] = frozenset()
     done: str | None = None
     meanings: Mapping[str, str] = {}
+    aliases: tuple[str, ...] = ()
 
 
 class StateIndex:
@@ -236,7 +238,7 @@ class StateIndex:
         """The id of the state `key` names, else of the one `label` names. A state the machine has no row for is made
         one with no role, when the index can write; None when it cannot, or `label` is empty."""
         table = self._held()
-        if key and (found := table.ids.get(key)):
+        if key and (found := table.ids.get(spelled(key, table.ids))):
             return found
         if found := self.find(label):
             return found
@@ -247,13 +249,23 @@ class StateIndex:
         return self._held().ids.get(label)
 
     def find(self, label: str) -> str | None:
-        """The id of the state `label` names, by label, alias or key in any case; None for a state the machine has no row for."""
-        table = self._held()
-        return table.ids.get(table.names.get(label.strip().casefold()) or "")
+        """The id of the state `label` names, as `key_of` reads it; None for a state the machine has no row for."""
+        return self._held().ids.get(self.key_of(label) or "")
 
     def key_of(self, label: str) -> str | None:
-        """The key of the state `label` names, by label, alias or key in any case; None for one the machine lacks."""
-        return self._held().names.get(label.strip().casefold())
+        """The key of the state `label` names, by label, alias or key in any spelling; None for one the machine lacks."""
+        names = self._held().names
+        return names.get(spelled(label.strip().casefold(), names))
+
+    def spelling_of(self, name: str) -> str:
+        """`name` as the machine declares it, a key, label or alias that differs only in case or punctuation; one declared
+        exactly, or not at all, is itself."""
+        table = self._held()
+        declared = (*table.ids, *table.labels.values(), *table.aliases)
+        if name in declared:
+            return name
+        cased = name.casefold()
+        return next((each for each in declared if each.casefold() == cased), None) or spelled(name, declared)
 
     def key_of_id(self, state_id: str | None) -> str | None:
         """The key of the state of `state_id`, or None."""
@@ -310,7 +322,8 @@ def _table(db: Connection, machine: str) -> StateTable:
         meaning: key for each in written if each.get("on") for meaning, key in (each.get("roles") or {}).items()
     }
     keys = {row.id: row.key for row in rows}
-    return StateTable(ids, roles, names, keys, labels, ends, done, meanings)
+    aliases = tuple(alias for body in declared.values() for alias in (body or {}).get("aliases", ()))
+    return StateTable(ids, roles, names, keys, labels, ends, done, meanings, aliases)
 
 
 def state_index(db: Connection, machine: str) -> StateIndex:

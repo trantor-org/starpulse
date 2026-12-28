@@ -116,6 +116,19 @@ impl Node {
         }
     }
 
+    /// Whether `to_json` keeps all of the value.
+    pub(crate) fn is_json(&self) -> bool {
+        match &self.kind {
+            Kind::Date | Kind::Merge | Kind::Value => false,
+            Kind::Float(number) => number.is_finite(),
+            Kind::Null | Kind::Bool(_) | Kind::Int(_) | Kind::Str(_) => true,
+            Kind::Seq(items) => items.iter().all(Node::is_json),
+            Kind::Map(entries) => entries
+                .iter()
+                .all(|(key, value)| key.as_str().is_some() && value.is_json()),
+        }
+    }
+
     /// The value as JSON; a date, or a key that is no string, has no JSON form and reads as null or is left out.
     pub(crate) fn to_json(&self) -> Value {
         match &self.kind {

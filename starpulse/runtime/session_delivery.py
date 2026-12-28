@@ -200,7 +200,8 @@ def _quieted(
         return False
     if fields.get("quiet") or roles.finished(fields.get("lane")):
         return True
-    writers = quiet.get(str(fields.get("lane")), ())
+    lane = roles.keyed(fields.get("lane"))
+    writers = next((named for setting, named in quiet.items() if roles.keyed(setting) == lane), ())
     if fields.get("actor") in writers:
         return True
     session = str(fields.get("session") or "")

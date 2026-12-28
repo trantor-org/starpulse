@@ -9,6 +9,7 @@ from typing import Any, get_args
 from pydantic import ValidationError
 
 from starpulse.contracts.events.adapter_records import Rerun, RunStatus
+from starpulse.contracts.values.spelling import spelled
 from starpulse.runs.model import run_events
 from starpulse.runs.model.config import Producer
 
@@ -54,6 +55,9 @@ def run_event(event: object) -> dict[str, Any] | str:
             return f"{key} must be non-empty text"
     if event.get("event") not in run_events.EVENTS:
         return f"event must be one of {', '.join(run_events.EVENTS)}"
+    status = event.get("status")
+    if isinstance(status, str):
+        event = event | {"status": spelled(status, get_args(RunStatus))}
     if event.get("status") not in get_args(RunStatus):
         return f"status must be one of {', '.join(get_args(RunStatus))}"
     if "time" in event and not _epoch(event["time"]):

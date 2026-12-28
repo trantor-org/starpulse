@@ -7,10 +7,12 @@ the Criteria. `version` is the stream version folded last.
 import copy
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
+from functools import cache
 from typing import Any
 
 from starpulse.contracts.tasks import routing
 from starpulse.contracts.tasks.classification import CHECKED, SHAPE, settled, split_profile
+from starpulse.contracts.values.spelling import respelled, spelled
 from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.schema.stamps import utc
 from starpulse.event_log.store import StoredEvent
@@ -147,6 +149,29 @@ def _upcast(fields: Mapping[str, Any], meta: Mapping[str, Any]) -> dict[str, Any
     return held
 
 
+@cache
+def _schema(type: str) -> dict[str, Any]:
+    from pydantic import TypeAdapter  # noqa: PLC0415 -- a board read never loads pydantic
+
+    from starpulse.contracts.tasks.task_events import PAYLOADS  # noqa: PLC0415 -- it loads pydantic
+
+    return TypeAdapter(PAYLOADS[type]).json_schema()
+
+
+def _laned(type: str, payload: Mapping[str, Any], states: StateIndex) -> Mapping[str, Any]:
+    """`payload` with each lane it names spelled as the machine declares that name; a name of none is left as it is."""
+    lane = states.spelling_of
+    fields = payload.get("changes", payload)
+    named: dict[str, Any] = {
+        key: lane(fields[key]) for key in ("state", "from", "to", "lane") if isinstance(fields.get(key), str)
+    }
+    if type == "Remapped":
+        named["mapping"] = {lane(old): lane(new) for old, new in fields["mapping"].items()}
+    if "changes" in payload:
+        return {**payload, "changes": {**fields, **named}}
+    return {**payload, **named}
+
+
 def _known(event: StoredEvent, *, strict: bool) -> StoredEvent:
     """`event` as this release folds it: with the fields an older Event kept in `meta` and, unless `strict`, without the
     Task fields it does not hold (a newer release's, written while this one still serves)."""
@@ -191,7 +216,8 @@ def _criterion_checked(row: Row, event: StoredEvent) -> None:
 
 
 def _remapped(row: Row, event: StoredEvent) -> None:
-    row["state"] = event.payload["mapping"].get(row["state"], row["state"])
+    mapping: Any = event.payload["mapping"]
+    row["state"] = mapping.get(spelled(row["state"], mapping), row["state"])
 
 
 def note(event: StoredEvent) -> dict[str, Any]:
@@ -327,7 +353,12 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
         raise UnknownEvent(f"{event.subject_id}: no fold rule for {event.type}")
     row = _blank(event) if row is None else row
     lane, held, was, entered = row["state"], row["state_id"], row["previous"], row["entered_on"]
-    rule(row, _known(event, strict=strict))
+    known = _known(event, strict=strict)
+    payload = respelled(_schema(event.type), known.payload)
+    if states is not None:
+        payload = _laned(event.type, payload, states)
+    event = replace(known, payload=payload)
+    rule(row, event)
     shifted = states is not None and _archive_state(row, event, states)
     if states is not None and row["state"] != lane:
         key = None if shifted else event.payload.get("state_key")

@@ -6,6 +6,7 @@ draws it apart from a machine StarPulse's own actors move. The config's `[ci]` t
 
 from collections.abc import Collection, Mapping
 
+from starpulse.contracts.values.spelling import spelled
 from starpulse.contracts.values.state_values import MachineType
 from starpulse.machine_engine.adapters.machine_files import load_machine, packaged, read_shared
 from starpulse.machine_engine.model.snapshot import describe
@@ -29,7 +30,7 @@ def attach(machines: Mapping[str, dict], states: Collection[str]) -> dict[str, d
     A state the Board machine lacks is a `CiError` naming it; the Board machine passed in is left as it was.
     """
     board = machines["board"]
-    _check({state["id"] for state in board["states"]}, states)
+    states = _checked({state["id"] for state in board["states"]}, states)
     links = [{"state": state, "machine": CI.name, "exits": {}, "parent": "board", "when": WHEN} for state in states]
     return {**machines, "board": {**board, "submachines": [*board.get("submachines", []), *links]}, **CI_MACHINES}
 
@@ -38,14 +39,17 @@ def attach_document(documents: Mapping[str, Mapping], states: Collection[str]) -
     """`documents` with the CI machine's document added and the Board's document linking it under each of `states`,
     as `attach` links the drawn machines. A state the Board lacks is a `CiError`."""
     board = documents["board"]
-    _check(set(board["states"]), states)
+    states = _checked(set(board["states"]), states)
     links = [{"machine": CI.name, "state": state, "exits": {}, "when": WHEN} for state in states]
     child = {**read_shared(PATH), "type": MachineType.SUB, "parents": ["board"]}
     return {**documents, "board": {**board, "submachines": [*board.get("submachines", []), *links]}, CI.name: child}
 
 
-def _check(known: set[str], states: Collection[str]) -> None:
+def _checked(known: set[str], states: Collection[str]) -> list[str]:
+    """`states` as the Board machine spells them; one it lacks is a `CiError`."""
+    states = [spelled(state, known) for state in states]
     if missing := [state for state in states if state not in known]:
         raise CiError(
             f"ci: {', '.join(missing)} is not a state of the board machine; it has {', '.join(sorted(known))}"
         )
+    return states

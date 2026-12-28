@@ -258,7 +258,7 @@ class TaskActor(
         self._idle = self._holder_wake if idle == IN_PROCESS else idle
         #: Ends a task's holder session once idle (`[bridge] end`), and the lanes where a task's session is ended.
         self._end = end
-        self._end_lanes = end_lanes
+        self._end_lanes = frozenset(end_lanes) | {feed.roles.keyed(lane) for lane in end_lanes}
         #: Whether a session's process no longer runs, given its id; a name that is no session is never gone.
         self._session_gone = session_gone
         self._endings = Ends()

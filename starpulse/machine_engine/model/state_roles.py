@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
-from starpulse.contracts.values.spelling import form
+from starpulse.contracts.values.spelling import form, spelled
 from starpulse.contracts.values.state_values import Role
 from starpulse.machine_engine.model.board_lanes import status_key
 
@@ -88,8 +88,8 @@ class StateRoles:
     def key_of(self, label: object) -> str | None:
         """The key of the State `label` names, by its label, a retired name (an alias) or its key in any spelling, or None
         when it names none."""
-        spelled = str(label or "").strip().casefold()
-        return self._exact.get(spelled) or self._formed.get(form(spelled))
+        asked = str(label or "").strip().casefold()
+        return self._exact.get(asked) or self._formed.get(form(asked))
 
     def keyed(self, label: object) -> str:
         """The key of the State `label` names, else `label` as spelled, in any case: a State the machine does not draw is named as given."""
@@ -155,8 +155,8 @@ class StateRoles:
         return self._first(key) if (key := self.meanings.get(meaning)) else None
 
     def carrying(self, role: str) -> str:
-        """The State a setting's `role` names: the first that declares it, else the State whose key it is."""
-        return self._first(role) or role
+        """The State a setting's `role` names, in any spelling: the first that declares it, else the State it names."""
+        return self._first(spelled(role, filter(None, self.roles.values()))) or self.key_of(role) or role
 
     @property
     def lanes(self) -> tuple[str, ...]:

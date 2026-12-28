@@ -12,6 +12,7 @@ from typing import Any
 
 from _starpulse_machines import checked, read
 
+from starpulse.contracts.values.spelling import respelled
 from starpulse.machine_engine.model.compiled import (
     Compiled,
     MachineDefinitionError,
@@ -75,9 +76,20 @@ def _parse(file: Path) -> dict[str, Any]:
     except OSError as error:
         raise MachineDefinitionError(f"{file}: {error}", file) from error
     answer = json.loads(read(text))
-    if "error" in answer:
-        raise MachineDefinitionError(f"{file}: {answer['error']}", file, answer["line"])
-    return answer["document"]
+    if "error" not in answer:
+        return answer["document"]
+    if "written" in answer and (document := _as_declared(answer["written"])) is not None:
+        return document
+    raise MachineDefinitionError(f"{file}: {answer['error']}", file, answer["line"])
+
+
+def _as_declared(written: Any) -> dict[str, Any] | None:
+    """`written` with each fixed value spelled as the schema declares it, when that alone is why `read` refused it;
+    else None."""
+    document = respelled(SCHEMA, written)
+    if document == written or "error" in json.loads(checked(json.dumps(document))):
+        return None
+    return document
 
 
 def definition(file: Path) -> Definition:

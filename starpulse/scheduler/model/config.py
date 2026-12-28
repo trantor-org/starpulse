@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, fields
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from starpulse.contracts.values.spelling import spelled
 from starpulse.contracts.values.task_values import Rating
 
 if TYPE_CHECKING:
@@ -159,6 +160,7 @@ def _limits(raw: object, known: Mapping[str, float]) -> dict[str, float]:
     """The numbers of `[scheduler.limits]`; a dimension outside `known` is refused."""
     if not isinstance(raw, dict):
         raise SchedulerError("scheduler limits must be an [scheduler.limits] table")
+    raw = {spelled(name, known): value for name, value in raw.items()}
     if unknown := sorted(raw.keys() - known.keys()):
         raise SchedulerError(f"scheduler limits: unknown {', '.join(unknown)}; known: {', '.join(known)}")
     return {name: _number(value, name) for name, value in raw.items()}
