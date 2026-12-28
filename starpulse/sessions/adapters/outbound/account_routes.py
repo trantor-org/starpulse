@@ -29,7 +29,7 @@ from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import claude_code_usage, held_lines
 from starpulse.sessions.adapters.outbound.multiplexer_herdr import HerdrMultiplexer
 from starpulse.sessions.adapters.outbound.multiplexer_ssh import SshMultiplexer
-from starpulse.sessions.ports.harness import Account
+from starpulse.sessions.ports.harness import Account, SessionHarness, Windows
 from starpulse.sessions.ports.multiplexer import (
     THIS_MACHINE,
     Completed,
@@ -37,6 +37,7 @@ from starpulse.sessions.ports.multiplexer import (
     MultiplexerError,
     SessionReach,
 )
+from starpulse.sessions.workspace import HeldSession
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +116,24 @@ class AccountRoutes:
         """The adapter `session` was opened through, which its commands run through too."""
         key = self.opened(engine, session)
         return self.adapters[key] if key else None
+
+    def held(
+        self, engine: Engine, task: str, accounts: Sequence[Account], harnesses: Mapping[str, SessionHarness]
+    ) -> list[HeldSession]:
+        """`task`'s sessions as its workspace reaches them, oldest first: those opened through an adapter, else all of
+        them, on this machine. A harness's remove runs with its session's account variables."""
+        rows = session_tasks.listed(engine, task)
+        opened = [row for row in rows if row.terminal and (row.harness, row.account) in self.adapters]
+        of = {(account.harness, account.name): account for account in accounts}
+        held = []
+        for row in opened or rows:
+            route = self.adapters[row.harness, row.account] if opened else None
+            harness, account = harnesses.get(row.harness), of.get((row.harness, row.account))
+            remove = harness.worktree_remove(row.runs) if harness else []
+            if remove and (env := self.env(account)):
+                remove = ["env", *(f"{name}={value}" for name, value in env.items()), *remove]
+            held.append(HeldSession(route, tuple(remove)))
+        return held
 
     def address_of(self, engine: Engine, session: str, accounts: Sequence[Account]) -> str:
         """StarPulse's address as the machine of `session`'s account reaches it; "" when that account names none."""
@@ -369,10 +388,12 @@ class Accounts:
         routes: AccountRoutes,
         abilities: Mapping[str, Sequence[str]],
         live: Callable[[str], Mapping[str, str]],
+        usage: Callable[[], Mapping[str, Windows]] = dict,
     ) -> None:
-        """`routes` is `account_routes`'s, `abilities` each harness's, and `live` each task holding a session of the
-        harness named to the account it runs on."""
+        """`routes` is `account_routes`'s, `abilities` each harness's, `live` each task holding a session of the
+        harness named to the account it runs on, and `usage` each usage meter's last posted windows."""
         self._accounts = accounts
+        self._usage = usage
         self._states = states
         self._routes = routes.adapters
         self._abilities = abilities
@@ -381,11 +402,17 @@ class Accounts:
     def names(self) -> list[str]:
         return [account.name for account in self._accounts]
 
+    def meters(self, name: str) -> set[str]:
+        return {account.meter for account in self._accounts if account.name == name}
+
     def records(self) -> list[dict[str, Any]]:
         """Each account as `AccountV1` takes it, in the order settings list them."""
-        marks = self._states.marks()
+        marks, posted = self._states.marks(), self._usage()
         live = {harness: list(self._live(harness).values()) for harness in {a.harness for a in self._accounts}}
-        return [self._record(a, marks.get(f"{a.harness}/{a.name}"), live[a.harness]) for a in self._accounts]
+        return [
+            self._record(a, marks.get(f"{a.harness}/{a.name}"), live[a.harness], posted.get(a.meter, {}))
+            for a in self._accounts
+        ]
 
     def follow(self, changed: Callable[[], None], stop: StopEvent) -> None:
         """Call `changed` once now and each time an account goes down or comes back, until `stop`."""
@@ -403,7 +430,9 @@ class Accounts:
                 self._states.answered(account)
         return next((r for r in self.records() if r["name"] == name), None)
 
-    def _record(self, account: Account, mark: Mapping[str, Any] | None, live: Sequence[str]) -> dict[str, Any]:
+    def _record(
+        self, account: Account, mark: Mapping[str, Any] | None, live: Sequence[str], posted: Windows
+    ) -> dict[str, Any]:
         record: dict[str, Any] = {
             "name": account.name,
             "harness": account.harness,
@@ -417,7 +446,7 @@ class Accounts:
             "sessionLimit": account.session_limit,
             "downReason": mark and mark["reason"],
             "downSince": mark and datetime.fromtimestamp(mark["since"], UTC),
-            "usage": claude_code_usage.usage(account.usage_file, time.time()),
+            "usage": claude_code_usage.unreset(posted, time.time()),
             "abilities": list(self._abilities.get(account.harness, ())),
         }
         return record | {field: value for field, value in optional.items() if value}

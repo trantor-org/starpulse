@@ -41,7 +41,7 @@ class DeadlinesMixin:
         return derivation.cleared(self._port, dependency)
 
     def _derive_overdue(self: TaskActor, name: str) -> None:
-        """Derive a task again at its own deadline, so a Waiting task goes overdue with no event to wake it."""
+        """Derive a task again at its own deadline, so a Waiting task passes it with no event to wake it."""
         if name.startswith(AWAITS):
             self.reads.lapsed(name)
             return
@@ -154,14 +154,14 @@ class DeadlinesMixin:
 
     def _rearm(self: TaskActor, name: str, memory: Mapping[str, Any] | None) -> None:
         """Arm a task's deadline from its row at start, with no derive. One that passed while the actor was down fires at
-        once; one a derivation already read as passed (`overdue` in the task's memory) is no new fact."""
+        once; one a derivation already read as passed (`deadline_passed` in the task's memory) is no new fact."""
         agent = self._feed.task(name, lean=True)
         if agent is None:
             return
         self._open.dates[name] = tuple(start_criteria.expect_dates(agent["start_criteria"]))
         if deadline := derivation.deadline(self._port, agent):
             memory = self._memory.of(name) if memory is None else memory
-            if deadline[0] > self._wall() or memory.get("overdue") != deadline[0]:
+            if deadline[0] > self._wall() or memory.get("deadline_passed") != deadline[0]:
                 self._deadlines.arm(name, deadline[0])
 
     def _arm_phase(self: TaskActor, name: str, agent: dict[str, Any]) -> None:
@@ -183,7 +183,7 @@ class DeadlinesMixin:
         self._deadlines.arm(_SILENT + name, max(first, self._deadlines.due(_SILENT + name) or first))
 
     def _arm(self: TaskActor, name: str, agent: dict[str, Any]) -> None:
-        """Arm the deadline wait of a task in a lane that waits on `overdue`, when its deadline is still ahead; drop it
+        """Arm the deadline wait of a task in a lane that waits on `past_deadline`, when its deadline is still ahead; drop it
         from the wait otherwise. Every derivation re-arms, so a re-park, a new `expect_by` or a dependency's lane
         change moves the deadline."""
         self._deadlines.cancel(name)
@@ -199,4 +199,4 @@ class DeadlinesMixin:
         if deadline and deadline[0] > self._wall():
             self._deadlines.arm(name, deadline[0])
         elif deadline:
-            self._memory.keep(name, overdue=deadline[0])
+            self._memory.keep(name, deadline_passed=deadline[0])

@@ -27,13 +27,12 @@ ACTION_ABILITIES: Mapping[str, Ability] = {
 
 @dataclass(frozen=True)
 class Account:
-    """One of a harness's accounts: `env` is what a session's process takes to run on it, `usage_file` where the
-    harness's status line writes the account's usage; the rest is how its `adapter` reaches its machine."""
+    """One of a harness's accounts: `env` is what a session's process takes to run on it, `usage_meter` the usage it
+    shares; the rest is how its `adapter` reaches its machine."""
 
     harness: str
     name: str
     env: Mapping[str, str]
-    usage_file: str = ""
     adapter: str | None = None
     socket_path: str = ""
     ssh_host: str = ""
@@ -43,6 +42,15 @@ class Account:
     usage_meter: str = ""
     session_limit: int | None = None
     starpulse_url: str = ""
+
+    @property
+    def meter(self) -> str:
+        """What this account's posted usage is kept under: its `usage_meter`, which others may name, else its own."""
+        return f"meter/{self.usage_meter}" if self.usage_meter else f"account/{self.harness}/{self.name}"
+
+
+#: A meter's posted usage: each window's `used_percentage` and `resets_at` epoch.
+Windows = Mapping[str, Mapping[str, float]]
 
 
 @dataclass(frozen=True)
@@ -90,9 +98,9 @@ class SessionHarness(Protocol):
     skills_dir: str
     """Where the harness discovers skills, relative to a project or the home directory."""
 
-    def accounts_with_room(self, accounts: Sequence[Account]) -> Sequence[Account]:
-        """Those of `accounts` with room for a session, the one to take first; `accounts` as listed where the harness
-        reports no room."""
+    def accounts_with_room(self, accounts: Sequence[Account], usage: Mapping[str, Windows]) -> Sequence[Account]:
+        """Those of `accounts` with room for a session by `usage`, each meter's, the one to take first; `accounts` as
+        listed where the harness reports no room."""
         ...
 
     def identity(self) -> SessionIdentity:
@@ -103,6 +111,10 @@ class SessionHarness(Protocol):
         """The id of a session to launch in `cwd`; `run` runs the harness's command where the harness mints it."""
         ...
 
+    def worktree_remove(self, session: str) -> list[str]:
+        """The command that removes the worktree `session` was launched with, or [] where the harness has none."""
+        ...
+
     def launch(
         self,
         task: str,
@@ -111,12 +123,14 @@ class SessionHarness(Protocol):
         session: str,
         server: str,
         hold: Callable[[str], None] | None = None,
+        worktree: str = "",
     ) -> list[str]:
         """The command that starts `task`'s session under the id `session` that `new_session` answered, `agent` the
         harness's `(model, effort)`. It hands the session the one line `verb task`, through its inbox where the harness
         has one. `server` is StarPulse's address as the session's machine reaches it, for a harness that takes its hooks
         and tool server on the command. With `hold`, the session's machine runs no StarPulse command: a harness with an
-        inbox gives `hold` the line, which StarPulse writes there once the session registers it."""
+        inbox gives `hold` the line, which StarPulse writes there once the session registers it. A `worktree` named
+        starts it in the harness's own worktree of that name."""
         ...
 
     def reopen(self, session: str, line: Path | None, server: str) -> list[str] | None:

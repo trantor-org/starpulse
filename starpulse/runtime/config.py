@@ -606,8 +606,7 @@ def _accounts(file: ConfigFile, path: Path | None) -> tuple[Account, ...]:
 
     return tuple(
         Account(
-            **table.model_dump(exclude={"usage_file", "socket_path", "ssh_key"}),
-            usage_file=beside(table.usage_file),
+            **table.model_dump(exclude={"socket_path", "ssh_key"}),
             socket_path=beside(table.socket_path),
             ssh_key=beside(table.ssh_key),
         )

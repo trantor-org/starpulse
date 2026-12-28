@@ -34,11 +34,12 @@ class TaskChangeHook(_Request):
 
 
 class ConditionHook(_Request):
-    """A condition the task actor derives from stored data, becoming true while the task is in `lane` (a lane key)."""
+    """What becomes true while the task is in `lane` (a lane key): a `fact` the task actor derives by name, or with none,
+    the binding's `condition` on the task's stored fields."""
 
     point: Literal["condition"]
     lane: Text
-    fact: Text
+    fact: Text | None = None
 
 
 class WriteHook(_Request):
@@ -321,6 +322,8 @@ class Binding(_Request):
             raise ValueError("a binding has an action or a refuse, and not both")
         if self.refuse is not None and self.hook.point != "write":
             raise ValueError("a refuse binding is on a write hook point")
+        if isinstance(self.hook, ConditionHook) and self.hook.fact is None and self.condition is None:
+            raise ValueError("a condition hook point takes a fact or a condition")
         if isinstance(self.hook, WriteHook) and self.refuse is None:
             raise ValueError("a write hook point takes a refuse outcome")
         if self.action is not None and self.condition is not None and not isinstance(self.condition, Condition):

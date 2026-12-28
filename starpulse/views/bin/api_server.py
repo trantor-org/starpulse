@@ -38,6 +38,7 @@ from starpulse.event_log import (
     served_tools,
     start_intents,
     start_requests,
+    usage_limits,
 )
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.bucket import Bucket
@@ -259,6 +260,7 @@ def serve_page(
         harness=config.harness,
         accounts=accounts,
         sessions=SessionStates(log.engine, config.session_harnesses()).rows,
+        keep_usage=partial(usage_limits.keep_usage, state),
         report_session=report_session,
         collect_messages=host.collector(config, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))),
         register_inbox=host.inbox_registration(

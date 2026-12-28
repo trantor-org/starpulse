@@ -96,9 +96,9 @@ BLOCKED: ContextVar[set[str] | None] = ContextVar("blocked", default=None)
 #: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention: a
 #: silent holder gets one nudge, whatever it has left, and a lost one one resume.
 _ONE_TRY = 1
-#: The prefix of the deadline key that checks a resume's start, apart from a task's own overdue deadline.
+#: The prefix of the deadline key that checks a resume's start, apart from a task's own service level deadline.
 _STARTED = "started:"
-#: The prefix of the deadline key that parks a task stalled in its phase, apart from its own overdue deadline.
+#: The prefix of the deadline key that parks a task stalled in its phase, apart from its own service level deadline.
 _PHASE = "phase:"
 #: The prefix of the deadline key that checks the session a restart resumes started.
 _RESTARTED = "restarted:"

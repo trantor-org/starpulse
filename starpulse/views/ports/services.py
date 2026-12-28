@@ -39,11 +39,13 @@ class Services:
     harness_settings: HarnessSettings | None = None
     """The harness config `PATCH /api/v1/harnesses` keeps over `harnesses`; None refuses the PATCH."""
     accounts: AccountDirectory | None = None
-    """The accounts `GET /api/v1/accounts` answers and `:reconnect` tries."""
+    """The accounts `GET /api/v1/accounts` answers, `:reconnect` tries and `:reportUsage` takes usage for."""
     harness: str = DEFAULT_HARNESS
     """The board's one harness (doc-2511 D9), named on each session a task answers: a pin records no harness of its own."""
     sessions: Callable[[str | None], list[dict[str, Any]]] | None = None
     """Every harness's sessions bound to the task named, or to any open one, each with its state."""
+    keep_usage: Callable[[str, Mapping[str, Mapping[str, float]]], None] | None = None
+    """Keeps the windows posted for a usage meter; raises `Unavailable` as `report_session` does."""
     report_session: Callable[[str, str, datetime, bool], None] | None = None
     """Publishes what a session says of itself: `(session, event, at, blocked)`; raises `Unavailable` while the stream does not answer."""
     collect_messages: Callable[[str], Collected] | None = None

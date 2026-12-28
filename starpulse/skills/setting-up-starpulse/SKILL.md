@@ -46,11 +46,13 @@ on `PATH`; `plain` gives no automatic starts, though a `[bridge]` command still 
 `[workspace]` sets the folder a task's sessions work in. Ask which fits how the owner works; git is not assumed:
 
 - `kind = "none"` (the default): no workspace record, and no checkout is needed.
-- `kind = "harness"`: the harness's own feature makes and removes the folder.
+- `kind = "harness"`: each session starts in the harness's own worktree. Claude Code removes only a background
+  session's worktree (the `ssh` adapter's sessions), and keeps one with uncommitted or unpushed work; any other stays
+  until the owner removes it.
 - `kind = "commands"`: the owner's `make` argv makes the folder for `{id}` (with `{title}`, to name it) and prints
   its absolute path as its last non-empty line, and `remove` deletes `{folder}`.
 
-A policy's `make_workspace` and `remove_workspace` actions run them.
+A policy's `make_workspace` and `remove_workspace` actions run them, on the machine of the session's account.
 
 ## Let a session the owner opens take a task
 

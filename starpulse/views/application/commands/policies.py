@@ -7,9 +7,10 @@ from typing import Any
 
 from _starpulse_machines import Conditions
 
-from starpulse.actor.model.derivation import FACTS
+from starpulse.actor.model.derivation import FACTS, FIELDS
+from starpulse.actor.model.move_rules import untestable
 from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES, TASKLESS
-from starpulse.board.model.bindings import policy_of
+from starpulse.board.model.bindings import policy_of, request_name
 from starpulse.board.model.judge import compiled
 from starpulse.board.model.task_fields import FIELD_NAMES
 from starpulse.contracts.api.dto.errors import (
@@ -37,6 +38,7 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.policy_definition import (
     AddCriterionAction,
     Binding,
+    Condition,
     ConditionHook,
     CreateTaskAction,
     Policy,
@@ -148,13 +150,26 @@ def _taskless(bindings: list[Binding]) -> None:
             raise BindingNeedsTask(binding=binding.name, machine=hook.machine).refused()
 
 
+def _derived(fact: str) -> bool:
+    name = request_name(fact)
+    return fact in FACTS or (name != fact and name in FIELDS)
+
+
 def _recorded(bindings: list[Binding]) -> None:
-    """422 for the first binding on a condition fact or a task field's change that nothing records: it would never run."""
+    """422 for the first binding on a condition fact or a task field's change that nothing records, or a move rule
+    testing what none can: it would never run."""
     fields = changes_raised(FIELD_NAMES)
     for binding in bindings:
         hook = binding.hook
-        if isinstance(hook, ConditionHook) and hook.fact not in FACTS:
+        if isinstance(hook, ConditionHook) and hook.fact and not _derived(hook.fact):
             raise BindingUnknownFact(binding=binding.name, fact=hook.fact).refused()
+        if (
+            isinstance(hook, ConditionHook)
+            and not hook.fact
+            and isinstance(binding.condition, Condition)
+            and (reason := untestable(binding.condition.model_dump(mode="json", by_alias=True, exclude_unset=True)))
+        ):
+            raise BindingRuleUnloadable(binding=binding.name, reason=reason).refused()
         if isinstance(hook, TaskChangeHook) and hook.field not in fields:
             raise BindingUnknownField(binding=binding.name, field=hook.field).refused()
 

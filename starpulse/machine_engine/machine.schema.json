@@ -164,7 +164,7 @@
         "initial": {"type": "boolean"},
         "final": {"type": "boolean"},
         "sle": {
-          "description": "The service level expectation of a lane that waits on `overdue`, in days: a task in it is overdue `grace_days` after its latest Start Criteria `expect_by`, and one that declares no date never is. A state without it takes the default.",
+          "description": "The service level expectation of a lane that waits on `past_deadline`, in days: a task in it is past its deadline `grace_days` after its latest Start Criteria `expect_by`, and one that declares no date never is. A state without it takes the default.",
           "type": "object",
           "additionalProperties": false,
           "required": ["grace_days"],

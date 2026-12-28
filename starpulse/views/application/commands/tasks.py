@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
+from starpulse.actor.model.move_rules import reads_field
 from starpulse.board.model import start_criteria, write_steps
 from starpulse.board.model.acceptance import proof_of, proven
 from starpulse.board.model.board_feed import BoardFeed
@@ -221,7 +222,7 @@ def _asked_move(roles: StateRoles, source: str, target: str) -> bool:
     waits on the request, or a Waiting task's return to Ready."""
     if (source, target) == (roles.meant(WAITING), roles.meant(READY)):
         return True
-    if "move_requested" not in roles.waits.get(source, {}):
+    if not any(reads_field(fact, "requests:move") for fact in roles.waits.get(source, {})):
         return False
     if source == roles.resting_end:
         return target in roles.lanes
@@ -234,9 +235,8 @@ def _request_for(roles: StateRoles, source: str, target: str) -> str:
     """The request a session sends in place of its status edit from `source` to `target`; empty where it has none."""
     if target == roles.meant(WAITING) and source in roles.lanes:
         return "send `dependencies` as the only change, with no `etag`, or park it on an event with `board_park`"
-    if (source, target) == (roles.meant(WORKING), roles.meant(ATTENTION)) and "ask_requested" in roles.waits.get(
-        source, {}
-    ):
+    asks = any(reads_field(fact, "requests:ask") for fact in roles.waits.get(source, {}))
+    if (source, target) == (roles.meant(WORKING), roles.meant(ATTENTION)) and asks:
         return "ask the operator with `board_ask`"
     if _asked_move(roles, source, target):
         return f"send `moveTo` {target} with a `comment` and no `status`"

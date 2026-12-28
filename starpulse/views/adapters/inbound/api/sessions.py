@@ -1,5 +1,6 @@
 """Every harness's sessions, keyed by task, as `/api/v1/sessions` and the page's stream read them, and what a session
-itself calls: `:report` and `:collect`, and what its harness's hooks post to `/api/v1/sessions:hook`."""
+itself calls: `:report` and `:collect`, what its harness's hooks post to `/api/v1/sessions:hook` and what its status
+line posts to `/api/v1/accounts/{name}:reportUsage`."""
 
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -9,8 +10,13 @@ from pydantic import TypeAdapter, ValidationError
 from pydantic_core import from_json
 from starlette.requests import Request
 
-from starpulse.contracts.api.dto.errors import SessionsUnavailable, UnknownSession, Unprocessable
-from starpulse.contracts.api.dto.v1_sessions import SessionHookAnswerV1, SessionMessagesV1, SessionReportV1
+from starpulse.contracts.api.dto.errors import NotHere, SessionsUnavailable, UnknownSession, Unprocessable
+from starpulse.contracts.api.dto.v1_sessions import (
+    ReportedUsage,
+    SessionHookAnswerV1,
+    SessionMessagesV1,
+    SessionReportV1,
+)
 from starpulse.event_log import session_tasks
 from starpulse.event_log.stream import Unavailable
 from starpulse.sessions import hook_rules
@@ -45,6 +51,19 @@ def report(request: Request) -> None:
     body = model_body(request, SessionReportV1)
     publish = seams(request).services.report_session
     _or_refused(publish, request.path_params["id"], body.event, body.at or datetime.now(UTC), body.blocked)
+
+
+def report_usage(request: Request) -> None:
+    """Keep the usage an account's status line posts as its meter's, which every account on that meter reads."""
+    said = model_body(request, ReportedUsage).rate_limits
+    services = seams(request).services
+    name = request.path_params["name"]
+    if not (meters := services.accounts.meters(name) if services.accounts else set()):
+        raise NotHere(noun="account", ref=name).refused()
+    if said is not None:
+        windows = said.model_dump(exclude_none=True)
+        for meter in meters:
+            _or_refused(services.keep_usage, meter, windows)
 
 
 def collect(request: Request) -> tuple[SessionMessagesV1, Callable[[], None]]:

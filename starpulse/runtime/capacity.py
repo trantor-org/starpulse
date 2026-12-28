@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log import kept, session_tasks
+from starpulse.event_log import kept, session_tasks, usage_limits
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
@@ -86,6 +86,7 @@ def account_seams(config: Config, log: EventLog, feed: BoardFeed) -> tuple[Accou
         routes,
         abilities,
         live=lambda harness: account_sessions(log, feed, harness)(),
+        usage=lambda: usage_limits.usage(buckets.state(config)),
     )
     return accounts, routes
 
