@@ -20,6 +20,7 @@ from typing import Any
 
 from sqlalchemy import Engine
 
+from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.event_log import kept, session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.stream import Unavailable
@@ -51,6 +52,16 @@ def session_name(engine: Engine, session: str) -> str:
 
 
 @dataclass(frozen=True)
+class Holding:
+    """A session StarPulse opened through an adapter: its harness, every id it has had, and that adapter."""
+
+    harness: str
+    ids: tuple[str, ...]
+    ended: bool
+    route: Multiplexer
+
+
+@dataclass(frozen=True)
 class AccountRoutes:
     """The adapter of each account that names one, keyed by its harness and name.
 
@@ -70,6 +81,14 @@ class AccountRoutes:
         route = self.of(account)
         named = account.starpulse_url if account else ""
         return (named or (route.reached(server) if route else server)).rstrip("/")
+
+    def task_routes(self, engine: Engine, harness: str, task: str) -> list[Multiplexer]:
+        """Each adapter a `harness` session of `task` was opened through."""
+        if not self.adapters:
+            return []
+        rows = session_tasks.listed(engine, task)
+        opened = dict.fromkeys(row.account for row in rows if row.terminal and row.harness == harness)
+        return [adapter for account in opened if (adapter := self.adapters.get((harness, account)))]
 
     def env(self, account: Account | None) -> Mapping[str, str]:
         """The variables a session on `account` is opened with: its own, less those its way back gives, unless the
@@ -106,6 +125,17 @@ class AccountRoutes:
         """Write the first line `folder` holds for `session` into the inbox it registered."""
         return held_lines.hand(folder, self.adapters, session, socket, token)
 
+    def machine_of(
+        self, engine: Engine, session: str, accounts: Sequence[Account]
+    ) -> tuple[Account, Multiplexer] | None:
+        """The Claude Code account `session` runs on and its adapter, however the session was opened; None when the
+        account names no adapter."""
+        if not self.adapters:
+            return None
+        name = session_tasks.account_of(engine, CLAUDE_CODE, session)
+        named = (a for a in accounts if (a.harness, a.name) == (CLAUDE_CODE, name))
+        return next(((a, route) for a in named if (route := self.of(a))), None)
+
     def running(self, engine: Engine, session: str) -> bool | None:
         """Whether `session` still runs, as the adapter it was opened through says; None for one opened through none. An
         adapter that cannot tell counts it as running, so no live session is replaced."""
@@ -139,6 +169,16 @@ class AccountRoutes:
             return True
 
         return SessionReach(of, partial(self.running, engine), start)
+
+    def holding(self, engine: Engine, session: str) -> Holding | None:
+        """The session `session` names, under any of its ids, when it was opened through an adapter; None otherwise."""
+        if not self.adapters or not (opened := session_tasks.opened_row(engine, session)):
+            return None
+        harness, row = opened
+        if not (adapter := self.adapters.get((harness, row.account))):
+            return None
+        ids = (row.session, *(row.harness_ids or ()))
+        return Holding(harness, ids, row.ended_on is not None, adapter)
 
     def gone(self, engine: Engine, local: Callable[[str], bool]) -> Callable[[str], bool]:
         """Whether a session no longer runs: its adapter's answer, else `local`'s."""

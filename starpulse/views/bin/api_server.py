@@ -329,6 +329,7 @@ def serve_page(
         lane_in=lambda task: feed.lane_of(task)[1],
         route_of=lambda caller: routes.route_of(log.engine, caller.session),
         address_of=lambda caller: routes.address_of(log.engine, caller.session, config.accounts),
+        machine_of=lambda session: routes.machine_of(log.engine, session, config.accounts),
     )
     app = page_app(feed, snapshots, static, store, board, services, mcp=mcp, stop=stop)
     gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it

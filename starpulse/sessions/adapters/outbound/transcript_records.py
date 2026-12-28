@@ -1,17 +1,20 @@
 """A session's Claude Code transcript records, split by the task each belongs to.
 
 The signals StarPulse stores keep no tool arguments and no message text, so a consumer that needs a tool call's input
-and result reads the transcript: `<transcripts>/<project>/<session>.jsonl` (`[board] transcripts`). Nothing is stored;
-the files are read when asked (Transcript Records Are Read From the Files, Not Stored ADR).
+and result reads the transcript: `<transcripts>/<project>/<session>.jsonl`, in `[board] transcripts`, or on the machine
+of the session's account, through that account's multiplexer adapter. Nothing is stored; the files are read when asked
+(Transcript Records Are Read From the Files, Not Stored ADR).
 
 Attribution is `session_health.attributed`'s: a record's `gitBranch` that names a task, and a shell command or a
 `Skill` call's arguments that an `[analytics] claims` pattern matches, claim that task for the records after them, and
 the records before the first claim join the first task. A session that names no task is one group under `None`.
 """
 
+import base64
 import glob
 import json
-from pathlib import Path
+from collections.abc import Mapping
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from starpulse.contracts.events.adapter_records import TaskKeys
@@ -19,21 +22,81 @@ from starpulse.contracts.sessions.signals import CLAUDE_CODE, Signal, claimed
 from starpulse.harness.model.activity import SHELLS, elide_heredocs
 from starpulse.harness.model.analytics import Analytics
 from starpulse.history.model.session_health import attributed
+from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
-__all__ = ["records_by_task", "session_records"]
+__all__ = ["records_by_task", "session_records", "session_records_through"]
 
 _RECORD = "record"
+#: The bytes of a file one command reads: as base64, the 8 MiB of output that herdr, the least of the adapters, keeps.
+_PIECE = 6 * 1024 * 1024
+#: Each copy of the transcript of session `$2` under the config directory `$1`, as its size and path ended by a NUL.
+_COPIES = """
+for file in "${1:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}"/projects/*/"$2".jsonl; do
+    if [ -f "$file" ]; then printf '%s %s\\0' "$(wc -c < "$file")" "$file"; fi
+done
+"""
+#: `$3` bytes of the file `$1` from byte `$2`, counted from 1.
+_BYTES = 'tail -c "+$2" -- "$1" | head -c "$3" | base64 | tr -d "\\n"'
 
 
 def session_records(root: Path, session: str) -> list[dict[str, Any]] | None:
-    """One session's records across every copy of its transcript under `root`, or None when it has none.
+    """One session's records across every copy of its transcript under `root`, or None when it has none."""
+    if not _names_a_file(session):
+        return None
+    return _merged(
+        [_parsed(path.read_bytes()) for path in sorted(root.glob(f"*/{glob.escape(session)}.jsonl"))],
+    )
+
+
+def session_records_through(route: Multiplexer, env: Mapping[str, str], session: str) -> list[dict[str, Any]] | None:
+    """`session_records` of the machine `route` reaches, under the Claude Code config directory there that the account's
+    `env` names, else that machine's own. A file of any size is read whole, in pieces. Raises `MultiplexerError` when
+    the machine cannot be read."""
+    if not _names_a_file(session):
+        return None
+
+    def ran(script: str, *args: str) -> str:
+        done = route.run(["sh", "-c", script, "sh", *args], PurePosixPath("/"))
+        if done.exit_code:
+            raise MultiplexerError(done.output.strip() or f"the command exited {done.exit_code}")
+        return done.output
+
+    def piece(path: str, start: int, length: int) -> bytes:
+        output = ran(_BYTES, path, str(start + 1), str(length))
+        try:
+            read = base64.b64decode(output, validate=True)
+        except ValueError:
+            read = b""
+        if len(read) != length:  # the pipe's status is its last command's, so a failed read shows only here
+            raise MultiplexerError(f"{path} was not read whole: {output[:200].strip()}")
+        return read
+
+    listing = ran(_COPIES, env.get("CLAUDE_CONFIG_DIR", ""), session)
+    *entries, rest = listing.split("\0")
+    found = [entry.split(maxsplit=1) for entry in entries]
+    # standard error is in the output, so a warning or a file `wc` cannot open shows as an entry that is not two parts
+    if rest or not all(len(each) == 2 and each[0].isdigit() for each in found):
+        raise MultiplexerError(f"the transcripts were not listed: {listing.replace(chr(0), ' ').strip()}")
+    return _merged(
+        [
+            _parsed(
+                b"".join(piece(path, start, min(_PIECE, int(size) - start)) for start in range(0, int(size), _PIECE))
+            )
+            for size, path in sorted(found, key=lambda each: each[1])
+        ]
+    )
+
+
+def _names_a_file(session: str) -> bool:
+    return bool(session) and Path(session).name == session
+
+
+def _merged(copies: list[list[dict[str, Any]]]) -> list[dict[str, Any]] | None:
+    """The records of `copies` of one transcript, or None when there is none.
 
     Resuming a session from another checkout writes a second `<session>.jsonl` that re-stamps the original's recent
     records under the same `uuid`, so the copies are read earliest-started first and a later copy adds only the uuids
     not yet seen."""
-    if not session or Path(session).name != session:
-        return None
-    copies = [_read(path) for path in sorted(root.glob(f"*/{glob.escape(session)}.jsonl"))]
     if not copies:
         return None
     seen: set[str] = set()
@@ -72,9 +135,10 @@ def records_by_task(
     return groups
 
 
-def _read(path: Path) -> list[dict[str, Any]]:
+def _parsed(transcript: bytes) -> list[dict[str, Any]]:
     records = []
-    for line in path.read_text(errors="replace").splitlines():
+    # a record holds U+2028 unescaped, so only a newline ends one
+    for line in transcript.decode(errors="replace").split("\n"):
         try:
             record = json.loads(line)
         except ValueError:

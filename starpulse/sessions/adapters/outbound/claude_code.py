@@ -6,7 +6,7 @@ import shlex
 import sys
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import uuid4
 
@@ -16,11 +16,11 @@ from starpulse.contracts.sessions.harness import Harness
 from starpulse.event_log import claude_sessions
 from starpulse.harness.adapters.outbound.claude import ClaudeHarness
 from starpulse.sessions import hook_rules
-from starpulse.sessions.adapters.outbound import claude_code_notify, claude_code_usage
+from starpulse.sessions.adapters.outbound import cgroup_freeze, claude_code_notify, claude_code_usage
 from starpulse.sessions.adapters.outbound.cgroup_freeze import CgroupFreezer
 from starpulse.sessions.adapters.outbound.claude_code_identity import ClaudeCodeIdentity
 from starpulse.sessions.ports.harness import Ability, Account, RunningSession
-from starpulse.sessions.ports.multiplexer import THIS_MACHINE, SessionReach
+from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -160,6 +160,24 @@ class ClaudeCodeSessions:
 
     def thaw(self, task: str) -> None:
         self._freezer.thaw(task)
+
+    def freeze_through(self, task: str, sessions: Sequence[str], route: Multiplexer) -> None:
+        self._far(route, "freeze", task, "claude", *sessions)
+
+    def thaw_through(self, task: str, route: Multiplexer) -> None:
+        self._far(route, "thaw", task)
+
+    def _far(self, route: Multiplexer, *arguments: str) -> None:
+        """Run `cgroup_freeze` on the machine `route` reaches, so nothing of StarPulse need be installed there."""
+        # its `python3` may predate `lazy import`
+        source = Path(cgroup_freeze.__file__).read_text().replace("\nlazy import ", "\nimport ")
+        command = ["python3", "-I", "-", *self._freezer.places, *arguments]
+        try:
+            done = route.run(command, PurePosixPath("/"), stdin=source)
+        except MultiplexerError as exc:
+            raise OSError(str(exc)) from exc
+        if done.exit_code:
+            raise OSError(done.output.strip() or f"exit {done.exit_code}")
 
     def socket(self, session: str) -> str | None:
         return self._socket(session)

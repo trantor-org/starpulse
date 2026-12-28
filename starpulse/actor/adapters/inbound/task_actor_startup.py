@@ -4,7 +4,7 @@ import queue
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +29,8 @@ _YIELD_S = 2.0
 #: Most seconds such a pass waits for a merge webhook that waits for the lock, a hang guard: a merge is rare and moves
 #: its task for an operator, so unlike steady traffic it is never outwaited.
 _MERGE_YIELD_S = 30.0
+#: The open tasks whose rows and memories the start reads together before arming them.
+_ARM_BATCH = 50
 
 
 class StartupMixin:
@@ -116,8 +118,7 @@ class StartupMixin:
                         working = self._mid_turn(agent["id"], AT_WORK, frozenset({STOPPED, DISPATCHED}))
                         self._memory.keep(agent["id"], at_work=True if working else None)
                         self._settle_busy_hold(agent["id"])  # a busy hold, which only an event ends, settles again
-        for agent in tasks:
-            self._arm_open(agent)
+        self._arm_all(tasks)
         for name in merged:  # before `indexed`, after which the replay of missed events holds the lock
             self._derive_merged(name)
         self.indexed.set()
@@ -183,24 +184,38 @@ class StartupMixin:
             stop.unlisten(stopped)
             self._end_notices()
 
-    def _arm_open(self: TaskActor, row: dict[str, Any]) -> None:
+    def _arm_all(self: TaskActor, tasks: Sequence[dict[str, Any]]) -> None:
+        """Arm each open task, the rows and memories of `_ARM_BATCH` of them read together, so a write landing while
+        they are armed makes only the rest of its batch read one by one."""
+        for first in range(0, len(tasks), _ARM_BATCH):
+            batch = tasks[first : first + _ARM_BATCH]
+            with self._feed.pinned_rows():
+                self._feed.hold_rows([agent["id"] for agent in batch])
+                landed = self._memory.landed  # before the read: a write landing during it leaves it unused
+                memories = dict(self._memories()) if self._memories else {}
+                for agent in batch:
+                    self._arm_open(agent["id"], (landed, memories))
+
+    def _arm_open(self: TaskActor, name: str, read_of_many: tuple[int, dict[str, Mapping[str, Any]]]) -> None:
         """Arm one open task's timers and owner start in a hold of the lock of its own, its rows and record read before
-        it, so a merge webhook never waits on the start's reads."""
-        name = row["id"]
-        with one_pass(), self._feed.pinned_rows([name, *row["dependencies"]]):
+        it, so a merge webhook never waits on the start's reads. `read_of_many` (`TaskMemory.of`) answers for the record
+        until a task is written, which empties it."""
+        with one_pass():
             self._feed.task(name, lean=True)
-            self._memory.of(name)
+            self._memory.of(name, read_of_many)
             self._yield()
             with self._lock:
-                self._feed.repin()  # a task moved while this waited is read again, else armed for the lane it left
+                if self._feed.repin():  # a task moved while this waited is read again, else armed for the lane it left
+                    read_of_many[1].clear()
                 if (agent := self._feed.task(name, lean=True)) is None:  # gone since the start read it
                     return
                 if agent["state"] in self._timed_lanes:
-                    self._rearm(name, None)
+                    self._rearm(name, self._memory.of(name, read_of_many))
                 self._arm_phase(name, agent)  # its deadline is in memory, and no fact need come to derive it
                 self._arm_silence(name, agent)
                 self._owner_ready(agent)
-                if self._memory.has(name, "ending"):  # the stop lost the bound on its next conversation
+                # the stop lost the bound on its next conversation
+                if "ending" in self._memory.of(name, read_of_many):
                     self._deadlines.arm(_LEASE + name, self._wall() + self._limits.attach_s)
 
     def _derive_merged(self: TaskActor, name: str) -> None:

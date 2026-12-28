@@ -1,4 +1,4 @@
-"""What the server asks of the accounts sessions run on: each one's state, and the route a session was opened through."""
+"""What the server asks of the accounts sessions run on: each one's state, and the route to a session's machine."""
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -32,7 +32,7 @@ class AccountDirectory(Protocol):
 
 
 class SessionRoutes(Protocol):
-    """The adapter each session was opened through."""
+    """The adapter that reaches each session's machine."""
 
     def route_of(self, engine: Engine, session: str) -> Multiplexer | None:
         """The adapter `session`'s commands run through; None for one opened through none."""
@@ -44,4 +44,10 @@ class SessionRoutes(Protocol):
 
     def hand_line(self, folder: Path, session: str, socket: str, token: str) -> bool:
         """Write the first line `folder` holds for `session` into the inbox it registered; True when one was."""
+        ...
+
+    def machine_of(
+        self, engine: Engine, session: str, accounts: Sequence[Account]
+    ) -> tuple[Account, Multiplexer] | None:
+        """The account `session` runs on and its adapter, however the session was opened; None when it names none."""
         ...

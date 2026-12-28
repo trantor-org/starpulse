@@ -64,7 +64,7 @@ from starpulse.views.adapters.inbound.api.answering import (
     versioned,
 )
 from starpulse.views.adapters.inbound.api.fast_route import DocumentedApp, FastRoute
-from starpulse.views.adapters.inbound.api.openapi import swagger
+from starpulse.views.adapters.inbound.api.openapi import INTRODUCTION, swagger
 from starpulse.views.adapters.inbound.api.prime import prime
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
@@ -530,7 +530,7 @@ class PageApp:
             lifespan=self._scrape_rendered,
             title="StarPulse API",
             version="1",
-            description="Every route `starpulse serve` answers.",
+            description=INTRODUCTION,
             servers=[{"url": "/"}],
             openapi_url=None,
             docs_url=None,

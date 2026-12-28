@@ -40,8 +40,8 @@ the task's comments; a restore returns the task to the board's tasks and never r
 A move, edit or reopen out of Done returns an archived Done task to its lane, and a restore does the same for a
 task whose status already left Done, which the board would otherwise hold as archived.
 A task's state alone says it is archived: an archive moves a task that is not Done to the Board machine's final state, keeping the lane it left
-as `previous`, and a restore returns it there. A Done task that is archived keeps state Done; `archived_on` records the archive
-of both. A Board with no final State leaves an archived task in its lane: a task not Done with an archive time is archived
+as `previous`, and a restore returns it there. An archive of a Done task is refused until it is reopened. A Done task that holds an archive time keeps
+state Done. `archived_on` records each archive. A Board with no final State leaves an archived task in its lane: a task not Done with an archive time is archived
 there, and a restore returns it from that lane. An archive keeps no copy of the task's text: its row stays in `tasks`.
 A new task numbers past every task the store holds, and a restore returns an archived task to the board without replacing one there.
 An import keeps a file a client held the same way, accepting the same text again and refusing other text under a
@@ -161,3 +161,8 @@ session's inbox to StarPulse with it. StarPulse offers only the account's key an
 `known_hosts` of the user it runs as does not name. Its SSH server must allow remote forwarding (`AllowTcpForwarding`
 `yes` or `remote`, `GatewayPorts` not `yes`), or every command of the account fails naming the setting. Set
 `ClientAliveInterval` there, so the port of a lost connection is freed for the next one.
+
+A policy's [`freeze`](serving.md#freezing-a-session) halts a session opened this way on its own machine: the freezer is
+sent there and run by its `python3` (3.10 or newer), so StarPulse need not be installed there. Only Claude Code on Linux
+is offered it, and the SSH adapter holds its sessions in background mode, so the freeze halts one only on a machine that
+gives each session a control group of its own.

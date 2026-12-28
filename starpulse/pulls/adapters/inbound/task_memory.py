@@ -64,9 +64,14 @@ class TaskMemory:
         with self._guard:
             return self._pending.get(name)
 
-    def of(self, name: str) -> dict[str, Any]:
+    def of(self, name: str, read_of_many: tuple[int, Mapping[str, Mapping[str, Any]]] | None = None) -> dict[str, Any]:
+        """`name`'s memory: as kept and not yet written, else as `read_of_many` holds it, else read from its record.
+        `read_of_many` is `landed` as it stood before the memories of many tasks were read, and those memories; a flush
+        that landed since leaves them unused."""
         if (known := self._known(name)) is not None:
             return copy.deepcopy(known)
+        if read_of_many and read_of_many[0] == self.landed and name in read_of_many[1]:
+            return copy.deepcopy(dict(read_of_many[1][name]))
         return copy.deepcopy((self._record(name) or {}).get("actorMemory") or {})
 
     def over(self, read: Callable[[], Mapping[str, Mapping[str, Any]]]) -> dict[str, Mapping[str, Any]]:

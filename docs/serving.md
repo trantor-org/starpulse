@@ -288,15 +288,20 @@ so a stopped `serve` delivers nothing and the finder's owner task is the record.
 A policy's `freeze` halts the session that holds the task at once, without waiting for it to settle, and `thaw` resumes it
 in the same turn. The `claude-code` adapter does it on Linux with the cgroup freezer
 (`starpulse/sessions/adapters/outbound/cgroup_freeze.py`); on a system without it, and for `cursor`, the adapter has no
-`freeze` ability and the action fails. It freezes the control group of the session's process, then each other group a
+`freeze` ability and the action fails. A session opened through an account's adapter is frozen and thawed on
+[that machine](adapters.md#sessions-on-another-machine), whatever StarPulse's own host can do; there its processes are
+those whose command names the session (`--session-id` or `--resume`), and finding none fails the action. It freezes the control group of the session's process, then each other group a
 process it started runs in, so a running command halts too. A group your user cannot write is a unit of the system
 manager, frozen through systemd's `FreezeUnit` and `ThawUnit`, which need a polkit grant. A group that also holds the server, another
-session or the process that started this one is not the session's own: it is left running and the action fails.
+session or the process that started this one is not the session's own: it is left running and the action fails. That is
+so of a session in Claude Code's background mode, which runs in its daemon's group unless the machine moves it into one
+of its own.
 
 A frozen group carries a mark, `/run/user/<uid>/agent-scope-holds/<group name>/task-<n>`. `thaw` removes the task's marks
 and thaws a group only when no other mark is left and `/run/user/<uid>/overload-holds/<group name>` is absent, so a halt
 of your own can hold the same group. Every StarPulse instance of one user shares these marks, by task number. A script
-may read them to tell a halted session from an idle one.
+may read them to tell a halted session from an idle one. For a session opened through an adapter, the marks are on its
+machine.
 
 #### Notifying a session
 
@@ -1391,7 +1396,8 @@ Ready within one poll of its last dependency settling. A board with no dependenc
 without the table releases nothing.
 
 A dependency settles when its task is Done (in the `done` lane, or completed) or archived. Archiving a task keeps every
-dependent's link to it. A task whose description declares Start Criteria that name event subjects is left to those events, whatever its dependencies.
+dependent's link to it. A Done task is not archived: the write is refused with 409 until the task is reopened, and the task
+actor drops an archive asked of a task that finished first. A task whose description declares Start Criteria that name event subjects is left to those events, whatever its dependencies.
 
 `settle = "pin-bump"` is the stricter rule for a parent that applies a child repository by pin bump (`[[repos]]`; it is
 refused without one). A dependency task that cites a pull request in such a repository settles only when:

@@ -431,7 +431,8 @@ def _policy_session(
 def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) -> HarnessHost:
     """The host a policy's session actions run on: the harness's inbox, its freeze and its stop."""
     bridge = config.bridge
-    routes = account_routes(config).sessions(log.engine, harness.name, config.accounts, starts=config.start_sessions)
+    routes = account_routes(config)
+    reach = routes.sessions(log.engine, harness.name, config.accounts, starts=config.start_sessions)
     return HarnessHost(
         harness,
         Registry(directory(base, bridge.sessions_dir)),
@@ -440,12 +441,14 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) ->
             lambda session, lines: None,
             env_of=account_env(log.engine, harness.name, config.accounts),
             reopen=reopener(config, harness, log, base),
-            routes=routes,
+            routes=reach,
         ),
-        routes=routes,
+        routes=reach,
         others=_other_ids(config, harness),
         can_watch=_watchable(config, harness, partial(session_tasks.harness_bound, log.engine)),
         queue=partial(session_lines.publish, log),
+        holding=partial(routes.holding, log.engine),
+        task_routes=partial(routes.task_routes, log.engine, harness.name),
     )
 
 

@@ -12,6 +12,65 @@ from starpulse.intake.receiving import routes as intake_routes
 from starpulse.views.adapters.inbound.api.answering import answer, reading
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 
+#: `info.description`, which the docs page draws as its Introduction.
+INTRODUCTION = """\
+## What the API does
+
+StarPulse keeps a task board that agents and people work together. This API reads and writes its tasks, incidents,
+milestones and docs, the lifecycle machines that move them, the agent sessions that hold them and what they cost. An
+intake receiver, on an address of its own, takes the events and webhooks that feed the board.
+
+## Authentication
+
+There is no sign-in. The server listens on `127.0.0.1` unless `--host` says otherwise, so expose it only to a network
+you trust. A write (`POST`, `PATCH` or `DELETE`) must be `Content-Type: application/json` and carry no `Origin` or the
+server's own, and come from a network the `writers` setting names; else it is refused with 403 or 415. A write with no
+body names its writer, `operator` or `<harness>:<session>`, in the `X-StarPulse-Writer` header. The intake receiver's
+CloudEvent routes take `Authorization: Bearer <producer token>`.
+
+## First request
+
+```bash
+curl 'http://127.0.0.1:8766/api/v1/tasks?pageSize=5'
+```
+
+## Base URL
+
+Every resource is under `/api/v1` on the server's address, `http://127.0.0.1:8766` by default.
+
+## Pagination
+
+A list takes `pageSize` (50 by default, with a maximum per list) and `pageToken`, and answers `nextPageToken` and
+`totalSize`. Send `nextPageToken` back as `pageToken`, with the same `filter`, until it comes back empty.
+
+## Filtering
+
+A list that takes `filter` reads a part of [AIP-160](https://google.aip.dev/160): terms of `<field> <operator> <value>`
+joined by `AND` and `OR`, `OR` binding tighter. The operators are `=`, `!=`, `<`, `<=`, `>`, `>=` and `:` (contains).
+Quote a value that holds a space. Each list names its fields.
+
+## Concurrent edits
+
+A record that reads with an `etag`, such as a task, is edited by sending that `etag` back. When the record changed
+since, the edit is refused with 409 `ABORTED`, so read it again and resend.
+
+## Errors
+
+Every refusal has one shape, [AIP-193](https://google.aip.dev/193)'s:
+
+```json
+{"error": {"code": 409, "status": "ABORTED", "message": "...", "details": [{"reason": "...", "metadata": {}}]}}
+```
+
+Branch on `reason`; `message` is for a person.
+
+## Event streams
+
+Send `Accept: text/event-stream` to a read that offers it, such as the task list, with `from` set to the `position` the
+read answered: each later change arrives as a `next` event. A 410 with reason `REREAD` means that position is no longer
+held, so read again. The sessions list streams with `stream=true` instead.
+"""
+
 #: Every Scalar feature that calls another host or offers one of Scalar's own products is off.
 _SCALAR = {
     "url": "/api/openapi",
@@ -25,6 +84,7 @@ _SCALAR = {
     "hideClientButton": True,
     "showDeveloperTools": "never",
     "proxyUrl": "",
+    "operationsSorter": "method",
 }
 
 #: The web build puts Scalar's bundle at `/scalar.js`. The style is Scalar's dark background, drawn while that bundle loads.

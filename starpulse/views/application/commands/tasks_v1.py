@@ -236,8 +236,8 @@ def _archived_edit(writer: dict[str, str], task: str, onto: Onto, **sent: Any) -
 
 
 def archive_task_v1(writer: str, reason: str | None, task: str, onto: Onto) -> int:
-    """Archive `task`, and answer the status: an agent's archive of one not Done only asks the task actor, a 202. A DELETE alone
-    also takes the writer `agent`, an agent with no session."""
+    """Archive `task`, and answer the status: an agent's archive only asks the task actor, a 202; a Done task is refused.
+    A DELETE alone also takes the writer `agent`, an agent with no session."""
     named = {"actor": AGENT} if writer == AGENT else _named(writer)
     archived = _archived_edit(named, task, onto, changes={"archived": True}, reason=reason)
     return 202 if archived.requested else 200

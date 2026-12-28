@@ -23,7 +23,7 @@
 - `POST /api/v1/tasks/{id}:take` asks the task actor to hold the task for the session that sends it, waits and answers
   that session's row, else 409.
 - `DELETE /api/v1/tasks/{id}` (`reason`) archives a task and `POST :undelete` restores it, by whom the
-  `X-StarPulse-Writer` header names; an agent's DELETE of one not Done asks the task actor and answers 202.
+  `X-StarPulse-Writer` header names; an agent's DELETE asks the task actor and answers 202. A Done task answers 409.
 - `GET /api/v1/tasks/{id}/record`: the `FULL` view, rows, moves, milestone, linked docs and actor faults at
   once, as a task's open draws.
 - `GET /api/v1/starMap?shape=<width over height>`: what the Star Map's first draw shows, in one answer.
@@ -718,7 +718,7 @@ def routes(api: Api) -> list[ApiRoute]:
             ("DELETE",),
             encoded(archive, read=viewed_task),
             op=Op(
-                "Archive a task: an agent's archive of one not Done only asks the task actor",
+                "Archive a task that is not Done: an agent's archive only asks the task actor",
                 BODIES["v1_task_archive"],
                 query=("reason", "requestId"),
                 status=("200", "202"),

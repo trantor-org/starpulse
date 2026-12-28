@@ -500,7 +500,7 @@ def _commenter(shelf: _Shelf, history: TaskHistory) -> Callable[[str, str, str],
 
 
 def _archiver(shelf: _Shelf, history: TaskHistory, guard: Judge = _NO_RULES) -> Callable[..., Written]:
-    """A board writer that archives a task's History, from any lane, after recording a non-blank reason as a comment.
+    """A board writer that archives a task's History, from any lane but Done, after recording a non-blank reason as a comment.
 
     A dependent keeps its link to the archived task, which counts as finished: the task actor releases one that waits on
     nothing else. The reason's comment and the archive land together: a failed step leaves the task as it was.
@@ -512,24 +512,30 @@ def _archiver(shelf: _Shelf, history: TaskHistory, guard: Judge = _NO_RULES) -> 
                 return shelf.absent(task)
             if row["archived"]:
                 return Written(False, f"{task} is already archived")
+            if actor == TASK_ACTOR and row["state_key"] == shelf.done:
+                # asked while the task was open: a raced write, whose next derive reads the Done task and leaves it
+                return Written(False, f"{task} finished before its archive was carried out", transient=True)
             front = shelf.front(row)
             if refusal := guard.frozen_refusal(front, front | {"status": shelf.final}, actor):
                 return Written(False, refusal)
             judged = bool(reason.strip()) or actor != TASK_ACTOR  # as its comment would be; else it meets no rule
             comment = f"{ARCHIVED_PREFIX} {reason.strip()}"
             final = shelf.spelled.get(shelf.final or "", shelf.final or "")
-            written = _settled(
-                shelf,
-                history,
-                row,
-                actor,
-                guard,
-                final,
-                archived=True,
-                final_status=final or None,
-                comments=[comment] if judged else [],
-                ruleless=not judged,
-            )
+            try:
+                written = _settled(
+                    shelf,
+                    history,
+                    row,
+                    actor,
+                    guard,
+                    final,
+                    archived=True,
+                    final_status=final or None,
+                    comments=[comment] if judged else [],
+                    ruleless=not judged,
+                )
+            except ValueError as refusal:  # raised before anything is written
+                return Written(False, f"{task}: {refusal}")
             if not written.ok:
                 return written
             return _moved(Written(True, f"Archived task {task}"), shelf.final or "")

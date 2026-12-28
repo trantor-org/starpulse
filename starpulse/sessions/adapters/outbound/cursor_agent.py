@@ -16,7 +16,7 @@ from starpulse.event_log import cursor_sessions
 from starpulse.sessions.adapters.outbound import cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent_identity import CursorAgentIdentity
 from starpulse.sessions.ports.harness import Ability, Account, RunningSession
-from starpulse.sessions.ports.multiplexer import THIS_MACHINE, SessionReach
+from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -118,6 +118,12 @@ class CursorAgentSessions:
 
     def thaw(self, task: str) -> None:
         raise SessionRefused("Cursor Agent keeps no process registry, so no session of its is thawed")
+
+    def freeze_through(self, task: str, sessions: Sequence[str], route: Multiplexer) -> None:
+        raise SessionRefused("Cursor Agent sessions cannot be frozen")
+
+    def thaw_through(self, task: str, route: Multiplexer) -> None:
+        raise SessionRefused("Cursor Agent sessions cannot be thawed")
 
     def socket(self, session: str) -> str | None:
         return None  # Cursor Agent opens no inbox socket.

@@ -39,7 +39,13 @@ lazy from starpulse.machine_engine.adapters.machine_files import load_machine, r
 lazy from starpulse.machine_engine.model.compiled import MachineDefinitionError
 lazy from starpulse.runtime.config import Config, ConfigError, discover, load
 lazy from starpulse.runtime.config_file import SettingsMovedError, from_environment
-lazy from starpulse.sessions.adapters.outbound.transcript_records import records_by_task, session_records
+lazy from starpulse.sessions.adapters.outbound.transcript_records import (
+    records_by_task,
+    session_records,
+    session_records_through,
+)
+lazy from starpulse.sessions.ports.harness import Account
+lazy from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
 __all__ = [
     "briefs",
@@ -275,14 +281,30 @@ def import_mermaid(source: Path, out: Path | None = None) -> dict[str, Any]:
         raise agent_wire.CliError("refused", f"{source}: {exc}") from exc
 
 
-def records_of_session(session: str, transcripts: Path | None = None, config: Path | None = None) -> dict[str, Any]:
-    """One session's transcript records grouped by the task each belongs to, in the order the tasks are first named,
-    read from the transcript files under `transcripts`, else `[board] transcripts`, else Claude Code's own directory."""
+def records_of_session(
+    session: str,
+    transcripts: Path | None = None,
+    config: Path | None = None,
+    *,
+    machine_of: Callable[[str], tuple[Account, Multiplexer] | None] = lambda session: None,
+) -> dict[str, Any]:
+    """One session's transcript records grouped by the task each belongs to, in the order the tasks are first named.
+
+    They are read from the files under `transcripts`; else on the machine `machine_of` names for the session, through
+    its account's adapter; else under `[board] transcripts`, else in Claude Code's own directory."""
     path, loaded = _loaded(config)
-    root = loaded.session_harness(str(transcripts) if transcripts else None).transcripts
-    records = session_records(root, session)
+    if transcripts is None and (machine := machine_of(session)):
+        account, route = machine
+        try:
+            records = session_records_through(route, account.env, session)
+        except MultiplexerError as error:
+            raise agent_wire.CliError("unavailable", str(error)) from error
+        where = f"on account {account.name}"
+    else:
+        root = loaded.session_harness(str(transcripts) if transcripts else None).transcripts
+        records, where = session_records(root, session), f"under {root}"
     if records is None:
-        raise agent_wire.CliError("not_found", f"no transcript of session {session} under {root}")
+        raise agent_wire.CliError("not_found", f"no transcript of session {session} {where}")
     keys = (loaded.claude_code or ClaudeCode()).keys(task_keys(loaded.board, path.parent if path else Path.cwd()))
     groups = records_by_task(records, keys, loaded.analytics or Analytics())
     return {
@@ -376,10 +398,16 @@ def _tool(
     return LocalTool(description, model, answered, read_only=read_only)
 
 
-def tools(base: str, environ: Mapping[str, str], search_url: str | None = None) -> dict[str, LocalTool]:
+def tools(
+    base: str,
+    environ: Mapping[str, str],
+    search_url: str | None = None,
+    *,
+    machine_of: Callable[[str], tuple[Account, Multiplexer] | None] = lambda session: None,
+) -> dict[str, LocalTool]:
     """The tools of this module's functions, against the server at `base`; a relative path is read from the MCP
     server's directory, and the config is that directory's `.starpulse/starpulse.toml`. `board_search` asks the task search at
-    `search_url`; with none it is left out."""
+    `search_url`; with none it is left out. `machine_of` is `records_of_session`'s."""
 
     def path(value: str | None) -> Path | None:
         return Path(value) if value else None
@@ -443,7 +471,7 @@ def tools(base: str, environ: Mapping[str, str], search_url: str | None = None) 
         "board_session_records": _tool(
             "A Claude Code session's transcript records, grouped by the task each belongs to.",
             _SessionRecords,
-            lambda a: records_of_session(a["session"], path(a.get("transcripts"))),
+            lambda a: records_of_session(a["session"], path(a.get("transcripts")), machine_of=machine_of),
         ),
         "machine_validate": _tool(
             "Check machine files; `ok` false names each refusal with its file and line.",

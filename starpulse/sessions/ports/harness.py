@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
-from starpulse.sessions.ports.multiplexer import THIS_MACHINE, SessionReach
+from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, SessionReach
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only: an edit to the identity port reaches no importer of this one
@@ -179,6 +179,14 @@ class SessionHarness(Protocol):
 
     def thaw(self, task: str) -> None:
         """Let go of every process `freeze` halted for `task`."""
+        ...
+
+    def freeze_through(self, task: str, sessions: Sequence[str], route: Multiplexer) -> None:
+        """`freeze` the session whose ids are `sessions` on the machine `route` reaches; `OSError` where it cannot."""
+        ...
+
+    def thaw_through(self, task: str, route: Multiplexer) -> None:
+        """`thaw` on the machine `route` reaches."""
         ...
 
     def socket(self, session: str) -> str | None:

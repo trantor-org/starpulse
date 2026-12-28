@@ -195,35 +195,47 @@ def models_of(annotation: Any) -> list[type[BaseModel]]:
     return []
 
 
-#: The REST resources, each its own tag: a route's first path segment after `/api/v1`, and what the tag groups.
+#: The sidebar's groups in order, each holding its resources in order; the unnamed last one holds those listed top level,
+#: under no group. A resource is its own tag, a route's first path segment after `/api/v1`, with the name the sidebar
+#: shows and what the tag holds.
 TAGS = {
-    "tasks": "One task and every write that moves or edits tasks",
-    "incidents": "Incident tasks, opened through the task actor",
-    "machines": "The declared lifecycle machines",
-    "machineRowCounts": "How many rows sit in each state of each machine",
-    "spend": "What completed tasks spent",
-    "alertOwnerTasks": "The open tasks that answer an alert",
-    "actionRuns": "The runs of policy actions",
-    "taskSpend": "Each recently completed task's spend against the norm",
-    "board": "The board's task prefix and state roles",
-    "starMap": "What the Star Map's first draw shows",
-    "kanban": "What the Kanban's first cards show",
-    "scheduler": "The scheduler's status",
-    "harnesses": "The harnesses and their windows",
-    "sessions": "Each harness's sessions and their states",
-    "accounts": "The harness accounts and their reconnection",
-    "stream": "The health, Task changes and sessions a page follows, on one connection",
-    "policies": "Policies, each a named, versioned list of bindings",
-    "roles": "The owner's role list, which machine states name",
-    "taskKinds": "The owner's task kinds, each with its path of phases",
-    "taskTypes": "The owner's task types",
-    "milestones": "Milestones",
-    "docs": "Docs",
-    "jobs": "Workflows and their runs",
-    "admin": "Admin's settings (the scheduler, display and theme)",
-    "intake": "Events and webhooks that feed the board",
-    "doctor": "The diagnostics of the server",
-    "health": "Whether the server is ready",
+    "Work": {
+        "tasks": ("Tasks", "One task and every write that moves or edits tasks"),
+        "incidents": ("Incidents", "Incident tasks, opened through the task actor"),
+        "milestones": ("Milestones", "Milestones"),
+        "docs": ("Docs", "Docs"),
+    },
+    "Lifecycle": {
+        "machines": ("Machines", "The declared lifecycle machines"),
+        "machineRowCounts": ("Machine row counts", "How many rows sit in each state of each machine"),
+        "policies": ("Policies", "Policies, each a named, versioned list of bindings"),
+        "roles": ("Roles", "The owner's role list, which machine states name"),
+        "taskKinds": ("Task kinds", "The owner's task kinds, each with its path of phases"),
+        "taskTypes": ("Task types", "The owner's task types"),
+    },
+    "Sessions": {
+        "sessions": ("Sessions", "Each harness's sessions and their states"),
+        "harnesses": ("Harnesses", "The harnesses and their windows"),
+        "accounts": ("Accounts", "The harness accounts and their reconnection"),
+        "scheduler": ("Scheduler", "The scheduler's status"),
+    },
+    "Activity and cost": {
+        "board": ("Board", "The board's task prefix and state roles"),
+        "starMap": ("Star Map", "What the Star Map's first draw shows"),
+        "stream": ("Stream", "The health, Task changes and sessions a page follows, on one connection"),
+        "jobs": ("Jobs", "Workflows and their runs"),
+        "actionRuns": ("Action runs", "The runs of policy actions"),
+        "spend": ("Spend", "What completed tasks spent"),
+        "taskSpend": ("Task spend", "Each recently completed task's spend against the norm"),
+        "alertOwnerTasks": ("Alert owner tasks", "The open tasks that answer an alert"),
+    },
+    "Operations": {
+        "admin": ("Admin", "Admin's settings (the scheduler, display and theme)"),
+        "doctor": ("Doctor", "The diagnostics of the server"),
+        "health": ("Health", "Whether the server is ready"),
+        "intake": ("Intake", "Events and webhooks that feed the board"),
+    },
+    "": {"kanban": ("Kanban", "What the Kanban's first cards show")},
 }
 
 
@@ -237,14 +249,20 @@ def tag(path: str) -> str:
 
 
 def listed_tags(paths: Iterable[str]) -> list[dict[str, str]]:
-    """The document's tags: each resource, then its actions nested under it when `paths` holds one."""
+    """The document's tags: each group, its resources nested under it, then the resources under no group, and under a
+    resource its actions when `paths` holds one."""
     used = {tag(path) for path in paths}
     listed = []
-    for name, text in TAGS.items():
-        listed.append({"name": name, "description": text})
-        if (actions := name + _ACTIONS) in used:
-            nested = {"name": actions, "summary": "Actions", "parent": name}
-            listed.append({**nested, "description": f"The custom methods of `{name}`"})
+    for group, resources in TAGS.items():
+        under = {}
+        if group:
+            under = {"parent": f"group:{group}"}  # a tag's name is unique, and `sessions` is a resource's
+            listed.append({"name": under["parent"], "x-displayName": group, "description": f"{group} resources"})
+        for name, (shown, text) in resources.items():
+            listed.append({"name": name, "x-displayName": shown, "description": text, **under})
+            if (actions := name + _ACTIONS) in used:
+                nested = {"name": actions, "summary": "Actions", "parent": name}
+                listed.append({**nested, "description": f"The custom methods of `{name}`"})
     return listed
 
 
