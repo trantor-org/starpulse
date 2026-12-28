@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictFloat, StrictInt
 
+from starpulse.contracts.values.store_values import Density, KeepMode
+
 __all__ = [
     "Clock",
     "Density",
@@ -22,10 +24,8 @@ Scale = Annotated[
     Field(ge=85, le=150, multiple_of=5, description="The font size in percent of the design size, in steps of 5."),
 ]
 OpensOn = Literal["star-map", "kanban"]
-Density = Literal["comfortable", "compact"]
 Clock = Literal["24", "12"]
 
-KeepMode = Literal["midnight", "hours", "off"]
 KeepHours = Annotated[
     StrictInt | StrictFloat, Field(ge=1, le=720, description="How many hours a Done card stays, from 1 to 720.")
 ]

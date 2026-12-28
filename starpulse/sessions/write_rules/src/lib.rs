@@ -6,6 +6,7 @@ pub use rusqlite::types::Value;
 use serde::{Deserialize, Serialize};
 pub use starpulse_engine::holder::SessionStore as Store;
 use starpulse_engine::holder::{hold, uuid_of};
+use starpulse_engine::values::session_state::{ENDED, STOPPED, WORKING};
 use starpulse_engine::{time, to_text};
 use uuid::Uuid;
 
@@ -181,27 +182,33 @@ pub fn bind<S: Store>(store: &S, binding: &Binding) -> Result<(), S::Error> {
             ]
             .concat();
             store.text(
-                "SELECT id FROM session_tasks WHERE task_id = ?1 AND state <> 'ended' \
-                 AND NOT (harness = ?2 AND session = ?3) \
-                 AND (coalesce(dispatched_on, at, '') > ?4 OR NOT (?5 OR session IS ?6))",
+                &format!(
+                    "SELECT id FROM session_tasks WHERE task_id = ?1 AND state <> '{ENDED}' \
+                     AND NOT (harness = ?2 AND session = ?3) \
+                     AND (coalesce(dispatched_on, at, '') > ?4 OR NOT (?5 OR session IS ?6))"
+                ),
                 &moving,
             )?
         }
         None => store.text(
-            "SELECT id FROM session_tasks WHERE task_id = ?1 AND state <> 'ended' \
-             AND NOT (harness = ?2 AND session = ?3)",
+            &format!(
+                "SELECT id FROM session_tasks WHERE task_id = ?1 AND state <> '{ENDED}' \
+                 AND NOT (harness = ?2 AND session = ?3)"
+            ),
             &others,
         )?,
     };
     let (state, ended) = if outranked.is_some() {
-        ("ended", since)
+        (ENDED, since)
     } else {
         store.run(
-            "UPDATE session_tasks SET state = 'ended', ended_on = ?4 \
-             WHERE task_id = ?1 AND state <> 'ended' AND NOT (harness = ?2 AND session = ?3)",
+            &format!(
+                "UPDATE session_tasks SET state = '{ENDED}', ended_on = ?4 \
+                 WHERE task_id = ?1 AND state <> '{ENDED}' AND NOT (harness = ?2 AND session = ?3)"
+            ),
             &[&others[..], &[since]].concat(),
         )?;
-        ("working", Value::Null)
+        (WORKING, Value::Null)
     };
     store.run(
         "INSERT INTO session_tasks \
@@ -261,34 +268,42 @@ pub fn mark<S: Store>(store: &S, mark: &Mark) -> Result<(), S::Error> {
     let task = Value::Text(uuid_of(store, &mark.task)?);
     if let Some(at) = mark.nudged {
         store.run(
-            "UPDATE session_tasks SET nudged_on = ?2 WHERE task_id = ?1 AND state <> 'ended'",
+            &format!(
+                "UPDATE session_tasks SET nudged_on = ?2 WHERE task_id = ?1 AND state <> '{ENDED}'"
+            ),
             &[task, Value::Text(stored(store, at)?)],
         )?;
     } else if let Some(session) = &mark.taken {
         let taken = [task, text(session)];
         // the others end first: a task has at most one live row. A session with no row leaves them as they are
         store.run(
-            "UPDATE session_tasks SET state = 'ended', ended_on = strftime('%Y-%m-%d %H:%M:%f', 'now') || '000' \
-             WHERE task_id = ?1 AND state <> 'ended' AND session <> ?2 \
-             AND EXISTS (SELECT 1 FROM session_tasks WHERE task_id = ?1 AND session = ?2)",
+            &format!(
+                "UPDATE session_tasks SET state = '{ENDED}', ended_on = strftime('%Y-%m-%d %H:%M:%f', 'now') || '000' \
+                 WHERE task_id = ?1 AND state <> '{ENDED}' AND session <> ?2 \
+                 AND EXISTS (SELECT 1 FROM session_tasks WHERE task_id = ?1 AND session = ?2)"
+            ),
             &taken,
         )?;
         store.run(
-            "UPDATE session_tasks SET state = 'working', ended_on = NULL \
-             WHERE task_id = ?1 AND session = ?2 AND state = 'ended'",
+            &format!(
+                "UPDATE session_tasks SET state = '{WORKING}', ended_on = NULL \
+                 WHERE task_id = ?1 AND session = ?2 AND state = '{ENDED}'"
+            ),
             &taken,
         )?;
     } else if let Some(session) = &mark.released {
         store.run(
-            "UPDATE session_tasks SET state = 'ended', \
-             ended_on = coalesce(ended_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
-             WHERE task_id = ?1 AND state <> 'ended' AND (session = ?2 OR (harness_ids IS NOT NULL \
-             AND EXISTS (SELECT 1 FROM json_each(harness_ids) WHERE value = ?2)))",
+            &format!(
+                "UPDATE session_tasks SET state = '{ENDED}', \
+                 ended_on = coalesce(ended_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
+                 WHERE task_id = ?1 AND state <> '{ENDED}' AND (session = ?2 OR (harness_ids IS NOT NULL \
+                 AND EXISTS (SELECT 1 FROM json_each(harness_ids) WHERE value = ?2)))"
+            ),
             &[task, text(session)],
         )?;
     } else {
         store.run(
-            "UPDATE session_tasks SET state = 'ended' WHERE task_id = ?1 AND state = 'stopped'",
+            &format!("UPDATE session_tasks SET state = '{ENDED}' WHERE task_id = ?1 AND state = '{STOPPED}'"),
             &[task],
         )?;
     }

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.contracts.values.store_values import Dimension
 from starpulse.event_log.asks import usage_limits
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.sessions import tasks as session_tasks
@@ -47,7 +48,7 @@ def session_capacity(
     full_accounts = FullAccountsSetting(log)
 
     def limits() -> dict[str, float]:
-        return {**policy.effective_limits(), "sessions": policy.session_limit(harness.get())}
+        return {**policy.effective_limits(), Dimension.SESSIONS: policy.session_limit(harness.get())}
 
     def holders() -> set[str]:
         ended = feed.ended_in(HARNESS.name, feed.roles.working)

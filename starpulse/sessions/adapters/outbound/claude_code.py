@@ -41,7 +41,7 @@ _URL_HOLDER = re.compile(r"https_claude_ai_code_((?:session|cse)_\w+)")
 class ClaudeCodeSessions:
     name: str = Harness.CLAUDE_CODE
     skills_dir = ClaudeHarness.skills_dir
-    abilities: tuple[Ability, ...] = ("launch", "stop", "freeze", "watch", "push")
+    abilities: tuple[Ability, ...] = (Ability.LAUNCH, Ability.STOP, Ability.FREEZE, Ability.WATCH, Ability.PUSH)
     reports_open = True
 
     def __init__(
@@ -49,7 +49,7 @@ class ClaudeCodeSessions:
     ) -> None:
         self._freezer = freezer or CgroupFreezer()
         if not self._freezer.supported():
-            self.abilities = tuple(ability for ability in self.abilities if ability != "freeze")
+            self.abilities = tuple(ability for ability in self.abilities if ability != Ability.FREEZE)
         self._sessions = claude_sessions.sessions_dir(environ)
         self.transcripts = Path(transcripts or claude_sessions.DEFAULT_TRANSCRIPTS).expanduser()
         self._launch = ClaudeHarness().launch

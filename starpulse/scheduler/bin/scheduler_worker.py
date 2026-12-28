@@ -41,7 +41,7 @@ class Scheduler:
         config: SchedulerConfig,
         feed: BoardFeed,
         log: EventLog,
-        probe: Callable[[], Mapping[str, float]] | None = None,
+        probe: Callable[[], Mapping[Any, float]] | None = None,
         *,
         state: Bucket,
         delivered: Callable[[EventLog, Mapping[str, Any]], bool],

@@ -19,6 +19,12 @@ pub const BUILTIN_PACKS: [&str; 9] = [
 ];
 const BUILTIN_BACKGROUNDS: [&str; 1] = ["slate"];
 
+const COMFORTABLE: &str = "comfortable";
+const COMPACT: &str = "compact";
+const MIDNIGHT: &str = "midnight";
+const HOURS: &str = "hours";
+const OFF: &str = "off";
+
 /// The row, each field as its column holds it.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -43,14 +49,14 @@ impl Default for Preferences {
             scale: 100,
             motion: true,
             opens_on: "star-map".to_owned(),
-            density: "comfortable".to_owned(),
+            density: COMFORTABLE.to_owned(),
             clock: "24".to_owned(),
             theme_pack: "starpulse".to_owned(),
             theme_background: "slate".to_owned(),
             theme_imported: Vec::new(),
-            starmap_keep: "hours".to_owned(),
+            starmap_keep: HOURS.to_owned(),
             starmap_hours: 24.0,
-            kanban_keep: "hours".to_owned(),
+            kanban_keep: HOURS.to_owned(),
             kanban_hours: 24.0,
         }
     }
@@ -114,7 +120,7 @@ pub fn faults(row: &Preferences) -> Vec<Value> {
         &mut faults,
         "density",
         &row.density,
-        &["comfortable", "compact"],
+        &[COMFORTABLE, COMPACT],
     );
     one_of(&mut faults, "clock", &row.clock, &["24", "12"]);
     let keeps = [
@@ -126,7 +132,7 @@ pub fn faults(row: &Preferences) -> Vec<Value> {
             &mut faults,
             &format!("{view}_keep"),
             keep,
-            &["midnight", "hours", "off"],
+            &[MIDNIGHT, HOURS, OFF],
         );
         let field = format!("{view}_hours");
         if hours < 1.0 {

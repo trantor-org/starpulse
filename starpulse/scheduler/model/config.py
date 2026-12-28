@@ -11,15 +11,13 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.values.spelling import spelled
+from starpulse.contracts.values.store_values import Dimension, LimitSource
 from starpulse.contracts.values.task_values import Rating
 
 if TYPE_CHECKING:
     from starpulse.machine_engine.model.state_roles import StateRoles
 
-__all__ = ["DIMENSIONS", "LEVELS", "Scheduler", "SchedulerError", "parse_scheduler", "served"]
-
-#: The capacity dimensions: host CPU and memory (percent), scheduler sessions in flight, and review-lane points.
-DIMENSIONS = ("cpu", "memory", "sessions", "review")
+__all__ = ["LEVELS", "Scheduler", "SchedulerError", "parse_scheduler", "served"]
 
 #: A Task's Impact and Urgency levels, lowest first.
 LEVELS = (Rating.LOW, Rating.MEDIUM, Rating.HIGH)
@@ -45,7 +43,7 @@ def served(config_limit: float, override: float | None) -> dict[str, object]:
     """The limit in force, where it comes from and what the config would give it, as the status serves one dimension."""
     return {
         "limit": float(config_limit if override is None else override),
-        "source": "starpulse.toml" if override is None else "admin",
+        "source": LimitSource.CONFIG if override is None else LimitSource.ADMIN,
         "configLimit": float(config_limit),
     }
 
@@ -56,7 +54,11 @@ class Scheduler:
     """The role whose lane's tasks are eligible, or that lane's id; none: the board's initial lane."""
     review_lane: str | None = None
     """The role, or lane id, whose tasks' points are the review load; none: the board's lane that waits on a pull request."""
-    limits: Mapping[str, float] = field(default_factory=partial(dict, cpu=80, memory=80, sessions=2, review=20))
+    limits: Mapping[str, float] = field(
+        default_factory=partial(
+            dict, {Dimension.CPU: 80, Dimension.MEMORY: 80, Dimension.SESSIONS: 2, Dimension.REVIEW: 20}
+        )
+    )
     """Each dimension's limit: CPU and memory in percent, sessions as a count, review in points."""
 
     def with_overrides(
@@ -109,7 +111,7 @@ class Scheduler:
 
     def configured_session_limit(self) -> float:
         """The `starpulse.toml` session cap, the same for every harness."""
-        return float(self.limits["sessions"])
+        return float(self.limits[Dimension.SESSIONS])
 
     def session_limit(self, harness: str) -> float:
         """The session cap for `harness`: the Admin override when one is set, else the configured limit."""
@@ -122,7 +124,7 @@ class Scheduler:
         return {
             "harness": harness,
             "limit": self.session_limit(harness),
-            "source": "starpulse.toml" if override is None else "admin",
+            "source": LimitSource.CONFIG if override is None else LimitSource.ADMIN,
             "configLimit": self.configured_session_limit(),
         }
 

@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from starpulse.contracts.values.store_values import Activity
 from starpulse.event_log.sessions.claude_sessions import tail
 
 __all__ = [
@@ -105,8 +106,8 @@ def session_activity(root: Path, session: str, *, now: float) -> dict[str, Any] 
     entry = _last_turn(path)
     if entry is None:
         return None
-    state = "idle" if _ended(entry) else "working"
+    state = Activity.IDLE if _ended(entry) else Activity.WORKING
     result: dict[str, Any] = {"state": state, "last_turn_at": entry["timestamp"]}
-    if state == "idle":
+    if state == Activity.IDLE:
         result["idle_s"] = int(now - datetime.fromisoformat(entry["timestamp"]).timestamp())
     return result

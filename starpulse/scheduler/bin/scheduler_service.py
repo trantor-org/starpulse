@@ -32,7 +32,7 @@ def start_scheduler(
     feed: BoardFeed,
     log: EventLog,
     stop: StopEvent,
-    probe: Callable[[], Mapping[str, float]] | None = None,
+    probe: Callable[[], Mapping[Any, float]] | None = None,
     publish: Callable[[str, dict[str, Any]], None] | None = None,
     *,
     state: Bucket,

@@ -1,6 +1,7 @@
 //! Who holds a task, as the session rows record it. The Board claims a task and Sessions marks one with the same
 //! statements, each on its caller's `SessionStore`.
 
+use crate::values::session_state::{ENDED, WORKING};
 use crate::{Stop, Value};
 use rusqlite::{OptionalExtension, Transaction, params_from_iter};
 use uuid::Uuid;
@@ -45,8 +46,13 @@ pub const CLAIMED: &str = "coalesce((SELECT c.session FROM session_tasks c \
 
 /// The SQL of the session holding the task of the `tasks` row `t`: its live session row's, empty with none. Every read
 /// shows it, and an agent session's write is judged against it.
-pub const HOLDER: &str = "coalesce((SELECT h.session FROM session_tasks h \
-     WHERE h.task_id = t.id AND h.state <> 'ended'), '')";
+#[must_use]
+pub fn holder_sql() -> String {
+    format!(
+        "coalesce((SELECT h.session FROM session_tasks h \
+         WHERE h.task_id = t.id AND h.state <> '{ENDED}'), '')"
+    )
+}
 
 /// The SQL of the key of another task whose row names the session `?2`, when no row of the task `?1` does.
 pub const HELD_ELSEWHERE: &str = "SELECT coalesce((SELECT key FROM tasks WHERE id = s.task_id), s.task_id) FROM session_tasks s \
@@ -83,9 +89,11 @@ pub fn hold<S: SessionStore>(
     if session.is_empty() {
         // the claimed row ends with its claim; a dispatch's row not yet claimed stands
         store.run(
-            "UPDATE session_tasks SET state = 'ended', \
-             ended_on = coalesce(ended_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
-             WHERE task_id = ?1 AND claimed_on IS NOT NULL AND state <> 'ended'",
+            &format!(
+                "UPDATE session_tasks SET state = '{ENDED}', \
+                 ended_on = coalesce(ended_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
+                 WHERE task_id = ?1 AND claimed_on IS NOT NULL AND state <> '{ENDED}'"
+            ),
             std::slice::from_ref(&uuid),
         )?;
         store.run(
@@ -108,14 +116,16 @@ pub fn hold<S: SessionStore>(
         &[uuid.clone(), own.clone().into()],
     )?;
     store.run(
-        "UPDATE session_tasks SET state = 'ended', \
-         ended_on = coalesce(ended_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
-         WHERE task_id = ?1 AND state <> 'ended' AND id IS NOT ?2",
+        &format!(
+            "UPDATE session_tasks SET state = '{ENDED}', \
+             ended_on = coalesce(ended_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
+             WHERE task_id = ?1 AND state <> '{ENDED}' AND id IS NOT ?2"
+        ),
         &[uuid.clone(), own.clone().into()],
     )?;
     if let Some(row) = own {
         store.run(
-            "UPDATE session_tasks SET state = 'working', ended_on = NULL WHERE id = ?1 AND state = 'ended'",
+            &format!("UPDATE session_tasks SET state = '{WORKING}', ended_on = NULL WHERE id = ?1 AND state = '{ENDED}'"),
             &[Value::Text(row.clone())],
         )?;
         store.run(
@@ -125,9 +135,11 @@ pub fn hold<S: SessionStore>(
         )?;
     } else {
         store.run(
-            "INSERT INTO session_tasks (id, harness, session, task_id, at, state, claimed_on) \
-             VALUES (?1, 'claude-code', ?2, ?3, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000', 'working', \
-             strftime('%Y-%m-%d %H:%M:%f', 'now') || '000')",
+            &format!(
+                "INSERT INTO session_tasks (id, harness, session, task_id, at, state, claimed_on) \
+                 VALUES (?1, 'claude-code', ?2, ?3, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000', '{WORKING}', \
+                 strftime('%Y-%m-%d %H:%M:%f', 'now') || '000')"
+            ),
             &[Value::Text(Uuid::now_v7().to_string()), text(session), uuid],
         )?;
     }

@@ -30,6 +30,7 @@ from starpulse.contracts.api.dto.v1_tasks import TaskSummaryRelV1
 from starpulse.contracts.requests.refusals import ApiError
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.tasks.classification import Effort, Model
+from starpulse.contracts.values.store_values import Ability, SessionState
 
 
 class MethodNotAllowed(ApiError):
@@ -276,16 +277,14 @@ class SessionV1(_Api):
     session: str
     harness: Harness
     taskId: UUID | None = None
-    state: Literal["working", "settled", "stopped", "ended"] = Field(
-        description="`stopped` is a session that ended while its task kept it."
-    )
+    state: SessionState = Field(description="`stopped` is a session that ended while its task kept it.")
     lastTurnOn: AwareDatetime | None = None
     settledOn: AwareDatetime | None = None
     endedOn: AwareDatetime | None = None
     lastHeardOn: AwareDatetime | None = None
     account: str | None = None
     terminal: str | None = Field(None, description="The terminal adapter and its handle; null in a harness's own app.")
-    abilities: list[Literal["launch", "stop", "freeze", "watch", "push"]] = []
+    abilities: list[Ability] = []
 
 
 class SessionsV1(_Api):
