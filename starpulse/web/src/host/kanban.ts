@@ -1,5 +1,6 @@
 // The Kanban template's host: `useKanbanBoard` answers everything the board draws from the held cards and the operator's Interaction state,
 // and the rest is what the template draws with. A built-in template imports its own folder and this module, never another.
+export { lower, upper } from "../shared/upper";
 import { useCallback, useMemo } from "react";
 import type { HudState } from "../render/hud";
 import { withoutArchived } from "../features/kanban/archive";

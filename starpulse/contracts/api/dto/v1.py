@@ -28,6 +28,8 @@ from starpulse.contracts.api.dto.task import Awaiting, Frozen
 from starpulse.contracts.api.dto.task_graph import SchedulerChange, StateTime
 from starpulse.contracts.api.dto.v1_tasks import TaskSummaryRelV1
 from starpulse.contracts.requests.refusals import ApiError
+from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.tasks.classification import Effort, Model
 
 
 class MethodNotAllowed(ApiError):
@@ -272,7 +274,7 @@ class SessionV1(_Api):
     """A harness session and the task it works."""
 
     session: str
-    harness: str
+    harness: Harness
     taskId: UUID | None = None
     state: Literal["working", "settled", "stopped", "ended"] = Field(
         description="`stopped` is a session that ended while its task kept it."
@@ -330,7 +332,7 @@ class StarMapTaskV1(_Api):
 
     key: str
     state: str
-    model: str | None
+    model: Model | None
     createdOn: AwareDatetime
     enteredOn: AwareDatetime
     frozen: Frozen | None
@@ -341,7 +343,7 @@ class StarMapArchivedTaskV1(_Api):
 
     key: str
     state: str
-    model: str | None
+    model: Model | None
     createdOn: AwareDatetime
     completedOn: AwareDatetime | None
     archivedOn: AwareDatetime | None
@@ -379,8 +381,8 @@ class KanbanTaskV1(_Api):
     milestoneId: UUID | None
     kind: str | None
     timeBudget: float | None
-    model: str | None
-    effort: str | None
+    model: Model | None
+    effort: Effort | None
     labels: list[str]
     dependencies: list[KanbanDependencyV1] = Field(description="Those whose task has not ended.")
     createdOn: AwareDatetime

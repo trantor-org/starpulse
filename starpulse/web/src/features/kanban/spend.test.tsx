@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SpendPhase } from "../../api";
-import { SpendRail, SpendRows, compactWte, phasesOf } from "./spend";
+import { SpendRail, SpendRows, compactWte, phasesOf, type PhaseRow } from "./spend";
 
 const phase = (over: Partial<SpendPhase>): SpendPhase => ({
   task: "TASK-1",
@@ -30,6 +30,8 @@ const phase = (over: Partial<SpendPhase>): SpendPhase => ({
   overcounted: false,
   ...over,
 });
+/** The row the rail draws for Build, as `phasesOf` sums it. */
+const built = (over: Partial<SpendPhase>): PhaseRow => ({ ...phase(over), phase: "build" });
 const mounted: { root: ReturnType<typeof createRoot>; host: HTMLElement }[] = [];
 /** The text the element draws once React has run its effects. */
 async function draw(ui: React.ReactElement): Promise<string> {
@@ -89,7 +91,7 @@ describe("spend", () => {
   });
 
   it("draws a row for each of the four phases in lifecycle order", async () => {
-    const seeded = ["review_fix", "qa", "deliver", "implement"].map((name) => phase({ phase: name }));
+    const seeded = (["review_fix", "qa", "deliver", "implement"] as const).map((name) => phase({ phase: name }));
     await draw(<SpendRail task="TASK-1" spend={seeded} />);
     const drawn = [...document.body.querySelectorAll(".spend-row")];
     expect(drawn.map((row) => [".ph", ".v"].map((part) => row.querySelector(part)?.textContent))).toEqual([
@@ -117,8 +119,7 @@ describe("spend", () => {
       <SpendRows
         rows={[
           phase({ phase: "qa", wte: 150, steps: 1, task_wte: 90_000, norm_wte: 20_000, above_norm: true }),
-          phase({
-            phase: "build",
+          built({
             wte: 89_850,
             compactions: 2,
             task_wte: 90_000,
@@ -134,8 +135,7 @@ describe("spend", () => {
   });
 
   it("names the models only background calls used apart from the ones the holder and its lenses ran on", async () => {
-    const mixed = phase({
-      phase: "build",
+    const mixed = built({
       steps: 4,
       models: ["claude-haiku-4-5-20251001", "claude-sonnet-5-5"],
       background_models: ["claude-haiku-4-5-20251001"],
@@ -160,7 +160,7 @@ describe("spend", () => {
     await draw(
       <SpendRows
         rows={[
-          phase({ phase: "build", models: [dated, bare] }),
+          built({ models: [dated, bare] }),
           phase({ phase: "qa", models: [dated, bare], background_models: [dated] }),
         ]}
       />,

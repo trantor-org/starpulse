@@ -2,6 +2,7 @@
 // machine (and a machine's child). In Progress stops at its phases.
 // Pure: which machines open where, the path to any of them, and where an old URL lands.
 import type { BoardPlace, Snapshot } from "../api";
+import { lower, upper } from "../shared/upper";
 
 /** A `machine` is its states as suns. */
 export type Level = { kind: "board" } | { kind: "state"; id: string } | { kind: "machine"; flow: string };
@@ -78,7 +79,7 @@ export function tree(snap: Pick<Snapshot, "graphs" | "flows" | "steps">): Tree {
 
 /** A machine task's kicker line on its tooltip and panel; a task on a mapped machine names the third party that moves it. */
 export const taskKicker = (flow: string, state: string, source?: string): string =>
-  `task · ${flow}${source ? ` · mapped from ${source}` : ""} · ${state}`;
+  `task · ${flow}${source ? ` · mapped from ${source}` : ""} · ${lower(state)}`;
 
 /** The Board state a path runs under, which scopes the tasks a machine level shows; undefined above any state. */
 export const hostOf = (path: Path): string | undefined =>
@@ -168,4 +169,4 @@ export const pathKey = (p: Path) => p.map(levelKey).join("/");
 
 /** What a task dot's colour and glow say on its tooltip: its model class, and whether it has activity now. */
 export const taskTraits = (model: string | undefined, live: boolean): string =>
-  ` · ${model === "deep" ? "deep agent" : model === "standard" ? "standard agent" : "other"}${live ? " · activity now" : ""}`;
+  ` · ${upper(model) === "DEEP" ? "deep agent" : upper(model) === "STANDARD" ? "standard agent" : "other"}${live ? " · activity now" : ""}`;

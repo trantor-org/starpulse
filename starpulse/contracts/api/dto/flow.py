@@ -1,12 +1,11 @@
 """The workflows: settled tasks, ties and the flow snapshot."""
 
-from typing import Literal
-
 from pydantic import AwareDatetime, Field
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.machine import Machine
 from starpulse.contracts.api.dto.task import RawTask
+from starpulse.contracts.values.state_values import TieKindName
 
 
 class Settled(_Api):
@@ -28,7 +27,7 @@ class Tie(_Api):
     `declared` is a Submachine on `machine`'s `state`; `dag` is a launch by `dag`, which names no machine or state.
     """
 
-    kind: Literal["declared", "dag"]
+    kind: TieKindName
     machine: str | None
     state: str | None
     dag: str | None

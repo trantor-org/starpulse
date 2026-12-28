@@ -8,6 +8,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from starpulse.contracts.values.state_values import Role
 from starpulse.views.model.board_layout import CANVAS_SHAPES, CODE, BoardLayout
 from starpulse.views.model.board_route import Body, rim
 from starpulse.views.model.held_layout import HeldLayout, Level, apart
@@ -57,7 +58,7 @@ def _inputs(
     """What the layout reads, as plain data: the phase machine's phases and the flow between them, each side machine under its
     phase, and the Board states that enter or leave the working state, joined to the first phase and the last."""
     flow = machines.get(phase or "")
-    if not flow or not roles.get("working"):
+    if not flow or not roles.get(Role.WORKING):
         return None
     states = [
         # a state's name is its id with one capital, which spells the qa phase wrong
@@ -68,7 +69,7 @@ def _inputs(
     ids = {s["id"] for s in states}
     pairs = dict.fromkeys((t["source"], t["target"]) for t in flow["transitions"] if t["source"] != t["target"])
     transitions = [{"source": a, "target": b, "event": ""} for a, b in pairs if a in ids and b in ids]
-    working, shown = roles["working"], [*(roles.get("lanes") or ()), roles.get("done")]
+    working, shown = roles[Role.WORKING], [*(roles.get("lanes") or ()), roles.get(Role.DONE)]
     board = machines[BOARD]
     names = {s["id"]: s.get("name") or s["id"] for s in board["states"]}
     first = next((s["id"] for s in states if s.get("initial")), states[0]["id"])

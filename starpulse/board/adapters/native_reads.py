@@ -26,9 +26,9 @@ from starpulse.board.model.judge import Judge
 from starpulse.contracts.documents.doc_links import doc_id, upcast
 from starpulse.event_log.database.pinned import connected
 from starpulse.event_log.readmodel import rows
-from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL
 lazy from starpulse.contracts.tasks.operator_ask import pending
+lazy from starpulse.event_log.sessions import tasks as session_tasks
 
 #: How many tasks' standing verdicts `_standing` keeps, the oldest placed dropped first.
 _STANDING_KEPT = 512

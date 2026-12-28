@@ -24,6 +24,7 @@ import { useViewActive } from "../../shared/Kept";
 import { SearchClear } from "../../shared/SearchClear";
 import { PHONE } from "../../shared/nav";
 import { Viewport, ViewportRow } from "../../shared/ViewportRows";
+import { upper } from "../../shared/upper";
 
 /** The phone layout: a row takes two lines (the stylesheet's `max-width: 900px` query). */
 const phone = () => window.matchMedia?.(PHONE).matches ?? false;
@@ -108,7 +109,7 @@ const DagRow = memo(function DagRow({ r, now, open, pane, col, hs, slot, k, band
   const at = { "--c": col, "--hs": hs, "--s": slot, "--k": k, "--b": Number(band) } as CSSProperties;
   return (
     <div
-      className={`drow p-${r.phase}`}
+      className={`drow p-${upper(r.phase)}`}
       data-dag={r.name}
       data-pane={pane}
       data-glide={glide}

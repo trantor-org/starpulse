@@ -5,6 +5,7 @@ import { BOARD_COLOR } from "../../render/scene";
 import { runner } from "../../render/panels";
 import type { Sky } from "../../render/sky";
 import type { DagStep, JobFacts, JobRow, JobRun, JobsModel, Machine, Rerun } from "../../api";
+import { upper } from "../../shared/upper";
 
 /** Everything the Jobs view reads: the model of the jobs, each machine the Board ties read and the server's clock. */
 export interface DagData {
@@ -39,7 +40,7 @@ export const dagData = (sky: Sky): DagData => ({
 
 /** Whether a job's last run has left the last 24 hours with none in flight: the list holds it no longer. */
 export const agedOut = (r: Row, now: number) =>
-  r.phase !== "running" && r.phase !== "queued" && now - (r.finishedOn || r.startedOn) > 86_400;
+  upper(r.phase) !== "RUNNING" && upper(r.phase) !== "QUEUED" && now - (r.finishedOn || r.startedOn) > 86_400;
 
 export { runner };
 export const short = (n: string) => n.replace(/^[^/]+\//, "");

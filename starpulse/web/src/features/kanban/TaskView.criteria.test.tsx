@@ -6,6 +6,7 @@ import { saveTask, type Item } from "./taskViewModel";
 import { detailOf, props, record } from "../../tests/taskViewFixtures";
 import { v1Detail } from "../../tests/v1Answers";
 import { mount } from "../../tests/mount";
+import { spelled } from "../../tests/spelled";
 
 const CHANGED = "Not approved: this criterion changed since you opened the task. Read it again, then approve.";
 const NOW = 100_000;
@@ -113,7 +114,7 @@ describe("approving a sign-off", () => {
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (init?.method !== "PATCH")
         return url.startsWith("/api/v1/tasks/")
-          ? new Response(JSON.stringify(v1Detail(detailOf({ ...record, acceptanceCriteria: [now] }))))
+          ? new Response(JSON.stringify(spelled(v1Detail(detailOf({ ...record, acceptanceCriteria: [now] })))))
           : new Response("{}", { status: 404 });
       writes.push(JSON.parse(String(init.body)));
       return answers.shift()!;
@@ -121,7 +122,7 @@ describe("approving a sign-off", () => {
     return writes;
   };
   const refused = (status: number, message: string, reason: string) =>
-    new Response(JSON.stringify({ error: { message, details: [{ reason }] } }), { status });
+    new Response(JSON.stringify(spelled({ error: { message, details: [{ reason }] } })), { status });
 
   const presses = {
     pointer: (button: HTMLElement) => button.click(),
@@ -182,7 +183,7 @@ describe("approving a sign-off", () => {
       }
       const acceptanceCriteria = [{ ...signOff, ...approved }, writes > 1 ? { ...other, ...approved } : other];
       return url.startsWith("/api/v1/tasks/")
-        ? new Response(JSON.stringify(v1Detail(detailOf({ ...record, acceptanceCriteria }))))
+        ? new Response(JSON.stringify(spelled(v1Detail(detailOf({ ...record, acceptanceCriteria })))))
         : new Response("{}", { status: 404 });
     });
     const host = view(signOff, other);

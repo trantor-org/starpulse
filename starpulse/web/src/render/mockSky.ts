@@ -1,5 +1,6 @@
 // Preview only: the mock states the Star Map's phase branches were approved against (Round 22), reached with `?mock=1` and `&sim=1|2|3`.
 import type { Snapshot } from "../api";
+import { upper } from "../shared/upper";
 
 /** Seconds between the simulated tasks' steps under `&sim=N`. */
 export const SIM_PERIOD = 4;
@@ -26,7 +27,7 @@ export function mocked(snap: Snapshot): Snapshot {
   }));
   // the two tasks the mock walks: the Board's first two In Progress tasks
   const pair = (snap.flows.find((f) => f.name === "board")?.agents ?? [])
-    .filter((a) => a.state === "in_progress")
+    .filter((a) => upper(a.state) === "IN_PROGRESS")
     .slice(0, 2)
     .map((a) => a.id);
   const at: Record<string, [string, string]> = {

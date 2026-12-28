@@ -6,6 +6,7 @@ import { URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_DRAWN } from "./shared/boardMark";
 import { detailOf, wholeOf } from "./tests/taskViewFixtures";
+import { spelled } from "./tests/spelled";
 
 // the renderer needs a browser's 2D context, and the feed opens a stream; these record how the page started them
 const made = vi.hoisted(() => ({ calls: [] as unknown[][], spy: {} as Record<string, ReturnType<typeof vi.fn>> }));
@@ -122,7 +123,7 @@ describe("the page's boot", () => {
       "fetch",
       vi.fn(async (url: string) => {
         asked.push(url);
-        return new Response(JSON.stringify({ rows: [] }));
+        return new Response(JSON.stringify(spelled({ rows: [] })));
       }),
     );
     const { boot } = await import("./boot");
@@ -140,9 +141,11 @@ describe("the page's boot", () => {
     vi.stubGlobal("fetch", fetched);
     vi.stubGlobal("__earlyRecord", {
       id: "TASK-9",
-      read: Promise.resolve(new Response(JSON.stringify(wholeOf(detailOf({ title: "early" }))))),
+      read: Promise.resolve(new Response(JSON.stringify(spelled(wholeOf(detailOf({ title: "early" })))))),
       comments: Promise.resolve(
-        Response.json({ nextPageToken: "", comments: [{ at: "2026-10-26T10:00:00Z", actor: "Adin", text: "hi" }] }),
+        Response.json(
+          spelled({ nextPageToken: "", comments: [{ at: "2026-10-26T10:00:00Z", actor: "Adin", text: "hi" }] }),
+        ),
       ),
     });
     const { boot } = await import("./boot");
@@ -321,7 +324,7 @@ describe("the page's boot", () => {
   it("opens a bare address on the view the Admin chose, with no Star Map built", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ prefs: { opensOn: "kanban" } }))),
+      vi.fn(async () => new Response(JSON.stringify(spelled({ prefs: { opensOn: "kanban" } })))),
     );
     history.replaceState(null, "", "/");
     const { boot } = await import("./boot");

@@ -5,6 +5,7 @@ import { refusalOf } from "../../api/refusal";
 import type { Move, RuleBreak } from "../../api";
 import type { KanbanTask } from "./kanbanModel";
 import { fetchMoves } from "./taskViewModel";
+import { lower, upper } from "../../shared/upper";
 
 /** How long a taken move may wait for the task actor to make it before the card returns. */
 export const TAKEN_WAIT_MS = 30_000;
@@ -216,7 +217,10 @@ export const place = (tasks: KanbanTask[], state: MoveState): KanbanTask[] =>
   });
 
 /** The board's status for a lane id: `needs_attention` is `Needs attention`. */
-const statusOf = (lane: string) => lane.charAt(0).toUpperCase() + lane.slice(1).replace(/_/g, " ");
+const statusOf = (lane: string) => {
+  const words = lower(lane).replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
 
 /**
  * Read the task, then PATCH its new status over the etag just read: the etag leaves the lane out, so a card whose task has
@@ -236,7 +240,7 @@ export async function postMove(
     response = await fetcher(`${url}?view=BASIC`);
     if (response.ok) {
       const { state, etag } = (await response.json()) as { state: string; etag?: string };
-      if (state !== from) return changed;
+      if (upper(state) !== upper(from)) return changed;
       response = await fetcher(url, {
         method: "PATCH",
         body: JSON.stringify({ etag, changes: { status: statusOf(to) }, actor: PAGE_ACTOR }),

@@ -15,6 +15,7 @@ __all__ = [
     "proof_of",
     "proven",
     "resolved",
+    "signs_off",
     "struck",
     "worded",
 ]
@@ -68,9 +69,14 @@ def proven(held: Iterable[Mapping[str, Any]], written: Iterable[Mapping[str, Any
     return listed
 
 
+def signs_off(criterion: Mapping[str, Any]) -> bool:
+    """Whether the operator's sign-off proves `criterion`."""
+    return proof_of(criterion).get("proof") == _SIGN_OFF
+
+
 def open_sign_off(held: Iterable[Mapping[str, Any]], number: int) -> bool:
     """Whether criterion `number` of `held` is a sign-off neither checked nor struck through."""
-    return any(item["n"] == number and proof_of(item).get("proof") == _SIGN_OFF and not resolved(item) for item in held)
+    return any(item["n"] == number and signs_off(item) and not resolved(item) for item in held)
 
 
 def _strike_note(text: str) -> str | None:

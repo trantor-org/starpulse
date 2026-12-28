@@ -3,13 +3,14 @@
 from typing import Any
 
 from starpulse.contracts.api.examples import samples as s
+from starpulse.contracts.values.state_values import Lane
 
 _STATE_TIME = {"seconds": 2520.0, "stays": 1}
 _DEPENDENCY = {
     "kind": "TASK",
     "taskKey": s.EARLIER_TASK,
     "taskTitle": s.EARLIER_TITLE,
-    "taskState": "done",
+    "taskState": Lane.DONE,
     "done": True,
 }
 _PULL = {
@@ -30,10 +31,10 @@ _LISTED: dict[str, Any] = {
     "key": s.TASK,
     "title": s.TASK_TITLE,
     "state": s.WORKING,
-    "previousLane": "ready",
+    "previousLane": Lane.READY,
     "assignee": s.SESSION,
     "milestoneId": s.MILESTONE_ID,
-    "tier": "feature",
+    "tier": "standard",
     "type": "feature",
     "kind": "execute",
     "size": 3,
@@ -65,6 +66,9 @@ _DETAIL = _SUMMARY | {
     "impact": "medium",
     "urgency": "low",
     "causedBy": "",
+    "risks": None,
+    "riskState": "UNRECORDED",
+    "lensNotes": [],
     "description": "## Outcome\n\nThe orders list answers one page at a time.",
     "notes": "",
     "plan": "Add the page query, then the token.",
@@ -73,7 +77,7 @@ _DETAIL = _SUMMARY | {
     "documentation": [s.DOC],
     "criteria": [_CRITERION],
     "definitionOfDone": [],
-    "stateTimes": {"ready": {"seconds": 5160.0, "stays": 1}},
+    "stateTimes": {Lane.READY: {"seconds": 5160.0, "stays": 1}},
     "planRevisions": 0,
     "rel": {
         "sessions": [
@@ -95,7 +99,7 @@ _WRITTEN = _SUMMARY | {"warnings": []}
 
 _ROW = s.ROW | {"trail": [{"state": "open", "event": "PR_OPENED", "occurredOn": s.ENTERED, "by": "github"}]}
 _MOVE = {
-    "to": "review",
+    "to": Lane.REVIEW,
     "allowed": False,
     "reason": "A required check has not passed.",
     "skill": "",
@@ -134,7 +138,7 @@ BODIES: dict[str, Any] = {
     "TaskPatchRequestV1": _PATCH,
     "TaskJudgeRequestV1": {
         "actor": "operator",
-        "task": {"id": s.TASK, "status": "ready"},
+        "task": {"id": s.TASK, "status": Lane.READY},
         "changes": {"status": s.WORKING},
     },
     "TaskVerdictV1": {"allowed": True, "reason": "", "rule": "", "skill": "", "warnings": []},
@@ -158,10 +162,10 @@ BODIES: dict[str, Any] = {
         "taskRelations": [
             {
                 "type": "WAITS_ON",
-                "taskId": "01a00000-0000-7000-8000-000000000002",
-                "taskKey": "PROJ-45",
-                "relatedTaskId": "01a00000-0000-7000-8000-000000000001",
-                "relatedTaskKey": "PROJ-44",
+                "taskId": s.TASK_ID,
+                "taskKey": s.TASK,
+                "relatedTaskId": s.EARLIER_TASK_ID,
+                "relatedTaskKey": s.EARLIER_TASK,
                 "criterion": None,
                 "source": None,
                 "done": False,
@@ -172,7 +176,7 @@ BODIES: dict[str, Any] = {
         "position": s.POSITION,
     },
     "WorkspaceV1": {
-        "kind": "worktree",
+        "kind": "harness",
         "folder": "/srv/app/worktrees/proj-45",
         "madeOn": s.ENTERED,
         "readyOn": s.ENTERED,
@@ -190,7 +194,7 @@ BODIES: dict[str, Any] = {
         "items": [
             {
                 "task": s.TASK,
-                "phase": "build",
+                "phase": "implement",
                 "sessions": 1,
                 "kind": "execute",
                 "size": 3,

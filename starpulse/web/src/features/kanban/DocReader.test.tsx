@@ -5,6 +5,7 @@ import { TaskView } from "./TaskView";
 import type { TaskWhole } from "./taskViewModel";
 import { props, record } from "../../tests/taskViewFixtures";
 import { mountAsync, type Mounted } from "../../tests/mount";
+import { spelled } from "../../tests/spelled";
 
 const bodies: Record<string, string> = {
   "doc-993":
@@ -37,7 +38,7 @@ describe("the task view's Docs", () => {
       "fetch",
       vi.fn(async (url: string) =>
         url in served
-          ? new Response(JSON.stringify(served[url]), { status: 200 })
+          ? new Response(JSON.stringify(spelled(served[url])), { status: 200 })
           : new Response("{}", { status: 404 }),
       ),
     );

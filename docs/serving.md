@@ -54,8 +54,10 @@ only on 3.15t. On that build mimalloc keeps freed pages resident until its purge
 against about 1 GB live in one deployment, 1.5-1.7 GB with no delay), so `serve` sets `MIMALLOC_PURGE_DELAY=0` in every
 child it supervises unless its own environment already names a value, which the child keeps.
 
-Every request but `/mcp` has a 30-second limit from its arrival (`REQUEST_LIMIT_S`). One not answered by then is told
-so: a `GET` or `HEAD` gets `504` `deadline_exceeded`; any other method gets `503` `write_outcome_unknown` with no
+Every request but `/mcp` has a 30-second limit from its arrival (`REQUEST_LIMIT_S`). A
+[switch of account](#switching-a-task-to-another-account) has 60 seconds more, the time the task actor has to answer
+it. A request not answered by its limit is told so: a `GET` or `HEAD` gets `504`
+`deadline_exceeded`; any other method gets `503` `write_outcome_unknown` with no
 `Retry-After`, since its thread runs on and may still save the write. A response already started is left unfinished,
 which closes an HTTP/1.1 connection and resets an HTTP/2 stream. An event stream is exempt once its response has
 started. The thread keeps its place among the request workers until it returns. An API, metrics or intake request ended
@@ -1902,6 +1904,18 @@ For a Cursor account that names a multiplexer, each run adds the `board_take` ho
 list gains the entries it lacks, and neither file is written when one holds another value or is not JSON. On an SSH
 account with no `starpulse_url`, both files name the `STARPULSE_URL` of the session reading them: a session StarPulse
 starts there is given the address of the way back, and one you open yourself needs the variable set.
+
+A run ends by checking each account that names a multiplexer, once StarPulse is running (`docker exec` into the
+container, or beside `serve`); before that it says the accounts are not checked, so run `init` again after the start.
+For each it reaches the machine, starts a throwaway session in the folder a Task's session starts in, sees it report in,
+wakes it through its inbox, waits for its reply and closes it. A Claude Code account's session runs on Haiku, so a pass
+does not show the account can use another model. A Claude Code account that is signed out fails before any session is
+started. The check answers no question a session asks on its screen, so one in a folder Claude Code has not been told to
+trust fails at `report in`. A Cursor account's session reports nothing: it is started a second time as its wake while
+its machine asks StarPulse's health at the session's address, and no reply is awaited. A failure names the account and
+the step (`reach`, `login`, `start`, `report in`, `wake` or `close`) and `init` exits 1. It also fails two rows whose
+harness reports one login and that name no shared `usage_meter`, and an account whose machine has neither `python3` nor
+`nc`. It reads no credential: the login is what `claude auth status` or `cursor-agent status` says.
 
 It also creates the store and applies the policy it writes to `policies/session-steps.json`, as
 `POST /api/v1/policies` would: its `roles` names the ready, waiting, working and review roles, and its rules make the

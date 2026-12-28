@@ -6,6 +6,7 @@ import type { TaskView } from "../features/kanban/TaskView";
 import type { TaskDetail, TaskRecord } from "../features/kanban/taskViewModel";
 import { holdMilestones } from "../api/v1";
 import { v1Detail } from "./v1Answers";
+import { spelled } from "./spelled";
 
 // a Detail names its milestone by key, so the view reads no milestone list to resolve these
 holdMilestones(["m-1", "m-89", "m-90"].map((key) => ({ id: key, key })));
@@ -14,7 +15,7 @@ holdMilestones(["m-1", "m-89", "m-90"].map((key) => ({ id: key, key })));
 /** A Task's Detail as the page holds it, its owned fields each once, as `record` holds them; `v1Detail` is its answer. */
 export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDetail => {
   const r = record as Partial<TaskRecord>;
-  return {
+  return spelled({
     title: r.title ?? "",
     state: r.status ?? "ready",
     assignee: "",
@@ -47,19 +48,20 @@ export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDe
     planRevisions: 0,
     rel: { incident: null },
     ...over,
-  };
+  });
 };
 
 /** A Task's whole record as `GET /api/v1/tasks/{id}/record` answers it around `task`, with `over`'s rows, moves, milestone, docs and faults. */
-export const wholeOf = (task: object, over: object = {}) => ({
-  task: v1Detail(task),
-  rows: [],
-  moves: [],
-  milestone: null,
-  docs: [],
-  faults: [],
-  ...over,
-});
+export const wholeOf = (task: object, over: object = {}) =>
+  spelled({
+    task: v1Detail(task),
+    rows: [],
+    moves: [],
+    milestone: null,
+    docs: [],
+    faults: [],
+    ...over,
+  });
 
 export const task: KanbanTask = {
   id: "TASK-9",
@@ -142,7 +144,7 @@ export const props = (over: Partial<Parameters<typeof TaskView>[0]> = {}): Param
 export const stubWrites = (writer: typeof fetch) =>
   vi.stubGlobal("fetch", (url: string | URL | Request, init?: RequestInit) =>
     !init?.method && String(url).includes("/comments?")
-      ? Promise.resolve(Response.json({ comments: [], nextPageToken: "" }))
+      ? Promise.resolve(Response.json(spelled({ comments: [], nextPageToken: "" })))
       : /^\/api\/(analytics\/spend|v1\/taskKinds)$/.test(String(url)) ||
           (!init?.method && /^\/api\/v1\/tasks\/[^/]+$/.test(String(url)))
         ? Promise.resolve(new Response("{}", { status: 404 }))

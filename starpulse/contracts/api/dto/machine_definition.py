@@ -18,6 +18,7 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Request
+from starpulse.contracts.values.state_values import MachineTypeName, StepKindName
 
 _NAME = r"^[A-Za-z][A-Za-z0-9_-]*$"
 _WORDS = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
@@ -139,7 +140,7 @@ class MachineCue(_Request):
 
 
 class MachineNext(_Request):
-    kind: Literal["skill", "operation"]
+    kind: StepKindName
     name: Text
 
 
@@ -174,7 +175,7 @@ class MachineDefinition(_Request):
 
     name: Annotated[str, Field(pattern=_NAME)]
     source: Text | None = None
-    type: Literal["machine", "phase machine", "sub-machine"] | None = None
+    type: MachineTypeName | None = None
     parents: list[Text] | None = None
     states: dict[Identifier, MachineState] = Field(min_length=1)
     events: dict[EventName, Annotated[list[MachineTransition], Field(min_length=1)]] = Field(min_length=1)
@@ -212,7 +213,7 @@ class MachineLink(_Request):
 
 
 #: The types a machine declares: the Board, a phase linked from an in-progress state, or any other linked machine.
-MachineType = Literal["machine", "phase machine", "sub-machine"]
+MachineType = MachineTypeName
 
 
 @with_config(ConfigDict(extra="forbid"))

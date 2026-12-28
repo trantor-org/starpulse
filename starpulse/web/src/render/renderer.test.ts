@@ -29,16 +29,16 @@ describe("an agent's colour", () => {
 
 describe("a tied DAG's orbiter", () => {
   it("draws the Spinner while its DAG runs", () => {
-    expect(orbiterLook("running")).toEqual({ spin: true, color: DAG_COLOR.running, dashed: false });
+    expect(orbiterLook("running")).toEqual({ spin: true, color: DAG_COLOR.RUNNING, dashed: false });
   });
 
   it("shows its last run's colour at rest, with a plain ring", () => {
-    expect(orbiterLook("succeeded")).toEqual({ spin: false, color: DAG_COLOR.succeeded, dashed: false });
-    expect(orbiterLook("aborted")).toEqual({ spin: false, color: DAG_COLOR.aborted, dashed: false });
+    expect(orbiterLook("succeeded")).toEqual({ spin: false, color: DAG_COLOR.SUCCEEDED, dashed: false });
+    expect(orbiterLook("aborted")).toEqual({ spin: false, color: DAG_COLOR.ABORTED, dashed: false });
   });
 
   it("draws red with a dashed ring after a failed run", () => {
-    expect(orbiterLook("failed")).toEqual({ spin: false, color: DAG_COLOR.failed, dashed: true });
+    expect(orbiterLook("failed")).toEqual({ spin: false, color: DAG_COLOR.FAILED, dashed: true });
   });
 
   it("is slate for a DAG that has not reported, and for one that is only queued", () => {

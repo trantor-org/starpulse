@@ -5,13 +5,14 @@ from typing import Any, Literal
 from pydantic import AwareDatetime, Field
 
 from starpulse.contracts.requests.refusals import Sent as _Api
+from starpulse.contracts.sessions.harness import Harness
 
 
 class AccountV1(_Api):
     """An account in settings, and its state."""
 
     name: str = Field(description="What a session's row records as its account.")
-    harness: str
+    harness: Harness
     adapter: Literal["herdr", "ssh"] | None = Field(
         None,
         description="The multiplexer adapter. Absent on an account that launches nothing, whose sessions a person opens.",

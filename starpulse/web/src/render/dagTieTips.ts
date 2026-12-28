@@ -4,6 +4,7 @@ import { clockHm, fmtAt, sameDay, type ClockMode } from "../shared/clock";
 import type { Pivot, Orbiter } from "./dagTies";
 import { esc } from "./panels";
 import type { Sky } from "./sky";
+import { lower, upper } from "../shared/upper";
 
 export type TipSky = Pick<Sky, "dagBy" | "cues" | "board">;
 interface Ctx {
@@ -13,7 +14,7 @@ interface Ctx {
 
 /** A tied DAG's status as the tooltip names it: its last run's, a failed one standing until the next green run clears it. */
 export const tieStatus = (d: TiedJob | undefined) =>
-  d?.status === "failed" ? "failed · unresolved" : (d?.status ?? "");
+  upper(d?.status) === "FAILED" ? "failed · unresolved" : (lower(d?.status) ?? "");
 
 /** When a tied DAG's last run ended, as its tooltip words it: the time, with the date when that was not today. */
 export const lastRunText = (sec: number, now: number, mode: ClockMode) =>
@@ -32,7 +33,7 @@ export function pivotTip(h: Pick<Pivot, "state" | "orbs">, { sky, stateName }: C
 export function tieTip(o: Orbiter, { sky, stateName, last }: Ctx & { last: (d: TiedJob) => string }): string {
   const d = sky.dagBy[o.dag];
   const rows = o.anchors.map((a) => {
-    if (a.kind === "write") {
+    if (upper(a.kind) === "WRITE") {
       const tr = sky.board.machine.transitions.find((x) => x.event === a.event);
       return `writes ${esc(a.event)} <span class="k">${tr ? `${esc(stateName(tr.source))} → ${esc(stateName(tr.target))}` : ""}</span>`;
     }

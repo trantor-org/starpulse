@@ -4,6 +4,7 @@ by schema name."""
 from typing import Any
 
 from starpulse.contracts.api.examples import samples as s
+from starpulse.contracts.values.state_values import Lane, Role
 
 _ADMIN: dict[str, Any] = {
     "autopilot": True,
@@ -88,12 +89,12 @@ _JOB: dict[str, Any] = {
 }
 
 _ROLES = {
-    "initial": "ready",
-    "ready": "ready",
-    "working": s.WORKING,
-    "review": "review",
-    "done": "done",
-    "lanes": ["ready", s.WORKING, "review", "done"],
+    Role.INITIAL: Lane.READY,
+    Role.READY: Lane.READY,
+    Role.WORKING: s.WORKING,
+    Role.REVIEW: Lane.REVIEW,
+    Role.DONE: Lane.DONE,
+    "lanes": [Lane.READY, s.WORKING, Lane.REVIEW, Lane.DONE],
 }
 
 _ACCOUNT_PICK = {"rule": "highWater", "highWaterPercent": 90}
@@ -123,8 +124,8 @@ BODIES: dict[str, Any] = {
         "taskPrefix": s.PREFIX,
         "roles": _ROLES,
         "states": [
-            {"id": "ready", "label": "Ready", "ended": False},
-            {"id": "done", "label": "Done", "ended": True},
+            {"id": Lane.READY, "label": "Ready", "ended": False},
+            {"id": Lane.DONE, "label": "Done", "ended": True},
         ],
         "views": {},
     },
@@ -145,7 +146,7 @@ BODIES: dict[str, Any] = {
         "archivedTasks": [
             {
                 "key": s.EARLIER_TASK,
-                "state": "done",
+                "state": Lane.DONE,
                 "model": "standard",
                 "createdOn": s.CREATED,
                 "completedOn": s.ENTERED,
@@ -169,15 +170,15 @@ BODIES: dict[str, Any] = {
             "name": "board",
             "type": "machine",
             "states": [
-                {"id": "ready", "initial": True},
+                {"id": Lane.READY, "initial": True},
                 {"id": s.WORKING},
-                {"id": "review"},
-                {"id": "done", "final": True},
+                {"id": Lane.REVIEW},
+                {"id": Lane.DONE, "final": True},
             ],
             "transitions": [
-                {"event": "CLAIM", "from": "ready", "to": s.WORKING},
-                {"event": "SUBMIT", "from": s.WORKING, "to": "review"},
-                {"event": "PR_MERGED", "from": "review", "to": "done"},
+                {"event": "CLAIM", "from": Lane.READY, "to": s.WORKING},
+                {"event": "SUBMIT", "from": s.WORKING, "to": Lane.REVIEW},
+                {"event": "PR_MERGED", "from": Lane.REVIEW, "to": Lane.DONE},
             ],
             "parents": [],
             "children": [],
@@ -212,7 +213,7 @@ BODIES: dict[str, Any] = {
         "archivedTasks": [
             {
                 "key": s.EARLIER_TASK,
-                "state": "done",
+                "state": Lane.DONE,
                 "milestoneId": s.MILESTONE_ID,
                 "createdOn": s.CREATED,
                 "enteredOn": s.ENTERED,

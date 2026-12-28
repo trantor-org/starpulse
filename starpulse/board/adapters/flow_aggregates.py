@@ -1,6 +1,7 @@
 """The flow aggregates Grafana draws, counted as each entry is appended and carried on across a worker replacement.
 
-`starpulse_tasks_done_total{type}` counts the lane entries into the done lane, `starpulse_machine_transitions_total`
+`starpulse_tasks_done_total{type}` counts the lane entries into the done lane, `starpulse_tasks_done_demand_failure_total` those
+of a task labelled `demand-failure` as it is counted, `starpulse_machine_transitions_total`
 the moves along each transition a machine declares (the board's lanes and every other machine's events), and
 `starpulse_task_lane_duration_seconds` and `starpulse_job_run_duration_seconds` the seconds a task stayed in a lane and a
 run took from its first event to its machine's final state. `starpulse_task_phase_seconds` is the In Progress seconds of
@@ -53,7 +54,7 @@ from starpulse.event_log.state import kept
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.store.task_lists import TaskLists
 from starpulse.event_log.wakes.wake import StopEvent
-from starpulse.machine_engine.model.state_roles import ATTENTION, REVIEW, WORKING
+from starpulse.machine_engine.model.state_roles import ATTENTION, REVIEW, WAITING, WORKING
 from starpulse.machine_engine.model.transitions import Table, tables
 
 logger = logging.getLogger(__name__)
@@ -69,10 +70,19 @@ ACTIVE = "flows.active"
 BACKGROUND = "flows.background"
 DONE_METRIC = "starpulse_tasks_done_total"
 DONE_HELP = "Lane entries into the done lane, per task type; a type outside the task type enum counts as other."
+DEMAND_FAILURE_METRIC = "starpulse_tasks_done_demand_failure_total"
+DEMAND_FAILURE_HELP = "Lane entries into the done lane of a task labelled demand-failure."
+#: The label of a task that repairs or verifies a delivery that was not right first time.
+DEMAND_FAILURE_LABEL = "demand-failure"
 TRANSITIONS_METRIC = "starpulse_machine_transitions_total"
 TRANSITIONS_HELP = "Moves along a transition a machine declares, per machine, source state and target state."
 LANE_SECONDS_METRIC = "starpulse_task_lane_duration_seconds"
 LANE_SECONDS_HELP = "Seconds a task stayed in a lane, observed when it left, per lane."
+START_SECONDS_METRIC = "starpulse_task_time_to_start_seconds"
+START_SECONDS_HELP = (
+    "Seconds from a task's creation to its first entry into the working lane, by whether it held the waiting lane "
+    "before that entry and depends on a task."
+)
 JOB_SECONDS_METRIC = "starpulse_job_run_duration_seconds"
 JOB_SECONDS_HELP = (
     "Seconds from a job's first event to its machine's final state, per machine; a job is an instance keyed by a run."
@@ -119,9 +129,10 @@ NO_EVENT_HELP = (
     "Seconds since the last lane move, work event or OTel record of the longest silent working task whose harness reads "
     "active or whose settled holder a running shell keeps busy; no series when none."
 )
-#: Upper bounds, in seconds, of a lane stay (a minute to a week), of a job run (a second to four hours) and of a task's
-#: time in one phase (a minute to four hours).
+#: Upper bounds, in seconds, of a lane stay (a minute to a week), of a job run (a second to four hours), of a task's
+#: time in one phase (a minute to four hours) and of its time to start (five minutes to two weeks).
 LANE_BOUNDS_S = (60.0, 300.0, 900.0, 3600.0, 14400.0, 43200.0, 86400.0, 259200.0, 604800.0)
+START_BOUNDS_S = (300, 900, 1800, 3600, 7200, 14400, 28800, 43200, 86400, 129600, 172800, 259200, 604800, 1209600)
 JOB_BOUNDS_S = (1.0, 5.0, 15.0, 60.0, 300.0, 900.0, 3600.0, 14400.0)
 PHASE_BOUNDS_S = (60, 120, 180, 300, 450, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200, 10800, 14400)
 IDLE_BOUNDS_S = (120, 300, 600, 900, 1800, 3600, 7200, 14400, 43200, 86400, 259200)
@@ -176,11 +187,12 @@ class FlowAggregates:
     for a task that reached done at a time, its labels, its seconds per phase, the silent ones of each (None when not
     known), its seconds per (phase, step) and per qa lens, or None. `finished` answers, for the move at a time that
     first takes a task from the working lane to review or done, its kind, size and working-lane seconds, else None,
-    and `time_budget` the seconds a kind and size are budgeted. `background` holds the job intervals kept before; a task's are
+    `started`, for the move at a time that first takes a task to the working lane, whether it waited on a dependency and
+    its seconds since creation, else None, and `time_budget` the seconds a kind and size are budgeted. `background` holds the job intervals kept before; a task's are
     dropped at `done` or `final`. `delivery_progress` answers, for a task's move into `attention` or `done` at a time, its
     delivery step and the delivery states it reached (`HistoryStore.delivery_progress`). The phase seconds of `models`
     are made at 0, per phase, declared size and `_SEEDED_EFFORTS`. `listed` answers the keys of the owner's `kind` or
-    `type` list; with none, every value counts as itself."""
+    `type` list; with none, every value counts as itself. `task_labels` answers a task's labels."""
 
     def __init__(
         self,
@@ -205,8 +217,12 @@ class FlowAggregates:
         ),
         models: Collection[str] = (),
         listed: Callable[[str], Sequence[str]] = lambda _field: (),
+        started: Callable[[str, float], tuple[bool, float] | None] = lambda _task, _at: None,
+        task_labels: Callable[[str], Collection[str]] = lambda _task: (),
     ) -> None:
         self._working, self._done, self._listed, self._work = working, done, listed, set(work)
+        self._started = started
+        self._task_labels = task_labels
         self._attention, self._progress = attention, delivery_progress
         self._running, self._open_tasks, self._moved = running, open_tasks, moved
         self._phase_time, self._review, self._over = phase_time, review, {done, final}
@@ -218,12 +234,17 @@ class FlowAggregates:
         self.registry = series.registry("flow_aggregates")
         moves = Counter(TRANSITIONS_METRIC, TRANSITIONS_HELP, ["flow", "from", "to"], registry=self.registry)
         done_types = Counter(DONE_METRIC, DONE_HELP, ["type"], registry=self.registry)
+        self._demand_failures = Counter(DEMAND_FAILURE_METRIC, DEMAND_FAILURE_HELP, registry=self.registry)
         lane_hist = Histogram(
             LANE_SECONDS_METRIC, LANE_SECONDS_HELP, ["lane"], buckets=LANE_BOUNDS_S, registry=self.registry
         )
         job_hist = Histogram(
             JOB_SECONDS_METRIC, JOB_SECONDS_HELP, ["flow"], buckets=JOB_BOUNDS_S, registry=self.registry
         )
+        start_hist = Histogram(
+            START_SECONDS_METRIC, START_SECONDS_HELP, ["waited"], buckets=START_BOUNDS_S, registry=self.registry
+        )
+        self._start_hist = {waited: start_hist.labels(name) for waited, name in ((True, "dependency"), (False, "none"))}
         #: A series per phase and task labels, those of `models` at 0, so an increase over one sees its first task.
         self._phase_hist = Histogram(
             PHASE_SECONDS_METRIC,
@@ -317,9 +338,11 @@ class FlowAggregates:
         # read before anything is counted, so a read that fails leaves the entry to be taken again
         timed = self._phase_time(task, at) if lane == self._done else None
         finished = self._finished(task, at) if lane in (self._review, self._done) else None
+        started = self._started(task, at) if lane == self._working else None
         step, reached = self._progress(task, at) if lane in (self._attention, self._done) else (None, set())
         kinds = self._listed("kind") if finished else ()
         types = self._listed("type") if lane == self._done else ()
+        demand_failure = lane == self._done and DEMAND_FAILURE_LABEL in self._task_labels(task)
         with self._lock:
             source, since = self._lanes.get(task), self._lane_since.get(task)
             if source is None:
@@ -343,6 +366,9 @@ class FlowAggregates:
                 self._transitions[BOARD, source, lane].inc()
             if finished:
                 self._count_budget(kinds, *finished)
+            if started:
+                waited, seconds = started
+                self._start_hist[waited].observe(max(0.0, seconds))
             if lane == self._attention:
                 left = "review" if source == self._review else step if source == self._working else None
                 self._attentions.labels(left or _NO_STEP).inc()
@@ -351,6 +377,8 @@ class FlowAggregates:
                     self._reached.labels(*state).inc()
                 kind = entry.fields.get("type") or ""
                 self._done_types.labels(_valued(types, kind, OTHER_TYPE) if kind else "").inc()
+                if demand_failure:
+                    self._demand_failures.inc()
                 labels, seconds, silent, stepped, lenses = timed or ({}, {}, None, {}, {})
                 for phase, spent in seconds.items():
                     self._phase_hist.labels(phase, *(labels[name] for name in _PHASE_LABELS)).observe(spent)
@@ -440,6 +468,8 @@ def start(
     phase_time: Callable[..., PhaseTime | None] | None = None,
     finish_time: Callable[..., tuple[str | None, object, float] | None] | None = None,
     delivery_progress: Callable[..., tuple[str | None, set[tuple[str, str]]]] | None = None,
+    start_time: Callable[..., tuple[bool, float] | None] | None = None,
+    task_labels: Callable[[str], Collection[str]] = lambda _task: (),
 ) -> FlowAggregates:
     """Follow the lane and machine streams until `stop`, each from where its consumer last acked, keeping the last
     activity and the background jobs in `state` after each batch that changed them, and once at start; the aggregates it
@@ -447,7 +477,8 @@ def start(
     `lane_path` answers a task's recorded lane changes, `phase_time` (`HistoryStore.phase_time`) its time per phase and
     step, of which a board naming no phase machine observes none; with one, each recently used model's phase series
     are made at 0. `finish_time` (`HistoryStore.finish_time`) its
-    time at the move that first finished it, and `delivery_progress` (`HistoryStore.delivery_progress`) its delivery steps."""
+    time at the move that first finished it, `delivery_progress` (`HistoryStore.delivery_progress`) its delivery steps,
+    `start_time` (`HistoryStore.start_time`) its time to start and `task_labels` (`HistoryStore.task_labels`) its labels."""
 
     def moved(task: str, at: float) -> tuple[str | None, float | None]:
         path = lane_path(task)
@@ -470,6 +501,11 @@ def start(
         if finish_time is None:
             return None
         return finish_time(task, at, feed.roles.meant(WORKING), (feed.roles.meant(REVIEW), feed.roles.resting_end))
+
+    def begun(task: str, at: float) -> tuple[bool, float] | None:
+        if start_time is None:
+            return None
+        return start_time(task, at, feed.roles.meant(WORKING), feed.roles.meant(WAITING))
 
     def progressed(task: str, at: float) -> tuple[str | None, set[tuple[str, str]]]:
         if delivery_progress is None:
@@ -501,6 +537,8 @@ def start(
         delivery_progress=progressed,
         models=session_tasks.models(log.engine, time.time() - _SEEDED_S) if feed.phase_machine else (),
         listed=TaskLists(log.engine).keys,
+        started=begun,
+        task_labels=task_labels,
     )
     written: dict[str, float] | None = None
     guard = threading.Lock()  # a thread reads each stream

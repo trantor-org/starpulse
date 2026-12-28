@@ -13,6 +13,7 @@ from sqlalchemy import Connection, Table, bindparam, delete, func, insert, or_, 
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.sql import Insert
 
+from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import ENTRY_WAITS
 from starpulse.event_log.readmodel import criterion_rows, task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
@@ -60,9 +61,9 @@ _HOLDS = f'EXISTS (SELECT 1 FROM "{machine_states.name}" WHERE "id" = "{tasks.na
 #: Whether the Task is archived, as `fold` derives it: it holds a final state, or, on a Board that declares none, it has an
 #: archive time and is not Done.
 ARCHIVED_SQL = (
-    f'({_HOLDS.format("final")} OR ("{tasks.name}"."archived_on" IS NOT NULL AND NOT {_HOLDS.format("done")}'
+    f'({_HOLDS.format(Role.FINAL)} OR ("{tasks.name}"."archived_on" IS NOT NULL AND NOT {_HOLDS.format(Role.DONE)}'
     f' AND NOT EXISTS (SELECT 1 FROM "{machine_states.name}" AS s JOIN "{machines.name}" AS m ON m."id" = s."machine_id"'
-    f" WHERE m.\"name\" = '{TASK_MACHINE}' AND s.\"role\" = 'final')))"
+    f" WHERE m.\"name\" = '{TASK_MACHINE}' AND s.\"role\" = '{Role.FINAL}')))"
 )
 _COLUMNS = (
     f"{fixed_sql.columns(tasks, 'comments', 'milestone_id', 'start_criteria')}, "
@@ -127,6 +128,7 @@ _OWNED = frozenset(
         "seed",
         "caused_by",
         "risks",
+        "lens_notes",
         "adr_needed",
         "duplicate_search",
         "duplicate_resolution",
@@ -155,8 +157,8 @@ _MILESTONE_OF = (
 _VIEWED = (
     "'description', description, 'notes', notes, 'plan', plan, 'finalSummary', final_summary,"
     " 'impact', impact, 'urgency', urgency, 'kind', kind, 'causedBy', caused_by, 'planRevisions', plan_revisions,"
-    " 'risks', json(risks), 'stateTimes', json(state_times), 'references', json(\"references\"),"
-    " 'documentation', json(documentation),"
+    " 'risks', json(risks), 'lensNotes', json(lens_notes), 'stateTimes', json(state_times),"
+    " 'references', json(\"references\"), 'documentation', json(documentation),"
     f" 'criteria', json({_CRITERIA_OF}), 'incident', actor_memory -> '$.incident',"
     f' \'owned\', json({_DOCS_OF} "task_id" = "{tasks.name}"."{tasks.c.uuid.name}"))'
 )
@@ -339,6 +341,13 @@ def creation_facts(db: Connection, task: str) -> Mapping[str, Any] | None:
     """The `created_on` and `created_by` of the Task keyed `task`, or None for no row. Its statement is built once: the
     rows read asks it every time."""
     return db.execute(_CREATION, {"task": task}).mappings().first()
+
+
+def depends(db: Connection, task: str) -> bool:
+    """Whether the Task keyed `task` depends on another."""
+    waits = select(task_waits.c.id).join(tasks, tasks.c.uuid == task_waits.c.task_id)
+    found = waits.where(tasks.c.id == task, task_waits.c.depends_on_task_id.is_not(None)).limit(1)
+    return db.execute(found).first() is not None
 
 
 def filed(db: Connection, milestone: str, created_by: str) -> bool:

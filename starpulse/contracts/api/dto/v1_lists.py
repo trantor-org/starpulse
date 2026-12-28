@@ -6,6 +6,7 @@ from pydantic import Field, model_validator
 
 from starpulse.contracts.api._base import RequestId, _Api, _Request
 from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedItemWriteV1
+from starpulse.contracts.values.spelling import clash
 
 _PATH = "The phases this kind takes through the lifecycle machine, in order."
 
@@ -33,6 +34,9 @@ class TaskKindListWriteV1(_Request):
 
     @model_validator(mode="after")
     def _keys(self) -> Self:
-        if len({item.key for item in self.items}) != len(self.items):
+        keys = [item.key for item in self.items]
+        if len(set(keys)) != len(keys):
             raise ValueError("a list names a key once")
+        if pair := clash(keys):
+            raise ValueError(f"{pair[0]} and {pair[1]} read as one name: keep one")
         return self

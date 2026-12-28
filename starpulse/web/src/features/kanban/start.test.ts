@@ -10,6 +10,7 @@ import {
   defaultPick,
   dropAsks,
   fetchHarnesses,
+  modelsOf,
   placeClaims,
   postStart,
   runsOn,
@@ -19,6 +20,7 @@ import {
   type PostStart,
   type StartReply,
 } from "./start";
+import { said, spelled } from "../../tests/spelled";
 
 const OK = { allowed: true, reason: "", skill: "" };
 const GUARD = { allowed: false, reason: "TASK-D3 is not Done", skill: "" };
@@ -45,7 +47,7 @@ const task = (
   workableSince: null,
   machines: [],
 });
-const HARNESSES: Harnesses = {
+const HARNESSES = spelled<Harnesses>({
   tiers: ["fast", "standard", "deep"],
   harnesses: [
     {
@@ -56,7 +58,7 @@ const HARNESSES: Harnesses = {
       tiers: {
         fast: { model: "haiku", efforts: [] },
         standard: { model: "sonnet", efforts: ["medium", "high"] },
-        deep: { model: "opus", efforts: ["medium", "high"] },
+        deep: { model: "opus", efforts: ["medium", "high"], models: { medium: "opus-4-medium" } },
       },
     },
     {
@@ -67,7 +69,7 @@ const HARNESSES: Harnesses = {
       tiers: { standard: { model: "gpt-5", efforts: ["medium", "high"] } },
     },
   ],
-};
+});
 
 /** A session-start the test settles by hand, so the card can be read while the start is in flight. */
 const service = () => {
@@ -134,7 +136,7 @@ describe("the start question", () => {
     expect(starts.get().asking).toMatchObject({
       task: { id: "TASK-D1" },
       via,
-      pick: { harness: "claude-code", tier: "deep", effort: "medium" },
+      pick: { harness: "claude-code", tier: said("deep"), effort: said("medium") },
     });
   });
 
@@ -147,16 +149,18 @@ describe("the start question", () => {
       LIFECYCLE_ROLES,
     );
 
-    expect(starts.get().asking).toMatchObject({ pick: { harness: "claude-code", tier: "deep", effort: "medium" } });
+    expect(starts.get().asking).toMatchObject({
+      pick: { harness: "claude-code", tier: said("deep"), effort: said("medium") },
+    });
   });
 
   it("key 1 starts a session on the picked model and effort and key 2 moves the task without one", async () => {
     const { starts, post, moves, writer } = stores();
     starts.ask(task("TASK-D1", "ready"), "play", LIFECYCLE_ROLES);
-    starts.pick({ tier: "deep" });
+    starts.pick(spelled({ tier: "deep" }));
 
     expect(starts.key("1")).toBe(true);
-    expect(post).toHaveBeenCalledWith("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" });
+    expect(post).toHaveBeenCalledWith("TASK-D1", spelled({ harness: "claude-code", tier: "deep", effort: "high" }));
     expect(starts.get().asking).toBeNull();
 
     starts.ask(task("TASK-D2", "ready"), "drop", LIFECYCLE_ROLES);
@@ -223,40 +227,41 @@ describe("the start question", () => {
 });
 
 describe("the pick", () => {
+  const picked = (tier: string, effort: string) => spelled({ harness: "claude-code", tier, effort });
+
+  it("offers the harness's tiers a task can be assigned", () => {
+    expect(modelsOf(HARNESSES.harnesses[0], HARNESSES)).toEqual([said("standard"), said("deep")]);
+  });
+
   it("defaults to the task's model and effort, or standard at high", () => {
-    expect(defaultPick({ model: "deep", effort: "medium" }, HARNESSES)).toEqual({
-      harness: "claude-code",
-      tier: "deep",
-      effort: "medium",
-    });
-    expect(defaultPick({}, HARNESSES)).toEqual({ harness: "claude-code", tier: "standard", effort: "high" });
-    expect(defaultPick({ model: "fast", effort: "" }, HARNESSES)).toEqual({
-      harness: "claude-code",
-      tier: "standard",
-      effort: "high",
-    });
+    expect(defaultPick({ model: "deep", effort: "medium" }, HARNESSES)).toEqual(picked("deep", "medium"));
+    expect(defaultPick({}, HARNESSES)).toEqual(picked("standard", "high"));
+    expect(defaultPick({ model: "fast", effort: "" }, HARNESSES)).toEqual(picked("standard", "high"));
+  });
+
+  it("finds the task's model and effort however the task spells them, in the harness's spelling", () => {
+    expect(defaultPick({ model: "DEEP", effort: "MEDIUM" }, HARNESSES)).toEqual(picked("deep", "medium"));
   });
 
   it("keeps the task's model when its effort is unset or not offered, restoring high", () => {
-    expect(defaultPick({ model: "deep" }, HARNESSES)).toEqual({ harness: "claude-code", tier: "deep", effort: "high" });
-    expect(defaultPick({ model: "deep", effort: "max" }, HARNESSES)).toEqual({
-      harness: "claude-code",
-      tier: "deep",
-      effort: "high",
-    });
+    expect(defaultPick({ model: "deep" }, HARNESSES)).toEqual(picked("deep", "high"));
+    expect(defaultPick({ model: "deep", effort: "max" }, HARNESSES)).toEqual(picked("deep", "high"));
   });
 
   it("drops the effort for a tier that takes none and restores one for a tier that does", () => {
-    const fast = choose({ harness: "claude-code", tier: "standard", effort: "medium" }, HARNESSES, { tier: "fast" });
-    expect(fast).toEqual({ harness: "claude-code", tier: "fast", effort: "" });
-    expect(choose(fast, HARNESSES, { tier: "deep" })).toEqual({ harness: "claude-code", tier: "deep", effort: "high" });
+    const fast = choose(picked("standard", "medium"), HARNESSES, spelled({ tier: "fast" }));
+    expect(fast).toEqual(picked("fast", ""));
+    expect(choose(fast, HARNESSES, spelled({ tier: "deep" }))).toEqual(picked("deep", "high"));
   });
 
   it("names the model, effort and harness it runs on", () => {
-    expect(runsOn({ harness: "claude-code", tier: "standard", effort: "medium" }, HARNESSES)).toBe(
-      "runs sonnet at medium effort on Claude Code",
-    );
-    expect(runsOn({ harness: "claude-code", tier: "fast", effort: "" }, HARNESSES)).toBe("runs haiku on Claude Code");
+    expect(runsOn(picked("standard", "medium"), HARNESSES)).toBe("runs sonnet at medium effort on Claude Code");
+    expect(runsOn(picked("deep", "medium"), HARNESSES)).toBe("runs opus-4-medium at medium effort on Claude Code");
+    expect(runsOn(picked("fast", ""), HARNESSES)).toBe("runs haiku on Claude Code");
+  });
+
+  it("names the tier when the harness names no model for it", () => {
+    expect(runsOn(spelled({ harness: "other", tier: "deep", effort: "" }), HARNESSES)).toBe("runs deep on Other");
   });
 });
 
@@ -321,7 +326,7 @@ describe("the requests", () => {
 
   it("reads a refused or failed start's reason, and an unreachable server as one", async () => {
     const refused = vi.fn<typeof fetch>(() =>
-      Promise.resolve(new Response(JSON.stringify({ error: { message: "tmux failed" } }), { status: 502 })),
+      Promise.resolve(new Response(JSON.stringify(spelled({ error: { message: "tmux failed" } })), { status: 502 })),
     );
     const down = vi.fn<typeof fetch>(() => Promise.reject(new Error("offline")));
 

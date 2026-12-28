@@ -9,6 +9,7 @@ import { TaskView } from "./TaskView";
 import { detailOf, props, record, task } from "../../tests/taskViewFixtures";
 import { card } from "../../tests/cards";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
+import { spelled } from "../../tests/spelled";
 
 const SOURCE = "incident.ci.wedged";
 const LINK = {
@@ -33,14 +34,14 @@ async function mounted(
     vi.fn(async (url: string) => {
       if (url.includes("/comments?")) {
         const comments = [{ n: 1, at: "2026-12-12T09:00:00Z", actor: "task-actor", text: PARKED }];
-        return Response.json({ nextPageToken: "", totalSize: 1, comments });
+        return Response.json(spelled({ nextPageToken: "", totalSize: 1, comments }));
       }
       const asked = [...decodeURIComponent(url).matchAll(/id = "([^"]+)"/g)].map((m) => m[1]!);
       const found = asked.flatMap((key) => {
         const read = reads[key] as { status: string } | undefined;
         return read ? [{ ...read, key, state: read.status }] : [];
       });
-      return Response.json({ nextPageToken: "", tasks: found });
+      return Response.json(spelled({ nextPageToken: "", tasks: found }));
     }),
   );
   const host = document.createElement("div"),

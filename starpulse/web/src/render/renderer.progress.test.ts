@@ -452,9 +452,9 @@ describe("the In Progress level", () => {
       return {
         running: rgba(PHASE, 0.95),
         queued: rgba(MUTED, 0.6),
-        PASS: rgba(DAG_COLOR.succeeded, 0.6),
-        CHANGES: rgba(DAG_COLOR.failed, 1),
-        skipped: rgba(DAG_COLOR.skipped, 0.6),
+        PASS: rgba(DAG_COLOR.SUCCEEDED, 0.6),
+        CHANGES: rgba(DAG_COLOR.FAILED, 1),
+        skipped: rgba(DAG_COLOR.SKIPPED, 0.6),
       };
     };
 

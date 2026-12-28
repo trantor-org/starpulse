@@ -15,6 +15,21 @@ use uuid as _;
 
 pub mod preferences;
 
+/// The state roles the write rules compare, as `contracts.values.state_values` declares them. A macro, so SQL text
+/// built by `concat!` holds them too.
+#[macro_export]
+macro_rules! role {
+    (initial) => {
+        "initial"
+    };
+    (final) => {
+        "final"
+    };
+    (working) => {
+        "working"
+    };
+}
+
 /// The machines that keep no history: their caller reads where they stand, and names the edge taken.
 pub const STATE_ONLY: [&str; 2] = ["harness", "pr-checks"];
 /// The run-keyed machines whose events are all kept; any other event with no task keeps only its latest state.

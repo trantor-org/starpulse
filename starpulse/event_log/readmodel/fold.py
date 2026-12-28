@@ -11,6 +11,7 @@ from typing import Any
 
 from starpulse.contracts.tasks import routing
 from starpulse.contracts.tasks.classification import CHECKED, SHAPE, settled, split_profile
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.schema.stamps import utc
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.store.event_store import UUID
@@ -45,7 +46,7 @@ IDENTITY_FIELDS: dict[str, Any] = dict.fromkeys(IDENTITY_KEYS.values(), "") | {
 #: The keys an older Event's `meta` bag held that are fields now, each with its field.
 _LEGACY_META = IDENTITY_KEYS | routing.ROUTED | {"frozen": "frozen"}
 #: The columns a create or an edit sets whole, beside the Task fields.
-_COPIED = ("assignee", "start_criteria", "ask", "stuck", "risks", "criteria", "comments")
+_COPIED = ("assignee", "start_criteria", "ask", "stuck", "risks", "lens_notes", "criteria", "comments")
 _HELD = frozenset((*OWN_FIELDS, *VALUE_FIELDS, *_COPIED, *IDENTITY_FIELDS, "archived"))
 
 
@@ -95,6 +96,7 @@ def _blank(event: StoredEvent) -> Row:
         "ask": None,
         "stuck": None,
         "risks": None,
+        "lens_notes": None,
         "criteria": [],
         "comments": [],
     }
@@ -288,12 +290,12 @@ def _archive_state(row: Row, event: StoredEvent, states: StateIndex) -> bool:
     `previous`, and a `Rehydrated` Task there returns to that lane. A Done Task that was archived keeps its state."""
     state = states.resolve(None, row["state"])
     role = states.role_of(state)
-    if event.type == "Rehydrated" and role == "final" and row["previous"]:
+    if event.type == "Rehydrated" and role == Role.FINAL and row["previous"]:
         row.update(state=row["previous"], previous=row["state"], entered_on=utc(event.at))
     elif (
         event.type != "Rehydrated"
         and row["archived_on"] is not None
-        and role != "final"
+        and role != Role.FINAL
         and not states.done(state)
         and (final := states.final_label())
     ):
@@ -337,20 +339,20 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
         role = states.role_of(row["state_id"])
         if states.done(row["state_id"]):  # the reopen is over, so a later one is no seed's
             row["seed"] = None
-        if role != "final":
+        if role != Role.FINAL:
             ended = states.ends(row["state_id"])
             row["completed_on"] = (row["completed_on"] or utc(event.at)) if ended else None
-        elif states.role_of(held) != "final" and not states.done(held):  # only an archive from Done stays complete
+        elif states.role_of(held) != Role.FINAL and not states.done(held):  # only an archive from Done stays complete
             row["completed_on"] = None
         if row["previous"] != was:
             row["previous_id"], row["previous_key"] = held, states.key_of_id(held)
-            if states.means(held, "attention") and not states.means(row["state_id"], "waiting"):
+            if states.means(held, Role.ATTENTION) and not states.means(row["state_id"], Role.WAITING):
                 # its question is answered or moot; the description and comments keep the record. A park on a board fix
                 # keeps it in Waiting (the park edit already cleared any other), for the task actor to ask again
                 row["ask"] = row["stuck"] = None
     if states is not None:  # derived like the keys, never stored: the state says a Task is archived
         role = states.role_of(row["state_id"])
-        row["archived"] = role == "final" or (  # a Board with no final state leaves an archived Task in its lane
+        row["archived"] = role == Role.FINAL or (  # a Board with no final state leaves an archived Task in its lane
             not states.done(row["state_id"]) and row["archived_on"] is not None and states.final_label() is None
         )
     row["version"] = event.version

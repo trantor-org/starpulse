@@ -1,5 +1,7 @@
 """The one board every example reads and writes: a task of it, the task it follows, its milestone and its doc."""
 
+from starpulse.contracts.values.state_values import Lane
+
 PREFIX = "PROJ"
 TASK = "PROJ-45"
 TASK_ID = "0199a1c2-7d3e-7b4a-9c1f-2a6b5d8e4f10"
@@ -20,7 +22,7 @@ POLICY = "review-handoff"
 JOB = "nightly-backup"
 PULL = "https://github.com/example/app/pull/12"
 POSITION = 128
-WORKING = "in_progress"  # lane-rule: the sample board's state id, which no code reads
+WORKING = Lane.IN_PROGRESS  # lane-rule: the sample board's state id, which no code reads
 
 CREATED = "2026-01-15T16:04:00Z"
 ENTERED = "2026-01-15T17:30:00Z"

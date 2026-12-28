@@ -71,7 +71,7 @@ describe("a column header's type glyph", () => {
     ["#kb .lanes button", "phone lane tab"],
   ])("draws the declared type in the %s", (site) => {
     const sel = (lane: string) => host.querySelector<SVGElement>(`${site}[data-lane=${lane}] svg.rg`);
-    expect(sel("in_progress")?.dataset.type).toBe("working");
+    expect(sel("in_progress")?.dataset.type).toBe("WORKING");
     expect(sel("in_progress")?.getAttribute("aria-label")).toBe("Type: working");
     expect(sel("needs_attention")?.getAttribute("aria-label")).toBe("Type: attention");
     expect(sel("waiting")?.getAttribute("aria-label")).toBe("Type: waiting");

@@ -14,6 +14,7 @@ from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model.writes import Raced, locked
 from starpulse.contracts.tasks import operator_ask
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.asks import start_requests, usage_limits
 from starpulse.event_log.log import lane_events
 from starpulse.event_log.outbox.stream import Unavailable
@@ -334,7 +335,7 @@ class StartMixin:
                 stuck = {"stuck": {"ask": ask or unasked(comment), "lifted_by": lifted_by}}
             # a failure's park sends nothing back to the holder
             parked = bool(failed) and target == self._feed.roles.attention
-            reviewed = self._feed.roles.has("review", source) and not parked
+            reviewed = self._feed.roles.has(Role.REVIEW, source) and not parked
             if reviewed:  # read as the entry is recorded: the send-back's work floor
                 self._memory.keep(name, sent_back=True)
             moved = False

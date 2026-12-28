@@ -171,7 +171,7 @@ fn changed(
                 record.insert("comments".to_owned(), Value::from(held));
             }
             "size" | "acceptanceCriteria" | "actorMemory" | "ask" | "stuck" | "frozen"
-            | "startCriteria" | "risks" => {
+            | "startCriteria" | "risks" | "lensNotes" => {
                 record.insert(field.clone(), value.clone());
                 // a task holds a stuck mark or an ask, never both
                 match name {
@@ -310,6 +310,11 @@ pub(crate) fn typed(record: &Map<String, Value>) -> Map<String, Value> {
         "unchecked_word_criteria": criteria
             .iter()
             .filter(|item| !truthy(&item["checked"]) && item["proof"].as_str().is_none_or(|proof| proof == "word"))
+            .map(|item| item["text"].clone())
+            .collect::<Vec<_>>(),
+        "sign_off_criteria": criteria
+            .iter()
+            .filter(|item| item["proof"] == "sign-off")
             .map(|item| item["text"].clone())
             .collect::<Vec<_>>(),
         "comments": items(record, "comments"),

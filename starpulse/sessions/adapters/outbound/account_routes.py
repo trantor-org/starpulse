@@ -251,7 +251,7 @@ class AccountRoutes:
         if idle_only and any(row.state in ("working", "stopped") for row in rows):
             return True
         closed = True
-        for harness, account, terminal in {(row.harness, row.account, row.terminal) for row in rows}:
+        for harness, account, terminal in {(row.harness, row.account, row.terminal) for row in rows if row.terminal}:
             if adapter := self.adapters.get((harness, account)):
                 try:
                     adapter.close(terminal.partition(":")[2])

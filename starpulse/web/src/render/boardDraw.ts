@@ -18,27 +18,28 @@ import { CORE, iceTint, token } from "./palette";
 import { activeDag, dagTurn, IDLE, nameLines, touches, turnDags, type Pivot, type Ties } from "./dagTies";
 import { BOARD_COLOR, SUN_R, TAU, bez, dotR, terminal, type BEdge, type Curve, type Pt, type Scene } from "./scene";
 import { FLARE, PULSE, TRAVEL, type Move, type Moves, type Sky } from "./sky";
+import { upper } from "../shared/upper";
 
 /** How a tied DAG's orbiter looks: the Spinner while its DAG runs, else its last run's colour, with a dashed ring after a failed run. */
 export const orbiterLook = (status: string) => ({
-  spin: status === "running",
-  color: status === "queued" ? MUTED : DAG_COLOR[status] || MUTED,
-  dashed: status === "failed",
+  spin: upper(status) === "RUNNING",
+  color: upper(status) === "QUEUED" ? MUTED : DAG_COLOR[upper(status)] || MUTED,
+  dashed: upper(status) === "FAILED",
 });
 
 /** A qa lens's state as the DAG orbiter it is drawn as: queued still and grey, running turning in the phase indigo (not a DAG's amber), a verdict in the
  *  DAG run colour it matches, red with the dashed ring for CHANGES and a timeout. */
 const LENS_STATUS: Record<string, string> = {
-  queued: "queued",
-  running: "running",
+  QUEUED: "queued",
+  RUNNING: "running",
   PASS: "succeeded",
   CHANGES: "failed",
   TIMED_OUT: "failed",
-  skipped: "skipped",
+  SKIPPED: "skipped",
 };
 export const lensLook = (state: string) => {
-  const look = orbiterLook(LENS_STATUS[state] ?? "queued");
-  return state === "running" ? { ...look, color: PHASE } : look;
+  const look = orbiterLook(LENS_STATUS[upper(state)] ?? "queued");
+  return upper(state) === "RUNNING" ? { ...look, color: PHASE } : look;
 };
 
 /** What the renderer owns and the Board's drawing reads as it draws; each is read when a frame draws, so the renderer's own state is never copied. */
@@ -89,7 +90,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
   }
   /** Whether a tied writer ran at a Board move: it runs now, or its latest run ended about then (a move carries no actor). */
   const ran = (dag: string, at: number) =>
-    io.S?.dagBy[dag]?.status === "running" || Math.abs((io.moves.flare[dag] ?? Infinity) - at) < FLARE;
+    upper(io.S?.dagBy[dag]?.status) === "RUNNING" || Math.abs((io.moves.flare[dag] ?? Infinity) - at) < FLARE;
   /** The hangars, then the moment a tied DAG writes or is cued: the ticket's own comet runs that transition's edge into its state, once per edge,
    *  and a cue rings the orbiter it wakes. Nothing marks the line at rest. The moving task rings the state it lands in, so a write adds no ring. */
   function drawTies() {
@@ -357,7 +358,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
         y = g.y + Math.sin(a) * R;
       const state = held
           ? (held.lensStates![name] ?? "queued")
-          : qa.some((t) => t.lensStates![name] === "running")
+          : qa.some((t) => upper(t.lensStates![name]) === "RUNNING")
             ? "running"
             : "queued",
         look = lensLook(state);

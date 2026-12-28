@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskView } from "./TaskView";
 import { props, record, task } from "../../tests/taskViewFixtures";
 import { mount } from "../../tests/mount";
+import { spelled } from "../../tests/spelled";
 
 describe("the task view's Activity and Comments sections", () => {
   const taskView = (over: Partial<Parameters<typeof TaskView>[0]> = {}) => mount(<TaskView {...props(over)} />).host;
@@ -15,7 +16,7 @@ describe("the task view's Activity and Comments sections", () => {
         actor: c.author,
         text: c.text,
       }));
-      return new Response(JSON.stringify({ comments: rows, nextPageToken: "", totalSize: rows.length }));
+      return new Response(JSON.stringify(spelled({ comments: rows, nextPageToken: "", totalSize: rows.length })));
     });
   /** The view once its comments read has answered `comments`. */
   const commented = async (
@@ -170,7 +171,7 @@ describe("the task view's Activity and Comments sections", () => {
       if (!init?.method)
         return String(url).includes("/comments?") ? answering(posted)(url) : new Response("{}", { status: 404 });
       posted.push({ ...evidence, text: "ship it" });
-      return new Response(JSON.stringify({ task: "TASK-9" }));
+      return new Response(JSON.stringify(spelled({ task: "TASK-9" })));
     });
     vi.stubGlobal("fetch", fetcher);
     const host = taskView();

@@ -1,5 +1,7 @@
 """The per-task analytics: spend."""
 
+from typing import Literal
+
 from pydantic import Field
 
 from starpulse.contracts.api._base import _Api
@@ -9,12 +11,13 @@ class SpendPhase(_Api):
     """One phase of one task: the tokens its steps burned, and the task's total against its cell's norm."""
 
     task: str
-    phase: str = Field(
+    phase: Literal["setup", "discovery", "implement", "qa", "deliver", "review_fix"] = Field(
         description="`setup`, `discovery`, `implement`, `qa`, `deliver` or `review_fix`: `setup` is what was spent "
         "before the WORKTREE_READY of the task's `build` rows plus each session's opening step, `discovery` its `discovery` Stays, `qa`, `deliver` and `review_fix` "
         "the in-progress machine's, and `implement` the rest of the board machine's, with the fixes made after an "
-        "`advised` qa round and before delivery's first gate, and the main session's `qa` steps outside a review round "
-        "(before a subagent launch, or from an edit until the next one); see `docs/sources.md`."
+        "`advised` qa round and before delivery's first gate, the main session's `qa` steps outside a review round "
+        "(before a subagent launch, or from an edit until the next one) and the `qa` steps of a subagent that is no QA "
+        "lens or judge; see `docs/sources.md`."
     )
     sessions: int | None = Field(
         default=None, description="On the `setup` row, the sessions bound to the task; null on every other row."

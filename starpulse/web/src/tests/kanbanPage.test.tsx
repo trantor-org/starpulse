@@ -15,6 +15,7 @@ import { LIFECYCLE_ROLES } from "./lifecycleRoles";
 import { v1Change, v1Kanban, v1Session, v1Tasks } from "./v1Answers";
 import { keepBootRead } from "../shared/bootRead";
 import { detailOf, wholeOf } from "./taskViewFixtures";
+import { said, spelled } from "./spelled";
 
 const pull = {
   repo: "o/r",
@@ -239,7 +240,7 @@ function server(reads: Record<string, unknown>) {
     "fetch",
     vi.fn(async (url: string) => {
       asked.push(url);
-      const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+      const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => spelled(body) });
       if (url === "/api/v1/health") return health.response;
       if (url === "/api/v1/stream?from=7&sessions=true") return one.response;
       const v1 = v1Read(url, reads);
@@ -268,7 +269,7 @@ function server(reads: Record<string, unknown>) {
           rows: [{ ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", occurredOn: AT - 60 }] }, ...phaseRows],
           nextPageToken: "",
         });
-      return url in reads ? answer(reads[url]) : { ok: false, status: 404, json: async () => ({}) };
+      return url in reads ? answer(reads[url]) : { ok: false, status: 404, json: async () => spelled({}) };
     }),
   );
   return { tasks, health, sessions, asked };
@@ -288,11 +289,11 @@ function events() {
   const response = {
     ok: true,
     status: 200,
-    json: async () => ({}),
+    json: async () => spelled({}),
     body: { getReader: () => ({ read, cancel: async () => {}, releaseLock: () => {} }) },
   } as unknown as Response;
   const send = (data: unknown) => {
-    const value = new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`);
+    const value = new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(spelled(data))}\n\n`);
     const reader = waiting.shift();
     if (reader) reader({ done: false, value });
     else frames.push(value);
@@ -353,7 +354,7 @@ describe("the Kanban page", () => {
     return hud;
   };
   const card = (lane: string, id = "PROJ-1") =>
-    host.querySelector(`#cols .col[data-lane="${lane}"] .card[data-id="${id}"]`);
+    host.querySelector(`#cols .col[data-lane="${said(lane)}"] .card[data-id="${id}"]`);
 
   it("draws the cards, their status lines, the header counts and the outline from list and detail reads alone", async () => {
     // its milestone is closed and not archived, so the list of those not closed leaves it out
@@ -449,7 +450,7 @@ describe("the Kanban page", () => {
     const { tasks, health } = server(served([blocker, two, three, four]));
     start();
     const holds = () => host.querySelector('.card[data-id="PROJ-1"] .holds')?.textContent;
-    const stacks = () => host.querySelectorAll('#cols .col[data-lane="waiting"] .stack').length;
+    const stacks = () => host.querySelectorAll(`#cols .col[data-lane="${said("waiting")}"] .stack`).length;
     health.send(HEALTH);
     await until(() => expect([holds(), stacks()]).toEqual(["⛓2", 1]));
     // the card still counts its criterion wait as an open dependency

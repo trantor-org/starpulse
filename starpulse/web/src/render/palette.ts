@@ -6,6 +6,7 @@ import type { Machine, Roles } from "../api";
 import { hex, lch, mixLch } from "../features/admin/theme/color";
 import { BUILTIN, SLATE, build } from "../features/admin/theme/scheme";
 import type { Tokens } from "../features/admin/theme/themeStore";
+import { upper } from "../shared/upper";
 
 let fallback: Tokens | null = null;
 let held: Tokens | null = null;
@@ -64,20 +65,20 @@ export const iceTint = () => (ice ||= sheetToken("ice"));
 
 /** An agent is coloured by its model class; a task with none is the other colour. */
 export const tierColor = (model = "") =>
-  model === "deep" ? token("agent-text") : model === "standard" ? token("waits") : token("run-text");
+  upper(model) === "DEEP" ? token("agent-text") : upper(model) === "STANDARD" ? token("waits") : token("run-text");
 
 onTheme(() => {
   [ACT, TRACE, OFF, PHASE] = [token("run"), token("run"), token("fail"), token("phase")];
   [CORE, LABEL, MUTED] = [token("agent-hi"), token("ink-2"), token("slate")];
   [MACHINE, REVIEW] = [token("agent"), mix("agent", "fail", 0.3)];
   Object.assign(DAG_COLOR, {
-    running: ACT,
-    queued: token("ready-text"),
-    succeeded: token("ok"),
-    failed: token("fail"),
-    aborted: MUTED,
-    skipped: token("muted"),
-    not_started: token("track"),
+    RUNNING: ACT,
+    QUEUED: token("ready-text"),
+    SUCCEEDED: token("ok"),
+    FAILED: token("fail"),
+    ABORTED: MUTED,
+    SKIPPED: token("muted"),
+    NOT_STARTED: token("track"),
   });
   boardRoles();
 });
@@ -86,18 +87,19 @@ onTheme(() => {
 export function boardRoles(next: Roles = roles, states: typeof drawn = drawn): void {
   [roles, drawn] = [next, states];
   const types = {
-    initial: MUTED,
-    ready: token("ready"),
-    waiting: ACT,
-    working: MACHINE,
-    review: REVIEW,
-    attention: token("muted"),
-    done: token("ok"),
-    final: token("faint"),
+    INITIAL: MUTED,
+    READY: token("ready"),
+    WAITING: ACT,
+    WORKING: MACHINE,
+    REVIEW: REVIEW,
+    ATTENTION: token("muted"),
+    DONE: token("ok"),
+    FINAL: token("faint"),
   };
   for (const id of Object.keys(BOARD_COLOR)) delete BOARD_COLOR[id];
   // two points no State's type says: done rests, so it is drawn final, and verifying is the second working State
-  if (roles.done) BOARD_COLOR[roles.done] = types.done;
+  if (roles.done) BOARD_COLOR[roles.done] = types.DONE;
   if (roles.verifying) BOARD_COLOR[roles.verifying] = mix("agent", "ok", 0.55);
-  for (const { id, role } of drawn) if (role && role in types) BOARD_COLOR[id] ??= types[role as keyof typeof types];
+  for (const { id, role } of drawn)
+    if (role && upper(role) in types) BOARD_COLOR[id] ??= types[upper(role) as keyof typeof types];
 }

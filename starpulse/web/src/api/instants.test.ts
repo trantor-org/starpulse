@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiFetch } from "./apiFetch";
 import { epochResponse, epochs, instant } from "./instants";
+import { spelled } from "../tests/spelled";
 
 describe("instants", () => {
   it("reads each ISO 8601 time of a document as epoch seconds, however deep, and leaves the rest", () => {
@@ -43,7 +44,7 @@ describe("instants", () => {
   });
 
   it("reads a response's JSON as epoch seconds", async () => {
-    const response = epochResponse(new Response(JSON.stringify({ data: { at: "2026-09-21T14:15:50Z" } })));
+    const response = epochResponse(new Response(JSON.stringify(spelled({ data: { at: "2026-09-21T14:15:50Z" } }))));
 
     expect(await response.json()).toEqual({ data: { at: 1790000150 } });
   });
@@ -66,7 +67,7 @@ describe("instants", () => {
           },
         },
       };
-      vi.stubGlobal("fetch", async () => new Response(JSON.stringify(wire)));
+      vi.stubGlobal("fetch", async () => new Response(JSON.stringify(spelled(wire))));
 
       const answer = await (await apiFetch("/graphql", { method: "POST" })).json();
 

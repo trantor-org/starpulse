@@ -9,13 +9,15 @@ import { boardTasks, listed, tasksPage, waitsOn } from "./fixtures";
 import { sseBody } from "../../tests/sseBody";
 import { v1Change, v1Milestones } from "../../tests/v1Answers";
 import type { ClusterTask } from "./foldClusters";
+import { spelled } from "../../tests/spelled";
+import { lower } from "../../shared/upper";
 
 const LIST = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
 const STREAM = (from: number) => `/api/v1/tasks?from=${from}&filter=ended%3Dfalse`;
 const MILESTONES = "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse";
 const BY_NAME = "/api/v1/milestones?pageSize=250&filter=id";
 const roles = (s: string) =>
-  ({ ready: "ready", working: "working", waiting: "waiting", review: "review", attention: "attention" })[s];
+  ({ ready: "ready", working: "working", waiting: "waiting", review: "review", attention: "attention" })[lower(s)];
 const closed = ["done"];
 
 let host: HTMLElement, slot: HTMLElement;
@@ -43,15 +45,15 @@ function server(pages: Record<string, object> = {}) {
     vi.fn(async (url: string) => {
       // the milestone list every read makes beside its tasks is left out of `calls`
       if (url === MILESTONES)
-        return state.unlisted ? new Response("{}", { status: 503 }) : Response.json(v1Milestones(["m-500"]));
+        return state.unlisted ? new Response("{}", { status: 503 }) : Response.json(spelled(v1Milestones(["m-500"])));
       // a milestone asked by name is refused unless the test names it
       if (url.startsWith(BY_NAME)) {
         calls.push(url);
-        return state.named ? Response.json(v1Milestones(state.named)) : new Response("{}", { status: 503 });
+        return state.named ? Response.json(spelled(v1Milestones(state.named))) : new Response("{}", { status: 503 });
       }
       calls.push(url);
       if (url.startsWith(LIST))
-        return state.fail ? new Response("{}", { status: 503 }) : Response.json(pages[url] ?? state.page);
+        return state.fail ? new Response("{}", { status: 503 }) : Response.json(spelled(pages[url] ?? state.page));
       if (state.gone) {
         state.gone = false;
         return new Response("{}", { status: 410 });
@@ -146,8 +148,8 @@ describe("the Clusters view reads the task list", () => {
   it("takes the pages index.html's head asked for, and asks for none itself", async () => {
     const [first, second] = pagesOf();
     vi.stubGlobal("__earlyList", {
-      [LIST]: Promise.resolve(Response.json(first)),
-      [`${LIST}&pageToken=TASK-12`]: Promise.resolve(Response.json(second)),
+      [LIST]: Promise.resolve(Response.json(spelled(first))),
+      [`${LIST}&pageToken=TASK-12`]: Promise.resolve(Response.json(spelled(second))),
     });
     await start();
 

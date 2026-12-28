@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# The Sessions write rules as a Python module.
+# The Sessions write rules as a Python module, and the one-pass `stat` of a session read's files.
 [lib]
 name = "_starpulse_sessions"
 crate-type = ["cdylib"]

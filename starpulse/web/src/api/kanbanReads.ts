@@ -33,6 +33,7 @@ import {
   type RowV1,
   UNFINISHED,
 } from "./v1";
+import { upper } from "../shared/upper";
 
 /** The paths the Kanban reads, each as the OpenAPI document names it (`src/tests/templateReads.test.ts`). */
 export const KANBAN_READS = {
@@ -379,7 +380,7 @@ export function kanbanReads(ask: Ask) {
         milestones: outline ?? [],
         rows: lines,
         sessions: sessions.items,
-        kindPaths: Object.fromEntries((kinds?.items ?? []).map((kind) => [kind.key, kind.path])),
+        kindPaths: Object.fromEntries((kinds?.items ?? []).map((kind) => [upper(kind.key), kind.path])),
         cards: more,
       };
     }
@@ -408,8 +409,6 @@ export function kanbanReads(ask: Ask) {
   return {
     first,
     load,
-    /** Holds a machine's record read elsewhere. */
-    hold,
     machines,
     /** A listed Task as the page's card, its key remembered for the changes that name it by UUID. */
     cardOf,

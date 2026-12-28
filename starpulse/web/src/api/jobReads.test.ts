@@ -4,6 +4,7 @@ import { applyJobsChange, followJobs, jobsDerived, readJobs } from "./jobReads";
 import golden from "../tests/jobsDerived.json";
 import built from "../tests/jobsRows.json";
 import type { Dag, JobItem, JobRow, JobsChange, JobsV1 } from ".";
+import { said, spelled } from "../tests/spelled";
 
 const job = (name: string, startUrl = ""): Dag => ({
   name,
@@ -41,7 +42,7 @@ const sse = (...frames: [string, unknown][]) =>
     new ReadableStream({
       start(c) {
         for (const [event, data] of frames)
-          c.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+          c.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(spelled(data))}\n\n`));
         c.close();
       },
     }),
@@ -64,7 +65,7 @@ describe("the jobs read", () => {
   });
 
   it("is one GET of /api/v1/jobs: the position, then each job's row", async () => {
-    const get = vi.fn(async () => Response.json(listed()));
+    const get = vi.fn(async () => Response.json(spelled(listed())));
     const jobs = await readJobs(get);
     expect(get).toHaveBeenCalledOnce();
     expect(get.mock.calls[0]).toEqual(["/api/v1/jobs?pageSize=250", { signal: expect.any(AbortSignal) }]);
@@ -74,9 +75,11 @@ describe("the jobs read", () => {
   it("reads each next page the server names, keeping the first page's position", async () => {
     const get = vi.fn(async (url: string) =>
       Response.json(
-        url.includes("pageToken")
-          ? listed({ position: 9, jobs: [stateful("a/y")], totalSize: 2 })
-          : listed({ jobs: [stateful("a/x")], totalSize: 2, nextPageToken: "a b" }),
+        spelled(
+          url.includes("pageToken")
+            ? listed({ position: 9, jobs: [stateful("a/y")], totalSize: 2 })
+            : listed({ jobs: [stateful("a/x")], totalSize: 2, nextPageToken: "a b" }),
+        ),
       ),
     );
     const jobs = await readJobs(get);
@@ -115,7 +118,7 @@ describe("the jobs read", () => {
     ];
 
     const { model } = (await readJobs(async () =>
-      Response.json(listed({ jobs: [busy, broke, stated("runs/never", {})], totalSize: 3, domains })),
+      Response.json(spelled(listed({ jobs: [busy, broke, stated("runs/never", {})], totalSize: 3, domains }))),
     ))!;
 
     const [ci, lint, idle] = model.rows;
@@ -123,9 +126,9 @@ describe("the jobs read", () => {
       "Delivery",
       "CI",
       "woodpecker",
-      "running",
+      said("running"),
       "TASK-9 · build · attempt 2",
-      { build: "running" },
+      { build: said("running") },
     ]);
     expect([ci.startedOn, ci.step, ci.facts.schedule, ci.facts.runCount, ci.facts.failureShare]).toEqual([
       Date.parse("2026-11-25T01:00:00Z") / 1000,
@@ -152,9 +155,9 @@ describe("the jobs read", () => {
   it("builds from listed jobs the rows the server's stream sends for them", async () => {
     const jobs = built.jobs as unknown as JobItem[];
     const { model } = (await readJobs(async () =>
-      Response.json(listed({ jobs, totalSize: jobs.length, domains: built.domains })),
+      Response.json(spelled(listed({ jobs, totalSize: jobs.length, domains: built.domains }))),
     ))!;
-    expect(model.rows.map((row) => ({ ...row, job: undefined }))).toEqual(built.rows);
+    expect(model.rows.map((row) => ({ ...row, job: undefined }))).toEqual(spelled(built.rows));
   });
 });
 

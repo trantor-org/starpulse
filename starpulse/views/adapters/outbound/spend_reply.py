@@ -10,6 +10,7 @@ Stays is a lookup in the materialized `stay`, not a layer of window functions, w
 
 from sqlalchemy import Engine
 
+from starpulse.contracts.values.state_values import MachineState
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.schema.tables import (
     epoch_sql,
@@ -93,7 +94,7 @@ readied AS (
     SELECT min(i) AS ready_i, min(at) AS ready_at FROM stay
     WHERE machine = 'build' AND state IN ({_listed(spend.READY)})),
 discovered AS (
-    SELECT min(i) AS d_i, min(entered) AS d_entered FROM stay WHERE machine = 'build' AND state = 'discovery'),
+    SELECT min(i) AS d_i, min(entered) AS d_entered FROM stay WHERE machine = 'build' AND state = '{MachineState.DISCOVERY}'),
 straddled AS (
     SELECT *, coalesce((SELECT own FROM stay WHERE machine IS :machine AND at < ready_at ORDER BY i DESC LIMIT 1), 0)
         AS straddle
@@ -113,27 +114,27 @@ _FIXES = f"""
 fixing AS MATERIALIZED (
     SELECT i, at, next, coalesce((
             SELECT min(gate.at) FROM stay AS gate
-            WHERE gate.machine = 'deliver' AND gate.state NOT IN (gate.previous, 'start') AND gate.at >= ended),
+            WHERE gate.machine = 'deliver' AND gate.state NOT IN (gate.previous, '{MachineState.START}') AND gate.at >= ended),
         {_NEVER}) AS gate_at
     FROM (
         SELECT i, at, next, (
             SELECT max(advised.at) FROM stay AS advised
-            WHERE advised.machine = 'qa' AND advised.state = 'advised' AND advised.at <= own.at) AS ended
-        FROM stay AS own WHERE own.own AND own.state = 'deliver')
+            WHERE advised.machine = 'qa' AND advised.state = '{MachineState.ADVISED}' AND advised.at <= own.at) AS ended
+        FROM stay AS own WHERE own.own AND own.state = '{MachineState.DELIVER}')
     WHERE ended IS NOT NULL AND at < gate_at),
 gated AS MATERIALIZED (SELECT i, gate_at FROM fixing WHERE gate_at < coalesce(next, {_NEVER}))"""
 
 #: `noted`: each Stay with the times each rule counts it. `later` and `early` are what `setup` is less, `reaching` what
 #: `discovery` is less where a phase's Stay is held past WORKTREE_READY, `inside` an own Stay opened while a build sat in
 #: `discovery`, `taken` and `returned` how often it is taken out of `deliver` and given back.
-_NOTED = """
+_NOTED = f"""
 ruled AS (
     SELECT stay.*, bounds.*,
         CASE WHEN ready_i IS NULL THEN machine = 'board'
             WHEN straddle THEN machine IS :machine AND at >= ready_at
             ELSE machine = 'build' AND i >= ready_i END AS later,
         coalesce(own AND at < ready_at, 0) AS early,
-        machine = 'build' AND state = 'discovery' AS discovering
+        machine = 'build' AND state = '{MachineState.DISCOVERY}' AS discovering
     FROM stay, bounds),
 noted AS (
     SELECT i, machine, state, own, ready_i, later, early, discovering,
@@ -142,7 +143,7 @@ noted AS (
             ELSE (machine = 'build' AND i >= d_i) - later END AS reaching,
         own AND EXISTS (
             SELECT 1 FROM stay AS found
-            WHERE found.machine = 'build' AND found.state = 'discovery' AND ruled.entered >= found.entered
+            WHERE found.machine = 'build' AND found.state = '{MachineState.DISCOVERY}' AND ruled.entered >= found.entered
                 AND ruled.entered < coalesce(found.entered + found.span, 9e999)) AS inside,
         iif(machine IS :machine,
             (i IN (SELECT i FROM fixing)) + (SELECT count(*) FROM gated WHERE gated.i < ruled.i), 0) AS taken,
@@ -152,25 +153,35 @@ noted AS (
 #: How many times each phase but `implement` counts a Stay's spend less its opening steps (`known`).
 _KNOWN = {
     "setup": "-setup_on * (later + early)",
-    "discovery": "discovering - reaching - (own AND inside)",
-    "qa": "own AND state = 'qa'",
-    "deliver": "(own AND state = 'deliver') - taken + returned",
-    "review_fix": "own AND state = 'review_fix'",
+    MachineState.DISCOVERY: "discovering - reaching - (own AND inside)",
+    MachineState.QA: f"own AND state = '{MachineState.QA}'",
+    MachineState.DELIVER: f"(own AND state = '{MachineState.DELIVER}') - taken + returned",
+    MachineState.REVIEW_FIX: f"own AND state = '{MachineState.REVIEW_FIX}'",
 }
 #: Per phase, how many times it counts a Stay's spend as held (`raw`), `known`, and its building steps alone, and whether
 #: the Stay's pairs come first in its order (`base`). `implement` is the board's Stays less every other phase.
 _WEIGHTS = {
     "setup": ("setup_on AND machine = 'board'", _KNOWN["setup"], "0", "machine = 'board'"),
-    "discovery": ("0", _KNOWN["discovery"], "0", "discovering"),
+    MachineState.DISCOVERY: ("0", _KNOWN[MachineState.DISCOVERY], "0", "discovering"),
     "implement": (
         "(machine = 'board') - (setup_on AND machine = 'board')",
         " - ".join(["0", *(f"({known})" for known in _KNOWN.values())]),
-        "own AND state = 'qa'",
+        f"own AND state = '{MachineState.QA}'",
         "machine = 'board'",
     ),
-    "qa": ("0", _KNOWN["qa"], "-(own AND state = 'qa')", "own AND state = 'qa'"),
-    "deliver": ("0", _KNOWN["deliver"], "0", "own AND state = 'deliver'"),
-    "review_fix": ("0", _KNOWN["review_fix"], "0", "own AND state = 'review_fix'"),
+    MachineState.QA: (
+        "0",
+        _KNOWN[MachineState.QA],
+        f"-(own AND state = '{MachineState.QA}')",
+        f"own AND state = '{MachineState.QA}'",
+    ),
+    MachineState.DELIVER: ("0", _KNOWN[MachineState.DELIVER], "0", f"own AND state = '{MachineState.DELIVER}'"),
+    MachineState.REVIEW_FIX: (
+        "0",
+        _KNOWN[MachineState.REVIEW_FIX],
+        "0",
+        f"own AND state = '{MachineState.REVIEW_FIX}'",
+    ),
 }
 
 

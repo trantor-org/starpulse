@@ -9,6 +9,7 @@ import yaml
 
 from starpulse.board.adapters import native
 from starpulse.board.adapters.task_files import import_task_files
+from starpulse.contracts.values.state_values import Lane, Role
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.harness.model.harness import DOCUMENT as HARNESS
 from starpulse.machine_engine.model.board_lanes import board_machine
@@ -21,10 +22,10 @@ __all__ = ["LANES", "Served", "served_board", "served_policies"]
 #: The lanes of the served board's machine, in order.
 LANES = ("Ready", "In Progress", "Done")  # lane-rule: the scratch board's lanes
 _ROLES = StateRoles(  # lane-rule: their roles
-    {"ready": "ready", "in_progress": "working", "done": "done"},
+    {Lane.READY: Lane.READY, Lane.IN_PROGRESS: Role.WORKING, Lane.DONE: Lane.DONE},
     {},
-    meanings={"ready": "ready", "working": "working"},
-    finals=("done",),
+    meanings={Lane.READY: Lane.READY, Role.WORKING: Role.WORKING},
+    finals=(Lane.DONE,),
 )
 
 

@@ -71,12 +71,16 @@
       page(tasks, tasks);
       page(milestones, milestones);
     }
-    window.__earlyRead.since = new Date(Date.now() - 864e5).toISOString();
-    // Each view's first draw waits on one read: the Kanban's cards, or what the Star Map shows for a canvas this shape
-    // (`starMapUrl` in src/api/starReads.ts, the 250px the navigator's `--nav`). Everything else is read once it is drawn.
-    early(name === "kanban"
-      ? "/api/v1/kanban"
-      : (window.__earlyRead.map = "/api/v1/starMap?shape=" + ((window.innerWidth - 250) / window.innerHeight).toFixed(3)));
+    // Each view's first draw: the Kanban's cards in one read, or the Star Map's open tasks (`starRead` in
+    // src/api/starReads.ts). Everything else is read once it is drawn.
+    if (name === "kanban") early("/api/v1/kanban");
+    else {
+      // at most three at once, as the page sends every read (src/api/apiFetch.ts): the Board's goes when one is answered
+      var first = [tasks, "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue", "/api/v1/machines?view=FULL&pageSize=25"];
+      var board = function () { return ask("/api/v1/board"); };
+      urls["/api/v1/board"] = Promise.race(first.map(function (url) { return early(url); })).then(board, board);
+      urls["/api/v1/board"].catch(function () {});
+    }
     // The Kanban's code is asked for now on its address, not once the entry script comes to it. The build writes its
     // chunks' names here (vite.config.ts).
     var kanbanCode = [/*starpulse:kanban-code*/];

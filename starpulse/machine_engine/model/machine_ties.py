@@ -10,6 +10,8 @@ Its **parent** is the machine its declared tie enters it from, else the In Progr
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from starpulse.contracts.values.state_values import TieKind
+
 __all__ = ["derive"]
 
 
@@ -30,10 +32,10 @@ def derive(entries: Sequence[Mapping[str, Any]]) -> dict[str, dict]:
     for name, f in machines.items():
         for link in f["machine"].get("submachines", []):
             if link["machine"] in machines and link["machine"] != ip:
-                ties.add(link["machine"], name, link["state"], "declared", None, link.get("when", ""))
+                ties.add(link["machine"], name, link["state"], TieKind.DECLARED, None, link.get("when", ""))
     for dag, launch in (board.get("launches") or {}).items():
         if child := next((n for n in (launch.get("machine"), launch.get("skill")) if n in machines), None):
-            ties.add(child, None, None, "dag", dag)
+            ties.add(child, None, None, TieKind.DAG, dag)
 
     leading = {n: ties.leading(n) for n in machines if n != ip}
     up = _nesting(machines, ip, leading)
@@ -73,10 +75,10 @@ class _Ties:
 
     def of(self, child: str) -> list[dict]:
         found = [tie for key, tie in self._all.items() if key[0] == child]
-        return [*(t for t in found if t["kind"] != "dag"), *(t for t in found if t["kind"] == "dag")]
+        return [*(t for t in found if t["kind"] != TieKind.DAG), *(t for t in found if t["kind"] == TieKind.DAG)]
 
     def leading(self, child: str) -> dict | None:
-        return next((t for t in self.of(child) if t["kind"] != "dag"), None)
+        return next((t for t in self.of(child) if t["kind"] != TieKind.DAG), None)
 
 
 def _nesting(

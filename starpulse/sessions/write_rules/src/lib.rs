@@ -81,7 +81,7 @@ struct Step {
     opening_cache_write: i64,
     #[serde(default)]
     opening_wte: f64,
-    // The part that was the main session's steps outside a review round; a sender without them had none.
+    // The part that was building steps (history.model.ledger); a sender without them had none.
     #[serde(default)]
     building_steps: i64,
     #[serde(default)]

@@ -5,6 +5,7 @@ import { apiFetch } from "../../api/apiFetch";
 import { messageOf } from "../../api/refusal";
 import { followEvents } from "../../api/subscribe";
 import type { Admin } from "../../api";
+import { lower, upper } from "../../shared/upper";
 
 export const ROUTE = "/api/v1/admin";
 export const HARNESSES_ROUTE = "/api/v1/harnesses";
@@ -116,21 +117,23 @@ export const level = (d: Dimension): "ok" | "near" | "over" =>
 
 type DimensionName = "cpu" | "memory" | "sessions" | "review";
 
-const LABELS: Record<DimensionName, { label: string; unit: string; detail: (used: number, limit: number) => string }> =
-  {
-    cpu: { label: "CPU", unit: "%", detail: (_used, limit) => `Host CPU in use. Admission holds it under ${limit}%.` },
-    memory: {
-      label: "RAM",
-      unit: "%",
-      detail: (_used, limit) => `Host memory in use. Admission holds it under ${limit}%.`,
-    },
-    sessions: { label: "Sessions", unit: "", detail: () => "Autopilot sessions running. Click for the list." },
-    review: {
-      label: "Review",
-      unit: " pts",
-      detail: (used, limit) => `Points waiting in Review: ${used}. Admission stops at ${limit} so review keeps up.`,
-    },
-  };
+const LABELS: Record<
+  Uppercase<DimensionName>,
+  { label: string; unit: string; detail: (used: number, limit: number) => string }
+> = {
+  CPU: { label: "CPU", unit: "%", detail: (_used, limit) => `Host CPU in use. Admission holds it under ${limit}%.` },
+  MEMORY: {
+    label: "RAM",
+    unit: "%",
+    detail: (_used, limit) => `Host memory in use. Admission holds it under ${limit}%.`,
+  },
+  SESSIONS: { label: "Sessions", unit: "", detail: () => "Autopilot sessions running. Click for the list." },
+  REVIEW: {
+    label: "Review",
+    unit: " pts",
+    detail: (used, limit) => `Points waiting in Review: ${used}. Admission stops at ${limit} so review keeps up.`,
+  },
+};
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, fallback: string) => (typeof v === "string" ? v : fallback);
@@ -138,10 +141,10 @@ const str = (v: unknown, fallback: string) => (typeof v === "string" ? v : fallb
 function dimension(raw: unknown): Dimension | null {
   if (!isRecord(raw) || typeof raw.name !== "string" || typeof raw.use !== "number" || typeof raw.limit !== "number")
     return null;
-  const known = (LABELS as Record<string, (typeof LABELS)[DimensionName] | undefined>)[raw.name];
+  const known = (LABELS as Record<string, (typeof LABELS)[Uppercase<DimensionName>] | undefined>)[upper(raw.name)];
   return {
-    name: raw.name,
-    label: known?.label ?? raw.name,
+    name: lower(raw.name),
+    label: known?.label ?? lower(raw.name),
     used: raw.use,
     limit: raw.limit,
     unit: known?.unit ?? "",
@@ -165,7 +168,7 @@ function pick(raw: unknown): NextPick | null {
   return {
     task: raw.task,
     title: str(raw.title, raw.task),
-    verdict: raw.verdict === "starting" ? "starting" : "waits",
+    verdict: upper(str(raw.verdict, "")) === "STARTING" ? "starting" : "waits",
     reason: str(raw.reason, ""),
   };
 }
@@ -201,14 +204,16 @@ function sessionCap(raw: unknown): SessionCap | null | undefined {
     typeof raw.configLimit !== "number"
   )
     return undefined;
-  if (raw.source !== "admin" && raw.source !== "starpulse.toml") return undefined;
-  return { harness: raw.harness, limit: raw.limit, source: raw.source, configLimit: raw.configLimit };
+  const source = lower(str(raw.source, ""));
+  if (source !== "admin" && source !== "starpulse.toml") return undefined;
+  return { harness: raw.harness, limit: raw.limit, source, configLimit: raw.configLimit };
 }
 
 function capacityLimit(raw: unknown): CapacityLimit | undefined {
   if (!isRecord(raw) || typeof raw.limit !== "number" || typeof raw.configLimit !== "number") return undefined;
-  if (raw.source !== "admin" && raw.source !== "starpulse.toml") return undefined;
-  return { limit: raw.limit, source: raw.source, configLimit: raw.configLimit };
+  const source = lower(str(raw.source, ""));
+  if (source !== "admin" && source !== "starpulse.toml") return undefined;
+  return { limit: raw.limit, source, configLimit: raw.configLimit };
 }
 
 function capacityLimits(raw: unknown): CapacityLimits | null | undefined {

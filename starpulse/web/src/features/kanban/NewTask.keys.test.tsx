@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NewTaskAction } from "./NewTask";
+import { spelled } from "../../tests/spelled";
 
 describe("the New task form's keys", () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -22,8 +23,8 @@ describe("the New task form's keys", () => {
     ];
     vi.stubGlobal("fetch", async (url: string) =>
       url === "/api/v1/taskKinds"
-        ? Response.json({ items: kinds, version: 2 })
-        : new Response(JSON.stringify({ error: "the board is read-only" }), { status: 409 }),
+        ? Response.json(spelled({ items: kinds, version: 2 }))
+        : new Response(JSON.stringify(spelled({ error: "the board is read-only" })), { status: 409 }),
     );
     act(() => root.render(<NewTaskAction lane="To Do" milestones={[]} created={() => {}} />));
     act(() => button("+ New task").click());

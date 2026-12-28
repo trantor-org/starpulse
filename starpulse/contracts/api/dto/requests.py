@@ -1,5 +1,6 @@
 """The body each write route takes."""
 
+from functools import partial
 from typing import Annotated, Any, Literal, Protocol, Self
 
 from pydantic import (
@@ -12,17 +13,27 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from starpulse.contracts.api._base import RequestId, _Request
+from starpulse.contracts.api._base import RequestId, _Request, board_value
 from starpulse.contracts.api.dto import legacy_ask, legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
-from starpulse.contracts.api.dto.task_fields import DocLink, TaskChanges, TaskEditsV1, Title, check_proof
+from starpulse.contracts.api.dto.task_fields import (
+    DocLink,
+    Kind,
+    Status,
+    TaskChanges,
+    TaskEditsV1,
+    Title,
+    Type,
+    check_proof,
+)
 from starpulse.contracts.documents.doc_types import TYPES
 from starpulse.contracts.events.adapter_records import MAX_CITES, REF_PATTERN
 from starpulse.contracts.sessions.harness import Harness, SessionId, checked_session_ref
-from starpulse.contracts.tasks.classification import Effort, Model, Priority, Size, refuse_shape
+from starpulse.contracts.tasks.classification import CHECKED, Effort, Model, Priority, Size, refuse_shape
 from starpulse.contracts.tasks.routing import Level, cause
 from starpulse.contracts.tasks.tiers import Override
-from starpulse.contracts.values.store_values import Proof
+from starpulse.contracts.values.spelling import spelled
+from starpulse.contracts.values.store_values import START_MODES, Proof
 
 #: The details a create takes besides its title, as one text value or a list of them. A create takes every one in its
 #: single write: a second write to finish a task is refused as not on the board until the next scan places the card.
@@ -101,7 +112,7 @@ class TaskStartRequest(_Request):
     model: Model
     effort: Effort | None = None
     harness: Harness | None = None
-    mode: str | None = None
+    mode: Annotated[str, AfterValidator(partial(spelled, declared=START_MODES))] | None = None
     actor: NonBlank | None = None
     session: SessionId | None = None
     requestId: RequestId = None
@@ -168,7 +179,7 @@ class TaskPatchRequest(_Writer):
         "on the task as `Closed with a reason: <reason>`, or from Done; or beside `changes.archived: true`, recorded as the "
         "archive's comment.",
     )
-    move_to: NonBlank | None = Field(
+    move_to: Annotated[NonBlank, board_value("status")] | None = Field(
         None,
         description="The lane the task actor is asked to move the task to: a session cuts a Planned task, resumes a Needs "
         "attention one, reopens a Done one or hands a Waiting one back to Ready. It goes with a `comment` saying why, "
@@ -225,8 +236,8 @@ class CreateSpec(_Request):
     urgency: Level | None = None
     tier: Override | None = None
     milestone: str | None = None
-    status: str | None = None
-    type: str | None = None
+    status: Status | None = None
+    type: Type | None = None
     source: str | None = None
     adrNeeded: str | None = None
     duplicateSearch: str | None = None
@@ -237,7 +248,7 @@ class CreateSpec(_Request):
         | None
     ) = Field(None, description="The change that caused a bug: a task key (TASK-N) or a pull request (owner/name#N).")
     task: str | None = None
-    kind: str = Field(min_length=1, description="The kind of work the task is, a key of the kind list.")
+    kind: Kind = Field(min_length=1, description="The kind of work the task is, a key of the kind list.")
     size: Size = Field(description="The task's size in points.")
     model: Model | None = Field(
         None,
@@ -281,9 +292,11 @@ class CreateSpec(_Request):
 
     @field_validator("priority", "impact", "urgency", "tier", mode="before")
     @classmethod
-    def _spelled(cls, value: object) -> object:
-        """A blank is none and any case is the lower-case member, as a create has always taken them."""
-        return (value.strip().lower() or None) if isinstance(value, str) else value
+    def _spelled(cls, value: object, info: ValidationInfo) -> object:
+        # the padding goes first, since it is no part of a spelling; a blank is none, as a create has always taken it
+        if not isinstance(value, str):
+            return value
+        return spelled(value.strip(), CHECKED[str(info.field_name)]) or None
 
     @field_validator(*CREATE_LISTS, "blocks")
     @classmethod
@@ -365,6 +378,7 @@ class SchedulerStreamRequest(_Request):
 
 
 _DOC_TYPE = f"The doc's type, one of: {', '.join(TYPES)}."
+_DocType = Annotated[str, AfterValidator(partial(spelled, declared=TYPES))]
 
 
 class DocDetails(_Request):
@@ -377,7 +391,7 @@ class DocDetails(_Request):
     milestone: str | None = Field(
         None, description="The key of the milestone that owns the doc, such as `m-3`; name this or `task`."
     )
-    type: str | None = Field(None, description=_DOC_TYPE)
+    type: _DocType | None = Field(None, description=_DOC_TYPE)
     folder: str | None = None
     body: str | None = None
     extension: str | None = None
@@ -405,7 +419,7 @@ class DocEdits(_Request):
     """The fields an edit of a doc changes; a `folder` moves the doc there."""
 
     title: str | SkipJsonSchema[None] = None
-    type: str | SkipJsonSchema[None] = Field(None, description=_DOC_TYPE)
+    type: _DocType | SkipJsonSchema[None] = Field(None, description=_DOC_TYPE)
     body: str | SkipJsonSchema[None] = None
     folder: str | SkipJsonSchema[None] = None
 

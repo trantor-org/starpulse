@@ -70,6 +70,8 @@ from starpulse.board.model.writes import (
 )
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.tasks.task_keys import TaskKeys, native_keys
+from starpulse.contracts.values import spelling
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.database.location import project_folder
 from starpulse.event_log.schema.tables import pull_requests, task_links
 from starpulse.event_log.store.task_lists import TaskLists
@@ -397,7 +399,7 @@ class NativeBoard:
 
         def keep_milestone_open(task: str) -> None:
             row = view.place(task)
-            if row and not row["archived"] and not roles.has("done", row["state_key"]):
+            if row and not row["archived"] and not roles.has(Role.DONE, row["state_key"]):
                 reopen_milestone(str(row["milestone"] or ""))  # an open task's milestone is never archived
 
         def reopening(write: Callable[..., Written]) -> Callable[..., Written]:
@@ -470,6 +472,7 @@ class NativeBoard:
         self._judge = _editor(shelf, history, gate, link, _unstarted(roles), True, roles.meant(REVIEW))
         self._comment = _commenter(shelf, history)
         self.proposals = Proposals(gate, spelled, link, _unstarted(roles), roles.meant(REVIEW), self._filing)
+        self._statuses, self._listed_keys = spelled, _listed(store)
         self._remember = remember
         self._archive = history.recorded(_archiver(shelf, history, gate))
         self._restore = history.recorded(_restorer(shelf, history, migrations, gate))
@@ -662,6 +665,13 @@ class NativeBoard:
         if (filing := self.filing()) is None:
             return Written(False, f"{title}: the board has no History to file it in", unavailable=True)
         return filing.file(title, details, actor)
+
+    def spell(self, field: str, value: str) -> str:
+        """The `status`, `type` or `kind` of the board that `value` spells, in any spelling, else `value` as sent."""
+        if field == "status":
+            return self._statuses.get(self.roles.key_of(value) or "", value)
+        listed = self._listed_keys(field)
+        return found if (found := spelling.spelled(value.strip(), listed)) in listed else value
 
     def filing(self) -> Filing | None:
         """The board's creates; None before the History is attached."""

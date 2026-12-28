@@ -27,7 +27,11 @@ static BOARD_DOC: LazyLock<Pattern> = LazyLock::new(|| {
 /// The ids of the ends a task is done in: every one but the final states that declare no role of their own.
 macro_rules! resting {
     () => {
-        "SELECT e.id FROM board_ends e JOIN machine_states s ON s.id = e.id WHERE s.role IS NOT 'final'"
+        concat!(
+            "SELECT e.id FROM board_ends e JOIN machine_states s ON s.id = e.id WHERE s.role IS NOT '",
+            starpulse_contracts::role!(final),
+            "'"
+        )
     };
 }
 /// The id of the Done state, the first resting end: where the work is done, as `StateRoles.done` finds it.
@@ -43,11 +47,14 @@ pub const END_STATE_IDS: &str = "SELECT id FROM board_ends";
 /// Whether a task row is archived: it holds a final state, or, on a Board that declares none, it has an archive time and
 /// is not Done.
 pub const ARCHIVED: &str = concat!(
-    "(EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id AND s.role = 'final') OR \
-    (t.archived_on IS NOT NULL AND NOT coalesce(t.state_id IN (",
+    "(EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id AND s.role = '",
+    starpulse_contracts::role!(final),
+    "') OR (t.archived_on IS NOT NULL AND NOT coalesce(t.state_id IN (",
     done!(),
     "), 0) AND NOT EXISTS (SELECT 1 FROM machine_states s JOIN machines m ON m.id = s.machine_id \
-    WHERE m.name = 'board' AND s.role = 'final')))"
+    WHERE m.name = 'board' AND s.role = '",
+    starpulse_contracts::role!(final),
+    "')))"
 );
 pub const DEPENDENCIES: &str = "(SELECT json_group_array(target.\"key\" ORDER BY d.n) FROM task_waits d \
     JOIN tasks target ON target.id = d.depends_on_task_id WHERE d.task_id = t.id)";
@@ -180,7 +187,7 @@ const RECORD_TEXTS: [(&str, &str); 24] = [
 ];
 
 /// The JSON fields of a drawn record, each with the column that holds it.
-const RECORD_DOCUMENTS: [(&str, &str); 13] = [
+const RECORD_DOCUMENTS: [(&str, &str); 14] = [
     ("labels", "t.labels"),
     ("references", "t.\"references\""),
     ("documentation", "t.documentation"),
@@ -193,6 +200,7 @@ const RECORD_DOCUMENTS: [(&str, &str); 13] = [
     ("ask", "t.ask"),
     ("stuck", "t.stuck"),
     ("risks", "t.risks"),
+    ("lensNotes", "t.lens_notes"),
     ("frozen", "t.frozen"),
 ];
 

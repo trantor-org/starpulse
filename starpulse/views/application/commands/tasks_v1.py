@@ -87,14 +87,17 @@ def _unstale(request: TaskPatchRequestV1, task: str, onto: Onto) -> None:
         current_etag(task, request.etag, onto.feed.etag(task))
 
 
+def _read_by(board: object) -> dict[str, Any]:
+    """The validation context a task write is read in: the board's task `keys` and how it spells its own values."""
+    return {"keys": getattr(board, "keys", None), "spell": getattr(board, "spell", None)}
+
+
 def _pinned(request: CreateRequestV1, made: Created) -> bool:
     """Whether the task actor still has to pin the claim `request` made."""
     return bool(request.claim) and made.unheld is None
 
 
-@with_request(
-    CreateRequestV1, "Creating a task", context=lambda into, view: {"keys": getattr(into.board, "keys", None)}
-)
+@with_request(CreateRequestV1, "Creating a task", context=lambda into, view: _read_by(into.board))
 def create_task_v1(request: CreateRequestV1, into: Into, view: View) -> Answer:
     """Create the task `request` names, as `create_task` does; a claim answers 202, the task actor pinning it."""
 
@@ -105,9 +108,7 @@ def create_task_v1(request: CreateRequestV1, into: Into, view: View) -> Answer:
     return _CREATES.run(request.requestId, created)
 
 
-@with_request(
-    BatchCreateRequestV1, "Creating tasks", context=lambda into, views: {"keys": getattr(into.board, "keys", None)}
-)
+@with_request(BatchCreateRequestV1, "Creating tasks", context=lambda into, views: _read_by(into.board))
 def batch_create_v1(request: BatchCreateRequestV1, into: Into, views: Views) -> Answer:
     """Create the tasks `request.requests` name, in order, all of them or none (`create_all`)."""
 
@@ -143,7 +144,7 @@ def _edit_one(request: TaskPatchRequestV1, task: str, onto: Onto) -> tuple[bool,
 @with_request(
     TaskPatchRequestV1,
     "Writing a task",
-    context=lambda task, onto, view: {"keys": getattr(onto.board, "keys", None)},
+    context=lambda task, onto, view: _read_by(onto.board),
 )
 def edit_task_v1(request: TaskPatchRequestV1, task: str, onto: Onto, view: View) -> Answer:
     """Change `task` as `patch_task` does, its `etag` compared where a `base` is there."""
@@ -207,9 +208,7 @@ def _edit_all(edits: Sequence[BatchPatchV1], onto: Onto) -> tuple[int, list[tupl
     return 202 if any(pending for pending, _ in made.values()) else 200, list(zip(tasks, beside, strict=True))
 
 
-@with_request(
-    BatchUpdateRequestV1, "Writing tasks", context=lambda onto, views: {"keys": getattr(onto.board, "keys", None)}
-)
+@with_request(BatchUpdateRequestV1, "Writing tasks", context=lambda onto, views: _read_by(onto.board))
 def batch_update_v1(request: BatchUpdateRequestV1, onto: Onto, views: Views) -> Answer:
     """Change the tasks `request.requests` name, in order, all of them or none (`_edit_all`)."""
 

@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_DRAWN } from "./shared/boardMark";
+import { spelled } from "./tests/spelled";
 
 vi.mock("./render/fonts", () => ({ loadFonts: () => Promise.resolve(), loadLateFonts: () => Promise.resolve() }));
 
@@ -20,26 +21,35 @@ const place = (id: string, x: number) => ({
   R: 90,
   lines: [{ text: id, size: 13, y: -2, sub: false }],
 });
-const MAP = {
-  position: 1,
-  taskPrefix: "TASK",
-  roles: { ready: "ready" },
-  tasks: [{ key: "TASK-1", state: "ready", model: "p", createdOn: null, enteredOn: null, frozen: null }],
-  archivedTasks: [],
-  rows: [],
-  machines: [
-    {
-      name: "board",
-      states: [{ id: "ready", label: "Ready", initial: true, final: false }],
-      transitions: [],
-      children: [],
-      parents: [],
-      geometry: {
-        levels: [{ lines: 1, shape: 1.5, width: 1000, height: 640, zoom: 1, states: [place("ready", 500)], paths: [] }],
-        review: null,
-      },
-    },
-  ],
+const MACHINE = {
+  name: "board",
+  states: [{ id: "ready", label: "Ready", initial: true, final: false }],
+  transitions: [],
+  children: [],
+  parents: [],
+  geometry: {
+    levels: [{ lines: 1, shape: 1.5, width: 1000, height: 640, zoom: 1, states: [place("ready", 500)], paths: [] }],
+    review: null,
+  },
+};
+const TASK = { id: "0190-1", key: "TASK-1", state: "ready", labels: [], dependencies: [], rel: { pullRequests: [] } };
+
+/** The reads of the map's first picture, by path. */
+const FIRST: Record<string, object> = {
+  "/api/v1/tasks": { position: 1, tasks: [TASK], nextPageToken: "" },
+  "/api/v1/machines/-/rows": { position: 1, rows: [], nextPageToken: "" },
+  "/api/v1/machines": { machines: [MACHINE], nextPageToken: "" },
+  "/api/v1/board": { taskPrefix: "TASK", roles: { ready: "ready" } },
+};
+const PICTURE = Object.keys(FIRST);
+/** Answers the first picture's reads and no other: those behind it, the finished tasks' lists among them, wait for ever
+ *  unless `finished` answers those lists. */
+const picture = (url: string, finished = false) => {
+  const [path, query = ""] = url.split("?");
+  const body = FIRST[path!];
+  return body && (finished || !/completedOn|archivedOn/.test(query))
+    ? Promise.resolve(Response.json(spelled(body)))
+    : new Promise<Response>(() => {});
 };
 
 let rafs: Map<number, FrameRequestCallback>, asks: number;
@@ -59,11 +69,11 @@ beforeEach(() => {
   [rafs, asks, sent, draws] = [new Map(), 0, [], 0];
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => (rafs.set(++asks, cb), asks));
   vi.stubGlobal("cancelAnimationFrame", (id: number) => rafs.delete(id));
-  // the server fills the page with the display choices, so the first draw waits on the map alone
+  // the server fills the page with the display choices, so the first draw waits on the map's reads alone
   vi.stubGlobal("__boot", { prefs: { opensOn: "star-map" } });
   vi.stubGlobal("fetch", (url: string) => {
     sent.push([url, marked()]);
-    return url.startsWith("/api/v1/starMap") ? Promise.resolve(Response.json(MAP)) : new Promise<Response>(() => {});
+    return picture(url);
   });
   const context = (map: boolean) =>
     new Proxy({} as Record<string, unknown>, {
@@ -94,7 +104,11 @@ afterEach(async () => {
 describe("the page's first draw of the Star Map", () => {
   const asked = (path: string) => sent.filter(([url]) => url === path).map(([, drawn]) => drawn);
 
-  it("asks only for the map before drawing it, then sends the other reads, settings and health", async () => {
+  it("asks only for the map's first picture before drawing it, then sends the other reads, settings and health", async () => {
+    vi.stubGlobal("fetch", (url: string) => {
+      sent.push([url, marked()]);
+      return picture(url, true);
+    });
     const { boot } = await import("./boot");
     boot(vi.fn());
 
@@ -103,16 +117,15 @@ describe("the page's first draw of the Star Map", () => {
     frame();
 
     const early = sent.filter(([, drawn]) => !drawn).map(([url]) => url.split("?")[0]);
-    expect(early).toEqual(["/api/v1/starMap"]);
-    expect([asked("/api/v1/admin"), asked("/api/v1/health")]).toEqual([[true], [true]]);
+    expect(early.toSorted()).toEqual(PICTURE.toSorted());
+    await vi.waitFor(() => expect(asked("/api/v1/admin")).toEqual([true]));
+    expect(asked("/api/v1/health")).toEqual([true]);
   });
 
   it("asks the server's health on the retry of a map read that failed, with no map drawn", async () => {
     vi.stubGlobal("fetch", (url: string) => {
       sent.push([url, marked()]);
-      return url.startsWith("/api/v1/starMap")
-        ? Promise.resolve(new Response("{}", { status: 503 }))
-        : new Promise<Response>(() => {});
+      return url.startsWith("/api/v1/board") ? Promise.resolve(new Response("{}", { status: 503 })) : picture(url);
     });
     const { boot } = await import("./boot");
     boot(vi.fn());

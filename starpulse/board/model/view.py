@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from starpulse.contracts.tasks.classification import SHAPE
+from starpulse.contracts.values.state_values import MachineState
 from starpulse.machine_engine.model.phase import linked_phases, phase_of, waits
 lazy from starpulse.contracts.policies.guards import Move
 
@@ -98,13 +99,13 @@ def read_lane(
 
 
 #: The Deliver substates a pull request is open in, past the one that opens it; `review_fix` is every phase after.
-_OPENED = ("pr_opened", "pr_ready")
+_OPENED = (MachineState.PR_OPENED, MachineState.PR_READY)
 
 
 def ran_deliver(phase: str | None, substate: str | None, delivery: str | None) -> bool:
     """Whether the holder's `delivery` run is at or past an open pull request, so the task owes a `delivers` link; a
     board with no delivery phase (None) owes none."""
-    return delivery is not None and (phase == "review_fix" or (phase == delivery and substate in _OPENED))
+    return delivery is not None and (phase == MachineState.REVIEW_FIX or (phase == delivery and substate in _OPENED))
 
 
 def _unlinked(task: dict[str, Any], phase: str | None, substate: str | None, delivery: str | None) -> str:

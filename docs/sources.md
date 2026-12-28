@@ -115,9 +115,12 @@ receives no telemetry answers 501. Its columns:
   what the board machine's Stays hold, rework after review included, all of a task with no WORKTREE_READY, and the fixes
   a qa round that ended `advised` asked for: what `deliver` holds from the round's end until the deliver machine first
   moves to a state after `start`, its first gate. A phase with no step and no compaction is not reported.
-  In the `qa` Stays, `qa` keeps the reviewers' steps and the main session's work of running a round; the main session's
-  building is `implement`. A round runs from a subagent launch until the next edit, so the steps before the first
-  launch, and from an edit until the next launch, are building. A rejected call is neither.
+  In the `qa` Stays, `qa` keeps the reviewers' steps and the main session's work of running a round; building is
+  `implement`. A round runs from a subagent launch until the next edit, so the main session's steps before the first
+  launch, and from an edit until the next launch, are building, and a rejected call is no edit. So are all the steps of
+  a subagent that is no reviewer: the lenses and judge are the subagents named `qa-…`. An export that hides a
+  subagent's name calls it `custom`, and its steps stay `qa`; Claude Code sends the name with `OTEL_LOG_TOOL_DETAILS`
+  on.
 - `sessions`: on the `setup` row, the sessions bound to the task; null on every other row.
 - `steps`: model requests, a subagent's included.
 - `input`, `output`, `cache_read`, `cache_write`: the phase's tokens. `wte` weighs them as the provider prices them

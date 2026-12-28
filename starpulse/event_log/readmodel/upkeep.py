@@ -6,6 +6,7 @@ from typing import Any, ClassVar
 from pydantic import field_serializer
 from sqlalchemy import Connection, case, delete, exists, func, or_, select, update
 
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.log import changes
 from starpulse.event_log.readmodel.queries import state_named
 from starpulse.event_log.readmodel.rows import raise_counters
@@ -39,7 +40,7 @@ class Prune(Write):
         return stored(entered_before)
 
     def apply(self, db: Connection) -> dict[str, Any]:
-        archived = tasks.c.state_id.in_(select(machine_states.c.id).where(machine_states.c.role == "final"))
+        archived = tasks.c.state_id.in_(select(machine_states.c.id).where(machine_states.c.role == Role.FINAL))
         gone = or_(tasks.c.state_id == state_named(self.done), archived)
         entered = tasks.c.entered_on < self.entered_before
         chosen = select(tasks.c.uuid.label("uuid")).where(gone, entered).limit(PRUNE_BATCH)

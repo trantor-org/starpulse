@@ -20,6 +20,11 @@ StarPulse keeps a task board that agents and people work together. This API read
 milestones and docs, the lifecycle machines that move them, the agent sessions that hold them and what they cost. An
 intake receiver, on an address of its own, takes the events and webhooks that feed the board.
 
+A write or list filter of `/api/v1` takes a value of a fixed set, and a lane, state, task type or task kind of the
+board, in any spelling: case is ignored and each character that is not a letter or digit reads as `_`, so `sign-off`
+and `SIGN_OFF` are one value. An answer holds the declared spelling. Free text is kept as sent, and the lanes, types,
+kinds and compared values a policy or machine document names are read as written.
+
 ## Authentication
 
 There is no sign-in. The server listens on `127.0.0.1` unless `--host` says otherwise, so expose it only to a network

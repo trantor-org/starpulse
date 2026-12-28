@@ -10,6 +10,7 @@ import { MoveStore, type Post } from "./move";
 import { StartStore } from "./start";
 import type { TaskRecord } from "./taskViewModel";
 import { detailOf, wholeOf } from "../../tests/taskViewFixtures";
+import { spelled } from "../../tests/spelled";
 
 const WARNINGS = [
   { reason: "Review needs a ready pull request: run `starpulse command run ready`", skill: "deliver" },
@@ -77,7 +78,7 @@ beforeEach(() => {
   history.replaceState(null, "", "/");
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => ({ ok: true, json: async () => wholeOf(detailOf(record)) })),
+    vi.fn(async () => ({ ok: true, json: async () => spelled(wholeOf(detailOf(record))) })),
   );
   post = vi.fn<Post>(async () => ({ ok: true }));
   host = document.body.appendChild(document.createElement("div"));
@@ -242,7 +243,7 @@ describe("a board whose streamed moves leave the guards unjudged", () => {
     }));
     const read = vi.fn(async (url: string) => ({
       ok: true,
-      json: async () => (url.endsWith("/record") ? wholeOf(detailOf(record), { moves: judged }) : {}),
+      json: async () => (url.endsWith("/record") ? { ...spelled(wholeOf(detailOf(record))), moves: judged } : {}),
     }));
     vi.stubGlobal("fetch", read);
     const standing = vi.fn(async () => task.moves);

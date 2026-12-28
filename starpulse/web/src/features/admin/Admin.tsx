@@ -8,6 +8,7 @@ import { clockHm, type ClockMode } from "../../shared/clock";
 import type { KeepMode, KeepView } from "../../shared/boardKeep";
 import type { BoardKeepStore } from "./boardKeep";
 import { Preview } from "./theme/Preview";
+import { upper } from "../../shared/upper";
 
 /** A row of exclusive choices, one pressed. */
 function Seg<T extends string>({
@@ -72,7 +73,7 @@ function BoardCard({ store }: { store: BoardKeepStore }) {
                   inputMode="decimal"
                   value={drafts[view]}
                   aria-label={`${label} for, in hours`}
-                  disabled={keeps[view].keep !== "hours"}
+                  disabled={upper(keeps[view].keep) !== "HOURS"}
                   onChange={(e) => store.edit(view, e.target.value)}
                   onBlur={() => void store.commit(view)}
                   onKeyDown={(e) => {
@@ -84,7 +85,7 @@ function BoardCard({ store }: { store: BoardKeepStore }) {
               </span>
             </div>
             <div className="hint">
-              {keeps[view].keep === "midnight" ? `Midnight in ${keeps.timezone}` : "1 to 720 hours"}
+              {upper(keeps[view].keep) === "MIDNIGHT" ? `Midnight in ${keeps.timezone}` : "1 to 720 hours"}
             </div>
           </div>
         </div>
@@ -226,7 +227,7 @@ export function Admin({
           {scheduler(clock)}
         </div>
         <div className="col">
-          <Preview scale={scale} compact={density === "compact"} motion={motion} />
+          <Preview scale={scale} compact={upper(density) === "COMPACT"} motion={motion} />
           {theme}
         </div>
       </div>

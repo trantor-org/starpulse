@@ -5,6 +5,7 @@ import { linkHandlers } from "../render/hudCompose";
 import { pageBuild } from "./pageBuild";
 import { RETRY_CAP_MS } from "./retry";
 import { openStream } from "./pageStream";
+import { spelled } from "../tests/spelled";
 
 const MACHINE = {
   name: "board",
@@ -32,29 +33,34 @@ function server(refusal: object) {
   const connects: number[] = [];
   const post = async (url: string) => {
     seen.push(url);
-    if (url.startsWith("/api/v1/stream?")) return (connects.push(Date.now()), Response.json(refusal, { status: 422 }));
+    if (url.startsWith("/api/v1/stream?"))
+      return (connects.push(Date.now()), Response.json(spelled(refusal), { status: 422 }));
     if (url === "/api/v1/kanban")
-      return Response.json({
+      return Response.json(
+        spelled({
+          position: 7,
+          taskPrefix: "TASK",
+          roles: { initial: "ready", final: "ready", startable: [], lanes: ["ready"] },
+          view: null,
+          machine: MACHINE,
+          tasks: [],
+          finishedTasks: [],
+          archivedTasks: [],
+          milestones: [],
+        }),
+      );
+    if (url.startsWith("/api/v1/machines?")) return Response.json(spelled({ machines: [MACHINE], nextPageToken: "" }));
+    return Response.json(
+      spelled({
         position: 7,
-        taskPrefix: "TASK",
-        roles: { initial: "ready", final: "ready", startable: [], lanes: ["ready"] },
-        view: null,
-        machine: MACHINE,
         tasks: [],
-        finishedTasks: [],
-        archivedTasks: [],
         milestones: [],
-      });
-    if (url.startsWith("/api/v1/machines?")) return Response.json({ machines: [MACHINE], nextPageToken: "" });
-    return Response.json({
-      position: 7,
-      tasks: [],
-      milestones: [],
-      sessions: [],
-      rows: [],
-      items: [],
-      nextPageToken: "",
-    });
+        sessions: [],
+        rows: [],
+        items: [],
+        nextPageToken: "",
+      }),
+    );
   };
   /** The fake time between each stream connect and the one before it. */
   const gaps = () => connects.slice(1).map((at, i) => at - connects[i]);

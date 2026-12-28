@@ -28,6 +28,7 @@ from starpulse.contracts.events.adapter_records import BoardTask
 from starpulse.contracts.tasks import routing
 from starpulse.contracts.tasks.classification import ALLOWED, SHAPE, from_labels, settled
 from starpulse.contracts.tasks.task_keys import TaskKeys
+from starpulse.contracts.values.state_values import Lane, Role
 from starpulse.event_log.database.migrate import migrate
 from starpulse.event_log.log.event_log import EventLog, store_engine
 from starpulse.event_log.machines import machine_refs
@@ -132,7 +133,7 @@ def _board_document(drawn: Mapping[str, Any], roles: StateRoles) -> dict[str, An
     for key in dict.fromkeys([*(state["id"] for state in drawn["states"]), *roles.roles]):
         role = roles.roles.get(key)
         body: dict[str, Any] = {"label": roles.labels.get(key, key)}
-        if role in ("initial", "final"):
+        if role in (Role.INITIAL, Role.FINAL):
             body[role] = True
         elif role:
             body["role"] = role
@@ -140,7 +141,7 @@ def _board_document(drawn: Mapping[str, Any], roles: StateRoles) -> dict[str, An
             body["aliases"] = retired[key]
         states[key] = body
     if not any(body.get("final") for body in states.values()):  # an archived task holds a final state
-        states.setdefault("archived", {"final": True, "label": "Archived"})
+        states.setdefault(Lane.ARCHIVED, {"final": True, "label": "Archived"})
     events: dict[str, list[dict[str, str]]] = {}
     for move in drawn["transitions"]:
         events.setdefault(move["event"], []).append({"from": move["source"], "to": move["target"]})

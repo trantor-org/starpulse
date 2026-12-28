@@ -9,6 +9,7 @@ import type { TaskDetail, TaskRecord } from "./taskViewModel";
 import type { Frozen, SessionV1, IncidentPark, MachineState, Move, Pull, RawTask, Roles, TrailStep } from "../../api";
 import { ago } from "../../shared/clock";
 import { sessionNickname } from "./nickname";
+import { lower, upper } from "../../shared/upper";
 
 /** The States the machine gives a lifecycle role, keyed by role: what stacking, the unheld chip, the Done cutoff and a lane's tone read. */
 const lifecycleStates = ({ ready, waiting, working, review, verifying, attention, done }: Roles) => ({
@@ -26,7 +27,7 @@ export const INCIDENT_LABEL = "incident";
 
 /** The role a State plays in the lifecycle columns, when it plays one. */
 export const roleOf = (roles: Roles, state: string): string | undefined =>
-  Object.entries(lifecycleStates(roles)).find(([, s]) => s === state)?.[0];
+  Object.entries(lifecycleStates(roles)).find(([, s]) => upper(s) === upper(state))?.[0];
 
 /** The reason the task actor parked the task with, empty when the pause reason is not a fault: the card draws the actor-error chip for a non-empty one. */
 export const actorFault = (pauseReason: string): string =>
@@ -233,7 +234,7 @@ export type SessionChip = { kind: "awaiting"; what: string } | { kind: "idle"; a
 const waitsOn = (a: RawTask, roles: Roles): string[] =>
   a.state === roles.waiting
     ? (a.start_criteria ?? [])
-        .filter((c) => c.kind === "event" && c.gate !== "stop" && !c.met)
+        .filter((c) => upper(c.kind) === "EVENT" && upper(c.gate) !== "STOP" && !c.met)
         .map((c) => (c.commit ? `${c.subject} @ ${c.commit.replace(/^([0-9a-f]{8})[0-9a-f]+$/, "$1")}` : c.subject))
     : [];
 
@@ -269,10 +270,10 @@ export const laneTotal = (t: KanbanTask, now: number, roles: Roles) => {
 
 export const sessionChip = (t: KanbanTask, now: number): SessionChip | null => {
   const a = t.sessionActivity;
-  if (t.awaiting && a?.state !== "working")
+  if (t.awaiting && upper(a?.state) !== "WORKING")
     return { kind: "awaiting", what: `${t.awaiting.event}${t.awaiting.pr ? ` on #${t.awaiting.pr}` : ""}` };
-  if (a?.state === "unknown") return { kind: "unknown" };
-  return a?.state === "idle" && a.last_turn_at
+  if (upper(a?.state) === "UNKNOWN") return { kind: "unknown" };
+  return upper(a?.state) === "IDLE" && a?.last_turn_at
     ? { kind: "idle", age: idleAge(now - Date.parse(a.last_turn_at) / 1000) }
     : null;
 };
@@ -304,14 +305,14 @@ export type PrReadState =
 
 /** An unread citation (`cited` marks it `stale`) is not read yet, never a failed read or no checks: the PR store reads every repository a task cites, so none waits on a grant. */
 const CI_TONES: Record<string, string> = {
-  merged: "merged",
-  closed: "closed",
-  failing: "fail",
-  conflicting: "fail",
-  passing: "pass",
+  MERGED: "merged",
+  CLOSED: "closed",
+  FAILING: "fail",
+  CONFLICTING: "fail",
+  PASSING: "pass",
 };
 /** The checks colour a `ci` state draws in: merged, closed, failing and passing keep theirs, and every other phase is blue. */
-export const ciTone = (state: string) => CI_TONES[state] ?? "phase";
+export const ciTone = (state: string) => CI_TONES[upper(state)] ?? "phase";
 
 export const prReadState = (p: Pull): PrReadState =>
   p.stale
@@ -323,12 +324,12 @@ export const prReadState = (p: Pull): PrReadState =>
         unreviewed: p.threads,
       };
 
-const CI_OF_CHECKS = { failing: "failing", pending: "running", pass: "passing" } as const;
+const CI_OF_CHECKS = { FAILING: "failing", PENDING: "running", PASS: "passing" } as const;
 /** The `ci` state a card and a task page's pull request row show: while the machine is running, passing or failing, the worst check status of the task's open read pull requests, the one status the Review gate reads; else the machine's own state. */
 export const ciState = (state: string, prs: Pull[]): string => {
-  if (!(state === "running" || state === "passing" || state === "failing")) return state;
-  const worst = (["failing", "pending", "pass"] as const).find((c) =>
-    prs.some((p) => !p.stale && !p.merged && !p.closed && p.checks === c),
+  if (!["RUNNING", "PASSING", "FAILING"].includes(upper(state))) return state;
+  const worst = (["FAILING", "PENDING", "PASS"] as const).find((c) =>
+    prs.some((p) => !p.stale && !p.merged && !p.closed && upper(p.checks) === c),
   );
   return worst ? CI_OF_CHECKS[worst] : state;
 };
@@ -366,14 +367,14 @@ export function offBoardTask(
   roles: Roles,
   dependencies: TaskDetail["dependencies"] = [],
 ): KanbanTask | null {
-  const lane = (record.status ?? "").toLowerCase().replace(/ /g, "_");
-  if (lane !== roles.done && lane !== "completed") return null;
+  const lane = upper(record.status ?? "");
+  if (lane !== upper(roles.done) && lane !== "COMPLETED") return null;
   const prs = cited(pullUrls(record), []);
   return applyTaskRecord(
     {
       id,
       title: "",
-      lane: roles.done ?? lane,
+      lane: roles.done ?? lower(lane),
       milestone: "",
       labels: [],
       assignee: "",
@@ -397,11 +398,11 @@ export function offBoardTask(
 function holderActivity(rows: SessionV1[], assignee: string): KanbanTask["sessionActivity"] {
   const row =
     rows.find((s) => s.session === assignee) ??
-    (assignee.startsWith("http") ? rows.filter((s) => s.state !== "ended").at(-1) : undefined);
-  if (row?.state === "working") return { state: "working" };
+    (assignee.startsWith("http") ? rows.filter((s) => upper(s.state) !== "ENDED").at(-1) : undefined);
+  if (upper(row?.state) === "WORKING") return { state: "working" };
   // a `settled` session is what the card calls idle, and what a server without stored states answers as `idle`
   const state: string | undefined = row?.state;
-  if (row && (state === "settled" || state === "idle"))
+  if (row && (upper(state) === "SETTLED" || upper(state) === "IDLE"))
     return { state: "idle", last_turn_at: row.lastTurnOn == null ? null : instant(row.lastTurnOn) };
   return { state: "unknown" };
 }

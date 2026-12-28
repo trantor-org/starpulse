@@ -6,6 +6,7 @@ import type { RawTask, Snapshot } from "../api";
 import { layoutOf } from "../tests/sceneFixtures";
 import { HudStore } from "./hud";
 import { BOARD } from "./levels";
+import { spelled } from "../tests/spelled";
 
 const push = vi.hoisted(() => ({
   handlers: null as null | {
@@ -120,7 +121,7 @@ describe("the Star Map's later reads", () => {
       const rows = [{ machine: "ci", state: "passing", steps: 2, active: 1 }];
       // a clicked task's own rows are v1's, which names them `rows`
       const own = [{ machine: "ci", key: "TASK-1", taskId: "0190-uuid", state: "passing", steps: 2, activeOn: 1 }];
-      return Promise.resolve(Response.json({ position: 1, items: rows, rows: own, nextPageToken: "" }));
+      return Promise.resolve(Response.json(spelled({ position: 1, items: rows, rows: own, nextPageToken: "" })));
     });
     document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 200 });

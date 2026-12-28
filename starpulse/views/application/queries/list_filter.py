@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from starpulse.contracts.api.dto.v1 import InvalidFilter
+from starpulse.contracts.documents.doc_types import TYPES
 from starpulse.contracts.requests.filters import Term, holds, parse_filter
 
 _EQUALS = ("=", "!=")
@@ -22,6 +23,8 @@ TAKES: Mapping[str, Mapping[str, tuple[str, ...]]] = {
     "taskRelations": {"taskId": ("=",), "relatedTaskId": ("=",), "done": ("=",)},
 }
 _FLAGS = ("archived", "closed", "done", "on", "open")
+#: The values of each field that holds a fixed set.
+_SETS = {("docs", "type"): TYPES}
 
 
 def list_filter(resource: str, text: str) -> list[list[Term]]:
@@ -31,7 +34,8 @@ def list_filter(resource: str, text: str) -> list[list[Term]]:
     try:
         if text.strip() and not takes:
             raise ValueError("this list has no filter field")
-        return [[_term(term, takes) for term in group] for group in parse_filter(text, dict.fromkeys(takes, str))]
+        fields = {field: _SETS.get((resource, field), str) for field in takes}
+        return [[_term(term, takes) for term in group] for group in parse_filter(text, fields)]
     except ValueError as fault:
         raise InvalidFilter(filter=text, fault=str(fault)).refused() from fault
 

@@ -17,6 +17,7 @@ from sqlalchemy import JSON, Boolean, ColumnElement
 
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.tasks.tiers import DEFAULT_TIER, OVERRIDE
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.queries import (
     CARD,
@@ -75,7 +76,7 @@ def _skill_of(column: str) -> str:
     return f'(SELECT m."name" FROM "{machines.name}" AS m WHERE m."id" = {column})'
 
 
-_DONE = _state_id("done")
+_DONE = _state_id(Role.DONE)
 
 
 def done_params(done: str) -> dict[str, str]:
@@ -444,6 +445,7 @@ _EDITABLE = [
     "follows",
     "caused_by",
     "risks",
+    "lens_notes",
     "adr_needed",
     "duplicate_search",
     "duplicate_resolution",
@@ -474,8 +476,9 @@ def etag_over(values: Any) -> str:
 
 def _owned(table: str, columns: str, order: str, where: str = "") -> str:
     """Each of the Task's rows of `table`, those `where` keeps, its `columns` as one array, in `order`."""
+    # `|| ''` makes it text: SQLite releases differ on whether a subquery's JSON stays JSON, which changes the etag.
     rows = f'SELECT {columns} FROM "{table}" WHERE "task_id" = {_column("uuid")}{where} ORDER BY {order}'
-    return f"(SELECT json_group_array(json_array({columns})) FROM ({rows}))"
+    return f"(SELECT json_group_array(json_array({columns})) || '' FROM ({rows}))"
 
 
 def _editable(name: str) -> str:
@@ -499,7 +502,7 @@ EDITABLE = "json_array({})".format(
                 '"depends_on_task_id"',
                 ' AND "depends_on_task_id" IS NOT NULL',
             ),
-            dependency_needs(_column("uuid")),
+            f"({dependency_needs(_column('uuid'))} || '')",
         )
     )
 )
@@ -574,7 +577,7 @@ def _card_row(shape: Shape) -> tuple[str, list[str]]:
     values = {name: _OBJECTS[name](sub or ()) if name in _OBJECTS else _PLAIN[name] for _, name, sub in shape}
     card = "json_object(" + ", ".join(f"{_q(key)}, {values[name]}" for key, name, _ in shape) + ")"
     live = f"{_column('archived_on')} IS NULL"  # an archived card draws no lane's session or ask
-    attention = f"{live} AND {_column('state_id')} = {_state_id('attention')}"
+    attention = f"{live} AND {_column('state_id')} = {_state_id(Role.ATTENTION)}"
     columns = [
         _column("id"),
         f"CASE WHEN {live} THEN coalesce({_key_of(_column('state_id'))}, '') END",  # null: archived

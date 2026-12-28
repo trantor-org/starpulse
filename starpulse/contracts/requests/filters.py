@@ -6,6 +6,8 @@ from datetime import datetime
 from operator import contains, eq, ge, gt, le, lt, ne
 from typing import Any, NamedTuple
 
+from starpulse.contracts.values.spelling import spelled
+
 _TERM = re.compile(r'\s*([A-Za-z]\w*)\s*(<=|>=|!=|=|<|>|:)\s*("(?:\\.|[^"\\])*"|[^\s"()=!<>]+)')
 _JOIN = re.compile(r"\s+(AND|OR)\s+")
 _OPS: dict[str, Callable[[Any, Any], bool]] = {"=": eq, "!=": ne, "<": lt, ">": gt, "<=": le, ">=": ge, ":": contains}
@@ -20,8 +22,12 @@ class Term(NamedTuple):
     value: Any
 
 
-def parse_filter(text: str, fields: Mapping[str, type]) -> list[list[Term]]:
-    """The terms `text` names over `fields` (each `str`, `float` or `datetime`), as groups that must all hold, each by any one of
+#: What a filter's field holds: a type, or the values of a fixed set, which a term names in any spelling.
+Holds = type | tuple[str, ...]
+
+
+def parse_filter(text: str, fields: Mapping[str, Holds]) -> list[list[Term]]:
+    """The terms `text` names over `fields` (each a `Holds`), as groups that must all hold, each by any one of
     its terms (`OR` binds tighter than `AND`, as AIP-160 has it); raises `ValueError` saying what it cannot read."""
     groups: list[list[Term]] = []
     text, at, joined = text.strip(), 0, "AND"
@@ -41,12 +47,14 @@ def parse_filter(text: str, fields: Mapping[str, type]) -> list[list[Term]]:
     return groups
 
 
-def _term(field: str, op: str, value: str, fields: Mapping[str, type]) -> Term:
+def _term(field: str, op: str, value: str, fields: Mapping[str, Holds]) -> Term:
     if field not in fields:
         raise ValueError(f"{field!r} is not a field of this list: name one of {', '.join(fields)}")
     if value.startswith('"'):
         value = re.sub(r"\\(.)", r"\1", value[1:-1])
-    if fields[field] is str:
+    if isinstance(held := fields[field], tuple):
+        return Term(field, op, spelled(value, held))
+    if held is str:
         return Term(field, op, value)
     if op == ":":
         raise ValueError(f"{field} is {'a number' if fields[field] is float else 'a time'}, which `:` does not compare")

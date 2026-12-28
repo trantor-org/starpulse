@@ -286,6 +286,8 @@ def default_starters(
             phase_time=store.phase_time,
             finish_time=store.finish_time,
             delivery_progress=store.delivery_progress,
+            start_time=store.start_time,
+            task_labels=store.task_labels,
         )
         return lambda: logger.info("flow-aggregates: the board config is read at start; restart to apply a change")
 

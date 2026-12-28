@@ -33,6 +33,9 @@ GET /api/v1/tasks/{id}
                    `name` and `state`, and an item it leaves out is empty; a list naming one risk twice is refused with 422. `riskState` is `UNRECORDED` while the list was
                    never written, `NONE` for an empty one, `OPEN` while any entry is, else `CLEARED`; a policy condition
                    tests it as the task field `risk_state`.
+                   `FULL` also adds `lensNotes`, the short notes of the review lenses that ran, each `{lens, round,
+                   note}` and empty until one is written. A `PATCH` of `changes.lensNotes` replaces the list; an entry
+                   names all three, `round` from 1, and a list noting one lens twice in a round is refused with 422.
                    A task's `id` is its UUID, beside its `key`; a link is that record's UUID (`milestoneId`, `followsId`, a
                    dependency's `taskId`, an incident's `parkedIds`), a link to another task also carries its key
                    (`followsKey`, `taskKey`, `parkedKeys`), a dependency its `taskTitle` and `taskState`, and times end in

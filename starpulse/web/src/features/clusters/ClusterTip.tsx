@@ -1,5 +1,6 @@
 import type { ClusterCell } from "../../api";
 import { numberOf } from "./clustersModel";
+import { lower } from "../../shared/upper";
 
 /** What a click on the hovered cell does, in the words its tooltip ends with. */
 export type Action = "open this sector" | { drill: number } | "open the task";
@@ -34,7 +35,7 @@ export function ClusterTip({
       <div className="tip-t">{cell.title}</div>
       <div className="tip-g">
         <span>type</span>
-        <span>{cell.type}</span>
+        <span>{lower(cell.type)}</span>
         {cell.milestone && (
           <>
             <span>milestone</span>

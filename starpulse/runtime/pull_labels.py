@@ -3,6 +3,7 @@
 from collections.abc import Callable, Collection, Sequence
 
 from starpulse.board.adapters.native import NativeBoard
+from starpulse.board.model.acceptance import signs_off, struck
 from starpulse.board.model.writes import TASK_ACTOR, Written
 from starpulse.intake.receiving.port import PermanentError
 
@@ -21,11 +22,14 @@ def pull_labeller(
     """What adds (`added`) or removes `merge_label` on every task `tasks_for` names for a pull request; any other label
     is left alone. A delivery the pull request's labels now (`labels_on`) contradict is a late one and changes nothing.
     A task edited meanwhile is read again here, since a redelivery would run behind a later label event and undo it. A
-    refused edit dead-letters the delivery once every other task has been written."""
+    refused edit dead-letters the delivery once every other task has been written. The label is not added to a task with
+    a sign-off criterion that is not struck through, whose merge is the operator's."""
 
     def write(task: str, added: bool) -> Written | None:
         judged = board.judge(task, {}, "", TASK_ACTOR)  # names the version the labels are read over
         if (record := board.read(task)) is None or (merge_label in record["labels"]) == added:
+            return None
+        if added and any(signs_off(item) and not struck(item) for item in record.get("acceptanceCriteria") or []):
             return None
         kept = [held for held in record["labels"] if held != merge_label]
         changes = {"labels": [*kept, merge_label] if added else kept}

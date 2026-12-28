@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "../api";
 import { laidOut } from "../tests/sceneFixtures";
 import { HudStore } from "./hud";
+import { spelled } from "../tests/spelled";
 
 const push = vi.hoisted(() => ({
   snapshot: null as null | ((s: Snapshot) => void),
@@ -181,7 +182,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
         { ...row, machine: "qa", state: "queued", steps: 0 },
         { ...row, machine: "drafting", state: "start", steps: 2 }, // a step machine, which the page draws nowhere
       ];
-      return Response.json({ position: 1, rows, nextPageToken: "" });
+      return Response.json(spelled({ position: 1, rows, nextPageToken: "" }));
     });
   });
   afterEach(() => {
@@ -265,7 +266,7 @@ describe("a task's path open on the Board", () => {
     vi.stubGlobal("devicePixelRatio", 1);
     vi.stubGlobal("innerWidth", 1000);
     vi.stubGlobal("innerHeight", 900);
-    vi.stubGlobal("fetch", async () => Response.json({ position: 1, rows: [], nextPageToken: "" }));
+    vi.stubGlobal("fetch", async () => Response.json(spelled({ position: 1, rows: [], nextPageToken: "" })));
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     const { picture } = stubContext(cv);

@@ -224,7 +224,7 @@ describe("the DAGs view's rows", () => {
 
     expect(names().sort()).toEqual(["deploy", "never", "pr-watch", "triage"]);
     const row = rowOf("pr-watch");
-    expect(row.querySelector("i.orb.o-ok")).not.toBeNull();
+    expect(row.querySelector("i.orb.o-OK")).not.toBeNull();
     // each step as a ringed step: a dark disc ringed in its status colour round a core dot
     const steps = [...row.querySelectorAll("svg.dstrip g.step")];
     expect(steps).toHaveLength(2);
@@ -239,7 +239,7 @@ describe("the DAGs view's rows", () => {
     expect(link.getAttribute("d")).toMatch(/^M[\d.]+ [\d.]+C/);
     expect(link.getAttribute("stroke-dasharray")).toBe("1.8 4.2");
     expect(link.getAttribute("stroke")).toMatch(/^url\(#/);
-    expect(row.querySelector("i.orb.o-ok circle.ring")!.getAttribute("stroke")).toBe(DAG_COLOR.succeeded);
+    expect(row.querySelector("i.orb.o-OK circle.ring")!.getAttribute("stroke")).toBe(DAG_COLOR.SUCCEEDED);
     expect(row.querySelector(".sub")!.textContent).toBe("manual · pool main");
     expect([...row.querySelectorAll(".last, .num")].map((c) => c.textContent)).toEqual(["succeeded 50m ago", "0"]);
     expect(row.querySelector(".tie")).toBeNull();
@@ -498,7 +498,7 @@ describe("a jobs change", () => {
     await draw({ ...next, model });
 
     expect(drawn.names).toEqual(["runs/never"]);
-    expect(q(".drow[data-dag='runs/never']").className).toContain("p-running");
+    expect(q(".drow[data-dag='runs/never']").className).toContain("p-RUNNING");
     expect(paneOf("processing")).toEqual(["deploy", "never"]);
   });
 });

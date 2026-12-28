@@ -1,3 +1,4 @@
+import { lower, upper } from "./upper";
 // How long each view keeps a Done card, as the server keeps it for every device (`board` of /api/v1/admin). The server drops a Done card beyond the
 // longest of the two and validates the hours (1 to 720); each view filters its own on the page. An open task is never filtered.
 export type KeepMode = "midnight" | "hours" | "off";
@@ -44,8 +45,8 @@ let day = { zone: "", from: 0, until: 0 };
 
 /** Epoch seconds before which a Done card is gone: the last midnight in `zone`, `hours` ago, or never kept. */
 export function keptSince(k: Keep, now: number, zone: string): number {
-  if (k.keep === "off") return Infinity;
-  if (k.keep === "hours") return now - k.hours * 3600;
+  if (upper(k.keep) === "OFF") return Infinity;
+  if (upper(k.keep) === "HOURS") return now - k.hours * 3600;
   if (zone !== day.zone || now < day.from || now >= day.until) {
     const from = startOfDay(now, zone);
     day = { zone, from, until: startOfDay(from + 1.5 * DAY_S, zone) };
@@ -55,7 +56,10 @@ export function keptSince(k: Keep, now: number, zone: string): number {
 
 const keepOf = (raw: unknown): Keep => {
   const r = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-  const keep = r.keep === "midnight" || r.keep === "off" || r.keep === "hours" ? r.keep : KEEP_DEFAULT.keep;
+  // held as the page writes it, whichever form the server kept it in
+  const kept = upper(r.keep as string);
+  const keep =
+    kept === "MIDNIGHT" || kept === "OFF" || kept === "HOURS" ? (lower(kept) as KeepMode) : KEEP_DEFAULT.keep;
   const hours =
     typeof r.hours === "number" && Number.isFinite(r.hours) && r.hours >= 1 && r.hours <= 720
       ? r.hours

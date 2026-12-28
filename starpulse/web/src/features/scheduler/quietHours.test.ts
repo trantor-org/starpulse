@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { keepBootRead } from "../../shared/bootRead";
 import { QuietHoursStore, type Window } from "./quietHours";
+import { spelled } from "../../tests/spelled";
 
 const NIGHT: Window = { start: "22:00", end: "07:00", timezone: "America/Denver" };
 
@@ -11,7 +12,7 @@ function server(opts: { window?: Window | null; status?: number } = {}) {
   const fetcher = vi.fn<typeof fetch>((_url, init) => {
     if (opts.status)
       return Promise.resolve(
-        new Response(JSON.stringify({ error: { message: "this instance runs no scheduler" } }), {
+        new Response(JSON.stringify(spelled({ error: { message: "this instance runs no scheduler" } })), {
           status: opts.status,
         }),
       );
@@ -20,7 +21,7 @@ function server(opts: { window?: Window | null; status?: number } = {}) {
       sent.push(body);
       if (body.quietHours && body.quietHours.start === body.quietHours.end) {
         return Promise.resolve(
-          new Response(JSON.stringify({ error: { message: "quiet hours start and end must differ" } }), {
+          new Response(JSON.stringify(spelled({ error: { message: "quiet hours start and end must differ" } })), {
             status: 400,
           }),
         );
@@ -28,7 +29,7 @@ function server(opts: { window?: Window | null; status?: number } = {}) {
       window = body.quietHours;
     }
     return Promise.resolve(
-      new Response(JSON.stringify({ enabled: true, quietHours: window, sampledOn: null, dimensions: [] })),
+      new Response(JSON.stringify(spelled({ enabled: true, quietHours: window, sampledOn: null, dimensions: [] }))),
     );
   });
   return { fetcher, sent };

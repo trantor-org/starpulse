@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SchedulerStore, level, type Dimension } from "./scheduler";
+import { spelled } from "../../tests/spelled";
 
 /** What `GET /api/v1/scheduler` answers as its status: the switch, harness, when the sampler last read, and each dimension's use against its limit. */
 const STATUS = {
@@ -34,7 +35,8 @@ class Store extends SchedulerStore {
 }
 afterEach(() => made.splice(0).forEach((store) => store.dispose()));
 
-const answer = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+const answer = (body: unknown, status = 200) =>
+  Promise.resolve(new Response(JSON.stringify(spelled(body)), { status }));
 /** The body `/api/v1` refuses with. */
 const refused = (message: string) => ({ error: { message } });
 
@@ -44,7 +46,7 @@ const open = (...changes: unknown[]) =>
     new ReadableStream({
       start(c) {
         for (const data of changes)
-          c.enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`));
+          c.enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(spelled(data))}\n\n`));
       },
     }),
     { headers: { "content-type": "text/event-stream" } },
@@ -139,7 +141,9 @@ function server(
     }
     if (typeof sent.autopilot === "boolean") enabled = sent.autopilot;
     if (typeof sent.harness === "string") harness = sent.harness;
-    const change = new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ ...CHANGE, ...settings() })}\n\n`);
+    const change = new TextEncoder().encode(
+      `event: next\ndata: ${JSON.stringify(spelled({ ...CHANGE, ...settings() }))}\n\n`,
+    );
     for (const stream of streams) stream.enqueue(change);
     return answer({
       autopilot: enabled,

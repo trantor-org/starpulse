@@ -9,13 +9,14 @@ import { applyTheme } from "./features/admin/theme/apply";
 import { BUILTIN, SLATE, build } from "./features/admin/theme/scheme";
 import { ThemeStore } from "./features/admin/theme/themeStore";
 import { mount } from "./tests/mount";
+import { spelled } from "./tests/spelled";
 
 let host: HTMLDivElement, root: Root;
 
 beforeEach(() => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(JSON.stringify({ error: "offline" }), { status: 503 })),
+    vi.fn(async () => new Response(JSON.stringify(spelled({ error: "offline" })), { status: 503 })),
   );
   vi.stubGlobal(
     "ResizeObserver",
@@ -47,7 +48,7 @@ describe("the Admin view", () => {
       "fetch",
       vi.fn(async (url: string) => {
         const known = Object.keys(answers).find((path) => String(url).endsWith(path));
-        return known ? new Response(JSON.stringify(answers[known])) : new Response("{}", { status: 503 });
+        return known ? new Response(JSON.stringify(spelled(answers[known]))) : new Response("{}", { status: 503 });
       }),
     );
 
@@ -81,7 +82,7 @@ describe("the Admin view", () => {
           puts.push(JSON.parse(init.body!));
           return new Response("{}");
         }
-        return new Response(JSON.stringify({ theme: puts.at(-1)?.theme }));
+        return new Response(JSON.stringify(spelled({ theme: puts.at(-1)?.theme })));
       }),
     );
     return puts;
@@ -145,7 +146,7 @@ describe("the Admin view", () => {
       "fetch",
       vi.fn(async (_url: string, init?: { method?: string }) =>
         init?.method === "PATCH"
-          ? new Response(JSON.stringify({ error: { message: "theme.pack is unknown" } }), { status: 400 })
+          ? new Response(JSON.stringify(spelled({ error: { message: "theme.pack is unknown" } })), { status: 400 })
           : new Response("{}"),
       ),
     );
@@ -199,9 +200,11 @@ describe("the Board card", () => {
       vi.fn(
         async () =>
           new Response(
-            JSON.stringify({
-              error: { message: "invalid request: board.kanban.hours: Input should be greater than or equal to 1" },
-            }),
+            JSON.stringify(
+              spelled({
+                error: { message: "invalid request: board.kanban.hours: Input should be greater than or equal to 1" },
+              }),
+            ),
             { status: 422 },
           ),
       ) as never,

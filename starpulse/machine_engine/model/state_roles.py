@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
+from starpulse.contracts.values.spelling import form
+from starpulse.contracts.values.state_values import Role
 from starpulse.machine_engine.model.board_lanes import status_key
 
 if TYPE_CHECKING:
@@ -19,7 +21,7 @@ def spoken(key: str) -> str:
 
 
 #: The meanings `StateRoles.meant` answers a State for.
-READY, WAITING, WORKING, REVIEW, ATTENTION = "ready", "waiting", "working", "review", "attention"
+READY, WAITING, WORKING, REVIEW, ATTENTION = Role.READY, Role.WAITING, Role.WORKING, Role.REVIEW, Role.ATTENTION
 
 
 @dataclass(frozen=True)
@@ -67,20 +69,27 @@ class StateRoles:
         named = {state.casefold(): state for state in self.roles} | {spoken(state): state for state in self.roles}
         return named | {label.casefold(): state for state, label in self.labels.items()}
 
+    @cached_property
+    def _exact(self) -> dict[str, str]:
+        return {alias.casefold(): state for alias, state in [*self.aliases.items()][::-1]} | self._named
+
+    @cached_property
+    def _formed(self) -> dict[str, str]:
+        return {form(name): state for name, state in self._exact.items()}
+
     def names(self) -> dict[str, str]:
         """The key of the State each casefolded name `key_of` answers spells: a label, an alias or a key."""
-        return {alias.casefold(): state for alias, state in [*self.aliases.items()][::-1]} | self._named
+        return dict(self._exact)
 
     def named_key(self, label: object) -> str | None:
         """The key of the State whose label or key `label` is, in any case, or None when it names none."""
         return self._named.get(str(label or "").strip().casefold())
 
     def key_of(self, label: object) -> str | None:
-        """The key of the State `label` names, by its label, a retired name (an alias) or its key in any case, or None when it names none."""
+        """The key of the State `label` names, by its label, a retired name (an alias) or its key in any spelling, or None
+        when it names none."""
         spelled = str(label or "").strip().casefold()
-        return self._named.get(spelled) or next(
-            (state for alias, state in self.aliases.items() if alias.casefold() == spelled), None
-        )
+        return self._exact.get(spelled) or self._formed.get(form(spelled))
 
     def keyed(self, label: object) -> str:
         """The key of the State `label` names, else `label` as spelled, in any case: a State the machine does not draw is named as given."""
@@ -108,17 +117,20 @@ class StateRoles:
         """The roles of a board that only lists statuses: the first is initial, the last done, the rest working."""
         ids = [status_key(status) for status in statuses]
         last = len(ids) - 1
-        roles = {s: "initial" if i == 0 else "done" if i == last else "working" for i, s in enumerate(ids)}
+        roles = {s: Role.INITIAL if i == 0 else Role.DONE if i == last else Role.WORKING for i, s in enumerate(ids)}
         labels = dict(zip(ids, statuses, strict=True))
         # the board is the engine's own drawing, so it names the role its sessions work in
-        return cls(roles, {}, start_is_lane=True, labels=labels, meanings={"working": "working"}, finals=ids[1:][-1:])
+        return cls(
+            roles, {}, start_is_lane=True, labels=labels, meanings={Role.WORKING: Role.WORKING}, finals=ids[1:][-1:]
+        )
 
     @classmethod
     def of_drawn(cls, machine: Mapping[str, Any]) -> StateRoles:
         """The roles of a drawn machine: each State's declared `role`, else its initial or final flag."""
         return cls(
             {
-                s["id"]: s.get("role") or ("initial" if s.get("initial") else "final" if s.get("final") else None)
+                s["id"]: s.get("role")
+                or (Role.INITIAL if s.get(Role.INITIAL) else Role.FINAL if s.get(Role.FINAL) else None)
                 for s in machine["states"]
             },
             {},
@@ -152,19 +164,19 @@ class StateRoles:
 
         A board of statuses alone starts in its first status, which is a lane.
         """
-        off = () if self.start_is_lane else ("initial", "final")
+        off = () if self.start_is_lane else (Role.INITIAL, Role.FINAL)
         ends = {*self.rests, *self.finals, *self.hidden}
         return tuple(state for state, role in self.roles.items() if role not in off and state not in ends)
 
     @property
     def initial(self) -> str | None:
         """Where a task starts."""
-        return self._first("initial")
+        return self._first(Role.INITIAL)
 
     @property
     def final(self) -> str | None:
         """Where a task is settled for good."""
-        return self._first("final")
+        return self._first(Role.FINAL)
 
     @property
     def done(self) -> str | None:
@@ -176,17 +188,17 @@ class StateRoles:
         """Where the work is done: the first State marked as an end, a resting one before a final one, that does not
         settle a task for good."""
         ends = (*self.rests, *self.finals)
-        return next((s for s in ends if s not in self.hidden and self.roles.get(s) != "final"), None)
+        return next((s for s in ends if s not in self.hidden and self.roles.get(s) != Role.FINAL), None)
 
     @property
     def working(self) -> str | None:
         """Where a session works a task."""
-        return self.meant("working")
+        return self.meant(Role.WORKING)
 
     @property
     def verifying(self) -> str | None:
         """Where a merged task rests while its post-merge QA runs: the working State after the first that `rests` omits."""
-        key = self.meanings.get("working")
+        key = self.meanings.get(Role.WORKING)
         working = [
             state
             for state, role in self.roles.items()
@@ -197,22 +209,22 @@ class StateRoles:
     @property
     def ready(self) -> str | None:
         """Where a task waits to be picked up."""
-        return self.meant("ready")
+        return self.meant(Role.READY)
 
     @property
     def waiting(self) -> str | None:
         """Where a task waits on its Start Criteria or dependencies."""
-        return self.meant("waiting")
+        return self.meant(Role.WAITING)
 
     @property
     def review(self) -> str | None:
         """Where a task waits on its pull request."""
-        return self.meant("review")
+        return self.meant(Role.REVIEW)
 
     @property
     def attention(self) -> str | None:
         """Where a task waits on a person."""
-        return self.meant("attention")
+        return self.meant(Role.ATTENTION)
 
     def rebinds(self, state: str | None) -> bool:
         """Whether a dispatch to a task in `state` is a rebind: it leaves a parked or reviewed task where it is."""

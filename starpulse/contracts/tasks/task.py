@@ -11,6 +11,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
 from starpulse.contracts.tasks.classification import Effort, Model, Priority, Size
+from starpulse.contracts.tasks.lens_note import LensNote
 from starpulse.contracts.tasks.operator_ask import OperatorAsk, StuckMark
 from starpulse.contracts.tasks.risk import Risk
 from starpulse.contracts.tasks.routing import Level
@@ -70,6 +71,7 @@ class Task(BaseModel):
     caused_by: str | None
     #: None while never written, which `risk_state` tells apart from a list of none.
     risks: list[Risk] | None
+    lens_notes: list[LensNote] | None
     labels: list[str]
     dependencies: list[str]
     dependency_needs: list[str]
@@ -112,6 +114,7 @@ _WRITE = {
     "needsAttention": "needs_attention",
     "adrNeeded": "adr_needed",
     "causedBy": "caused_by",
+    "lensNotes": "lens_notes",
     "duplicateSearch": "duplicate_search",
     "duplicateResolution": "duplicate_resolution",
     "dependencyNeeds": "dependency_needs",

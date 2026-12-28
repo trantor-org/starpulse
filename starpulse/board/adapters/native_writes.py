@@ -60,6 +60,7 @@ from starpulse.board.model.writes import (
     park_request,
     wait_refusal,
 )
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import CARD_COLUMNS
 from starpulse.event_log.store import StaleVersion
@@ -645,7 +646,7 @@ def _writer(
 
     def write(task: str, status: str, actor: str) -> Written:
         key = spelled.key_of(status) or ""
-        if roles.has("final", key):
+        if roles.has(Role.FINAL, key):
             return archive(task, "", actor)
 
         lane = spelled.get(key, status)
@@ -673,7 +674,7 @@ def _reopener(
         text = f"Reopened from Done: {reason.strip()}"
 
         def done(held: str) -> None:
-            if not roles.has("done", shelf.spelled.key_of(held)):
+            if not roles.has(Role.DONE, shelf.spelled.key_of(held)):
                 raise _Unheld(f"{task} is {held or 'without a status'}, not Done")
 
         edit = {

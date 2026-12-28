@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountAsync } from "../../tests/mount";
 import { NewTaskAction, NewTaskForm, type NewTaskFormProps } from "./NewTask";
 import { EMPTY_DRAFT } from "./newTaskModel";
+import { spelled } from "../../tests/spelled";
 
 const draw = (over: Partial<NewTaskFormProps> = {}) =>
   renderToStaticMarkup(
@@ -28,7 +29,7 @@ describe("the New task form", () => {
     const answers = [
       async () => new Response("", { status: 500 }),
       async () => Promise.reject(new TypeError("offline")),
-      async () => Response.json({ items: [{ key: "weld", label: "Weld", retired: false }], version: 1 }),
+      async () => Response.json(spelled({ items: [{ key: "weld", label: "Weld", retired: false }], version: 1 })),
     ];
     vi.stubGlobal("fetch", () => answers.shift()!());
     const { host } = await mountAsync(

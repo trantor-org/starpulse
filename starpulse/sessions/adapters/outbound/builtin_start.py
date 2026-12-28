@@ -129,7 +129,7 @@ def _next_account(
     return free
 
 
-def _run_through(route: Multiplexer, env: Mapping[str, str]) -> Callable[..., Any]:
+def run_through(route: Multiplexer, env: Mapping[str, str]) -> Callable[..., Any]:
     """`subprocess.run`'s shape for a harness's own command, run on the agents' machine with the account's `env`."""
 
     def run(argv: Sequence[str], *, cwd: Path, **_: object) -> subprocess.CompletedProcess[str]:
@@ -307,7 +307,7 @@ def builtin_starter(
         name = f"starpulse-{task}"
         here = partial(run, env={**os.environ, **env}) if env else run
         try:
-            session = adapter.new_session(_run_through(route, env) if route else here, opens_in)
+            session = adapter.new_session(run_through(route, env) if route else here, opens_in)
             if switching:  # the old session may still hold the task's name on the same machine
                 name = f"{name}-{session[-8:]}"
             agent = known.agents().get((model or "", effort)) if known else None

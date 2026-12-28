@@ -2,6 +2,7 @@
 // in In progress for its agent's claim. The session-start service opens the session; the server pins it as the holder and the task actor moves the task.
 import { apiFetch } from "../../api/apiFetch";
 import { refusalOf } from "../../api/refusal";
+import { lower, upper } from "../../shared/upper";
 import type { Roles } from "../../api";
 import type { KanbanTask } from "./kanbanModel";
 import { FIELD_VALUES } from "./taskViewModel";
@@ -70,19 +71,21 @@ export const startable = (task: KanbanTask, roles: Roles) =>
 export const dropAsks = (task: KanbanTask, to: string, roles: Roles) => to === roles.working && startable(task, roles);
 
 const harnessOf = (name: string, h: Harnesses) => h.harnesses.find((x) => x.name === name);
+/** The one of `values` that is `value` in either case: a pick keeps the server's own spelling. */
+const offeredAs = (values: readonly string[], value: string) => values.find((v) => upper(v) === upper(value));
 
 /** `pick` with `change` applied: an effort the tier does not take is dropped, and one is restored (High first) for a tier that takes one. */
 export function choose(pick: Pick, h: Harnesses, change: Partial<Pick>): Pick {
   const next = { ...pick, ...change };
   const efforts = harnessOf(next.harness, h)?.tiers[next.tier]?.efforts ?? [];
   if (efforts.length === 0) return { ...next, effort: "" };
-  if (efforts.includes(next.effort)) return next;
-  return { ...next, effort: efforts.includes(DEFAULT.effort) ? DEFAULT.effort : efforts[efforts.length - 1] };
+  const effort = offeredAs(efforts, next.effort) ?? offeredAs(efforts, DEFAULT.effort) ?? efforts[efforts.length - 1];
+  return { ...next, effort };
 }
 
 /** The harness tiers a task can be assigned: the board's models. */
 export const modelsOf = (harness: Harness, h: Harnesses) =>
-  h.tiers.filter((t) => t in harness.tiers && (FIELD_VALUES.model as string[]).includes(t));
+  h.tiers.filter((t) => t in harness.tiers && offeredAs(FIELD_VALUES.model as string[], t));
 
 /** The question's starting pick: the task's model when the harness offers it, else standard; its effort when that model takes it, else high. */
 export function defaultPick(
@@ -91,23 +94,22 @@ export function defaultPick(
 ): Pick {
   const offered = h.harnesses.find((x) => x.sessions) ?? h.harnesses[0];
   const harness = offered?.name ?? "";
-  return choose(
-    offered && modelsOf(offered, h).includes(tier) ? { harness, tier, effort } : { harness, ...DEFAULT },
-    h,
-    {},
-  );
+  const tiers = offered ? modelsOf(offered, h) : [];
+  const own = offeredAs(tiers, tier);
+  const standard = offeredAs(tiers, DEFAULT.tier) ?? DEFAULT.tier;
+  return choose(own ? { harness, tier: own, effort } : { harness, tier: standard, effort: DEFAULT.effort }, h, {});
 }
 
 /** The model a pick runs: its effort's model id when the tier names one, else the tier's model. */
 const modelOf = (pick: Pick, h: Harnesses): string => {
   const tier = harnessOf(pick.harness, h)?.tiers[pick.tier];
-  return (pick.effort && tier?.models?.[pick.effort]) || tier?.model || pick.tier;
+  return (pick.effort && tier?.models?.[pick.effort]) || tier?.model || lower(pick.tier);
 };
 
 /** The line under the pick: the model, its effort and the harness. */
 export function runsOn(pick: Pick, h: Harnesses): string {
   const harness = harnessOf(pick.harness, h);
-  return `runs ${modelOf(pick, h)}${pick.effort ? ` at ${pick.effort} effort` : ""} on ${harness?.label ?? pick.harness}`;
+  return `runs ${modelOf(pick, h)}${pick.effort ? ` at ${lower(pick.effort)} effort` : ""} on ${harness?.label ?? pick.harness}`;
 }
 
 /** A card waiting for its claim stays put: the session is already working it. */

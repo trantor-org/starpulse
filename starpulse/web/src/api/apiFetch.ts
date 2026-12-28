@@ -24,6 +24,64 @@ const named = (init?: RequestInit): RequestInit => {
 /** Who the page's writes name as their actor: a write that names none is recorded as anonymous, never as the operator. */
 export const PAGE_ACTOR = "operator";
 
-/** `fetch` for the page's /api requests, answered by starpulse.runtime.server (the public demo's recording on a replay page). */
+/**
+ * `fetch` for the page's /api requests, answered by starpulse.runtime.server (the public demo's recording on a replay
+ * page).
+ */
 export const apiFetch = (url: string, init?: RequestInit): Promise<Response> =>
   fetch(url, named(init)).then(epochResponse);
+
+/** The most reads a page's load waits on at once: the server answers them in one process, so more only wait there. */
+const AT_ONCE = 3;
+let inFlight = 0;
+/** The reads not yet sent, in the order asked: a load asks what it draws first ahead of the rest. */
+const turns: (() => void)[] = [];
+
+const free = () => {
+  inFlight--;
+  if (inFlight < AT_ONCE && turns.length) {
+    inFlight++;
+    turns.shift()!();
+  }
+};
+
+/** Counts a read already sent against the limit until `answered` settles. */
+export function holdPlace(answered: Promise<unknown>) {
+  inFlight++;
+  void answered.then(free, free);
+}
+
+/**
+ * `post` for the reads of a page's load or reconnect, each sent once fewer than `AT_ONCE` wait for an answer. Its
+ * signal or `ended` gives a read up: one still waiting its turn is never sent. A read someone asks for later is sent by
+ * `post` itself, ahead of none; an event stream never ends, so it takes no turn.
+ */
+export const inTurn =
+  (post: (url: string, init?: RequestInit) => Promise<Response>, ended?: AbortSignal) =>
+  (url: string, init?: RequestInit): Promise<Response> => {
+    const signal = AbortSignal.any([init?.signal, ended].filter((s) => !!s));
+    const sent = () => {
+      const answer = post(url, init);
+      // a read given up frees its place at once, whether or not its answer ever settles
+      const given = new Promise<unknown>((done) => signal.addEventListener("abort", done, { once: true }));
+      void Promise.race([answer, given]).then(free, free);
+      return answer;
+    };
+    if (signal.aborted) return Promise.reject(signal.reason);
+    if (inFlight < AT_ONCE) {
+      inFlight++;
+      return sent();
+    }
+    return new Promise((answer, fail) => {
+      const go = () => {
+        signal.removeEventListener("abort", giveUp);
+        answer(sent());
+      };
+      const giveUp = () => {
+        turns.splice(turns.indexOf(go), 1);
+        fail(signal.reason);
+      };
+      turns.push(go);
+      signal.addEventListener("abort", giveUp, { once: true });
+    });
+  };

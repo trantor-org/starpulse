@@ -17,6 +17,7 @@ from starpulse.board.model.judge import Judge, compiled, compiled_guards
 from starpulse.board.model.markdown import attention_ask
 from starpulse.contracts.pulls.pull_urls import pull_at
 from starpulse.contracts.tasks.operator_ask import render
+from starpulse.contracts.values.state_values import Lane
 from starpulse.runtime.forge_changes import FORGE_CHANGES
 
 __all__ = [
@@ -120,7 +121,7 @@ def _typed_from(body: str) -> dict[str, Any]:
     items = re.findall(r"^- \[([ xX])\] #\d+ (.*)$", _within(body, "AC"), re.MULTILINE)
     ask = re.search(r"^## Needs attention\s*\n(.*?)(?=^## |\Z)", body, re.MULTILINE | re.DOTALL)
     return {
-        "needs_attention": ask.group(1).strip() if ask else "",
+        Lane.NEEDS_ATTENTION: ask.group(1).strip() if ask else "",
         "plan": _within(body, "SECTION:PLAN").strip(),
         "notes": _within(body, "SECTION:NOTES").strip(),
         "acceptance_criteria": [text for _box, text in items],

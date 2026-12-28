@@ -10,6 +10,7 @@ import { MoveStore } from "./move";
 import { StartStore } from "./start";
 import { card } from "../../tests/cards";
 import { mount } from "../../tests/mount";
+import { spelled } from "../../tests/spelled";
 
 // the calls of the mocks, in the order the renders made them: the modal's body, the board's layout and the board's cards
 const drawn: string[] = [];
@@ -65,7 +66,7 @@ beforeEach(() => {
   drawn.length = 0;
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })),
+    vi.fn(async () => ({ ok: false, status: 404, json: async () => spelled({}) })),
   );
   ({ host, root } = mount(null));
 });
@@ -131,7 +132,7 @@ describe("a Kanban opened on a direct task link", () => {
     const fetcher = vi.fn(async (_url: string) => ({
       ok: answer !== null,
       status: answer ? 200 : 404,
-      json: async () => wholeOf(detailOf(answer ?? {})),
+      json: async () => spelled(wholeOf(detailOf(answer ?? {}))),
     }));
     vi.stubGlobal("fetch", fetcher);
     draw("?view=kanban&task=TASK-9");

@@ -26,7 +26,12 @@ from starpulse.contracts.api.dto.task_detail import NumberedCriterion
 from starpulse.contracts.api.dto.task_graph import PullRequestCard, StateTime
 from starpulse.contracts.api.dto.transitions import SpendPhase
 from starpulse.contracts.sessions.harness import Harness, HolderId, SessionId
+from starpulse.contracts.tasks.classification import Effort, Model
+from starpulse.contracts.tasks.lens_note import LensNote
 from starpulse.contracts.tasks.risk import Risk, RiskState
+from starpulse.contracts.tasks.routing import Level
+from starpulse.contracts.tasks.tiers import Tier
+from starpulse.contracts.values.store_values import Effort as SpentEffort
 
 View = Literal["BASIC", "FULL"]
 #: The mark of a field the server sets: no write takes it.
@@ -106,7 +111,7 @@ class TaskListedV1(_Api):
     previousLane: str | None = Field(..., json_schema_extra=_SET)
     assignee: str = Field(..., description="The session holding the Task, empty for none.", json_schema_extra=_SET)
     milestoneId: UUID | None = Field(..., json_schema_extra=_SET)
-    tier: str
+    tier: Tier
     type: str
     kind: str | None
     size: int | None
@@ -121,8 +126,8 @@ class TaskListedV1(_Api):
         json_schema_extra=_SET,
     )
     source: str
-    model: str | None
-    effort: str | None
+    model: Model | None
+    effort: Effort | None
     labels: list[str]
     dependencies: list[DependencyV1]
     createdOn: AwareDatetime = Field(..., json_schema_extra=_SET)
@@ -191,7 +196,7 @@ class SessionLinkV1(_Api):
     model: str | None = Field(
         ..., description="The model that did most of its main-thread work; null before its telemetry named one."
     )
-    effort: str | None = Field(..., description="The effort that model ran at; null when the harness recorded none.")
+    effort: Effort | None = Field(..., description="The effort that model ran at; null when the harness recorded none.")
     reason: str | None = Field(..., description="Why it started; null for a session the board drove no start of.")
 
 
@@ -220,14 +225,15 @@ class TaskOwnedRelV1(_Api):
 class TaskOwnedV1(_Api):
     """What the `FULL` view adds to the `BASIC` one."""
 
-    impact: str
-    urgency: str
+    impact: Level | Literal[""]
+    urgency: Level | Literal[""]
     kind: str | None
     causedBy: str = Field(..., description="The task or pull request that caused it; empty when none is named.")
     risks: list[Risk] | None = Field(..., description="The named risks; null while the list was never written.")
     riskState: RiskState = Field(
         ..., description="One value of `risks` for a policy condition on `risk_state`.", json_schema_extra=_SET
     )
+    lensNotes: list[LensNote] = Field(..., description="Each review lens's short note, one a lens and round.")
     description: str
     notes: str
     plan: str
@@ -499,7 +505,7 @@ class CompletedSpendV1(_Api):
     size: int | None
     completedOn: AwareDatetime
     model: str
-    effort: str | None
+    effort: SpentEffort | None
     steps: int
     wte: float
     firstSpendOn: AwareDatetime = Field(..., description="When the task's first event holding this spend occurred.")

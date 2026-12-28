@@ -5,6 +5,7 @@ it is given and knows no lane.
 """
 
 from starpulse.board.model.bindings import tokens
+from starpulse.contracts.values.state_values import Role
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 __all__ = [
@@ -23,7 +24,7 @@ PIN_ASSIGNEE = "pin_assignee"
 KNOWN = (COMMENT, DROP_DEPENDENCIES, RELEASE_HOLDER, REQUEST_START, TELL_HOLDER, CLOSE_MILESTONE, PIN_ASSIGNEE)
 #: The stored fields whose move is told to the holder whatever lane it enters.
 _TELLS = frozenset(("unused_answer", "owed_criteria"))
-_RELEASED_INTO = ("ready", "review", "working")
+_RELEASED_INTO = (Role.READY, Role.REVIEW, Role.WORKING)
 
 
 def effects_of(roles: StateRoles, source: str, fact: str, target: str) -> tuple[str, ...]:
@@ -34,7 +35,7 @@ def effects_of(roles: StateRoles, source: str, fact: str, target: str) -> tuple[
     if fact == "session_dispatched":
         return (COMMENT, PIN_ASSIGNEE)  # the dispatch pins the session in the move's own write and tells no holder
     effects = {COMMENT}
-    working, parked = roles.has("working", target), source == roles.waiting
+    working, parked = roles.has(Role.WORKING, target), source == roles.waiting
     reads = tokens(fact)
     if "unblocked" in reads:
         effects.add(DROP_DEPENDENCIES)
@@ -44,7 +45,7 @@ def effects_of(roles: StateRoles, source: str, fact: str, target: str) -> tuple[
         effects.add(REQUEST_START)
     if reads & _TELLS or (working and not parked):
         effects.add(TELL_HOLDER)
-    if roles.has("done", target):
+    if roles.has(Role.DONE, target):
         effects.add(CLOSE_MILESTONE)
     return tuple(sorted(effects, key=KNOWN.index))
 

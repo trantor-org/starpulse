@@ -11,6 +11,7 @@ import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 import { sseBody } from "../tests/sseBody";
 import { detailOf, record, wholeOf } from "../tests/taskViewFixtures";
 import type { HudStore } from "../render/hud";
+import { spelled } from "../tests/spelled";
 
 // the canvas renderer needs a browser's 2D context; the navigator around it does not. It hands the HUD store to the test.
 const stores: HudStore[] = [];
@@ -55,11 +56,11 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (url: string) =>
       url === "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse"
-        ? new Response(JSON.stringify(tasksPage()), { status: 200 })
+        ? new Response(JSON.stringify(spelled(tasksPage())), { status: 200 })
         : url.startsWith("/api/v1/milestones")
-          ? Response.json(v1Milestones(["m-500"]))
+          ? Response.json(spelled(v1Milestones(["m-500"])))
           : url.startsWith("/api/v1/tasks/") && url.endsWith("/record")
-            ? Response.json(wholeOf(detailOf(record)))
+            ? Response.json(spelled(wholeOf(detailOf(record))))
             : new Response("{}", { status: 200 }),
     ),
   );
@@ -140,9 +141,9 @@ describe("the Clusters view's navigator", () => {
       "fetch",
       vi.fn(async (url: string) =>
         url === "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse"
-          ? Response.json(tasksPage())
+          ? Response.json(spelled(tasksPage()))
           : url.startsWith("/api/v1/milestones")
-            ? Response.json(v1Milestones(["m-500"]))
+            ? Response.json(spelled(v1Milestones(["m-500"])))
             : url.startsWith("/api/v1/tasks?from=")
               ? tasks.response
               : new Response("{}", { status: 200 }),

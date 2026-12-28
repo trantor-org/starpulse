@@ -10,6 +10,7 @@ import { TaskView } from "./TaskView";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import { detailOf, props, record, task } from "../../tests/taskViewFixtures";
 import { card } from "../../tests/cards";
+import { spelled } from "../../tests/spelled";
 
 const draw = (over: Partial<Parameters<typeof TaskView>[0]> = {}) =>
   renderToStaticMarkup(<TaskView {...props(over)} />);
@@ -172,14 +173,16 @@ describe("the task dialog's off-board dependencies", () => {
   it("reads all four in one request, a long-Done one among them, and draws each row", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     const read = vi.fn(async (_url: string) =>
-      Response.json({
-        nextPageToken: "",
-        tasks: [
-          { key: "TASK-401", title: "Done last week", state: "done", labels: [] },
-          { key: "TASK-402", title: "Done long ago", state: "done", labels: ["incident"] },
-          { key: "TASK-403", title: "A dropped task", state: "archived", labels: [] },
-        ],
-      }),
+      Response.json(
+        spelled({
+          nextPageToken: "",
+          tasks: [
+            { key: "TASK-401", title: "Done last week", state: "done", labels: [] },
+            { key: "TASK-402", title: "Done long ago", state: "done", labels: ["incident"] },
+            { key: "TASK-403", title: "A dropped task", state: "archived", labels: [] },
+          ],
+        }),
+      ),
     );
     vi.stubGlobal("fetch", read);
     const host = document.body.appendChild(document.createElement("div"));

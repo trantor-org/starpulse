@@ -7,6 +7,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_DRAWN } from "./shared/boardMark";
+import { spelled } from "./tests/spelled";
 
 vi.mock("./render/renderer", () => ({
   renderer: () => ({ start: vi.fn(), stop: vi.fn(), show: vi.fn(), follow: vi.fn(), refresh: vi.fn() }),
@@ -25,11 +26,13 @@ const serve = (...answers: (number | undefined)[]) => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
-      if (String(url).startsWith("/api/v1/scheduler")) return new Response(JSON.stringify(SCHEDULER));
+      if (String(url).startsWith("/api/v1/scheduler")) return new Response(JSON.stringify(spelled(SCHEDULER)));
       if (!String(url).endsWith("/api/v1/admin") || init?.method === "PATCH")
         return new Response("{}", { status: 503 });
       const status = answers[Math.min(reads++, answers.length - 1)];
-      return status ? new Response("{}", { status }) : new Response(JSON.stringify({ prefs: {}, quietHours: NIGHT }));
+      return status
+        ? new Response("{}", { status })
+        : new Response(JSON.stringify(spelled({ prefs: {}, quietHours: NIGHT })));
     }),
   );
 };

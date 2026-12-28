@@ -966,6 +966,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "starpulse-contracts",
  "starpulse-engine",
  "starpulse-machine",
  "uuid",

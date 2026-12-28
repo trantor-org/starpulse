@@ -89,6 +89,7 @@ import type { Probe, Renderer } from "./rendererTypes";
 import { keep, recall } from "./stored";
 import { NO_TRACE, traceDraw } from "./traceDraw";
 import { placeTip } from "./tipPlace";
+import { lower, upper } from "../shared/upper";
 
 // the seeded night sky and its twinkle, the same as the current board's backdrop
 let seed = 7;
@@ -810,7 +811,7 @@ export function renderer(
   const stepRows = (o: Body) =>
     (S?.flows[o.machine!]?.agents.find((a) => a.id === o.id)?.trail ?? o.trail ?? [])
       .slice(-12)
-      .map((t) => `<tr><td>${hhmm(t.at)}</td><td>${esc(t.event)} → ${esc(t.state)}</td></tr>`)
+      .map((t) => `<tr><td>${hhmm(t.at)}</td><td>${esc(t.event)} → ${esc(lower(t.state))}</td></tr>`)
       .join("");
   function redrawTrail(o: Body) {
     const table = panel.querySelector(".steps");
@@ -1068,7 +1069,9 @@ export function renderer(
     flying: !!anim,
     transitioning: !!trans,
     onLine: hover?.kind === "bedge",
-    lens: !!scene?.lens && scene.tasks.some((t) => Object.values(t.lensStates ?? {}).includes("running")),
+    lens:
+      !!scene?.lens &&
+      scene.tasks.some((t) => Object.values(t.lensStates ?? {}).some((state) => upper(state) === "RUNNING")),
   });
   /** Eased by the frame itself, whatever the DAGs do. */
   const easing = () => shown === 1 || grown.growing() || gliding || SIM;

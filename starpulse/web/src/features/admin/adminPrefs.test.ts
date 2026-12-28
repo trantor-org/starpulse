@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ADMIN_DEFAULTS, AdminStore, applyScale, clampScale, labelPx, loadAdmin } from "./adminPrefs";
+import { spelled } from "../../tests/spelled";
 
 /** A server that answers each GET with `held` and each PATCH with `put`. */
 const server = (held: unknown = {}, put: { ok: boolean; status?: number; body?: unknown } = { ok: true }) => {
@@ -7,8 +8,8 @@ const server = (held: unknown = {}, put: { ok: boolean; status?: number; body?: 
   const fetcher = vi.fn(async (_url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? "GET";
     calls.push({ method, body: init?.body ? JSON.parse(init.body) : undefined });
-    if (method === "GET") return new Response(JSON.stringify({ prefs: held }));
-    return new Response(JSON.stringify(put.body ?? {}), { status: put.ok ? 200 : (put.status ?? 400) });
+    if (method === "GET") return new Response(JSON.stringify(spelled({ prefs: held })));
+    return new Response(JSON.stringify(spelled(put.body ?? {})), { status: put.ok ? 200 : (put.status ?? 400) });
   });
   return { fetcher: fetcher as never, calls };
 };
@@ -39,6 +40,12 @@ describe("the font size every device shares", () => {
     expect([NaN, Infinity, "130", null, undefined].map(clampScale)).toEqual([100, 100, 100, 100, 100]);
     // a held out-of-range value cannot break the page
     expect(loadAdmin({ scale: 400 })).toEqual({ ...ADMIN_DEFAULTS, scale: 150 });
+  });
+});
+
+describe("a setting saved in one case", () => {
+  it.each(["compact", "COMPACT"])("reads a saved density of %s", (density) => {
+    expect(loadAdmin({ density }).density).toBe("compact");
   });
 });
 

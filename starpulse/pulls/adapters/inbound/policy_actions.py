@@ -33,6 +33,7 @@ from starpulse.board.model.writes import TASK_ACTOR, Raced, Written, chain_depth
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.pulls.pull_urls import pull_url
 from starpulse.contracts.tasks.risk import risk_state
+from starpulse.contracts.values.state_values import LaunchState
 from starpulse.event_log.log import changes, events
 from starpulse.event_log.log.event_log import Entry, EventLog
 from starpulse.event_log.metrics import series
@@ -76,9 +77,9 @@ SKIPPED_METRIC = "starpulse_policy_actions_skipped_total"
 EARLY_ENDS_METRIC = "starpulse_ends_before_settle_total"
 #: The facts a launch records, in order, as (event, from, to) of the launch machine.
 _LAUNCH_FACTS = (
-    ("START_ASKED", "idle", "asked"),
-    ("ROOM_FOUND", "asked", "admitted"),
-    ("WORKSPACE_READY", "admitted", "ready"),
+    ("START_ASKED", LaunchState.IDLE, LaunchState.ASKED),
+    ("ROOM_FOUND", LaunchState.ASKED, LaunchState.ADMITTED),
+    ("WORKSPACE_READY", LaunchState.ADMITTED, LaunchState.READY),
 )
 
 #: A moment's task as its row stands, the hook points it raises and the pull request it names.

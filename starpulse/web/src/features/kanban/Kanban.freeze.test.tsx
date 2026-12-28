@@ -11,6 +11,7 @@ import { detailOf, record, wholeOf } from "../../tests/taskViewFixtures";
 import type { KanbanTask } from "./kanbanModel";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
+import { spelled } from "../../tests/spelled";
 
 const url = "https://github.com/o/r/pull/12";
 const conflicted = (labels: string[]) =>
@@ -105,7 +106,7 @@ beforeEach(() => {
   writes.length = 0;
   answer = () => new Response("{}");
   vi.stubGlobal("fetch", async (_: string, init?: RequestInit) => {
-    if (init?.method !== "PATCH") return new Response(JSON.stringify(wholeOf(detailOf(record))));
+    if (init?.method !== "PATCH") return new Response(JSON.stringify(spelled(wholeOf(detailOf(record)))));
     writes.push(JSON.parse(String(init.body)).changes);
     return answer();
   });
@@ -207,7 +208,8 @@ describe("the freeze dialog", () => {
   });
 
   it("stays open with the cause when the freeze is refused", async () => {
-    answer = () => new Response(JSON.stringify({ error: { message: "it is already frozen" } }), { status: 409 });
+    answer = () =>
+      new Response(JSON.stringify(spelled({ error: { message: "it is already frozen" } })), { status: 409 });
     await open(card("TASK-1", "ready"));
     askFreeze();
     type("hold");

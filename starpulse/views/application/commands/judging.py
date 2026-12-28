@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from starpulse.board import NativeBoard
 
 
-@with_request(TaskJudgeRequestV1, "Judging a write", context=lambda board: {"keys": board.keys})
+@with_request(TaskJudgeRequestV1, "Judging a write", context=lambda board: {"keys": board.keys, "spell": board.spell})
 def judge_write(request: TaskJudgeRequestV1, board: NativeBoard) -> TaskVerdictV1:
     """The verdict the write would meet; the task actor's create is judged by no rule, as its real one is."""
     proposals = board.proposals

@@ -8,6 +8,7 @@ import dataclasses
 from collections.abc import Sequence
 from typing import Any
 
+from starpulse.contracts.values.state_values import Role
 lazy from starpulse.machine_engine.model.compiled import writers_of
 
 __all__ = ["describe", "is_workflow", "writers"]
@@ -27,7 +28,7 @@ def describe(machine: Any, rests: Sequence[str] = ()) -> dict:
     `writers`.
     """
     cited = getattr(machine, "citations", {})
-    roles = {state: "final" if state in rests else role for state, role in getattr(machine, "roles", {}).items()}
+    roles = {state: Role.FINAL if state in rests else role for state, role in getattr(machine, "roles", {}).items()}
     priorities = getattr(machine, "priorities", {})
     outcomes, pulls = getattr(machine, "outcomes", {}), getattr(machine, "pulls", {})
     skills = getattr(machine, "phase_skills", {})

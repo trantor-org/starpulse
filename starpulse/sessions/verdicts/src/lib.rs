@@ -1,5 +1,9 @@
 //! The Sessions write rules for Python. Each statement runs on the caller's `SQLAlchemy` connection, so this module
-//! opens no store. Documents cross as JSON text, the form the writer is sent.
+//! opens no store. Documents cross as JSON text, the form the writer is sent. `stats` looks at many of a session
+//! read's files without the interpreter lock.
+
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::PyValueError;
@@ -104,10 +108,28 @@ fn mark(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<()> {
     )?)
 }
 
+fn version(path: &Path) -> Option<(u64, u64)> {
+    let found = std::fs::metadata(path).ok()?;
+    let written = found.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some((u64::try_from(written.as_nanos()).ok()?, found.len()))
+}
+
+/// The `(st_mtime_ns, st_size)` of each of `paths`, None for one that cannot be read. The interpreter lock is given up
+/// once for them all: a `stat` from Python gives it up and waits for it again for each path.
+#[pyfunction]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "pyo3 extracts an owned argument"
+)]
+fn stats(py: Python<'_>, paths: Vec<PathBuf>) -> Vec<Option<(u64, u64)>> {
+    py.detach(|| paths.iter().map(|path| version(path)).collect())
+}
+
 /// The module's name is the interface's, `_starpulse_sessions.pyi`.
 #[pymodule(name = "_starpulse_sessions")]
 fn sessions_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(bind, module)?)?;
     module.add_function(wrap_pyfunction!(mark, module)?)?;
-    module.add_function(wrap_pyfunction!(add, module)?)
+    module.add_function(wrap_pyfunction!(add, module)?)?;
+    module.add_function(wrap_pyfunction!(stats, module)?)
 }

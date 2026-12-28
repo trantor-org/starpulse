@@ -21,6 +21,7 @@ from starpulse.contracts.pulls.pull_urls import link_url
 from starpulse.contracts.tasks.classification import SHAPE
 from starpulse.contracts.tasks.operator_ask import pause_reason, pending
 from starpulse.contracts.tasks.tiers import derived_tier
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.readmodel.hot_sql import Shape
 from starpulse.event_log.store import run_errors
 from starpulse.machine_engine.model.machine_ties import derive
@@ -366,7 +367,7 @@ class ViewMethods:
         readable: bool = True,
         detailed: bool = True,
     ) -> dict:
-        detail = read_model_detail(summary, self._roles.meant("attention"), links) if detailed else _UNDETAILED
+        detail = read_model_detail(summary, self._roles.meant(Role.ATTENTION), links) if detailed else _UNDETAILED
         task = (
             summary_task(summary, ready, self._read_model_moves(summary), self._default_profiles)
             | detail
@@ -376,7 +377,7 @@ class ViewMethods:
 
     def _active(self, task: dict) -> dict:
         """A copy of a held working task with its holder's `session_activity`; any other task awaits nothing."""
-        if task["state"] != self._roles.meant("working") or not task.get("assignee"):
+        if task["state"] != self._roles.meant(Role.WORKING) or not task.get("assignee"):
             return {**task, "awaiting": None} if task.get("awaiting") else task
         return {**task, "session_activity": self._activity(task["assignee"], self.continuation(task["id"]))}
 

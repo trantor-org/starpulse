@@ -29,6 +29,7 @@ _FILTERS = {
     "/api/v1/tasks": f'state="{samples.WORKING}" AND labels:api',
     "/api/v1/tasks/{id}/rows": "open=true",
     "/api/v1/tasks/{id}/comments": "actor=operator",
+    "/api/v1/taskRelations": "done=false",
     "/api/v1/spend": "completedOn>=2026-01-01T00:00:00Z",
     "/api/v1/taskSpend": "normRatio>1.5",
     "/api/v1/actionRuns": "outcome=failed",
